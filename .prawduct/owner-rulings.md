@@ -17,7 +17,11 @@ words are in that file; ask Hearsay's session for a section.
 2. **Arrt's judgements wait.** "Record R is, or isn't, work W" waits until a
    product's own statements resolve through curated schemes (Hearsay #47).
 3. **What goes is museum records and what discovery learns, and nothing else.** The
-   household's intents, rationales, verdicts and taste never go.
+   household's intents, rationales, verdicts and taste never go. For searches, the
+   owner confirmed the line in their own words the same day, relayed by Hearsay's
+   session: "agreed -- query and response are fine. your line is exactly right."
+   Arrt tells the query exactly as the museum received it, and the museum's
+   response. Why the search was asked is never told.
 4. **"Keep only until after the demo" means keep-only.** Hearsay keeps what it is
    told and deletes nothing afterwards.
 5. **The client is `hearsay-client` 0.2.1** (`1cc664d1`): 0.2.0 plus `py.typed`, for
