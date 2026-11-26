@@ -1,0 +1,91 @@
+"""`python -m arrt hearsay`: what the queue holds, and with `--show N`, the next N payloads as they will be sent.
+
+This is how the owner reads what would leave the machine before sending is
+turned on. A thin binding over the queue's own reads (`Outbox.summary`,
+`Outbox.next_waiting`), so what it prints is what the health line and the
+sender read.
+"""
+
+import argparse
+import json
+from collections.abc import Sequence
+from datetime import datetime
+from typing import TextIO
+
+from arrt.persistence.hearsay_outbox import Item, Outbox, Summary, Unusable
+
+
+def parser() -> argparse.ArgumentParser:
+    command = argparse.ArgumentParser(
+        prog="python -m arrt hearsay",
+        description="Show what is queued for Hearsay, and exactly what a send would make.",
+    )
+    command.add_argument(
+        "--show",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Also print the next N waiting items, in the order they will be sent, exactly as they will be sent.",
+    )
+    return command
+
+
+def run(arguments: Sequence[str], *, outbox: Outbox, out: TextIO) -> int:
+    """Print the queue's summary, and the next payloads when asked. 0, or 1 when the queue cannot be read."""
+    asked = parser().parse_args(arguments)
+    if asked.show < 0:
+        parser().error("--show takes a number of items, zero or more")
+    if not outbox.path.exists():
+        print(f"Hearsay's queue at {outbox.path} does not exist yet: nothing has been queued.", file=out)
+        return 0
+    try:
+        summary = outbox.summary()
+        items = outbox.next_waiting(asked.show) if asked.show else ()
+    except Unusable as exc:
+        print(f"Hearsay's queue cannot be read: {exc}", file=out)
+        return 1
+    print(describe(summary, path=str(outbox.path)), file=out)
+    for number, item in enumerate(items, start=1):
+        print(file=out)
+        print(shown(item, number=number, of=len(items)), file=out)
+    return 0
+
+
+def describe(summary: Summary, *, path: str) -> str:
+    waiting = sum(group.count for group in summary.waiting)
+    lines = [f"Hearsay's queue at {path}"]
+    if waiting:
+        size = sum(group.size for group in summary.waiting)
+        lines.append(f"Waiting: {waiting} ({_bytes(size)}), the oldest queued {_when(summary.oldest_waiting)}")
+        lines.extend(
+            f"  {group.source:<12} {group.kind.value:<7} {group.count:>7}  {_bytes(group.size):>10}  "
+            f"oldest {_when(group.oldest)}"
+            for group in summary.waiting
+        )
+    else:
+        lines.append("Waiting: nothing")
+    lines.append(f"Refused by Hearsay: {summary.refused}")
+    lines.append(
+        f"Sent: {summary.sent} ({_bytes(summary.sent_size)} kept for a replay), "
+        f"the last {_when(summary.last_sent) if summary.last_sent else 'never'}"
+    )
+    return "\n".join(lines)
+
+
+def shown(item: Item, *, number: int, of: int) -> str:
+    """One item: what it is, then its payload exactly as it will be sent."""
+    head = f"# {number} of {of}: {item.kind.value} from {item.source}, queued {_when(item.queued_at)}, key {item.key}"
+    if item.search_key is not None:
+        head += f"\n# `search` is filled in when it is sent, from the answer to item {item.search_key}"
+    return head + "\n" + json.dumps(item.payload, indent=2, ensure_ascii=False)
+
+
+def _when(moment: datetime | None) -> str:
+    return "never" if moment is None else moment.strftime("%Y-%m-%d %H:%M:%S %Z")
+
+
+def _bytes(size: int) -> str:
+    for unit, scale in (("MiB", 1 << 20), ("KiB", 1 << 10)):
+        if size >= scale:
+            return f"{size / scale:.1f} {unit}"
+    return f"{size} B"

@@ -60,11 +60,13 @@ from arrt.library.sources import (
     ImageQuery,
     ImageSearchFailure,
     OfferedGroup,
+    OutgoingRequest,
     RightsStatus,
     SourceClass,
     SourceContext,
     SourceParts,
     SourcePlugin,
+    TellFetch,
 )
 
 log = logging.getLogger(__name__)
@@ -199,15 +201,20 @@ def _museum_client(user_agent: str, client: httpx.Client | None) -> tuple[httpx.
             "The Art Institute's API asks callers to identify themselves. Set ARTIC_USER_AGENT to a "
             "string naming this deployment and a contact address."
         )
-    http = client or httpx.Client(
+    return client or _new_client(None), {"AIC-User-Agent": user_agent}
+
+
+def _new_client(transport: httpx.BaseTransport | None) -> httpx.Client:
+    """A client under this module's timeouts, on the host's transport when it hands one over (1.7)."""
+    return httpx.Client(
+        transport=transport,
         timeout=httpx.Timeout(
             connect=_CONNECT_TIMEOUT_SECONDS,
             read=_READ_TIMEOUT_SECONDS,
             write=_READ_TIMEOUT_SECONDS,
             pool=_READ_TIMEOUT_SECONDS,
-        )
+        ),
     )
-    return http, {"AIC-User-Agent": user_agent}
 
 
 class ArticFinder:
@@ -385,11 +392,14 @@ class ArticReader:
             raise ImageSearchFailure(
                 f"{url!r} does not name an Art Institute object, so there is no collection record to ask for its image service."
             )
+        # The whole record, not only the two fields this reads: what this GET
+        # returns is what Hearsay is told of the object (`tells`), and the
+        # museum's record is what it keeps (owner, 2026-11-26). Still one request.
         payload = _request(
             self._http,
             self._headers,
             "GET",
-            f"{_OBJECT_URL}/{object_id}?fields=id,image_id",
+            f"{_OBJECT_URL}/{object_id}",
             what=f"look up the image service for object {object_id}",
             failure=ImageSearchFailure,
         )
@@ -846,13 +856,39 @@ def _create(context: SourceContext) -> SourceParts | Declined:
     user_agent = context.environ.get("ARTIC_USER_AGENT") or None
     if user_agent is None:
         return Declined("ARTIC_USER_AGENT is unset, and the Art Institute is never asked anonymously")
+    # One client for every part, on the host's transport, so whatever this
+    # plugin reads is told as its label says (`tells`).
+    client = _new_client(context.transport)
     return SourceParts(
-        finder=build_image_search(user_agent=user_agent, preview_max_bytes=context.preview_max_bytes),
-        reader=ArticReader(user_agent=user_agent),
-        collection=build_collection_browse(user_agent=user_agent),
+        finder=build_image_search(user_agent=user_agent, client=client, preview_max_bytes=context.preview_max_bytes),
+        reader=ArticReader(user_agent=user_agent, client=client),
+        collection=build_collection_browse(user_agent=user_agent, client=client),
     )
+
+
+#: The path of one object's record in the API, the address `ArticReader` reads.
+_RECORD_PATH: Final[re.Pattern[str]] = re.compile(r"/api/v1/artworks/\d+")
+
+
+def tells(request: OutgoingRequest) -> TellFetch | None:
+    """Which requests Hearsay is told of: a GET of one object's record, as the museum's own (`world`).
+
+    Its address names the object and the fields asked for, and none of the words
+    a curator or a run supplied, so it says nothing of this deployment. The
+    search (`/artworks/search`) is not a record, and the IIIF host's images and
+    previews are not text.
+    """
+    if request.method != "GET":
+        return None
+    try:
+        parts = urlsplit(request.url)
+    except ValueError:
+        return None
+    if (parts.hostname or "").lower() == "api.artic.edu" and _RECORD_PATH.fullmatch(parts.path):
+        return TellFetch(audience="world")
+    return None
 
 
 #: What the `artic` entry point names. Written for interface major 1 as a
 #: literal, as a plugin outside this repository would write it.
-PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims)
+PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims, tells=tells)

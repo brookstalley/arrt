@@ -163,6 +163,13 @@ curated schemes (Hearsay #47). They get a plan of their own then, and
     those pages, not Arrt.
   - Reading anything back from Hearsay.
 - **Decisions made mid-build:** *(appended while building, one line each)*
+  - 2026-11-26 (builder): Chunk 01's collision-free part was built before Wave 3 merged: the package, the 1.7 fields, the Art Institute on the transport, the command's body. The loader's tap, `API_VERSION` 1.7, the `__main__` dispatch and the outbox's construction wait for the merge, since Wave 3 edits `loading.py`, `__main__.py` and `test_source_plugins.py`.
+  - 2026-11-26 (builder): `hearsay-client` is pinned in Chunk 01, not 04, so the queue stores each payload as the client's own `Fetch.wire()` makes it and `--show` prints what will go. The archive URL sits in `[tool.uv.sources]`, because hatchling refuses a direct reference in `dependencies`.
+  - 2026-11-26 (builder): the copy decodes gzip, deflate and zstd itself, since a transport sees the body before httpx decodes it; any other encoding, or several, is not told. A response already read inside the transport is copied from its decoded content.
+  - 2026-11-26 (builder): a body closed before its end is not told, since nobody can say what the rest held. A told read carries the response's `ETag` and `Last-Modified`.
+  - 2026-11-26 (builder): the queue is `arrt.persistence.hearsay_outbox`, not a module of `arrt.library.hearsay`: only the persistence package may bind to the storage driver (`test_persistence_boundary.py`), as the kept answers file does. The tap is on that test's network allowlist, with its reason.
+  - 2026-11-26 (builder): a queue file that is damaged or of another format is never replaced (it may hold unsent items): every write is refused and counted. A failed or full queue logs once when it starts and once when it ends, not per document.
+  - 2026-11-26 (**owner ruled**, `owner-rulings.md`): the Art Institute's reader asked for `fields=id,image_id`, so the record told was two ids and a licence block (measured on object 27992). It now asks for the whole record, still one GET.
 - **Level: High** for the intake, and Medium for the tap's redirect handling,
   which is settled only by building it against the Art Institute. Chunk 01's
   verify-api questions are answered (2026-11-25, Hearsay's session from its `api-contract.md` Tell, and the
@@ -292,7 +299,7 @@ sender, the owner's inspection, the health line, and #454):
   - Record one real Art Institute record response as a fixture. None exists, and the
     Art Institute supplies most works.
 - **Depends on:** Wave 3 merged into `develop`, and `develop` merged here.
-- **Foreign API:** hearsay-client 0.2.1 (`tell/fetch`, `tell/search`)
+- **Foreign API:** hearsay-client 0.2.1 (POST /tell/fetch, POST /tell/search)
 - **Deliverables:**
   - The `arrt.library.hearsay` package: tap and queue.
   - `SourceContext.transport` and `SourcePlugin.tells` at API 1.7.

@@ -37,11 +37,14 @@ from arrt.library.registry import ItemId, Registry, RegistryUnavailable
 from arrt.library.sources.iiif import CanvasImage, ImageService, manifest_images, manifest_metadata
 from arrt.library.sources.plugin import (
     API_VERSION,
+    Audience,
     Declined,
+    OutgoingRequest,
     SourceContext,
     SourceFactory,
     SourceParts,
     SourcePlugin,
+    TellFetch,
 )
 from arrt.library.sources.reading import FetchLocator, LocatorKind, Reader
 from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass
@@ -50,6 +53,7 @@ __all__ = [
     "API_VERSION",
     "DEFAULT_PREVIEW_MAX_BYTES",
     "AcquisitionMethod",
+    "Audience",
     "BrowseQuery",
     "CanvasImage",
     "CollectionBrowse",
@@ -67,6 +71,7 @@ __all__ = [
     "LinkGone",
     "LocatorKind",
     "OfferedGroup",
+    "OutgoingRequest",
     "Reader",
     "Registry",
     "RegistryUnavailable",
@@ -76,6 +81,7 @@ __all__ = [
     "SourceFactory",
     "SourceParts",
     "SourcePlugin",
+    "TellFetch",
     "manifest_images",
     "manifest_metadata",
 ]

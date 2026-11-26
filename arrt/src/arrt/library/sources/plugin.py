@@ -15,7 +15,9 @@ to the loader.
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
+
+import httpx
 
 from arrt.library.discovery.browse import CollectionBrowse
 from arrt.library.discovery.images import Finder
@@ -75,6 +77,42 @@ class SourceContext:
     #: download, never a record. Arrt's loader hands each plugin its own, so no
     #: plugin is given another's. A plugin that needs one declines without one.
     data_dir: Path | None = None
+    #: The host's HTTP transport for this plugin (1.7), or `None`. A plugin builds
+    #: every `httpx.Client` it asks its museum with on it
+    #: (`httpx.Client(transport=context.transport)`), and the host then tells
+    #: Hearsay what the plugin's `tells` label marks. It sends each request
+    #: unchanged and answers with the museum's response unchanged; it only
+    #: copies. `None` means a client of httpx's own, exactly as before 1.7.
+    transport: httpx.BaseTransport | None = None
+
+
+#: Who may read a told document in Hearsay. `world`: the museum's own record,
+#: which says nothing of this deployment. `product`: a document whose address
+#: carries words this deployment wrote, such as a SPARQL query, so Hearsay keeps
+#: it as Arrt's own.
+Audience = Literal["world", "product"]
+
+
+@dataclass(frozen=True, slots=True)
+class OutgoingRequest:
+    """A request a plugin is about to send, as its `tells` label reads it (1.7)."""
+
+    method: str
+    url: str
+    #: The request's body as sent, or empty for a request without one.
+    body: bytes = b""
+
+
+@dataclass(frozen=True, slots=True)
+class TellFetch:
+    """A label's answer for a request that reads one record: tell what it read (1.7).
+
+    Only a GET for a record a plugin asked for by name is told this way. A
+    search's response is never told as a fetch, because a record inside it is a
+    search result.
+    """
+
+    audience: Audience
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,3 +194,12 @@ class SourcePlugin:
     #: like `claims`: declare the worst a call can take within the plugin's own
     #: bounds, because the host stops waiting there.
     deadlines: Mapping[str, float] | None = None
+    #: Which of this plugin's requests the host tells Hearsay about (1.7): a
+    #: `TellFetch` for a request that reads a record, or `None` for one that is
+    #: not told. A request the label does not mark is never told, so a plugin
+    #: without one tells nothing. Only a text response is told whatever the label
+    #: says: an image, a tile or a preview never is. Static, like `claims`, and
+    #: asked of every request the plugin sends on the host's transport, so it
+    #: must be cheap. A label that raises tells nothing about that request, and
+    #: the request goes on.
+    tells: Callable[[OutgoingRequest], TellFetch | None] | None = None

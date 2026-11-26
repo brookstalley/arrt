@@ -274,6 +274,7 @@ dependencies = [
     { name = "3tears-langgraph" },
     { name = "3tears-models" },
     { name = "fastapi" },
+    { name = "hearsay-client" },
     { name = "httpx" },
     { name = "langchain" },
     { name = "langchain-core" },
@@ -309,6 +310,7 @@ requires-dist = [
     { name = "3tears-langgraph", specifier = "==0.65.0" },
     { name = "3tears-models", specifier = "==0.65.0" },
     { name = "fastapi" },
+    { name = "hearsay-client", url = "https://github.com/brookstalley/hearsay-client/archive/1cc664d1bcfaca28440da72b83348dc9bbd3347b.tar.gz" },
     { name = "httpx" },
     { name = "langchain" },
     { name = "langchain-core" },
@@ -771,6 +773,18 @@ sdist = { url = "https://files.pythonhosted.org/packages/01/ee/02a2c011bdab74c6f
 wheels = [
     { url = "https://files.pythonhosted.org/packages/04/4b/29cac41a4d98d144bf5f6d33995617b185d14b22401f75ca86f384e87ff1/h11-0.16.0-py3-none-any.whl", hash = "sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86", size = 37515, upload-time = "2025-04-24T03:35:24.344Z" },
 ]
+
+[[package]]
+name = "hearsay-client"
+version = "0.2.1"
+source = { url = "https://github.com/brookstalley/hearsay-client/archive/1cc664d1bcfaca28440da72b83348dc9bbd3347b.tar.gz" }
+dependencies = [
+    { name = "httpx" },
+]
+sdist = { hash = "sha256:775d16b3cca35f59016c915e5f27bce2983f840a5fb0241c72d3b6037b2be11b" }
+
+[package.metadata]
+requires-dist = [{ name = "httpx", specifier = ">=0.27" }]
 
 [[package]]
 name = "httpcore"

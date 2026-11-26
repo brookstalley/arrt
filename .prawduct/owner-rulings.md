@@ -4,6 +4,15 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-26: the Art Institute's reader asks for the whole record (#451)
+
+Building Chunk 01, a live read of object 27992 showed that the reader asked the
+museum for `fields=id,image_id`, so the record told to Hearsay would be two ids
+and a licence block. The advisor recommended asking for the whole record, still
+one GET. The owner: "yes agreed on asking for the whole record". Where it
+landed: `ArticReader.read` in `arrt/src/arrt/library/sources/artic.py`, and
+`build-plan-hearsay-tell.md` § Goals, decisions made mid-build.
+
 ## 2026-11-26: what Hearsay takes from Arrt, and for how long (relayed)
 
 Ruled in Hearsay's session, where the owner said "yes to all the recommendations"
