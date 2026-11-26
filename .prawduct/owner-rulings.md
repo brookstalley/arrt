@@ -4,6 +4,29 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-26: what Hearsay takes from Arrt, and for how long (relayed)
+
+Ruled in Hearsay's session, where the owner said "yes to all the recommendations"
+of Hearsay's contributor proposal (Hearsay's private `docs/decisions/contributors.md`).
+Hearsay's session relayed the parts that bind Arrt on 2026-11-26. The owner's own
+words are in that file; ask Hearsay's session for a section.
+
+1. **Arrt keeps each body it sends**, and replays them after a production reset of
+   Hearsay, until Hearsay's data is kept for good. `build-plan-hearsay-tell.md`'s
+   queue keeps sent items for this, with a replay command.
+2. **Arrt's judgements wait.** "Record R is, or isn't, work W" waits until a
+   product's own statements resolve through curated schemes (Hearsay #47).
+3. **What goes is museum records and what discovery learns, and nothing else.** The
+   household's intents, rationales, verdicts and taste never go.
+4. **"Keep only until after the demo" means keep-only.** Hearsay keeps what it is
+   told and deletes nothing afterwards.
+5. **The client is `hearsay-client` 0.2.1** (`1cc664d1`): 0.2.0 plus `py.typed`, for
+   contract 1.1.
+
+On Hearsay's side: each mapping lists the products whose fetches it reads, approved
+with the mapping, and a museum mapping will name `arrt`. Registering a product stays
+an operator step.
+
 ## 2026-11-25: how Arrt tells Hearsay (#451)
 
 Three recommendations put to the owner while #451's requirements were written, after

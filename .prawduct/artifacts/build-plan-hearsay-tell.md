@@ -59,9 +59,11 @@ before anything is sent, and there is no backfill (#454).
 
 This plan builds the part Hearsay can take today: **fetches and searches**, through
 `POST /tell/fetch` and `POST /tell/search` (Hearsay contract 1.1, `hearsay-client`
-0.2.0). Arrt's own statements, such as "record R is work W" and phase 1's proposals,
-wait for `POST /tell/statements` (contract 1.2). That gets a plan of its own once it
-ships, and `/tell/witnessed` is not used as a stand-in.
+0.2.1). Arrt's own statements, such as "record R is work W" and phase 1's proposals,
+wait. Telling them needs `POST /tell/statements` (contract 1.2), and the owner ruled
+on 2026-11-26 that judgements wait until a product's own statements resolve through
+curated schemes (Hearsay #47). They get a plan of their own then, and
+`/tell/witnessed` is not used as a stand-in.
 
 **Code starts after audit Wave 3 merges to `develop`.** Wave 3 changes
 `library/sources/loading.py` and `nga.py`, so merge `develop` into this branch first.
@@ -83,7 +85,7 @@ ships, and `/tell/witnessed` is not used as a stand-in.
   - **Only text documents are told.** Images, tiles and previews are never told.
   - **A request no plugin labels is not told.**
 - **Architecture: what must stay possible.**
-  - Arrt's statements, once contract 1.2 ships: the sender and the queue take a third
+  - Arrt's statements, once Hearsay can take them: the sender and the queue take a third
     kind of item without being redesigned.
   - Hearsay's CSV intake (Hearsay #47), so the National Gallery of Art's open data can
     be told later.
@@ -121,30 +123,58 @@ ships, and `/tell/witnessed` is not used as a stand-in.
   - **A third-party plugin is not covered.** One that does not build its HTTP client on
     the host's transport is not told (owner, ruling 1). All ten plugins today are
     in-tree.
-  - **The queue is not backed up.** Losing the disk loses documents not yet sent.
-    Revisit if sending is ever off for long.
-  - **Only successful reads are told.** *Inferred:* told outcomes are `read` only in
-    this plan. A 404 or 410 is not told unless verify-api (Chunk 01, step 0) finds an
-    outcome Hearsay defines for "not there", in which case Chunk 03 tells it.
-  - **A queue size cap.** *Mine, and offered as removable:* a cap of 512 MiB, past
-    which new items are refused and counted (`hearsay.queue_full`), so a sender left
-    off for months cannot fill the NAS. Drop it if you'd rather the queue grow without
-    a bound.
+  - **The queue is not backed up.** Losing the disk loses documents not yet sent,
+    and the kept bodies a replay would resend. Hearsay still holds what was sent,
+    unless it is reset in the same window. Revisit if sending is ever off for long,
+    or before a planned Hearsay reset.
+  - **Reads, and records the museum says are gone, are told; no other failure is.**
+    Hearsay's outcomes are `read`, `refused`, `failed`, `timed_out` and
+    `not_attempted`, and only `read` carries a document. It has no outcome for "not
+    there". So a 404 or 410 on a labelled record GET is told as `failed`, with Arrt's
+    own reason ("HTTP 410 Gone"), which Hearsay stores as Arrt's text and never
+    interprets. "The record is gone" as a claim is Hearsay's later work (#47).
+    *Mine:* other failures (timeouts, 5xx, refusals) are not told, because they say
+    more about the network than about the record. Revisit if Hearsay asks for them.
+  - **A queue size cap.** *Mine, and offered as removable:* a cap of 512 MiB on
+    items still waiting, past which new items are refused and counted
+    (`hearsay.queue_full`), so a sender left off for months cannot fill the NAS. Kept
+    sent items do not count against it. Their total size is on the health line, and
+    they are dropped only when the owner says Hearsay's data is kept for good. Drop
+    the cap if you'd rather the queue grow without a bound.
+- **What never goes** (owner, 2026-11-26, relayed by Hearsay's session): the
+  household's intents, rationales, verdicts or taste. Only museum records and what
+  discovery learns go. So no taste verdict, rejection reason or watch text is
+  queued. A search carries the query Arrt sent the museum, and nothing about why it
+  was asked.
 - **Out of scope.**
-  - Arrt's statements (contract 1.2).
+  - Arrt's statements and judgements ("record R is, or isn't, work W"). These wait
+    until a product's own statements resolve through curated schemes (Hearsay #47),
+    not only for contract 1.2.
   - The backfill (#454).
   - The National Gallery's CSVs (Hearsay #47).
   - OpenRouter's calls, and the pages phase 1's web search read: OpenRouter fetched
     those pages, not Arrt.
   - Reading anything back from Hearsay.
 - **Decisions made mid-build:** *(appended while building, one line each)*
-- **Level: Medium.** What would raise it: Chunk 01's verify-api, which pins four
-  things.
-  - What `Fetch.search` holds: a search event id or something else.
-  - The outcome values `tell/fetch` accepts.
-  - Whether `hearsay-client` ships type information mypy can read. It has no
-    `py.typed` at 0.2.0.
-  - Whether the server image's build can install a git dependency.
+- **Level: High** for the intake, and Medium for the tap's redirect handling,
+  which is settled only by building it against the Art Institute. Chunk 01's
+  verify-api questions are answered (2026-11-25, Hearsay's session from its `api-contract.md` Tell, and the
+  Dockerfile).
+  - **`Fetch.search`** holds the `event` id that Arrt's own `tell/search` answered
+    with (`SearchTold.event`). It is optional, but Hearsay never edits what it has
+    kept, so a fetch sent without it stays unlinked for good. The sender therefore
+    sends a search and waits for its answer before the fetches linked to it. It
+    fills in `search` from that answer, and sends a fetch unlinked only when its
+    search's tell has been refused for good.
+  - **Outcomes:** as in § Tradeoffs accepted.
+  - **The image build has no `git`.** The Dockerfile's stages install none, and its
+    test stage should reach no network. A `git+https` pin would need `git` for uv to
+    fetch it. So the client is pinned as GitHub's archive of the commit
+    (`https://github.com/brookstalley/hearsay-client/archive/<sha>.tar.gz`), which uv
+    fetches over HTTPS and hashes in `uv.lock`.
+  - **Types.** 0.2.0 had no `py.typed`. The owner approved 0.2.1 (2026-11-26), which
+    is 0.2.0 plus the marker, still for contract 1.1, and passes `mypy --strict` on its
+    own source. The pin is `1cc664d1bcfaca28440da72b83348dc9bbd3347b`.
 
 ## Design
 
@@ -187,9 +217,12 @@ sender, the owner's inspection, the health line, and #454):
    acts, and never retried on their own.
 4. Each item's idempotency key, minted when it is queued and stable across restarts
    and retries.
-5. That a sent item is gone. A sent row is deleted once Hearsay answers, and a running
-   count is kept. *Inferred:* no history of sent items is needed, because Hearsay is
-   the record of them.
+5. What was sent, with Hearsay's answer (its ids and the store state), so every sent
+   item can be sent again after a production reset of Hearsay. **Sent items are kept,
+   bodies included**, until the owner says Hearsay's data is kept for good (owner,
+   2026-11-26, relayed by Hearsay's session; `owner-rulings.md`). A replay sends each
+   kept item again, in its original order, with its original idempotency key. A
+   search's new event id is written into the fetches linked to it before they go.
 
 ### The sender
 
@@ -214,7 +247,8 @@ sender, the owner's inspection, the health line, and #454):
   sending is on.
 - **A command,** `uv run python -m arrt hearsay`, prints the summary and, with
   `--show N`, the next N payloads exactly as they would be sent. This is how the owner
-  looks before turning sending on.
+  looks before turning sending on. `hearsay replay` marks every sent item waiting
+  again, after the owner says Hearsay's production store was reset.
 
 ### New structural context
 
@@ -238,7 +272,7 @@ sender, the owner's inspection, the health line, and #454):
   - Record one real Art Institute record response as a fixture. None exists, and the
     Art Institute supplies most works.
 - **Depends on:** Wave 3 merged into `develop`, and `develop` merged here.
-- **Foreign API:** hearsay-client 0.2.0 (`tell/fetch`, `tell/search`)
+- **Foreign API:** hearsay-client 0.2.1 (`tell/fetch`, `tell/search`)
 - **Deliverables:**
   - The `arrt.library.hearsay` package: tap and queue.
   - `SourceContext.transport` and `SourcePlugin.tells` at API 1.7.
@@ -258,10 +292,9 @@ sender, the owner's inspection, the health line, and #454):
     queue.
   - `python -m arrt hearsay --show 1` prints it as it would be sent.
 - **Done when:**
-  0. verify-api: read `hearsay-client` 643291af at the pinned commit, and ask Hearsay's
-     session for the contract's definitions of `Fetch.search` and the fetch `outcome`
-     values. Record the answers in this plan's Goals. Check mypy against the client,
-     and whether a git dependency installs in the image's build stage.
+  0. verify-api: answered on 2026-11-25 and 2026-11-26 (Goals, Level). What is left
+     is to read `hearsay-client` 0.2.1 at `1cc664d1` and check that mypy passes on
+     Arrt's calls into it.
   1. Acceptance criteria met, and the curation and governance suites pass
   2. `/prawduct:critic` run and blocking findings resolved
   3. Committed
@@ -315,14 +348,16 @@ sender, the owner's inspection, the health line, and #454):
 ### Chunk 04: The sender, its configuration, and the health line
 
 - **Description:**
-  - Pin `hearsay-client` by commit in `arrt/pyproject.toml`.
+  - Pin `hearsay-client` 0.2.1 by its commit's GitHub archive in `arrt/pyproject.toml`
+    (`1cc664d1bcfaca28440da72b83348dc9bbd3347b`; Goals, Level, says why an archive
+    rather than `git+https`).
   - Read the four variables and refuse partial configuration by name.
   - Register the readers, then drain the queue in order, with backoff and refusals as
     in § Design.
   - Add one health signal.
   - Sending stays off by default.
 - **Depends on:** Chunk 01, and verify-api's answers.
-- **Foreign API:** hearsay-client 0.2.0
+- **Foreign API:** hearsay-client 0.2.1
 - **Visual change:** yes. The health line needs a look on the Status page at phone
   and desktop width.
 - **Deliverables:**
@@ -338,6 +373,8 @@ sender, the owner's inspection, the health line, and #454):
   - Retryable and unreachable: kept and retried.
   - Refused: kept, with its code, and not retried.
   - Restart mid-drain: the same key, and nothing sent twice.
+  - Replay: every kept item goes again in order with its original key, and a fetch
+    carries its search's new event id.
   - Partial configuration: refused by name.
   - The key never appears in a log line. Seed a key and grep the captured logs.
   - Run the browser tests for Status, and the two curation guards CLAUDE.md names.
