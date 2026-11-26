@@ -727,7 +727,7 @@ class TestARegistryRowIsFoldedIntoItsHeldTwin:
 
 
 class TestAWorkWaitingForReviewIsMarked:
-    """#275: a work a run found and that waits for a verdict reads *Waiting for review*, not *Not held*.
+    """A work a run found and that waits for a verdict reads *Waiting for review*, not *Not held*.
 
     Each row names the run whose review it waits on and the work there. A work
     already held is held, not waiting; a work given a verdict waits no longer.

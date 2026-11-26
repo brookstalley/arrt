@@ -158,7 +158,7 @@ def create_app(
             log.info("backing up the catalogue every %ds", backup_interval_seconds)
         try:
             async with session_manager.run():
-                log.info("curation plane ready; MCP server mounted at %s", MCP_PATH)
+                log.info("server ready; MCP server mounted at %s", MCP_PATH)
                 yield
         finally:
             for halt in reversed(halts):

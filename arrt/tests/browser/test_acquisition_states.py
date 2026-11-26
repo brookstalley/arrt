@@ -497,7 +497,7 @@ def _said(store, work, outcome, detail, *, failures=1, plugin="artic"):
 
 
 def test_works_that_could_not_be_asked_at_one_museum_are_one_group_labelled_by_it(ui, accepted, store):
-    """#318: two wordings of one cause were two groups. The group says what the fetches said, and where."""
+    """Two wordings of one cause were two groups. The group says what the fetches said, and where."""
     for title, said in (("First", "Art Institute answered 503"), ("Second", "Art Institute took 240 s")):
         _said(store, accepted(title), FetchOutcome.UNASKED, f"the plugin could not read this source: {said}")
 

@@ -677,7 +677,7 @@ def test_two_walls_hanging_one_theme_never_show_a_work_at_the_same_moment(displa
 
 
 def test_two_walls_sharing_two_works_each_show_both_and_never_at_once(display, mastered, theme_of, wall_id, wall_settings, feed):
-    """#350: kept off every wall and allowed again, the walls republish one after the other.
+    """Kept off every wall and allowed again, the walls republish one after the other.
 
     Each wall used to be rebuilt against the other's single-work schedule, which
     left one showing `a` and the other `b` for the whole horizon, every roll
@@ -796,7 +796,7 @@ def test_a_neighbour_whose_other_work_a_third_wall_holds_is_not_stepped_onto(dis
 def test_a_wall_at_a_quicker_pace_than_its_neighbour_takes_turns_inside_the_neighbours_slots(
     display, mastered, theme_of, wall_id, wall_settings, feed
 ):
-    """#374, case A: the hall changes every half hour, the study every hour, and they share only `a` and `b`.
+    """Case A: the hall changes every half hour, the study every hour, and they share only `a` and `b`.
 
     Built first, the hall alternated the two every half hour, and every hour-long
     slot on the study then spanned one of each. Built after the study, the hall
@@ -992,7 +992,7 @@ def test_every_wall_of_one_pass_is_scheduled_from_one_instant(display, mastered,
 def test_a_neighbour_with_a_work_to_spare_leaves_the_shared_one_to_the_neighbour_without(
     display, mastered, theme_of, wall_id, feed, first_by_id
 ):
-    """#374, case B: the hall holds `x` and `y`; one neighbour `x`, `w` and `v`; the other `y` and `w`.
+    """Case B: the hall holds `x` and `y`; one neighbour `x`, `w` and `v`; the other `y` and `w`.
 
     The neighbours are rebuilt one after the other, in id order. When the one
     with three works came first, it took `w` while the hall showed `y`, which

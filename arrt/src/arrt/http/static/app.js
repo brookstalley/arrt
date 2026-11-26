@@ -163,8 +163,10 @@ const ROUTES = {
   search: { render: viewSearch, opensFrom: "collection", title: "Search results", returnLabel: "Search results", returnParam: "q", returnFor: ["work", "artist", "topic", "theme"] },
   // One topic, browsed like a genre, reached from Library › Topics, the top
   // bar's dropdown, or a search on the Topics page, and returned to Topics by a
-  // bookmark. Its own route rather than an id on `topics`: it is
-  // addressed `#topic/<qid>`.
+  // bookmark. Its own route rather than an id on `topics`: it is a
+  // detail screen, which needs `detail`, `opensFrom` and `returnFor` and a title
+  // of its own, and `topics` is the list page it opens from. It is addressed
+  // `#topic/<qid>`.
   topic: { render: viewTopic, detail: true, opensFrom: "topics", title: "Topic", thing: "topic", returnLabel: "Topic", returnFor: ["work", "artist", "topic", "search"] },
   // A Get is listed under Activity, so a bookmark to one returns to Queue. A
   // Get and its Review share that default because they are one Get's two

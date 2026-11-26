@@ -409,7 +409,7 @@ def test_a_sources_hit_rate_is_over_what_it_answered_and_its_latency_is_the_medi
 
 
 def test_the_three_columns_survive_the_process_that_wrote_them(tmp_path):
-    """#313's "survive a restart": the figures are read from the record, so a reopened file gives the same."""
+    """The figures survive a restart: they are read from the record, so a reopened file gives the same."""
     path = tmp_path / "catalogue.sqlite"
     writer = SqliteDiscovery(open_catalogue_file(path))
     _seed_the_three_columns_case(writer)

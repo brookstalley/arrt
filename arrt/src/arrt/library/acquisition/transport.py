@@ -92,4 +92,4 @@ def no_transport(_url: str) -> Never:
     so it must not look like a source failure — which a silently empty stream
     would.
     """
-    raise ServiceError("No HTTP transport is wired for direct fetches; the plane was assembled without one.")
+    raise ServiceError("No HTTP transport is wired for direct fetches; the server was assembled without one.")

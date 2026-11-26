@@ -1,6 +1,6 @@
 """The shared rules a page is laid out by, and the pages at a phone's width.
 
-Rows, gaps and type drift in a few shared rules, not page by
+Rows, gaps and type go wrong in a few shared rules, not page by
 page: a row aligning text to its button's bottom edge, a tile's title taking a
 heading's margin inside a panel, its badge floating to the next row's picture,
 three gaps under a page's name, every quiet act gilt in dark, prose running the

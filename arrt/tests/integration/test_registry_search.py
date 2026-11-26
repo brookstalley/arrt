@@ -109,7 +109,7 @@ def test_an_unheld_match_carries_no_library_ids(http, held):
 
 
 def test_a_held_artist_and_work_carrying_no_qid_are_one_row_each(http, store):
-    """#275 as the seeded library meets it: Dalí and *The Persistence of Memory* are held, with no QID.
+    """As the seeded library meets it: Dalí and *The Persistence of Memory* are held, with no QID.
 
     By name and life dates, and by title and artist, they are the registry's rows,
     so neither is offered again as not held. The work's maker is the same item as
