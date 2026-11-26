@@ -46,7 +46,7 @@ type-checked with the source (`[tool.mypy] files` in `arrt/pyproject.toml`). The
 Player's test is another marker of the same directory
 (§ The real-Player test).
 
-**That suite runs across cores** — `-n auto` is in the curation plane's
+**That suite runs across cores** — `-n auto` is in `arrt/pyproject.toml`'s
 `addopts`, so `uv run pytest` is already parallel (118s → 21s, measured
 2026-08-05). **To debug a failure, run it here with `uv run pytest … -n0`**:
 workers interleave output and a `pdb` breakpoint has no terminal to stop in.
@@ -197,7 +197,7 @@ curation and contract suites on GitHub's runner with uv, without testament, afte
 lint the job always runs there: one step a suite, each naming only its suite to
 `pool_or_fallback.py fallback`, which runs that suite's own command and selection
 from `.testament.toml`, less the manifest's `-n 0` (testament is the parallelism on
-the pool; here the curation plane's addopts give `-n auto`, as before), and writes
+the pool; here `arrt/pyproject.toml`'s addopts give `-n auto`, as before), and writes
 the report named for it. A change to a suite's selection reaches the fallback with no
 edit to `tests.yml`; a suite added to the manifest is owed a step there, or is named
 as left out, or `tests/test_ci_fallback.py` fails. Two suites do not run there: the
@@ -560,7 +560,7 @@ them; it reaches nothing else, and no paid service: the server runs with every
 name `.env.example` declares set blank and no `.env` read (`arrt/tests/system/conftest.py`
 starts it through `arrt/tools/ux_walk.py`'s `synthetic_environment` and launcher, which
 `arrt/tests/unit/test_ux_walk_isolation.py` holds), and the Player inherits nothing but
-`PATH`. That is why the curation plane's addopts deselect it, with the live suites'
+`PATH`. That is why `arrt/pyproject.toml`'s addopts deselect it, with the live suites'
 reason, and why **it is a testament suite of its own, `player`** (`.testament.toml`:
 the curation suite's command with `-m player_e2e`, selecting the one file).
 

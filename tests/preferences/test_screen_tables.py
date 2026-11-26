@@ -369,7 +369,7 @@ class TestTheGuardCanFail:
             test_every_route_has_a_name()
 
     def test_it_catches_a_contextual_enumeration_that_drifted(self, monkeypatch: pytest.MonkeyPatch):
-        """The fourth surface, and the one #148 found drifted with the tables."""
+        """The fourth surface, which has drifted with the tables before."""
         monkeypatch.setattr(
             sys.modules[__name__],
             "routes",
