@@ -144,8 +144,15 @@ curated schemes (Hearsay #47). They get a plan of their own then, and
 - **What never goes** (owner, 2026-11-26, relayed by Hearsay's session): the
   household's intents, rationales, verdicts or taste. Only museum records and what
   discovery learns go. So no taste verdict, rejection reason or watch text is
-  queued. A search carries the query Arrt sent the museum, and nothing about why it
-  was asked.
+  queued. Hearsay confirmed the line for searches (its proposal's question 6,
+  2026-11-26). A search is in Arrt's own audience only, and its query is kept as
+  erasable scoped text, so a household's words inside a query are allowed.
+  - **Sent:** the query exactly as the museum received it ("Hilma af Klint"), the
+    provider, the scope and the results.
+  - **Never sent:** why it was asked, which Watch or request it came from, phase 1's
+    rationale, or anything tying it to a household member.
+  - **Never rewritten:** a phrase the museum never received is never put in the
+    query. Hearsay matches searches exactly on provider, query and scope.
 - **Out of scope.**
   - Arrt's statements and judgements ("record R is, or isn't, work W"). These wait
     until a product's own statements resolve through curated schemes (Hearsay #47),
@@ -198,12 +205,25 @@ curated schemes (Hearsay #47). They get a plan of their own then, and
   - `url_requested`: the URL the plugin asked for.
   - `url_final`: where the body came from. Only the Art Institute's client follows
     redirects today.
-- **Searches.** The host's wrapper around `find_images` and `browse` (`loading.py`)
-  queues one Search per call, whether it found something, nothing, or failed.
-  - The search carries the provider, the query as text, the structured query as
-    `scope`, and each result's rank, URL and title.
+- **Searches.** The query must be what the museum received, and only the plugin
+  knows that. The host's `ImageQuery` is Arrt's request to the plugin, and each
+  plugin turns it into its own museum query: URL parameters, an Elasticsearch body,
+  or SPARQL. So the query is read off the request:
+  - A plugin's label marks its search requests `search`.
+  - It names how the query text and the scope are read from that request (a URL
+    parameter, or the POST body).
+  - The tap captures them as the request goes out.
+  - The host's wrapper around `find_images` and `browse` (`loading.py`) pairs those
+    requests with the call's answer, and queues one Search per museum search request.
+    A call that ends with no answer, empty or failed, is queued too.
+  - Each result carries its rank, URL and title.
   - A fetch made while that call runs carries a link to the search's queue row. The
     sender turns the link into Hearsay's id.
+  - **Open, settled by building it (Level Medium for this part):** how results are
+    attributed when one call makes several search requests (paging, or the Art
+    Institute's surname recovery). *Inferred default:* each result goes to the
+    request whose response it came from, and the host never splits a merged list by
+    guesswork. A result it cannot attribute is counted and not told.
 
 ### The queue (`ART_ROOT/hearsay/outbox.sqlite`, its own file)
 
@@ -302,15 +322,20 @@ sender, the owner's inspection, the health line, and #454):
 ### Chunk 02: Searches
 
 - **Description:**
-  - The host's wrapper around `find_images` and `browse` queues a Search per call,
-    including an empty or failed one. The Art Institute's POST search is told as its
-    query text, its structured query and its results.
+  - Search labels and the query reader for the Art Institute, whose POST body is the
+    structured query.
+  - The `loading.py` wrapper queues one Search per museum search request, with the
+    query exactly as sent, including an empty or failed one.
   - Fetches made during the call carry the search's link.
 - **Depends on:** Chunk 01
 - **Deliverables:** search items in the queue and their links from fetches, in the
   `loading.py` wrapper.
 - **Tests:**
   - One search with results, one with none, one that failed, and one past its deadline.
+  - The told query and scope equal the bytes the museum's request carried, compared
+    against the request the mock transport received, not against the `ImageQuery`.
+  - Nothing from the call's caller (the Watch, the request, phase 1's text) reaches
+    the queued search: seed a marker string in each and assert it is absent.
   - A record GET inside a search call is linked; one outside a search call is not.
   - The raw POST response is never queued as a fetch.
   - A search result with no title follows `SearchResult`'s rule that a title is
