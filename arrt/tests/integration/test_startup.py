@@ -649,7 +649,7 @@ def test_the_registry_pages_answer_from_what_the_last_process_kept(tmp_path, mon
             answered.append(services.artists.similar("Q43270"))
             return object()
 
-        monkeypatch.setattr(entry_point, "_registry", lambda settings: registry)
+        monkeypatch.setattr(entry_point, "_registry", lambda settings, outbox: registry)
         monkeypatch.setattr(entry_point, "create_app", capture)
         monkeypatch.setattr(entry_point.uvicorn, "run", lambda app, **kwargs: None)
         entry_point.main()

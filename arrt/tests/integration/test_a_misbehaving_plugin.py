@@ -628,10 +628,10 @@ def test_every_sentence_and_field_naming_a_plugin_from_outside_names_the_museum_
 
 
 @pytest.mark.parametrize("plugin_names", [("newer", "steady")])
-def test_a_plugin_needing_interface_1_7_is_refused_at_load_by_name_and_the_get_goes_on(http, plugin):
+def test_a_plugin_needing_interface_1_8_is_refused_at_load_by_name_and_the_get_goes_on(http, plugin):
     view = finished(http, start_get(http, HELD))
 
     assert view["run"]["status"] == "completed", view["run"]
     steady_still_answers(http, view)
     newer = in_settings(http, "newer")
-    assert (newer["state"], newer["reason"]) == ("failed", "it needs source interface 1.7, and this Arrt is 1.6")
+    assert (newer["state"], newer["reason"]) == ("failed", "it needs source interface 1.8, and this Arrt is 1.7")

@@ -111,12 +111,17 @@ configured the plugin.
   also load on an older Arrt, and decline when you need it and it is `None`.
 
 `api_major` is the interface major the plugin was written for. Today that is
-`1` (`API_VERSION` is `(1, 6)`). Arrt refuses a plugin written for another major,
+`1` (`API_VERSION` is `(1, 7)`). Arrt refuses a plugin written for another major,
 by name, and loads one written for an older minor, because a minor only adds
 optional capabilities. 1.1 added `ImageQuery.pages`, 1.2 `SourceContext.data_dir`,
 1.3 the IIIF parsers (§ Reading IIIF), 1.4 `SourcePlugin.museum`, 1.5
-`SourcePlugin.api_minor` and `SourcePlugin.deadlines`, and 1.6 `LinkGone`
-(§ Answers).
+`SourcePlugin.api_minor` and `SourcePlugin.deadlines`, 1.6 `LinkGone`
+(§ Answers), and 1.7 `SourceContext.transport` and `SourcePlugin.tells`: build
+every `httpx.Client` you ask your holder with on `context.transport`, and the
+host tells Heresay what your `tells` label marks (a `TellFetch` for a GET of one
+record, a `TellSearch` for a search, `None` for anything else). A label is asked
+of every request, so keep it cheap; it never marks a request whose address
+carries a key or another secret, since the address is told whole.
 
 ## Import from `arrt.library.sources` and nothing else
 

@@ -28,6 +28,7 @@ from arrt.library.registry import CommonsFile, ItemId, RegistryCreator, Registry
 from arrt.library.registry import wikidata as registry_wikidata
 from arrt.library.sources import (
     API_VERSION,
+    Declined,
     ImageQuery,
     OutgoingRequest,
     SourceContext,
@@ -518,3 +519,145 @@ def test_a_search_whose_request_cannot_be_read_as_it_was_sent_is_not_told_and_go
     [said] = [r for r in caplog.records if getattr(r, "event", "").startswith("heresay.")]
     assert said.event == "heresay.search_not_told"
     assert reason in said.reason
+
+
+# -- the loader hands each plugin its tap ---------------------------------------------
+
+
+class _Entry:
+    """An entry point whose `load` returns a plugin built inside the test."""
+
+    def __init__(self, name: str, plugin: object) -> None:
+        self.name = name
+        self._plugin = plugin
+
+    def load(self) -> object:
+        return self._plugin
+
+
+def test_the_loader_hands_each_built_in_with_a_label_a_tap_of_its_own_built_from_its_name_and_label(tmp_path):
+    from arrt.library.sources.loading import load_sources
+
+    built: list[tuple[str, object, object]] = []
+
+    def tap(source, label):
+        transport = httpx.MockTransport(lambda request: httpx.Response(599))
+        built.append((source, label, transport))
+        return transport
+
+    load_sources(
+        SourceContext(environ=ENVIRON, user_agent="arrt-test", preview_max_bytes=1 << 20, registry=FakeRegistry()),
+        data_root=tmp_path / "sources",
+        tap=tap,
+    )
+
+    labelled = {name for name, entry in ENTRY_POINTS.items() if entry.load().tells is not None}
+    assert {source for source, _, _ in built} == labelled
+    assert len(built) == len(labelled), "each plugin was handed one tap, built once"
+    assert all(label is ENTRY_POINTS[source].load().tells for source, label, _ in built)
+    assert len({id(transport) for _, _, transport in built}) == len(built), "no two plugins share a transport"
+    assert "wikidata" not in labelled, "the plugin that asks only the registry has no label, so no tap"
+
+
+def test_a_plugin_with_a_label_is_built_on_the_transport_the_tap_made_for_it():
+    from arrt.library.sources.loading import load_sources
+
+    handed: list[object] = []
+    made: list[object] = []
+
+    def factory(context):
+        handed.append(context.transport)
+        return Declined("captured what it was handed")
+
+    def tap(source, label):
+        made.append(httpx.MockTransport(lambda request: httpx.Response(599)))
+        return made[-1]
+
+    labelled = SourcePlugin(api_major=1, create=factory, tells=lambda request: None)
+    unlabelled = SourcePlugin(api_major=1, create=factory)
+
+    load_sources(
+        SourceContext(environ={}, user_agent="arrt-test", preview_max_bytes=1),
+        entry_points=[_Entry("labelled", labelled), _Entry("unlabelled", unlabelled)],  # type: ignore[list-item]
+        tap=tap,
+    )
+
+    assert len(made) == 1
+    assert handed == [made[0], None], "the labelled plugin is handed its tap's transport, the other the context's own"
+
+
+def test_the_servers_wiring_tells_the_deployments_queue_what_a_museum_plugin_reads(tmp_path, monkeypatch):
+    """Through `_sources`, as `python -m arrt` builds its roster: a record the Art Institute's reader reads lands in the queue."""
+    from types import SimpleNamespace
+
+    from arrt.__main__ import _sources
+    from arrt.defaults import DEFAULT_SOURCE_ORDER
+    from arrt.library.heresay import tap as tap_module
+
+    record = (FIXTURES / "artic" / "object_27992_record.json").read_bytes()
+    # The network under every tap the wiring builds: the museum, as recorded.
+    monkeypatch.setattr(
+        tap_module.httpx,
+        "HTTPTransport",
+        lambda: httpx.MockTransport(
+            lambda request: httpx.Response(200, content=record, headers={"content-type": "application/json"})
+        ),
+    )
+    monkeypatch.setenv("ARTIC_USER_AGENT", "arrt-test (test@example.org)")
+    settings = SimpleNamespace(
+        acquisition_user_agent="arrt-test",
+        preview_max_bytes=1 << 20,
+        source_order=DEFAULT_SOURCE_ORDER,
+        source_data_path=tmp_path / "sources",
+    )
+    outbox = Outbox.under(tmp_path / "art")
+    page = "https://www.artic.edu/artworks/27992/a-sunday-on-la-grande-jatte-1884"
+
+    roster = _sources(settings, None, outbox)
+    roster.route(page).reader.read(page)
+
+    [item] = queued(outbox)
+    assert (item.kind, item.source, item.payload["url_requested"]) == (
+        Kind.FETCH,
+        "artic",
+        "https://api.artic.edu/api/v1/artworks/27992",
+    )
+    outbox.close()
+
+
+def test_a_plugin_whose_label_cannot_be_asked_is_refused_at_load_by_name_and_its_factory_never_runs():
+    from arrt.library.sources.loading import load_sources
+
+    def factory(context):
+        raise AssertionError("a plugin refused at load had its factory called")
+
+    plugin = SourcePlugin(api_major=1, create=factory, tells="every record")  # type: ignore[arg-type]
+
+    roster = load_sources(
+        SourceContext(environ={}, user_agent="arrt-test", preview_max_bytes=1),
+        entry_points=[_Entry("labelled", plugin)],  # type: ignore[list-item]
+        tap=lambda source, label: httpx.MockTransport(lambda request: httpx.Response(599)),
+    )
+
+    [reading] = roster.observe()
+    assert (reading.state.value, reading.reason) == ("failed", "its tells label is a str, which cannot be asked of a request")
+
+
+# -- `python -m arrt heresay` ------------------------------------------------------------
+
+
+def test_python_m_arrt_heresay_reads_the_queue_of_the_deployment_its_art_root_names(tmp_path, monkeypatch, capsys):
+    from arrt.__main__ import main
+
+    art_root = tmp_path / "art"
+    art_root.mkdir()
+    monkeypatch.setenv("ART_ROOT", str(art_root))
+    queue = Outbox.under(art_root)
+    queue.put(Kind.FETCH, source="artic", payload={"marker": "the one item waiting"})
+    queue.close()
+
+    with pytest.raises(SystemExit) as ended:
+        main(["heresay", "--show", "1"])
+
+    assert ended.value.code == 0
+    assert "the one item waiting" in capsys.readouterr().out

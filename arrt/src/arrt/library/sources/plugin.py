@@ -43,7 +43,12 @@ from arrt.library.sources.reading import Reader
 #: page is gone, which settles the work for that source where "could not be
 #: asked" would have it asked again for ever. A plugin written for 1.5 never
 #: raises it, and is treated exactly as before.
-API_VERSION: Final[tuple[int, int]] = (1, 6)
+#: 1.7 added `SourceContext.transport`, the host's HTTP transport, and
+#: `SourcePlugin.tells`, a label saying which requests the host tells Heresay of
+#: (`TellFetch`, `TellSearch`, with `SearchHit` for a search's results, read off
+#: `OutgoingRequest`). A plugin written for 1.6 builds its own clients and is told
+#: of nothing, exactly as before.
+API_VERSION: Final[tuple[int, int]] = (1, 7)
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,6 +159,14 @@ class TellSearch:
     query_param: str | None = None
 
 
+#: A plugin's `tells` label: which of its requests the host tells Heresay of (1.7).
+type Label = Callable[[OutgoingRequest], TellFetch | TellSearch | None]
+
+#: How the host builds a plugin's transport from its name and its label (1.7). The
+#: loader's, never a plugin's: a plugin is handed the result as `SourceContext.transport`.
+type Tap = Callable[[str, Label], httpx.BaseTransport]
+
+
 @dataclass(frozen=True, slots=True)
 class SourceParts:
     """What a loaded plugin provides: any of a finder, a reader, and a collection to browse.
@@ -244,4 +257,4 @@ class SourcePlugin:
     #: is every parameter but its query), so a label answers `None` for one whose
     #: address carries a key or any other secret. Only a GET is told as a fetch,
     #: since a told fetch carries no body.
-    tells: Callable[[OutgoingRequest], TellFetch | TellSearch | None] | None = None
+    tells: Label | None = None
