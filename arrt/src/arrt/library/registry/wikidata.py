@@ -1090,4 +1090,3 @@ def _integer(row: Mapping[str, Any], name: str) -> int | None:
         return int(float(_value(row, name)))
     except ValueError:
         return None
-
