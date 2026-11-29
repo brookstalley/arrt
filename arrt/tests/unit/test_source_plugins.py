@@ -18,6 +18,7 @@ import pytest
 from fakes import FakeRegistry
 from plugin_fakes import Answers, StubCollection, StubFinder, StubReader, claims_example
 
+from arrt import clock as ambient
 from arrt.http.api import _health
 from arrt.library import sources as sources_interface
 from arrt.library.discovery.browse import CollectionBrowseFailure
@@ -63,7 +64,7 @@ def states(roster) -> dict[str, tuple[PluginState, str | None]]:
 
 
 def test_a_plugin_named_by_an_entry_point_loads_with_its_finder_and_collection():
-    roster = load_sources(context(), entry_points=[entry("good", "GOOD")])
+    roster = load_sources(context(), entry_points=[entry("good", "GOOD")], now=ambient.now)
 
     assert [finder.provider for finder in roster.finders] == ["good"]
     assert roster.collection is not None
@@ -79,7 +80,7 @@ def test_each_plugin_is_handed_a_directory_of_its_own_under_the_data_root_and_no
     """1.2: `data_dir` is the plugin's name under the root, and a name that is not one plain segment gets none, said."""
     plugin_fakes.DIRECTORIES_HANDED.clear()
 
-    load_sources(context(), entry_points=[entry(name, "DIRECTORY")], data_root=tmp_path / "sources")
+    load_sources(context(), entry_points=[entry(name, "DIRECTORY")], data_root=tmp_path / "sources", now=ambient.now)
 
     assert [None if own is None else tmp_path / "sources" / own] == plugin_fakes.DIRECTORIES_HANDED
     withheld = [r.plugin for r in caplog.records if getattr(r, "event", None) == "source.no_directory"]
@@ -90,14 +91,16 @@ def test_each_plugin_is_handed_a_directory_of_its_own_under_the_data_root_and_no
 def test_two_plugins_are_handed_two_directories_and_no_root_hands_none(tmp_path):
     plugin_fakes.DIRECTORIES_HANDED.clear()
 
-    load_sources(context(), entry_points=[entry("one", "DIRECTORY"), entry("two", "DIRECTORY")], data_root=tmp_path)
-    load_sources(context(), entry_points=[entry("three", "DIRECTORY")])
+    load_sources(
+        context(), entry_points=[entry("one", "DIRECTORY"), entry("two", "DIRECTORY")], data_root=tmp_path, now=ambient.now
+    )
+    load_sources(context(), entry_points=[entry("three", "DIRECTORY")], now=ambient.now)
 
     assert [tmp_path / "one", tmp_path / "two", None] == plugin_fakes.DIRECTORIES_HANDED
 
 
 def test_a_plugin_written_for_another_major_is_refused_by_name():
-    roster = load_sources(context(), entry_points=[entry("future", "FUTURE")])
+    roster = load_sources(context(), entry_points=[entry("future", "FUTURE")], now=ambient.now)
 
     state, reason = states(roster)["future"]
     assert state is PluginState.FAILED
@@ -107,7 +110,7 @@ def test_a_plugin_written_for_another_major_is_refused_by_name():
 
 
 def test_a_factory_that_raises_leaves_the_plugin_out_and_the_rest_loaded():
-    roster = load_sources(context(), entry_points=[entry("raising", "RAISING"), entry("good", "GOOD")])
+    roster = load_sources(context(), entry_points=[entry("raising", "RAISING"), entry("good", "GOOD")], now=ambient.now)
 
     assert states(roster)["raising"] == (
         PluginState.FAILED,
@@ -119,7 +122,7 @@ def test_a_factory_that_raises_leaves_the_plugin_out_and_the_rest_loaded():
 def test_a_plugin_that_cannot_be_imported_is_left_out_and_named():
     broken = importlib.metadata.EntryPoint(name="gone", value="no_such_module:PLUGIN", group=ENTRY_POINT_GROUP)
 
-    roster = load_sources(context(), entry_points=[broken])
+    roster = load_sources(context(), entry_points=[broken], now=ambient.now)
 
     state, reason = states(roster)["gone"]
     assert state is PluginState.FAILED
@@ -135,7 +138,7 @@ def test_a_plugin_that_cannot_be_imported_is_left_out_and_named():
     ],
 )
 def test_a_plugin_that_breaks_the_interface_is_left_out_and_says_how(target, said):
-    roster = load_sources(context(), entry_points=[entry("bad", target)])
+    roster = load_sources(context(), entry_points=[entry("bad", target)], now=ambient.now)
 
     state, reason = states(roster)["bad"]
     assert state is PluginState.FAILED
@@ -146,7 +149,7 @@ def test_a_collection_recorded_under_another_name_is_refused_too():
     plugin = SourcePlugin(api_major=1, create=lambda _c: SourceParts(collection=StubCollection("elsewhere")))
     point = importlib.metadata.EntryPoint(name="mine", value="plugin_fakes:GOOD", group=ENTRY_POINT_GROUP)
 
-    roster = load_sources(context(), entry_points=[_Fixed(point, plugin)])
+    roster = load_sources(context(), entry_points=[_Fixed(point, plugin)], now=ambient.now)
 
     state, reason = states(roster)["mine"]
     assert state is PluginState.FAILED
@@ -154,7 +157,7 @@ def test_a_collection_recorded_under_another_name_is_refused_too():
 
 
 def test_two_distributions_registering_one_name_load_neither():
-    roster = load_sources(context(), entry_points=[entry("good", "GOOD"), entry("good", "OTHER")])
+    roster = load_sources(context(), entry_points=[entry("good", "GOOD"), entry("good", "OTHER")], now=ambient.now)
 
     assert states(roster) == {"good": (PluginState.FAILED, "two installed distributions register this name; neither is loaded")}
     assert roster.finders == ()
@@ -162,7 +165,7 @@ def test_two_distributions_registering_one_name_load_neither():
 
 def test_a_plugin_this_deployment_has_not_configured_declines_with_its_reason(caplog):
     with caplog.at_level(logging.INFO, logger="arrt.library.sources.loading"):
-        roster = load_sources(context(), entry_points=[entry("configured", "CONFIGURED")])
+        roster = load_sources(context(), entry_points=[entry("configured", "CONFIGURED")], now=ambient.now)
 
     assert states(roster) == {"configured": (PluginState.DECLINED, "FAKE_SOURCE_KEY is unset")}
     assert "source plugin configured declined: FAKE_SOURCE_KEY is unset" in caplog.text
@@ -177,13 +180,14 @@ def test_a_plugin_is_given_the_deployments_user_agent_and_preview_ceiling():
     load_sources(
         SourceContext(environ={}, user_agent="arrt (+https://example.org)", preview_max_bytes=4096),
         entry_points=[_Fixed(entry("looking", "GOOD"), plugin)],
+        now=ambient.now,
     )
 
     assert (seen[0].user_agent, seen[0].preview_max_bytes) == ("arrt (+https://example.org)", 4096)
 
 
 def test_a_plugin_reads_its_own_settings_from_the_environment_it_is_given():
-    roster = load_sources(context(FAKE_SOURCE_KEY="set"), entry_points=[entry("configured", "CONFIGURED")])
+    roster = load_sources(context(FAKE_SOURCE_KEY="set"), entry_points=[entry("configured", "CONFIGURED")], now=ambient.now)
 
     assert [finder.provider for finder in roster.finders] == ["configured"]
 
@@ -191,7 +195,7 @@ def test_a_plugin_reads_its_own_settings_from_the_environment_it_is_given():
 def test_order_names_the_preferred_plugins_and_the_rest_follow_by_name():
     points = [entry("good", "GOOD"), entry("other", "OTHER"), entry("configured", "CONFIGURED")]
 
-    roster = load_sources(context(FAKE_SOURCE_KEY="set"), entry_points=points, order=("other",))
+    roster = load_sources(context(FAKE_SOURCE_KEY="set"), entry_points=points, order=("other",), now=ambient.now)
 
     assert [finder.provider for finder in roster.finders] == ["other", "configured", "good"]
     assert [reading.name for reading in roster.observe()] == ["other", "configured", "good"]
@@ -200,7 +204,7 @@ def test_order_names_the_preferred_plugins_and_the_rest_follow_by_name():
 def test_the_collection_is_the_most_preferred_plugins_that_offers_one():
     points = [entry("other", "OTHER"), entry("good", "GOOD")]
 
-    roster = load_sources(context(), entry_points=points, order=("other", "good"))
+    roster = load_sources(context(), entry_points=points, order=("other", "good"), now=ambient.now)
 
     # `other` is preferred but offers no collection, so the run supplements from `good`.
     assert roster.collection is not None
@@ -221,7 +225,7 @@ def test_parts_that_break_the_interface_leave_the_plugin_out_and_arrt_running(ta
     """Each would otherwise reach startup or a run as an exception nobody contains."""
     name = "claimer" if target == "CLAIMS_WITHOUT_READER" else "x"
 
-    roster = load_sources(context(), entry_points=[entry(name, target), entry("good", "GOOD")], order=())
+    roster = load_sources(context(), entry_points=[entry(name, target), entry("good", "GOOD")], order=(), now=ambient.now)
 
     (failed,) = [reading for reading in roster.observe() if reading.state is PluginState.FAILED]
     assert failed.name == name
@@ -232,7 +236,7 @@ def test_parts_that_break_the_interface_leave_the_plugin_out_and_arrt_running(ta
 def test_a_plugins_error_text_loses_its_query_strings_before_anyone_reads_it(caplog):
     """An HTTP client's error names the URL it asked, and a key often travels in the query."""
     with caplog.at_level(logging.INFO, logger=FAULT_LOGGER):
-        roster = load_sources(context(), entry_points=[entry("leaky", "LEAKY")], order=())
+        roster = load_sources(context(), entry_points=[entry("leaky", "LEAKY")], order=(), now=ambient.now)
 
     (reading,) = roster.observe()
     assert "sk-live-123" not in reading.reason
@@ -243,7 +247,7 @@ def test_a_plugins_error_text_loses_its_query_strings_before_anyone_reads_it(cap
 def test_a_name_in_the_order_that_no_plugin_has_is_said_out_loud(caplog):
     """A misspelt name would otherwise reorder the sources in silence."""
     with caplog.at_level(logging.WARNING, logger=FAULT_LOGGER):
-        load_sources(context(), entry_points=[entry("good", "GOOD")], order=("comons", "good"))
+        load_sources(context(), entry_points=[entry("good", "GOOD")], order=("comons", "good"), now=ambient.now)
 
     assert "SOURCE_ORDER names comons, which no installed plugin is" in caplog.text
 
@@ -254,7 +258,7 @@ def test_each_plugin_is_named_in_the_journal_before_its_factory_runs(caplog):
     plugin = SourcePlugin(api_major=1, create=lambda _c: seen.append(list(caplog.messages)) or Declined("looking"))
 
     with caplog.at_level(logging.INFO, logger=FAULT_LOGGER):
-        load_sources(context(), entry_points=[_Fixed(entry("slow", "GOOD"), plugin)], order=())
+        load_sources(context(), entry_points=[_Fixed(entry("slow", "GOOD"), plugin)], order=(), now=ambient.now)
 
     assert "loading source plugin slow" in seen[0]
 
@@ -282,7 +286,7 @@ def test_a_finder_that_faults_is_counted_as_not_asked_and_the_others_answers_sta
 
 
 def test_cannot_answer_passes_through_as_itself_and_is_not_a_fault():
-    roster = load_sources(context(), entry_points=[entry("unanswerable", "UNANSWERABLE")])
+    roster = load_sources(context(), entry_points=[entry("unanswerable", "UNANSWERABLE")], now=ambient.now)
 
     with pytest.raises(ImageQueryUnanswerable):
         roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
@@ -391,7 +395,7 @@ def test_the_health_reading_states_each_plugin_with_the_age_of_its_last_fault():
 
 
 def test_a_loaded_plugin_with_no_faults_says_so_and_carries_no_fault_age():
-    roster = load_sources(context(), entry_points=[entry("good", "GOOD")])
+    roster = load_sources(context(), entry_points=[entry("good", "GOOD")], now=ambient.now)
 
     (good,) = _health(_health_of(roster)).sources
 
@@ -418,7 +422,8 @@ def test_the_built_in_plugins_load_through_the_real_entry_points():
             user_agent="arrt-tests/0",
             preview_max_bytes=1_000_000,
             registry=FakeRegistry(),
-        )
+        ),
+        now=ambient.now,
     )
 
     # Named by the default order first, then the rest by name.
@@ -438,6 +443,7 @@ def test_each_installed_plugin_says_which_distribution_and_version_it_came_from(
             registry=FakeRegistry(),
         ),
         data_root=tmp_path,
+        now=ambient.now,
     )
     identity = {reading.name: reading.identity for reading in roster.observe()}
 
@@ -454,7 +460,7 @@ def test_a_plugin_registered_by_hand_or_unimportable_says_what_could_be_read():
     broken = importlib.metadata.EntryPoint(name="gone", value="no_such_module:PLUGIN", group=ENTRY_POINT_GROUP)
 
     roster = load_sources(
-        context(), entry_points=[entry("good", "GOOD"), broken, entry("twice", "GOOD"), entry("twice", "OTHER")]
+        context(), entry_points=[entry("good", "GOOD"), broken, entry("twice", "GOOD"), entry("twice", "OTHER")], now=ambient.now
     )
     identity = {reading.name: reading.identity for reading in roster.observe()}
 
@@ -470,7 +476,7 @@ def test_a_name_two_packages_register_names_neither_as_its_origin():
     met = next(point for point in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP) if point.name == "met")
     assert met.dist is not None
 
-    roster = load_sources(context(), entry_points=[met, met])
+    roster = load_sources(context(), entry_points=[met, met], now=ambient.now)
 
     (reading,) = roster.observe()
     assert reading.state is PluginState.FAILED
@@ -488,7 +494,7 @@ def test_a_package_whose_metadata_cannot_be_read_costs_its_origin_and_not_startu
     point = _Fixed(entry("good", "GOOD"), _plugin_from("GOOD"))
     point.dist = _Unreadable()
 
-    roster = load_sources(context(), entry_points=[point])
+    roster = load_sources(context(), entry_points=[point], now=ambient.now)
 
     (reading,) = roster.observe()
     assert reading.state is PluginState.LOADED
@@ -692,7 +698,7 @@ class TestAPluginsWordsLoseTheirQueryStringsOnEveryWayOut:
 
     def test_through_the_pools_journal_when_a_finder_could_not_be_asked(self, caplog):
         finder = StubFinder("leaky", raises=ImageSearchFailure(f"Could not search: 401 for url {LEAKING_URL}"))
-        roster = SourceRoster.of(finders=[finder, StubFinder("good")])
+        roster = SourceRoster.of(now=ambient.now, finders=[finder, StubFinder("good")])
 
         with caplog.at_level(logging.WARNING):
             answer = ImageSourcePool(roster.finders).find_images(ImageQuery(title="Nighthawks"))
@@ -703,7 +709,7 @@ class TestAPluginsWordsLoseTheirQueryStringsOnEveryWayOut:
 
     def test_through_a_cannot_answer_which_keeps_its_kind(self):
         finder = StubFinder("leaky", raises=ImageQueryUnanswerable(f"only by item, see {LEAKING_URL}"))
-        roster = SourceRoster.of(finders=[finder])
+        roster = SourceRoster.of(now=ambient.now, finders=[finder])
 
         with pytest.raises(ImageQueryUnanswerable) as raised:
             roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
@@ -712,7 +718,7 @@ class TestAPluginsWordsLoseTheirQueryStringsOnEveryWayOut:
 
     def test_through_a_browse_failure(self):
         collection = StubCollection("leaky", raises=CollectionBrowseFailure(f"browse failed at {LEAKING_URL}"))
-        roster = SourceRoster.of(collection=collection)
+        roster = SourceRoster.of(now=ambient.now, collection=collection)
 
         with pytest.raises(CollectionBrowseFailure) as raised:
             roster.collection.browse([], per_query=3)
@@ -721,7 +727,8 @@ class TestAPluginsWordsLoseTheirQueryStringsOnEveryWayOut:
 
     def test_through_a_readers_failure(self):
         roster = SourceRoster.of(
-            readers={"leaky": (claims_example, StubReader(raises=ImageSearchFailure(f"401 for url {LEAKING_URL}")))}
+            now=ambient.now,
+            readers={"leaky": (claims_example, StubReader(raises=ImageSearchFailure(f"401 for url {LEAKING_URL}")))},
         )
 
         with pytest.raises(ImageSearchFailure) as raised:
@@ -744,7 +751,7 @@ class TestAPluginsWordsLoseTheirQueryStringsOnEveryWayOut:
 
     def test_through_a_decline_reason_on_the_health_reading(self):
         plugin = SourcePlugin(api_major=1, create=lambda _c: Declined(f"the key at {LEAKING_URL} was refused"))
-        roster = load_sources(context(), entry_points=[_Fixed(entry("leaky", "GOOD"), plugin)], order=())
+        roster = load_sources(context(), entry_points=[_Fixed(entry("leaky", "GOOD"), plugin)], order=(), now=ambient.now)
 
         (out,) = _health(_health_of(roster)).sources
 
@@ -753,7 +760,7 @@ class TestAPluginsWordsLoseTheirQueryStringsOnEveryWayOut:
 
     def test_a_message_with_nothing_to_scrub_is_the_plugins_own_exception(self):
         failure = ImageSearchFailure("the collection is down")
-        roster = SourceRoster.of(finders=[StubFinder("plain", raises=failure)])
+        roster = SourceRoster.of(now=ambient.now, finders=[StubFinder("plain", raises=failure)])
 
         with pytest.raises(ImageSearchFailure) as raised:
             roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
@@ -767,8 +774,18 @@ def test_claimants_follow_the_order_the_loader_was_given():
     second = SourcePlugin(api_major=1, create=lambda _c: SourceParts(reader=StubReader()), claims=claims_example)
     points = [_Fixed(entry("alpha", "GOOD"), first), _Fixed(entry("beta", "GOOD"), second)]
 
-    assert load_sources(context(), entry_points=points, order=("beta", "alpha")).route("https://example.org/1").plugin == "beta"
-    assert load_sources(context(), entry_points=points, order=("alpha", "beta")).route("https://example.org/1").plugin == "alpha"
+    assert (
+        load_sources(context(), entry_points=points, order=("beta", "alpha"), now=ambient.now)
+        .route("https://example.org/1")
+        .plugin
+        == "beta"
+    )
+    assert (
+        load_sources(context(), entry_points=points, order=("alpha", "beta"), now=ambient.now)
+        .route("https://example.org/1")
+        .plugin
+        == "alpha"
+    )
 
 
 # -- 1.4: a plugin names the museum it answers for ---------------------------------
@@ -777,7 +794,7 @@ def test_claimants_follow_the_order_the_loader_was_given():
 def test_a_plugin_that_names_its_museum_is_called_by_that_name():
     from arrt.library.sources.names import museum_name
 
-    load_sources(context(), entry_points=[entry("good", "NAMED")])
+    load_sources(context(), entry_points=[entry("good", "NAMED")], now=ambient.now)
 
     assert museum_name("good") == "Tate"
 
@@ -786,7 +803,7 @@ def test_a_plugin_that_declined_is_still_called_by_its_museum():
     """Its rows outlive its configuration, and every sentence about them names it."""
     from arrt.library.sources.names import museum_name
 
-    roster = load_sources(context(), entry_points=[entry("configured", "NAMED_DECLINING")])
+    roster = load_sources(context(), entry_points=[entry("configured", "NAMED_DECLINING")], now=ambient.now)
 
     assert states(roster)["configured"][0] is PluginState.DECLINED
     assert museum_name("configured") == "The Whitney Museum of American Art"
@@ -796,7 +813,7 @@ def test_a_plugin_that_declined_is_still_called_by_its_museum():
 def test_a_name_that_is_not_one_short_line_of_text_is_refused_and_the_id_stands(caplog, target):
     from arrt.library.sources.names import museum_name
 
-    roster = load_sources(context(), entry_points=[entry("good", target)])
+    roster = load_sources(context(), entry_points=[entry("good", target)], now=ambient.now)
 
     assert museum_name("good") == "good"
     # Refusing the name costs the plugin nothing else.
@@ -808,8 +825,8 @@ def test_the_names_are_the_installed_plugins_of_the_latest_load():
     """A plugin no longer installed is called by its id again, not by a name it once gave."""
     from arrt.library.sources.names import museum_name
 
-    load_sources(context(), entry_points=[entry("good", "NAMED")])
-    load_sources(context(), entry_points=[entry("good", "GOOD")])
+    load_sources(context(), entry_points=[entry("good", "NAMED")], now=ambient.now)
+    load_sources(context(), entry_points=[entry("good", "GOOD")], now=ambient.now)
 
     assert museum_name("good") == "good"
 
@@ -817,14 +834,14 @@ def test_the_names_are_the_installed_plugins_of_the_latest_load():
 def test_a_built_in_is_called_by_the_name_its_module_declares():
     from arrt.library.sources.names import museum_name
 
-    load_sources(context(), entry_points=[entry("good", "NAMED")])
+    load_sources(context(), entry_points=[entry("good", "NAMED")], now=ambient.now)
 
     assert museum_name("met") == "Metropolitan Museum of Art"
 
 
 def test_a_plugin_s_reading_carries_the_museum_it_declared():
     """The listing reads each plugin's name from its own reading, not from what the last load declared."""
-    roster = load_sources(context(), entry_points=[entry("good", "NAMED"), entry("other", "OTHER")])
+    roster = load_sources(context(), entry_points=[entry("good", "NAMED"), entry("other", "OTHER")], now=ambient.now)
 
     identities = {reading.name: reading.identity.museum for reading in roster.observe()}
     assert identities == {"good": "Tate", "other": None}
@@ -847,7 +864,9 @@ class _SaysThenFails(StubFinder):
 
 def test_an_image_a_finder_yielded_before_it_could_not_be_asked_reaches_the_pool():
     """`SourceAnswer` says a finder that yields and then raises has said those; through the containment too."""
-    roster = SourceRoster.of(finders=[_SaysThenFails("halfway", ImageSearchFailure("page two did not load")), StubFinder("good")])
+    roster = SourceRoster.of(
+        now=ambient.now, finders=[_SaysThenFails("halfway", ImageSearchFailure("page two did not load")), StubFinder("good")]
+    )
 
     answer = ImageSourcePool(roster.finders).find_images(ImageQuery(title="Nighthawks"))
 
@@ -858,7 +877,7 @@ def test_an_image_a_finder_yielded_before_it_could_not_be_asked_reaches_the_pool
 @pytest.mark.plugin_fault_expected
 def test_what_a_finder_yielded_before_it_faulted_is_not_kept():
     """A fault is an answer outside the interface, and nothing said beside it is trusted."""
-    roster = SourceRoster.of(finders=[_SaysThenFails("broken", KeyError("gone")), StubFinder("good")])
+    roster = SourceRoster.of(now=ambient.now, finders=[_SaysThenFails("broken", KeyError("gone")), StubFinder("good")])
 
     answer = ImageSourcePool(roster.finders).find_images(ImageQuery(title="Nighthawks"))
 
@@ -909,7 +928,7 @@ def test_an_image_whose_size_or_words_break_the_interface_is_a_contained_fault(f
 def test_an_image_at_the_bounds_passes():
     """The edges the checks above refuse past: a 1 px side, no size at all, and exactly the longest text."""
     found = _image("tidy", estimated_width=1, estimated_height=None, title="T" * 2000, artist="A" * 2000)
-    roster = SourceRoster.of(finders=[Answers("tidy", [found])])
+    roster = SourceRoster.of(now=ambient.now, finders=[Answers("tidy", [found])])
 
     assert list(roster.finders[0].find_images(ImageQuery(title="Nighthawks"))) == [found]
 
@@ -939,7 +958,7 @@ def test_a_preview_at_the_ceiling_is_kept():
         def fetch_preview(self, url):
             return b"x" * 4096
 
-    roster = SourceRoster.of(finders=[Exact("exact")], preview_max_bytes=4096)
+    roster = SourceRoster.of(now=ambient.now, finders=[Exact("exact")], preview_max_bytes=4096)
 
     assert roster.finders[0].fetch_preview("https://exact.example/p.jpg") == b"x" * 4096
 
@@ -958,7 +977,9 @@ def test_a_readers_reason_past_the_bound_is_a_contained_fault():
 
 
 def test_two_plugins_claiming_one_url_are_said_once_per_pair_naming_both(caplog):
-    roster = SourceRoster.of(readers={"met": (claims_example, StubReader()), "met_pages": (claims_example, StubReader())})
+    roster = SourceRoster.of(
+        now=ambient.now, readers={"met": (claims_example, StubReader()), "met_pages": (claims_example, StubReader())}
+    )
 
     with caplog.at_level(logging.WARNING, logger=FAULT_LOGGER):
         first = roster.route("https://example.org/works/1")
@@ -971,7 +992,9 @@ def test_two_plugins_claiming_one_url_are_said_once_per_pair_naming_both(caplog)
 
 
 def test_one_plugin_claiming_a_url_says_nothing_of_overlap(caplog):
-    roster = SourceRoster.of(readers={"met": (claims_example, StubReader()), "other": (lambda _url: False, StubReader())})
+    roster = SourceRoster.of(
+        now=ambient.now, readers={"met": (claims_example, StubReader()), "other": (lambda _url: False, StubReader())}
+    )
 
     with caplog.at_level(logging.WARNING, logger=FAULT_LOGGER):
         assert roster.route("https://example.org/works/1").plugin == "met"
@@ -990,7 +1013,7 @@ def test_the_interface_is_1_6():
 def test_a_plugin_needing_a_newer_minor_is_refused_naming_both_versions(minor, loads):
     plugin = SourcePlugin(api_major=1, create=plugin_fakes._good, api_minor=minor)
 
-    roster = load_sources(context(), entry_points=[_Fixed(entry("good", "GOOD"), plugin)])
+    roster = load_sources(context(), entry_points=[_Fixed(entry("good", "GOOD"), plugin)], now=ambient.now)
 
     state, reason = states(roster)["good"]
     if loads:
@@ -1005,7 +1028,7 @@ def test_a_plugin_needing_a_newer_minor_is_refused_naming_both_versions(minor, l
 def test_a_minor_that_is_not_a_whole_number_is_refused_by_name(minor):
     plugin = SourcePlugin(api_major=1, create=plugin_fakes._good, api_minor=minor)  # type: ignore[arg-type]
 
-    roster = load_sources(context(), entry_points=[_Fixed(entry("good", "GOOD"), plugin)])
+    roster = load_sources(context(), entry_points=[_Fixed(entry("good", "GOOD"), plugin)], now=ambient.now)
 
     said = f"it declares an interface minor of {minor!r}, which is not a whole number"
     assert states(roster)["good"] == (PluginState.FAILED, said)
@@ -1018,7 +1041,7 @@ def test_a_plugin_passing_a_keyword_this_arrt_does_not_take_is_told_it_may_need_
         def load(self):
             return SourcePlugin(api_major=1, create=plugin_fakes._good, api_wish=7)  # type: ignore[call-arg]
 
-    roster = load_sources(context(), entry_points=[_Unimportable()])
+    roster = load_sources(context(), entry_points=[_Unimportable()], now=ambient.now)
 
     state, reason = states(roster)["newer"]
     assert state is PluginState.FAILED
@@ -1030,7 +1053,7 @@ def test_a_plugin_passing_a_keyword_this_arrt_does_not_take_is_told_it_may_need_
 def test_a_plugin_that_cannot_be_imported_for_another_reason_is_not_told_about_versions():
     broken = importlib.metadata.EntryPoint(name="gone", value="no_such_module:PLUGIN", group=ENTRY_POINT_GROUP)
 
-    (reading,) = load_sources(context(), entry_points=[broken]).observe()
+    (reading,) = load_sources(context(), entry_points=[broken], now=ambient.now).observe()
 
     assert "newer Arrt" not in reading.reason
 
@@ -1110,7 +1133,7 @@ def test_link_gone_is_in_the_interface_and_is_a_failure_to_ask_to_anything_that_
 
 def test_a_finder_s_link_gone_passes_the_containment_as_itself_and_counts_as_an_answer():
     finder = StubFinder("good", raises=LinkGone("every Gallery page for Q1 answered 404"))
-    roster = SourceRoster.of(finders=[finder])
+    roster = SourceRoster.of(now=ambient.now, finders=[finder])
 
     with pytest.raises(LinkGone, match="answered 404"):
         roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
@@ -1121,7 +1144,7 @@ def test_a_finder_s_link_gone_passes_the_containment_as_itself_and_counts_as_an_
 
 def test_a_finder_s_link_gone_carrying_a_key_is_scrubbed_and_keeps_its_kind():
     finder = StubFinder("good", raises=LinkGone("https://gallery.example/q?key=SECRET answered 410"))
-    roster = SourceRoster.of(finders=[finder])
+    roster = SourceRoster.of(now=ambient.now, finders=[finder])
 
     with pytest.raises(LinkGone) as raised:
         roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
@@ -1139,7 +1162,7 @@ def test_a_finder_s_link_gone_carrying_a_key_is_scrubbed_and_keeps_its_kind():
     ids=["link-gone", "unasked", "fault"],
 )
 def test_a_reader_s_answer_reaches_acquisition_as_its_own_kind(raises, kind, counted):
-    roster = SourceRoster.of(readers={"good": (claims_example, StubReader(raises=raises))})
+    roster = SourceRoster.of(now=ambient.now, readers={"good": (claims_example, StubReader(raises=raises))})
     reader = roster.route("https://example.org/works/1").reader
 
     with pytest.raises(ImageSearchFailure) as raised:
@@ -1154,7 +1177,7 @@ def test_a_reader_s_answer_reaches_acquisition_as_its_own_kind(raises, kind, cou
 
 @pytest.mark.plugin_fault_expected
 def test_a_finder_s_fault_is_a_plugin_fault_which_the_pool_reads_as_could_not_be_asked():
-    roster = SourceRoster.of(finders=[StubFinder("good", raises=KeyError("title")), StubFinder("other")])
+    roster = SourceRoster.of(now=ambient.now, finders=[StubFinder("good", raises=KeyError("title")), StubFinder("other")])
 
     with pytest.raises(PluginFaulted):
         roster.finders[0].find_images(ImageQuery(title="Nighthawks"))

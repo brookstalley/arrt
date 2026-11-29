@@ -21,6 +21,7 @@ from contextlib import contextmanager
 import pytest
 from fakes import a_decodable_jpeg, a_work, an_image
 
+from arrt import clock as ambient
 from arrt.library.discovery.engine import WorkList
 from arrt.library.discovery.images import ImageQuery, ImageSearchFailure
 from arrt.library.sources.loading import HOLD_BACK_AFTER, NotAskedThisPass, PassHold, SourceRoster, one_pass
@@ -76,7 +77,7 @@ def up() -> Museum:
 
 @pytest.fixture
 def sources(down, up) -> SourceRoster:
-    return SourceRoster.of(finders=[down, up], readers={"down": (down.claims, down), "up": (up.claims, up)})
+    return SourceRoster.of(now=ambient.now, finders=[down, up], readers={"down": (down.claims, down), "up": (up.claims, up)})
 
 
 @pytest.fixture
@@ -175,7 +176,7 @@ def test_the_next_pass_asks_the_museum_again_and_one_that_answers_again_is_asked
 
 def test_an_answer_between_could_not_be_asked_answers_starts_the_count_again():
     flaky = Museum("flaky", down=True)
-    roster = SourceRoster.of(readers={"flaky": (flaky.claims, flaky)})
+    roster = SourceRoster.of(now=ambient.now, readers={"flaky": (flaky.claims, flaky)})
     reader = roster.route("https://flaky.example/1").reader
     said = []
 
@@ -197,7 +198,7 @@ def test_an_answer_between_could_not_be_asked_answers_starts_the_count_again():
 def test_outside_a_pass_nothing_is_held_back():
     """A look, a preview, a Retry's own read: only a pass holds a plugin back."""
     down = Museum("down", down=True)
-    roster = SourceRoster.of(readers={"down": (down.claims, down)})
+    roster = SourceRoster.of(now=ambient.now, readers={"down": (down.claims, down)})
     reader = roster.route("https://down.example/1").reader
 
     for _ in range(HOLD_BACK_AFTER + 2):
@@ -252,13 +253,13 @@ def test_an_answer_that_lands_after_its_pass_ended_counts_in_that_pass_and_never
             assert gate.wait(10), "the test never opened the gate"
             return super().find_images(query)
 
-    earlier = SourceRoster.of(finders=[Waits("down", down=True)]).finders[0]
+    earlier = SourceRoster.of(now=ambient.now, finders=[Waits("down", down=True)]).finders[0]
     with one_pass():
         worker = threading.Thread(target=contextvars.copy_context().run, args=(_unasked, earlier), name="image-source-down")
         worker.start()
         assert asked.wait(10)
     down = Museum("down", down=True)
-    finder = SourceRoster.of(finders=[down]).finders[0]
+    finder = SourceRoster.of(now=ambient.now, finders=[down]).finders[0]
     with one_pass():
         gate.set()
         worker.join(10)

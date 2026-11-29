@@ -148,7 +148,7 @@ def slow() -> Museum:
 
 @pytest.fixture
 def sources(slow) -> SourceRoster:
-    return SourceRoster.of(finders=[slow], readers={"slow": (slow.claims, slow)}, deadlines=LONG)
+    return SourceRoster.of(now=ambient.now, finders=[slow], readers={"slow": (slow.claims, slow)}, deadlines=LONG)
 
 
 @pytest.fixture
@@ -461,7 +461,9 @@ def test_a_refusal_listened_to_while_the_call_is_owed_calls_back_when_it_ends_an
 
 def test_an_owed_call_that_passes_its_deadline_calls_back_as_one_that_answers_does(slow):
     """Past its deadline the call is a straggler, bounded apart, and owed no longer: the refused work may be asked."""
-    short = SourceRoster.of(finders=[slow], readers={"slow": (slow.claims, slow)}, deadlines=Deadlines(finder=0.2, reader=600.0))
+    short = SourceRoster.of(
+        now=ambient.now, finders=[slow], readers={"slow": (slow.claims, slow)}, deadlines=Deadlines(finder=0.2, reader=600.0)
+    )
     ask_about_every_work(a_run(short), slow, works=1)
     with one_pass(), pytest.raises(StillAsking) as refused:
         short.route("https://slow.example/w1").reader.read("https://slow.example/w1")

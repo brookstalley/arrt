@@ -164,7 +164,7 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, config: p
 @pytest.fixture(scope="session", autouse=True)
 def _the_suites_ambient_reads() -> Iterator[None]:
     """Install the pinned owner before any module-scoped fixture builds a service, and lift it at the end."""
-    previous = ambient.install(pinned_sources())
+    previous = ambient.install(pinned_sources(outside_a_test=True))
     yield
     ambient.install(previous)
 
@@ -474,7 +474,7 @@ def sources() -> SourceRoster:
     and without it every such fetch is a deployment fault before it reaches the
     code the test is about. A test that needs other plugins overrides this fixture.
     """
-    return SourceRoster.of(readers={"artic": (artic_claims, FakeReader())})
+    return SourceRoster.of(now=ambient.now, readers={"artic": (artic_claims, FakeReader())})
 
 
 @pytest.fixture

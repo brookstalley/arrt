@@ -14,11 +14,15 @@ are held here, because each can break without a test noticing:
 """
 
 import re
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+import uvicorn.server
 from fakes import PINNED_AT, counted_ids, pinned_sources
+from mcp.server import streamable_http_manager
+from serving import _the_servers_ambient_reads
 
 from arrt import clock as ambient
 from arrt.library.services.catalogue import CatalogueService
@@ -100,6 +104,24 @@ def test_the_suites_identities_are_uuids_that_never_repeat_and_never_meet_a_coun
     assert len(set(drawn)) == 50
     assert all(re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", name) for name in drawn + minted)
     assert not set(drawn) & set(first_counted)
+
+
+def test_a_fixture_wider_than_one_test_mints_identities_in_a_namespace_of_its_own():
+    """Its rows and a test's rows, counted from one each, are never the same id."""
+    within, beyond = pinned_sources(), pinned_sources(outside_a_test=True)
+
+    assert not {within.new_id() for _ in range(20)} & {beyond.new_id() for _ in range(20)}
+
+
+def test_a_served_application_reads_the_wall_clock_and_names_its_mcp_sessions_through_the_owner():
+    """uvicorn's loop and the MCP session manager read the machine themselves; the harness answers both from the owner."""
+    with _the_servers_ambient_reads():
+        assert uvicorn.server.time.time() == ambient.wall_seconds()
+        assert uvicorn.server.time.monotonic is time.monotonic
+        # The first identity this test draws from the owner, which a fresh test starts counting at.
+        assert streamable_http_manager.uuid4().hex == pinned_sources().new_id().replace("-", "")
+
+    assert uvicorn.server.time is time
 
 
 def test_the_suites_secrets_are_as_long_as_a_real_one_and_never_repeat():

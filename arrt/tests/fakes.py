@@ -26,6 +26,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from arrt import clock as ambient
 from arrt.clock import Sources
 from arrt.library.discovery.browse import BrowseQuery, CollectionBrowseFailure, OfferedGroup
 from arrt.library.discovery.engine import (
@@ -78,7 +79,7 @@ PINNED_AT = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
 _PINNED_ID_NAMESPACE = 0x0A11 << 112
 
 
-def pinned_sources() -> Sources:
+def pinned_sources(*, outside_a_test: bool = False) -> Sources:
     """The clock and the random source a test runs under: `arrt.clock`'s reads, answered without the machine.
 
     The moment steps one microsecond a call from `PINNED_AT`, as the real one moves
@@ -87,13 +88,18 @@ def pinned_sources() -> Sources:
     counted, each from its own number, so none repeats within one call of this
     function. Two tests that make the same calls in the same order get the same
     values, whichever ran first.
+
+    `outside_a_test` names the owner a fixture wider than one test draws from, which
+    mints identities in a namespace of its own: a row such a fixture wrote and a row
+    a test then writes beside it never share an id, though each owner counts from one.
     """
     moments, ids, tokens, secrets = _counter(), _counter(), _counter(), _counter()
     wall = PINNED_AT.timestamp()
+    namespace = _PINNED_ID_NAMESPACE + (1 << 96 if outside_a_test else 0)
     return Sources(
         now=lambda: PINNED_AT + timedelta(microseconds=moments()),
         wall_seconds=lambda: wall,
-        new_id=lambda: str(uuid.UUID(int=_PINNED_ID_NAMESPACE + ids())),
+        new_id=lambda: str(uuid.UUID(int=namespace + ids())),
         new_token=lambda: f"{tokens():032x}",
         new_secret=lambda: base64.urlsafe_b64encode(secrets().to_bytes(32, "big")).rstrip(b"=").decode("ascii"),
     )
@@ -638,7 +644,9 @@ class NothingWaiting:
 def a_roster(*finders, collection=None) -> SourceRoster:
     """The plugins a test's services are built over: these finders, this collection,
     and the Art Institute's reader, as the shared `sources` fixture has it."""
-    return SourceRoster.of(finders=finders, collection=collection, readers={"artic": (artic_claims, FakeReader())})
+    return SourceRoster.of(
+        now=ambient.now, finders=finders, collection=collection, readers={"artic": (artic_claims, FakeReader())}
+    )
 
 
 def take_the_picture_away(art_root, preview_path: str) -> None:

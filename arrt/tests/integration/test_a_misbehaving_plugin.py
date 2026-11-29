@@ -47,6 +47,7 @@ import httpx
 import pytest
 from fakes import FakeRegistry, a_decodable_jpeg
 
+from arrt import clock as ambient
 from arrt.library.registry import CommonsFile, ItemId, RegistryCreator, RegistryText, RegistryWork
 from arrt.library.sources import SourceContext
 from arrt.library.sources.loading import (
@@ -245,6 +246,7 @@ def sources(plugin, clock, plugin_names, settings) -> SourceRoster:
         SourceContext(environ={}, user_agent="arrt-tests/0", preview_max_bytes=settings.preview_max_bytes),
         entry_points=[point for point in found if point.name in plugin_names],
         wait_for=clock.wait_for,
+        now=ambient.now,
     )
 
 

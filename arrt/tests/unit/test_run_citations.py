@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 import pytest
 from fakes import FakeFinder, a_work, an_image
 
+from arrt import clock as ambient
 from arrt.library.acquisition.urls import UrlRefused
 from arrt.library.discovery.engine import WorkList
 from arrt.library.discovery.images import FoundImage, ImageQuery
@@ -263,7 +264,7 @@ def test_the_container_s_runner_hands_on_only_what_the_real_fetch_policy_passes(
         engine=engine,
         discovery_settings=settings.discovery_settings,
         resolve=lambda _host: ["93.184.216.34"],
-        sources=SourceRoster.of(finders=[museum]),
+        sources=SourceRoster.of(now=ambient.now, finders=[museum]),
     )
     gallery = "https://gallery.invalid/artists/1-someone/works"
     engine.result = WorkList(
