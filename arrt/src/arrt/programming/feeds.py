@@ -295,8 +295,15 @@ class FeedPublisher:
         if self._store.in_transaction():
             raise RuntimeError("A feed is published from a transaction of its own (`publishing`), never inside another.")
         with self._act.opened(_Act()) as act:
-            yield
-            self._write_staged(act.staged)
+            try:
+                yield
+                self._write_staged(act.staged)
+            except FeedTooLarge as refused:
+                # The act ends here, so `_settle` never runs. The walls it held
+                # back on the way go with the refusal, for an act nobody asked
+                # for to say (`roll_v2`); a person's act says only its own.
+                refused.held_back = dict(act.held_back)
+                raise
             self._settle(act)
 
     def _settle(self, act: _Act) -> None:
@@ -774,7 +781,8 @@ class FeedPublisher:
             # and the refusal was said once (`_publish_feed`). Nobody asked for
             # the roll, so Status says the wall is held back.
             with self._over_lock:
-                self._over_bound[wall_id] = refused.size
+                self._over_bound.update(refused.held_back)
+                self._over_bound[refused.wall_id or wall_id] = refused.size
             return
         if build is not None:
             # Said, because this is also how a work whose announcement was
@@ -1348,6 +1356,9 @@ class FeedTooLarge(ServiceError):
         self.size = size
         #: The wall refused, so an act that goes on without it can say which (`FeedPublisher._held_back`).
         self.wall_id = wall_id
+        #: The other walls the refused act held back before it ended, with their feeds' sizes
+        #: (`FeedPublisher.publishing`), so an act nobody asked for can say them too.
+        self.held_back: dict[str, int] = {}
 
 
 #: When a wall's published horizon has less than this left, its next heartbeat

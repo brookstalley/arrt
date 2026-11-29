@@ -300,6 +300,34 @@ def test_a_wall_held_back_stays_so_when_an_act_that_staged_a_fitting_feed_of_it_
     assert _feed_troubles(services) == []
 
 
+@pytest.mark.parametrize("refused_wall", ["the rolled wall", "another wall"])
+def test_a_roll_refused_for_size_leaves_status_every_wall_it_held_back_under_its_own_id(
+    services, display, themed, wall_id, wall_settings, monkeypatch, a_player_shows_the_wall, refused_wall
+):
+    """A heartbeat's roll that holds a neighbour back and is then refused itself: Status names both, each by its own id.
+
+    The roll's act ends by the refusal, so it never completes; the neighbour it
+    held back on the way keeps the feed it has as much as the rolled wall does,
+    and nobody was told of either. The refusal names the wall it was for, which
+    need not be the one rolled.
+    """
+    study = display.add_wall(name="Study").id
+    themed(wall_id, "Nighthawks", "Automat", name="Late night")
+    _age(wall_settings, wall_id, by=timedelta(days=1, hours=1))
+    publisher = display._feeds
+    refused_id = wall_id if refused_wall == "the rolled wall" else "a-third-wall"
+
+    def holds_the_study_back_then_is_refused(rolled, previous):
+        publisher._held_back(FeedTooLarge("Study", 9_999, wall_id=study))
+        raise FeedTooLarge("the refused wall", 8_888, wall_id=refused_id)
+
+    monkeypatch.setattr(publisher, "republish", holds_the_study_back_then_is_refused)
+
+    display.record_heartbeat(wall_id, _beat())
+
+    assert display.feeds_over_bound() == {study: 9_999, refused_id: 8_888}
+
+
 def test_a_reconcile_of_its_own_passes_a_wall_over_the_bound_over_and_mends_the_rest(
     services, display, themed, wall_id, wall_settings, monkeypatch, caplog
 ):

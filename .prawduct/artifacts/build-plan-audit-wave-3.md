@@ -757,8 +757,8 @@ a ruling. Asked once, together, as the advisor recommends.
 
 - **Type:** code
 - **Closes:** the bound Chunk 68 removed without replacing (§ Decisions made mid-build).
-- **Found at HEAD:** `arrt/src/arrt/library/services/look.py` (this said
-  `library/discovery/look.py`, a path that does not exist) opens up to `INLINED` (6)
+- **Found at HEAD:** `arrt/src/arrt/library/services/look.py` (corrected at integration: this
+  first named the look service under the discovery package, where no such module is) opens up to `INLINED` (6)
   preview fetches for each look, each reading up to the preview ceiling into memory, on an
   executor of the look's own that is shut down without waiting, so a fetch past the look's
   deadline runs on; nothing bounds how many run across looks. Before Chunk 68 the shared

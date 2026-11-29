@@ -106,8 +106,10 @@ the two wave-2 questions (whether to amend the four norm texts, and which househ
 are set where; that plan's Chunks 81 and 84). As ruled:
 
 1. **Contract 1.3.0's two narrowings are ratified as bounded exceptions to "a minor
-   version only adds".** A feed names at most 32 outputs and at most 32 label outputs, and
-   a feed that lists the same staging entry twice is refused, where 1.2.0 accepted both.
+   version only adds".** A Player's report (the client heartbeat) names at most 32 outputs
+   and at most 32 label outputs, and a feed that lists the same staging entry twice is
+   refused, where 1.2.0 accepted both. *(Corrected 2026-11-29: this first put the cap on a
+   feed; the contract and the code put it on the report, `MAX_OUTPUTS_PER_REPORT`.)*
    The home is `player-contract.md` § Releases; the tag waits for nothing else from the
    owner.
 2. **Before any Player deploy, the costs of "remove only what it recorded uploading" are

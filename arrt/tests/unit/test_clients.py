@@ -692,3 +692,32 @@ def test_a_player_refused_after_an_accepted_report_reads_its_file_after_a_restar
     assert view.player.state is PlayerState.REPORTING
     assert view.heartbeat.problem is None
     assert client_heartbeat_path_in(wall_settings.art_root, pi.id).read_bytes() == kept
+
+
+def test_a_survey_reads_its_instant_after_the_rows_so_a_report_written_while_it_waited_is_not_aged_from_before_it(
+    services, monkeypatch
+):
+    """The one instant every report of a survey is aged from is read once the rows are, not before the store's lock.
+
+    Read before, a report written while the survey waited on the lock would be
+    aged from an instant earlier than its own, and read as made in the future.
+    """
+    placements = services.clients.placements
+    happened: list[str] = []
+    rows = placements._store.list_label_outputs
+    clock = placements._now
+
+    def the_last_rows():
+        happened.append("rows")
+        return rows()
+
+    def the_instant():
+        happened.append("instant")
+        return clock()
+
+    monkeypatch.setattr(placements._store, "list_label_outputs", the_last_rows)
+    monkeypatch.setattr(placements, "_now", the_instant)
+
+    placements.survey()
+
+    assert happened == ["rows", "instant"]

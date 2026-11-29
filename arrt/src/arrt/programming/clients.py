@@ -349,12 +349,15 @@ class Placements:
 
     def survey(self, at: datetime | None = None) -> PlacementSurvey:
         """Every Player and its report, read now, or at `at` when the caller has read the clock for its whole answer."""
-        at = self._now() if at is None else at
         with self._store.reading():
             clients = {client.id: client for client in self._store.list_clients()}
             displays = {display.id: display for display in self._store.list_displays()}
             walls = list(self._store.list_walls())
             label_outputs = list(self._store.list_label_outputs())
+        # Read once the rows are, just before the files: a report written while
+        # the survey waited on the store's lock is then not aged from before it
+        # was written, which would read as a report from the future.
+        at = self._now() if at is None else at
         readings = {
             client_id: client_heartbeat.read(client_heartbeat.client_heartbeat_path_in(self._art_root, client_id), now=at)
             for client_id in clients

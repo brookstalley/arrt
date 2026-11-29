@@ -133,6 +133,15 @@ runner of the pool may run this repository's tests (ruling 1 of 2026-11-20), wit
 runner sees and can do. The real-Player test's pin, `arrt/tests/system/player-ref.txt`,
 names `cfc04aa`, the merge of Arrt Player's third wave.
 
+**Integration (86).** `develop`'s one owner for the clock and identities (`arrt/clock.py`, the
+test-advice work) merged in: each service's injected clock and id source defaults to it, and
+the shared fixtures' clock is also the moment it answers in a test. Two faults the boundary
+review found, fixed with their tests: a heartbeat's roll refused for its own feed's size now
+leaves Status every wall it held back on the way, each under its own id (`roll_v2`,
+`publishing`, `arrt/src/arrt/programming/feeds.py`); and a survey of the Players reads its one
+instant after the store's rows, so a report written while it waited on the lock is not aged
+from before it was written (`Placements.survey`, `arrt/src/arrt/programming/clients.py`).
+
 ### Issues
 
 - **#313 is closed.** Each box is met: the outcome vocabulary and retention bound are in
@@ -172,13 +181,7 @@ names `cfc04aa`, the merge of Arrt Player's third wave.
   wall heartbeat and a `413` client heartbeat are not remembered; `/api/health`'s Players
   row carries no problem text; the generation guard cannot see an index dropped; Ask is
   not offered the six new read twins (`ASK_SCOPE`).
-- **Comments in `arrt/src` the records owe** (not 85's files): `services/container.py`'s
-  reconcile figures are 2b's, before 70; `persistence/durable.py` says MCP and Ask run on
-  asyncio's default executor; `services/__init__.py` does not name `threads.py`; the
-  docstrings of `Walls.read_wall_reports` and `ClientService.read_clients` say the scope
-  keeps out this process's writers, which a report file's write is not.
-- **Sighting hosts have no page** (ledger row 91): no issue holds it; the integrator files
-  one.
+- **Sighting hosts have no page** (ledger row 91): filed as #457, at stage idea.
 - **For the operator's hands** (the plan's Chunk 86 checklist): close #313 and #307 by hand;
   #318's measurement after a Retry of the real queue; the paid probe for #150 by hand; the
   operator-verification entry for wave 3; the image suite, which failed on the pool's
