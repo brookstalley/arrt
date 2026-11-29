@@ -50,12 +50,16 @@ refuses a one-shot read or a fixed sleep in a converted file.
 """
 
 import pathlib
+from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fakes import pinned_sources
 from fixed_instant import fixed_instant
 from page_ui import Ui
 
+from arrt import clock as ambient
 from arrt.http import api as http_api
 from arrt.http.models import (
     BackupOut,
@@ -99,6 +103,34 @@ except ImportError:  # collected without the browser group: every test here skip
     expect = None
 else:
     expect.set_options(timeout=EXPECT_TIMEOUT_MS)
+
+
+# The page reads the real clock (`Date.now()`) to say how long ago something was, so
+# the server it talks to stamps by the real one too. The root conftest's pinned owner
+# (`arrt/clock.py`) is replaced here, for a fixture wider than one test and for each test, by
+# the same owner with the machine's moment and wall clock: identities, tokens, secrets and
+# shuffles stay counted and fixed, since nothing in the page reads those. The wider fixtures
+# draw from their own namespace of identities, as the root conftest's do.
+def _the_real_clock_and_the_pinned_rest(*, outside_a_test: bool = False) -> ambient.Sources:
+    return replace(
+        pinned_sources(outside_a_test=outside_a_test), now=ambient.SYSTEM.now, wall_seconds=ambient.SYSTEM.wall_seconds
+    )
+
+
+# prawduct:allow prawduct/test-scope -- arrt.clock imports only the standard library, so no dependency is added
+@pytest.fixture(scope="session", autouse=True)
+def _the_suites_ambient_reads() -> Iterator[None]:
+    previous = ambient.install(_the_real_clock_and_the_pinned_rest(outside_a_test=True))
+    yield
+    ambient.install(previous)
+
+
+# prawduct:allow prawduct/test-scope -- arrt.clock imports only the standard library, so no dependency is added
+@pytest.fixture(autouse=True)
+def _each_test_starts_its_ambient_reads_over(_the_suites_ambient_reads: None) -> Iterator[None]:
+    previous = ambient.install(_the_real_clock_and_the_pinned_rest())
+    yield
+    ambient.install(previous)
 
 
 def pytest_collection_modifyitems(items):

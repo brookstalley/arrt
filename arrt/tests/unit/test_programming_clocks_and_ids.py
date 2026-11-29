@@ -28,6 +28,7 @@ from pathlib import Path
 import pytest
 
 import arrt
+from arrt import clock as ambient
 from arrt.persistence.records import SceneLifetime
 from arrt.programming.access import PlayerAccess
 from arrt.programming.clients import ClientService, refused_reports_of
@@ -123,20 +124,23 @@ def _fresh(clock: Ticks) -> None:
     clock.read.clear()
 
 
-# -- the defaults are the machine's -------------------------------------------------------
+# -- the defaults are Arrt's one owner of the moment and identities -------------------------
 
 
-def test_a_collaborator_handed_neither_reads_the_machine(store, services, wall_settings):
-    before = datetime.now(UTC)
+def test_a_collaborator_handed_neither_reads_arrts_one_owner_of_the_moment_and_identities(store, services, wall_settings):
+    # A default reads `arrt.clock`, which reads the machine in production and the
+    # suite's pinned answers here, so a read of the machine itself would fall outside
+    # these bounds.
+    before = ambient.now()
     lookups = Lookups(store)
     feeds = FeedPublisher(store, services.library, wall_settings, lookups)
     themes = Themes(store, services.library, lookups, feeds)
     walls = Walls(store, wall_settings, lookups, feeds, themes)
 
-    wall = walls.add_wall(name="Machine's")
+    wall = walls.add_wall(name="The owner's")
 
-    assert before <= wall.created_at <= datetime.now(UTC)
-    assert before <= machine_now() <= datetime.now(UTC)
+    assert before <= wall.created_at <= ambient.now()
+    assert before <= machine_now() <= ambient.now()
     assert str(uuid.UUID(wall.id)) == wall.id
     assert len({new_id() for _ in range(5)}) == 5
 
@@ -558,11 +562,15 @@ def test_a_second_reader_of_the_exclusions_is_seen(second_reader):
     assert _calls(second_reader, _reads_exclusions) == [2]
 
 
-def test_programming_reads_the_machines_clock_and_uuid_only_in_its_two_defaults():
+def test_programming_reads_the_machines_clock_and_uuid_nowhere_and_its_defaults_ask_the_owner():
+    # The two defaults once read the machine and were this guard's one exemption;
+    # they now ask `arrt.clock`, so no module of programming reads it at all.
     programming = _SRC / "programming"
     assert _found(programming, _machine_reads) == []
     owner = _OWNER.read_text(encoding="utf-8")
-    assert len(_machine_reads(owner)) == 2, "the defaults moved: the guard's one exemption is wrong"
+    assert _machine_reads(owner) == []
+    assert "ambient.now()" in owner, "the clock's default no longer asks the owner"
+    assert "ambient.new_id()" in owner, "the id source's default no longer asks the owner"
 
 
 @pytest.mark.parametrize(

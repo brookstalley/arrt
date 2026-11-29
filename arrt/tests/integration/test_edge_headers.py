@@ -25,7 +25,7 @@ from unittest import mock
 import httpx
 import pytest
 import uvicorn
-from serving import serve
+from serving import serve, servers_ambient_reads
 
 from arrt import logs
 from arrt.app import create_app
@@ -228,26 +228,27 @@ def _serving_with_the_access_log(app) -> Iterator[tuple[str, _AccessLines]]:
     logs.configure()
     access.addHandler(seen)
     access.setLevel(logging.INFO)
-    config = uvicorn.Config(app, host="127.0.0.1", port=0, log_config=None, access_log=True)
-    server = uvicorn.Server(config)
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 20
-    while not server.started:
-        if time.monotonic() > deadline:
+    with servers_ambient_reads():
+        config = uvicorn.Config(app, host="127.0.0.1", port=0, log_config=None, access_log=True)
+        server = uvicorn.Server(config)
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 20
+        while not server.started:
+            if time.monotonic() > deadline:
+                server.should_exit = True
+                pytest.fail("the server did not start within 20 seconds")
+            time.sleep(0.02)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        try:
+            yield f"http://127.0.0.1:{port}", seen
+        finally:
             server.should_exit = True
-            pytest.fail("the server did not start within 20 seconds")
-        time.sleep(0.02)
-    port = server.servers[0].sockets[0].getsockname()[1]
-    try:
-        yield f"http://127.0.0.1:{port}", seen
-    finally:
-        server.should_exit = True
-        thread.join(timeout=20)
-        access.removeHandler(seen)
-        root.handlers, access.filters = before[0], before[2]
-        root.setLevel(before[1])
-        access.setLevel(before[3])
+            thread.join(timeout=20)
+            access.removeHandler(seen)
+            root.handlers, access.filters = before[0], before[2]
+            root.setLevel(before[1])
+            access.setLevel(before[3])
 
 
 @pytest.fixture

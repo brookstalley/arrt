@@ -24,10 +24,11 @@ import logging
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from typing import cast
 
+from arrt import clock as ambient
 from arrt.library.setting_declarations import (
     LABEL_UNITS,
     SETTINGS,
@@ -115,7 +116,7 @@ class SettingsService:
         *,
         environment: Mapping[str, str] | None = None,
         limits: Limits | None = None,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = ambient.now,
     ) -> None:
         self._store = store
         #: The instant a change is stamped at: the machine's, or the one `Services.bind` builds every service over.

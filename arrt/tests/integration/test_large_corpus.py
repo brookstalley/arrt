@@ -10,7 +10,17 @@ writes are real rows findable again through the query path that exists today,
 `CatalogueService.list_artworks`, paged. A corpus that seeded differently each
 run, or wrote rows nothing could read back, would produce numbers that looked
 fine and meant nothing.
+
+**The corpus is frozen as data** (`large_corpus.py`, `fixtures/large_corpus/`), so
+what a test reads is a file. `TestTheFrozenFiles` is where the generator's own
+`random` is used: it holds each file to what its seed generates, so a file edited
+by hand, or a table changed without rebuilding, fails by name.
 """
+
+import json
+
+import pytest
+from large_corpus import _LARGE_CORPUS_SEED, REBUILD, USED_SIZES, _tables, generate, path_for
 
 from arrt.library.services.catalogue import MAX_LIST_LIMIT
 
@@ -46,16 +56,38 @@ class TestDeterminism:
             offset += MAX_LIST_LIMIT
 
     def test_the_same_seed_writes_the_same_rows(self, build_catalogue):
-        first_service, _ = build_catalogue(size=200, seed=20260812)
-        second_service, _ = build_catalogue(size=200, seed=20260812)
+        first_service, _ = build_catalogue(size=200, seed=_LARGE_CORPUS_SEED)
+        second_service, _ = build_catalogue(size=200, seed=_LARGE_CORPUS_SEED)
 
         assert self._stored(first_service) == self._stored(second_service)
 
-    def test_a_different_seed_writes_a_different_corpus(self, build_catalogue):
-        first_service, _ = build_catalogue(size=200, seed=20260812)
-        second_service, _ = build_catalogue(size=200, seed=1)
+    def test_a_size_with_no_file_is_refused_saying_how_to_make_one(self, build_catalogue):
+        with pytest.raises(FileNotFoundError, match=r"tests/large_corpus\.py 123"):
+            build_catalogue(size=123, seed=_LARGE_CORPUS_SEED)
 
-        assert self._stored(first_service) != self._stored(second_service)
+
+class TestTheFrozenFiles:
+    """Each file is what its seed generates, and the seed is what makes it differ.
+
+    These are the tests that draw from `random`, because the generator is their subject; they
+    are declared expected in `.testament.toml` (site `generate` in `large_corpus.py`).
+    """
+
+    @pytest.mark.parametrize("size", USED_SIZES)
+    def test_a_frozen_file_is_what_its_seed_generates(self, size):
+        lines = [json.loads(line) for line in path_for(size, _LARGE_CORPUS_SEED).read_text(encoding="utf-8").splitlines()]
+        generated = generate(size, _LARGE_CORPUS_SEED)
+
+        assert lines[2:] == [*generated["artists"], *generated["works"]]
+        # The numbers index the file's own tables, so the file is the module's corpus only while
+        # the tables it carries are the module's: a string edited in `large_corpus.py` without a
+        # rebuild leaves every row above equal and the corpus different.
+        assert lines[1] == json.loads(json.dumps(_tables())), "a table in large_corpus.py changed without a rebuild"
+        assert lines[0] == {"corpus": "large", "seed": _LARGE_CORPUS_SEED, "size": size, "rebuild": REBUILD}
+
+    def test_the_same_seed_generates_the_same_corpus_and_another_seed_another(self):
+        assert generate(200, _LARGE_CORPUS_SEED) == generate(200, _LARGE_CORPUS_SEED)
+        assert generate(200, _LARGE_CORPUS_SEED) != generate(200, 1)
 
 
 class TestTheSeededCorpus:

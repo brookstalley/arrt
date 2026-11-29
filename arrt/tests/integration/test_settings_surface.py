@@ -7,6 +7,7 @@ from decimal import Decimal
 import httpx
 import pytest
 
+from arrt import clock as ambient
 from arrt.library.discovery.openrouter import KeyStatus
 from arrt.library.services.settings import SETTINGS
 
@@ -152,11 +153,10 @@ class TestUnderAMonthlyBudget:
 
     async def test_an_allowance_stored_above_it_is_set_aside_on_the_route_and_the_tool_alike(self, server_url, discovery_store):
         """An allowance chosen under a higher budget, read after `MONTHLY_BUDGET_USD` was lowered to 20."""
-        from datetime import UTC, datetime
 
         from arrt.persistence.discovery_records import InitiatedBy, StoredSetting
 
-        discovery_store.put_setting(StoredSetting("unattended_allowance_usd", "25.00", datetime.now(UTC), InitiatedBy.WEB_UI))
+        discovery_store.put_setting(StoredSetting("unattended_allowance_usd", "25.00", ambient.now(), InitiatedBy.WEB_UI))
 
         allowance = listed(server_url)["unattended_allowance_usd"]
         assert (allowance["source"], allowance["value"]) == ("set_aside", "0.00")

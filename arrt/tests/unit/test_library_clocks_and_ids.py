@@ -27,6 +27,7 @@ from typing import Any
 import pytest
 from fakes import stored_awaiting_approval
 
+from arrt import clock as ambient
 from arrt.library.services.catalogue import CatalogueService, FacetClaim
 from arrt.library.services.discovery import ChosenWork, DiscoveryService
 from arrt.persistence.catalogue import WorkQuery
@@ -515,7 +516,7 @@ def test_a_service_built_without_a_clock_or_id_source_still_reads_the_machines(s
     """The defaults are the machine's, so the container and the seed construct both as before."""
     catalogue = CatalogueService(store)
     discovery = DiscoveryService(discovery_store, catalogue)
-    before = datetime.now(UTC)
+    before = ambient.now()
 
     work = catalogue.add_artwork(title="Nighthawks")
     run = discovery.start_get_run(works=[ChosenWork(qid="Q1", title="Nighthawks")], initiated_by=InitiatedBy.WEB_UI)

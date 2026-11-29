@@ -27,7 +27,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Final
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import ModelCallLimitMiddleware
@@ -38,6 +38,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, StructuredTool
 from threetears.langgraph.streaming import CANCELLED_ERROR_CODE, DEFAULT_ERROR_CODE, StreamingResponse
 
+from arrt import clock as ambient
 from arrt.ask.cards import cards_for
 from arrt.ask.prompt import ASK_SCOPE, ask_system
 from arrt.library.discovery.openrouter import budget_spent, names_the_key_limit
@@ -150,7 +151,7 @@ class Threads:
         self._threads: OrderedDict[str, Thread] = OrderedDict()
 
     def open(self) -> Thread:
-        thread = Thread(id=str(uuid4()))
+        thread = Thread(id=ambient.new_id())
         self._threads[thread.id] = thread
         while len(self._threads) > self._kept:
             self._threads.popitem(last=False)
@@ -232,7 +233,9 @@ class Ask:
 
     async def _run(self, thread: Thread, words: str, queue: asyncio.Queue[bytes | None]) -> None:
         started = time.monotonic()
-        stream = StreamingResponse(transport=_Lines(queue), correlation_id=uuid4(), conversation_id=UUID(thread.id))
+        stream = StreamingResponse(
+            transport=_Lines(queue), correlation_id=UUID(ambient.new_id()), conversation_id=UUID(thread.id)
+        )
         tally = _Tally()
         sent = [*_recent(thread.messages, TURNS_REMEMBERED - 1), HumanMessage(words)]
         ended = "answered"

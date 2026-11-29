@@ -11,13 +11,14 @@ path that produced it.
 """
 
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 
 import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from serving import SUITE_REQUEST_SECONDS
 
+from arrt import clock as ambient
 from arrt.persistence.records import (
     AcquisitionMethod,
     FetchStatus,
@@ -531,7 +532,7 @@ async def test_status_says_plainly_that_a_walls_player_has_never_reported(server
     services.clients.record_heartbeat(
         pi.id,
         {
-            "reported_at": datetime.now(UTC).isoformat(),
+            "reported_at": ambient.now().isoformat(),
             "outputs": [{"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}],
         },
     )

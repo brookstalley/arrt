@@ -16,10 +16,10 @@ the published feed, and a hang whose feed cannot be written is not recorded.
 import hashlib
 import json
 import logging
-from datetime import UTC, datetime
 
 import pytest
 
+from arrt import clock as ambient
 from arrt.library.services.catalogue import CatalogueService
 from arrt.persistence.records import FetchStatus, RenditionKind, ThemeMembership
 from arrt.programming import feeds as feeds_module
@@ -432,9 +432,7 @@ def test_a_step_publishes_no_work_the_feed_does_not_carry(store, display, ready_
     theme = hung(wall_id, ready_work(title="Nighthawks"))
     before = _entry_ids(wall_settings, wall_id)
     # Written around the service, as a membership whose follow-up a crash lost.
-    store.add_membership(
-        ThemeMembership(theme_id=theme.id, artwork_id=ready_work(title="Automat").id, added_at=datetime.now(UTC))
-    )
+    store.add_membership(ThemeMembership(theme_id=theme.id, artwork_id=ready_work(title="Automat").id, added_at=ambient.now()))
 
     display.step_display(wall_id)
 
@@ -591,7 +589,7 @@ def test_a_new_master_points_the_published_feed_at_the_new_bytes(
     theme = hung(wall_id, work)
     before = _published(wall_settings, wall_id)
     waiting = ready_work(title="Automat")
-    store.add_membership(ThemeMembership(theme_id=theme.id, artwork_id=waiting.id, added_at=datetime.now(UTC)))
+    store.add_membership(ThemeMembership(theme_id=theme.id, artwork_id=waiting.id, added_at=ambient.now()))
 
     decodable_jpeg(target, width=400, height=300, color=(200, 40, 40))
     service.record_rendition(

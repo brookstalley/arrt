@@ -134,7 +134,8 @@ def main(runs: list[dict], now: datetime, blocked: Path | None = None) -> int:
 
 if __name__ == "__main__":
     argv = sys.argv[1:]
-    now = datetime.now(UTC)
+    # The clock is read only when `--now` did not say what it is.
+    now = None
     blocked = None
     while argv[:1] in (["--now"], ["--blocked"]) and len(argv) >= 2:
         if argv[0] == "--now":
@@ -145,4 +146,4 @@ if __name__ == "__main__":
     if argv:
         print(__doc__)
         raise SystemExit(2)
-    raise SystemExit(main(json.load(sys.stdin), now, blocked))
+    raise SystemExit(main(json.load(sys.stdin), now if now is not None else datetime.now(UTC), blocked))

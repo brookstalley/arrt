@@ -11,13 +11,13 @@ import errno
 import json
 import os
 import stat
-import time
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
 from arrt import atomic
+from arrt import clock as ambient
 from arrt.library.acquisition.dezoomify import (
     DezoomifyUnavailable,
     TileOutcome,
@@ -454,7 +454,7 @@ class TestDestination:
         destination = tmp_path / "out" / "work.jpg"
         script = _fake_binary(tmp_path, SAVES_IMAGE)
         debris = _run(tmp_path, script, destination=destination).path
-        aged = time.time() - age.total_seconds()
+        aged = ambient.wall_seconds() - age.total_seconds()
         os.utime(debris, (aged, aged))
 
         result = _run(tmp_path, script, destination=destination)

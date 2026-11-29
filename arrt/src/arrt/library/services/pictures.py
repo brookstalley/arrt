@@ -42,12 +42,11 @@ import os
 import re
 import string
 import threading
-import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final, Protocol
@@ -56,6 +55,7 @@ from urllib.parse import parse_qsl, quote, urlsplit
 from PIL import Image
 
 from arrt import atomic
+from arrt import clock as ambient
 from arrt.library.services.imaging import UNDECODABLE, UNREADABLE, encode_downscaled, measure
 from arrt.services.errors import ServiceError
 
@@ -232,8 +232,8 @@ class PictureStore:
         *,
         art_root: Path,
         sources: PreviewSource | None = None,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
-        staging_token: Callable[[], str] = lambda: uuid.uuid4().hex,
+        now: Callable[[], datetime] = ambient.now,
+        staging_token: Callable[[], str] = ambient.new_token,
     ) -> None:
         """Refuse a store outside the tree, at wiring time rather than mid-run.
 

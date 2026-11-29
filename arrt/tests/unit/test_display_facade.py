@@ -30,11 +30,11 @@ import contextlib
 import inspect
 import logging
 from annotationlib import Format
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from arrt import clock as ambient
 from arrt.persistence.records import Wall
 from arrt.programming import display as display_module
 from arrt.programming import feeds as feeds_module
@@ -309,7 +309,7 @@ def test_a_line_from_each_collaborator_reaches_the_journal_under_the_display_log
         display.rename_wall(wall_id, name="The hall")  # walls
         draft = display.draft_scene()
         display.pin_scene(draft.scene.id, wall_id, shown.id)  # scenes
-        now = datetime.now(UTC).isoformat()
+        now = ambient.now().isoformat()
         display.record_heartbeat(  # reports: a work the feed does not carry
             wall_id,
             {
@@ -432,7 +432,7 @@ def test_the_clients_wall_refusal_is_the_lookups_own(services, display):
 
 def test_a_lookup_answers_from_inside_the_callers_transaction(display, store):
     """Implicit guarantee: a lookup reads the one store on the caller's thread, so it sees what the caller's act wrote."""
-    wall = Wall(id="written-just-now", name="The landing", created_at=datetime.now(UTC))
+    wall = Wall(id="written-just-now", name="The landing", created_at=ambient.now())
     seen = []
 
     def act() -> None:

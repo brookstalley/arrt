@@ -4,6 +4,7 @@ import logging
 
 import pytest
 
+from arrt import clock as ambient
 from arrt.library.dimensions import Units
 from arrt.library.services.settings import (
     LABEL_UNITS,
@@ -98,11 +99,10 @@ def test_a_misspelt_environment_value_is_refused_where_it_was_given(discovery):
 
 
 def stored(discovery: SqliteDiscovery, key: str, value: str) -> None:
-    from datetime import UTC, datetime
 
     from arrt.persistence.discovery_records import StoredSetting
 
-    discovery.put_setting(StoredSetting(key, value, datetime.now(UTC), InitiatedBy.WEB_UI))
+    discovery.put_setting(StoredSetting(key, value, ambient.now(), InitiatedBy.WEB_UI))
 
 
 def test_a_stored_value_this_release_cannot_take_is_set_aside_saying_why(discovery):

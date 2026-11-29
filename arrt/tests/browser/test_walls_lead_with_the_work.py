@@ -17,7 +17,7 @@ heartbeat as a Player before minor 3 does (`current_work_id` alone);
 """
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from fixed_instant import A_FIXED_NOON
@@ -29,6 +29,7 @@ pytest.importorskip(
 
 from playwright.sync_api import expect
 
+from arrt import clock as ambient
 from arrt.persistence.records import ArtworkStatus, MatMethod, RenditionKind
 
 
@@ -77,7 +78,7 @@ def report(services, wall, work_id, *, ago=timedelta(seconds=5), now=None):
     """What the wall's Player says it is showing, as of `ago` before `now` (the machine's)."""
     services.display.record_heartbeat(
         wall.id,
-        {"reported_at": ((now or datetime.now(UTC)) - ago).isoformat(timespec="seconds"), "current_work_id": work_id},
+        {"reported_at": ((now or ambient.now()) - ago).isoformat(timespec="seconds"), "current_work_id": work_id},
     )
 
 
@@ -86,7 +87,7 @@ def report_state(services, wall, state, work_id=None, *, since="2026-10-08T19:30
     services.display.record_heartbeat(
         wall.id,
         {
-            "reported_at": ((now or datetime.now(UTC)) - ago).isoformat(timespec="seconds"),
+            "reported_at": ((now or ambient.now()) - ago).isoformat(timespec="seconds"),
             "current_work_id": "not-what-the-card-reads",
             "schema": {"major": 1, "minor": 3},
             "display_state": {"state": state, "work_id": work_id, "since": since},
@@ -271,7 +272,7 @@ def test_not_this_one_again_asks_where_and_does_that(ui, services, the_wall, win
 
 def test_not_this_one_again_is_not_offered_without_a_work_named(ui, services, the_wall, winter):
     """A display that has not said what it shows gives the act nothing to be about."""
-    services.display.record_heartbeat(the_wall.id, {"reported_at": datetime.now(UTC).isoformat(timespec="seconds")})
+    services.display.record_heartbeat(the_wall.id, {"reported_at": ambient.now().isoformat(timespec="seconds")})
     open_walls(ui)
 
     # The sentence first: it is what shows the card has painted, so the absence
@@ -371,7 +372,7 @@ def test_minor_3_is_read_over_current_work_id(ui, services, the_wall, winter, tw
     services.display.record_heartbeat(
         the_wall.id,
         {
-            "reported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "reported_at": ambient.now().isoformat(timespec="seconds"),
             "current_work_id": two_works[0].id,
             "schema": {"major": 1, "minor": 3},
             "display_state": {"state": "in_use", "work_id": None, "since": "2026-10-08T19:30:00+00:00"},
@@ -714,7 +715,7 @@ def report_with_screen(services, wall, work_id, *, width=3840, height=2160):
     services.display.record_heartbeat(
         wall.id,
         {
-            "reported_at": (datetime.now(UTC) - timedelta(seconds=5)).isoformat(timespec="seconds"),
+            "reported_at": (ambient.now() - timedelta(seconds=5)).isoformat(timespec="seconds"),
             "current_work_id": work_id,
             "schema": {"major": 1, "minor": 3},
             "display_state": {"state": "showing_art", "work_id": work_id, "since": "2026-10-09T19:30:00+00:00"},

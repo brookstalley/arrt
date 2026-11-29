@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 import pytest
 from fakes import counted_ids, open_catalogue
 
+from arrt import clock as ambient
 from arrt.persistence.durable import SqliteDurableStore
 from arrt.persistence.migrations import walls_name_displays
 from arrt.persistence.sqlite import SqliteCatalogue
@@ -149,7 +150,7 @@ def test_the_frame_wall_stays_put_when_its_client_first_names_the_set(services):
     services.clients.record_heartbeat(
         "c-pi",
         {
-            "reported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "reported_at": ambient.now().isoformat(timespec="seconds"),
             "outputs": [
                 {"name": "frame", "kind": "frame", "connected": True, "screen": None, "identity": "uuid:the-set"},
                 {"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]},

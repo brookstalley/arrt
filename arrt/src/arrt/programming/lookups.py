@@ -32,10 +32,10 @@ among them, so what this guaranteed as the publisher's methods still holds:
 Nothing here logs, publishes or asks the Library anything.
 """
 
-import uuid
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 
+from arrt import clock as ambient
 from arrt.persistence.records import Scene, SceneStatus, Theme, Wall, WorkExclusion
 from arrt.programming.store import ProgrammingStore
 from arrt.services.errors import NotFound, ServiceError
@@ -48,13 +48,15 @@ type IdSource = Callable[[], str]
 
 
 def machine_now() -> datetime:
-    """This machine's clock, in UTC: what a collaborator reads when it was handed no clock."""
-    return datetime.now(UTC)
+    """This machine's clock, in UTC, through Arrt's one owner of the moment: what a collaborator reads when it
+    was handed no clock."""
+    return ambient.now()
 
 
 def new_id() -> str:
-    """A fresh random identity: what a collaborator mints when it was handed no id source."""
-    return str(uuid.uuid4())
+    """A fresh random identity, through Arrt's one owner of identities: what a collaborator mints when it was
+    handed no id source."""
+    return ambient.new_id()
 
 
 def no_wall(wall_id: str) -> str:

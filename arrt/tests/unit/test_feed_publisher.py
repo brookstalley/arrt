@@ -432,7 +432,7 @@ def test_a_step_moves_on_from_the_work_on_the_wall_at_the_instant_its_feed_start
 
 
 def test_every_wall_of_an_act_has_its_scene_layer_decided_for_the_acts_one_instant(
-    display, themed, ready_work, wall_id, monkeypatch
+    display, themed, ready_work, wall_id, monkeypatch, the_moment_is
 ):
     """Each wall's scene layer and each schedule of one act read one now, however slowly the act runs."""
     x, y = ready_work("X"), ready_work("Y")

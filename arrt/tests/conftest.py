@@ -8,23 +8,25 @@ application that fails every request in production.
 """
 
 import logging
-import random
 import struct
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import player_e2e_header
 import pytest
-from fakes import FakeEngine, FakeReader, Ticking, counted_ids, open_catalogue
+from fakes import FakeEngine, FakeReader, Ticking, counted_ids, open_catalogue, pinned_sources
 from fault_guard import FaultRecords
 from feed_guard import checked as feed_checked
 from fixed_instant import AT_A_FIXED_INSTANT_MARKER, fixed_instant
 from langchain_core.language_models import BaseChatModel
+from large_corpus import _LARGE_CORPUS_SEED, _LARGE_CORPUS_SIZE
+from large_corpus import read as read_corpus
 from PIL import Image
 from report_guard import NO_PLAYER_REPORTS_MARKER, ReportsForNoPlayer
 from serving import bound_the_suites_requests, serve
@@ -79,7 +81,6 @@ from arrt.persistence.kept import KeptAnswers
 from arrt.persistence.migrations import DEFAULT_WALL_NAME
 from arrt.persistence.records import (
     AcquisitionMethod,
-    Artist,
     Artwork,
     FacetDerivation,
     FetchStatus,
@@ -170,6 +171,67 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, config: p
     terminalreporter.write_line(player_e2e_header.after_collection(player_e2e_header.merged(seen) if seen else None))
 
 
+# A suite's reads of the clock and the random source go to one owner (`arrt/clock.py`),
+# and the owner answers from `fakes.pinned_sources` for every test. Production code then
+# makes no ambient read under test, so what a test returns is a function of what the test
+# does, and testament can reuse a result it has already seen.
+# prawduct:allow prawduct/test-scope -- arrt.clock imports only the standard library, so no dependency is added
+@pytest.fixture(scope="session", autouse=True)
+def _the_suites_ambient_reads() -> Iterator[None]:
+    """Install the pinned owner before any module-scoped fixture builds a service, and lift it at the end."""
+    from arrt import clock as ambient
+
+    previous = ambient.install(pinned_sources(outside_a_test=True))
+    yield
+    ambient.install(previous)
+
+
+# prawduct:allow prawduct/test-scope -- arrt.clock imports only the standard library, so no dependency is added
+@pytest.fixture(autouse=True)
+def _each_test_starts_its_ambient_reads_over(_the_suites_ambient_reads: None) -> Iterator[None]:
+    """Count the moments and the identities from the start in every test, so a test never depends on the one before it."""
+    from arrt import clock as ambient
+
+    previous = ambient.install(pinned_sources())
+    yield
+    ambient.install(previous)
+
+
+@pytest.fixture
+def the_sources_are() -> Iterator[Callable[..., None]]:
+    """Replace some of the owner's answers for the rest of the test (`the_sources_are(shuffler=f)`); the rest stay."""
+    from arrt import clock as ambient
+
+    original = ambient.current()
+
+    def replace_answers(**answers: Any) -> None:
+        ambient.install(replace(ambient.current(), **answers))
+
+    yield replace_answers
+    ambient.install(original)
+
+
+@pytest.fixture
+def the_moment_is() -> Iterator[Callable[[Callable[[], datetime]], None]]:
+    """Answer the moment from a function the test gives, for the rest of the test; the identities and the rest stay as they were.
+
+    For a test of how a service reads the clock: that it reads it once for one act, or
+    that two acts a second apart are told apart. The function it passes is called for
+    every reading, so it can count them or move on at each.
+    """
+    from arrt import clock as ambient
+
+    original = ambient.current()
+
+    def move(now: Callable[[], datetime]) -> None:
+        # From what answers now, not from what answered when this test began, so a
+        # replacement made earlier through `the_sources_are` holds.
+        ambient.install(replace(ambient.current(), now=now))
+
+    yield move
+    ambient.install(original)
+
+
 @pytest.fixture(autouse=True)
 def _root_logger_as_found() -> Iterator[None]:
     """Undo whatever a test's `main()` does to the root logger.
@@ -226,7 +288,9 @@ _BROWSER_TESTS: Final = Path(__file__).parent / "browser"
 
 
 @pytest.fixture
-def shared_clock(request: pytest.FixtureRequest) -> Callable[[], datetime]:
+def shared_clock(
+    request: pytest.FixtureRequest, the_moment_is: Callable[[Callable[[], datetime]], None]
+) -> Callable[[], datetime]:
     """The one clock every service the shared fixtures build reads: `fakes.Ticking`, from a fixed instant.
 
     A test that reads no other clock then reads the same instants on every run,
@@ -241,11 +305,19 @@ def shared_clock(request: pytest.FixtureRequest) -> Callable[[], datetime]:
     out. A test whose assertion reads a date or an age carries
     `@pytest.mark.at_a_fixed_instant(instant)`: this is then a `Ticking` from that
     instant, and the `ui` fixture fixes the page's `Date` at it (`fixed_instant.py`).
+
+    **It is also the moment `arrt.clock` answers** for the rest of the test, so a
+    service handed this clock and code that reads the owner read one clock, and a
+    report a test writes is on the same time as the service that ages it. The one
+    exception is a browser test on the machine's clock, where the owner already
+    reads the machine (`arrt/tests/browser/conftest.py`).
     """
-    if request.path.is_relative_to(_BROWSER_TESTS):
-        instant = fixed_instant(request)
-        return machine_now if instant is None else Ticking(start=instant)
-    return Ticking()
+    if request.path.is_relative_to(_BROWSER_TESTS) and fixed_instant(request) is None:
+        return machine_now
+    instant = fixed_instant(request) if request.path.is_relative_to(_BROWSER_TESTS) else None
+    clock = Ticking() if instant is None else Ticking(start=instant)
+    the_moment_is(clock)
+    return clock
 
 
 @pytest.fixture
@@ -802,6 +874,7 @@ def add_image(discovery: DiscoveryService, shared_ids: Callable[[], str]):
     """Record one image instance for a work, defaulting everything the test does not name."""
 
     def _add(work, *, url=None, confidence=0.9, **fields):
+
         return discovery.record_image(
             candidate_work_id=work.id,
             url=url or f"https://museum.example/{shared_ids()}",
@@ -833,238 +906,68 @@ def resolved_work(discovery: DiscoveryService, propose, add_image):
 # empirical question, and the real collection cannot answer it: it holds tens of
 # works, where the two strategies are indistinguishable, and thousands is where
 # they diverge. This is a corpus at that scale, so the measurement has something
-# to run against.
-
-#: Fixed so a latency number measured today is comparable to one measured
-#: later against the same fixture. Arbitrary otherwise — the date it was written.
-_LARGE_CORPUS_SEED: Final = 20260812
-
-#: Thousands rather than hundreds, for the reason in the section comment above:
-#: this is the scale at which a full scan and an index stop looking alike.
-_LARGE_CORPUS_SIZE: Final = 4000
-
-# Given names and surnames drawn independently and recombined, the way the
-# interface prototype's own mock corpus builds its cast — broad enough that a
-# name never reads as a placeholder, narrow enough that the same surname
-# recurs, which is what makes an artist facet worth testing.
-_GIVEN_NAMES: Final = (
-    "Ada", "Bruno", "Celeste", "Dmitri", "Elin", "Fabien", "Greta", "Hugo",
-    "Ines", "Jasper", "Karin", "Lucien", "Mira", "Nils", "Odile", "Piet",
-    "Quilla", "Rune", "Sanne", "Tobias", "Ulla", "Viggo", "Wren", "Yusuf",
-    "Zofia", "Amara", "Emil", "Noor",
-)  # fmt: skip
-_SURNAMES: Final = (
-    "Aldery", "Bhatt", "Corvino", "Dessane", "Elmqvist", "Faron", "Grieve",
-    "Halloran", "Iversen", "Jannot", "Kestrel", "Lindqvist", "Marchetti",
-    "Novak", "Oyelaran", "Pemberton", "Quintana", "Rasmussen", "Sablon",
-    "Thorne", "Ueda", "Vasquez", "Whitlock", "Ximenes", "Yarrow", "Zeller",
-    "Ferreira", "Okonkwo", "Delacroix-Mbeki", "Sandoval", "Ravensworth",
-    "Ito", "Lindgren", "Achebe", "Bergstrom", "Cortez", "Dumitrescu", "Eriksen",
-)  # fmt: skip
-_NATIONALITIES: Final = (
-    "American", "French", "Dutch", "Italian", "Spanish", "German",
-    "Japanese", "British", "Mexican", "Brazilian", "Nigerian", "Danish",
-    "Polish", "Russian", "Indian", "Korean",
-)  # fmt: skip
-
-# Title fragments, recombined the same way — an opener drawn from `_OPENERS`
-# and a closer from `_CLOSERS`, with the closer parenthesised when the opener
-# ends in an open paren. Deliberately uneven lengths, so a corpus of these
-# is not a corpus of "Work 0001": some titles are one word, some run a clause.
-_OPENERS: Final = (
-    "Study for", "Interior with", "Nocturne in", "Approach to", "Field of",
-    "Notes on", "The Weight of", "Passage,", "Untitled (", "Variations on",
-    "Evening at", "Composition with", "Ground and", "After the", "Small",
-    "Late", "The Second", "Toward",
-)  # fmt: skip
-_CLOSERS: Final = (
-    "Red Ground", "Still Water", "Four Windows", "the Quarry", "Cold Light",
-    "a Folded Map", "Salt", "Blue Hour", "Two Figures", "the Harbour",
-    "Green Shade", "Dry Grass", "the Long Room", "Snow", "Iron", "Paper",
-    "the North Wall", "Amber",
-)  # fmt: skip
-
-# Movement -> (year range it was painted in, subjects it covers). A movement
-# implies an era and a set of plausible subjects, so generating them together
-# is what keeps a synthetic description from reading as "Colour Field, 1700s"
-# — a combination the real world does not offer either.
-_MOVEMENTS: Final = (
-    ("Baroque", (1600, 1750), ("Portrait", "Interior", "Figure", "Architecture", "Still life")),
-    ("Rococo", (1700, 1780), ("Portrait", "Interior", "Figure")),
-    ("Romanticism", (1800, 1850), ("Landscape", "Seascape", "Figure")),
-    ("Realism", (1840, 1880), ("Figure", "Interior", "Landscape")),
-    ("Impressionism", (1870, 1900), ("Landscape", "Seascape", "Interior", "Figure")),
-    ("Post-Impressionism", (1885, 1910), ("Landscape", "Still life", "Portrait")),
-    ("Art Nouveau", (1890, 1910), ("Portrait", "Architecture", "Figure")),
-    ("Expressionism", (1905, 1935), ("Figure", "Portrait", "Urban")),
-    ("Cubism", (1907, 1930), ("Still life", "Figure", "Portrait")),
-    ("Constructivism", (1913, 1935), ("Non-objective", "Architecture")),
-    ("Surrealism", (1924, 1965), ("Figure", "Landscape", "Interior")),
-    ("Abstract Expressionism", (1943, 1965), ("Non-objective",)),
-    ("Colour Field", (1950, 1970), ("Non-objective",)),
-    ("Pop Art", (1955, 1975), ("Urban", "Still life", "Portrait")),
-    ("Minimalism", (1960, 1975), ("Non-objective", "Architecture")),
-    ("Photorealism", (1968, 1985), ("Urban", "Portrait", "Interior")),
-    ("Street Art", (1980, 2010), ("Urban", "Figure")),
-)  # fmt: skip
-
-_MEDIA: Final = (
-    "Oil on canvas", "Oil on panel", "Gouache on paper", "Watercolor on paper",
-    "Tempera on panel", "Etching on paper", "Lithograph", "Acrylic on canvas",
-    "Ink and wash on paper", "Woodblock print", "Charcoal on paper",
-    "Mixed media on canvas",
-)  # fmt: skip
-
-# Places and clauses exist to make titles and descriptions DISTINCT, which is
-# the property the measurement this corpus serves actually turns on. An opener
-# crossed with a closer alone gives 324 combinations, so 4,000 works carried
-# 324 titles and every one of them was shared with about a dozen others. A full
-# scan pays for every row whatever it is asked and an index pays in proportion
-# to what matches, so the two only diverge where something selective can be
-# asked for — and that corpus offered nothing selective at all. It would have
-# looked like evidence and been none.
-#
-# Crossing in a place or a variant number takes distinct titles from 8.1% of
-# the corpus to 63.6%, and distinct descriptions to 90.5% (measured at the
-# defaults, 2026-08-12; the test module pins the property so this comment
-# cannot quietly stop being true). That is also the shape of a real catalogue:
-# mostly distinct titles, with families of variants sharing one.
-#
-# Individual words stay common on purpose — "Ground" is in a tenth of these
-# titles, and "Untitled" is in a comparable share of any real collection.
-_PLACES: Final = (
-    "Ostend", "Vallauris", "Skagen", "Arles", "Deia", "Hakone", "Cadaques",
-    "Anghiari", "Sintra", "Dungeness", "Marfa", "Roussillon", "Giverny",
-    "Zaanse", "Cassis", "Orta", "Kinsale", "Trieste", "Bruges", "Aalborg",
-    "Uzes", "Hydra", "Pienza", "Rye", "Whitby", "Nida", "Setubal", "Kotor",
-)  # fmt: skip
-
-_DESCRIPTION_CLAUSES: Final = (
-    "Acquired from the artist's estate.", "One of a set of four.",
-    "Exhibited once, then privately held.", "Painted from a preparatory drawing.",
-    "The artist's own frame survives.", "Signed on the reverse.",
-    "A second version hangs elsewhere.", "Left unvarnished.",
-    "Reworked some years after the first sitting.", "Never publicly shown.",
-    "Held in the same family since acquisition.", "Restored twice.",
-    "The only work of its size in the group.", "Titled by a later hand.",
-    "Companion to a lost pendant.", "Bears an unread collector's mark.",
-)  # fmt: skip
-
-#: Roman numerals for the variant-numbered titles, the way a real catalogue
-#: distinguishes works an artist gave the same name to.
-_NUMERALS: Final = ("II", "III", "IV", "V", "VI", "VII", "VIII", "IX")
+# to run against. It is frozen as data (`large_corpus.py`).
 
 
 def build_large_catalogue(
     service: CatalogueService, *, size: int = _LARGE_CORPUS_SIZE, seed: int = _LARGE_CORPUS_SEED
 ) -> Sequence[Artwork]:
-    """Seed `service` with `size` synthetic works over a Zipf-skewed artist pool.
+    """Seed `service` with the frozen corpus of `size` works over a Zipf-skewed artist pool.
 
-    Deterministic: every draw comes from `random.Random(seed)`, so the same
-    `seed` reproduces the same titles, artists and facet-ish text every time —
-    which is what makes a latency number measured against this corpus
-    comparable across runs. `seed` and `size` default to this module's
-    `_LARGE_CORPUS_SEED` (20260812) and `_LARGE_CORPUS_SIZE` (4000); the
-    session fixtures below use the defaults, and a test that wants a smaller,
-    faster corpus for its own purposes can pass a different `size` with the
-    same `seed`.
+    **Read from a file, with nothing drawn**: `tests/large_corpus.py` holds the generator and the
+    tables, and `tests/fixtures/large_corpus/<seed>-<size>.jsonl` the corpus it made, so the same
+    `seed` and `size` give the same titles, artists and facet-ish text every time, which is what
+    makes a latency number measured against it comparable across runs, and a test that reads it
+    reusable from testament's cache. **To rebuild it, or to have a size that has no file**, see that
+    module's docstring (`cd arrt && uv run python tests/large_corpus.py [size]`). The defaults are
+    `_LARGE_CORPUS_SEED` (20260812) and `_LARGE_CORPUS_SIZE` (4000); a test that wants a smaller,
+    faster corpus asks for one of the sizes that has a file.
 
-    Artists are drawn with `rng.random() ** 2` over a pool of `size // 8`
-    rather than uniformly, which clusters a couple of dozen artists at twenty
-    or more works apiece and leaves a long tail attributed once or twice —
-    "some shared artists, some rare ones", not the flat distribution a
-    uniform draw would give every one of them equal weight towards. (Checked
-    at the defaults on 2026-08-12: the busiest artist holds 168 of 3,917
-    attributed works, 28 artists hold 20 or more, and 10 hold exactly one.
-    These are illustrations of the shape, not a contract — the test below
-    pins the shape with loose bars, and any change to the draws made before
-    the artist draw shifts the random stream and moves every one of these
-    figures without changing what they illustrate.)
-    About one work in fifty is left unattributed, matching the real corpus's
-    own one-unattributed-among-few shape (see `seeded_service` above).
+    Artists are drawn with `rng.random() ** 2` over a pool of `size // 8` rather than uniformly,
+    which clusters a couple of dozen artists at twenty or more works apiece and leaves a long tail
+    attributed once or twice: "some shared artists, some rare ones", not the flat distribution a
+    uniform draw would give every one of them equal weight towards. (Checked at the defaults on
+    2026-08-12: the busiest artist holds 168 of 3,917 attributed works, 28 artists hold 20 or more,
+    and 10 hold exactly one. These are illustrations of the shape, not a contract: the tests pin
+    the shape with loose bars.) About one work in fifty is left unattributed, matching the real
+    corpus's own one-unattributed-among-few shape (see `seeded_service` above).
 
-    Facet-ish values a curator would filter on — movement, subject, medium,
-    date — go into `medium`, `date_created` and `description`, the columns that
-    already exist, **and since `WorkFacet` was built they are also written as
-    facets**, from the very same draws. Both, not one: `date_created` stays the
-    free-text evidence and the `era` facet is the lossy index beside it, which is
-    the arrangement `data-model.md` requires and the thing a test asserting
-    "selecting a movement narrows era" has to have real data behind.
+    Facet-ish values a curator would filter on (movement, subject, medium, date) go into `medium`,
+    `date_created` and `description`, the columns that already exist, **and they are also written
+    as facets**, from the very same values. Both, not one: `date_created` stays the free-text
+    evidence and the `era` facet is the lossy index beside it, which is the arrangement
+    `data-model.md` requires and the thing a test asserting "selecting a movement narrows era" has
+    to have real data behind.
 
-    **The draws are unchanged and in the same order**, so the seed still
-    reproduces the corpus the earlier measurements were taken against: the facet
-    rows are written from values already drawn rather than from new ones.
-
-    **`palette` is deliberately left with no values at all.** A kind the catalogue
-    holds nothing of is a real state — nothing infers palettes yet — and a fixture
-    where every kind is populated cannot tell a control that handles an empty
-    vocabulary from one that has never met it.
+    **`palette` is deliberately left with no values at all.** A kind the catalogue holds nothing of
+    is a real state, since nothing infers palettes yet, and a fixture where every kind is populated
+    cannot tell a control that handles an empty vocabulary from one that has never met it.
     """
-    rng = random.Random(seed)
-
-    num_artists = max(1, size // 8)
-    artists: list[Artist] = []
-    for _ in range(num_artists):
-        born = rng.randint(1780, 1975)
-        died = None if rng.random() < 0.3 else born + rng.randint(40, 90)
-        artists.append(
-            service.add_artist(
-                name=f"{rng.choice(_GIVEN_NAMES)} {rng.choice(_SURNAMES)}",
-                nationality=rng.choice(_NATIONALITIES),
-                born=born,
-                died=died,
-            )
-        )
-
+    corpus = read_corpus(size, seed)
+    artists = [
+        service.add_artist(name=each.name, nationality=each.nationality, born=each.born, died=each.died)
+        for each in corpus.artists
+    ]
     works: list[Artwork] = []
-    for _ in range(size):
-        opener = rng.choice(_OPENERS)
-        closer = rng.choice(_CLOSERS)
-        stem = f"{opener}{closer})" if opener.endswith("(") else f"{opener} {closer}"
-
-        # A third plain, a third placed, a third numbered — see `_PLACES` for
-        # why the stem alone is not enough to measure anything against.
-        distinguisher = rng.random()
-        if distinguisher < 0.34:
-            title = stem
-        elif distinguisher < 0.67:
-            title = f"{stem}, {rng.choice(_PLACES)}"
-        else:
-            title = f"{stem}, No. {rng.choice(_NUMERALS)}"
-
-        artist = None if rng.random() < 0.02 else artists[int(len(artists) * (rng.random() ** 2))]
-        movement, era, subjects = rng.choice(_MOVEMENTS)
-
-        # Drawn into locals in exactly the order the `add_artwork` call used to
-        # evaluate them — year, medium, the two dimensions, subject, place,
-        # clause. The facets below need three of these values a second time, and
-        # re-drawing any of them would move the random stream and change every
-        # work after it, which is the one property this corpus exists to have.
-        year = rng.randint(*era)
-        medium = rng.choice(_MEDIA)
-        dimensions = f"{rng.randint(30, 200)} x {rng.randint(30, 200)} cm"
-        subject = rng.choice(subjects)
-        place = rng.choice(_PLACES)
-        clause = rng.choice(_DESCRIPTION_CLAUSES)
-
+    for each in corpus.works:
+        artist = None if each.artist is None else artists[each.artist]
         work = service.add_artwork(
-            title=title,
+            title=each.title,
             artist_id=artist.id if artist else None,
-            date_created=str(year),
-            medium=medium,
-            dimensions=dimensions,
-            description=f"{subject} in the {movement} tradition, {place}. {clause}",
+            date_created=str(each.year),
+            medium=each.medium,
+            dimensions=each.dimensions,
+            description=each.description,
         )
-        # `sourced` for the two a holding institution actually publishes — who
-        # made it and what it is made of — and `inferred` for the three no
-        # collection reliably carries. That split is the corpus's job here: a
-        # fixture where every row said `inferred` could not tell a surface that
-        # marks the rare sourced value from one that marks nothing.
+        # `sourced` for the two a holding institution actually publishes (who made it and what it
+        # is made of) and `inferred` for the three no collection reliably carries. That split is
+        # the corpus's job here: a fixture where every row said `inferred` could not tell a surface
+        # that marks the rare sourced value from one that marks nothing.
         claims = [
-            (VocabularyKind.MOVEMENT, movement, FacetDerivation.INFERRED),
-            (VocabularyKind.ERA, _century(year), FacetDerivation.INFERRED),
-            (VocabularyKind.SUBJECT, subject, FacetDerivation.INFERRED),
-            (VocabularyKind.MEDIUM, medium, FacetDerivation.SOURCED),
+            (VocabularyKind.MOVEMENT, each.movement, FacetDerivation.INFERRED),
+            (VocabularyKind.ERA, _century(each.year), FacetDerivation.INFERRED),
+            (VocabularyKind.SUBJECT, each.subject, FacetDerivation.INFERRED),
+            (VocabularyKind.MEDIUM, each.medium, FacetDerivation.SOURCED),
         ]
         if artist is not None:
             claims.append((VocabularyKind.ARTIST, artist.name, FacetDerivation.SOURCED))

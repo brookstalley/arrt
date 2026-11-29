@@ -8,6 +8,7 @@ from decimal import Decimal
 
 import pytest
 
+from arrt import clock as ambient
 from arrt.library.services.settings import Cadence, SettingsService
 from arrt.library.services.unattended import Refusal, UnattendedAllowance
 from arrt.library.services.watches import MAX_INTENT_CHARS, RETRY_AFTER, WatchRefusal, WatchService
@@ -228,7 +229,7 @@ def test_a_deleted_watch_is_gone_and_its_runs_keep_naming_it(watches, discovery)
         initiated_by=InitiatedBy.UNATTENDED,
         status=RunStatus.COMPLETED,
         approval_required=False,
-        started_at=datetime.now(UTC),
+        started_at=ambient.now(),
         intent_text=WORDS,
         watch_id=watch.id,
     )
@@ -253,7 +254,7 @@ def test_a_catalogue_file_from_before_watches_opens_and_gains_the_table_and_the_
             initiated_by=InitiatedBy.WEB_UI,
             status=RunStatus.COMPLETED,
             approval_required=False,
-            started_at=datetime.now(UTC),
+            started_at=ambient.now(),
             intent_text="asked by a person",
         )
     )

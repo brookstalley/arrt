@@ -12,11 +12,11 @@ import logging
 import sqlite3
 import threading
 import time
-from datetime import UTC, datetime
 
 import pytest
 from fakes import an_image
 
+from arrt import clock as ambient
 from arrt.config import DEFAULT_QUALITY_MINIMUM_PX
 from arrt.library.discovery.images import FoundImage, ImageQuery, ImageQueryUnanswerable, ImageSearchFailure, LinkGone
 from arrt.library.discovery.phase_two import PhaseTwoEngine
@@ -398,9 +398,7 @@ def test_a_late_answer_is_recorded_on_the_sources_worker_after_the_run_answered_
 def test_another_work_owes_the_slow_source_nothing_and_is_answered_at_the_window():
     """The record is per work: a source late for one work is waited for on that work's next pass only."""
     kept = Kept()
-    kept.record_search(
-        SourceSearch(candidate_work_id="c1", provider="slow", asked_at=datetime.now(UTC), outcome=SearchOutcome.OWED)
-    )
+    kept.record_search(SourceSearch(candidate_work_id="c1", provider="slow", asked_at=ambient.now(), outcome=SearchOutcome.OWED))
     slow = Slow("slow", found("slow"))
     pool = ImageSourcePool([slow, Source("quick", found("quick"))], window_seconds=WINDOW, deadline_seconds=SETTLE, searches=kept)
 

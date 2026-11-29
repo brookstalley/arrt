@@ -32,7 +32,6 @@ second.
 import hashlib
 import hmac
 import logging
-import secrets
 import threading
 import time
 from collections.abc import Callable
@@ -41,6 +40,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Final
 
+from arrt import clock as ambient
 from arrt.persistence.records import Client
 from arrt.programming.clients import Placements
 from arrt.programming.lookups import Clock, machine_now
@@ -114,7 +114,7 @@ class PlayerAccess:
         one. That is the point of a rotation, and it is why the issue time is kept
         and shown.
         """
-        token = secrets.token_urlsafe(32)
+        token = ambient.new_secret()
         # Read where it is written: the whole row goes back, and a client read
         # before a rename landed would put the old name back with the new token.
         # The instant too: read before the lock, a rotation that waited on another

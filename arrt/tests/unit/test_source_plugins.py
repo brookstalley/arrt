@@ -418,7 +418,7 @@ def test_the_built_in_plugins_load_through_the_real_entry_points():
             user_agent="arrt-tests/0",
             preview_max_bytes=1_000_000,
             registry=FakeRegistry(),
-        )
+        ),
     )
 
     # Named by the default order first, then the rest by name.
@@ -724,7 +724,7 @@ class TestAPluginsWordsLoseTheirQueryStringsOnEveryWayOut:
 
     def test_through_a_readers_failure(self):
         roster = SourceRoster.of(
-            readers={"leaky": (claims_example, StubReader(raises=ImageSearchFailure(f"401 for url {LEAKING_URL}")))}
+            readers={"leaky": (claims_example, StubReader(raises=ImageSearchFailure(f"401 for url {LEAKING_URL}")))},
         )
 
         with pytest.raises(ImageSearchFailure) as raised:

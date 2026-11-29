@@ -15,7 +15,6 @@ import hashlib
 import json
 import logging
 import sqlite3
-from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -23,6 +22,7 @@ from arrt_contract import released, root, routes
 from feed_guard import problems
 from scenarios import connect
 
+from arrt import clock as ambient
 from arrt.http import player
 from arrt.library.readiness import MEDIA_PATH_TEMPLATE
 from arrt.mcp.tools import TOOLS
@@ -349,7 +349,7 @@ def test_a_malformed_display_state_is_refused_and_not_written(server_url, servic
 def test_a_display_state_a_later_minor_added_is_read_as_unreachable(server_url, services, token, wall_id):
     document = json.loads((CONTRACT / "fixtures" / "heartbeat.v1" / "invalid" / "display-state-unknown.json").read_text())
     # Stamped now, so the wall is current rather than silent and the state is what is read.
-    document["reported_at"] = datetime.now(UTC).isoformat(timespec="seconds")
+    document["reported_at"] = ambient.now().isoformat(timespec="seconds")
 
     response = httpx.post(server_url + _path("heartbeat", wall_id=wall_id), json=document, headers=_bearer(token))
 
@@ -360,7 +360,7 @@ def test_a_display_state_a_later_minor_added_is_read_as_unreachable(server_url, 
 
 
 def _showing_art(work_id: str) -> dict:
-    now = datetime.now(UTC).isoformat()
+    now = ambient.now().isoformat()
     return {
         "schema": {"major": 1, "minor": 3},
         "reported_at": now,

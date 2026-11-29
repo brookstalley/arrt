@@ -11,6 +11,7 @@ from decimal import Decimal
 
 import pytest
 
+from arrt import clock as ambient
 from arrt.http.models import SettingListOut, SettingOut
 from arrt.library.dimensions import Units
 from arrt.library.discovery.openrouter import KeyStatus
@@ -84,11 +85,10 @@ def test_a_setting_nobody_has_changed_says_nothing_about_where_it_came_from(ui):
 
 def test_a_choice_set_aside_says_so_and_why_and_its_control_still_offers_a_new_one(ui, discovery_store):
     """A stored choice this release no longer allows reads as the default, and the screen says it was set aside."""
-    from datetime import UTC, datetime
 
     from arrt.persistence.discovery_records import InitiatedBy, StoredSetting
 
-    discovery_store.put_setting(StoredSetting("label_units", "cubits", datetime.now(UTC), InitiatedBy.WEB_UI))
+    discovery_store.put_setting(StoredSetting("label_units", "cubits", ambient.now(), InitiatedBy.WEB_UI))
     ui.open("#general")
     ui.page.wait_for_selector("[data-setting=label_units] .setting-set-aside")
 

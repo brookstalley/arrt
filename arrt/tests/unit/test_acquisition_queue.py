@@ -16,7 +16,6 @@ import os
 import sqlite3
 import threading
 import time
-import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -27,6 +26,7 @@ from queue import Queue as PassQueue
 import pytest
 from PIL import Image
 
+from arrt import clock as ambient
 from arrt.app import create_app
 from arrt.library.acquisition.color import parse_hex, rgb_to_lab
 from arrt.library.acquisition.dezoomify import DezoomifyUnavailable
@@ -427,9 +427,7 @@ def _legacy_mat(store, artwork_id, hex_rgb):
         if colour.is_current:
             store.update_mat_color(replace(colour, is_current=False))
     store.add_mat_color(
-        MatColor(
-            id=str(uuid.uuid4()), artwork_id=artwork_id, hex_rgb=hex_rgb, method=MatMethod.MANUAL, chosen_at=datetime.now(UTC)
-        )
+        MatColor(id=ambient.new_id(), artwork_id=artwork_id, hex_rgb=hex_rgb, method=MatMethod.MANUAL, chosen_at=ambient.now())
     )
 
 

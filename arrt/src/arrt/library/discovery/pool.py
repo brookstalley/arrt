@@ -70,10 +70,11 @@ import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from typing import Final, Protocol
 
+from arrt import clock as ambient
 from arrt.counting import agree, noun
 from arrt.library.discovery.images import (
     Finder,
@@ -280,7 +281,7 @@ class ImageSourcePool:
         margin_seconds: float = RUN_MARGIN_SECONDS,
         window_seconds: float | None = None,
         searches: SourceSearches | None = None,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = ambient.now,
     ) -> None:
         if not sources:
             # An empty pool would answer every work with nothing, which reads as

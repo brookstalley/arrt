@@ -4,6 +4,86 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-29: this session lands audit wave 3
+
+Told that wave 3's coordinator session is gone, with Chunk 85 part-done and Chunk 86 not begun, and asked whether this
+session takes over landing it, the owner: "Yes to your recommendations, there is no other arrt session". So this
+session finishes Chunk 85 through a delegate, merges the Chunk 80 follow-up and Chunk 85, merges `develop` in (the
+test-advice work, #456), runs Chunk 86's checks and the cumulative review, and opens and merges the pull request into
+`develop` once CI is green and the review is clean. Chunk 81's Q1 part and Chunk 84 (Q3) move to the next plan, as
+Chunk 85's brief says, since neither question is answered.
+
+## 2026-11-29: testament's cache advice, two more rulings
+
+Put to the owner after the second round of the test-advice work left two causes:
+
+1. **`build_large_catalogue`** (`arrt/tests/conftest.py`) draws its corpus from a seeded random stream, which earlier
+   measurements were made on. Asked whether to freeze it as a data file so its tests can be cached without changing the
+   corpus, the owner: "Yes". The corpus is generated once by the current code and committed, and the fixture reads it.
+2. **The hypothesis property tests**, whose clock and random reads are hypothesis's own. Asked whether to declare them
+   expected rather than run them derandomized, the owner: "Yes". They are declared expected in testament's
+   configuration, with the reason beside them, and keep hypothesis's search.
+
+## 2026-11-29: testament's cache advice, four rulings
+
+Put to the owner after the test-advice work (`.prawduct/artifacts/build-plan-test-advice.md`) left four kinds of
+cause unfixed. The owner, in their words:
+
+1. **Shuffled walls:** "Tests should find a way to use a deterministic, cacheable approach here. We can accept a slight
+   risk that a truly random order will perform differently than a fixed test-only frozen set (or whatever the right
+   solution is)." So the suite replaces the shuffle's random source through the owner it already replaces for the
+   clock and ids, and a test's shuffled order may differ from the order a deployed wall plays.
+2. **The tile-fetch tests that start a stand-in child process:** "We should only test unique capabilities of the
+   wrapper and service... if we're testing the same thing 22 times in a row, that's painful. Agree we do need
+   integration tests but let's get crisp on what each test is really testing, and not make them heavier or more
+   repetitive than they need to be." So each of those tests is held to the one capability it alone checks; a
+   capability of the service alone is tested without the child, and the real child stays only where the wrapper and
+   the service together are the subject.
+3. **The guards' read of the checkout's own git index** (`tests/repository.py`): "Yes declare." It is declared
+   expected in testament's configuration.
+4. **Causes whose subject is a process** (Playwright's internals, the image suite's docker build, the wheel builds,
+   the tests that prove a real command line or client process): "Yes, leave as is and declare." Left as they are, and
+   declared expected.
+
+## 2026-11-25: how Arrt tells Hearsay (#451)
+
+Three recommendations put to the owner while #451's requirements were written, after
+Hearsay's session had answered the intake questions (size, Wikidata, readers, the
+Art Institute's search). The owner: "yes to all recommendations". As ruled:
+
+1. **One copy point, in the host, and a label per plugin.** The code that loads and
+   calls source plugins hands each one an HTTP layer that copies the text documents
+   it reads into a queue on disk, and records each search where the host calls the
+   plugin. Each plugin declares which of its requests are records and which carry
+   Arrt's own query; an unlabelled request is never told. Chosen over a tell written
+   into each plugin's fetch code, so a new in-tree plugin is covered by the same
+   mechanism. Cost accepted: a third-party plugin that does not use the host's HTTP
+   layer is not told.
+2. **The queue fills before anything is sent.** Sending stays off until the owner has
+   looked at what is queued and turned it on. This is how "the first send takes the
+   owner's approval" is met.
+3. **No backfill in the first plan.** Arrt kept no museum documents, so Hearsay
+   starts with what Arrt fetches from now on. Refetching the Library's records for
+   Hearsay is a backlog item of its own.
+
+## 2026-11-25: Arrt contributes to Hearsay's knowledge graph
+
+Asked what Arrt should contribute to Hearsay (the owner's attributed claim store),
+the owner: "Yes museum records, as well as any learnings from the agentic discovery
+path". As ruled:
+
+1. **Museum records.** The museum documents Arrt fetches become a source Hearsay
+   keeps, read into world claims by a mapping per museum that the owner approves.
+2. **What discovery learns.** Phase 1's proposed works, phase 2's judgement that a
+   museum record is or is not the requested work, and what each provider's search
+   returned, told to Hearsay as Arrt's own attributed statements.
+
+**Timing, the same day.** Hearsay's session proposed taking Arrt after its music
+demo's current part ships. The owner declined: "we need to start contributing soon,
+but the full stack may not accept or process our data until post-demo". So Arrt
+starts telling Hearsay what it fetches and judges soon, and Hearsay may only keep it
+(no mapping, no art vocabulary) until after the demo. The intake shape is still
+Hearsay's to name, and anything leaving the machine still takes the owner's approval.
 ## 2026-11-25: contract-v1.3.0 may be cut during wave 3
 
 Asked once the Player's wave-3 phases 1 to 3 were integrated, because the Player plan's

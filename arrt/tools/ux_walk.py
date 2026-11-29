@@ -897,8 +897,19 @@ def boot_synthetic(size: int) -> tuple[subprocess.Popen, str, Path]:
     spec.loader.exec_module(suite)
     _open_seeded_catalogue = suite._open_seeded_catalogue  # noqa: SLF001 -- the suite helper search_latency.py also uses
 
+    # The corpus is frozen as data, one file per size, so a size nobody has
+    # written is refused here, before a scratch library is made, with the
+    # command that writes it (as `search_latency.py` does).
+    from large_corpus import _LARGE_CORPUS_SEED, path_for
+
+    if not path_for(size, _LARGE_CORPUS_SEED).is_file():
+        raise RuntimeError(
+            f"no frozen corpus of {size} works at seed {_LARGE_CORPUS_SEED}: write it with "
+            f"`cd arrt && uv run python tests/large_corpus.py {size}`, then run this again"
+        )
+
     root = Path(tempfile.mkdtemp(prefix="ux-walk-"))
-    catalogue_file, _service, _works = _open_seeded_catalogue(root / CATALOGUE_FILENAME, size=size, seed=20260812)
+    catalogue_file, _service, _works = _open_seeded_catalogue(root / CATALOGUE_FILENAME, size=size, seed=_LARGE_CORPUS_SEED)
     catalogue_file.close()
     port = _free_port()
     environment = synthetic_environment(os.environ, art_root=root, port=port, declared=declared)

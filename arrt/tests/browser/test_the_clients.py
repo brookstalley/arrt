@@ -21,7 +21,7 @@ file the server reads, at the path the server derives.
 
 import json
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -37,6 +37,7 @@ pytest.importorskip(
 
 from playwright.sync_api import expect
 
+from arrt import clock as ambient
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
 from arrt.services.errors import ServiceError
 
@@ -58,7 +59,7 @@ WITH_A_PANEL = TWO_OUTPUTS | {"label_outputs": [{"name": "epd-0", "kind": "epape
 
 def report(settings, client, document=TWO_OUTPUTS):
     """What a running Player's heartbeat leaves under the art root, stamped now unless the document says when."""
-    stamped = {"reported_at": datetime.now(UTC).isoformat(timespec="seconds")} | document
+    stamped = {"reported_at": ambient.now().isoformat(timespec="seconds")} | document
     client_heartbeat_path_in(settings.art_root, client.id).write_text(json.dumps(stamped), encoding="utf-8")
 
 
@@ -479,7 +480,7 @@ def test_a_report_that_cannot_be_read_is_said_to_be_one(ui, services, settings, 
 def test_a_player_whose_reports_are_refused_says_so_with_the_servers_words(ui, services, hall):
     """Its first report refused: a trouble with what it was told, never "waiting for its first report"."""
     services.access.issue(hall.id)
-    refused = {**TWO_OUTPUTS, "reported_at": datetime.now(UTC).isoformat(), "outputs": [{"name": "hdmi-a-1", "kind": "hdmi"}]}
+    refused = {**TWO_OUTPUTS, "reported_at": ambient.now().isoformat(), "outputs": [{"name": "hdmi-a-1", "kind": "hdmi"}]}
     with pytest.raises(ServiceError):
         services.clients.record_heartbeat(hall.id, refused)
     open_players(ui)

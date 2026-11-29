@@ -40,10 +40,11 @@ binding the architecture requires.
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
+from arrt import clock as ambient
 from arrt import observations
 from arrt.counting import agree, counted, figure, times
 from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState, failure_instant
@@ -464,7 +465,7 @@ class HealthReading:
                     if view.player.state is PlayerState.NOT_HEARD_FROM and states.get(shown.wall.id) in display_state.TROUBLES
                 ]
                 with_their_player.update(wall.id for wall in quiet)
-                at = now if now is not None else self.read_at if self.read_at is not None else datetime.now(UTC)
+                at = now if now is not None else self.read_at if self.read_at is not None else ambient.now()
                 words = _player_words(view, quiet, now=at)
                 found.append(Trouble(TroubleKind.PLAYER, view.client.id, str(view.player.state), words))
             for fault in view.faults:
@@ -655,7 +656,7 @@ class HealthService:
         searches: Callable[[Sequence[str]], Mapping[str, SearchTally]] | None = None,
         watches: Callable[[], WatchesReading],
         queue: Callable[[], Sequence[AcquisitionState]] | None = None,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = ambient.now,
     ) -> None:
         #: The walls, the Players and who shows what, read together
         #: (`DisplayService.read_wall_reports`, `read_walls`): every Player's

@@ -28,6 +28,7 @@ from fakes import CLOCK_STARTS_AT, CLOCK_STEP, OPENED_AT, Ticking, counted_ids
 from report_guard import NO_PLAYER_REPORTS_MARKER, ReportsForNoPlayer
 
 import arrt
+from arrt import clock as ambient
 from arrt.library.services import spend_history
 from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME, COMPLETED_AT_KEY
 from arrt.persistence.discovery_records import InitiatedBy
@@ -283,7 +284,7 @@ def test_one_id_source_is_shared_by_the_file_and_every_service_so_no_two_records
     assert all(sum(each in path.name for each in minted) == 1 for path in named)
 
 
-def test_a_deployment_that_passes_neither_gets_the_machines(
+def test_a_deployment_that_passes_neither_gets_arrts_one_owner_of_the_moment_and_identities(
     store, discovery_store, wall_settings, thumbnail_settings, settings, engine
 ):
     services = Services.bind(
@@ -296,13 +297,15 @@ def test_a_deployment_that_passes_neither_gets_the_machines(
         discovery_settings=settings.discovery_settings,
         resolve=lambda _host: ["93.184.216.34"],
     )
-    before = datetime.now(UTC)
+    # The defaults read `arrt.clock`, the machine in production and the suite's pinned
+    # answers here: a read of the machine itself would fall outside these bounds.
+    before = ambient.now()
 
     theme = services.display.add_theme(name="Night")
     player = services.clients.add_client(name="Hall Pi")
     work = services.catalogue.add_artwork(title="Nighthawks")
 
-    after = datetime.now(UTC)
+    after = ambient.now()
     assert all(before <= stamped <= after for stamped in (theme.created_at, player.created_at, work.created_at))
     assert all(uuid.UUID(each).version == 4 for each in (theme.id, player.id, work.id))
 

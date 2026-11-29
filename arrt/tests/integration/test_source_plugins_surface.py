@@ -40,7 +40,7 @@ def sources() -> SourceRoster:
             user_agent="arrt-tests/0",
             preview_max_bytes=1_000_000,
             registry=FakeRegistry(),
-        )
+        ),
     )
 
 

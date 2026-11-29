@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Final
 
 from arrt import atomic, observations
+from arrt import clock as ambient
 from arrt.persistence import migrations
 from arrt.persistence.records import BackupReading
 
@@ -142,7 +143,7 @@ class CatalogueBackup:
         directory: Path,
         receipt_path: Path,
         keep: int,
-        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        clock: Callable[[], datetime] = ambient.now,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         """`clock` says when a pass starts, unless `run` is told, and when it completes; `monotonic` times the copy."""

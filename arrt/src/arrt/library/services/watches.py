@@ -21,14 +21,14 @@ to be traceable to whoever made it.
 """
 
 import logging
-import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Final
 
+from arrt import clock as ambient
 from arrt.library.services.discovery import SpendTotal
 from arrt.library.services.settings import (
     UNATTENDED_ALLOWANCE,
@@ -153,8 +153,8 @@ class WatchService:
         unattended: UnattendedAllowance,
         *,
         working_on: Callable[[str], bool],
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
-        mint_id: Callable[[], str] = lambda: str(uuid.uuid4()),
+        now: Callable[[], datetime] = ambient.now,
+        mint_id: Callable[[], str] = ambient.new_id,
     ) -> None:
         self._store = store
         self._settings = settings

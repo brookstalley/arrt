@@ -6,9 +6,8 @@ get a test rather than a reviewer's memory.
 """
 
 import pathlib
-import subprocess
 
-from repository import projects
+from repository import projects, tracked_files
 
 _REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -29,10 +28,7 @@ def _test_trees() -> tuple[str, ...]:
 
 
 def _tracked() -> list[str]:
-    files = subprocess.run(
-        ["git", "ls-files", "-z"], cwd=_REPOSITORY_ROOT, capture_output=True, check=True, text=True
-    ).stdout.split("\0")
-    tracked = [name for name in files if name]
+    tracked = list(tracked_files())
     assert len(tracked) > 100, "git ls-files returned almost nothing; the check would be vacuous"
     return tracked
 

@@ -15,10 +15,12 @@ step, on the surface built to prevent it.
 
 import json
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from fixed_instant import A_FIXED_NOON
+
+from arrt import clock as ambient
 
 # At import time, not in a fixture. A marker deselection still *collects* this
 # module, so the default run — which does not install the browser group — has to
@@ -41,7 +43,7 @@ def two_walls(services):
 def _reported(settings, wall, *, ago_seconds: float = 0.0, now: datetime | None = None) -> None:
     """Put a heartbeat where the display serving that wall would have put one, `ago_seconds` before `now` (the machine's)."""
     settings.heartbeat_path(wall.id).write_text(
-        json.dumps({"reported_at": ((now or datetime.now(UTC)) - timedelta(seconds=ago_seconds)).isoformat()}),
+        json.dumps({"reported_at": ((now or ambient.now()) - timedelta(seconds=ago_seconds)).isoformat()}),
         encoding="utf-8",
     )
 
@@ -91,7 +93,7 @@ def _on_a_player(services, *walls, now: datetime | None = None) -> None:
         {"name": f"hdmi-a-{index}", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}
         for index in range(1, len(walls) + 1)
     ]
-    services.clients.record_heartbeat(player.id, {"reported_at": (now or datetime.now(UTC)).isoformat(), "outputs": outputs})
+    services.clients.record_heartbeat(player.id, {"reported_at": (now or ambient.now()).isoformat(), "outputs": outputs})
 
 
 def test_the_summary_names_the_wall_that_has_gone_quiet(ui, settings, services, two_walls):
@@ -370,7 +372,7 @@ def test_a_wall_whose_next_feed_is_too_large_is_on_status_linked_to_its_wall_and
         _reported(settings, wall)
     monkeypatch.setattr(feeds_module, "FEED_MAX_BYTES", 1024, raising=False)
     services.display.record_heartbeat(
-        study.id, {"schema": {"major": 1, "minor": 1}, "reported_at": datetime.now(UTC).isoformat(), "current_work_id": None}
+        study.id, {"schema": {"major": 1, "minor": 1}, "reported_at": ambient.now().isoformat(), "current_work_id": None}
     )
     troubles = services.health.observe().troubles()
     [words] = [trouble.words for trouble in troubles if str(trouble.about) == "feed"]
@@ -397,7 +399,7 @@ def test_a_player_whose_reports_are_refused_is_on_status_in_the_servers_words_an
 
     player = services.clients.add_client(name="The Pi in the hall")
     services.access.issue(player.id)
-    refused = {"reported_at": datetime.now(UTC).isoformat(), "outputs": [{"name": "hdmi-a-1", "kind": "hdmi"}]}
+    refused = {"reported_at": ambient.now().isoformat(), "outputs": [{"name": "hdmi-a-1", "kind": "hdmi"}]}
     with pytest.raises(ServiceError):
         services.clients.record_heartbeat(player.id, refused)
     players_words = services.clients.get_client_view(player.id).heartbeat.describe()

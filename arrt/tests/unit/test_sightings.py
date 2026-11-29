@@ -175,7 +175,7 @@ def test_the_pool_keeps_pages_apart_from_images_and_each_once():
             StubFinder("artic"),
             _Pages("wikidata", moma, _page(ARTIC_PAGE)),
             _Pages("another", moma),
-        ]
+        ],
     )
 
     answer = ImageSourcePool(roster.finders).find_images(ImageQuery(title="Drowning Girl", qid=ItemId(DROWNING_GIRL)))
