@@ -5,7 +5,7 @@ scope: test-advice
 branch: worktree-agent-aa508ca0863640b68
 base: develop
 working-branches: []
-partition: one delegate (an isolated worktree) builds every chunk, since they touch disjoint trees. The coordinator integrates, runs the heavy suites and the Critic. A second branch, feat/hearsay-tell, owns arrt/src/arrt/library/heresay/, arrt/src/arrt/persistence/heresay_outbox.py, arrt/src/arrt/library/sources/loading.py and the Hearsay tests, so this plan leaves them alone; their causes are reported, not fixed.
+partition: one delegate (an isolated worktree) builds every chunk, since they touch disjoint trees. The coordinator integrates, runs the heavy suites and the Critic. A second branch, feat/hearsay-tell, owns the Hearsay code (the tap, the outbox, the plugin loading) and its tests, which are not on develop yet, so this plan leaves them alone; their causes are reported, not fixed.
 depends_on:
   - artifact: architecture
 last_validated: null
@@ -50,11 +50,13 @@ P3, P4, P9, P10 and P11 of prawduct's `docs/test-determinism.md`.
 
 - **Type:** code
 - **What:** one module, arrt/src/arrt/clock.py, owns the moment (`now`), the wall-clock
-  seconds a file's age is measured against, and the random identity. Each default that read
-  `datetime.now`, `time.time` or `uuid.uuid4` directly calls it instead, so the suite pins one
-  place. arrt/tests/conftest.py pins it for every test, with a clock that steps one
-  microsecond a call and ids counted from a namespace of their own. The sites, largest
-  first:
+  seconds a file's age is measured against, and the random identity, staging name and secret.
+  Each default that read `datetime.now`, `time.time`, `uuid.uuid4` or `secrets` directly
+  calls it instead, so the suite pins one place. arrt/tests/conftest.py pins it for every
+  test from `pinned_sources` in arrt/tests/fakes.py, with a clock that steps one microsecond
+  a call and ids counted from a namespace of their own; arrt/tests/browser/conftest.py keeps
+  the real clock for the Chromium suite, whose page ages what the server stamps by its own
+  `Date.now()`. The sites, largest first:
   - `AcquisitionQueue` in arrt/src/arrt/library/acquisition/queue.py;
   - `ImageSourcePool` in arrt/src/arrt/library/discovery/pool.py;
   - `sweep_stale_in` in arrt/src/arrt/atomic.py;
@@ -64,46 +66,67 @@ P3, P4, P9, P10 and P11 of prawduct's `docs/test-determinism.md`.
   - `observe` in arrt/src/arrt/observations.py;
   - `machine_now` and `new_id` in arrt/src/arrt/library/services/catalogue.py;
   - `FeedPublisher` in arrt/src/arrt/programming/feeds.py, and the walls, themes, scenes,
-    clients and access owners under arrt/src/arrt/programming/;
+    clients, reports and access owners under arrt/src/arrt/programming/;
   - the kept answers in arrt/src/arrt/persistence/kept.py and the backup in
     arrt/src/arrt/persistence/backup.py;
-  - the lambdas in arrt/src/arrt/library/services/pictures.py, unattended.py, look.py,
-    arrt/src/arrt/services/health.py and arrt/src/arrt/services/works_filter.py.
-- **Deliverables:** arrt/src/arrt/clock.py, arrt/tests/conftest.py,
-  arrt/tests/unit/test_clock_owner.py
+  - the defaults in arrt/src/arrt/library/services/pictures.py, unattended.py, look.py,
+    runner.py, spend_history.py, arrt/src/arrt/services/health.py, works_filter.py and
+    arrt/src/arrt/ask/agent.py, and the manifest's stamp in arrt/src/arrt/programming/manifest/v2.py;
+  - a wall that is not shuffled no longer makes a generator, in arrt/src/arrt/programming/schedule.py;
+  - the served application's two reads inside uvicorn and the MCP session manager, answered
+    in arrt/tests/serving.py;
+  - every roster a test builds is handed the owner's clock, since the roster's default sits in
+    arrt/src/arrt/library/sources/loading.py, which another branch is editing.
+- **Deliverables:** arrt/src/arrt/clock.py, arrt/tests/conftest.py, arrt/tests/fakes.py,
+  arrt/tests/serving.py, arrt/tests/browser/conftest.py, arrt/tests/unit/test_clock_owner.py,
+  arrt/tests/unit/test_schedule.py
 - **Done when:** the narrow selections that held each cause pass, and the advice for them
   no longer names it. Each test that read the real clock itself reads the owner instead,
-  and the tests that fail under the pin are fixed by passing their own moment, never by
-  loosening what they assert.
+  and the tests that moved a module's `datetime` move the owner through `the_moment_is`
+  in arrt/tests/conftest.py, in arrt/tests/unit/test_major_2_feed.py,
+  arrt/tests/unit/test_feed_publisher.py, arrt/tests/unit/test_observations.py and
+  arrt/tests/unit/test_history.py.
+- **Left, with the reason (the owner's call):** what the shuffle of a wall draws
+  (`random.Random(seed)` in arrt/src/arrt/programming/schedule.py: a different generator
+  would change the order every deployed wall plays in); the tile-fetch tests that start a
+  stand-in child process (arrt/src/arrt/library/acquisition/dezoomify.py is their subject);
+  the Hearsay files named in `partition`; arrt/src/arrt/library/sources/nga.py's clock default.
 
 ### Chunk 03: The governance suite's subprocesses
 
 - **Type:** code
-- **What:** the git children of tests/repository.py, tests/preferences/test_citations_resolve.py,
-  tests/preferences/test_deployment_values.py, tests/preferences/test_file_organization.py and
-  tests/preferences/test_waivers.py start through one isolating helper (P10) in
-  tests/repository.py. The entry-point tests in tests/test_check_drift_freshness.py,
-  tests/test_judge_drift_probes.py and tests/test_ci_fallback.py call the entry point in-process
-  where the product exposes one (P9) and keep one subprocess test that proves the real command.
+- **What:** the guards ask git once per process what this checkout tracks, through
+  `tracked_files` in tests/repository.py, which the citation, deployment-value, file-organization
+  and waiver guards read; a test's own git repository is read through `git_in` in the same file
+  (P10). The entry-point tests in tests/test_check_drift_freshness.py and
+  tests/test_judge_drift_probes.py call the script's `__main__` block or `main` in-process (P9)
+  and one test of each keeps the real child process. The script .github/scripts/check_drift_freshness.py
+  reads the clock only when `--now` did not say what it is.
 - **Deliverables:** tests/repository.py, tests/preferences/test_citations_resolve.py,
   tests/preferences/test_deployment_values.py, tests/preferences/test_file_organization.py,
-  tests/preferences/test_waivers.py
-- **Done when:** the governance advice for these files names the git causes no more, and every
-  check still reads the same files.
+  tests/preferences/test_waivers.py, tests/test_check_drift_freshness.py,
+  tests/test_judge_drift_probes.py, .github/scripts/check_drift_freshness.py
+- **Left, with the reason (the owner's call):** the read of this checkout's own index
+  (`tracked_files`), the type gate's mypy child, the pool-driver tests of
+  .github/scripts/pool_or_fallback.py that start a stand-in client, and the guard that collects
+  the suites through uv: each has the child process as its subject.
 
 ### Chunk 04: The contract suite's subprocesses
 
 - **Type:** code
-- **What:** the git children of contract/tests/test_freeze_release.py and
-  contract/tools/freeze_release.py through the same isolation (P10); the wheel build of
-  contract/tests/test_package.py and contract/tests/test_typed.py is the subject of those
-  tests and is left and reported.
-- **Deliverables:** contract/tests/test_freeze_release.py
-- **Done when:** the advice for that file names the git cause no more.
+- **What:** the git children of contract/tests/test_freeze_release.py and the tool under it
+  (contract/tools/freeze_release.py) start in an environment contract/tests/conftest.py isolates
+  at import (P10), and two command-line tests call `main` in-process (P9); the real command line
+  keeps one subprocess test. The wheel builds of contract/tests/test_package.py and
+  contract/tests/test_typed.py are the subject of those tests and are left.
+- **Deliverables:** contract/tests/conftest.py, contract/tests/test_freeze_release.py
+- **Done when:** the advice for contract/tests/test_freeze_release.py names one cause, the test
+  that proves the real command line.
 
 ### Chunk 05: Slow tests and batches
 
 - **Type:** code
-- **What:** whatever `report.slow_tests` and `report.slow_batches` name on the runs above,
-  made cheaper or given finer group keys, in .testament.toml, with no assertion dropped.
-- **Done when:** the figure is lower, or the cause is reported with why it stays.
+- **What:** whatever `report.slow_tests` and `report.slow_batches` name on the runs above. The
+  ones met were not slow here: the same tests ran in about half a second on the other runners
+  and eleven seconds on one, so the cause is that runner's, and nothing in a test is changed.
+- **Done when:** each is reported with the figures that show whose it is.
