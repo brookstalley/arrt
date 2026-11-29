@@ -283,6 +283,9 @@ wrapper's reading of a child is what the service records.
      repositories the freeze tests make and nothing else.
   9. **The Playwright declarations.** Testament names a site by its exact path and function, with no wildcard and no
      package form; tests/test_one_python.py holds every `python3.N` in .testament.toml to `.python-version`.
-  10. **Two tools.** arrt/tools/search_latency.py refuses before it makes a scratch directory, and
+  10. **Found by the same grep:** `gzip.GzipFile` stamps its header from `time.time()`, which two NGA tests read; the
+     data file is written with `mtime=0` (arrt/src/arrt/library/sources/nga.py, one argument; its test is in
+     arrt/tests/unit/test_nga_source.py). No other writer of gzip, zip or tar is in arrt/src.
+  11. **Two tools.** arrt/tools/search_latency.py refuses before it makes a scratch directory, and
      arrt/tools/ux_walk.py reads the suite's seed from arrt/tests/large_corpus.py.
 - **Done when:** each item has a commit and a failing run against its re-break, in the report.
