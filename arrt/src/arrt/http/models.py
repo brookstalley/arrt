@@ -1577,12 +1577,13 @@ class TroubleOut(BaseModel):
     """One fault the top bar and the System badge count, never a setup step (`HealthReading.troubles`)."""
 
     #: `wall`, `player`, `display_fault`, `backup`, `source`, `watch`,
-    #: `failed_fetches` or `feed` (a wall keeping the feed it has because its
-    #: next would be larger than a Player reads): what it is about, so a screen
-    #: links it to where it is mended.
+    #: `failed_fetches`, `feed` (a wall keeping the feed it has because its
+    #: next would be larger than a Player reads) or `heresay` (the Heresay
+    #: sender has stopped): what it is about, so a screen links it to where it
+    #: is mended.
     about: str
     #: The wall's or Player's id (the wall's for `feed`), the plugin's name, or
-    #: the display's identity; null for the backup, a Watch and the failed fetches.
+    #: the display's identity; null for the backup, a Watch, the failed fetches and Heresay.
     subject: str | None
     #: The wall's display state or the Player's state, for those two; null otherwise.
     state: str | None

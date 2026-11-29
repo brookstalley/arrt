@@ -1,12 +1,14 @@
 """The Heresay line's reading: the queue's counts and ages, and the sender's state, in the sentence Status and MCP state."""
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from arrt.library.heresay.sender import OFF, SenderStatus, Sending
 from arrt.persistence.heresay_outbox import Kind, Outbox
-from arrt.services.health import HeresayReading, heresay_reading
+from arrt.persistence.records import BackupReading
+from arrt.services.health import HealthReading, HeresayReading, PicturesReading, TroubleKind, heresay_reading
 
 QUEUED = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
 NOW = QUEUED + timedelta(hours=2)
@@ -85,3 +87,36 @@ def test_a_small_queue_is_sized_in_a_unit_that_does_not_round_it_to_nothing(size
     reading = HeresayReading("off", None, 1, size, 0.0, 0, 0, None, None)
 
     assert reading.describe().startswith(f"1 item {said} waits to be told to Heresay")
+
+
+# -- a stopped sender is a trouble (owner, 2026-11-29) ----------------------------------
+
+
+def _panel_with(heresay):
+    return HealthReading(
+        walls=(),
+        backup=BackupReading(
+            path=Path("/art/backup-receipt.json"), completed_at=NOW, age_seconds=60.0, contents={}, problem=None
+        ),
+        pictures=PicturesReading(pictures_bytes=0, pictures_files=0, age_seconds=0.0),
+        heresay=heresay,
+        read_at=NOW,
+    )
+
+
+def test_a_stopped_sender_is_a_trouble_the_top_bar_counts():
+    stopped = HeresayReading("stopped", "Heresay refused the sender: unauthenticated", 3, 900, 60.0, 0, 0, None, None)
+
+    troubles = _panel_with(stopped).troubles()
+
+    assert [(trouble.about, trouble.subject, trouble.words) for trouble in troubles] == [
+        (TroubleKind.HERESAY, None, "Sending to Heresay has stopped")
+    ]
+
+
+@pytest.mark.parametrize("sending", ["off", "starting", "sending", "waiting"])
+def test_a_sender_that_has_not_stopped_is_no_trouble(sending):
+    reading = HeresayReading(sending, "unreachable (no answer)" if sending == "waiting" else None, 3, 900, 60.0, 0, 0, None, None)
+
+    assert [trouble for trouble in _panel_with(reading).troubles() if trouble.about is TroubleKind.HERESAY] == []
+    assert [trouble for trouble in _panel_with(None).troubles() if trouble.about is TroubleKind.HERESAY] == []

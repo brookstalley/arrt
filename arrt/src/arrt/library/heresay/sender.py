@@ -262,7 +262,7 @@ class Sender:
         return self._client
 
     async def _reader(self, client: HeresayClient, name: str, release: str) -> str:
-        """The id Heresay gave reader `name` at `release`, registered once per process."""
+        """The id Heresay gave reader `name` at `release`: registered at its first item, kept until a tell is refused for it."""
         known = self._readers.get((name, release))
         if known is not None:
             return known

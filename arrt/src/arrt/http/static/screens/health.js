@@ -266,8 +266,8 @@ function heartbeatPanels(health, titles) {
  * wall on Walls, the Player on Players, a display two Players claim on
  * Players, a source on Sources, a Watch on Watches, the failed fetches on
  * Queue, a feed held back for its size on its wall, whose *Edit…* sets how
- * long each work stays up. The backup has no page of its own: its panel is
- * below. */
+ * long each work stays up. The backup and Heresay have no page of their own:
+ * their panels are below. */
 function troubleTarget(trouble) {
   if (trouble.about === "wall" && trouble.subject) return { view: "walls", params: { wall: trouble.subject } };
   if (trouble.about === "player" && trouble.subject) return { view: "clients", params: { client: trouble.subject } };

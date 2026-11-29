@@ -92,3 +92,30 @@ class TestSendingOn:
         assert line["last_sent_at"] is not None
         assert "It was last told" in line["description"]
         assert [each.key for each in mock_heresay.told] == ["one", "two"]
+
+
+class TestSenderStopped:
+    """A Heresay in another environment refuses the handshake: the sender stops, and the top bar counts it (owner, 2026-11-29)."""
+
+    @pytest.fixture
+    def mock_heresay(self):
+        return Heresay(environment="staging")
+
+    @pytest.fixture
+    def heresay_sending(self, sender):
+        return sender.status
+
+    def test_a_stopped_sender_is_among_the_troubles_and_its_panel_says_why(self, services, sender, mock_heresay):
+        with serve(create_app(services, heresay_sender=sender)) as url:
+            deadline = time.monotonic() + 10
+            health = httpx.get(f"{url}/api/health", timeout=10).json()
+            while health["heresay"]["sending"] != "stopped" and time.monotonic() < deadline:
+                time.sleep(0.05)
+                health = httpx.get(f"{url}/api/health", timeout=10).json()
+
+        assert [trouble for trouble in health["troubles"] if trouble["about"] == "heresay"] == [
+            {"about": "heresay", "subject": None, "state": None, "words": "Sending to Heresay has stopped"}
+        ]
+        assert "staging" in health["heresay"]["problem"]
+        assert health["heresay"]["waiting"] == 2
+        assert mock_heresay.told == []

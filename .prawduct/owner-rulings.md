@@ -4,6 +4,14 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-29: a stopped Heresay sender is a trouble in the top bar (#451)
+
+Asked "Should a stopped Heresay sender also raise a warning in the top bar? Right now it shows only in the Status
+panel", with the builder recommending leaving it until the first send, the owner: "1 yes". Read as yes to the question:
+a sender that has stopped (nothing more is sent until the operator acts) is a trouble the top bar and the System badge
+count, linking to Status, not only a sentence in its panel. A sender waiting to try again is not one. Where it landed:
+the plan's Goals, 2026-11-29, and `HealthReading.troubles`.
+
 ## 2026-11-29: this session lands audit wave 3
 
 Told that wave 3's coordinator session is gone, with Chunk 85 part-done and Chunk 86 not begun, and asked whether this

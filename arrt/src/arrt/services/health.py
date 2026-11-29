@@ -368,6 +368,10 @@ class TroubleKind(StrEnum):
     #: Player reads, and no person asked for that feed, so nobody else was told
     #: (`FeedPublisher.feeds_over_bound`); its subject is the wall.
     FEED = "feed"
+    #: The Heresay sender has stopped, so nothing more is sent until the
+    #: operator acts (owner, 2026-11-29); a sender waiting to try again is not one.
+    #: Mended from Status's own Heresay panel, which says why.
+    HERESAY = "heresay"
 
 
 @dataclass(frozen=True, slots=True)
@@ -597,6 +601,8 @@ class HealthReading:
         if self.failed_fetches is not None:
             count = self.failed_fetches.count
             found.append(Trouble(TroubleKind.FAILED_FETCHES, None, None, f"{counted(count, 'work')} could not fetch a picture"))
+        if self.heresay is not None and self.heresay.sending == Sending.STOPPED:
+            found.append(Trouble(TroubleKind.HERESAY, None, None, "Sending to Heresay has stopped"))
         return tuple(found)
 
     def setup_steps(self) -> tuple[SetupStep, ...]:
