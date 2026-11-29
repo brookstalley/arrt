@@ -46,6 +46,39 @@ type-checked with the source (`[tool.mypy] files` in `arrt/pyproject.toml`). The
 Player's test is another marker of the same directory
 (§ The real-Player test).
 
+### The shared fixtures' clock and ids
+
+**Every service the shared fixtures build reads one clock and one id source**
+(`shared_clock` and `shared_ids` in `arrt/tests/conftest.py`, passed through
+`Services.bind`). The clock is `fakes.Ticking`: it starts at a fixed instant
+(`CLOCK_STARTS_AT`) and moves one fixed step forward on every reading, from any
+thread, so records ordered by time keep the order they were written in and a
+test reads the same instants on every run. The ids are counted, one source for
+the whole test, so no two records, and no two files named after one, share an
+id. A test that reads no other clock or randomness can then be reused from
+testament's cache.
+
+- **A test that writes what a service compares with its own clock** (a report's
+  `reported_at`, the moment something happened) takes `shared_clock` and reads
+  it, never `datetime.now()`; one that needs time to pass calls `advance` on it.
+- **The browser suite keeps the machine's clock.** Its page compares the
+  browser's own `Date.now` with the server's instants, so a clock fixed on the
+  server alone would put every age a screen shows months out. A browser test
+  whose assertion reads a date or an age carries
+  `@pytest.mark.at_a_fixed_instant(instant)`: the server's clock is then a
+  `Ticking` from that instant and the `ui` fixture fixes the page's `Date` at it
+  (`arrt/tests/fixed_instant.py`). A browser test is
+  uncacheable whatever its instants, because the page runs in Playwright's
+  browser process, so the marker buys a test that cannot drift with the date,
+  not a cached one. **A test marked so must not wait for the page's own timers**
+  (a countdown, a poll after Skip, Apply or Hold), because a fixed `Date` never
+  reaches the time they wait for.
+- **A wall's report is kept only for a wall a Player shows.** The shared
+  fixtures wrap the report writers (`arrt/tests/report_guard.py`) and fail a test
+  that keeps one for a wall no Player shows, a state a real Player cannot make,
+  unless the test carries the marker `reports_for_a_wall_no_player_shows` with
+  its reason.
+
 **That suite runs across cores** — `-n auto` is in `arrt/pyproject.toml`'s
 `addopts`, so `uv run pytest` is already parallel (118s → 21s, measured
 2026-08-05). **To debug a failure, run it here with `uv run pytest … -n0`**:
@@ -543,9 +576,9 @@ what it did (counts at the commit that wrote the guard):
   page (49). A request that must happen is `with page.expect_request(…)`; one
   that must not is a claim over time, held open by the anchor rule or by a
   `# sleep:` that says how long nothing happened.
-- **Elapsed time from the machine's clock** — a test that seeds a time from
-  `datetime.now` and asserts on elapsed time is listed for wave 2b's Chunk 43
-  (clocks), not changed here.
+- **Elapsed time from the machine's clock** — the browser suite keeps the
+  machine's clock, and a test whose assertion reads a date or an age is marked
+  `at_a_fixed_instant` (§ The shared fixtures' clock and ids).
 
 ## The real-Player test
 

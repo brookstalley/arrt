@@ -2167,7 +2167,8 @@ nullability is for.
 catalogue file's `settings` table; a setting with no row reads as its default, and
 one the environment gives reads as that and is locked, whatever is stored. Which
 settings exist, their defaults and their spelling as text are declared once, in
-`SETTINGS` (`arrt/src/arrt/library/services/settings.py`), not here.
+`SETTINGS` (`arrt/src/arrt/library/setting_declarations.py`, re-exported by
+`arrt/src/arrt/library/services/settings.py`), not here.
 
 | Field | Type | Constraints | Description |
 |---|---|---|---|
@@ -2301,12 +2302,40 @@ grows with the works searched and never with the passes.
 | `late` | boolean | required | Whether the answer arrived after the run stopped waiting (the look's 30 s window), so the run settled the work without it; a late answer is written by the worker that received it, and the work's next pass reads it. |
 
 > **Bounded reads.** Status counts each source's newest 100 searches
-> (`SEARCHES_COUNTED`) through a covering index, `source_searches_by_provider`, so
+> (`SEARCHES_COUNTED`) through a covering index, `source_searches_counted` on
+> `(provider, asked_at, outcome, answered_at, images)`, so
 > the count reads that many index entries however many works were searched
 > (measured by the chunk: 23 ms unbounded over 87,600 searches, a median of 1.33 ms
 > bounded, for 12 sources, on one machine). A search the pass did not make (a
 > plugin held back for the rest of a pass after three could-not-be-asked answers in
 > a row, `HOLD_BACK_AFTER`, `arrt/src/arrt/library/sources/loading.py`) writes no row.
+>
+> **The index was replaced in audit wave 3** (2026-11-25): `source_searches_by_provider`
+> did not hold `images`, which the hit rate reads, so each open drops it if it is there
+> (`DROP INDEX IF EXISTS`) and creates `source_searches_counted`
+> (`arrt/src/arrt/persistence/sqlite_discovery.py`). An index is not a shape the
+> generation guard counts, so the generation stays where it was; an older release that
+> opens the file creates its own index again beside it. The first open after the
+> upgrade builds the index (measured at integration: 0.11 s at 100,000 rows, 0.58 s at
+> 600,000, one machine). **The generation guard cannot see an index dropped**, only
+> tables and columns; that is left open.
+
+**What Status's sources table reads from it** (`_tally`, the same file; Status's
+columns since audit wave 3, #313). Over each source's newest `SEARCHES_COUNTED` (100)
+searches, one per work:
+
+- **Searches**: how many there are (at most 100).
+- **Answered**: those whose `outcome` is `answered`, `declined` or `link_gone`: the
+  source said something, whether or not it held the work.
+- **Answers with an image** (the hit rate): of those answered, how many handed over
+  at least one image (`images > 0`). The screen says it as "60 of 80 answers".
+- **Median latency**: the median of `answered_at − asked_at` over those answered that
+  record an arrival time; an owed answer that arrived late counts its true latency. A
+  source with no answered search reads "—" for the rate, with "no answers" under it,
+  and "—" for the latency, never "0%" (`arrt/src/arrt/http/static/screens/health.js`).
+
+Because the record keeps each work's newest search only, a rate or a latency is over
+each work's newest answer, never its history, and says how the source does now.
 
 ### ResolveRunWork
 
