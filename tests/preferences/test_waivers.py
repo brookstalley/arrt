@@ -14,8 +14,9 @@ prose and not a waiver.
 import io
 import pathlib
 import re
-import subprocess
 import tokenize
+
+from repository import tracked_files
 
 _REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -23,10 +24,7 @@ _REASONED = re.compile(r"# noqa: [A-Z]+[0-9]+(?:, [A-Z]+[0-9]+)*(?: -- \S|  # pr
 
 
 def _python_files() -> list[pathlib.Path]:
-    names = subprocess.run(
-        ["git", "ls-files", "-z", "*.py"], cwd=_REPOSITORY_ROOT, capture_output=True, check=True, text=True
-    ).stdout.split("\0")
-    files = [_REPOSITORY_ROOT / name for name in names if name]
+    files = [_REPOSITORY_ROOT / name for name in tracked_files() if name.endswith(".py")]
     assert len(files) > 100, "git ls-files found almost no Python; the check would be vacuous"
     return files
 

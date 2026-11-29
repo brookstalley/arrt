@@ -22,7 +22,7 @@ import re
 import subprocess
 
 import pytest
-from repository import ROOT
+from repository import ROOT, git_in, tracked_files
 
 #: Files whose prose is a record of its day rather than a description of now.
 _RECORDS = re.compile(
@@ -76,8 +76,7 @@ _NOT_FILES_HERE = {
 
 
 def _tracked() -> list[str]:
-    listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True, text=True).stdout
-    return [name for name in listed.split("\0") if name]
+    return list(tracked_files())
 
 
 def _live_records(tracked: list[str]) -> list[str]:
@@ -148,10 +147,14 @@ def _gitignored(fault: str, root: pathlib.Path = ROOT) -> bool:
         return False
     # One path per call: `-q` refuses more than one, and its refusal exits non-zero
     # exactly as "not ignored" does.
-    return any(
-        subprocess.run(["git", "check-ignore", "-q", form], cwd=root, check=False).returncode == 0
-        for form in (cited, cited + "/")
-    )
+    return any(_check_ignore(root, form) for form in (cited, cited + "/"))
+
+
+def _check_ignore(root: pathlib.Path, form: str) -> bool:
+    """Whether git ignores `form` in `root`: this checkout as the machine configures git, any other repository isolated."""
+    if root == ROOT:
+        return subprocess.run(["git", "check-ignore", "-q", form], cwd=root, check=False).returncode == 0
+    return git_in(root, "check-ignore", "-q", form, check=False).returncode == 0
 
 
 def test_the_scan_has_records_to_read(tracked: list[str]):
@@ -202,7 +205,7 @@ def test_the_scan_tells_a_dangling_citation_from_a_resolved_one(line: str, expec
 
 def test_a_directory_only_ignore_matches_a_directory_no_clone_carries(tmp_path: pathlib.Path):
     """The rule names a directory that is absent, as it is on every fresh checkout."""
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    git_in(tmp_path, "init", "-q")
     (tmp_path / ".gitignore").write_text("state/export/\n", encoding="utf-8")
     assert not (tmp_path / "state" / "export").exists()
 
