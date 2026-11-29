@@ -447,7 +447,7 @@ class TestReadingAnObjectsImageService:
         assert target == FetchLocator.tiles("https://www.artic.edu/iiif/2/c8024369-fa0a-6438-0072-f9b9929a800b")
 
     def test_the_object_is_asked_for_by_id_and_whole(self):
-        """Whole, because what this GET returns is what Hearsay is told of the object (owner, 2026-11-26).
+        """Whole, because what this GET returns is what Heresay is told of the object (owner, 2026-11-26).
 
         This asserted `fields=id,image_id` until then; the projection made the
         told record two ids and a licence block.

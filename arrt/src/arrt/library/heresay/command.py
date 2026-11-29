@@ -1,4 +1,4 @@
-"""`python -m arrt hearsay`: what the queue holds, and with `--show N`, the next N payloads as they will be sent.
+"""`python -m arrt heresay`: what the queue holds, and with `--show N`, the next N payloads as they will be sent.
 
 This is how the owner reads what would leave the machine before sending is
 turned on. A thin binding over the queue's own reads (`Outbox.summary`,
@@ -12,13 +12,13 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import TextIO
 
-from arrt.persistence.hearsay_outbox import Item, Outbox, Summary, Unusable
+from arrt.persistence.heresay_outbox import Item, Outbox, Summary, Unusable
 
 
 def parser() -> argparse.ArgumentParser:
     command = argparse.ArgumentParser(
-        prog="python -m arrt hearsay",
-        description="Show what is queued for Hearsay, and exactly what a send would make.",
+        prog="python -m arrt heresay",
+        description="Show what is queued for Heresay, and exactly what a send would make.",
     )
     command.add_argument(
         "--show",
@@ -36,13 +36,13 @@ def run(arguments: Sequence[str], *, outbox: Outbox, out: TextIO) -> int:
     if asked.show < 0:
         parser().error("--show takes a number of items, zero or more")
     if not outbox.path.exists():
-        print(f"Hearsay's queue at {outbox.path} does not exist yet: nothing has been queued.", file=out)
+        print(f"Heresay's queue at {outbox.path} does not exist yet: nothing has been queued.", file=out)
         return 0
     try:
         summary = outbox.summary()
         items = outbox.next_waiting(asked.show) if asked.show else ()
     except Unusable as exc:
-        print(f"Hearsay's queue cannot be read: {exc}", file=out)
+        print(f"Heresay's queue cannot be read: {exc}", file=out)
         return 1
     print(describe(summary, path=str(outbox.path)), file=out)
     for number, item in enumerate(items, start=1):
@@ -53,7 +53,7 @@ def run(arguments: Sequence[str], *, outbox: Outbox, out: TextIO) -> int:
 
 def describe(summary: Summary, *, path: str) -> str:
     waiting = sum(group.count for group in summary.waiting)
-    lines = [f"Hearsay's queue at {path}"]
+    lines = [f"Heresay's queue at {path}"]
     if waiting:
         size = sum(group.size for group in summary.waiting)
         lines.append(f"Waiting: {waiting} ({_bytes(size)}), the oldest queued {_when(summary.oldest_waiting)}")
@@ -64,7 +64,7 @@ def describe(summary: Summary, *, path: str) -> str:
         )
     else:
         lines.append("Waiting: nothing")
-    lines.append(f"Refused by Hearsay: {summary.refused}")
+    lines.append(f"Refused by Heresay: {summary.refused}")
     lines.append(
         f"Sent: {summary.sent} ({_bytes(summary.sent_size)} kept for a replay), "
         f"the last {_when(summary.last_sent) if summary.last_sent else 'never'}"

@@ -23,16 +23,16 @@ governed_by:
       - "seam rule 3, separate stores → inapplicable because the queue is neither side's store and holds no work ids"
   - artifact: security-model
     dispositions:
-      - "text from outside Arrt reaches the page as text → conforms: the health line shows counts and Hearsay's error codes, rendered as text like every other signal"
+      - "text from outside Arrt reaches the page as text → conforms: the health line shows counts and Heresay's error codes, rendered as text like every other signal"
   - artifact: nonfunctional-requirements
     dispositions:
-      - "spend ceilings are enforced by the provider → inapplicable because Hearsay is the operator's own service and no paid call is added"
+      - "spend ceilings are enforced by the provider → inapplicable because Heresay is the operator's own service and no paid call is added"
       - "the display plane never depends on the curation plane → inapplicable because nothing here reaches a Player"
   - artifact: project-preferences
     dispositions:
-      - "the server passes the type checker, no module excused → conforms, with a question for Chunk 01's verify-api: hearsay-client ships no py.typed, so either Hearsay adds it or Arrt types the calls it makes; a mypy override that silences the import is not taken without a ruling"
+      - "the server passes the type checker, no module excused → conforms: heresay-client ships py.typed, and mypy passes on Arrt's calls into it with no override"
       - "no hardcoded deployment values in source → conforms: the base URL, key and environment come from configuration only, and test_deployment_values stays green"
-      - "no secret ever reaches a log line → conforms: Chunk 04 extends the startup test to the Hearsay key"
+      - "no secret ever reaches a log line → conforms: Chunk 04 extends the startup test to the Heresay key"
       - "catch specific exceptions → conforms: a queue write failure is caught by the sqlite and OS errors it can raise, never broadly"
       - "a backup is restored from → conforms: the queue is outside the catalogue and not in a backup generation, which operational-spec.md will say"
       - "all other rows (formatting, naming, waivers, the design tokens, the arr layout, navigation, held-out artists, the heartbeat key, the TV token, drift probes, contract minors) → inapplicable because this plan touches none of their subjects beyond following them"
@@ -46,23 +46,23 @@ governed_by:
 last_validated: 2026-11-25
 ---
 
-# Build Plan — Tell Hearsay the museum fetches and searches
+# Build Plan — Tell Heresay the museum fetches and searches
 
 ## What this plan is
 
-#451. The owner ruled on 2026-11-25 that Arrt contributes to Hearsay, the owner's
+#451. The owner ruled on 2026-11-25 that Arrt contributes to Heresay, the owner's
 attributed claim store: the museum documents it fetches, and what discovery learns
-(`.prawduct/owner-rulings.md`, "Arrt contributes to Hearsay's knowledge graph"). The
-same day the owner settled how (`owner-rulings.md`, "how Arrt tells Hearsay (#451)").
+(`.prawduct/owner-rulings.md`, "Arrt contributes to Heresay's knowledge graph"). The
+same day the owner settled how (`owner-rulings.md`, "how Arrt tells Heresay (#451)").
 There is one copy point in the host and a label in each plugin. The queue fills
 before anything is sent, and there is no backfill (#454).
 
-This plan builds the part Hearsay can take today: **fetches and searches**, through
-`POST /tell/fetch` and `POST /tell/search` (Hearsay contract 1.1, `hearsay-client`
-0.2.1). Arrt's own statements, such as "record R is work W" and phase 1's proposals,
+This plan builds the part Heresay can take today: **fetches and searches**, through
+`POST /tell/fetch` and `POST /tell/search`, with Heresay's current client
+(`owner-rulings.md`, 2026-11-29). Arrt's own statements, such as "record R is work W" and phase 1's proposals,
 wait. Telling them needs `POST /tell/statements` (contract 1.2), and the owner ruled
 on 2026-11-26 that judgements wait until a product's own statements resolve through
-curated schemes (Hearsay #47). They get a plan of their own then, and
+curated schemes (Heresay #47). They get a plan of their own then, and
 `/tell/witnessed` is not used as a stand-in.
 
 **Code starts after audit Wave 3 merges to `develop`.** Wave 3 changes
@@ -71,11 +71,11 @@ curated schemes (Hearsay #47). They get a plan of their own then, and
 ## Goals
 
 - **Response taken:** asked in batches. The owner answered on 2026-11-25 ("yes to all
-  recommendations"), and Hearsay's session answered the intake questions the same day.
-- **Product:** Hearsay keeps what Arrt reads from museums and Wikidata, and what each
+  recommendations"), and Heresay's session answered the intake questions the same day.
+- **Product:** Heresay keeps what Arrt reads from museums and Wikidata, and what each
   museum search returned. It will later read those into world claims, through a mapping
   per museum that the owner approves. Arrt drops a museum's document once it has parsed
-  it, so a fetch that is not told is lost to Hearsay for good. That is why the copy is
+  it, so a fetch that is not told is lost to Heresay for good. That is why the copy is
   taken as the document is read, and queued on disk.
 - **Architecture: what must hold.**
   - **A tell never slows or fails a museum fetch, a search or a run.** Queueing is a
@@ -85,17 +85,17 @@ curated schemes (Hearsay #47). They get a plan of their own then, and
   - **Only text documents are told.** Images, tiles and previews are never told.
   - **A request no plugin labels is not told.**
 - **Architecture: what must stay possible.**
-  - Arrt's statements, once Hearsay can take them: the sender and the queue take a third
+  - Arrt's statements, once Heresay can take them: the sender and the queue take a third
     kind of item without being redesigned.
-  - Hearsay's CSV intake (Hearsay #47), so the National Gallery of Art's open data can
+  - Heresay's CSV intake (Heresay #47), so the National Gallery of Art's open data can
     be told later.
   - The backfill (#454), which refetches through the same tap.
-- **What Hearsay settled (its session, 2026-11-25, from its `api-contract.md` Tell
+- **What Heresay settled (its session, 2026-11-25, from its `api-contract.md` Tell
   and Limits).**
   - **Size.** A document's text is at most 2 MiB of UTF-8, and a request body at most
     8 MiB. A longer document is sent cut, with `chars_read` under `chars_total`;
-    Hearsay keeps it marked as cut and never reads it as the record. A checksum
-    instead of the text is refused unless Hearsay already holds that text.
+    Heresay keeps it marked as cut and never reads it as the record. A checksum
+    instead of the text is refused unless Heresay already holds that text.
   - **The National Gallery of Art's two CSVs are not told** until #47 settles how CSV
     is kept.
   - **Wikidata is told.** An entity document has audience `world`. A SPARQL query URL
@@ -103,7 +103,7 @@ curated schemes (Hearsay #47). They get a plan of their own then, and
   - **Readers.** One consumer reader per source module, `arrt-<module>` (`arrt-artic`,
     `arrt-wikidata`), whose version is Arrt's release.
   - **Search provider.** `Search.provider` is the plugin's stable id (`artic`), never
-    the museum's name, because Hearsay matches it exactly.
+    the museum's name, because Heresay matches it exactly.
   - **Fetch or search.**
     - A search is told as a Search, the Art Institute's POST search included: the query
       as text, the structured query as `scope`, and the results it returned.
@@ -116,7 +116,7 @@ curated schemes (Hearsay #47). They get a plan of their own then, and
 - **Constraints.**
   - The base URL, the key and the environment name (`production`) live in the
     operator's private deployment configuration, never in this repo.
-  - The consumer key Hearsay issued sits outside every repo, and is never read, printed
+  - The consumer key Heresay issued sits outside every repo, and is never read, printed
     or committed here.
   - Hostnames and addresses never go in tracked files.
 - **Tradeoffs accepted.**
@@ -124,27 +124,27 @@ curated schemes (Hearsay #47). They get a plan of their own then, and
     the host's transport is not told (owner, ruling 1). All ten plugins today are
     in-tree.
   - **The queue is not backed up.** Losing the disk loses documents not yet sent,
-    and the kept bodies a replay would resend. Hearsay still holds what was sent,
+    and the kept bodies a replay would resend. Heresay still holds what was sent,
     unless it is reset in the same window. Revisit if sending is ever off for long,
-    or before a planned Hearsay reset.
+    or before a planned Heresay reset.
   - **Reads, and records the museum says are gone, are told; no other failure is.**
-    Hearsay's outcomes are `read`, `refused`, `failed`, `timed_out` and
+    Heresay's outcomes are `read`, `refused`, `failed`, `timed_out` and
     `not_attempted`, and only `read` carries a document. It has no outcome for "not
     there". So a 404 or 410 on a labelled record GET is told as `failed`, with Arrt's
-    own reason ("HTTP 410 Gone"), which Hearsay stores as Arrt's text and never
-    interprets. "The record is gone" as a claim is Hearsay's later work (#47).
+    own reason ("HTTP 410 Gone"), which Heresay stores as Arrt's text and never
+    interprets. "The record is gone" as a claim is Heresay's later work (#47).
     *Mine:* other failures (timeouts, 5xx, refusals) are not told, because they say
-    more about the network than about the record. Revisit if Hearsay asks for them.
+    more about the network than about the record. Revisit if Heresay asks for them.
   - **A queue size cap.** *Mine, and offered as removable:* a cap of 512 MiB on
     items still waiting, past which new items are refused and counted
-    (`hearsay.queue_full`), so a sender left off for months cannot fill the NAS. Kept
+    (`heresay.queue_full`), so a sender left off for months cannot fill the NAS. Kept
     sent items do not count against it. Their total size is on the health line, and
-    they are dropped only when the owner says Hearsay's data is kept for good. Drop
+    they are dropped only when the owner says Heresay's data is kept for good. Drop
     the cap if you'd rather the queue grow without a bound.
-- **What never goes** (owner, 2026-11-26, relayed by Hearsay's session): the
+- **What never goes** (owner, 2026-11-26, relayed by Heresay's session): the
   household's intents, rationales, verdicts or taste. Only museum records and what
   discovery learns go. So no taste verdict, rejection reason or watch text is
-  queued. Hearsay confirmed the line for searches (its proposal's question 6,
+  queued. Heresay confirmed the line for searches (its proposal's question 6,
   2026-11-26). A search is in Arrt's own audience only, and its query is kept as
   erasable scoped text, so a household's words inside a query are allowed.
   - **Sent:** the query exactly as the museum received it ("Hilma af Klint"), the
@@ -152,16 +152,16 @@ curated schemes (Hearsay #47). They get a plan of their own then, and
   - **Never sent:** why it was asked, which Watch or request it came from, phase 1's
     rationale, or anything tying it to a household member.
   - **Never rewritten:** a phrase the museum never received is never put in the
-    query. Hearsay matches searches exactly on provider, query and scope.
+    query. Heresay matches searches exactly on provider, query and scope.
 - **Out of scope.**
   - Arrt's statements and judgements ("record R is, or isn't, work W"). These wait
-    until a product's own statements resolve through curated schemes (Hearsay #47),
+    until a product's own statements resolve through curated schemes (Heresay #47),
     not only for contract 1.2.
   - The backfill (#454).
-  - The National Gallery's CSVs (Hearsay #47).
+  - The National Gallery's CSVs (Heresay #47).
   - OpenRouter's calls, and the pages phase 1's web search read: OpenRouter fetched
     those pages, not Arrt.
-  - Reading anything back from Hearsay.
+  - Reading anything back from Heresay.
 - **Decisions made mid-build:** *(appended while building, one line each)*
   - 2026-11-26 (builder): Chunk 01's collision-free part was built before Wave 3 merged: the package, the 1.7 fields, the Art Institute on the transport, the command's body. The loader's tap, `API_VERSION` 1.7, the `__main__` dispatch and the outbox's construction wait for the merge, since Wave 3 edits `loading.py`, `__main__.py` and `test_source_plugins.py`.
   - 2026-11-26 (builder): `hearsay-client` is pinned in Chunk 01, not 04, so the queue stores each payload as the client's own `Fetch.wire()` makes it and `--show` prints what will go. The archive URL sits in `[tool.uv.sources]`, because hatchling refuses a direct reference in `dependencies`.
@@ -170,12 +170,13 @@ curated schemes (Hearsay #47). They get a plan of their own then, and
   - 2026-11-26 (builder): the queue is `arrt.persistence.hearsay_outbox`, not a module of `arrt.library.hearsay`: only the persistence package may bind to the storage driver (`test_persistence_boundary.py`), as the kept answers file does. The tap is on that test's network allowlist, with its reason.
   - 2026-11-26 (builder): a queue file that is damaged or of another format is never replaced (it may hold unsent items): every write is refused and counted. A failed or full queue logs once when it starts and once when it ends, not per document.
   - 2026-11-26 (**owner ruled**, `owner-rulings.md`): the Art Institute's reader asked for `fields=id,image_id`, so the record told was two ids and a licence block (measured on object 27992). It now asks for the whole record, still one GET.
+  - 2026-11-29 (**owner ruled**, `owner-rulings.md`): Hearsay was renamed Heresay as a hard cutover, with no old name on the wire, so 0.2.1 could no longer reach production. Arrt moved to the current client (on 2026-11-29 `heresay-client` 0.8.0, contract 1.7) before Chunk 02, and its own names followed: `arrt.library.heresay`, `arrt.persistence.heresay_outbox`, `ART_ROOT/heresay/`, the `heresay` command and `heresay.*` log events. The fetch and search bodies are the same bytes in both clients (Heresay's session, checked against its release), so no queued item changes. No queue had been written outside the tests, so nothing moves from `ART_ROOT/hearsay/`. The branch and this plan keep their names (`feat/hearsay-tell`), which the plan's records and the merged PR #455 cite.
 - **Level: High** for the intake, and Medium for the tap's redirect handling,
   which is settled only by building it against the Art Institute. Chunk 01's
-  verify-api questions are answered (2026-11-25, Hearsay's session from its `api-contract.md` Tell, and the
+  verify-api questions are answered (2026-11-25, Heresay's session from its `api-contract.md` Tell, and the
   Dockerfile).
   - **`Fetch.search`** holds the `event` id that Arrt's own `tell/search` answered
-    with (`SearchTold.event`). It is optional, but Hearsay never edits what it has
+    with (`SearchTold.event`). It is optional, but Heresay never edits what it has
     kept, so a fetch sent without it stays unlinked for good. The sender therefore
     sends a search and waits for its answer before the fetches linked to it. It
     fills in `search` from that answer, and sends a fetch unlinked only when its
@@ -186,13 +187,16 @@ curated schemes (Hearsay #47). They get a plan of their own then, and
     fetch it. So the client is pinned as GitHub's archive of the commit
     (`https://github.com/brookstalley/hearsay-client/archive/<sha>.tar.gz`), which uv
     fetches over HTTPS and hashes in `uv.lock`.
-  - **Types.** 0.2.0 had no `py.typed`. The owner approved 0.2.1 (2026-11-26), which
-    is 0.2.0 plus the marker, still for contract 1.1, and passes `mypy --strict` on its
-    own source. The pin is `1cc664d1bcfaca28440da72b83348dc9bbd3347b`.
+  - **Which client.** Heresay's current release, pinned by commit (owner, 2026-11-29:
+    "current heresay client"), which states the contract minor production serves. A
+    client older than that is refused at `connect()`, so the pin moves with each
+    release and needs no new ruling. It ships `py.typed`, and mypy passes on Arrt's
+    calls into it. The commit is the one `arrt/pyproject.toml` names. The repository
+    keeps the service's old name, `brookstalley/hearsay-client`.
 
 ## Design
 
-### The tap (`new arrt/src/arrt/library/hearsay/`)
+### The tap (`new arrt/src/arrt/library/heresay/`)
 
 - **Plugin interface 1.7** (`source-plugins.md` § Versioning and errors) adds two
   fields. A 1.6 plugin loads unchanged and is not told.
@@ -225,14 +229,14 @@ curated schemes (Hearsay #47). They get a plan of their own then, and
     A call that ends with no answer, empty or failed, is queued too.
   - Each result carries its rank, URL and title.
   - A fetch made while that call runs carries a link to the search's queue row. The
-    sender turns the link into Hearsay's id.
+    sender turns the link into Heresay's id.
   - **Open, settled by building it (Level Medium for this part):** how results are
     attributed when one call makes several search requests (paging, or the Art
     Institute's surname recovery). *Inferred default:* each result goes to the
     request whose response it came from, and the host never splits a merged list by
     guesswork. A result it cannot attribute is counted and not told.
 
-### The queue (`ART_ROOT/hearsay/outbox.sqlite`, its own file)
+### The queue (`ART_ROOT/heresay/outbox.sqlite`, its own file)
 
 This is a persisted format. The questions it must answer, from its consumers (the
 sender, the owner's inspection, the health line, and #454):
@@ -240,14 +244,14 @@ sender, the owner's inspection, the health line, and #454):
 1. What is waiting, by source and kind, and how old is the oldest?
 2. Exactly what a send will make: the payload as it will go out, for the owner to
    read before the first send.
-3. What Hearsay refused, with its error code. These items are kept until the operator
+3. What Heresay refused, with its error code. These items are kept until the operator
    acts, and never retried on their own.
 4. Each item's idempotency key, minted when it is queued and stable across restarts
    and retries.
-5. What was sent, with Hearsay's answer (its ids and the store state), so every sent
-   item can be sent again after a production reset of Hearsay. **Sent items are kept,
-   bodies included**, until the owner says Hearsay's data is kept for good (owner,
-   2026-11-26, relayed by Hearsay's session; `owner-rulings.md`). A replay sends each
+5. What was sent, with Heresay's answer (its ids and the store state), so every sent
+   item can be sent again after a production reset of Heresay. **Sent items are kept,
+   bodies included**, until the owner says Heresay's data is kept for good (owner,
+   2026-11-26, relayed by Heresay's session; `owner-rulings.md`). A replay sends each
    kept item again, in its original order, with its original idempotency key. A
    search's new event id is written into the fetches linked to it before they go.
 
@@ -255,11 +259,14 @@ sender, the owner's inspection, the health line, and #454):
 
 - **Where it runs.** An asyncio task started by the app's lifespan.
 - **Configuration.**
-  - It needs `HEARSAY_URL`, `HEARSAY_KEY_FILE` and `HEARSAY_ENVIRONMENT`.
-  - `HEARSAY_SEND=on` turns sending on, and it is off otherwise. With sending off, the
+  - It needs `HERESAY_URL`, `HERESAY_KEY_FILE` and `HERESAY_ENVIRONMENT`.
+  - `HERESAY_SEND=on` turns sending on, and it is off otherwise. With sending off, the
     queue still fills, and start-up says so in one line.
   - Partial configuration is refused at start, by name.
   - The key is read from its file and never logged.
+  - `connect()` is given the configured environment. It refuses a service that is not
+    Heresay, is in another environment, or serves an older minor than the client
+    states, and then nothing is sent. It answers with the product the key belongs to.
 - **Readers.** It registers the `arrt-<module>` readers when it connects.
 - **Sending.**
   - It drains the oldest item first, and sends a search before the fetches linked to
@@ -272,17 +279,17 @@ sender, the owner's inspection, the health line, and #454):
 
 - **The health panel** has one line: waiting, oldest, refused, last sent, and whether
   sending is on.
-- **A command,** `uv run python -m arrt hearsay`, prints the summary and, with
+- **A command,** `uv run python -m arrt heresay`, prints the summary and, with
   `--show N`, the next N payloads exactly as they would be sent. This is how the owner
-  looks before turning sending on. `hearsay replay` marks every sent item waiting
-  again, after the owner says Hearsay's production store was reset.
+  looks before turning sending on. `heresay replay` marks every sent item waiting
+  again, after the owner says Heresay's production store was reset.
 
 ### New structural context
 
 | Concern | The tap and queue (new storage) | The sender (new context, new external surface) |
 |---|---|---|
-| Observability | `hearsay.queued` / `hearsay.queue_failed` / `hearsay.queue_full` counts, logged once a pass, not per item | `hearsay.sent` / `hearsay.refused` / `hearsay.unreachable` log events; the health line |
-| Errors | A write failure never reaches the fetch: it is caught by name, counted and logged | Retryable versus refused follows Hearsay's error codes, never by catching everything |
+| Observability | `heresay.queued` / `heresay.queue_failed` / `heresay.queue_full` counts, logged once a pass, not per item | `heresay.sent` / `heresay.refused` / `heresay.unreachable` log events; the health line |
+| Errors | A write failure never reaches the fetch: it is caught by name, counted and logged | Retryable versus refused follows Heresay's error codes, never by catching everything |
 | Auth | None needed: a local file | A bearer key from a file; a new row in `security-model.md`'s secrets inventory |
 | Config | `ART_ROOT` | Four variables, documented in `.env.example` (no values) and `operational-spec.md` |
 
@@ -299,12 +306,12 @@ sender, the owner's inspection, the health line, and #454):
   - Record one real Art Institute record response as a fixture. None exists, and the
     Art Institute supplies most works.
 - **Depends on:** Wave 3 merged into `develop`, and `develop` merged here.
-- **Foreign API:** hearsay-client 0.2.1 (POST /tell/fetch, POST /tell/search)
+- **Foreign API:** heresay-client, the current release (POST /tell/fetch, POST /tell/search)
 - **Deliverables:**
-  - The `arrt.library.hearsay` package: tap and queue.
+  - The `arrt.library.heresay` package: tap and queue.
   - `SourceContext.transport` and `SourcePlugin.tells` at API 1.7.
   - The Art Institute plugin built on the transport, with its label.
-  - The `hearsay` command.
+  - The `heresay` command.
   - The new fixture under `arrt/tests/fixtures/artic/`.
 - **Tests:**
   - A labelled JSON GET is queued with its URLs, text and audience.
@@ -317,10 +324,10 @@ sender, the owner's inspection, the health line, and #454):
 - **Acceptance criteria:**
   - A local server run that reads one Art Institute work leaves its record in the
     queue.
-  - `python -m arrt hearsay --show 1` prints it as it would be sent.
+  - `python -m arrt heresay --show 1` prints it as it would be sent.
 - **Done when:**
   0. verify-api: answered on 2026-11-25 and 2026-11-26 (Goals, Level). What is left
-     is to read `hearsay-client` 0.2.1 at `1cc664d1` and check that mypy passes on
+     is to read the pinned `heresay-client` and check that mypy passes on
      Arrt's calls into it.
   1. Acceptance criteria met, and the curation and governance suites pass
   2. `/prawduct:critic` run and blocking findings resolved
@@ -361,7 +368,7 @@ sender, the owner's inspection, the health line, and #454):
     GETs: commons, met, smk, navigart, yale, getty, rijksmuseum and wikidata.
   - Getty's SPARQL and Wikidata's SPARQL are `product`.
   - The National Gallery of Art's CSV downloads are labelled not told, with the reason
-    (Hearsay #47) beside the label.
+    (Heresay #47) beside the label.
   - The Wikidata registry gets the transport and its label.
 - **Depends on:** Chunk 01; after Chunk 02, because both edit the plugins.
 - **Deliverables:** labels for nine plugins and the registry.
@@ -380,8 +387,8 @@ sender, the owner's inspection, the health line, and #454):
 ### Chunk 04: The sender, its configuration, and the health line
 
 - **Description:**
-  - Pin `hearsay-client` 0.2.1 by its commit's GitHub archive in `arrt/pyproject.toml`
-    (`1cc664d1bcfaca28440da72b83348dc9bbd3347b`; Goals, Level, says why an archive
+  - Check that the pin in `arrt/pyproject.toml` is still Heresay's current release,
+    and move it if not (Goals, Level, says why it is pinned by commit as an archive
     rather than `git+https`).
   - Read the four variables and refuse partial configuration by name.
   - Register the readers, then drain the queue in order, with backoff and refusals as
@@ -389,11 +396,11 @@ sender, the owner's inspection, the health line, and #454):
   - Add one health signal.
   - Sending stays off by default.
 - **Depends on:** Chunk 01, and verify-api's answers.
-- **Foreign API:** hearsay-client 0.2.1
+- **Foreign API:** heresay-client, the current release
 - **Visual change:** yes. The health line needs a look on the Status page at phone
   and desktop width.
 - **Deliverables:**
-  - The sender in `arrt.library.hearsay`.
+  - The sender in `arrt.library.heresay`.
   - The configuration in `config.py` and `.env.example`.
   - The health signal.
   - A browser test for the line.
@@ -425,11 +432,11 @@ sender, the owner's inspection, the health line, and #454):
     reads are told.
   - **`architecture.md`:** the sentence that AcquisitionService is the one service
     that leaves the machine is description, not a Direction norm. Correct it: the
-    Hearsay sender is a new edge to the operator's own service. Check the sentence
+    Heresay sender is a new edge to the operator's own service. Check the sentence
     against DiscoveryService, the registry and OpenRouter, which it already seems not
     to count; core rule: run the search that would falsify it. `api-contract.md:598`
     is about `art_taste`, which is untouched; say so in the change record.
-  - **`security-model.md`:** the Hearsay key row.
+  - **`security-model.md`:** the Heresay key row.
   - **`operational-spec.md`:** the variables, the queue file and that it is not backed
     up.
   - **`observability-strategy.md`:** the events.
@@ -451,8 +458,8 @@ sender, the owner's inspection, the health line, and #454):
 ## Early Feedback Milestone
 
 **Milestone chunk:** 01
-**What the owner can do:** run `python -m arrt hearsay --show 5` on a server that has
-read real Art Institute works, and read exactly what Hearsay would be sent. This is
+**What the owner can do:** run `python -m arrt heresay --show 5` on a server that has
+read real Art Institute works, and read exactly what Heresay would be sent. This is
 the first look at what leaves the machine, before any sender exists.
 
 ## Governance Checkpoints

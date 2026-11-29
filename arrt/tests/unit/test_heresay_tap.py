@@ -1,4 +1,4 @@
-"""What the host's transport tells Hearsay's queue, driven through the Art Institute plugin's own calls.
+"""What the host's transport tells Heresay's queue, driven through the Art Institute plugin's own calls.
 
 Each test builds the plugin the way the host does, from its factory with a
 `SourceContext` carrying the tap, and asks it what a run or the fetcher would:
@@ -18,16 +18,16 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
-from hearsay_museum import INSTANT, PAGE_URL, RECORD, RECORD_URL, Chunked, answering, plugin_on
+from heresay_museum import INSTANT, PAGE_URL, RECORD, RECORD_URL, Chunked, answering, plugin_on
 
-from arrt.library.hearsay.tap import TEXT_CAP_BYTES, TellingTransport
+from arrt.library.heresay.tap import TEXT_CAP_BYTES, TellingTransport
 from arrt.library.sources import ImageQuery, ImageSearchFailure, OutgoingRequest, TellFetch, artic
-from arrt.persistence.hearsay_outbox import FORMAT, Counts, Kind, Outbox, Put, Unusable
+from arrt.persistence.heresay_outbox import FORMAT, Counts, Kind, Outbox, Put, Unusable
 
 
 @pytest.fixture
 def outbox(tmp_path):
-    box = Outbox(tmp_path / "hearsay" / "outbox.sqlite", now=lambda: INSTANT)
+    box = Outbox(tmp_path / "heresay" / "outbox.sqlite", now=lambda: INSTANT)
     yield box
     box.close()
 
@@ -93,7 +93,7 @@ def test_the_copy_decodes_zstd_frame_after_frame(step):
     # fails and nothing is told; the copy decodes them all, so it never queues a
     # cut text as whole should httpx learn to. The first frame is 5,410 bytes:
     # steps of 5 end it at a step's end, steps of 7 inside one.
-    from arrt.library.hearsay import tap
+    from arrt.library.heresay import tap
 
     half = len(RECORD) // 2
     body = zstd.compress(RECORD[:half]) + zstd.compress(RECORD[half:])
@@ -113,8 +113,8 @@ def test_a_charset_that_names_no_text_codec_is_read_as_utf8(outbox):
 
 
 def test_a_fault_of_the_copys_own_never_reaches_the_read(outbox, monkeypatch, caplog):
-    caplog.set_level(logging.INFO, logger="arrt.library.hearsay.tap")
-    from arrt.library.hearsay import tap
+    caplog.set_level(logging.INFO, logger="arrt.library.heresay.tap")
+    from arrt.library.heresay import tap
 
     def broken(self, chunk):
         raise RuntimeError("the copy's own bug")
@@ -124,7 +124,7 @@ def test_a_fault_of_the_copys_own_never_reaches_the_read(outbox, monkeypatch, ca
 
     assert parts.reader.read(PAGE_URL).url.endswith("2d484387-2509-5e8e-2c43-22f9981972eb")
     assert queued(outbox) == []
-    assert [r for r in caplog.records if getattr(r, "event", None) == "hearsay.not_copied"]
+    assert [r for r in caplog.records if getattr(r, "event", None) == "heresay.not_copied"]
 
 
 def test_a_redirect_with_a_malformed_location_fails_the_read_as_it_would_untapped(outbox):
@@ -328,7 +328,7 @@ def test_a_label_that_raises_tells_nothing_and_the_read_goes_on(outbox, caplog):
 
     assert parts.reader.read(PAGE_URL).url.endswith("2d484387-2509-5e8e-2c43-22f9981972eb")
     assert queued(outbox) == []
-    assert [r for r in caplog.records if getattr(r, "event", None) == "hearsay.label_failed"]
+    assert [r for r in caplog.records if getattr(r, "event", None) == "heresay.label_failed"]
 
 
 def test_a_body_closed_before_its_end_is_not_told(outbox):
@@ -371,7 +371,7 @@ def test_a_queue_that_cannot_be_written_leaves_the_read_unchanged_and_counts_the
     assert first.url == "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb"
     assert box.counts() == Counts(queued=0, full=0, failed=2)
     # One line when the outage starts, not one per document.
-    assert len([r for r in caplog.records if getattr(r, "event", None) == "hearsay.queue_failed"]) == 1
+    assert len([r for r in caplog.records if getattr(r, "event", None) == "heresay.queue_failed"]) == 1
 
 
 def test_a_full_queue_refuses_new_items_counts_them_and_the_read_goes_on(tmp_path):

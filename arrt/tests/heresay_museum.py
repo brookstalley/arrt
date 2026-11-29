@@ -1,6 +1,6 @@
-"""A museum for the Hearsay tap's tests: the Art Institute plugin, built as the host builds it, on a tap over a mock.
+"""A museum for the Heresay tap's tests: the Art Institute plugin, built as the host builds it, on a tap over a mock.
 
-Shared by the tap's tests and the `hearsay` command's, so both read a queue the
+Shared by the tap's tests and the `heresay` command's, so both read a queue the
 tap really wrote through the plugin's own calls.
 """
 
@@ -9,9 +9,9 @@ from pathlib import Path
 
 import httpx
 
-from arrt.library.hearsay.tap import TellingTransport
+from arrt.library.heresay.tap import TellingTransport
 from arrt.library.sources import SourceContext, artic
-from arrt.persistence.hearsay_outbox import Outbox
+from arrt.persistence.heresay_outbox import Outbox
 
 FIXTURES = Path(__file__).parent / "fixtures" / "artic"
 #: A real answer to the reader's lookup, recorded 2026-11-26 from the museum.

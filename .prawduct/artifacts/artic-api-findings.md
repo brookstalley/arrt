@@ -184,7 +184,7 @@ that nothing did.
 
 `GET https://api.artic.edu/api/v1/artworks/{id}` (measured with `?fields=id,image_id`,
 which the reader asked for until 2026-11-26; it now asks for the whole record, which
-it tells Hearsay) returns
+it tells Heresay) returns
 `data` as a **single object, not a list**, and carries the same `config.iiif_url`
 the search envelope does. Joining `config.iiif_url` to `data.image_id` gives a
 IIIF base that `dezoomify-rs` reads; `info.json` under it answers with real

@@ -1,13 +1,13 @@
-"""`python -m arrt hearsay`: the owner reads what a send would make, from a queue the tap really wrote."""
+"""`python -m arrt heresay`: the owner reads what a send would make, from a queue the tap really wrote."""
 
 import io
 import json
 import sqlite3
 
-from hearsay_museum import INSTANT, PAGE_URL, RECORD, answering, plugin_on
+from heresay_museum import INSTANT, PAGE_URL, RECORD, answering, plugin_on
 
-from arrt.library.hearsay.command import run
-from arrt.persistence.hearsay_outbox import Kind, Outbox
+from arrt.library.heresay.command import run
+from arrt.persistence.heresay_outbox import Kind, Outbox
 
 
 def printed(arguments, outbox):
@@ -17,7 +17,7 @@ def printed(arguments, outbox):
 
 
 def test_show_prints_a_read_record_exactly_as_it_will_be_sent(tmp_path):
-    outbox = Outbox(tmp_path / "hearsay" / "outbox.sqlite", now=lambda: INSTANT)
+    outbox = Outbox(tmp_path / "heresay" / "outbox.sqlite", now=lambda: INSTANT)
     plugin_on(outbox, answering(RECORD)).reader.read(PAGE_URL)
     [item] = outbox.next_waiting(1)
 
@@ -47,13 +47,13 @@ def test_without_show_only_the_summary_is_printed(tmp_path):
 
 
 def test_a_queue_that_does_not_exist_yet_is_said_so_and_not_made(tmp_path):
-    outbox = Outbox(tmp_path / "hearsay" / "outbox.sqlite")
+    outbox = Outbox(tmp_path / "heresay" / "outbox.sqlite")
 
     code, text = printed(["--show", "3"], outbox)
 
     assert code == 0
     assert "does not exist yet" in text
-    assert not (tmp_path / "hearsay").exists()
+    assert not (tmp_path / "heresay").exists()
 
 
 def test_a_queue_that_cannot_be_read_is_named_and_fails(tmp_path):

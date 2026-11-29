@@ -4,6 +4,22 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-29: Arrt uses Heresay's current client, and Arrt's names follow the rename (#451)
+
+Hearsay was renamed Heresay on 2026-11-29 as a hard cutover, with no old name kept on
+the wire, so `hearsay-client` 0.2.1 can no longer reach production (relayed by
+Heresay's coordinating session the same day). Three answers from the owner:
+
+1. **Arrt uses the current Heresay client.** The owner: "replace with 'current
+   heresay client'... we can't keep updating rulings for each new version". This
+   replaces 2026-11-26 item 5 below. Arrt pins the client by commit, as Heresay asks of
+   consumers, and moving the pin to Heresay's newest release needs no new ruling. On
+   2026-11-29 that release was `heresay-client` 0.8.0, contract 1.7.
+2. **Arrt's own names follow the rename.** The module, the queue, the command and the
+   queue's directory under `ART_ROOT` are called Heresay. The owner: "Yes rename".
+3. **The move to the current client comes before Chunk 02 (searches).** The owner:
+   "Yes do now".
+
 ## 2026-11-26: the Art Institute's reader asks for the whole record (#451)
 
 Building Chunk 01, a live read of object 27992 showed that the reader asked the
@@ -34,7 +50,7 @@ words are in that file; ask Hearsay's session for a section.
 4. **"Keep only until after the demo" means keep-only.** Hearsay keeps what it is
    told and deletes nothing afterwards.
 5. **The client is `hearsay-client` 0.2.1** (`1cc664d1`): 0.2.0 plus `py.typed`, for
-   contract 1.1.
+   contract 1.1. *Replaced 2026-11-29 (above): Arrt uses the current Heresay client.*
 
 On Hearsay's side: each mapping lists the products whose fetches it reads, approved
 with the mapping, and a museum mapping will name `arrt`. Registering a product stays

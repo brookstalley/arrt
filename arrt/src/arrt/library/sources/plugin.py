@@ -80,15 +80,15 @@ class SourceContext:
     #: The host's HTTP transport for this plugin (1.7), or `None`. A plugin builds
     #: every `httpx.Client` it asks its museum with on it
     #: (`httpx.Client(transport=context.transport)`), and the host then tells
-    #: Hearsay what the plugin's `tells` label marks. It sends each request
+    #: Heresay what the plugin's `tells` label marks. It sends each request
     #: unchanged and answers with the museum's response unchanged; it only
     #: copies. `None` means a client of httpx's own, exactly as before 1.7.
     transport: httpx.BaseTransport | None = None
 
 
-#: Who may read a told document in Hearsay. `world`: the museum's own record,
+#: Who may read a told document in Heresay. `world`: the museum's own record,
 #: which says nothing of this deployment. `product`: a document whose address
-#: carries words this deployment wrote, such as a SPARQL query, so Hearsay keeps
+#: carries words this deployment wrote, such as a SPARQL query, so Heresay keeps
 #: it as Arrt's own.
 Audience = Literal["world", "product"]
 
@@ -194,7 +194,7 @@ class SourcePlugin:
     #: like `claims`: declare the worst a call can take within the plugin's own
     #: bounds, because the host stops waiting there.
     deadlines: Mapping[str, float] | None = None
-    #: Which of this plugin's requests the host tells Hearsay about (1.7): a
+    #: Which of this plugin's requests the host tells Heresay about (1.7): a
     #: `TellFetch` for a request that reads a record, or `None` for one that is
     #: not told. A request the label does not mark is never told, so a plugin
     #: without one tells nothing. Only a text response is told whatever the label

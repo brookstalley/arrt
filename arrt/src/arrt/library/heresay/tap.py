@@ -1,7 +1,7 @@
-"""The host's HTTP transport for a plugin: it copies what the plugin's label marks into Hearsay's queue.
+"""The host's HTTP transport for a plugin: it copies what the plugin's label marks into Heresay's queue.
 
 One copy point, in the host, and a label in each plugin (owner, 2026-11-25,
-"how Arrt tells Hearsay (#451)"). A plugin builds its `httpx.Client` on the
+"how Arrt tells Heresay (#451)"). A plugin builds its `httpx.Client` on the
 transport the host hands it (`SourceContext.transport`); every request goes to
 the museum unchanged, and every response comes back unchanged. When the
 plugin's `tells` label marks a request, the transport copies the response body
@@ -18,11 +18,11 @@ What it holds to:
   preview never is, whatever the label says.
 - **What is told is a read, or a record the museum says is gone.** A 2xx text
   body is `read`. A 404 or 410 on a labelled request is `failed`, with the
-  status as Arrt's own reason, since Hearsay has no outcome for "not there".
+  status as Arrt's own reason, since Heresay has no outcome for "not there".
   Other failures (timeouts, 5xx, refusals) say more about the network than the
   record, and are not told. *That line is the builder's.*
 - **A body read only in part is not told**: nobody can say what the rest held.
-- **At most 2 MiB of a document's text is kept**, Hearsay's limit. A longer one is
+- **At most 2 MiB of a document's text is kept**, Heresay's limit. A longer one is
   queued cut, with the characters kept and the characters it had.
 
 **Redirects.** httpx follows a redirect by sending the next request through the
@@ -50,15 +50,15 @@ from email.utils import parsedate_to_datetime
 from typing import Final, Protocol
 
 import httpx
-from hearsay_client import Document, Fetch
+from heresay_client import Document, Fetch
 
 from arrt.library.sources.plugin import OutgoingRequest, TellFetch
-from arrt.persistence.hearsay_outbox import Kind, Outbox
+from arrt.persistence.heresay_outbox import Kind, Outbox
 
 log = logging.getLogger(__name__)
 
-#: The most of one document's text Hearsay keeps, in bytes of UTF-8. Past it a
-#: document is sent cut, and Hearsay marks it so and never reads it as the record.
+#: The most of one document's text Heresay keeps, in bytes of UTF-8. Past it a
+#: document is sent cut, and Heresay marks it so and never reads it as the record.
 TEXT_CAP_BYTES: Final[int] = 2 * 1024 * 1024
 
 #: The statuses on a labelled request that mean the museum says the record is gone.
@@ -76,7 +76,7 @@ class Label(Protocol):
 
 
 def is_text(content_type: str | None) -> bool:
-    """Whether a response of this content type is a document Hearsay keeps."""
+    """Whether a response of this content type is a document Heresay keeps."""
     if not content_type:
         return False
     media = content_type.split(";", 1)[0].strip().lower()
@@ -296,7 +296,7 @@ class TellingTransport(httpx.BaseTransport):
         """A labelled response the copy could not take: not told, and the fetch goes on."""
         log.info(
             "a response a plugin labels could not be copied, so it is not told",
-            extra={"event": "hearsay.not_copied", "source": self._source, "error": repr(exc)},
+            extra={"event": "heresay.not_copied", "source": self._source, "error": repr(exc)},
         )
 
     def _tap(self, request: httpx.Request, response: httpx.Response, url_requested: str, tell: TellFetch) -> None:
@@ -348,13 +348,13 @@ class TellingTransport(httpx.BaseTransport):
             # A label is plugin code, asked of every request; its bug must not fail the museum fetch.
             log.warning(
                 "a plugin's label raised, so its request is not told",
-                extra={"event": "hearsay.label_failed", "source": self._source, "error": repr(exc)},
+                extra={"event": "heresay.label_failed", "source": self._source, "error": repr(exc)},
             )
             return None
         if tell is not None and not isinstance(tell, TellFetch):
             log.warning(
                 "a plugin's label answered something other than a TellFetch, so its request is not told",
-                extra={"event": "hearsay.label_failed", "source": self._source, "error": repr(tell)},
+                extra={"event": "heresay.label_failed", "source": self._source, "error": repr(tell)},
             )
             return None
         return tell
@@ -429,5 +429,5 @@ def _http_date(value: str | None) -> datetime | None:
 
 
 def reader_name(source: str) -> str:
-    """The consumer reader a source's tells are made under: one per source module (Hearsay, 2026-11-25)."""
+    """The consumer reader a source's tells are made under: one per source module (Heresay, 2026-11-25)."""
     return f"arrt-{source}"

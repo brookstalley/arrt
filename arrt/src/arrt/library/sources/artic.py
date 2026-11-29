@@ -393,7 +393,7 @@ class ArticReader:
                 f"{url!r} does not name an Art Institute object, so there is no collection record to ask for its image service."
             )
         # The whole record, not only the two fields this reads: what this GET
-        # returns is what Hearsay is told of the object (`tells`), and the
+        # returns is what Heresay is told of the object (`tells`), and the
         # museum's record is what it keeps (owner, 2026-11-26). Still one request.
         payload = _request(
             self._http,
@@ -871,7 +871,7 @@ _RECORD_PATH: Final[re.Pattern[str]] = re.compile(r"/api/v1/artworks/\d+")
 
 
 def tells(request: OutgoingRequest) -> TellFetch | None:
-    """Which requests Hearsay is told of: a GET of one object's record, as the museum's own (`world`).
+    """Which requests Heresay is told of: a GET of one object's record, as the museum's own (`world`).
 
     Its address names the object and the fields asked for, and none of the words
     a curator or a run supplied, so it says nothing of this deployment. The

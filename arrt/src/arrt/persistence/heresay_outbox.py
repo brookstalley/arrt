@@ -1,27 +1,27 @@
-"""The queue of what Arrt will tell Hearsay: `ART_ROOT/hearsay/outbox.sqlite`.
+"""The queue of what Arrt will tell Heresay: `ART_ROOT/heresay/outbox.sqlite`.
 
 A store of its own beside the catalogue, as the kept answers file is, and in
 this package for the reason that one is: only here may a module bind to the
 storage driver (`tests/unit/test_persistence_boundary.py`). The tap that fills
-it and the command that reads it are `arrt.library.hearsay`.
+it and the command that reads it are `arrt.library.heresay`.
 
 Arrt drops a museum's document once it has parsed it, so a document that is not
-copied as it is read is lost to Hearsay for good. The copy is queued here on
+copied as it is read is lost to Heresay for good. The copy is queued here on
 disk, and a sender drains the queue when the owner has turned sending on. The
 file is its own, outside the catalogue and every backup generation: losing it
 loses what was not yet sent, and the kept bodies a replay would send again.
 
 **Each row is a payload exactly as it will go out**, built with
-`hearsay-client`'s own `wire()`, so the owner reads what Hearsay would be sent
+`heresay-client`'s own `wire()`, so the owner reads what Heresay would be sent
 before the first send. What the format must answer, from the queue's consumers
 (the sender, the owner's inspection, the health line, and the backfill):
 
 1. What is waiting, by source and kind, and how old the oldest is.
 2. The next payloads, as they will be sent.
-3. What Hearsay refused, with its code: kept until the operator acts.
+3. What Heresay refused, with its code: kept until the operator acts.
 4. Each item's idempotency key, minted when it is queued, stable across restarts.
-5. What was sent and Hearsay's answer. **Sent items are kept, bodies and all**,
-   so a production reset of Hearsay can be replayed in the original order with
+5. What was sent and Heresay's answer. **Sent items are kept, bodies and all**,
+   so a production reset of Heresay can be replayed in the original order with
    the original keys (owner, 2026-11-26, `owner-rulings.md`).
 
 **A write never fails the fetch that made it.** `put` catches the SQLite and OS
@@ -50,12 +50,12 @@ log = logging.getLogger(__name__)
 FORMAT: Final[int] = 1
 
 #: Where the queue lives under `ART_ROOT`.
-RELATIVE_PATH: Final[Path] = Path("hearsay") / "outbox.sqlite"
+RELATIVE_PATH: Final[Path] = Path("heresay") / "outbox.sqlite"
 
 #: The most the items still waiting may hold, in bytes of payload, before new
 #: items are refused and counted as full. So a sender left off for months cannot
 #: fill the disk. Items already sent do not count against it: they are kept for
-#: a replay, and dropped only when the owner says Hearsay's data is kept for
+#: a replay, and dropped only when the owner says Heresay's data is kept for
 #: good. *The figure is the builder's, offered to the owner as removable.*
 DEFAULT_WAITING_CAP_BYTES: Final[int] = 512 * 1024 * 1024
 
@@ -82,7 +82,7 @@ CREATE INDEX items_by_state ON items (state, seq);
 
 
 class Kind(StrEnum):
-    """What an item tells: one of Hearsay's tell calls."""
+    """What an item tells: one of Heresay's tell calls."""
 
     FETCH = "fetch"
     SEARCH = "search"
@@ -111,7 +111,7 @@ class Waiting:
 
 @dataclass(frozen=True, slots=True)
 class Summary:
-    """What the queue holds, for a person: the `hearsay` command and the health line."""
+    """What the queue holds, for a person: the `heresay` command and the health line."""
 
     waiting: tuple[Waiting, ...]
     refused: int
@@ -217,19 +217,19 @@ class Outbox:
         if how is not self._last:
             if how is Put.FAILED:
                 log.warning(
-                    "Hearsay's queue cannot be written, so what the sources read is not being kept for it; " "the fetches go on",
-                    extra={"event": "hearsay.queue_failed", "path": str(self._path), "source": source, "error": detail},
+                    "Heresay's queue cannot be written, so what the sources read is not being kept for it; " "the fetches go on",
+                    extra={"event": "heresay.queue_failed", "path": str(self._path), "source": source, "error": detail},
                 )
             elif how is Put.FULL:
                 log.warning(
-                    "Hearsay's queue is full, so what the sources read is not being kept for it until items are sent",
-                    extra={"event": "hearsay.queue_full", "path": str(self._path), "source": source, "detail": detail},
+                    "Heresay's queue is full, so what the sources read is not being kept for it until items are sent",
+                    extra={"event": "heresay.queue_full", "path": str(self._path), "source": source, "detail": detail},
                 )
             else:
                 log.info(
-                    "Hearsay's queue is being written again",
+                    "Heresay's queue is being written again",
                     extra={
-                        "event": "hearsay.queued",
+                        "event": "heresay.queued",
                         "path": str(self._path),
                         "full_so_far": self._counts.full,
                         "failed_so_far": self._counts.failed,
@@ -337,7 +337,7 @@ class Outbox:
         if version == 0 and not tables:
             # A document is written per museum read, so the write-ahead log keeps
             # each commit cheap. Durable to the last commit: a lost item is a
-            # document Hearsay never gets.
+            # document Heresay never gets.
             connection.execute("PRAGMA journal_mode = WAL")
             connection.executescript(_SCHEMA)
             connection.execute(f"PRAGMA user_version = {FORMAT}")
