@@ -28,7 +28,6 @@ from large_corpus import read as read_corpus
 from PIL import Image
 from serving import bound_the_suites_requests, serve
 
-from arrt import clock as ambient
 from arrt.app import create_app
 from arrt.config import (
     CATALOGUE_FILENAME,
@@ -164,6 +163,8 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, config: p
 @pytest.fixture(scope="session", autouse=True)
 def _the_suites_ambient_reads() -> Iterator[None]:
     """Install the pinned owner before any module-scoped fixture builds a service, and lift it at the end."""
+    from arrt import clock as ambient
+
     previous = ambient.install(pinned_sources(outside_a_test=True))
     yield
     ambient.install(previous)
@@ -173,6 +174,8 @@ def _the_suites_ambient_reads() -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def _each_test_starts_its_ambient_reads_over(_the_suites_ambient_reads: None) -> Iterator[None]:
     """Count the moments and the identities from the start in every test, so a test never depends on the one before it."""
+    from arrt import clock as ambient
+
     previous = ambient.install(pinned_sources())
     yield
     ambient.install(previous)
@@ -181,6 +184,8 @@ def _each_test_starts_its_ambient_reads_over(_the_suites_ambient_reads: None) ->
 @pytest.fixture
 def the_sources_are() -> Iterator[Callable[..., None]]:
     """Replace some of the owner's answers for the rest of the test (`the_sources_are(shuffler=f)`); the rest stay."""
+    from arrt import clock as ambient
+
     original = ambient.current()
 
     def replace_answers(**answers: Any) -> None:
@@ -198,10 +203,14 @@ def the_moment_is() -> Iterator[Callable[[Callable[[], datetime]], None]]:
     that two acts a second apart are told apart. The function it passes is called for
     every reading, so it can count them or move on at each.
     """
+    from arrt import clock as ambient
+
     original = ambient.current()
 
     def move(now: Callable[[], datetime]) -> None:
-        ambient.install(replace(original, now=now))
+        # From what answers now, not from what answered when this test began, so a
+        # replacement made earlier through `the_sources_are` holds.
+        ambient.install(replace(ambient.current(), now=now))
 
     yield move
     ambient.install(original)
@@ -353,13 +362,15 @@ def a_player_shows_the_wall(services: Services, wall_id: str):
     The Player is set up all the way: token issued, wall placed on its output, and it has
     reported that output.
     """
+    from arrt import clock
+
     client = services.clients.add_client(name="Hall Pi")
     services.access.issue(client.id)
     services.clients.assign_wall(wall_id, client_id=client.id, output="hdmi-a-1")
     services.clients.record_heartbeat(
         client.id,
         {
-            "reported_at": ambient.now().isoformat(),
+            "reported_at": clock.now().isoformat(),
             "outputs": [{"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}],
         },
     )
@@ -486,7 +497,7 @@ def sources() -> SourceRoster:
     and without it every such fetch is a deployment fault before it reaches the
     code the test is about. A test that needs other plugins overrides this fixture.
     """
-    return SourceRoster.of(now=ambient.now, readers={"artic": (artic_claims, FakeReader())})
+    return SourceRoster.of(readers={"artic": (artic_claims, FakeReader())})
 
 
 @pytest.fixture
@@ -797,6 +808,8 @@ def add_image(discovery: DiscoveryService):
     """Record one image instance for a work, defaulting everything the test does not name."""
 
     def _add(work, *, url=None, confidence=0.9, **fields):
+        from arrt import clock as ambient
+
         return discovery.record_image(
             candidate_work_id=work.id,
             url=url or f"https://museum.example/{ambient.new_id()}",

@@ -6,7 +6,6 @@ import pytest
 from fault_guard import FaultRecords
 from plugin_fakes import StubReader, claims_example
 
-from arrt import clock as ambient
 from arrt.library.sources.loading import SourceRoster
 
 #: When the roster records the fault. Passed in, so the tests read no clock.
@@ -48,7 +47,7 @@ def test_no_fault_is_no_complaint():
     records = FaultRecords()
     records.attach()
     try:
-        SourceRoster.of(now=ambient.now, readers={"good": (claims_example, StubReader())}).route("https://example.org/x")
+        SourceRoster.of(readers={"good": (claims_example, StubReader())}).route("https://example.org/x")
     finally:
         records.detach()
 

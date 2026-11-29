@@ -20,7 +20,6 @@ import pytest
 from fakes import FakeReader
 from plugin_fakes import StubReader
 
-from arrt import clock as ambient
 from arrt.library.discovery.images import FoundImage, ImageQuery, ImageSearchFailure
 from arrt.library.discovery.phase_two import CONFIDENT, _rationale
 from arrt.library.discovery.pool import ImageSourcePool, NoSourceCanAnswer
@@ -80,20 +79,20 @@ def test_status_describes_a_plugin_by_its_museum(plugin, state, fields):
 
 @pytest.mark.parametrize("plugin", INSTALLED)
 def test_a_plugin_that_declined_names_its_museum_where_its_urls_are_refused(plugin):
-    roster = SourceRoster.of(now=ambient.now, unavailable={plugin: (lambda url: True, "A_SETTING is unset")})
+    roster = SourceRoster.of(unavailable={plugin: (lambda url: True, "A_SETTING is unset")})
     names_the_museum(roster.route("https://example.org/works/7").unavailable, plugin)
 
 
 @pytest.mark.parametrize("plugin", INSTALLED)
 def test_a_plugin_that_could_not_be_imported_names_its_museum_where_its_rows_are_refused(plugin):
-    roster = SourceRoster.of(now=ambient.now, unknowable={plugin: "it could not be imported"})
+    roster = SourceRoster.of(unknowable={plugin: "it could not be imported"})
     names_the_museum(roster.route("https://example.org/works/7", provider=plugin).unavailable, plugin)
 
 
 @pytest.mark.parametrize("plugin", INSTALLED)
 @pytest.mark.plugin_fault_expected
 def test_a_plugin_that_faulted_names_its_museum(plugin):
-    roster = SourceRoster.of(now=ambient.now, readers={plugin: (lambda url: True, StubReader(raises=KeyError("img")))})
+    roster = SourceRoster.of(readers={plugin: (lambda url: True, StubReader(raises=KeyError("img")))})
     with pytest.raises(ImageSearchFailure) as fault:
         roster.route("https://example.org/works/7").reader.read("https://example.org/works/7")
     names_the_museum(str(fault.value), plugin)
@@ -162,7 +161,7 @@ def test_a_failed_read_names_the_museum_against_the_source(plugin, reader, servi
         max_image_bytes=10_000_000,
         min_free_bytes=1,
     )
-    roster = SourceRoster.of(now=ambient.now, readers={plugin: (lambda url: True, reader)})
+    roster = SourceRoster.of(readers={plugin: (lambda url: True, reader)})
     work = service.add_artwork(title="Nighthawks")
     service.add_source(
         artwork_id=work.id,

@@ -52,7 +52,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, NoReturn, cast
 
-from arrt import clock as ambient
 from arrt.library.acquisition.dezoomify import TileResult
 from arrt.library.acquisition.queue import RETRY_RULES, RetryRule
 from arrt.library.acquisition.service import AcquisitionService, AcquisitionSettings
@@ -498,7 +497,6 @@ def host(
         entry_points=[cast("importlib.metadata.EntryPoint", entry)],
         data_root=data_root,
         order=(name,),
-        now=ambient.now,
         **options,
     )
     return PluginHost(roster, name, registry=registry, scratch=tempfile.TemporaryDirectory(prefix="arrt-plugin-test-"))

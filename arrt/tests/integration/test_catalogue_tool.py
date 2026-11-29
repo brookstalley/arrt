@@ -16,7 +16,6 @@ import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from arrt import clock as ambient
 from arrt.library.sources.artic import claims as artic_claims
 from arrt.library.sources.loading import SourceRoster
 from arrt.mcp.server import SERVER_NAME
@@ -877,7 +876,7 @@ _AN_OBJECT_PAGE = "https://www.artic.edu/artworks/91194/golden-bird"
 
 
 def _artic_declined() -> SourceRoster:
-    return SourceRoster.of(now=ambient.now, unavailable={"artic": (artic_claims, "ARTIC_USER_AGENT is unset")})
+    return SourceRoster.of(unavailable={"artic": (artic_claims, "ARTIC_USER_AGENT is unset")})
 
 
 # -- the queue: Activity › Queue's twins -----------------------------------------------------

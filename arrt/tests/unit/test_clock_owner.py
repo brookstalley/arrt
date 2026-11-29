@@ -13,6 +13,7 @@ are held here, because each can break without a test noticing:
   round it, and a test that reaches that module can no longer be reused.
 """
 
+import ast
 import re
 import time
 import uuid
@@ -156,41 +157,155 @@ def test_the_suites_wall_clock_holds_still_at_the_pinned_moment():
     assert sources.wall_seconds() == sources.wall_seconds() == PINNED_AT.timestamp()
 
 
-#: What reads the machine's clock or random source directly, wherever it is spelled.
-_DIRECT_READ = re.compile(r"datetime\.now\(|\btime\.time\(\)|\buuid4\(|\bsecrets\.token_|os\.urandom\(|\brandom\.Random\(")
+#: What a module reads the machine with, as a dotted name: the clock, the random source and the
+#: identity draws. A name counts **called or not**: `clock=time.time` as a default reads the machine
+#: on every call just as `time.time()` does. Interval clocks (`time.monotonic`, `time.perf_counter`)
+#: are not on it, since nothing is stamped with them.
+_MACHINE_READS = frozenset(
+    {
+        "datetime.now", "datetime.utcnow", "datetime.today", "date.today",
+        "time.time", "time.time_ns",
+        "uuid.uuid1", "uuid.uuid4", "uuid1", "uuid4",
+        "os.urandom", "urandom",
+        "random.random", "random.choice", "random.choices", "random.shuffle", "random.sample", "random.randint",
+        "random.randrange", "random.uniform", "random.getrandbits", "random.seed", "random.Random",
+    }
+)  # fmt: skip
 
-#: Source files that still read the machine themselves, and why each has not moved to the
-#: owner. Each is a defect to remove, not a place the owner cannot reach: the entry goes
-#: when its file takes `arrt.clock`.
-_STILL_DIRECT = {
+#: Whole modules whose every use is a draw from the machine's entropy.
+_ENTROPY_MODULES = frozenset({"secrets"})
+
+#: What `from <module> import <name>` brings in that reads the machine when it is called.
+_IMPORTED_READS = {
+    "time": {"time", "time_ns"},
+    "uuid": {"uuid1", "uuid4"},
+    "os": {"urandom"},
+    "random": {
+        "random", "choice", "choices", "shuffle", "sample", "randint", "randrange", "uniform", "getrandbits", "seed",
+        "Random",
+    },
+    "secrets": {"token_bytes", "token_hex", "token_urlsafe", "choice", "randbelow", "randbits"},
+}  # fmt: skip
+
+
+def _dotted(node: ast.expr) -> str | None:
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    return ".".join([node.id, *reversed(parts)])
+
+
+def _reads_of_the_machine(source: str) -> list[int]:
+    """The line of every read of the machine in `source`: a name used as a call, a default or an argument.
+
+    Read from the syntax tree, not from lines of text, so a docstring or a comment that names
+    `uuid4` is not a read and `default_factory=datetime.now` is.
+    """
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Attribute):
+            name = _dotted(node)
+            if name is None:
+                continue
+            tail = ".".join(name.split(".")[-2:])
+            if name in _MACHINE_READS or tail in _MACHINE_READS or name.split(".")[0] in _ENTROPY_MODULES:
+                found.append(node.lineno)
+        elif isinstance(node, ast.Name) and node.id in _MACHINE_READS:
+            found.append(node.lineno)
+        elif isinstance(node, ast.ImportFrom) and node.module in _IMPORTED_READS:
+            if any(alias.name in _IMPORTED_READS[node.module] for alias in node.names):
+                found.append(node.lineno)
+    return sorted(set(found))
+
+
+#: One case for each way of spelling a read, each of which the guard must see, and the near
+#: misses it must not: what a fixed pattern of call shapes did not catch is what these are for.
+_SPELLINGS = {
+    "datetime.now called": "import datetime\nx = datetime.datetime.now(datetime.UTC)\n",
+    "datetime.now as a default factory": "from datetime import datetime\nf = field(default_factory=datetime.now)\n",
+    "datetime.utcnow": "from datetime import datetime\nx = datetime.utcnow()\n",
+    "datetime.today": "from datetime import datetime\nx = datetime.today()\n",
+    "date.today": "from datetime import date\nx = date.today()\n",
+    "time.time called": "import time\nx = time.time()\n",
+    "time.time as a default": "import time\ndef f(clock=time.time):\n    pass\n",
+    "time.time_ns": "import time\nx = time.time_ns()\n",
+    "from time import time": "from time import time\n",
+    "uuid.uuid4 called": "import uuid\nx = uuid.uuid4()\n",
+    "uuid.uuid1": "import uuid\nx = uuid.uuid1()\n",
+    "from uuid import uuid4": "from uuid import uuid4\nx = uuid4\n",
+    "os.urandom": "import os\nx = os.urandom(8)\n",
+    "random.random": "import random\nx = random.random()\n",
+    "random.choice": "import random\nx = random.choice([1])\n",
+    "random.shuffle": "import random\nrandom.shuffle([])\n",
+    "random.sample": "import random\nx = random.sample([1], 1)\n",
+    "random.randint": "import random\nx = random.randint(1, 2)\n",
+    "random.Random(seed)": "import random\nx = random.Random(1)\n",
+    "from random import shuffle": "from random import shuffle\n",
+    "secrets.token_urlsafe": "import secrets\nx = secrets.token_urlsafe(32)\n",
+    "secrets.choice": "import secrets\nx = secrets.choice([1])\n",
+}  # fmt: skip
+
+_NOT_READS = {
+    "an interval clock": "import time\nx = time.monotonic() + time.perf_counter()\ntime.sleep(1)\n",
+    "a comment naming uuid4": "# a fresh uuid4, drawn at random, as time.time() is read\nx = 1\n",
+    "a docstring naming datetime.now": 'def f():\n    """Read from the machine (`datetime.now`, `uuid4`)."""\n',
+    "the owner's own calls": "from arrt import clock as ambient\nx = ambient.now() + ambient.wall_seconds() + ambient.new_id()\n",
+    "an annotation naming random.Random": "import random\ndef f(rng: 'random.Random'):\n    pass\n",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("source", list(_SPELLINGS.values()), ids=list(_SPELLINGS))
+def test_the_guard_sees_each_way_of_spelling_a_read_of_the_machine(source):
+    assert _reads_of_the_machine(source), f"not seen: {source!r}"
+
+
+@pytest.mark.parametrize("source", list(_NOT_READS.values()), ids=list(_NOT_READS))
+def test_the_guard_leaves_alone_what_does_not_read_the_machine(source):
+    assert _reads_of_the_machine(source) == []
+
+
+#: Source files that are allowed to read the machine, and why. Only the owner: every other
+#: module asks it. The list is what `test_production_reads...` exempts, so it holds only
+#: what that test enforces.
+_MAY_READ_THE_MACHINE = {
     "clock.py": "the owner itself, which is where the machine is read",
-    "library/sources/loading.py": "the source roster's two clock defaults, in a file another branch is editing",
 }
 
 
 def _direct_reads_in(path: Path) -> list[str]:
-    return [
-        f"{path.relative_to(SOURCE)}:{number}"
-        for number, line in enumerate(path.read_text().splitlines(), start=1)
-        if _DIRECT_READ.search(line) and not line.lstrip().startswith("#")
-    ]
+    return [f"{path.relative_to(SOURCE)}:{line}" for line in _reads_of_the_machine(path.read_text())]
 
 
 def test_production_reads_the_moment_and_draws_identities_through_the_owner():
+    """Every module under `arrt/src/arrt` but the owner: no call, default or reference reads the machine."""
     reads = [
         read
         for path in sorted(SOURCE.rglob("*.py"))
-        if str(path.relative_to(SOURCE)) not in _STILL_DIRECT
+        if str(path.relative_to(SOURCE)) not in _MAY_READ_THE_MACHINE
         for read in _direct_reads_in(path)
     ]
 
     assert not reads, f"read the machine directly instead of `arrt.clock`: {reads}"
 
 
-@pytest.mark.parametrize("name", sorted(_STILL_DIRECT))
-def test_a_file_listed_as_still_direct_still_reads_the_machine(name):
-    """So the list shrinks as files move: an entry whose file no longer reads directly is removed."""
-    assert (SOURCE / name).is_file()
-    assert name == "clock.py" or _direct_reads_in(
-        SOURCE / name
-    ), f"{name} no longer reads the machine; remove it from _STILL_DIRECT"
+def test_the_owner_is_the_one_module_that_reads_the_machine():
+    assert _direct_reads_in(SOURCE / "clock.py"), "clock.py reads nothing, so the guard sees nothing: it is not looking"
+    assert sorted(_MAY_READ_THE_MACHINE) == ["clock.py"]
+
+
+def test_a_moment_set_after_other_replacements_keeps_them(the_sources_are, the_moment_is):
+    """Each replacement builds on what answers now, so `the_moment_is` does not undo `the_sources_are`."""
+    the_sources_are(new_id=lambda: "an-id-the-test-chose")
+    the_moment_is(lambda: PINNED_AT + timedelta(days=3))
+
+    assert (ambient.new_id(), ambient.now()) == ("an-id-the-test-chose", PINNED_AT + timedelta(days=3))
+
+
+def test_replacements_made_in_the_other_order_hold_too(the_sources_are, the_moment_is):
+    the_moment_is(lambda: PINNED_AT + timedelta(days=3))
+    the_sources_are(new_id=lambda: "an-id-the-test-chose")
+
+    assert (ambient.new_id(), ambient.now()) == ("an-id-the-test-chose", PINNED_AT + timedelta(days=3))

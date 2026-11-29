@@ -14,7 +14,6 @@ from fakes import FakeRegistry
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from arrt import clock as ambient
 from arrt.library.sources import API_VERSION, SourceContext
 from arrt.library.sources.loading import SourceRoster, load_sources
 
@@ -29,7 +28,6 @@ def sources() -> SourceRoster:
             preview_max_bytes=1_000_000,
             registry=FakeRegistry(),
         ),
-        now=ambient.now,
     )
 
 

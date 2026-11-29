@@ -23,7 +23,6 @@ import pytest
 from fakes import FakeRegistry, an_image, counted_tokens
 from plugin_fakes import StubFinder, StubReader, claims_example
 
-from arrt import clock as ambient
 from arrt.config import PICTURES_DIRNAME
 from arrt.library.discovery.browse import CollectionBrowseFailure
 from arrt.library.discovery.images import FoundImage, ImageQuery, ImageSearchFailure
@@ -161,7 +160,7 @@ def test_the_named_deadlines_are_the_plans_and_the_pools_backstop_is_past_the_fi
 
 def test_a_hung_plugin_finder_is_could_not_be_asked_within_its_deadline_and_the_others_answer(caplog):
     slow = Hung()
-    roster = SourceRoster.of(now=ambient.now, finders=[slow, StubFinder("good")], deadlines=Deadlines(finder=QUICK))
+    roster = SourceRoster.of(finders=[slow, StubFinder("good")], deadlines=Deadlines(finder=QUICK))
     pool = ImageSourcePool(roster.finders)
 
     started = time.monotonic()
@@ -185,7 +184,7 @@ def test_a_hung_plugin_finder_is_could_not_be_asked_within_its_deadline_and_the_
 
 def test_a_late_answer_after_the_deadline_is_discarded_and_logged_and_never_counted_as_an_answer(caplog):
     slow = Hung("discarded")
-    roster = SourceRoster.of(now=ambient.now, finders=[slow], deadlines=Deadlines(finder=QUICK))
+    roster = SourceRoster.of(finders=[slow], deadlines=Deadlines(finder=QUICK))
 
     with pytest.raises(ImageSearchFailure, match="did not answer within"):
         list(roster.finders[0].find_images(QUERY))
@@ -202,7 +201,7 @@ def test_a_late_answer_after_the_deadline_is_discarded_and_logged_and_never_coun
 
 def test_calls_still_running_past_their_deadline_are_bounded_and_a_returned_one_frees_its_place(caplog):
     slow = Hung("bounded")
-    roster = SourceRoster.of(now=ambient.now, finders=[slow], deadlines=Deadlines(finder=QUICK, stragglers=2))
+    roster = SourceRoster.of(finders=[slow], deadlines=Deadlines(finder=QUICK, stragglers=2))
     finder = roster.finders[0]
     try:
         for _ in range(2):
@@ -228,7 +227,6 @@ def test_calls_still_running_past_their_deadline_are_bounded_and_a_returned_one_
 def test_a_reader_a_preview_and_a_browse_each_have_their_deadline():
     slow = Hung()
     roster = SourceRoster.of(
-        now=ambient.now,
         finders=[slow],
         collection=slow,
         readers={"slow": (claims_example, slow)},
@@ -251,7 +249,7 @@ def test_what_a_finder_said_before_its_deadline_is_kept():
     """The pool keeps what a source handed over before it failed, and a deadline is a way of failing."""
     early = an_image("Nighthawks", artist="Edward Hopper", provider="slow", url="https://slow.example/early")
     slow = Hung(yields=(early,))
-    roster = SourceRoster.of(now=ambient.now, finders=[slow, StubFinder("good")], deadlines=Deadlines(finder=QUICK))
+    roster = SourceRoster.of(finders=[slow, StubFinder("good")], deadlines=Deadlines(finder=QUICK))
     try:
         answer = ImageSourcePool(roster.finders).find_images(QUERY)
     finally:
@@ -447,7 +445,6 @@ def load_slow(clock: SimulatedTime, plugin: SourcePlugin) -> SourceRoster:
         SourceContext(environ={}, user_agent="arrt-tests/0", preview_max_bytes=1_000_000),
         entry_points=[_Fixed(point, plugin)],
         wait_for=clock.wait_for,
-        now=ambient.now,
     )
 
 
@@ -591,7 +588,6 @@ def test_a_deadline_declared_for_any_kind_is_what_the_loaded_plugin_is_waited_fo
         SourceContext(environ={}, user_agent="arrt-tests/0", preview_max_bytes=1_000_000),
         entry_points=[_Fixed(point, plugin)],
         wait_for=waits.wait_for,
-        now=ambient.now,
     )
     (only,) = roster.observe()
     assert only.state is PluginState.LOADED, only.reason
@@ -674,7 +670,6 @@ def test_the_pool_waits_for_a_declared_deadline_and_no_longer_than_the_slowest_s
         SourceContext(environ={}, user_agent="arrt-tests/0", preview_max_bytes=1_000_000),
         entry_points=[fast_point, slow_point],
         deadlines=Deadlines(finder=QUICK),
-        now=ambient.now,
     )
     pool = ImageSourcePool(roster.finders, margin_seconds=0.1)
     threading.Timer(0.8, late_gate.set).start()

@@ -17,7 +17,6 @@ import pytest
 from fakes import FakeRegistry
 from plugin_fakes import StubFinder
 
-from arrt import clock as ambient
 from arrt.library.discovery.images import FoundPage, ImageQuery, ImageQueryUnanswerable, ImageSearchFailure
 from arrt.library.discovery.pool import ImageSourcePool
 from arrt.library.registry import ItemId
@@ -197,7 +196,7 @@ def test_the_plugin_is_built_over_the_deployment_s_registry():
 def test_an_item_with_no_pages_gives_only_its_commons_image():
     """The item's own image (P18) is the Commons plugin's to find, as an image; this finder adds nothing."""
     commons = StubFinder("commons")
-    roster = SourceRoster.of(now=ambient.now, finders=[commons, _finder()])
+    roster = SourceRoster.of(finders=[commons, _finder()])
 
     answer = ImageSourcePool(roster.finders).find_images(ImageQuery(title="Drowning Girl", qid=ItemId("Q5308687")))
 

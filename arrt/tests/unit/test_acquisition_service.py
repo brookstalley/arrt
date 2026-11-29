@@ -19,7 +19,6 @@ import pytest
 from PIL import Image
 
 from arrt import atomic
-from arrt import clock as ambient
 from arrt.library.acquisition.dezoomify import DezoomifyUnavailable, TileOutcome, TileResult
 from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState
 from arrt.library.acquisition.service import (
@@ -192,12 +191,12 @@ class _Reads:
 
 def _artic_reads(answer: FetchLocator | Exception):
     """A route under which the Art Institute's plugin is loaded and its reader answers `answer`."""
-    return SourceRoster.of(now=ambient.now, readers={"artic": (artic_claims, _Reads(answer))}).route
+    return SourceRoster.of(readers={"artic": (artic_claims, _Reads(answer))}).route
 
 
 def _artic_not_loaded():
     """A route under which the Art Institute's plugin is installed and declined, as on a keyless deployment."""
-    return SourceRoster.of(now=ambient.now, unavailable={"artic": (artic_claims, "ARTIC_USER_AGENT is unset")}).route
+    return SourceRoster.of(unavailable={"artic": (artic_claims, "ARTIC_USER_AGENT is unset")}).route
 
 
 def _work_with_source(service, *, method=AcquisitionMethod.DIRECT_HTTP, url="https://gallery.example.com/a.jpg", primary=True):

@@ -27,7 +27,6 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from arrt import clock as ambient
 from arrt.clock import Sources
 from arrt.library.discovery.browse import BrowseQuery, CollectionBrowseFailure, OfferedGroup
 from arrt.library.discovery.engine import (
@@ -666,9 +665,7 @@ class NothingWaiting:
 def a_roster(*finders, collection=None) -> SourceRoster:
     """The plugins a test's services are built over: these finders, this collection,
     and the Art Institute's reader, as the shared `sources` fixture has it."""
-    return SourceRoster.of(
-        now=ambient.now, finders=finders, collection=collection, readers={"artic": (artic_claims, FakeReader())}
-    )
+    return SourceRoster.of(finders=finders, collection=collection, readers={"artic": (artic_claims, FakeReader())})
 
 
 def take_the_picture_away(art_root, preview_path: str) -> None:

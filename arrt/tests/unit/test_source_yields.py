@@ -14,7 +14,6 @@ from datetime import UTC, datetime
 import pytest
 from fakes import FakeReader
 
-from arrt import clock as ambient
 from arrt.library.sources.artic import claims as artic_claims
 from arrt.library.sources.loading import SourceRoster
 from arrt.persistence.discovery_records import (
@@ -175,7 +174,6 @@ def test_a_provider_with_nothing_recorded_is_absent(discovery_store):
 def sources() -> SourceRoster:
     """The Art Institute's reader, as the suite's roster has it, and a declined SMK that has offered nothing."""
     return SourceRoster.of(
-        now=ambient.now,
         readers={"artic": (artic_claims, FakeReader())},
         unavailable={"smk": (lambda _url: False, "SMK_USER_AGENT is unset")},
     )

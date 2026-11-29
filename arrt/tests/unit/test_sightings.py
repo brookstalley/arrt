@@ -13,7 +13,6 @@ import pytest
 from fakes import FakeFinder, FakeRegistry
 from plugin_fakes import StubFinder, claims_example
 
-from arrt import clock as ambient
 from arrt.library.discovery.images import (
     FoundImage,
     FoundPage,
@@ -96,7 +95,7 @@ def test_a_page_a_loaded_plugin_claims_is_left_to_it(services, discovery_store, 
 
 def test_a_page_a_declined_plugin_claims_is_not_a_sighting(discovery_store, store, run):
     """Installed and not configured here is still installed: configuring it reads the page, so no reader is owed."""
-    roster = SourceRoster.of(now=ambient.now, unavailable={"example": (claims_example, "EXAMPLE_KEY is unset")})
+    roster = SourceRoster.of(unavailable={"example": (claims_example, "EXAMPLE_KEY is unset")})
     service = SightingService(discovery_store, store, route=roster.route)
     _open_work(discovery_store, run.id, DROWNING_GIRL, verdict=Verdict.WANTED)
 
@@ -156,13 +155,11 @@ def test_hosts_count_works_not_pages_and_the_most_first(services, discovery_stor
 def test_a_page_a_plugin_installed_since_claims_drops_out_of_the_count(discovery_store, store, run):
     """Question 2's reading: the rows stay, and the count asks the plugins installed now."""
     _open_work(discovery_store, run.id, "Q1", verdict=Verdict.WANTED)
-    SightingService(discovery_store, store, route=SourceRoster.of(now=ambient.now).route).record(
+    SightingService(discovery_store, store, route=SourceRoster.empty().route).record(
         "Q1", [_page("https://example.org/works/1"), _page(MOMA)], work_title="one"
     )
 
-    since = SightingService(
-        discovery_store, store, route=SourceRoster.of(now=ambient.now, readers={"example": (claims_example, None)}).route
-    )
+    since = SightingService(discovery_store, store, route=SourceRoster.of(readers={"example": (claims_example, None)}).route)
 
     assert since.hosts() == [HostCount(host="www.moma.org", works=1)]
     assert len(discovery_store.list_open_sightings()) == 2
@@ -174,7 +171,6 @@ def test_a_page_a_plugin_installed_since_claims_drops_out_of_the_count(discovery
 def test_the_pool_keeps_pages_apart_from_images_and_each_once():
     moma = _page(MOMA)
     roster = SourceRoster.of(
-        now=ambient.now,
         finders=[
             StubFinder("artic"),
             _Pages("wikidata", moma, _page(ARTIC_PAGE)),
@@ -191,7 +187,7 @@ def test_the_pool_keeps_pages_apart_from_images_and_each_once():
 @pytest.mark.plugin_fault_expected
 def test_a_finder_answering_a_page_that_is_not_a_url_is_a_contained_fault(caplog):
     """`FoundPage` refuses it in the plugin's own call, which the containment turns into could-not-be-asked."""
-    roster = SourceRoster.of(now=ambient.now, finders=[StubFinder("artic"), _Raw("bad", lambda: FoundPage(url="moma.org/80249"))])
+    roster = SourceRoster.of(finders=[StubFinder("artic"), _Raw("bad", lambda: FoundPage(url="moma.org/80249"))])
 
     with caplog.at_level(logging.ERROR, logger=FAULT_LOGGER):
         answer = ImageSourcePool(roster.finders).find_images(ImageQuery(title="Drowning Girl"))
@@ -202,7 +198,7 @@ def test_a_finder_answering_a_page_that_is_not_a_url_is_a_contained_fault(caplog
 
 @pytest.mark.plugin_fault_expected
 def test_a_finder_answering_something_that_is_neither_image_nor_page_is_a_contained_fault(caplog):
-    roster = SourceRoster.of(now=ambient.now, finders=[StubFinder("artic"), _Raw("bad", lambda: MOMA)])
+    roster = SourceRoster.of(finders=[StubFinder("artic"), _Raw("bad", lambda: MOMA)])
 
     with caplog.at_level(logging.ERROR, logger=FAULT_LOGGER):
         answer = ImageSourcePool(roster.finders).find_images(ImageQuery(title="Drowning Girl"))
@@ -214,16 +210,14 @@ def test_a_finder_answering_something_that_is_neither_image_nor_page_is_a_contai
 @pytest.mark.parametrize("pages", [(FoundPage(url=MOMA),), ()], ids=["with pages", "with none"])
 def test_a_finder_of_pages_alone_is_not_a_source_that_answered(pages):
     """Its answer says nothing about images, so the work waits rather than being held by nobody."""
-    roster = SourceRoster.of(now=ambient.now, finders=[_Pages("wikidata", *pages, offers_images=False)])
+    roster = SourceRoster.of(finders=[_Pages("wikidata", *pages, offers_images=False)])
 
     with pytest.raises(NoSourceCanAnswer, match="Wikidata finds pages only"):
         ImageSourcePool(roster.finders).find_images(ImageQuery(title="Drowning Girl", qid=ItemId(DROWNING_GIRL)))
 
 
 def test_a_finder_of_pages_beside_one_that_declined_still_leaves_the_work_waiting():
-    roster = SourceRoster.of(
-        now=ambient.now, finders=[_Raw("commons", _declines), _Pages("wikidata", FoundPage(url=MOMA), offers_images=False)]
-    )
+    roster = SourceRoster.of(finders=[_Raw("commons", _declines), _Pages("wikidata", FoundPage(url=MOMA), offers_images=False)])
 
     with pytest.raises(NoSourceCanAnswer, match="Wikimedia Commons cannot; Wikidata finds pages only"):
         ImageSourcePool(roster.finders).find_images(ImageQuery(title="Drowning Girl"))
@@ -231,9 +225,7 @@ def test_a_finder_of_pages_beside_one_that_declined_still_leaves_the_work_waitin
 
 def test_an_image_source_answering_nothing_beside_a_finder_of_pages_is_held_by_nobody():
     """The other direction: an image source did answer, so the empty answer is a fact about the work."""
-    roster = SourceRoster.of(
-        now=ambient.now, finders=[_Raw("artic", list), _Pages("wikidata", FoundPage(url=MOMA), offers_images=False)]
-    )
+    roster = SourceRoster.of(finders=[_Raw("artic", list), _Pages("wikidata", FoundPage(url=MOMA), offers_images=False)])
 
     answer = ImageSourcePool(roster.finders).find_images(ImageQuery(title="Drowning Girl"))
 
@@ -250,7 +242,6 @@ def test_the_loaded_wikidata_plugin_is_a_finder_of_pages_through_the_containment
             registry=FakeRegistry(),
         ),
         order=(),
-        now=ambient.now,
     )
 
     finders = {finder.provider: finder for finder in roster.finders}
@@ -260,7 +251,7 @@ def test_the_loaded_wikidata_plugin_is_a_finder_of_pages_through_the_containment
 
 def test_a_finder_of_pages_that_could_not_be_asked_leaves_no_image_in_doubt():
     """It holds no image either way, so an image source's empty answer still stands as one."""
-    roster = SourceRoster.of(now=ambient.now, finders=[_Raw("artic", list), _pages_only(_Raw("wikidata", _unreachable))])
+    roster = SourceRoster.of(finders=[_Raw("artic", list), _pages_only(_Raw("wikidata", _unreachable))])
 
     answer = ImageSourcePool(roster.finders).find_images(ImageQuery(title="Drowning Girl"))
 
@@ -268,7 +259,7 @@ def test_a_finder_of_pages_that_could_not_be_asked_leaves_no_image_in_doubt():
 
 
 def test_a_finder_of_pages_that_could_not_be_asked_alone_still_leaves_the_work_waiting():
-    roster = SourceRoster.of(now=ambient.now, finders=[_pages_only(_Raw("wikidata", _unreachable))])
+    roster = SourceRoster.of(finders=[_pages_only(_Raw("wikidata", _unreachable))])
 
     with pytest.raises(NoSourceCanAnswer, match="Wikidata finds pages only"):
         ImageSourcePool(roster.finders).find_images(ImageQuery(title="Drowning Girl"))
@@ -276,7 +267,7 @@ def test_a_finder_of_pages_that_could_not_be_asked_alone_still_leaves_the_work_w
 
 def test_phase_two_settles_a_work_every_image_source_answered_for_while_the_finder_of_pages_was_down(settings):
     """The caller that read `unreachable`: it raised here, keeping the work waiting for a source that holds no image."""
-    roster = SourceRoster.of(now=ambient.now, finders=[_Raw("artic", list), _pages_only(_Raw("wikidata", _unreachable))])
+    roster = SourceRoster.of(finders=[_Raw("artic", list), _pages_only(_Raw("wikidata", _unreachable))])
     engine = PhaseTwoEngine(ImageSourcePool(roster.finders), profile=settings.quality_profile)
 
     resolution = engine.resolve(ImageQuery(title="Drowning Girl"))
@@ -288,7 +279,7 @@ def test_phase_two_settles_a_work_every_image_source_answered_for_while_the_find
 def test_a_finder_of_pages_that_answers_an_image_is_a_contained_fault(caplog):
     """Declared pages only, so an image from it would sit beside a work left waiting as if nobody answered."""
     image = StubFinder("wikidata").find_images(ImageQuery(title="Drowning Girl"))[0]
-    roster = SourceRoster.of(now=ambient.now, finders=[_Raw("artic", list), _pages_only(_Raw("wikidata", lambda: image))])
+    roster = SourceRoster.of(finders=[_Raw("artic", list), _pages_only(_Raw("wikidata", lambda: image))])
 
     with caplog.at_level(logging.ERROR, logger=FAULT_LOGGER):
         answer = ImageSourcePool(roster.finders).find_images(ImageQuery(title="Drowning Girl"))
@@ -299,9 +290,7 @@ def test_a_finder_of_pages_that_answers_an_image_is_a_contained_fault(caplog):
 
 def test_a_finder_of_pages_answering_pages_is_no_fault(caplog):
     """The declaration refuses images only: its own answer, pages, passes."""
-    roster = SourceRoster.of(
-        now=ambient.now, finders=[_Raw("artic", list), _pages_only(_Raw("wikidata", lambda: FoundPage(url=MOMA)))]
-    )
+    roster = SourceRoster.of(finders=[_Raw("artic", list), _pages_only(_Raw("wikidata", lambda: FoundPage(url=MOMA)))])
 
     answer = ImageSourcePool(roster.finders).find_images(ImageQuery(title="Drowning Girl"))
 
@@ -312,7 +301,7 @@ def test_a_finder_of_pages_answering_pages_is_no_fault(caplog):
 def test_a_roster_finds_images_only_with_a_finder_of_images(with_images, finds):
     finders = [_Pages("wikidata", FoundPage(url=MOMA), offers_images=False), *([StubFinder("artic")] if with_images else [])]
 
-    assert SourceRoster.of(now=ambient.now, finders=finders).finds_images is finds
+    assert SourceRoster.of(finders=finders).finds_images is finds
 
 
 class TestARosterOfPagesAloneGivesPhaseTwoNoSource:
@@ -320,7 +309,7 @@ class TestARosterOfPagesAloneGivesPhaseTwoNoSource:
 
     @pytest.fixture
     def sources(self) -> SourceRoster:
-        return SourceRoster.of(now=ambient.now, finders=[_Pages("wikidata", FoundPage(url=MOMA), offers_images=False)])
+        return SourceRoster.of(finders=[_Pages("wikidata", FoundPage(url=MOMA), offers_images=False)])
 
     def test_a_re_search_is_refused_as_with_no_source(self, services):
         with pytest.raises(ServiceError, match="no image provider configured"):
@@ -329,7 +318,7 @@ class TestARosterOfPagesAloneGivesPhaseTwoNoSource:
 
 def test_phase_two_passes_the_pages_on_untouched(settings):
     engine = PhaseTwoEngine(
-        ImageSourcePool(SourceRoster.of(now=ambient.now, finders=[_Pages("wikidata", _page(MOMA))]).finders),
+        ImageSourcePool(SourceRoster.of(finders=[_Pages("wikidata", _page(MOMA))]).finders),
         profile=settings.quality_profile,
     )
 

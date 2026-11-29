@@ -19,7 +19,6 @@ from fakes import FakeReader
 from PIL import Image
 from plugin_fakes import StubReader, claims_example
 
-from arrt import clock as ambient
 from arrt.library.acquisition.service import (
     AcquisitionOutcome,
     AcquisitionService,
@@ -126,7 +125,7 @@ class TestAClaimedUrlIsReadBeforeItIsFetched:
     def test_the_reader_is_asked_about_the_recorded_url(self, service, acq_settings):
         """The reader gets the source's URL, not the artwork or the source id."""
         reader = FakeReader(unreachable=True)
-        roster = SourceRoster.of(now=ambient.now, readers={"artic": (artic_claims, reader)})
+        roster = SourceRoster.of(readers={"artic": (artic_claims, reader)})
         work, _ = _work(service, url=AN_OBJECT_PAGE)
 
         _acquisition(service, acq_settings, roster).acquire(work.id)
@@ -144,7 +143,7 @@ class TestAClaimedUrlIsReadBeforeItIsFetched:
         after the dispatch; it then refuses, which keeps this off the network.
         """
         reader = FakeReader(unreachable=True)
-        roster = SourceRoster.of(now=ambient.now, readers={"artic": (artic_claims, reader)})
+        roster = SourceRoster.of(readers={"artic": (artic_claims, reader)})
         work, _ = _work(service, url=AN_OBJECT_API_LINK)
 
         def no_such_host(_host):
@@ -160,7 +159,7 @@ class TestAClaimedUrlIsReadBeforeItIsFetched:
 
     def test_a_readers_words_reach_the_recorded_failure_without_their_query_string(self, service, acq_settings):
         failure = ImageSearchFailure("401 for url https://api.example.net/v1/x?key=sk-live-123")
-        roster = SourceRoster.of(now=ambient.now, readers={"artic": (artic_claims, _Raises(failure))})
+        roster = SourceRoster.of(readers={"artic": (artic_claims, _Raises(failure))})
         work, _ = _work(service, url=AN_OBJECT_PAGE)
 
         result = _acquisition(service, acq_settings, roster).acquire(work.id)
@@ -170,9 +169,7 @@ class TestAClaimedUrlIsReadBeforeItIsFetched:
 
     def test_a_none_reason_carrying_a_key_reaches_neither_the_journal_nor_the_detail(self, service, acq_settings, caplog):
         reason = "no image at https://api.example.net/v1/object/7?key=sk-live-123"
-        roster = SourceRoster.of(
-            now=ambient.now, readers={"gallery": (claims_example, StubReader(answer=FetchLocator.none(reason)))}
-        )
+        roster = SourceRoster.of(readers={"gallery": (claims_example, StubReader(answer=FetchLocator.none(reason)))})
         work, _ = _work(service, url="https://example.org/works/7", provider="gallery")
 
         with caplog.at_level(logging.INFO):
@@ -186,9 +183,7 @@ class TestAClaimedUrlIsReadBeforeItIsFetched:
         """The key is the fetch's business, so the fetch gets it; the journal and the detail do not."""
         fetched: list[str] = []
         url = "https://cdn.example.net/x.jpg?key=sk-live-123"
-        roster = SourceRoster.of(
-            now=ambient.now, readers={"gallery": (claims_example, StubReader(answer=FetchLocator.direct(url)))}
-        )
+        roster = SourceRoster.of(readers={"gallery": (claims_example, StubReader(answer=FetchLocator.direct(url)))})
         work, _ = _work(service, url="https://example.org/works/7?key=sk-live-123", provider="gallery")
 
         with caplog.at_level(logging.INFO):
@@ -205,7 +200,7 @@ class TestAClaimedUrlIsReadBeforeItIsFetched:
         assert not _records_mentioning("sk-live-123", caplog)
 
     def test_a_reader_that_could_not_ask_is_recorded_against_the_source(self, service, acq_settings):
-        roster = SourceRoster.of(now=ambient.now, readers={"artic": (artic_claims, FakeReader(unreachable=True))})
+        roster = SourceRoster.of(readers={"artic": (artic_claims, FakeReader(unreachable=True))})
         work, source = _work(service, url=AN_OBJECT_API_LINK)
 
         result = _acquisition(service, acq_settings, roster).acquire(work.id)
@@ -217,7 +212,7 @@ class TestAClaimedUrlIsReadBeforeItIsFetched:
 
     def test_a_page_with_no_image_is_recorded_with_the_holders_reason(self, service, acq_settings):
         reader = FakeReader(answer=FetchLocator.none("the collection publishes no image of object 91194"))
-        roster = SourceRoster.of(now=ambient.now, readers={"artic": (artic_claims, reader)})
+        roster = SourceRoster.of(readers={"artic": (artic_claims, reader)})
         work, _ = _work(service, url=AN_OBJECT_PAGE)
 
         result = _acquisition(service, acq_settings, roster).acquire(work.id)
@@ -229,7 +224,6 @@ class TestAClaimedUrlIsReadBeforeItIsFetched:
         """Whatever method the source recorded: the reader decides how its page is fetched."""
         fetched: list[str] = []
         roster = SourceRoster.of(
-            now=ambient.now,
             readers={"gallery": (claims_example, StubReader(answer=FetchLocator.direct("https://cdn.example.net/x.jpg")))},
         )
         work, _ = _work(service, url="https://example.org/works/7", provider="gallery")
@@ -243,7 +237,6 @@ class TestAClaimedUrlIsReadBeforeItIsFetched:
         """An address this deployment did not record is exactly the kind to check."""
         fetched: list[str] = []
         roster = SourceRoster.of(
-            now=ambient.now,
             readers={"gallery": (claims_example, StubReader(answer=FetchLocator.direct("http://127.0.0.1/admin")))},
         )
         work, _ = _work(service, url="https://example.org/works/7", provider="gallery")
@@ -272,7 +265,7 @@ class TestAClaimedUrlIsReadBeforeItIsFetched:
 
     def test_the_first_plugin_in_order_reads_a_url_two_claim(self, service, acq_settings):
         first, second = FakeReader(unreachable=True), FakeReader(unreachable=True)
-        roster = SourceRoster.of(now=ambient.now, readers={"first": (claims_example, first), "second": (claims_example, second)})
+        roster = SourceRoster.of(readers={"first": (claims_example, first), "second": (claims_example, second)})
         work, _ = _work(service, url="https://example.org/works/7", provider="gallery")
 
         _acquisition(service, acq_settings, roster).acquire(work.id)
@@ -287,7 +280,7 @@ class TestAUrlNobodyClaimsIsFetchedAsRecorded:
         Reaching the tile binary proves the dispatch handed it the recorded URL;
         the binary does not exist, which keeps this off the network.
         """
-        roster = SourceRoster.of(now=ambient.now, readers={"artic": (artic_claims, FakeReader())})
+        roster = SourceRoster.of(readers={"artic": (artic_claims, FakeReader())})
         work, _ = _work(service, url=A_GOOGLE_PAGE, provider="google_arts_culture")
 
         with caplog.at_level(logging.INFO), pytest.raises(Exception, match="dezoomify"):
@@ -302,9 +295,7 @@ class TestAUrlNobodyClaimsIsFetchedAsRecorded:
         url = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Nighthawks.jpg"
         work, _ = _work(service, url=url, provider="commons", method=AcquisitionMethod.DIRECT_HTTP)
 
-        result = _acquisition(service, acq_settings, SourceRoster.of(now=ambient.now), fetched=fetched, payload=_jpeg()).acquire(
-            work.id
-        )
+        result = _acquisition(service, acq_settings, SourceRoster.empty(), fetched=fetched, payload=_jpeg()).acquire(work.id)
 
         assert result.outcome is AcquisitionOutcome.ACQUIRED
         assert fetched == [url]
@@ -320,7 +311,7 @@ class TestAClaimedUrlWhosePluginIsNotLoaded:
         Through the real loader and the real Art Institute plugin, declining for
         want of `ARTIC_USER_AGENT`, rather than a roster built to look like one.
         """
-        roster = load_sources(SourceContext(environ={}, user_agent="arrt (test)", preview_max_bytes=1000), now=ambient.now)
+        roster = load_sources(SourceContext(environ={}, user_agent="arrt (test)", preview_max_bytes=1000))
         work, source = _work(service, url=AN_OBJECT_PAGE)
 
         with pytest.raises(SourcePluginUnavailable) as refusal:
@@ -339,9 +330,7 @@ class TestAClaimedUrlWhosePluginIsNotLoaded:
         which cannot read it, and be recorded as a failed source.
         """
         broken = importlib.metadata.EntryPoint(name="artic", value="no_such_plugin_module:PLUGIN", group="arrt.sources")
-        roster = load_sources(
-            SourceContext(environ={}, user_agent="arrt (test)", preview_max_bytes=1000), entry_points=[broken], now=ambient.now
-        )
+        roster = load_sources(SourceContext(environ={}, user_agent="arrt (test)", preview_max_bytes=1000), entry_points=[broken])
         work, source = _work(service, url=AN_OBJECT_PAGE)
 
         with pytest.raises(SourcePluginUnavailable) as refusal:
@@ -355,9 +344,7 @@ class TestAClaimedUrlWhosePluginIsNotLoaded:
     def test_a_row_another_provider_recorded_is_untouched_by_a_plugin_that_could_not_be_imported(self, service, acq_settings):
         """The provider is only a fallback for the broken plugin's own rows; a 2024 seed row is fetched as recorded."""
         broken = importlib.metadata.EntryPoint(name="artic", value="no_such_plugin_module:PLUGIN", group="arrt.sources")
-        roster = load_sources(
-            SourceContext(environ={}, user_agent="arrt (test)", preview_max_bytes=1000), entry_points=[broken], now=ambient.now
-        )
+        roster = load_sources(SourceContext(environ={}, user_agent="arrt (test)", preview_max_bytes=1000), entry_points=[broken])
         work, _ = _work(service, url=A_GOOGLE_PAGE, provider="google_arts_culture")
 
         with pytest.raises(Exception, match="dezoomify"):
@@ -365,7 +352,7 @@ class TestAClaimedUrlWhosePluginIsNotLoaded:
 
     def test_a_url_the_unloaded_plugin_does_not_claim_is_unaffected(self, service, acq_settings):
         """An IIIF service URL on the museum's host is read by the tile fetcher as it is."""
-        roster = SourceRoster.of(now=ambient.now, unavailable={"artic": (artic_claims, "ARTIC_USER_AGENT is unset")})
+        roster = SourceRoster.of(unavailable={"artic": (artic_claims, "ARTIC_USER_AGENT is unset")})
         work, _ = _work(service, url="https://www.artic.edu/iiif/2/abc/info.json")
 
         with pytest.raises(Exception, match="dezoomify"):
