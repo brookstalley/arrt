@@ -50,16 +50,9 @@ def _load_tool() -> ModuleType:
 
 freeze_release = _load_tool()
 
-#: A git that reads nothing of the machine's own configuration, and signs nothing.
-_GIT_ENVIRONMENT = {
-    **os.environ,
-    "GIT_CONFIG_GLOBAL": os.devnull,
-    "GIT_CONFIG_SYSTEM": os.devnull,
-    "GIT_AUTHOR_NAME": "Test",
-    "GIT_AUTHOR_EMAIL": "test@example.invalid",
-    "GIT_COMMITTER_NAME": "Test",
-    "GIT_COMMITTER_EMAIL": "test@example.invalid",
-}
+#: The environment every child starts in: `conftest.py` sets it in this process, so that
+#: git reads nothing of the machine's own configuration or the time now, and signs nothing.
+_GIT_ENVIRONMENT = dict(os.environ)
 
 
 def _git(repo: Path, *arguments: str) -> str:
@@ -263,26 +256,26 @@ def test_a_copy_is_one_released_would_list_by_version(tmp_path):
 # -- the command line -----------------------------------------------------------------
 
 
-def test_the_command_line_writes_a_copy_and_says_how_many_files(tmp_path):
+def test_the_command_line_writes_a_copy_and_says_how_many_files(tmp_path, capsys):
     repo = _tagged(tmp_path / "repo", "2.0.0", with_table=True)
-    command = [sys.executable, "-I", str(TOOL), "2.0.0", "--repo", str(repo), "--out", str(tmp_path / "released")]
 
-    done = subprocess.run(command, capture_output=True, text=True, check=False, env=_GIT_ENVIRONMENT)
+    status = freeze_release.main(["2.0.0", "--repo", str(repo), "--out", str(tmp_path / "released")])
 
-    assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == f"{tmp_path / 'released' / '2.0.0'}: 6 files"
+    done = capsys.readouterr()
+    assert status == 0, done.err
+    assert done.out.strip() == f"{tmp_path / 'released' / '2.0.0'}: 6 files"
     assert (tmp_path / "released" / "2.0.0" / "sha256.json").is_file()
 
 
-def test_the_command_line_refuses_with_a_message_and_a_failing_status(tmp_path):
+def test_the_command_line_refuses_with_a_message_and_a_failing_status(tmp_path, capsys):
     repo = _tagged(tmp_path / "repo", "2.0.0", with_table=True)
-    command = [sys.executable, "-I", str(TOOL), "9.9.9", "--repo", str(repo), "--out", str(tmp_path / "released")]
 
-    done = subprocess.run(command, capture_output=True, text=True, check=False, env=_GIT_ENVIRONMENT)
+    status = freeze_release.main(["9.9.9", "--repo", str(repo), "--out", str(tmp_path / "released")])
 
-    assert done.returncode == 1
-    assert "contract-v9.9.9" in done.stderr
-    assert done.stdout == ""
+    done = capsys.readouterr()
+    assert status == 1
+    assert "contract-v9.9.9" in done.err
+    assert done.out == ""
     assert not (tmp_path / "released").exists()
 
 
