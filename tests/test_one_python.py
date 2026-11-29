@@ -54,6 +54,19 @@ def _dockerfile_uv() -> str:
     return found[0]
 
 
+def test_every_python_version_the_testament_manifest_names_is_the_pins():
+    """`.testament.toml` names sites inside the project's own `.venv`, whose path carries the Python's minor version.
+
+    Testament matches a site by its exact path, so after a bump to another minor version those
+    declarations would match nothing and the causes they decline would come back as advice.
+    """
+    minor = ".".join(_pin().split(".")[:2])
+    named = set(re.findall(r"/lib/python(\d+\.\d+)/", (ROOT / ".testament.toml").read_text(encoding="utf-8")))
+
+    assert named, "the manifest names no site inside a virtualenv, so this guard holds nothing: remove it or restore them"
+    assert named == {minor}, f".testament.toml names Python {sorted(named)} in a site path and the pin is {minor}"
+
+
 def test_the_pin_names_one_exact_release():
     """`3.14` lets each machine take a different 3.14, which is the drift this file exists to stop."""
     assert re.fullmatch(r"\d+\.\d+\.\d+", _pin()), f".python-version is {_pin()!r}, not an exact X.Y.Z"

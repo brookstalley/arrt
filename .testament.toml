@@ -217,6 +217,12 @@ why = "holds each frozen corpus file to what its seed generates; the generator's
 # -- browser -----------------------------------------------------------------------------
 # Playwright drives a real Chromium over a pipe to a node process, reading the machine's clock
 # and drawing ids as it does; no test of this suite can avoid them.
+#
+# A site is a path and a function, matched exactly (a wildcard in the path matches nothing, tried
+# 2026-11-29), and testament names none by package. These name the project's own `.venv`, which
+# `[setup]` above makes at `arrt/.venv` on every runner, and the minor version of the Python in
+# it: `tests/test_one_python.py` holds every `python3.N` in this file to `.python-version`, so a
+# Python bump fails there rather than turning these into declarations that match nothing.
 
 [[suites.browser.uncacheable]]
 site = "arrt/.venv/lib/python3.14/site-packages/playwright/_impl/_connection.py:Connection._send_message_to_server"
