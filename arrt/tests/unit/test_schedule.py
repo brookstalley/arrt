@@ -481,7 +481,7 @@ def _single_work(wall_id, work_id, *, offset, slot_seconds=HOUR):
     target=st.sampled_from(["hall", "study"]),
 )
 def test_two_walls_locked_on_one_work_each_are_unlocked_by_one_pass(hall_offset, study_offset, target):
-    """#350: the walls share only `a` and `b`, one shows `a` throughout and the other `b`."""
+    """Each wall is locked on a different work: the walls share only `a` and `b`, one shows `a` throughout and the other `b`."""
     walls = {"hall": (["a", "b"], HOUR), "study": (["a", "b"], HOUR)}
     locked = {"hall": _single_work("hall", "a", offset=hall_offset), "study": _single_work("study", "b", offset=study_offset)}
 
@@ -613,7 +613,7 @@ def _apart_after_now(built, now):
 def test_a_wall_quicker_than_its_neighbour_takes_turns_inside_the_neighbours_slots(
     hall_offset, study_offset, hall_seconds, times
 ):
-    """#374, case A: republished at a quicker pace than the study, the two sharing only `a` and `b`.
+    """Case A: republished at a quicker pace than the study, the two sharing only `a` and `b`.
 
     Built first, the hall alternated the two at its own pace, and each of the
     study's longer slots then spanned one of each. A clash-free schedule exists:
@@ -659,7 +659,7 @@ def test_two_walls_each_with_two_works_never_clash_after_a_pass_when_one_pace_di
 
 
 def _case_b(three):
-    """#374, case B: `a` holds x and y; the neighbour `three` holds x, w and v; the other y and w."""
+    """Case B: `a` holds x and y; the neighbour `three` holds x, w and v; the other y and w."""
     two = "n2" if three == "n1" else "n1"
     return {"a": (["x", "y"], HOUR), three: (["x", "w", "v"], HOUR), two: (["y", "w"], HOUR)}
 
@@ -717,7 +717,7 @@ _CASE_B_UNKEPT = {"a": 1100, "n1": 4662, "n2": 6942}
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "#374's limit, #436: the pass builds one wall at a time and looks no further ahead than the slot now on "
+        "Known limit: the pass builds one wall at a time and looks no further ahead than the slot now on "
         "the walls to come, so three walls coupled through it can clash where some schedule would not"
     ),
 )
@@ -808,7 +808,7 @@ def test_a_slower_neighbour_that_cannot_be_rebuilt_is_stepped_aside_from_by_the_
     of the study's. The hall's slot now is left out, as its picture is the
     act's to choose. Slower only: a neighbour at the hall's own pace is built
     after it, against its whole schedule, so its refusal leaves the hall built
-    as if it would step aside (#436's kind of limit, not this one).
+    as if it would step aside (the kind of limit the pass has, not this one).
     """
     walls = {"hall": (hall, base), "study": (study, base * times)}
     published = _fresh(walls, {"hall": HOUR // 7, "study": study_offset})
@@ -1041,7 +1041,7 @@ def test_a_kept_slot_already_clashing_is_run_on_into_step():
 @pytest.mark.parametrize(
     ("works", "movable"),
     [
-        # #350's own case: each holds both, so each can show the other.
+        # Each holds both, so each can show the other.
         ({"here": {"x", "y"}, "n": {"x", "y"}}, {"n"}),
         # One work: nothing to step aside to.
         ({"here": {"x", "y"}, "n": {"x"}}, set()),

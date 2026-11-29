@@ -1,7 +1,6 @@
 """What `DisplayService` guaranteed about the feeds before `FeedPublisher` was cut out of it, held after.
 
-The feed publisher moved from `display.py` to `feeds.py` on 2026-11-19 (audit
-wave 2, Chunk 20). A move keeps what the old arrangement guaranteed only if each
+The feed publisher lives in `feeds.py`, cut out of `display.py`. A move keeps what the old arrangement guaranteed only if each
 guarantee is checked where it now lives:
 
 - **One subscriber reconciles each announcement.** The container subscribes the
@@ -26,16 +25,30 @@ And the publisher's two promises:
 
 import json
 import logging
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from arrt_contract import transport
 
-from arrt import clock as ambient
 from arrt.programming import feeds as feeds_module
-from arrt.programming.feeds import FEED_MAX_BYTES, served_size
+from arrt.programming.feeds import FEED_MAX_BYTES, FeedTooLarge, served_size
 from arrt.programming.manifest.v2 import read_published
 from arrt.services.errors import ServiceError
+
+
+def _services_clock() -> datetime:
+    raise AssertionError("the services' clock is read only inside a test (`_now_is_the_services`)")
+
+
+@pytest.fixture(autouse=True)
+def _now_is_the_services(shared_clock, monkeypatch):
+    """`_now` reads the services' clock (`shared_clock`), so what a test writes beside them is on their time."""
+    monkeypatch.setitem(globals(), "_services_clock", shared_clock)
+
+
+def _now() -> datetime:
+    return _services_clock()
+
 
 HOUR = 3600
 
@@ -212,11 +225,107 @@ def test_a_roll_over_the_bound_leaves_the_heartbeat_answered_and_the_feed_as_it_
         for _ in range(2):
             display.record_heartbeat(
                 wall_id,
-                {"schema": {"major": 1, "minor": 1}, "reported_at": ambient.now().isoformat(), "current_work_id": None},
+                {"schema": {"major": 1, "minor": 1}, "reported_at": _now().isoformat(), "current_work_id": None},
             )
 
     assert path.read_bytes() == aged
     assert len(_over_bound_lines(caplog)) == 1
+
+
+def _feed_troubles(services):
+    """The walls Status names as held back for their feed's size, as the health answer lists them."""
+    return [trouble.subject for trouble in services.health.observe().troubles() if trouble.about == "feed"]
+
+
+def _beat():
+    return {"schema": {"major": 1, "minor": 1}, "reported_at": _now().isoformat(), "current_work_id": None}
+
+
+def test_a_persons_change_refused_for_its_size_is_said_to_them_and_is_no_trouble_after(
+    services, display, themed, wall_id, wall_settings, monkeypatch, a_player_shows_the_wall
+):
+    """Quickening the wall is refused, and the dialog said why; the wall's feed is the one it had, held back by nothing.
+
+    So neither the refusal nor the heartbeats and the scheduled pass that
+    follow it put a trouble on Status about a change that never happened.
+    """
+    themed(wall_id, "Nighthawks", "Automat", name="Late night")
+    path = wall_settings.manifest_v2_path(wall_id)
+    before = path.read_bytes()
+    _bound(monkeypatch, len(before) + 64)
+
+    with pytest.raises(FeedTooLarge):
+        display.set_playback(wall_id, rotation_interval_seconds=HOUR // 2)
+    assert _feed_troubles(services) == []
+    display.record_heartbeat(wall_id, _beat())
+    services.scheduler.run_pass()
+
+    assert path.read_bytes() == before
+    assert _feed_troubles(services) == []
+
+
+def test_a_wall_held_back_stays_so_when_an_act_that_staged_a_fitting_feed_of_it_is_rolled_back(
+    services, display, themed, wall_id, wall_settings, monkeypatch, a_player_shows_the_wall
+):
+    """Its roll held back, then a fitting feed staged by an act whose later step fails.
+
+    No feed reached the Player, so Status still says the wall is held back.
+    """
+    theme = themed(wall_id, "Nighthawks", "Automat", name="Late night")
+    _age(wall_settings, wall_id, by=timedelta(days=1, hours=1))
+    path = wall_settings.manifest_v2_path(wall_id)
+    aged = path.read_bytes()
+    _bound(monkeypatch, 1024)
+    display.record_heartbeat(wall_id, _beat())
+    assert _feed_troubles(services) == [wall_id]
+    _bound(monkeypatch, FEED_MAX_BYTES)
+
+    publisher = display._feeds
+    staged: list[str] = []
+
+    def an_act_failing_after_it_staged_the_wall():
+        with publisher.publishing():
+            publisher.sync(wall_id)
+            act = publisher._act.current()
+            staged.extend([] if act is None else act.staged)
+            raise RuntimeError("a later step of the act failed")
+
+    with pytest.raises(RuntimeError, match="a later step"):
+        an_act_failing_after_it_staged_the_wall()
+    assert staged == [wall_id], "no fitting feed was staged, so nothing tests a rollback"
+
+    assert path.read_bytes() == aged
+    assert _feed_troubles(services) == [wall_id]
+    display.activate_theme(theme.id, wall_id=wall_id)
+    assert _feed_troubles(services) == []
+
+
+@pytest.mark.parametrize("refused_wall", ["the rolled wall", "another wall"])
+def test_a_roll_refused_for_size_leaves_status_every_wall_it_held_back_under_its_own_id(
+    services, display, themed, wall_id, wall_settings, monkeypatch, a_player_shows_the_wall, refused_wall
+):
+    """A heartbeat's roll that holds a neighbour back and is then refused itself: Status names both, each by its own id.
+
+    The roll's act ends by the refusal, so it never completes; the neighbour it
+    held back on the way keeps the feed it has as much as the rolled wall does,
+    and nobody was told of either. The refusal names the wall it was for, which
+    need not be the one rolled.
+    """
+    study = display.add_wall(name="Study").id
+    themed(wall_id, "Nighthawks", "Automat", name="Late night")
+    _age(wall_settings, wall_id, by=timedelta(days=1, hours=1))
+    publisher = display._feeds
+    refused_id = wall_id if refused_wall == "the rolled wall" else "a-third-wall"
+
+    def holds_the_study_back_then_is_refused(rolled, previous):
+        publisher._held_back(FeedTooLarge("Study", 9_999, wall_id=study))
+        raise FeedTooLarge("the refused wall", 8_888, wall_id=refused_id)
+
+    monkeypatch.setattr(publisher, "republish", holds_the_study_back_then_is_refused)
+
+    display.record_heartbeat(wall_id, _beat())
+
+    assert display.feeds_over_bound() == {study: 9_999, refused_id: 8_888}
 
 
 def test_a_reconcile_of_its_own_passes_a_wall_over_the_bound_over_and_mends_the_rest(
@@ -242,6 +351,8 @@ def test_a_reconcile_of_its_own_passes_a_wall_over_the_bound_over_and_mends_the_
     assert not hall_path.exists()
     assert study_path.exists()
     assert [line.wall_id for line in _over_bound_lines(caplog)] == [wall_id]
+    # Nobody asked for these passes, so the hall is held back, for Status.
+    assert set(display.feeds_over_bound()) == {wall_id}
     assert not [record for record in caplog.records if getattr(record, "event", None) == "scheduler.pass_failed"]
 
 
@@ -272,8 +383,10 @@ def test_a_neighbour_over_the_bound_keeps_its_feed_and_the_wall_acted_on_steps_a
 
     assert wall_settings.manifest_v2_path(study).read_bytes() == study_before
     assert [line.wall_id for line in _over_bound_lines(caplog)] == [study]
+    # The hang was the person's and it was done; the study, held back beside it, is Status's to say.
+    assert set(display.feeds_over_bound()) == {study}
     assert any("Study" in r.getMessage() and "could not be rebuilt" in r.getMessage() for r in caplog.records)
-    assert _overlaps_after(feed(wall_id), feed(study), ambient.now()) == []
+    assert _overlaps_after(feed(wall_id), feed(study), _now()) == []
 
 
 def test_a_neighbour_at_the_walls_pace_that_cannot_be_rebuilt_is_stepped_aside_from(
@@ -310,13 +423,13 @@ def test_a_neighbour_at_the_walls_pace_that_cannot_be_rebuilt_is_stepped_aside_f
     assert feed(study).slots == before
     said = [r for r in caplog.records if "Study" in r.getMessage() and "could not be rebuilt" in r.getMessage()]
     assert len(said) == 1, "the study's refusal was said once per run of the pass, not once"
-    assert _overlaps_after(feed(wall_id), feed(study), ambient.now()) == []
+    assert _overlaps_after(feed(wall_id), feed(study), _now()) == []
 
 
 # -- one instant per act ---------------------------------------------------------------
 
 
-def test_a_step_moves_on_from_the_work_on_the_wall_at_the_instant_its_feed_starts(display, themed, wall_id, feed, the_moment_is):
+def test_a_step_moves_on_from_the_work_on_the_wall_at_the_instant_its_feed_starts(display, themed, wall_id, feed, monkeypatch):
     """Next chooses the work after the one up now, and schedules from the same now.
 
     The clock here reads now once and, at every later reading, just past the
@@ -326,18 +439,18 @@ def test_a_step_moves_on_from_the_work_on_the_wall_at_the_instant_its_feed_start
     """
     themed(wall_id, "A", "B", "C", name="Alphabet")
     old = feed(wall_id)
-    up = old.on_the_wall(ambient.now())
-    jump = up.until - ambient.now() + timedelta(seconds=1)
+    up = old.on_the_wall(_now())
+    jump = up.until - _now() + timedelta(seconds=1)
     readings: list[None] = []
 
-    pinned = ambient.current().now
+    class Jumping(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            readings.append(None)
+            real = _now()
+            return real if len(readings) == 1 else real + jump
 
-    def jumping() -> datetime:
-        readings.append(None)
-        reading = pinned()
-        return reading if len(readings) == 1 else reading + jump
-
-    the_moment_is(jumping)
+    monkeypatch.setattr(display._feeds, "_clock", lambda: Jumping.now(UTC))
 
     shown = display.step_display(wall_id)
 
@@ -356,11 +469,11 @@ def test_every_wall_of_an_act_has_its_scene_layer_decided_for_the_acts_one_insta
     themed(wall_id, works=[x, y], name="Hall's", interval=HOUR // 2)
     readings: list[None] = []
 
-    pinned = ambient.current().now
-
-    def slow() -> datetime:
-        readings.append(None)
-        return pinned() + timedelta(seconds=len(readings))
+    class Slow(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            readings.append(None)
+            return _now() + timedelta(seconds=len(readings))
 
     seen: list[tuple[str, str, datetime]] = []
     pins, build = display._feeds._control_pins, feeds_module.build_schedule
@@ -373,7 +486,7 @@ def test_every_wall_of_an_act_has_its_scene_layer_decided_for_the_acts_one_insta
         seen.append(("schedule", arguments["wall_id"], arguments["now"]))
         return build(**arguments)
 
-    the_moment_is(slow)
+    monkeypatch.setattr(display._feeds, "_clock", lambda: Slow.now(UTC))
     monkeypatch.setattr(display._feeds, "_control_pins", recording_pins)
     monkeypatch.setattr(feeds_module, "build_schedule", recording_build)
 
@@ -386,3 +499,100 @@ def test_every_wall_of_an_act_has_its_scene_layer_decided_for_the_acts_one_insta
         ("schedule", study),
     }
     assert len({now for _, _, now in seen}) == 1, seen
+
+
+# -- a reconcile reads each wall's feed once ------------------------------------------
+
+
+def _counting_feed_reads(monkeypatch) -> list[str]:
+    """Every parse of a published feed file, by path, through the one reader `feeds.py` calls."""
+    read: list[str] = []
+    real = feeds_module.read_published_v2
+
+    def counting(path):
+        read.append(str(path))
+        return real(path)
+
+    monkeypatch.setattr(feeds_module, "read_published_v2", counting)
+    return read
+
+
+@pytest.mark.parametrize("cause", ["startup", feeds_module.SCHEDULED])
+def test_a_reconcile_with_nothing_to_fix_parses_each_hung_walls_feed_once(
+    display, themed, wall_id, wall_settings, monkeypatch, cause
+):
+    """Four walls, each with a theme hung and its feed published: one parse of each file, and the same answer.
+
+    A pass with nothing to fix read each feed to learn what it carries, again
+    as each wall's turn came, and again to see which theme it carries: three
+    parses a wall, most of what was left of a pass once the Library's lookups
+    were batched. Its answer is unchanged: every wall looked at, nothing
+    refused, nothing republished, each file as it was.
+    """
+    walls = [wall_id, *(display.add_wall(name=name).id for name in ("Study", "Landing", "Attic"))]
+    for index, wall in enumerate(walls):
+        themed(wall, f"Work {index} a", f"Work {index} b", name=f"Theme {index}")
+    before = {wall: wall_settings.manifest_v2_path(wall).read_bytes() for wall in walls}
+    read = _counting_feed_reads(monkeypatch)
+
+    done = display.reconcile(cause=cause)
+
+    paths = {str(wall_settings.manifest_v2_path(wall)): wall for wall in walls}
+    assert {paths[path]: read.count(path) for path in paths} == dict.fromkeys(walls, 1), read
+    assert (done.walls, done.refused, done.republished) == (len(walls), (), ())
+    assert {wall: wall_settings.manifest_v2_path(wall).read_bytes() for wall in walls} == before
+
+
+def test_within_an_act_a_feed_staged_after_it_was_parsed_is_read_as_staged(display, themed, wall_id, wall_settings, monkeypatch):
+    """The parse kept for the act never hides what the act decided since: a step after a patch builds on the patch.
+
+    A reconcile reads every wall at its start, and an earlier wall's republish
+    can rebuild a later one beside it; that later wall's turn must read the
+    rebuilt feed, or it writes the old schedule back over the new.
+    """
+    themed(wall_id, "Nighthawks", "Automat", name="Late night")
+    path = wall_settings.manifest_v2_path(wall_id)
+    on_disk = path.read_bytes()
+    read = _counting_feed_reads(monkeypatch)
+    feeds = display._feeds
+
+    with feeds.publishing():
+        first = feeds.published(wall_id)
+        assert first is not None
+        work_id, entry = next(iter(first.works.items()))
+        feeds.patch_v2_works(wall_id, first, {work_id: {**entry, "mat_color": "#010203"}})
+        again = feeds.published(wall_id)
+        assert path.read_bytes() == on_disk, "the act wrote before its end"
+
+    assert again is not None
+    assert again.works[work_id]["mat_color"] == "#010203"
+    assert read.count(str(path)) == 1, read
+
+
+def test_a_wall_mended_in_a_pass_is_read_back_as_staged_and_its_file_parsed_once(
+    display, themed, wall_id, wall_settings, monkeypatch
+):
+    """Parsed once per act, never stale within it: the pass's later steps read the wall as it staged it.
+
+    The hall's feed is changed on disk behind the server's back (a work's mat
+    colour), so the pass points it at the Library's entry and stages it; the
+    step after, which asks which theme the feed carries, reads the staged feed.
+    The file is parsed once, and the feed written carries the Library's entry
+    with the theme the hall has hung.
+    """
+    theme = themed(wall_id, "Nighthawks", "Automat", name="Late night")
+    path = wall_settings.manifest_v2_path(wall_id)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    work_id, entry = next(iter(document["works"].items()))
+    true_colour = entry["mat_color"]
+    entry["mat_color"] = "#010203"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    read = _counting_feed_reads(monkeypatch)
+
+    done = display.reconcile(cause=feeds_module.SCHEDULED)
+
+    assert done.republished == (wall_id,)
+    assert read.count(str(path)) == 1, read
+    written = read_published(path)
+    assert written is not None
+    assert (written.playlist_id, written.works[work_id]["mat_color"]) == (theme.id, true_colour)

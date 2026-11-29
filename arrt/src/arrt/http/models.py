@@ -1090,6 +1090,11 @@ class WallOut(BaseModel):
     #: `display_state` still reads `silent`, and this says nothing shows the
     #: wall yet, which the question before a hang reads.
     waiting_for: WallWaitOut | None = None
+    #: Why the wall's last report cannot be read, from the read `display_state`
+    #: was judged from, as `GET /api/health`'s `heartbeat.problem` says it; null
+    #: when it can be read or none was written. A wall made `silent` by an
+    #: unreadable report is told apart from one never reported for by this.
+    report_problem: str | None = None
 
 
 class LastShownOut(BaseModel):
@@ -1198,7 +1203,8 @@ class PlayerStateOut(BaseModel):
 
     state: str
     #: The last report's instant for `reporting` and `not_heard_from` ("Not heard
-    #: from since {date}"); null otherwise.
+    #: from since {date}"); for `report_unreadable` because the server refused its
+    #: reports, the first refusal since one was accepted; null otherwise.
     since: str | None
     outputs: list[OutputStateOut]
 
@@ -1333,7 +1339,7 @@ class ManifestOut(BaseModel):
 
 
 class HeartbeatOut(BaseModel):
-    """What curation can observe about the display plane, stated as observation.
+    """What the server can observe about a Player, stated as observation.
 
     Never a verdict. `absent` and `problem` are different answers on purpose:
     nothing has ever run is normal on a fresh deployment, and a file that will
@@ -1347,7 +1353,7 @@ class HeartbeatOut(BaseModel):
     problem: str | None
     #: One sentence stating what was observed, never a judgement about it.
     description: str
-    #: The document as the display plane wrote it, handed through untouched.
+    #: The document as the Player wrote it, handed through untouched.
     #:
     #: **This is what gives the failure table a reader.** TV connectivity, e-paper
     #: state and the last error are all mapped onto this document by
@@ -1463,6 +1469,12 @@ class SourcePluginOut(BaseModel):
     searches_unasked: int
     searches_owed: int
     last_search_answered_at: str | None
+    #: Status's Hit rate and Median latency, from the same searches: of those
+    #: it answered, how many it answered with at least one image, and the
+    #: median seconds from being asked to answering. Zero and null for a
+    #: plugin that answered none (`SearchTally`).
+    searches_with_images: int
+    searches_median_latency_seconds: float | None
     description: str
     #: The installed distribution that registers the plugin, and its version;
     #: null for a plugin registered by hand, or one two distributions both claim.
@@ -1535,11 +1547,13 @@ class FailedFetchesOut(BaseModel):
 class TroubleOut(BaseModel):
     """One fault the top bar and the System badge count, never a setup step (`HealthReading.troubles`)."""
 
-    #: `wall`, `player`, `display_fault`, `backup`, `source`, `watch` or
-    #: `failed_fetches`: what it is about, so a screen links it to where it is mended.
+    #: `wall`, `player`, `display_fault`, `backup`, `source`, `watch`,
+    #: `failed_fetches` or `feed` (a wall keeping the feed it has because its
+    #: next would be larger than a Player reads): what it is about, so a screen
+    #: links it to where it is mended.
     about: str
-    #: The wall's or Player's id, the plugin's name, or the display's identity;
-    #: null for the backup, a Watch and the failed fetches.
+    #: The wall's or Player's id (the wall's for `feed`), the plugin's name, or
+    #: the display's identity; null for the backup, a Watch and the failed fetches.
     subject: str | None
     #: The wall's display state or the Player's state, for those two; null otherwise.
     state: str | None
@@ -1574,16 +1588,16 @@ class WatchesHealthOut(BaseModel):
 class HealthOut(BaseModel):
     """Observations about the walls, the backup, the source plugins and the picture store.
 
-    **No geometry**, since 2026-10-08 (#266): there is no longer one television
-    to state it for. A wall's own geometry is wave 4's, under Clients.
+    **No geometry**: there is no longer one television to state it for. A wall's
+    own geometry is a Player's to report, under Clients.
 
-    **The heartbeat is a list, one entry per wall**, since 2026-08-12. Each wall's
-    display writes its own file, so "has the display plane reported" stopped being
+    **The heartbeat is a list, one entry per wall.** Each wall's
+    display writes its own file, so "has the Player reported" stopped being
     a question with one answer and became "which wall has not" — and a single
     reading could not have carried the name of the room that went quiet.
 
     **There is no budget balance here**: the month's budget is the sidebar's,
-    `BudgetOut` (#290). It stays off this panel because the provider's
+    `BudgetOut`. It stays off this panel because the provider's
     `limit_remaining` fails by inversion rather than by staleness, so stating
     its age, this panel's remedy for a stale figure, would not warn about the
     case that bites (`services/health.py`).

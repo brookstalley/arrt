@@ -75,7 +75,43 @@ its generator, so a table edited without a rebuild fails by name. **The schedule
 **The causes declared expected** (a process is the test's subject, or git's index is) are in
 `.testament.toml`, each with its reason.
 
-**That suite runs across cores** — `-n auto` is in the curation plane's
+### The shared fixtures' clock and ids
+
+**Every service the shared fixtures build reads one clock and one id source**
+(`shared_clock` and `shared_ids` in `arrt/tests/conftest.py`, passed through
+`Services.bind`). The clock is `fakes.Ticking`: it starts at a fixed instant
+(`CLOCK_STARTS_AT`) and moves one fixed step forward on every reading, from any
+thread, so records ordered by time keep the order they were written in and a
+test reads the same instants on every run. The ids are counted, one source for
+the whole test, so no two records, and no two files named after one, share an
+id. A test that reads no other clock or randomness can then be reused from
+testament's cache. **`shared_clock` is also the moment `arrt/clock.py` answers** for the
+rest of the test (through `the_moment_is`), so a service handed it and code that asks the
+owner read one clock; a browser test on the machine's clock is the exception, since its
+owner already reads the machine.
+
+- **A test that writes what a service compares with its own clock** (a report's
+  `reported_at`, the moment something happened) takes `shared_clock` and reads
+  it, never `datetime.now()`; one that needs time to pass calls `advance` on it.
+- **The browser suite keeps the machine's clock.** Its page compares the
+  browser's own `Date.now` with the server's instants, so a clock fixed on the
+  server alone would put every age a screen shows months out. A browser test
+  whose assertion reads a date or an age carries
+  `@pytest.mark.at_a_fixed_instant(instant)`: the server's clock is then a
+  `Ticking` from that instant and the `ui` fixture fixes the page's `Date` at it
+  (`arrt/tests/fixed_instant.py`). A browser test is
+  uncacheable whatever its instants, because the page runs in Playwright's
+  browser process, so the marker buys a test that cannot drift with the date,
+  not a cached one. **A test marked so must not wait for the page's own timers**
+  (a countdown, a poll after Skip, Apply or Hold), because a fixed `Date` never
+  reaches the time they wait for.
+- **A wall's report is kept only for a wall a Player shows.** The shared
+  fixtures wrap the report writers (`arrt/tests/report_guard.py`) and fail a test
+  that keeps one for a wall no Player shows, a state a real Player cannot make,
+  unless the test carries the marker `reports_for_a_wall_no_player_shows` with
+  its reason.
+
+**That suite runs across cores** — `-n auto` is in `arrt/pyproject.toml`'s
 `addopts`, so `uv run pytest` is already parallel (118s → 21s, measured
 2026-08-05). **To debug a failure, run it here with `uv run pytest … -n0`**:
 workers interleave output and a `pdb` breakpoint has no terminal to stop in.
@@ -226,7 +262,7 @@ curation and contract suites on GitHub's runner with uv, without testament, afte
 lint the job always runs there: one step a suite, each naming only its suite to
 `pool_or_fallback.py fallback`, which runs that suite's own command and selection
 from `.testament.toml`, less the manifest's `-n 0` (testament is the parallelism on
-the pool; here the curation plane's addopts give `-n auto`, as before), and writes
+the pool; here `arrt/pyproject.toml`'s addopts give `-n auto`, as before), and writes
 the report named for it. A change to a suite's selection reaches the fallback with no
 edit to `tests.yml`; a suite added to the manifest is owed a step there, or is named
 as left out, or `tests/test_ci_fallback.py` fails. Two suites do not run there: the
@@ -572,9 +608,9 @@ what it did (counts at the commit that wrote the guard):
   page (49). A request that must happen is `with page.expect_request(…)`; one
   that must not is a claim over time, held open by the anchor rule or by a
   `# sleep:` that says how long nothing happened.
-- **Elapsed time from the machine's clock** — a test that seeds a time from
-  `datetime.now` and asserts on elapsed time is listed for wave 2b's Chunk 43
-  (clocks), not changed here.
+- **Elapsed time from the machine's clock** — the browser suite keeps the
+  machine's clock, and a test whose assertion reads a date or an age is marked
+  `at_a_fixed_instant` (§ The shared fixtures' clock and ids).
 
 ## The real-Player test
 
@@ -589,7 +625,7 @@ them; it reaches nothing else, and no paid service: the server runs with every
 name `.env.example` declares set blank and no `.env` read (`arrt/tests/system/conftest.py`
 starts it through `arrt/tools/ux_walk.py`'s `synthetic_environment` and launcher, which
 `arrt/tests/unit/test_ux_walk_isolation.py` holds), and the Player inherits nothing but
-`PATH`. That is why the curation plane's addopts deselect it, with the live suites'
+`PATH`. That is why `arrt/pyproject.toml`'s addopts deselect it, with the live suites'
 reason, and why **it is a testament suite of its own, `player`** (`.testament.toml`:
 the curation suite's command with `-m player_e2e`, selecting the one file).
 

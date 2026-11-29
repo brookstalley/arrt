@@ -20,6 +20,7 @@ import re
 from datetime import timedelta
 
 import pytest
+from fixed_instant import A_FIXED_NOON
 
 pytest.importorskip(
     "playwright.sync_api",
@@ -73,20 +74,20 @@ def winter(services, the_wall, two_works):
     return theme
 
 
-def report(services, wall, work_id, *, ago=timedelta(seconds=5)):
-    """What the wall's Player says it is showing, as of `ago` before now."""
+def report(services, wall, work_id, *, ago=timedelta(seconds=5), now=None):
+    """What the wall's Player says it is showing, as of `ago` before `now` (the machine's)."""
     services.display.record_heartbeat(
         wall.id,
-        {"reported_at": (ambient.now() - ago).isoformat(timespec="seconds"), "current_work_id": work_id},
+        {"reported_at": ((now or ambient.now()) - ago).isoformat(timespec="seconds"), "current_work_id": work_id},
     )
 
 
-def report_state(services, wall, state, work_id=None, *, since="2026-10-08T19:30:00+00:00", ago=timedelta(seconds=5)):
-    """What a minor 3 Player says its wall's screen is doing."""
+def report_state(services, wall, state, work_id=None, *, since="2026-10-08T19:30:00+00:00", ago=timedelta(seconds=5), now=None):
+    """What a minor 3 Player says its wall's screen is doing, as of `ago` before `now` (the machine's)."""
     services.display.record_heartbeat(
         wall.id,
         {
-            "reported_at": (ambient.now() - ago).isoformat(timespec="seconds"),
+            "reported_at": ((now or ambient.now()) - ago).isoformat(timespec="seconds"),
             "current_work_id": "not-what-the-card-reads",
             "schema": {"major": 1, "minor": 3},
             "display_state": {"state": state, "work_id": work_id, "since": since},
@@ -115,7 +116,7 @@ def open_walls(ui):
 def _skip(ui, wall):
     """Press Skip and wait for the step's own answer, as `test_walls_last_and_next.py` does.
 
-    So a red says which link broke (#442): no POST at all is the click lost, an
+    So a red says which link broke: no POST at all is the click lost, an
     answer that is not ok is the server refusing, and an ok answer with no
     "Skipped." after it is the card.
     """
@@ -152,14 +153,17 @@ def test_the_work_the_heartbeat_names_leads_the_card(ui, services, the_wall, win
     expect(card(ui, the_wall)).not_to_contain_text("until changed", use_inner_text=True)
 
 
-def test_an_old_heartbeat_still_leads_with_its_work_under_when_it_was_last_heard_from(ui, services, the_wall, winter, two_works):
+@pytest.mark.at_a_fixed_instant(A_FIXED_NOON)
+def test_an_old_heartbeat_still_leads_with_its_work_under_when_it_was_last_heard_from(
+    ui, services, the_wall, winter, two_works, shared_clock
+):
     """The last report is the best answer to what is on the wall, but not a claim about now.
 
     Reworded from "Last reported 5 hours ago, so it may have changed since" when
     the server began calling such a wall `silent`: the card now says when the wall
     was last heard from, with the date (`core/dates.js`) and the age.
     """
-    report(services, the_wall, two_works[0].id, ago=timedelta(hours=5))
+    report(services, the_wall, two_works[0].id, ago=timedelta(hours=5), now=shared_clock())
     open_walls(ui)
 
     lead = card(ui, the_wall).locator(".wall-now")
@@ -220,7 +224,7 @@ def test_skip_republishes_the_wall_and_the_card_shows_the_next_work_once_reporte
     assert step.ok, f"the step was answered {step.status}: {step.text()}"  # one-shot: the response's body, not the page
     said = card(ui, the_wall).locator(".wall-said")
     # Asserted rather than waited for, and on the whole card first, so a red
-    # prints everything the card says, a failure beside Skip included (#442).
+    # prints everything the card says, a failure beside Skip included.
     expect(card(ui, the_wall)).to_contain_text("Skipped.", use_inner_text=True)
     expect(said).to_contain_text("Skipped.", use_inner_text=True)
     assert services.display.published_manifest_v2(the_wall.id) != before
@@ -425,8 +429,9 @@ def test_a_wall_no_client_shows_leads_with_that_whatever_its_heartbeat_says(ui, 
     expect(card(ui, the_wall).get_by_role("button", name=f"Choose the Player for {the_wall.name}…")).to_have_count(1)
 
 
-def test_a_silent_wall_says_when_it_was_last_heard_from_and_what_it_said(ui, services, the_wall, winter):
-    report_state(services, the_wall, "dark", ago=timedelta(hours=2))
+@pytest.mark.at_a_fixed_instant(A_FIXED_NOON)
+def test_a_silent_wall_says_when_it_was_last_heard_from_and_what_it_said(ui, services, the_wall, winter, shared_clock):
+    report_state(services, the_wall, "dark", ago=timedelta(hours=2), now=shared_clock())
     open_walls(ui)
 
     lead = card(ui, the_wall).locator(".wall-now")
@@ -447,7 +452,7 @@ def test_a_skip_watched_through_a_minor_3_report(ui, services, the_wall, winter,
     assert step.ok, f"the step was answered {step.status}: {step.text()}"  # one-shot: the response's body, not the page
     said = card(ui, the_wall).locator(".wall-said")
     # Asserted rather than waited for, and on the whole card first, so a red
-    # prints everything the card says, a failure beside Skip included (#442).
+    # prints everything the card says, a failure beside Skip included.
     expect(card(ui, the_wall)).to_contain_text("Skipped.", use_inner_text=True)
     expect(said).to_contain_text("Skipped.", use_inner_text=True)
     report_state(services, the_wall, "showing_art", automat.id)
@@ -659,7 +664,7 @@ def test_a_wall_its_shapes_have_darkened_says_so_at_the_top_of_its_card(ui, serv
     open_walls(ui)
 
     # The summary's own words: with its Player not yet reporting, the card says
-    # that in the same notice, after it (audit 2026-11-19, finding 6).
+    # that in the same notice, after it.
     warning = card(ui, the_wall).locator(".wall-dark .wall-dark-summary")
     expect(warning).to_have_text(
         re.compile(re.escape("2 are outside this wall's shapes, so the wall is dark.") + "$"), use_inner_text=True
@@ -848,7 +853,7 @@ def test_a_state_with_no_word_is_said_as_not_known_in_the_badge(ui, services, th
     expect(badge).to_have_text(re.compile(r"^\?\s*Not known\s*$"), use_inner_text=True)
 
 
-# -- the keyboard (Done-when 3 of `build-plan-ui-pass-walls.md` Chunk 03) ------------------
+# -- the keyboard ------------------------------------------------------------------------
 
 
 def _tab_to(ui, name, limit=60):

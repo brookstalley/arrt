@@ -249,7 +249,7 @@ def test_an_instance_that_clears_the_floor_is_preferred_over_one_that_does_not(s
 
 
 def test_the_minimum_is_the_deployment_s_setting_rather_than_a_constant(
-    store, discovery_store, wall_settings, thumbnail_settings, settings, engine, museum
+    store, discovery_store, wall_settings, thumbnail_settings, settings, engine, museum, shared_clock, shared_ids
 ):
     """The same image meets one deployment's minimum and not another's.
 
@@ -273,6 +273,8 @@ def test_the_minimum_is_the_deployment_s_setting_rather_than_a_constant(
             engine=engine,
             discovery_settings=geometry.discovery_settings,
             sources=a_roster(museum),
+            now=shared_clock,
+            mint_id=shared_ids,
         )
         runner = DiscoveryRunner(
             plane.discovery,
@@ -350,7 +352,7 @@ def test_a_work_whose_provider_could_not_be_reached_is_not_called_unresolved(ser
 
 
 def test_the_completed_notice_does_not_call_an_unreachable_work_unresolved(services, engine, runner, museum):
-    """The distinction the chunk exists to protect has to survive to the sentence.
+    """The distinction between unreachable and unresolved has to survive to the sentence.
 
     A run that completed with some works unreachable used to be described as
     having works "reported as unresolved… the signal a proposed work may not
@@ -387,7 +389,7 @@ def test_the_completed_notice_stays_a_single_sentence_when_everything_resolved(s
 
     notice = _run_notice(runner.run_status(run_id, wait=False))
 
-    assert notice == "This run finished: 1 of 1 proposed work has an image."
+    assert notice == "This Get finished: 1 of 1 proposed work has an image."
 
 
 def test_a_run_that_could_not_reach_the_provider_for_anything_fails(services, engine, runner, museum):
@@ -399,7 +401,7 @@ def test_a_run_that_could_not_reach_the_provider_for_anything_fails(services, en
 
     assert services.discovery.get_run(run_id).status is RunStatus.FAILED
     assert services.discovery.get_run(run_id).end_reason.startswith(
-        "Phase 2 could not reach an image provider for any of this run's 2 works."
+        "Phase 2 could not reach an image provider for any of this Get's 2 works."
     )
     assert all(work.resolution_status is ResolutionStatus.PENDING for work in services.discovery.list_candidate_works(run_id))
 
@@ -414,6 +416,27 @@ def test_a_run_every_work_of_which_one_source_could_not_be_asked_about_names_tha
     reason = services.discovery.get_run(run_id).end_reason
     assert f"Could not ask {museum_name(museum.provider)} (2 works)." in reason, reason
     assert museum.provider not in reason.replace(museum_name(museum.provider), ""), "the plugin id reached the sentence"
+
+
+@pytest.fixture
+def declaring_quill(monkeypatch):
+    """The fake museum, under an id no built-in uses, declaring its own name; asked for before the runner is built."""
+    monkeypatch.setattr(FakeFinder, "provider", property(lambda self: "quill"))
+    monkeypatch.setattr(FakeFinder, "museum", "Quill Gallery", raising=False)
+
+
+def test_a_run_none_of_whose_works_could_be_asked_names_the_museum_the_source_declares(
+    declaring_quill, services, engine, runner, museum
+):
+    """The sentence is the pool's name for the source, read by the runner from the engine it ran, not from `names.py`."""
+    engine.result = a_list("The Elephants", "The Persistence of Memory")
+    museum.unreachable = True
+
+    run_id = start(runner).id
+
+    reason = services.discovery.get_run(run_id).end_reason
+    assert "Could not ask Quill Gallery (2 works)." in reason, reason
+    assert "quill" not in reason.replace("Quill Gallery", ""), "the plugin id reached the sentence"
 
 
 class Late:
@@ -437,7 +460,7 @@ class Late:
 
 
 def test_a_late_answer_leaves_its_search_in_the_record_through_the_servers_own_wiring(
-    store, discovery_store, wall_settings, thumbnail_settings, engine, settings, museum, monkeypatch
+    store, discovery_store, wall_settings, thumbnail_settings, engine, settings, museum, monkeypatch, shared_clock, shared_ids
 ):
     """`Services.bind` hands the pool the store: a source answering after the run's window is recorded by its worker.
 
@@ -469,6 +492,8 @@ def test_a_late_answer_leaves_its_search_in_the_record_through_the_servers_own_w
         engine=engine,
         discovery_settings=settings.discovery_settings,
         sources=a_roster(late, museum),
+        now=shared_clock,
+        mint_id=shared_ids,
     )
     plane.runner._spawn = lambda work: work()
     engine.result = a_list("The Elephants")
@@ -534,8 +559,8 @@ def test_a_fault_in_phase_two_points_the_run_at_the_log_and_keeps_its_text_there
 def test_the_failure_log_line_agrees_with_itself_over_a_single_work(services, engine, runner, museum, caplog):
     """Three agreements over one count, on the sentence this failure leaves behind.
 
-    The seventh site of #113 and the last found — in a module the fix had already
-    edited and already imported `counted` into, with every test that reaches it
+    The seventh site of the count's agreement and the last found — in a module that
+    already imports `counted`, with every test that reaches it
     proposing two works, where all three spellings are right.
 
     **It is a log line, not a screen**, which is why no surface test could have
@@ -554,7 +579,7 @@ def test_the_failure_log_line_agrees_with_itself_over_a_single_work(services, en
     said = [record.message for record in caplog.records if "could not reach an image provider for any" in record.message]
     assert len(said) == 1, f"the failure sentence was not logged once: {said}"
     notice = said[0]
-    assert "any of this run's 1 work." in notice
+    assert "any of this Get's 1 work." in notice
     assert "whether it exists" in notice
     assert "the work is unchanged" in notice
     # The plural spellings of the same three clauses, so a partial fix fails here
@@ -715,7 +740,7 @@ def test_an_instance_from_a_second_source_is_selected_and_its_preview_fetched_fr
 
 
 def test_a_level_tie_between_sources_is_stored_for_the_source_listed_first(
-    store, discovery_store, wall_settings, thumbnail_settings, engine, settings, museum
+    store, discovery_store, wall_settings, thumbnail_settings, engine, settings, museum, shared_clock, shared_ids
 ):
     """The stored selection breaks a tie as phase 2 did, not on a random id.
 
@@ -749,6 +774,8 @@ def test_a_level_tie_between_sources_is_stored_for_the_source_listed_first(
         engine=engine,
         discovery_settings=settings.discovery_settings,
         sources=a_roster(second, museum),
+        now=shared_clock,
+        mint_id=shared_ids,
     )
     plane.runner._spawn = lambda work: work()
     engine.result = a_list(*titles)
@@ -761,7 +788,7 @@ def test_a_level_tie_between_sources_is_stored_for_the_source_listed_first(
 
 
 def test_with_commons_the_only_source_a_work_named_by_title_is_not_called_unheld(
-    store, discovery_store, wall_settings, thumbnail_settings, engine, settings, caplog
+    store, discovery_store, wall_settings, thumbnail_settings, engine, settings, caplog, shared_clock, shared_ids
 ):
     """Commons cannot look a title up, so a proposal waits rather than being recorded `not_held`."""
     import httpx
@@ -786,6 +813,8 @@ def test_with_commons_the_only_source_a_work_named_by_title_is_not_called_unheld
         engine=engine,
         discovery_settings=settings.discovery_settings,
         sources=a_roster(commons),
+        now=shared_clock,
+        mint_id=shared_ids,
     )
     plane.runner._spawn = lambda work: work()
     engine.result = a_list("The Elephants")
@@ -835,7 +864,7 @@ def test_a_row_from_a_source_no_longer_wired_ranks_after_the_wired_ones(services
 
 
 def test_a_holders_other_title_resolves_through_the_deployments_registry(
-    store, discovery_store, wall_settings, thumbnail_settings, engine, settings
+    store, discovery_store, wall_settings, thumbnail_settings, engine, settings, shared_clock, shared_ids
 ):
     """The registry the deployment configures is the one phase 2 asks.
 
@@ -863,6 +892,8 @@ def test_a_holders_other_title_resolves_through_the_deployments_registry(
         discovery_settings=settings.discovery_settings,
         registry=registry,
         sources=a_roster(museum),
+        now=shared_clock,
+        mint_id=shared_ids,
     )
     plane.runner._spawn = lambda work: work()
 

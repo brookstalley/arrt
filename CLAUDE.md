@@ -85,7 +85,7 @@ pytest that resolves different dependencies and reports a green suite that means
 nothing. This table is the authority README.md points at for running the tests, so
 a wrong command here costs a fresh clone its first hour.
 
-Run the curation plane: `cd arrt && uv run python -m arrt`. It needs
+Run the server: `cd arrt && uv run python -m arrt`. It needs
 `ART_ROOT` (copy `.env.example` to `.env`); the browser interface serves on
 `CURATION_PORT`, its JSON API under `/api`, and MCP clients connect to `/mcp` on
 the same port.

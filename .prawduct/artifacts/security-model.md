@@ -214,6 +214,31 @@ that `SECRETS_CI_MAY_HOLD` does not name with its reason. What it cannot see, as
 says: a key that never passes through a `secrets` expression (a repository variable, a
 key a script fetches, a key a runner holds in its own environment).
 
+**Every runner of the pool may run this repository's tests** (the owner's ruling of
+2026-11-20, "All runners are fine"; the pool had six that day). Which machines those
+are is the pool operator's record, not this public repository's. What a runner sees
+and does, from `AGENTS.md` § Running tests and `.testament.toml`:
+
+- **It sees the worktree sent to it**: tracked files, and uncommitted and untracked
+  ones too, so work not yet pushed is read there before it is public. Files git
+  ignores, `.env` among them, never leave the submitting machine.
+- **It holds none of this repository's secrets.** The suites that reach a museum or
+  spend money (`live_*`, `llm_eval`) are not on the pool and run by hand on a person's
+  machine, so no model or museum key is given to a run. CI's run reads one secret,
+  the pool's client key (`TESTAMENT_KEY`), which sends the worktree and buys nothing
+  (`SECRETS_CI_MAY_HOLD`, `tests/test_ci_makes_no_paid_call.py`).
+- **It runs this repository's code**: every suite in the project's container image
+  (`executor = "container"`); the real-Player test fetches Arrt Player from GitHub;
+  and a run signed with its submitter's owner secret builds the server image's test
+  stage on the runner's host, outside a container (`docs/testing.md` § The image's
+  test stage on the pool; the host executor, ruled the same day).
+- **What a runner that misbehaved could do**: read the sent worktree, and report a
+  verdict that is not true. Neither reaches the household's Library or any paid
+  service, because no run carries a credential for them. A false green is not caught
+  by anything in this repository: CI's required check runs on the same pool, and only
+  its fallback, on GitHub's runner, runs elsewhere. The ruling did not weigh that case
+  by name; it is written here so that it can be.
+
 The display plane holds no credential except the TV pairing token and, once it
 pulls over HTTP, its own client token, and the curation plane holds no
 device credentials. That falls out of the topology rather
@@ -334,8 +359,10 @@ alone, later we can get that"**, and on the provider keys, "don't sweat the keys
   are temporary and are not rotated on the owner's word. If the owner reopens it,
   the work is a history rewrite plus a renumbering at home, and the private
   specifics belong in the operator's own repository either way.
-- **The CI OpenRouter key's ceiling stays recorded as unknown** (§ Inventory): the
-  provider console is where it is found.
+- **CI holds no OpenRouter key, so there is no CI key's ceiling to record**: the
+  pool's client key is the one secret a workflow reads (`TESTAMENT_KEY`, § Inventory),
+  held to that by `tests/test_ci_makes_no_paid_call.py`'s `SECRETS_CI_MAY_HOLD`. The
+  key the server holds is bounded at the provider, as § Inventory says.
 
 **The guard that exists does not see history.** `tests/preferences/test_deployment_values.py`
 reads the tree as it is: one check refuses a private-range address or a home path in

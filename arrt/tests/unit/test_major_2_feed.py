@@ -16,7 +16,6 @@ from datetime import datetime, timedelta
 import pytest
 from feed_guard import problems
 
-from arrt import clock as ambient
 from arrt.library.facade import UnplayableReason
 from arrt.library.services import catalogue as catalogue_module
 from arrt.library.services.catalogue import CatalogueService
@@ -72,8 +71,18 @@ def feed(wall_settings):
     return _feed
 
 
+def _services_clock() -> datetime:
+    raise AssertionError("the services' clock is read only inside a test (`_now_is_the_services`)")
+
+
+@pytest.fixture(autouse=True)
+def _now_is_the_services(shared_clock, monkeypatch):
+    monkeypatch.setitem(globals(), "_services_clock", shared_clock)
+
+
 def _now():
-    return ambient.now()
+    """The services' clock (`shared_clock`), which every instant a test writes or compares beside theirs reads."""
+    return _services_clock()
 
 
 # -- sync: hanging a theme, re-hanging it, hanging a selection --------------------------
@@ -500,8 +509,8 @@ def test_a_tallest_bound_alone_leaves_off_only_the_taller_work(display, three_sh
 
 
 @pytest.fixture
-def clock(the_moment_is):
-    """The clock the display service publishes by, which a test can move on a whole second.
+def clock(shared_clock):
+    """The clock the display service publishes by (`shared_clock`), which a test can move on a whole second.
 
     A feed's slots start on whole seconds, so two publishes inside one second
     cannot tell a kept slot from one started afresh at *now*. A test about which
@@ -510,16 +519,10 @@ def clock(the_moment_is):
     """
 
     class Clock:
-        offset = timedelta(0)
-
         def advance(self, seconds=1):
-            self.offset += timedelta(seconds=seconds)
+            shared_clock.advance(timedelta(seconds=seconds))
 
-    held = Clock()
-    pinned = ambient.current().now
-
-    the_moment_is(lambda: pinned() + held.offset)
-    return held
+    return Clock()
 
 
 def test_new_shapes_republish_at_once_and_any_puts_the_work_back(display, three_shapes, theme_of, wall_id, feed, clock):
@@ -674,7 +677,7 @@ def test_two_walls_hanging_one_theme_never_show_a_work_at_the_same_moment(displa
 
 
 def test_two_walls_sharing_two_works_each_show_both_and_never_at_once(display, mastered, theme_of, wall_id, wall_settings, feed):
-    """#350: kept off every wall and allowed again, the walls republish one after the other.
+    """Kept off every wall and allowed again, the walls republish one after the other.
 
     Each wall used to be rebuilt against the other's single-work schedule, which
     left one showing `a` and the other `b` for the whole horizon, every roll
@@ -793,7 +796,7 @@ def test_a_neighbour_whose_other_work_a_third_wall_holds_is_not_stepped_onto(dis
 def test_a_wall_at_a_quicker_pace_than_its_neighbour_takes_turns_inside_the_neighbours_slots(
     display, mastered, theme_of, wall_id, wall_settings, feed
 ):
-    """#374, case A: the hall changes every half hour, the study every hour, and they share only `a` and `b`.
+    """Case A: the hall changes every half hour, the study every hour, and they share only `a` and `b`.
 
     Built first, the hall alternated the two every half hour, and every hour-long
     slot on the study then spanned one of each. Built after the study, the hall
@@ -949,7 +952,7 @@ def test_a_slower_neighbour_is_built_against_the_hall_s_first_slot_alone_and_eac
     assert sorted(writes) == sorted([wall_id, study])
 
 
-def test_every_wall_of_one_pass_is_scheduled_from_one_instant(display, mastered, theme_of, wall_id, monkeypatch, the_moment_is):
+def test_every_wall_of_one_pass_is_scheduled_from_one_instant(display, mastered, theme_of, wall_id, monkeypatch, shared_clock):
     """The study, rebuilt beside the hall, is built from the hall's *now*, however slowly the pass runs.
 
     Read again for the study, *now* could fall past one of its slot boundaries
@@ -965,11 +968,9 @@ def test_every_wall_of_one_pass_is_scheduled_from_one_instant(display, mastered,
     display.activate_theme(theme.id, wall_id=wall_id)
     readings = []
 
-    pinned = ambient.current().now
-
-    def slow() -> datetime:
+    def slow():
         readings.append(None)
-        return pinned() + timedelta(seconds=len(readings))
+        return shared_clock() + timedelta(seconds=len(readings))
 
     builds = []
     build = feeds_module.build_schedule
@@ -978,7 +979,7 @@ def test_every_wall_of_one_pass_is_scheduled_from_one_instant(display, mastered,
         builds.append((arguments["wall_id"], arguments["now"]))
         return build(**arguments)
 
-    the_moment_is(slow)
+    monkeypatch.setattr(display._feeds, "_clock", slow)
     monkeypatch.setattr(feeds_module, "build_schedule", recording_build)
 
     display.show_work_now(wall_id, a.id)
@@ -991,7 +992,7 @@ def test_every_wall_of_one_pass_is_scheduled_from_one_instant(display, mastered,
 def test_a_neighbour_with_a_work_to_spare_leaves_the_shared_one_to_the_neighbour_without(
     display, mastered, theme_of, wall_id, feed, first_by_id
 ):
-    """#374, case B: the hall holds `x` and `y`; one neighbour `x`, `w` and `v`; the other `y` and `w`.
+    """Case B: the hall holds `x` and `y`; one neighbour `x`, `w` and `v`; the other `y` and `w`.
 
     The neighbours are rebuilt one after the other, in id order. When the one
     with three works came first, it took `w` while the hall showed `y`, which
@@ -1345,7 +1346,7 @@ def test_a_later_smaller_report_does_not_clear_the_judgement_within_the_window(
 def test_a_screen_last_reported_beyond_the_window_no_longer_counts_and_is_forgotten(
     store, display, mastered, theme_of, wall_id, shown_by_a_client
 ):
-    store.record_screen(shown_by_a_client.display_id, 3840, 2160, ambient.now() - timedelta(days=8))
+    store.record_screen(shown_by_a_client.display_id, 3840, 2160, _now() - timedelta(days=8))
 
     display.record_heartbeat(wall_id, _beat_with_screen(1920, 1080))
 
@@ -1365,6 +1366,7 @@ def test_judging_a_work_too_small_takes_nothing_off_the_schedule(display, master
     assert tiny.id in feed(wall_id).works
 
 
+@pytest.mark.reports_for_a_wall_no_player_shows("the state a report meets after the race it is about: no display")
 def test_a_wall_unassigned_between_the_route_and_the_transaction_keeps_no_screen_and_the_report_still_lands(
     display, mastered, theme_of, wall_id, store
 ):
@@ -1397,7 +1399,7 @@ def test_the_largest_screen_is_by_area_whatever_order_the_store_returns(display,
 
 
 def test_a_stale_size_does_not_count_even_before_a_heartbeat_forgets_it(store, display, wall_id, shown_by_a_client):
-    store.record_screen(shown_by_a_client.display_id, 3840, 2160, ambient.now() - timedelta(days=8))
+    store.record_screen(shown_by_a_client.display_id, 3840, 2160, _now() - timedelta(days=8))
 
     assert display.largest_screen(wall_id) is None
 
@@ -1481,7 +1483,7 @@ def test_the_same_size_reported_within_the_hour_writes_nothing(store, display, w
 
 
 def test_the_same_size_reported_after_the_hour_refreshes_its_time(store, display, wall_id, shown_by_a_client):
-    two_hours_ago = ambient.now() - timedelta(hours=2)
+    two_hours_ago = _now() - timedelta(hours=2)
     store.record_screen(shown_by_a_client.display_id, 3840, 2160, two_hours_ago)
 
     display.record_heartbeat(wall_id, _beat_with_screen(3840, 2160))

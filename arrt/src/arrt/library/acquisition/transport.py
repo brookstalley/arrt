@@ -1,6 +1,6 @@
 """The real HTTP transport for `direct_http` sources.
 
-Separate from `direct.py` for the reason every foreign dependency in this plane is
+Separate from `direct.py` for the reason every foreign dependency in the server is
 separated: the fetch logic — ceilings, staging, the zero-byte guard — is the part
 worth testing exhaustively, and it cannot be if reaching it requires a network.
 This module is the thin part that is exercised live instead.
@@ -92,4 +92,4 @@ def no_transport(_url: str) -> Never:
     so it must not look like a source failure — which a silently empty stream
     would.
     """
-    raise ServiceError("No HTTP transport is wired for direct fetches; the plane was assembled without one.")
+    raise ServiceError("No HTTP transport is wired for direct fetches; the server was assembled without one.")

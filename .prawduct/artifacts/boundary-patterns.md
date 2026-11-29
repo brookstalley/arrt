@@ -66,8 +66,9 @@
   row silently disarms the consumer-impact investigation this file exists to
   arm, and the discovery half of the browser surface extends exactly this one
   rather than standing up a second.
-- **Producer:** the FastAPI app on the curation plane — `arrt/src/arrt/http/api.py`,
-  with typed responses in `http/models.py`.
+- **Producer:** the server's FastAPI app — one module per resource in
+  `arrt/src/arrt/http/routes/`, assembled in `arrt/src/arrt/http/api.py`, with typed
+  responses in `http/models.py`.
 - **Consumer:** the curation UI, and nothing else — `http/static/app.js`, which
   binds concrete field names (`work.status`, `s.rights_status`,
   `s.last_fetch_status`, the heartbeat and backup fields, and on the review grid

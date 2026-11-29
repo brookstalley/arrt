@@ -1,7 +1,7 @@
 """The Walls — the product's home, in a real browser against a real server.
 
 **The four empty reasons are what this file exists for.** No theme hung, an empty
-theme, a display plane that has never spoken, and a plane this screen could not
+theme, a Player that has never spoken, and a Player this screen could not
 reach: four states, four sentences, four fixes. The failure worth guarding
 against is not that one of them renders wrongly — it is that they collapse into
 one branch with four strings, which reads as coverage and is not. So every test
@@ -12,7 +12,7 @@ other one.
 The fourth is reached differently from the other three and that is deliberate:
 three are read off responses that arrived, and the fourth is a request that did
 not. It is stubbed for that reason — a server cannot be asked to fail on purpose
-— while the other three are seeded for real, including the silent plane, which is
+— while the other three are seeded for real, including the silent Player, which is
 the state every deployment with no display attached is actually in.
 """
 
@@ -35,24 +35,23 @@ from arrt import clock as ambient
 from arrt.persistence.records import MatMethod, RenditionKind
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
 
-#: The phrase each reason states, keyed by the reason. Several for the silent
-#: one, because "nothing has reported", "something reported and cannot be read"
-#: and "the reading says nothing about this wall" send a person to three
-#: different places on the Player while being one reason: its Player is not
-#: speaking, and the wall is dark either way. In the household's words since
-#: audit 2026-11-19 (F5): no plane, no heartbeat, no display for a Player.
+#: The phrase each reason states, keyed by the reason. Two for the silent one,
+#: because "nothing has reported" and "something reported and cannot be read"
+#: send a person to different places on the Player while being one reason: its
+#: Player is not speaking, and the wall is dark either way. In the household's
+#: words: no plane, no heartbeat, no display for a
+#: Player. Every phrase is the walls answer's or the manifest's: the cards ask
+#: the status reading for nothing, so none is said of it.
 REASONS = {
     "no theme hung": ("Nothing is hanging on",),
     "an empty theme": ("holds no works yet",),
     "its Player silent": (
         "has not reported for",
         "last report cannot be read",
-        "The status reading says nothing about",
     ),
     "a reading out of reach": (
         "The walls could not be read",
         "The server could not work out what",
-        "and what its Player reports was not",
     ),
 }
 
@@ -147,7 +146,7 @@ def a_hung_wall(services, a_full_theme, the_wall):
     """A populated theme published to the one wall this deployment has.
 
     Nothing has written a heartbeat, which is not a gap in the fixture: no
-    display plane is attached to a test deployment, so this is the silent state
+    Player is attached to a test deployment, so this is the silent state
     reached honestly rather than stubbed.
     """
     services.display.activate_theme(a_full_theme.id, wall_id=the_wall.id)
@@ -159,8 +158,7 @@ def a_shown_wall(services, a_hung_wall):
     """The hung wall on a Player's screen, the Player holding its token and never having reported.
 
     Reason three is about a wall whose Player is silent, so the wall has one:
-    a wall no Player shows says *No Player* instead, once (audit 2026-11-19,
-    finding 6), and is `test_a_wall_no_player_shows_says_so_once_and_not_twice`.
+    a wall no Player shows says *No Player* instead, once, and is `test_a_wall_no_player_shows_says_so_once_and_not_twice`.
     """
     hall = services.clients.add_client(name="Hall Pi")
     services.access.issue(hall.id)
@@ -248,7 +246,7 @@ def test_a_wall_with_no_theme_and_no_theme_to_hang_offers_the_step_before(ui, th
 
 
 def test_the_take_down_note_for_one_empty_wall_sits_inside_its_card(ui, a_theme, the_wall):
-    """Audit 2026-11-19, finding 6: outside the card it sat wider than it and touching it.
+    """Outside the card the note would sit wider than the card and touch it.
 
     One wall hanging nothing: the note is about that wall, so it is in that
     wall's card. Several: it is said once, under the cards
@@ -347,7 +345,7 @@ def test_a_wall_whose_player_has_never_reported_says_so_and_points_at_status(ui,
     The feed is written and correct; nothing has ever picked it up. A screen
     that showed the pictures and said nothing would be reporting the server's
     intention as the television's state. The way to its reading is a link named
-    for the page it opens, Status (audit 2026-11-19, finding 6: it was "Open the
+    for the page it opens, Status (not "Open the
     reading for …"). On a Player that reports (`a_quiet_wall`):
     one that has not reported at all makes its wall wait, which is a step
     (`test_a_wall_waiting_for_its_players_first_report_is_a_step_and_no_notice`).
@@ -395,47 +393,62 @@ def test_a_wall_waiting_for_its_players_first_report_is_a_step_and_no_notice(ui,
     expect(card).not_to_contain_text("Not reporting", use_inner_text=True)
 
 
-def test_a_report_that_cannot_be_read_is_the_same_reason_in_different_words(ui, a_shown_wall, a_health_reading, a_wall_reading):
-    """Still its Player not speaking, and still the same way on.
+def test_a_report_that_cannot_be_read_is_the_same_reason_in_different_words(ui, services, settings, a_quiet_wall):
+    """Still its Player not speaking, and still the same way on, said from the walls answer with Status out of reach.
 
     A report that cannot be parsed leaves the wall exactly as dark as no report
     at all, so it is one reason rather than two — but the sentence carries what
-    could not be read, because that is the half a person acts on.
+    could not be read, because that is the half a person acts on. On a Player
+    that reports (`a_quiet_wall`), the wall's own report not JSON: what made it
+    unreadable is the walls answer's (`report_problem`), read from the server's
+    own reading, so the card says it with `/api/health` refused. Before, the
+    card asked the health answer for it, and with that refused said the wall's
+    reading was out of reach.
     """
-    ui.serve(
-        "**/api/health",
-        a_health_reading(walls=[a_wall_reading(wall_id=a_shown_wall.id, name=a_shown_wall.name, problem="the file is not JSON")]),
-    )
+    settings.heartbeat_path(a_quiet_wall.id).write_text("{not json", encoding="utf-8")
+    problem = services.health.observe_walls(a_quiet_wall.id).report_problems.get(a_quiet_wall.id)
+    assert problem, "the server reads the report as readable, so there is nothing to say of it"
+    ui.serve("**/api/health", (500, {"error": "the reading could not be taken"}))
 
     ui.open("#walls")
     ui.page.wait_for_selector("section.wall")
 
     _expect_reasons_named(ui, "its Player silent")
-    expect(ui.view).to_contain_text(
-        f"{a_shown_wall.name}'s last report cannot be read: the file is not JSON.", use_inner_text=True
+    expect(ui.view).to_contain_text(f"{a_quiet_wall.name}'s last report cannot be read: {problem}.", use_inner_text=True)
+    expect(ui.page.locator("section.wall").get_by_role("link", name=f"Status, for {a_quiet_wall.name}'s reading")).to_have_count(
+        1
     )
-    expect(ui.page.locator("section.wall").get_by_role("link", name=f"Status, for {a_shown_wall.name}'s reading")).to_have_count(
+    expect(ui.page.locator("section.wall").get_by_role("link", name=f"Status, for {a_quiet_wall.name}'s reading")).to_have_count(
         1
     )
 
 
-def test_a_reading_that_says_nothing_about_this_wall_is_never_read_as_well(ui, a_shown_wall, a_health_reading):
+def test_a_wall_answered_without_its_state_is_never_read_as_well(ui, services, a_quiet_wall):
     """A wall reported as fine because its observation was missing is the failure this product refuses.
 
-    The aggregate can arrive carrying no reading for a wall — a shape change, a
-    wall created between two requests — and the safe direction is to say so.
+    The walls answer is the one reading a card is said from, so a wall that
+    arrives in it with no `display_state` (a shape change) reads as not
+    reported, never as hanging well. An answer the server would not send, so
+    the real answer is edited here: its one wall's state taken out. Before, the
+    case was a status reading carrying no entry for the wall, which the cards
+    no longer ask for.
     """
-    ui.serve("**/api/health", a_health_reading(walls=[]))
+    from arrt.http import api as http_api
+
+    answer = http_api._walls(services).model_dump()
+    [entry] = [wall for wall in answer["walls"] if wall["wall_id"] == a_quiet_wall.id]
+    del entry["display_state"]
+    ui.serve("**/api/walls", answer)
 
     ui.open("#walls")
     ui.page.wait_for_selector("section.wall")
 
     _expect_reasons_named(ui, "its Player silent")
-    expect(ui.view).to_contain_text(f"The status reading says nothing about {a_shown_wall.name}", use_inner_text=True)
+    expect(ui.view).to_contain_text(f"has not reported for {a_quiet_wall.name} yet", use_inner_text=True)
 
 
 def test_a_wall_no_player_shows_says_so_once_and_not_twice(ui, a_hung_wall):
-    """No Player and not reported were two notices saying one thing (audit 2026-11-19, finding 6).
+    """No Player and not reported were two notices saying one thing.
 
     A wall no Player shows has nothing that could report for it, so its *No
     Player* line is the whole of what is wrong: no second notice that it has not
@@ -482,7 +495,7 @@ def test_a_wall_waiting_on_several_players_names_them_a_b_and_c(ui, services, a_
 def test_a_dark_wall_whose_player_has_not_reported_is_one_notice(ui, services, an_all_excluded_theme, the_wall):
     """The theme puts nothing on the wall, and its Player has not reported: one notice, both facts.
 
-    The pair the audit saw stacked (finding 6): "… so the wall is dark." over
+    The pair that must not stack: "… so the wall is dark." over
     "… has not reported …". Each stays said, in one notice, the dark one first.
     The Player reports and nothing is written for the wall: one that has not
     reported at all makes the wall wait, a step and no notice.
@@ -545,22 +558,52 @@ def test_a_wall_that_has_reported_shows_the_pictures_and_names_no_reason_at_all(
 # -- reason four: a reading this screen could not reach ------------------------
 
 
-def test_a_health_reading_that_never_arrives_says_which_side_did_answer(ui, a_hung_wall):
-    """Not "something went wrong": which read answered.
+def test_a_quiet_walls_card_says_what_its_player_reports_with_status_out_of_reach_and_never_asks_it(ui, a_quiet_wall):
+    """A hung wall a Player shows, silent with nothing it last said and waiting for no one: said from the walls answer alone.
 
-    The distinction is the curator's next move. The walls answering and what
-    their Players report not arriving is a fault in one place; the walls not
-    answering at all is a fault in another.
+    The one card that asked the status reading, for what made a report
+    unreadable; the walls answer carries that now (`report_problem`), so with
+    `/api/health` refused the card still says its Player has not reported for
+    it, and the page asks `/api/health` once, for the top bar
+    (`core/status.js`). Before, the card said the wall was read and what its
+    Player reports was not, with *Ask again*.
     """
     ui.serve("**/api/health", (500, {"error": "the heartbeat directory could not be opened"}))
 
     ui.open("#walls")
     ui.page.wait_for_selector("section.wall")
 
-    _expect_reasons_named(ui, "a reading out of reach")
-    expect(ui.view).to_contain_text(f"{a_hung_wall.name} was read, and what its Player reports was not", use_inner_text=True)
-    expect(ui.view).to_contain_text("the heartbeat directory could not be opened", use_inner_text=True)
-    expect(ui.page.locator("button", has_text="Ask again")).to_have_count(1)
+    _expect_reasons_named(ui, "its Player silent")
+    expect(ui.view).to_contain_text(f"has not reported for {a_quiet_wall.name} yet", use_inner_text=True)
+    expect(ui.view).not_to_contain_text("the heartbeat directory could not be opened", use_inner_text=True)
+    expect(ui.page.locator("button", has_text="Ask again")).to_have_count(0)
+    # The top bar's read has been answered too, so every read the page makes is in.
+    ui.page.wait_for_selector("#status[data-state='unwell']")
+    assert len(ui.requests_matching("/api/health")) == 1, ui.requests_matching("/api/health")
+
+
+def test_a_waiting_wall_says_whom_it_waits_for_with_status_out_of_reach_and_never_asks_it(ui, services, a_hung_wall):
+    """Whom a wall waits for is the walls answer's (`waiting_for`), so the card says it with `/api/health` refused.
+
+    And the page asks `/api/health` only for the top bar (`core/status.js`, one
+    read a page): its cards need nothing that reading holds. Before, the card
+    took the wait from a second reading, and with that reading refused it said
+    the wall's reading was out of reach instead of whom it waits for.
+    """
+    living = services.clients.add_client(name="The living room Pi")
+    services.clients.assign_wall(a_hung_wall.id, client_id=living.id, output="hdmi-a-1")
+    ui.serve("**/api/health", (500, {"error": "the reading could not be taken"}))
+
+    ui.open("#walls")
+
+    card = ui.page.locator("section.wall")
+    words = f"{a_hung_wall.name} waits for The living room Pi, which has no token yet"
+    expect(card.locator("p.wall-waits").get_by_role("link", name=words)).to_have_attribute("href", f"#clients?client={living.id}")
+    expect(card.locator(".wall-badge[data-state='no_token']")).to_have_count(1)
+    _expect_reasons_named(ui)
+    # The top bar's read has been answered too, so every read the page makes is in.
+    ui.page.wait_for_selector("#status[data-state='unwell']")
+    assert len(ui.requests_matching("/api/health")) == 1, ui.requests_matching("/api/health")
 
 
 def test_a_manifest_that_cannot_be_built_names_the_wall_it_was_asked_about(ui, a_hung_wall):
@@ -603,8 +646,7 @@ def test_hanging_from_this_screen_asks_a_question_that_names_the_wall(ui, a_play
     Even with one wall, and that is the point: a sentence that reads correctly
     today only because there is one possible target silently becomes wrong.
     The wall is on a Player's screen, since the question promises the house
-    sees a change only where a Player shows the wall (audit 2026-11-19, finding
-    19; the other branches are the two tests after this one). The Player has
+    sees a change only where a Player shows the wall (the other branches are the two tests after this one). The Player has
     its token and has reported: one with no token shows nothing yet.
     """
     a_player_shows(the_wall.id)
@@ -627,7 +669,7 @@ def test_hanging_from_this_screen_asks_a_question_that_names_the_wall(ui, a_play
 
 
 def test_hanging_on_a_wall_no_player_shows_promises_no_one_sees_it(ui, a_full_theme, the_wall):
-    """Finding 19 of audit 2026-11-19: the question said everyone would see a wall change that nothing shows."""
+    """The question must not say everyone would see a wall change that nothing shows."""
     ui.open("#walls")
     ui.page.wait_for_selector("section.wall")
 
@@ -715,7 +757,7 @@ def _skip(ui, wall_name):
 def _press_skip(ui, wall):
     """Press Skip and wait for the step's own answer, as `test_walls_lead_with_the_work.py` does.
 
-    So a red says which link broke (#442): no POST at all is the click lost, an
+    So a red says which link broke: no POST at all is the click lost, an
     answer that is not ok is the server refusing, and an ok answer with no
     "Skipped." after it is the card.
     """
@@ -746,7 +788,7 @@ def test_skip_names_that_wall_and_steps_only_that_wall(ui, services, a_reporting
     assert step.ok, f"the step was answered {step.status}: {step.text()}"  # one-shot: the response's body, not the page
     card = ui.page.locator(f"section.wall[data-wall='{a_hung_wall.id}']")
     # Asserted rather than waited for, and on the whole card first, so a red
-    # prints everything the card says, a failure beside Skip included (#442).
+    # prints everything the card says, a failure beside Skip included.
     expect(card).to_contain_text("Skipped.", use_inner_text=True)
     expect(card.locator(".wall-said")).to_contain_text(f"Skipped. {a_hung_wall.name} shows its next work", use_inner_text=True)
 
@@ -846,8 +888,9 @@ def _reads(services, wall, majors):
     )
 
 
-def test_a_wall_whose_player_cannot_read_the_feed_says_so_on_its_card(ui, services, a_hung_wall):
+def test_a_wall_whose_player_cannot_read_the_feed_says_so_on_its_card(ui, services, a_hung_wall, a_player_shows):
     """The one sign of a Player missed in the upgrade: it asks for a feed that is no longer published."""
+    a_player_shows(a_hung_wall.id)
     _reads(services, a_hung_wall, [1])
 
     ui.open("#walls")
@@ -858,7 +901,8 @@ def test_a_wall_whose_player_cannot_read_the_feed_says_so_on_its_card(ui, servic
     expect(notice).to_contain_text("Update Arrt Player", use_inner_text=True)
 
 
-def test_a_wall_whose_player_reads_the_feed_says_nothing_about_it(ui, services, a_hung_wall):
+def test_a_wall_whose_player_reads_the_feed_says_nothing_about_it(ui, services, a_hung_wall, a_player_shows):
+    a_player_shows(a_hung_wall.id)
     _reads(services, a_hung_wall, [2, 1])
 
     ui.open("#walls")
@@ -872,8 +916,10 @@ def test_a_wall_whose_player_reads_the_feed_says_nothing_about_it(ui, services, 
     expect(ui.view).not_to_contain_text("can't read this server's feed")
 
 
-def test_a_card_holds_one_notice_chosen_by_state_and_one_filled_act(ui, services, an_all_excluded_theme, the_wall):
-    """Audit-6 6: a card was a column of notices at one weight. Two faults here, one notice.
+def test_a_card_holds_one_notice_chosen_by_state_and_one_filled_act(
+    ui, services, an_all_excluded_theme, the_wall, a_player_shows
+):
+    """A card must not be a column of notices at one weight. Two faults here, one notice.
 
     The wall's Player cannot read the feed, and none of its theme reaches it,
     which would be two notices stacked. The card
@@ -882,6 +928,7 @@ def test_a_card_holds_one_notice_chosen_by_state_and_one_filled_act(ui, services
     said until it is mended.
     """
     services.display.activate_theme(an_all_excluded_theme.id, wall_id=the_wall.id)
+    a_player_shows(the_wall.id)
     _reads(services, the_wall, [1])
     ui.open("#walls")
     card = ui.page.locator(f"section.wall[data-wall='{the_wall.id}']")
@@ -896,9 +943,10 @@ def test_a_card_holds_one_notice_chosen_by_state_and_one_filled_act(ui, services
     assert filled.count() <= 1, "more than one filled act on one card"  # one-shot: the card has painted (the notice above)
 
 
-def test_a_card_whose_only_fault_is_its_dark_theme_says_that_one(ui, services, an_all_excluded_theme, the_wall):
+def test_a_card_whose_only_fault_is_its_dark_theme_says_that_one(ui, services, an_all_excluded_theme, the_wall, a_player_shows):
     """The paired case: with the Player reading the feed, the next notice in the order is the one said."""
     services.display.activate_theme(an_all_excluded_theme.id, wall_id=the_wall.id)
+    a_player_shows(the_wall.id)
     _reads(services, the_wall, [2, 1])
     ui.open("#walls")
     card = ui.page.locator(f"section.wall[data-wall='{the_wall.id}']")
@@ -1201,7 +1249,7 @@ def test_an_unassigned_wall_says_no_player_shows_it_and_opens_where_one_is_chose
 def test_a_client_listing_that_never_arrives_still_says_which_output_shows_the_wall(ui, services, the_wall):
     """The listing is where a client's name is; without it the wall still knows its output.
 
-    Stubbed, for the reason the unreachable-plane tests are: a server cannot be
+    Stubbed, for the reason the unreachable-Player tests are: a server cannot be
     asked to fail on purpose. Nothing else on the screen may go with it.
     """
     hall = services.clients.add_client(name="Hall Pi")

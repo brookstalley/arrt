@@ -14,12 +14,12 @@ day a sixth tool or a new action arrives with nothing exercising it.
 
 import json
 from dataclasses import replace
+from datetime import datetime
 
 import pytest
 from fakes import a_museum_holding, a_roster, a_work, a_work_list, stored_awaiting_approval, take_the_picture_away
 from scenarios import ACCEPTANCE_ROUTE, DISCOVERY_ROUTE, REFERENCE_ROUTE, REVIEW_ROUTE, Call, Transcript, connect
 
-from arrt import clock as ambient
 from arrt.library.discovery.engine import WorkList
 from arrt.mcp.registry import HELP_ACTION
 from arrt.mcp.tools import TOOLS
@@ -27,6 +27,21 @@ from arrt.persistence.discovery_records import RunStatus
 from arrt.persistence.records import RenditionKind
 from arrt.programming.display import feed_notice
 from arrt.services.container import Services
+
+
+def _services_clock() -> datetime:
+    raise AssertionError("the services' clock is read only inside a test (`_now_is_the_services`)")
+
+
+@pytest.fixture(autouse=True)
+def _now_is_the_services(shared_clock, monkeypatch):
+    """`_now` reads the services' clock (`shared_clock`), so what a test writes beside them is on their time."""
+    monkeypatch.setitem(globals(), "_services_clock", shared_clock)
+
+
+def _now() -> datetime:
+    return _services_clock()
+
 
 #: Every tool, by name, as the registry holds them. Parametrising from this is
 #: what makes a newly-registered tool arrive already covered.
@@ -342,10 +357,10 @@ async def test_a_declined_run_leaves_the_month_where_phase_one_left_it(server_ur
 
 
 async def test_the_wall_admits_that_nothing_has_reported(server_url):
-    """No display plane runs in a test, and `status` says exactly that.
+    """No Player runs in a test, and `status` says exactly that.
 
     The dangerous answer here is a cheerful one. `status` reads a heartbeat file
-    the display plane writes, one per wall; with no plane running there is
+    a Player writes, one per wall; with no Player running there is
     nothing to read, and a status that omitted the distinction would let a
     curator believe the wall is showing a theme that in fact reached no hardware
     at all.
@@ -386,7 +401,9 @@ class TestReviewingWhatDiscoveryFound:
         return a_museum_holding("The Elephants", "Swans Reflecting Elephants")
 
     @pytest.fixture
-    def services(self, store, discovery_store, wall_settings, thumbnail_settings, settings, engine, museum):
+    def services(
+        self, store, discovery_store, wall_settings, thumbnail_settings, settings, engine, museum, shared_clock, shared_ids
+    ):
         engine.result = WorkList(works=(a_work("The Elephants"), a_work("Swans Reflecting Elephants")))
         return Services.bind(
             catalogue=store,
@@ -397,6 +414,8 @@ class TestReviewingWhatDiscoveryFound:
             engine=engine,
             discovery_settings=settings.discovery_settings,
             sources=a_roster(museum),
+            now=shared_clock,
+            mint_id=shared_ids,
         )
 
     async def test_a_curator_reaches_the_pictures_from_an_intent_alone(self, server_url):
@@ -533,7 +552,7 @@ async def test_walls_and_a_themes_page_say_which_works_are_too_small_for_a_wall(
     services.display.record_heartbeat(
         wall.id,
         {
-            "reported_at": ambient.now().isoformat(timespec="seconds"),
+            "reported_at": _now().isoformat(timespec="seconds"),
             "current_work_id": None,
             "schema": {"major": 1, "minor": 2},
             "capabilities": {

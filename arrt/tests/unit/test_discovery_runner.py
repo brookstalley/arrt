@@ -21,7 +21,6 @@ import httpx
 import pytest
 from fakes import a_work, a_work_list, spent, stored_awaiting_approval, works
 
-from arrt import clock as ambient
 from arrt.library.discovery.dedup import work_dedup_key
 from arrt.library.discovery.engine import BudgetExhausted, EngineFailure, ProposedWork, WorkList, unavailable_engine
 from arrt.library.discovery.openrouter import OpenRouterClient
@@ -29,6 +28,20 @@ from arrt.library.discovery.phase_one import OpenRouterEngine
 from arrt.library.services.runner import RUN_THREAD_NAME, DiscoveryRunner
 from arrt.persistence.discovery_records import CostStatus, InitiatedBy, RunStatus, SpendCategory, Verdict
 from arrt.services.errors import ServiceError
+
+
+def _services_clock() -> datetime:
+    raise AssertionError("the services' clock is read only inside a test (`_now_is_the_services`)")
+
+
+@pytest.fixture(autouse=True)
+def _now_is_the_services(shared_clock, monkeypatch):
+    """`_now` reads the services' clock (`shared_clock`), so what a test writes beside them is on their time."""
+    monkeypatch.setitem(globals(), "_services_clock", shared_clock)
+
+
+def _now() -> datetime:
+    return _services_clock()
 
 
 def start(runner: DiscoveryRunner, intent: str = "Surrealist paintings with strong blues"):
@@ -40,7 +53,7 @@ def start(runner: DiscoveryRunner, intent: str = "Surrealist paintings with stro
 
 @pytest.mark.parametrize("found", [3, 25, 26, 200])
 def test_a_run_goes_straight_on_however_many_works_it_proposed(services, runner, engine, found):
-    """No run stops for approval (the owner's ruling 3 of 2026-10-07, #290).
+    """No run stops for approval (the owner's ruling 3 of 2026-10-07).
 
     200 is the run "you asked for Dalí and I found 200 works" was written for,
     and 26 the one the retired gate stopped at 25.
@@ -455,7 +468,7 @@ def _timing_out_engine(model: str = "deepseek/deepseek-v4-flash"):
 
 
 def test_a_phase_one_call_that_times_out_after_it_was_sent_records_a_row_whose_cost_is_unknown(services, settings):
-    """Audit-2 S5, through the runner: the run fails, and the ledger holds the call, its model and its run, at $0."""
+    """A timeout after the call was sent, through the runner: the run fails and the ledger holds the call at $0."""
     runner = DiscoveryRunner(
         services.discovery, _timing_out_engine("lab/the-model-asked"), settings.discovery_settings, spawn=lambda work: work()
     )
@@ -564,7 +577,7 @@ def test_spend_refuses_a_run_and_a_month_together_rather_than_silently_picking_o
     with pytest.raises(ServiceError) as refusal:
         runner.spend_report(run_id=run_id, year=2026, month=8)
 
-    assert "one run or about one month" in str(refusal.value)
+    assert "one Get or about one month" in str(refusal.value)
 
 
 def test_spend_refuses_half_a_month(runner):
@@ -605,7 +618,7 @@ def test_a_re_search_s_unknown_call_counts_in_its_parent_s_total(runner, service
 
 def test_spend_with_nothing_named_reports_the_current_utc_month(runner):
     """UTC, matching the boundary the provider's own credit limit resets on."""
-    now = ambient.now()
+    now = _now()
 
     report = runner.spend_report()
 

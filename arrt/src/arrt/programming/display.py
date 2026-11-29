@@ -60,13 +60,14 @@ from arrt.persistence.records import (
 from arrt.programming.clients import WallsReading
 from arrt.programming.display_state import ReportedState
 from arrt.programming.feeds import FeedPublisher, Reconciliation
-from arrt.programming.lookups import Lookups
+from arrt.programming.lookups import Clock, IdSource, Lookups, machine_now, new_id
 from arrt.programming.manifest.builder import ManifestBuild
 from arrt.programming.reports import (
     SCREEN_MEMORY,
     SCREEN_REFRESH,
     Reports,
     SizeJudgement,
+    ThemesSeen,
     Unjudged,
     WallHeartbeat,
     describe_wall_status,
@@ -114,6 +115,7 @@ __all__ = [
     "SizeJudgement",
     "ThemeCount",
     "ThemePlacement",
+    "ThemesSeen",
     "Unjudged",
     "Unset",
     "WallHeartbeat",
@@ -129,21 +131,33 @@ __all__ = [
 class DisplayService:
     """Read and write the themes, memberships, walls, scenes and feeds the walls run on, through its collaborators."""
 
-    def __init__(self, store: ProgrammingStore, library: LibraryFacade, settings: DisplaySettings) -> None:
+    def __init__(
+        self,
+        store: ProgrammingStore,
+        library: LibraryFacade,
+        settings: DisplaySettings,
+        *,
+        now: Clock = machine_now,
+        mint_id: IdSource = new_id,
+    ) -> None:
         # The store, the Library and the settings are the collaborators'; the
-        # facade keeps none of them, since none of its own rules reads one.
+        # facade keeps none of them, since none of its own rules reads one. Nor
+        # the clock and the id source: each collaborator is handed the same
+        # two, so what one stamps and mints the others stamp and mint alike.
         #: Every collaborator's wall, theme, hang and draft lookup, over the one store (`lookups.py`).
         self._lookups = Lookups(store)
         #: Everything that builds, stages and publishes a wall's feed (`feeds.py`).
-        self._feeds = FeedPublisher(store, library, settings, self._lookups)
+        self._feeds = FeedPublisher(store, library, settings, self._lookups, now=now)
         #: Themes, their membership, what hangs where, and the works kept off every wall (`themes.py`).
-        self._themes = Themes(store, library, self._lookups, self._feeds)
+        self._themes = Themes(store, library, self._lookups, self._feeds, now=now, mint_id=mint_id)
         #: Walls, their settings, and what each shows now (`walls.py`).
-        self._walls = Walls(store, settings, self._lookups, self._feeds, self._themes)
+        self._walls = Walls(store, settings, self._lookups, self._feeds, self._themes, now=now, mint_id=mint_id)
         #: Scenes (`scenes.py`).
-        self._scenes = Scenes(store, library, settings, self._lookups, self._feeds, self._themes, self._walls)
+        self._scenes = Scenes(
+            store, library, settings, self._lookups, self._feeds, self._themes, self._walls, now=now, mint_id=mint_id
+        )
         #: What each wall's Player reports, and what is answered from it (`reports.py`).
-        self._reports = Reports(store, settings, self._lookups, self._feeds, self._themes, self._scenes)
+        self._reports = Reports(store, settings, self._lookups, self._feeds, self._themes, self._walls, self._scenes, now=now)
 
     # -- reads: themes --------------------------------------------------------
 
@@ -196,6 +210,10 @@ class DisplayService:
     def survey_themes(self) -> Sequence[ThemePlacement]:
         """Every theme with every wall showing it."""
         return self._themes.survey_themes()
+
+    def read_themes(self) -> ThemesSeen:
+        """Every theme, the walls hanging it, who shows each and its sizes, from one reading (`Reports.read_themes`)."""
+        return self._reports.read_themes()
 
     def theme_counts(self, work_ids: Iterable[str], *, selected: str | None = None) -> Sequence[ThemeCount]:
         """Every theme, by name, with how many of `work_ids` it holds."""
@@ -340,8 +358,8 @@ class DisplayService:
         return self._reports.survey_wall_status()
 
     def read_wall_reports(self) -> WallsReading:
-        """Every wall's report, who shows it and every Player's, each file read once (`WallsReading`)."""
-        return self._reports.read_wall_reports()
+        """Every wall's report, who shows it and every Player's, each file read once (`Walls.read_wall_reports`)."""
+        return self._walls.read_wall_reports()
 
     # -- writes: what the wall shows now ---------------------------------------
 
@@ -479,3 +497,7 @@ class DisplayService:
     def reconcile(self, work_ids: Iterable[str] | None = None, *, cause: str = "startup") -> Reconciliation:
         """Make every published feed agree with what the Library will show (`FeedPublisher.reconcile`)."""
         return self._feeds.reconcile(work_ids, cause=cause)
+
+    def feeds_over_bound(self) -> Mapping[str, int]:
+        """Each wall held back because its next feed was over the bound, with its size (`FeedPublisher.feeds_over_bound`)."""
+        return self._feeds.feeds_over_bound()

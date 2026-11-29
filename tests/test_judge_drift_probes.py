@@ -153,7 +153,7 @@ def test_a_listed_probe_that_skipped_is_not_excused_because_it_never_ran(tmp_pat
 
 
 def test_a_run_in_which_nothing_ran_fails_even_though_every_probe_is_listed(tmp_path, tests_root):
-    """The #150 shape: every probe skipped. Listing them all must not turn that green."""
+    """Every probe skipped, as a job whose probes all need a key does: listing them all must not turn that green."""
     report = _report(tmp_path, (ARTIC_CLASS, BAD, "skipped"), (ARTIC_CLASS, GOOD, "skipped"))
     rows = [_row(), _row(f"{ARTIC}::{GOOD}")]
 

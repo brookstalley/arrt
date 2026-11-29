@@ -188,8 +188,8 @@ ART_CATALOGUE: Final = ToolRecord(
     name="art_catalogue",
     title="Art Library",
     summary=(
-        "Read and manage the works already accepted into the Library. Two actions reach outside the machine: "
-        "retry_acquisition queues a fetch from a museum, and set_mat_color asks a vision model when given no colour."
+        "Read and manage the Library's works. Two actions reach outside the machine: "
+        "retry_acquisition fetches from a museum, and set_mat_color asks a vision model when given no colour."
     ),
     read_only=False,
     destructive=False,
@@ -274,7 +274,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="get",
-            description="Return one work in full, with its artist resolved and where it stands in the acquisition queue.",
+            description="Return one work in full, with its artist and its place in the fetch queue.",
             example="art_catalogue(action='get', artwork_id='<an artwork_id from action=list>')",
             params=(_ARTWORK_ID,),
             tips=(
@@ -299,7 +299,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="archive",
-            description="Take a work out of circulation, keeping its record, its sources and its mat history.",
+            description="Take a work out of circulation, keeping its record, sources and mats.",
             example="art_catalogue(action='archive', artwork_id='<an artwork_id from action=list>')",
             params=(_ARTWORK_ID,),
             tips=(
@@ -316,10 +316,10 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="retry_acquisition",
-            # Changed 2026-10-02 from fetching in the call to queueing: a breaking
-            # description change by `api-contract.md` § Versioning, announced
-            # with the plan that made it (`build-plan-after-review.md` Chunk 02).
-            description="Queue the work's picture to be fetched again, first in line, and return at once.",
+            # The call queues the fetch rather than doing it: that is what "Returns at
+            # once" says, and a description change like it is breaking by
+            # `api-contract.md` § Versioning.
+            description="Fetch a work's picture again, first in line. Returns at once.",
             example="art_catalogue(action='retry_acquisition', artwork_id='<an artwork_id from action=list>')",
             params=(_ARTWORK_ID, _SOURCE_ID),
             tips=(
@@ -340,7 +340,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="queue",
-            description="Return the fetch queue's pause, if any, and the works still in line, in the order tried.",
+            description="Return the fetch queue's pause, if any, and the works in line, in order.",
             example="art_catalogue(action='queue')",
             params=(_LIMIT, _OFFSET),
             tips=(
@@ -352,7 +352,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="failures",
-            description="List why the queue's fetches failed, one row per cause with how many, or one cause's works.",
+            description="List why fetches failed, one row per cause with how many, or one cause's works.",
             example="art_catalogue(action='failures')",
             params=(_CAUSE_TO_LIST, _LIMIT, _OFFSET),
             tips=(
@@ -368,7 +368,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="retry_failures",
-            description="Queue every work that failed for one cause to be fetched again, and return at once.",
+            description="Fetch again every work that failed for one cause. Returns at once.",
             example="art_catalogue(action='retry_failures', cause='<a cause from action=failures>')",
             params=(_CAUSE_TO_RETRY,),
             tips=(
@@ -381,7 +381,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="set_mat_color",
-            description="Set the mat colour a work is shown against, or ask the vision model to choose one again.",
+            description="Set a work's mat colour, or ask the vision model to choose one.",
             example="art_catalogue(action='set_mat_color', artwork_id='<an artwork_id from action=list>', hex_rgb='#27285b')",
             params=(_ARTWORK_ID, _HEX_RGB, _MAT_PRESET),
             tips=(
@@ -443,10 +443,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="regenerate",
-            description=(
-                "Make a work's presentation master (its copy for the walls) from the picture it holds, "
-                "and give it a mat colour if it has none."
-            ),
+            description="Make a work's copy for the walls from its picture, and a mat colour if it has none.",
             example="art_catalogue(action='regenerate', artwork_id='<an artwork_id from action=list>')",
             params=(_ARTWORK_ID, _FORCE),
             tips=(
@@ -473,7 +470,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="topics",
-            description="List every topic the Library's works in circulation are in, by kind, with how many works.",
+            description="List every topic the Library's works are in, by kind, with how many works.",
             example="art_catalogue(action='topics')",
             params=(),
             tips=(
@@ -543,6 +540,55 @@ ART_CATALOGUE: Final = ToolRecord(
                 ),
             ),
         ),
+        Action(
+            name="artists",
+            description="List the Library's artists by surname, with how many works each holds.",
+            example="art_catalogue(action='artists', q='monet')",
+            params=(
+                Param(
+                    name="q",
+                    type="string",
+                    description="Only artists whose name contains this, ignoring case and accents. Omit for every one.",
+                ),
+            ),
+            tips=(
+                (
+                    "Only artists with a work in circulation; held counts those works. An artist's artist_id is what "
+                    "action='artist' and action='list' take."
+                ),
+                (
+                    "pictured_artwork_id is the work the browser's Artists index pictures them by, their first "
+                    "accepted work with a picture; null when no work of theirs has one."
+                ),
+            ),
+        ),
+        Action(
+            name="artist",
+            description="Return one Library artist, with how many works they hold.",
+            example="art_catalogue(action='artist', artist_id='<an artist_id from action=artists>')",
+            params=(
+                Param(
+                    name="artist_id",
+                    type="string",
+                    description="The artist's id in the Library, as a work's artist carries it.",
+                    required=True,
+                ),
+            ),
+            tips=("Read from the Library alone; art_discovery(action='artist') is what Wikidata knows of them.",),
+        ),
+        Action(
+            name="mat",
+            description="Return a work's mat, the presets, and what deriving one would give.",
+            example="art_catalogue(action='mat', artwork_id='<an artwork_id from action=list>')",
+            params=(_ARTWORK_ID,),
+            tips=(
+                (
+                    "Records nothing and spends nothing. derived_hex_rgb is what set_mat_color with preset='derived' "
+                    "would record; null when the work has no readable picture to derive it from."
+                ),
+                "current is null while the work has no mat; its method says who chose it.",
+            ),
+        ),
     ),
 )
 
@@ -553,9 +599,7 @@ ART_CATALOGUE: Final = ToolRecord(
 #: it governed both — telling a model that omitting `run_id` prices a new question
 #: on the four actions where omitting it is simply an error. What each action does
 #: with it belongs in that action's own description and tips, which `help` shows.
-_RUN_ID_DESCRIPTION = (
-    "A discovery run's id (a Get, in the curator's browser), as returned by action='start' or action='list_runs'."
-)
+_RUN_ID_DESCRIPTION = "A Get's id, as returned by action='start', action='get', action='resolve_images' or action='list_runs'."
 
 #: One description for every art_discovery action taking an item, because the
 #: wire schema publishes only the first declaration of a name.
@@ -593,7 +637,7 @@ ART_DISCOVERY: Final = ToolRecord(
     #: curator should call it that (`information-architecture.md` § Vocabulary).
     summary=(
         "Propose and resolve new works. The only tool that spends money in amounts worth pricing first. "
-        "Each run is what the curator's browser calls a Get, at #get/<run_id>; say Get, not run or search, to them."
+        "The names say run_id and list_runs; the curator's browser calls each one a Get, at #get/<run_id>: say Get to them."
     ),
     read_only=False,
     destructive=True,
@@ -601,7 +645,7 @@ ART_DISCOVERY: Final = ToolRecord(
     actions=(
         Action(
             name="estimate",
-            description="Price a discovery run before starting it, or price resolving one that has already found works.",
+            description="Price a Get before starting it, or price resolving one that has found works.",
             example="art_discovery(action='estimate')",
             params=(_OPTIONAL_RUN_ID,),
             tips=(
@@ -611,21 +655,21 @@ ART_DISCOVERY: Final = ToolRecord(
                 ),
                 (
                     "With no run_id the answer covers phase 1 — one model call and its search allowance. With a "
-                    "run_id it is that run's stored phase-2 figure."
+                    "run_id it is that Get's stored phase-2 figure."
                 ),
                 (
                     "Both figures are bounded rather than typical: they price the whole search allowance, because a "
-                    "number a run may freely exceed is not an estimate."
+                    "number a Get may freely exceed is not an estimate."
                 ),
                 (
                     "`tier` is the figure as the curator sees it before acting: free, $ (under $0.05), $$ (under "
-                    "$0.50) or $$$. Starting the run is the approval; nothing stops to ask."
+                    "$0.50) or $$$. Starting the Get is the approval; nothing stops to ask."
                 ),
             ),
         ),
         Action(
             name="start",
-            description="Begin a discovery run from an intent. Returns a handle at once; the work happens behind it.",
+            description="Begin a Get from an intent. Returns a handle at once.",
             example="art_discovery(action='start', intent='Surrealist paintings with strong blues')",
             params=(
                 Param(
@@ -637,91 +681,91 @@ ART_DISCOVERY: Final = ToolRecord(
             ),
             tips=(
                 (
-                    "This returns immediately with a run_id and does not wait for the run. Poll action='status' "
+                    "This returns immediately with a run_id and does not wait for the Get. Poll action='status' "
                     "with that id, which holds until something changes rather than answering straight away."
                 ),
                 (
-                    "Starting is the approval: a run goes from its work list straight on to finding images, "
+                    "Starting is the approval: a Get goes from its work list straight on to finding images, "
                     "however many works it proposed. Price it first with action='estimate'."
                 ),
                 (
-                    "Works the curator has already rejected are skipped rather than proposed again, so a run may "
+                    "Works the curator has already rejected are skipped rather than proposed again, so a Get may "
                     "return fewer works than the intent would suggest."
                 ),
             ),
         ),
         Action(
             name="status",
-            description="Report where a run has got to, holding until that changes if it is still being worked on.",
+            description="Report where a Get is, holding until that changes while it is worked on.",
             example="art_discovery(action='status', run_id='<a run_id from action=start>')",
             params=(_RUN_ID,),
             tips=(
                 (
-                    "The call holds for up to 45 seconds while a run is being worked on, and answers immediately "
+                    "The call holds for up to 45 seconds while a Get is being worked on, and answers immediately "
                     "when it is waiting for you or has ended. Call it again to keep watching."
                 ),
                 (
-                    "The state itself says how a run ended: 'completed', 'failed', 'halted_by_budget' (out of "
+                    "The state itself says how a Get ended: 'completed', 'failed', 'halted_by_budget' (out of "
                     "money — stop, do not retry), 'declined', 'cancelled', or 'interrupted' (the process was "
-                    "restarted underneath it — simply run it again)."
+                    "restarted underneath it — simply start it again)."
                 ),
             ),
         ),
         Action(
             name="approve",
-            description="Accept a run's work list and its price, letting it proceed to finding images.",
+            description="Accept a Get's work list and its price, letting it find images.",
             example="art_discovery(action='approve', run_id='<a run_id awaiting approval>')",
             params=(_RUN_ID,),
             tips=(
                 (
-                    "Only a run in 'awaiting_approval' can be approved, and no run stops there now: only one "
+                    "Only a Get in 'awaiting_approval' can be approved, and no Get stops there now: only one "
                     "stored there before asking became the approval. Check action='status' first."
                 ),
             ),
         ),
         Action(
             name="decline",
-            description="Refuse a run's work list. The run ends and phase 2 never spends.",
+            description="Refuse a Get's work list. The Get ends and phase 2 never spends.",
             example="art_discovery(action='decline', run_id='<a run_id awaiting approval>')",
             params=(_RUN_ID,),
             tips=(
                 (
                     "Declining is not the same as cancelling: it is a judgement on the work list, and it is "
-                    "available only for a run stored waiting for one before asking became the approval."
+                    "available only for a Get stored waiting for one before asking became the approval."
                 ),
             ),
         ),
         Action(
             name="cancel",
-            description="Stop a run wherever it has got to. Money already spent stays recorded.",
+            description="Stop a Get wherever it is. Money spent stays recorded.",
             example="art_discovery(action='cancel', run_id='<a run_id from action=list_runs>')",
             params=(_RUN_ID,),
             tips=(
                 (
-                    "Available from every state a run can still leave, including a run stored waiting for "
-                    "approval — wanting a run gone is a different thing from declining what it found."
+                    "Available from every state a Get can still leave, including a Get stored waiting for "
+                    "approval — wanting a Get gone is a different thing from declining what it found."
                 ),
-                "A run that has already ended cannot be cancelled; the refusal names how it ended.",
+                "A Get that has already ended cannot be cancelled; the refusal names how it ended.",
             ),
         ),
         Action(
             name="resolve_images",
             # Changed 2026-10-02: wanted works include works with no scan at all,
             # which `art_review(action='want')` sends here (`api-contract.md`).
-            description="Look again for images of wanted works, with or without a scan. Returns a handle at once.",
+            description="Look again for images of wanted works. Returns a handle at once.",
             example="art_discovery(action='resolve_images', work_ids=['<a work_id from art_review action=list_wanted>'])",
             params=(
                 Param(
                     name="work_ids",
                     type="array",
                     items="string",
-                    description="The candidate works to re-search, by id. They must all come from the same discovery run.",
+                    description="The candidate works to re-search, by id. They must all come from the same Get.",
                     required=True,
                 ),
             ),
             tips=(
                 (
-                    "This is a run like any other: it returns a run_id, and action='status', action='cancel' and "
+                    "This is a Get like any other: it returns a run_id, and action='status', action='cancel' and "
                     "action='spend' all take it."
                 ),
                 (
@@ -729,11 +773,11 @@ ART_DISCOVERY: Final = ToolRecord(
                     "submitting the same ids twice would search twice for one result."
                 ),
                 (
-                    "The works must all come from one discovery run, because a re-search hangs its cost on the "
-                    "intent that proposed them. Start one re-search per originating run."
+                    "The works must all come from one Get, because a re-search hangs its cost on the "
+                    "intent that proposed them. Start one re-search per originating Get."
                 ),
                 (
-                    "What this costs rolls up into the originating run's figure, so action='spend' on that run "
+                    "What this costs rolls up into the originating Get's figure, so action='spend' on that Get "
                     "still answers what asking for it cost altogether."
                 ),
                 (
@@ -744,7 +788,7 @@ ART_DISCOVERY: Final = ToolRecord(
         ),
         Action(
             name="get",
-            description="Get works chosen by their Wikidata items, as one run that looks for their images. Returns at once.",
+            description="Get works by their Wikidata items, as one Get that finds their images. Returns at once.",
             example="art_discovery(action='get', qids=['Q45585'])",
             params=(
                 Param(
@@ -768,10 +812,10 @@ ART_DISCOVERY: Final = ToolRecord(
                 (
                     "An item the library already holds, one a Get under way is already looking for, one waiting "
                     "in To review, and one Wikidata has no work for are skipped and listed under `skipped`, not "
-                    "refused. When every item is skipped no run starts and `run_id` is null."
+                    "refused. When every item is skipped no Get starts and `run_id` is null."
                 ),
                 (
-                    "The run is like any other: action='status' and action='cancel' take its run_id, and its works "
+                    "The Get is like any other: action='status' and action='cancel' take its run_id, and its works "
                     "are judged with art_review. Accepting one records the item on the new work."
                 ),
                 (
@@ -783,12 +827,12 @@ ART_DISCOVERY: Final = ToolRecord(
         ),
         Action(
             name="look",
-            description="Show what every image source holds of a work, by its Wikidata item, before any Get.",
+            description="Show what every image source holds of a work, by its Wikidata item.",
             example="art_discovery(action='look', qid='Q20267229')",
             params=(_ITEM,),
             tips=(
                 (
-                    "This spends nothing and records nothing: no run starts. Each source is asked what a Get would "
+                    "This spends nothing and records nothing: no Get starts. Each source is asked what a Get would "
                     "ask, and its finds are judged as a Get judges them, so the pictures are what a Get would find."
                 ),
                 (
@@ -904,32 +948,32 @@ ART_DISCOVERY: Final = ToolRecord(
         ),
         Action(
             name="list_runs",
-            description="List discovery runs, newest first, optionally narrowed to one state or kind.",
+            description="List Gets, newest first, optionally narrowed to one state or kind.",
             example="art_discovery(action='list_runs', status='resolving_images')",
             params=(
                 Param(
                     name="status",
                     type="string",
-                    description="Restrict to runs in this state. Omit to list every run.",
+                    description="Restrict to Gets in this state. Omit to list every Get.",
                     choices=tuple(member.value for member in RunStatus),
                 ),
                 Param(
                     name="kind",
                     type="string",
-                    description="Restrict to first-time discovery runs, re-searches or Gets. Omit for all.",
+                    description="Restrict to Gets from an intent, re-searches or Gets of chosen items. Omit for all.",
                     choices=tuple(member.value for member in RunKind),
                 ),
                 Param(
                     name="awaiting",
                     type="boolean",
-                    description="Only runs holding works that found an image and await a verdict: what is left to review.",
+                    description="Only Gets holding works that found an image and await a verdict: what is left to review.",
                 ),
             ),
-            tips=("Listings carry the fields needed to choose; use action='status' for one run in full.",),
+            tips=("Listings carry the fields needed to choose; use action='status' for one Get in full.",),
         ),
         Action(
             name="spend",
-            description="Report what one run cost, or what a whole calendar month cost.",
+            description="Report what one Get cost, or what a calendar month cost.",
             example="art_discovery(action='spend', run_id='<a run_id>')",
             params=(
                 _OPTIONAL_RUN_ID,
@@ -949,8 +993,8 @@ ART_DISCOVERY: Final = ToolRecord(
             ),
             tips=(
                 (
-                    "A run's figure includes every re-search descended from it, which is what 'what did asking "
-                    "for this cost' means once spend is spread across a chain of runs."
+                    "A Get's figure includes every re-search descended from it, which is what 'what did asking "
+                    "for this cost' means once spend is spread across a chain of Gets."
                 ),
                 (
                     "Months are UTC calendar months, matching the boundary the provider's own credit limit "
@@ -964,7 +1008,7 @@ ART_DISCOVERY: Final = ToolRecord(
             # provenance, and one action name meaning two things across tools
             # would be read as one.
             name="source_plugins",
-            description="List every installed image source plugin, most preferred first, and whether it loaded.",
+            description="List the installed source plugins, most preferred first, and whether each loaded.",
             example="art_discovery(action='source_plugins')",
             tips=(
                 "Each plugin names the package and version it came from, and what it provides.",
@@ -981,6 +1025,32 @@ ART_DISCOVERY: Final = ToolRecord(
                     "interface_version is the plugin interface this Arrt provides; a plugin whose api_major "
                     "differs is refused by name."
                 ),
+            ),
+        ),
+        Action(
+            name="source_yields",
+            description="Count what each source plugin has given the Library.",
+            example="art_discovery(action='source_yields')",
+            tips=(
+                (
+                    "offered: distinct images it offered, one turned down included; chosen: held works whose primary "
+                    "source it is; only_here: of those, works no other source offered; median_long_edge in pixels."
+                ),
+                "Counted again from the records on every call, so it survives a restart and is never a ranking.",
+            ),
+        ),
+        Action(
+            name="budget",
+            description="Return what is left of this month's budget, from the provider's key.",
+            example="art_discovery(action='budget')",
+            tips=(
+                (
+                    "state: known (the key's own limit), configured (no limit on the key; the household's budget "
+                    "less what the provider counts as spent), uncapped, not_configured (no key: nothing spends) or "
+                    "unavailable. Amounts are decimal strings; note says why a figure is missing."
+                ),
+                "Up to a minute old and for display only: the provider's refusal at its limit is what stops spending.",
+                "tiers are where an estimate's tier changes: under cents_below_usd is $, under dimes_below_usd $$.",
             ),
         ),
     ),
@@ -1032,13 +1102,13 @@ ART_REVIEW: Final = ToolRecord(
     actions=(
         Action(
             name="list_works",
-            description="Page through a run's works, each with the image standing for it.",
+            description="Page through a Get's works, each with the image standing for it.",
             example="art_review(action='list_works', run_id='<a run_id from art_discovery(action=list_runs)>')",
             params=(
                 Param(
                     name="run_id",
                     type="string",
-                    description="Which run's works to review, as returned by art_discovery(action='list_runs').",
+                    description="Which Get's works to review, as returned by art_discovery(action='list_runs').",
                     required=True,
                 ),
                 Param(
@@ -1051,7 +1121,7 @@ ART_REVIEW: Final = ToolRecord(
                 Param(
                     name="offset",
                     type="integer",
-                    description="How many works to skip, for paging through a large run.",
+                    description="How many works to skip, for paging through a large Get.",
                     minimum=0,
                 ),
             ),
@@ -1070,7 +1140,7 @@ ART_REVIEW: Final = ToolRecord(
                 ),
                 (
                     "Read `provenance` on every row. `proposed` is a work the model named for this intent; "
-                    "`offered` is one the museum volunteered by an artist the run named but could not "
+                    "`offered` is one the museum volunteered by an artist the Get named but could not "
                     "confirm a work for. An offered row carries the museum's own title and attribution "
                     "verbatim and is never the work that was asked for — its `rationale` says which artist "
                     "produced it and how many works that artist has there."
@@ -1245,7 +1315,7 @@ ART_REVIEW: Final = ToolRecord(
         ),
         Action(
             name="list_wanted",
-            description="List every wanted work across runs, newest run first.",
+            description="List every wanted work across Gets, newest Get first.",
             example="art_review(action='list_wanted')",
             tips=(
                 ("scans_turned_down counts the scans the curator turned down. wikidata_qid is null " "when no item is known."),
@@ -1530,6 +1600,19 @@ ART_THEME: Final = ToolRecord(
                 _POSITION,
             ),
             retired=_WORK_ID_IS_ARTWORK_ID,
+        ),
+        Action(
+            name="placements",
+            description="Return every theme holding a work, the walls hanging each, and whether it is kept off walls.",
+            example="art_theme(action='placements', artwork_id='<an artwork_id>')",
+            params=(Param(name="artwork_id", type="string", description="The work to place.", required=True),),
+            tips=(
+                (
+                    "Selections are included (theme.hidden): a selection is how one work hangs on a wall by itself. "
+                    "excluded_at is when the work was kept off every wall, null when it may go on walls."
+                ),
+                "Refused for a work the Library does not hold.",
+            ),
         ),
     ),
     moved=MOVED_FROM_THEME,
@@ -2466,7 +2549,7 @@ _WATCH_FIELDS = (
         name="monthly_cap_usd",
         type="string",
         description=(
-            "What its runs may spend in a calendar month (UTC), in dollars, such as 2.50. It cannot be more than "
+            "What its Gets may spend in a calendar month (UTC), in dollars, such as 2.50. It cannot be more than "
             "the unattended allowance. Empty leaves only the allowance."
         ),
     ),

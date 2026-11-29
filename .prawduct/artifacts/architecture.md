@@ -337,9 +337,18 @@ convenience would otherwise make that split a migration.
 > store's lock, so an act that arrives during one waits for it. Measured in-process on
 > one machine, seven passes after a warm one, with nothing to fix: about 0.4 s a pass at
 > 2,000 works and 1.1 to 2.5 s at
-> 5,000, most of it the per-work lookups, whose batching is left to a later part. A
+> 5,000, most of it the per-work lookups. A
 > lost event now delays an update by at most about half an hour, not until the next
-> start.)*
+> start.)* *(Since audit wave 3, 2026-11-25, the lookups are batched:
+> `LibraryFacade.playable` answers a set of works in five statements, six when any
+> of them has an artist, at any size, where it sent about ten a work
+> (`arrt/src/arrt/library/facade.py`, `held_works` in
+> `arrt/src/arrt/library/services/catalogue.py`). Measured the same way, old and new
+> taking turns on one seeded file, median (worst): 2,000 works on 4 walls 629 (739) →
+> 250 (432) ms; 5,000 on 4, 1,059 (1,292) → 368 (577); 2,000 on 12, 845 (2,466) → 568
+> (638); 5,000 on 12, 3,454 (6,599) → 1,534 (2,555), the machine loaded throughout.
+> What is left of a pass is outside the store: each wall's feed read and the works'
+> readiness, in `arrt/src/arrt/programming/feeds.py`. The cadence is unchanged.)*
 >
 > **Status 2026-10-10 (wave 4g): still `in-transition`, for rule 3 only.** The
 > `retire_directives` migration (`persistence/migrations.py`) drops the
@@ -465,7 +474,8 @@ network.
   MCP streamable-HTTP endpoint. All three are thin bindings over one service layer
   (`project-preferences.md`, Critic-enforced). **Ask's agent is a fourth binding
   (2026-10-08, `arrt/ask/`)**: a LangChain loop in the server process, offered
-  the MCP tool definitions and calling the MCP `dispatch` on a worker thread, so
+  the MCP tool definitions and calling the MCP `dispatch` on a thread of Ask's own
+  pool (§ Cross-Cutting Runtime Concerns), so
   it reaches the services exactly as an MCP client does and owns no operation
   logic. Its threads live in memory, the server's only in-memory conversational
   state; a restart forgets them.
@@ -1444,6 +1454,21 @@ on whatever Frame someone owns. See `operational-spec.md` § Configuration.
 API keys are the server's alone. A Player holds its client token and its own
 device credentials (the television's pairing token), which are device state and
 live on its host.
+
+**Threads, and how many of each thing run at once.** The service layer is
+synchronous and reached from threads: the HTTP handlers on Starlette's worker
+threads; MCP's tool calls on a pool of MCP's own, `MCP_CALL_THREADS` (16), and
+Ask's tool calls and taste reads on Ask's, `ASK_CALL_THREADS` (8), so a hold on
+one surface never takes a thread from the other
+(`arrt/src/arrt/services/threads.py`; since audit wave 3, 2026-11-25, where both
+shared asyncio's default executor); and the background threads (the scheduler,
+the acquisition queue, the topic sweep, each Get). A call that finds its pool full
+waits its turn, first come first served, and the journal says so once a call
+(`tool_call.queued`). A look's preview fetches are bounded process-wide,
+`PREVIEW_FETCHES_AT_ONCE` (48), the rest waiting in order
+(`arrt/src/arrt/library/services/look.py`, `look.pictures_wait`). Every one of
+these reaches the one catalogue connection behind its reentrant lock, so the
+pools bound how many wait there, not how many run in it.
 
 **Environment parity.** The server runs unmodified on a developer Mac: it is a
 FastAPI app over a filesystem and an HTTP client, and its container image runs

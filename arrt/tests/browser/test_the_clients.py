@@ -25,6 +25,7 @@ from datetime import timedelta
 
 import httpx
 import pytest
+from fixed_instant import A_FIXED_NOON
 
 # At import time, not in a fixture. A marker deselection still *collects* this
 # module, so the default run — which does not install the browser group — has to
@@ -38,6 +39,7 @@ from playwright.sync_api import expect
 
 from arrt import clock as ambient
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
+from arrt.services.errors import ServiceError
 
 #: A report of two outputs. `reported_at` is stamped when `report` writes it,
 #: never at import: one older than three heartbeats says nothing about now, and
@@ -147,8 +149,7 @@ def test_the_page_opens_with_its_name_its_facts_and_its_toolbar(ui, services, se
     assert "page-facts" in tags[1]
     assert "page-toolbar" in tags[2]
     assert "table-scroll" in tags[3]
-    # The one with a token and no report is waited for, and the line says so
-    # (audit 2026-11-19, finding 2).
+    # The one with a token and no report is waited for, and the line says so.
     expect(view.locator(".page-facts")).to_have_text("2 Players · 1 reporting · waiting for 1 to report", use_inner_text=True)
     expect(view.locator("thead th")).to_have_text(["Player", "Status", "Screens", "Label panel", "Settings"])
 
@@ -259,9 +260,9 @@ def test_adding_a_player_shows_its_token_once_with_what_to_do_with_it(ui, servic
     note = ui.page.locator(".token-once")
     expect(note).to_contain_text("the only time it is shown", use_inner_text=True)
     # In the Player's own settings page's words, not the environment variables
-    # behind them (audit 2026-11-19, F6): its fields are *Token* and *Server
-    # address* (the Player renamed them from *Client token* and *Server ›
-    # Address* in its own audit wave; the old names would send nobody anywhere).
+    # behind them: its fields are *Token* and *Server
+    # address* (the old names, *Client token* and *Server › Address*, would send
+    # nobody anywhere).
     expect(note).to_contain_text("put this token in Token, and", use_inner_text=True)
     expect(note).to_contain_text(
         f"this server's address in Server address, as that Player reaches it — from this browser, {server_url}.",
@@ -372,8 +373,7 @@ def test_a_player_that_has_not_reported_says_so_in_words(ui, services, hall):
     services.access.issue(hall.id)
     open_players(ui)
 
-    # Waiting for it, with what it waits on (audit 2026-11-19, finding 2): it
-    # was "Never reported", which read as a fault on the evening it was added.
+    # Waiting for it, with what it waits on: not "Never reported", which reads as a fault on the evening it was added.
     # Two lines, the state and what it waits on: a pattern over the raw text, which a string would fold into one.
     expect(cell(ui, hall, "Status")).to_have_text(
         re.compile(
@@ -414,15 +414,16 @@ def test_a_report_is_listed_screen_by_screen_with_its_age(ui, services, settings
     expect(wall).to_have_attribute("href", f"#walls?wall={the_wall.id}")
 
 
-def test_a_report_older_than_three_heartbeats_says_nothing_about_now(ui, services, settings, hall, the_wall):
+@pytest.mark.at_a_fixed_instant(A_FIXED_NOON)
+def test_a_report_older_than_three_heartbeats_says_nothing_about_now(ui, services, settings, hall, the_wall, shared_clock):
     """A Player that stopped leaves its last report saying "connected" for ever.
 
     So past the threshold Players says the screen is not known now, and Walls,
     reading the same threshold, never says "Shown by" for it: the two pages agree
-    on one report, in the same words for its age (#295).
+    on one report, in the same words for its age.
     """
     services.access.issue(hall.id)
-    old = ambient.now() - timedelta(days=5)
+    old = shared_clock() - timedelta(days=5)
     report(settings, hall, TWO_OUTPUTS | {"reported_at": old.isoformat(timespec="seconds")})
     services.clients.assign_wall(the_wall.id, client_id=hall.id, output="hdmi-a-1")
     open_players(ui)
@@ -446,10 +447,11 @@ def test_a_report_older_than_three_heartbeats_says_nothing_about_now(ui, service
     expect(line).not_to_contain_text("Shown by", use_inner_text=True)
 
 
-def test_a_report_just_inside_the_threshold_still_speaks_for_now(ui, services, settings, hall, the_wall):
+@pytest.mark.at_a_fixed_instant(A_FIXED_NOON)
+def test_a_report_just_inside_the_threshold_still_speaks_for_now(ui, services, settings, hall, the_wall, shared_clock):
     """The paired case: two minutes old is a report, not a stopped Player."""
     services.access.issue(hall.id)
-    recent = ambient.now() - timedelta(minutes=2)
+    recent = shared_clock() - timedelta(minutes=2)
     report(settings, hall, TWO_OUTPUTS | {"reported_at": recent.isoformat(timespec="seconds")})
     services.clients.assign_wall(the_wall.id, client_id=hall.id, output="hdmi-a-1")
     open_players(ui)
@@ -473,6 +475,23 @@ def test_a_report_that_cannot_be_read_is_said_to_be_one(ui, services, settings, 
     expect(status).to_contain_text("Its last report could not be read: ", use_inner_text=True)
     expect(cell(ui, hall, "Screens")).to_have_text("Not known: its last report could not be read.", use_inner_text=True)
     expect(row(ui, hall)).not_to_contain_text("Not reported yet", use_inner_text=True)
+
+
+def test_a_player_whose_reports_are_refused_says_so_with_the_servers_words(ui, services, hall):
+    """Its first report refused: a trouble with what it was told, never "waiting for its first report"."""
+    services.access.issue(hall.id)
+    refused = {**TWO_OUTPUTS, "reported_at": ambient.now().isoformat(), "outputs": [{"name": "hdmi-a-1", "kind": "hdmi"}]}
+    with pytest.raises(ServiceError):
+        services.clients.record_heartbeat(hall.id, refused)
+    open_players(ui)
+
+    status = cell(ui, hall, "Status")
+    expect(status).to_have_text(starting("▲ Report unreadable"), use_inner_text=True)
+    expect(status).to_contain_text(
+        "Its last report could not be read: output 0: 'kind' is one of frame, framebuffer.", use_inner_text=True
+    )
+    expect(cell(ui, hall, "Screens")).to_have_text("Not known: its last report could not be read.", use_inner_text=True)
+    expect(row(ui, hall)).not_to_contain_text("Once it is running with its token", use_inner_text=True)
 
 
 def test_a_report_of_no_outputs_says_so_and_lists_none(ui, services, settings, hall):

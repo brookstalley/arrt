@@ -23,8 +23,8 @@
  * and a curator's bookmark keep working.
  *
  * **Its words are the household's** (§ Vocabulary): a Player reports for a
- * wall. The server's own sentences, which name the file they read, "the display
- * plane" and the heartbeat, are debug's (ruling 1 of 2026-10-11).
+ * wall. The server's own sentences, which name the file they read and the
+ * heartbeat, are debug's (ruling 1 of 2026-10-11).
  *
  * **One report panel per wall.** The reading became one per wall because a
  * single observation for an installation with two rooms cannot name the room
@@ -34,10 +34,10 @@
  * replace.
  */
 
-import { number } from "../core/counting.js";
+import { agreePartitive, counted, number } from "../core/counting.js";
 import { api } from "../core/api.js";
 import { facts } from "../core/badges.js";
-import { ago, dated } from "../core/dates.js";
+import { ago, dated, inWords } from "../core/dates.js";
 import { GLYPHS } from "../core/glyphs.js";
 import { outputCell, screenName } from "../core/outputs.js";
 import { museumName, PLUGIN_STATE_WORDS } from "../core/providers.js";
@@ -60,12 +60,12 @@ function details(...children) {
   return el("details", { class: "raw-details" }, [el("summary", { text: "Details" }), ...inside]);
 }
 
-/* The display plane's own report, whatever it chose to put in it.
+/* A Player's own report, whatever it chose to put in it.
  *
  * Rendered generically rather than as named rows, and that is the design rather
  * than laziness: `reported_at` is the only key the observability strategy makes
  * contract, and everything else is explicitly the writer's to shape. Naming TV
- * connectivity and panel state here would invent a second contract that plane
+ * connectivity and panel state here would invent a second contract a Player
  * never agreed to — and a writer that spelled one differently would drop off the
  * panel in silence, which is the failure the one named key exists to prevent.
  *
@@ -195,8 +195,8 @@ function heartbeatPanel(wall, titles) {
   // selector that means *a wall's panel* rather than *any panel on this screen* —
   // the backup, the sources and the picture store are panels too.
   return el("div", { class: "panel wall-reading" }, [
-    // The wall's own name is the heading. "The display plane" was right while
-    // there was one of it, and is a sentence that silently becomes wrong.
+    // The wall's own name is the heading. "The Player" would be a sentence that
+    // silently becomes wrong once there is more than one wall.
     el("h2", {}, [name]),
     // The server's state for the wall, the same one Walls draws its badge from.
     wallStateLine(shown, waiting),
@@ -265,7 +265,9 @@ function heartbeatPanels(health, titles) {
 /* Where a trouble is mended, by what it is about (`TroubleOut.about`): the
  * wall on Walls, the Player on Players, a display two Players claim on
  * Players, a source on Sources, a Watch on Watches, the failed fetches on
- * Queue. The backup has no page of its own: its panel is below. */
+ * Queue, a feed held back for its size on its wall, whose *Edit…* sets how
+ * long each work stays up. The backup has no page of its own: its panel is
+ * below. */
 function troubleTarget(trouble) {
   if (trouble.about === "wall" && trouble.subject) return { view: "walls", params: { wall: trouble.subject } };
   if (trouble.about === "player" && trouble.subject) return { view: "clients", params: { client: trouble.subject } };
@@ -273,6 +275,7 @@ function troubleTarget(trouble) {
   if (trouble.about === "source") return { view: "sources" };
   if (trouble.about === "watch") return { view: "watches" };
   if (trouble.about === "failed_fetches") return { view: "queue" };
+  if (trouble.about === "feed" && trouble.subject) return { view: "walls", params: { wall: trouble.subject } };
   return null;
 }
 
@@ -418,29 +421,86 @@ function failedFetchesPanel(health) {
  * `.source-table`: Source, State, Offered and Chosen never leave. Median long
  * edge goes first because the owner did not name it; Faults since startup goes
  * last, and when it does the count moves into the State cell, so a fault is on
- * screen at every width (owner, 2026-10-08). The class is what the stylesheet
- * and the width test both key on. `num` marks a column of figures, set
- * right-aligned (`app.css`, `.num`). */
+ * screen at every width (owner, 2026-10-08). Of the three read from the search
+ * record, Searches goes soonest, being only how many the other two are over,
+ * and Answers with an image latest, being what says most of a museum's worth: it outlasts
+ * every column but Faults. The class is what the stylesheet and the width test
+ * both key on. `num` marks a column of figures, set right-aligned (`app.css`,
+ * `.num`). */
 const SOURCE_COLUMNS = [
   { name: "source", heading: "Source" },
   { name: "state", heading: "State" },
   { name: "offered", heading: "Offered", num: true },
   { name: "chosen", heading: "Chosen", num: true },
-  { name: "only-here", heading: "Only here", drops: 3, num: true },
+  { name: "only-here", heading: "Only here", drops: 5, num: true },
+  { name: "searches", heading: "Searches", drops: 2, num: true },
+  { name: "hit-rate", heading: "Answers with an image", drops: 6, num: true },
+  { name: "latency", heading: "Median latency", drops: 4, num: true },
   { name: "median", heading: "Median long edge", drops: 1, num: true },
-  { name: "faults", heading: "Faults since startup", drops: 4, num: true },
-  { name: "last-fault", heading: "Last fault", drops: 2 },
+  { name: "faults", heading: "Faults since startup", drops: 7, num: true },
+  { name: "last-fault", heading: "Last fault", drops: 3 },
 ];
 
 /* A loaded plugin's faults in words; one that did not load has none to speak
  * of unless it somehow has some. */
 function faultWords(source) {
-  if (source.faults) return `${source.faults} ${source.faults === 1 ? "fault" : "faults"}`;
+  if (source.faults) return counted(source.faults, "fault");
   return source.state === "loaded" ? "no faults" : null;
 }
 
 function count(value) {
   return typeof value === "number" ? number(value) : "—";
+}
+
+const PERCENT = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 0 });
+const SECONDS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+
+/* Of the searches it answered, the share it answered with an image: "75%".
+ * A source that answered none has no rate and reads "—", never "0%", which
+ * would say it answered and never had an image. */
+function hitRate(source) {
+  const answered = source.searches_answered;
+  if (typeof answered !== "number" || answered === 0 || typeof source.searches_with_images !== "number") return "—";
+  return PERCENT.format(source.searches_with_images / answered);
+}
+
+/* What the rate is of, said on screen for whoever reads "75%" beside "Searches
+ * 100": not 75 of the 100, but 60 of the 80 it answered. Two forms, and the
+ * stylesheet shows one of them at a width, never both: the cell's line under
+ * the rate ("60 of 80 answers"), while the column shows; and, once the table has
+ * narrowed past the column (a phone's cards keep only the four columns that never
+ * leave), a sentence under the source's name, as a fault's count moves into
+ * State. On screen, never in a title, which a touch screen never shows. Nothing
+ * for a source never searched, which has no rate to explain. */
+function hitRateOf(source) {
+  const { searched, searches_answered: answered, searches_with_images: withImages } = source;
+  if (typeof searched !== "number" || typeof answered !== "number" || searched === 0) return null;
+  if (answered === 0 || typeof withImages !== "number") return "no answers";
+  return `${number(withImages)} of ${counted(answered, "answer")}`;
+}
+
+function hitRateSentence(source) {
+  const { searched, searches_answered: answered, searches_with_images: withImages } = source;
+  if (typeof searched !== "number" || typeof answered !== "number" || searched === 0) return null;
+  const searches = counted(searched, "search", "searches");
+  if (answered === 0 || typeof withImages !== "number") return `No answers to its ${searches}.`;
+  const unanswered = searched - answered;
+  const rest =
+    unanswered > 0
+      ? `; ${number(unanswered)} of its ${searches} ${agreePartitive(unanswered, searched, "was", "were")} not answered`
+      : "";
+  return `${number(withImages)} of its ${counted(answered, "answer")} had an image (${hitRate(source)})${rest}.`;
+}
+
+/* How long its answers took, at their median: "0.8 s", "4 s", "35 s", and in
+ * the ages' words from a minute and a half on ("2 minutes"), where an answer
+ * that came after the run stopped waiting for it lands. "—" when it answered
+ * none. */
+function latency(source) {
+  const seconds = source.searches_median_latency_seconds;
+  if (typeof seconds !== "number") return "—";
+  if (seconds >= 90) return inWords(seconds);
+  return `${SECONDS.format(seconds < 10 ? seconds : Math.round(seconds))} s`;
 }
 
 function sourceRow(source, yielded) {
@@ -451,6 +511,7 @@ function sourceRow(source, yielded) {
     source: [
       el("span", { text: museumName(source.name) }),
       source.state !== "loaded" && source.reason ? el("span", { class: "source-reason muted", text: source.reason }) : null,
+      hitRateSentence(source) ? el("span", { class: "source-hits muted", text: hitRateSentence(source) }) : null,
     ],
     // A word, never a colour. The fault count beside it is shown only once the
     // Faults column has gone (`app.css`), so it is never said twice.
@@ -461,6 +522,14 @@ function sourceRow(source, yielded) {
     offered: count(yielded && yielded.offered),
     chosen: count(yielded && yielded.chosen),
     "only-here": count(yielded && yielded.only_here),
+    // From the search record, which the health reading carries for every
+    // source: zero searches for one never searched.
+    searches: count(source.searched),
+    "hit-rate": [
+      el("span", { text: hitRate(source) }),
+      hitRateOf(source) ? el("span", { class: "hit-rate-of muted", text: hitRateOf(source) }) : null,
+    ],
+    latency: latency(source),
     median: yielded && typeof yielded.median_long_edge === "number" ? `${number(yielded.median_long_edge)} px` : "—",
     faults: source.state === "loaded" || source.faults ? String(source.faults) : "—",
     "last-fault":
@@ -500,7 +569,7 @@ function sourcesPanel(health, yields) {
             el("div", { class: "table-scroll" }, [
               el("table", {}, [
                 el("caption", {
-                  text: "Most preferred first. Offered: the images a source has offered. Chosen: the works held by an image from it. Only here: those no other source offered an image for.",
+                  text: "Most preferred first. Offered: the images a source has offered. Chosen: the works held by an image from it. Only here: those no other source offered an image for. Searches: the works it was most recently searched for. Answers with an image: of the searches it answered, not of all of them, the share it answered with an image. Median latency: how long it took to answer them.",
                 }),
                 el("thead", {}, [el("tr", {}, SOURCE_COLUMNS.map(({ name, heading, num }) => el("th", { scope: "col", class: `col-${name}${num ? " num" : ""}`, text: heading })))]),
                 el("tbody", {}, sources.map((source) => sourceRow(source, byName.get(source.name)))),
@@ -537,7 +606,7 @@ function picturesPanel(health) {
   return el("div", { class: "panel pictures-reading" }, [
     el("h2", { text: "Kept pictures" }),
     // The server's sentence carries the count's age, so the facts below do not
-    // say it a second time (audit 2026-11-19, finding 20: "counted 226 seconds
+    // say it a second time ("counted 226 seconds
     // ago" over "Counted 4 minutes ago"). The sentence stays because it also
     // carries what an unreadable store means; its wording is the server's.
     el("p", { class: "reading-sentence", text: pictures.description }),
@@ -595,7 +664,7 @@ export async function viewHealth(generation) {
     el("h1", { text: "Status" }),
     // The server's own summary of the readings below it. Shown as prose and
     // used for nothing else: it applies no threshold and reaches no verdict, so
-    // deriving a state from it here would be inventing a judgement the plane
+    // deriving a state from it here would be inventing a judgement the server
     // deliberately declined to make.
     // Only over more than one wall: over one it is the wall's own panel said a
     // second time, a line above it.
@@ -614,7 +683,7 @@ export async function viewHealth(generation) {
     el("div", { class: "panel" }, [
       el("h2", { text: "Backup" }),
       // The server's sentence names the record's file when there is no backup
-      // or it cannot be read, which is plumbing (audit 2026-11-19, finding 8):
+      // or it cannot be read, which is plumbing:
       // then the sentence is debug's, and the facts and the note below say it
       // in words. A completed backup's sentence names no file and is said.
       health.backup.absent || health.backup.problem

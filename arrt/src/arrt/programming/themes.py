@@ -17,10 +17,10 @@ import logging
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 from enum import StrEnum
 from typing import Final
 
-from arrt import clock as ambient
 from arrt.library.facade import (
     EventKind,
     LibraryFacade,
@@ -37,7 +37,7 @@ from arrt.persistence.records import (
     WorkExclusion,
 )
 from arrt.programming.feeds import FeedPublisher
-from arrt.programming.lookups import Lookups
+from arrt.programming.lookups import Clock, IdSource, Lookups, machine_now, new_id
 from arrt.programming.manifest.builder import ManifestBuild
 from arrt.programming.store import ProgrammingStore
 from arrt.services.errors import NotFound, ServiceError
@@ -127,9 +127,21 @@ class NotAgain:
 class Themes:
     """Read and write the themes and their membership, what hangs where, and the works kept off every wall."""
 
-    def __init__(self, store: ProgrammingStore, library: LibraryFacade, lookups: Lookups, feeds: FeedPublisher) -> None:
+    def __init__(
+        self,
+        store: ProgrammingStore,
+        library: LibraryFacade,
+        lookups: Lookups,
+        feeds: FeedPublisher,
+        *,
+        now: Clock = machine_now,
+        mint_id: IdSource = new_id,
+    ) -> None:
         self._store = store
         self._library = library
+        #: The clock every record written here is stamped by (read once an act), and the source of its identities.
+        self._now = now
+        self._mint_id = mint_id
         #: The facade's one set of lookups (`lookups.py`).
         self._lookups = lookups
         #: The facade's one publisher: every act here that changes a feed opens its transaction.
@@ -182,11 +194,16 @@ class Themes:
 
         One pass over the assignments rather than one lookup per theme: the
         question "where is each of these hanging" is asked about the whole list
-        every time it is asked at all.
+        every time it is asked at all. The walls, the hangs and the themes are
+        read in one store scope, so a theme made and hung between two of the
+        reads is never a hang naming a theme the listing does not hold.
         """
-        walls = {wall.id: wall for wall in self._store.list_walls()}
+        with self._store.reading():
+            walls = {wall.id: wall for wall in self._store.list_walls()}
+            assignments = self._store.list_assignments()
+            themes = self._store.list_themes()
         hung: dict[str, list[str]] = {}
-        for assignment in self._store.list_assignments():
+        for assignment in assignments:
             hung.setdefault(assignment.theme_id, []).append(assignment.wall_id)
         return [
             ThemePlacement(
@@ -197,7 +214,7 @@ class Themes:
             )
             # A selection is not a theme the curator made, so the Themes index
             # leaves it out; the wall it hangs on is where it is seen.
-            for theme in self._store.list_themes()
+            for theme in themes
             if not theme.hidden
         ]
 
@@ -229,7 +246,7 @@ class Themes:
         """The ids of every work some wall plays now, through the theme or selection hanging there.
 
         What Artworks' *Not on any wall* facet leaves out (the owner's ruling of
-        2026-10-08 on #288): a work is on a wall when a theme or selection
+        2026-10-08): a work is on a wall when a theme or selection
         hanging on one holds it and it is not kept off every wall. **Not what a
         wall has shown**, which is `last_shown_by_work`'s, from the Players'
         reports. Nor is it readiness: a held work a wall would skip for want of a
@@ -241,7 +258,7 @@ class Themes:
         """
         with self._store.reading():
             hung = {assignment.theme_id for assignment in self._store.list_assignments()}
-            kept_off = {exclusion.artwork_id for exclusion in self._store.list_exclusions()}
+            kept_off = self._lookups.kept_off()
             playing = {membership.artwork_id for theme_id in hung for membership in self._store.list_memberships(theme_id)}
         return frozenset(playing - kept_off)
 
@@ -269,13 +286,12 @@ class Themes:
         one. This method arrived active-if-none-else-is, which was the same
         automatic promotion `reconcile` did and is dropped for the same reason.
         """
-        theme = Theme(
-            id=ambient.new_id(),
-            name=require_text(name, field="name"),
-            created_at=ambient.now(),
-            description=description,
-        )
-        store_write(self._store.add_theme, theme)
+        chosen = require_text(name, field="name")
+        # The instant is read under the store's lock, so themes added at once are
+        # stamped in the order they were written.
+        with self._store.transaction():
+            theme = Theme(id=self._mint_id(), name=chosen, created_at=self._now(), description=description)
+            store_write(self._store.add_theme, theme)
         return theme
 
     def make_default(self, theme_id: str) -> Theme:
@@ -341,6 +357,7 @@ class Themes:
         joined_by_theme: Counter[str] = Counter()
         vanished: list[tuple[str, str]] = []
         with self._store.transaction():
+            offered_at = self._now()
             default = self._store.get_default_theme()
             offered = self._store.offered_work_ids()
             for work_id in unoffered:
@@ -351,10 +368,10 @@ class Themes:
                 if named is not None and target is None:
                     vanished.append((work_id, named))
                 if target is not None and self._store.get_membership(target.id, work_id) is None:
-                    self._insert(theme_id=target.id, artwork_id=work_id, position=None)
+                    self._insert(theme_id=target.id, artwork_id=work_id, position=None, at=offered_at)
                     joined.append(work_id)
                     joined_by_theme[target.name] += 1
-                store_write(self._store.record_offer, work_id, ambient.now())
+                store_write(self._store.record_offer, work_id, offered_at)
         for name, count in joined_by_theme.items():
             log.info("Added %d newly accepted work(s) to theme %r.", count, name)
         for work_id, theme_id in vanished:
@@ -414,12 +431,13 @@ class Themes:
         # it replaces are read inside, so a theme deleted meanwhile is refused in
         # this service's words and a hang made meanwhile is the one retired.
         with self._feeds.publishing():
+            assigned_at = self._now()
             self._lookups.get_theme(theme_id)
             self._lookups.get_wall(wall_id)
             replaced = self._store.get_assignment(wall_id)
             store_write(
                 self._store.set_assignment,
-                ThemeAssignment(wall_id=wall_id, theme_id=theme_id, assigned_at=ambient.now()),
+                ThemeAssignment(wall_id=wall_id, theme_id=theme_id, assigned_at=assigned_at),
             )
             build = self._feeds.sync(wall_id)
             self.retire_selection(replaced)
@@ -444,12 +462,13 @@ class Themes:
         chosen = list(dict.fromkeys(artwork_ids))
         if not chosen:
             raise ServiceError("A selection needs at least one work to hang.")
-        now = ambient.now()
-        theme_id = ambient.new_id()
+        theme_id = self._mint_id()
         # One act, the wall and what it replaces read inside it, as `activate_theme`
         # says, and the Library asked there too, in the order the refusals have
-        # always come in, as the build inside the act asks it.
+        # always come in, as the build inside the act asks it. Its instant too, so
+        # a hang that waited on another is stamped after it.
         with self._feeds.publishing():
+            now = self._now()
             wall = self._lookups.get_wall(wall_id)
             # One question for every work, as the manifest build asks it: the facade
             # is written as if remote.
@@ -532,11 +551,12 @@ class Themes:
         # Checked inside the act, so a second *Not this one again* landing
         # meanwhile is told so rather than refused by the file.
         with self._feeds.publishing():
+            excluded_at = self._now()
             self._require_held(artwork_id)
             looking_at = self._lookups.get_wall(wall_id) if wall_id is not None else None
-            if any(exclusion.artwork_id == artwork_id for exclusion in self._store.list_exclusions()):
+            if artwork_id in self._lookups.kept_off():
                 raise ServiceError(f"Artwork {artwork_id!r} is already kept off every wall.")
-            exclusion = WorkExclusion(artwork_id=artwork_id, excluded_at=ambient.now())
+            exclusion = WorkExclusion(artwork_id=artwork_id, excluded_at=excluded_at)
             store_write(self._store.add_exclusion, exclusion)
             self._feeds.withdraw(artwork_id, [wall.id for wall in self._store.list_walls()], cause="being kept off every wall")
         self._library.record(
@@ -559,7 +579,7 @@ class Themes:
         # Checked inside the act, so of two allows landing together one allows
         # and the other is told there is nothing to allow.
         with self._feeds.publishing():
-            if not any(exclusion.artwork_id == artwork_id for exclusion in self._store.list_exclusions()):
+            if artwork_id not in self._lookups.kept_off():
                 raise ServiceError(f"Artwork {artwork_id!r} is not kept off the walls, so there is nothing to allow.")
             store_write(self._store.remove_exclusion, artwork_id)
             self._feeds.reconcile([artwork_id], cause="being allowed back")
@@ -567,7 +587,7 @@ class Themes:
 
     def excluded_works(self) -> Sequence[WorkExclusion]:
         """Every work kept off every wall, oldest first."""
-        return self._store.list_exclusions()
+        return self._lookups.exclusions()
 
     def placements_of(self, artwork_id: str) -> WorkPlacements:
         """Every theme holding this work, with the walls hanging each, and whether it is kept off every wall.
@@ -588,7 +608,7 @@ class Themes:
                 for theme in self._store.list_themes()
                 if any(membership.artwork_id == artwork_id for membership in self._store.list_memberships(theme.id))
             ]
-            exclusion = next((kept for kept in self._store.list_exclusions() if kept.artwork_id == artwork_id), None)
+            exclusion = self._lookups.exclusion_of(artwork_id)
         return WorkPlacements(themes=themes, exclusion=exclusion)
 
     def clear_wall(self, wall_id: str) -> None:
@@ -630,10 +650,10 @@ class Themes:
 
         **`position` is an index here for the same reason it is one on a move**,
         and saying nothing means the end rather than nowhere. Ruled by the
-        operator on 2026-08-12, when the two had drifted apart: an add wrote the
-        number it was handed into the column as a sort key while a move had
-        become an index, so one MCP parameter description was covering two
-        meanings — and, worse, every work added through a screen or a tool came
+        operator on 2026-08-12: an add that wrote the
+        number it was handed into the column as a sort key, while a move took an
+        index, would leave one MCP parameter description covering two
+        meanings — and, worse, every work added through a screen or a tool would come
         out *unplaced*, because nothing a curator touches sends a number. The
         list a surface renders is placed-then-unplaced; the list a move renumbers
         was the placed ones alone. Two different lists, indexed against each
@@ -658,16 +678,17 @@ class Themes:
         # The theme read inside the act that adds to it, so a theme deleted
         # meanwhile is refused in this service's words, not the file's.
         with self._feeds.publishing():
+            added_at = self._now()
             self.get_listed_theme(theme_id)
             self._require_held(artwork_id)
             target = self._require_position(position)
-            membership = self._insert(theme_id=theme_id, artwork_id=artwork_id, position=target)
+            membership = self._insert(theme_id=theme_id, artwork_id=artwork_id, position=target, at=added_at)
             self._feeds.reconcile([artwork_id], cause="joining its theme")
         return membership
 
-    def _insert(self, *, theme_id: str, artwork_id: str, position: int | None) -> ThemeMembership:
-        """Write the membership at `position` (the end for None), renumbering what it displaces. Publishes nothing."""
-        membership = ThemeMembership(theme_id=theme_id, artwork_id=artwork_id, added_at=ambient.now(), position=None)
+    def _insert(self, *, theme_id: str, artwork_id: str, position: int | None, at: datetime) -> ThemeMembership:
+        """Write the membership at `position` (the end for None), added at `at`; renumbers what it displaces; no publish."""
+        membership = ThemeMembership(theme_id=theme_id, artwork_id=artwork_id, added_at=at, position=None)
         with self._store.transaction():
             others = list(self._store.list_memberships(theme_id))
             index = len(others) if position is None else min(position, len(others))
@@ -695,9 +716,10 @@ class Themes:
         joined, once, as `add_to_theme` says.
         """
         chosen = list(dict.fromkeys(artwork_ids))
-        now = ambient.now()
-        # The theme read inside, as `add_to_theme` says.
+        # The theme read inside, as `add_to_theme` says, and the instant the works
+        # join at, so they join after whatever the act waited on.
         with self._feeds.publishing():
+            now = self._now()
             self.get_listed_theme(theme_id)
             for answer in self._library.playable(chosen).values():
                 if not isinstance(answer, PlayableWork) and answer.reason is UnplayableReason.NOT_IN_CATALOGUE:
@@ -868,11 +890,9 @@ class Themes:
         it. The curator hangs something else, or takes it down, and then deletes
         — either way what happens to those walls is a choice.
 
-        This generalises a narrower rule. Until 2026-08-12 the refusal was "the
-        active theme, while another theme exists", and the last theme was
-        deletable *even while active* because there was no way to take one down
-        and a curator has to be able to empty the catalogue. `clear_wall` is that
-        way, which is what lets this be absolute.
+        The refusal is absolute because a curator can take a theme down: a rule
+        that spared the last theme only while it was active would exist for want
+        of a way to empty the catalogue, and `clear_wall` is that way.
 
         **A deletion that is permitted does not rewrite any manifest.** A theme
         that hangs nowhere is on no wall to take a picture off, and a wall whose
@@ -975,7 +995,7 @@ class Themes:
         answer = self._require_held(artwork_id)
         if not isinstance(answer, PlayableWork):
             raise ServiceError(f"Artwork {artwork_id!r} cannot be shown on the wall: {answer.detail}")
-        if any(exclusion.artwork_id == artwork_id for exclusion in self._store.list_exclusions()):
+        if artwork_id in self._lookups.kept_off():
             raise ServiceError(f"Artwork {answer.title!r} is kept off every wall. Allow it again from its page first.")
         return answer
 

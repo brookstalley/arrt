@@ -858,8 +858,8 @@ h1 {
   padding: 0;
   cursor: pointer;
   /* A picture that is a link draws "No picture" in its place as plain words,
-     as one that is not a link does: one placeholder, one treatment (audit 6,
-     finding 23, where Artworks underlined it and an artist's page did not). */
+     as one that is not a link does: one placeholder, one treatment (Artworks once
+     underlined it and an artist's page did not). */
   text-decoration: none;
   /* The image is taken out of flow rather than sized at 100%. A replaced child
      at `height: 100%` of a box whose own height comes from `aspect-ratio` is
@@ -1438,8 +1438,8 @@ p.breadcrumb {
    Scoped to `.collection`, and that is not tidiness: `screens/review.js` builds
    its candidate cards out of the same `.card` class, and giving every card on
    that screen a new containing block would change where any absolutely
-   positioned descendant of one resolves against. This chunk owns the collection
-   grid; it does not own Review's. */
+   positioned descendant of one resolves against. This rule is the collection
+   grid's; it is not Review's. */
 .collection .card,
 .tile {
   position: relative;
@@ -1457,9 +1457,8 @@ p.breadcrumb {
 
 /* The contact sheet (Posters): uniform square pictures, each with its title
    and artist beneath on the page's ground, as an artist's poster has its name
-   (`design-direction.md` § Tiles). The words were an overlay shown on hover
-   and focus until 2026-11-19, which a phone, having no hover, never showed
-   (audit 6, finding 4). */
+   (`design-direction.md` § Tiles). An overlay shown on hover
+   and focus would never show on a phone, which has no hover. */
 
 /* Library › Artists' posters: narrower than a work's card, since a card here
    is a name and a picture rather than a work to judge — two to a row on a
@@ -1627,7 +1626,7 @@ p.breadcrumb {
 }
 
 /* Two columns of pictures on the narrowest shape. Scoped for the same reason as
-   the rule above: `.grid` is Review's grid too, and this chunk is not the place
+   the rule above: `.grid` is Review's grid too, and this rule is not the place
    a decision about the review grid's breakpoints gets made. */
 @media (max-width: 40rem) {
   .collection .grid,
@@ -2454,7 +2453,7 @@ section.scene {
 
 /* The note about taking down, once under several cards: one step clear of
    them and no wider than a card, so it reads as a caption to the cards rather
-   than a banner touching the last one (audit 2026-11-19, finding 6). */
+   than a banner touching the last one. */
 .walls-note {
   margin-top: var(--space-4);
   max-width: 48rem;
@@ -3586,7 +3585,7 @@ section.offered + section.offered {
    2px outside the control, and a picture fills its card edge to edge inside two
    boxes that clip (`.card`, `.tile` and `.card-image` all hide overflow, for
    the rounded corners and the caption), so on one Tab stop in three the ring
-   was clipped on three sides (`ux-review-2026-10.md` finding 15). Painted over
+   was clipped on three sides. Painted over
    the picture by a layer above it, in the focus colour with a band of the
    card's ground inside, so it reads against a dark painting and a light one. */
 .card-image:focus-visible {
@@ -3747,13 +3746,20 @@ input[type="checkbox"] {
    One row per source (`screens/health.js`, `SOURCE_COLUMNS`). Keyed on the
    table's own width rather than the viewport's, since the sidebar and the
    panel's padding decide how much of the screen it gets. As it narrows the
-   columns leave in the owner's order: Median long edge, Last fault, Only here,
-   then Faults since startup, whose count then moves into the State cell so a
-   fault is on screen at every width. Source, State, Offered and Chosen stay,
-   and on a phone each row stacks into a card. Each width leaves the columns
-   still showing room at letter-spacing 0.25em on this Mac, because CI's fonts
-   are wider than this Mac's: 0.16em here reproduced the overflow CI saw at
-   the narrower widths first chosen;
+   columns leave in a fixed order, the owner's for the four ranked on 2026-10-08,
+   with the search record's three placed among them (`SOURCE_COLUMNS` says why):
+   Median long edge, Searches, Last fault, Median latency, Only here, Answers
+   with an image, then Faults since startup, whose count
+   then moves into the State cell so a fault is on screen at every width. What
+   the answers' rate is of goes the same way: a line under the rate while its
+   column shows, then a sentence under the source's name.
+   Source, State, Offered and Chosen stay, and on a phone each row stacks into
+   a card. Each width leaves the columns still showing room at letter-spacing
+   0.25em, because CI's fonts are wider than a Mac's: 0.16em on a Mac
+   reproduced the overflow CI saw at the narrower widths first chosen. The
+   widths were set from the table's narrowest at 0.25em on the pool's
+   Chromium, with every column up to each step (rem): 64.5, 58.8, 51.6, 49.1,
+   42.8, 38.5, 34.3, and 27.9 for the four kept;
    `tests/browser/test_the_status_sources_table.py` holds the order, and that
    the table never needs its sideways scroll. */
 
@@ -3762,8 +3768,14 @@ input[type="checkbox"] {
   container-name: source-table;
 }
 
-.source-table .source-reason {
+.source-table .source-reason,
+.source-table .hit-rate-of {
   display: block;
+  font-size: var(--text-xs);
+}
+
+.source-table .source-hits {
+  display: none;
   font-size: var(--text-xs);
 }
 
@@ -3778,8 +3790,14 @@ input[type="checkbox"] {
   display: none;
 }
 
-@container source-table (max-width: 60rem) {
+@container source-table (max-width: 65rem) {
   .source-table .col-median {
+    display: none;
+  }
+}
+
+@container source-table (max-width: 60rem) {
+  .source-table .col-searches {
     display: none;
   }
 }
@@ -3790,13 +3808,29 @@ input[type="checkbox"] {
   }
 }
 
-@container source-table (max-width: 45rem) {
+@container source-table (max-width: 50rem) {
+  .source-table .col-latency {
+    display: none;
+  }
+}
+
+@container source-table (max-width: 44rem) {
   .source-table .col-only-here {
     display: none;
   }
 }
 
-@container source-table (max-width: 38rem) {
+@container source-table (max-width: 39rem) {
+  .source-table .col-hit-rate {
+    display: none;
+  }
+
+  .source-table .source-hits {
+    display: block;
+  }
+}
+
+@container source-table (max-width: 35rem) {
   .source-table .col-faults {
     display: none;
   }
