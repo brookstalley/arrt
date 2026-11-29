@@ -376,6 +376,22 @@ sender, the owner's inspection, the health line, and #454):
 
 ### Chunk 03: Every other source, and Wikidata
 
+- **First, the wiring Chunk 01 left for after Wave 3** (01 was committed before audit Wave 3 merged, and these touch
+  files Wave 3 edits; merge `develop` in once Wave 3 is there):
+  - the loader builds one `TellingTransport` per plugin from `SourcePlugin.tells` and passes it as
+    `SourceContext.transport`, and refuses a `tells` that is not callable at load, as it does `claims`;
+  - `API_VERSION` → (1, 7), with the 1.7 line in its comment (`transport`, `tells`, `TellFetch`, `TellSearch`,
+    `SearchHit`), and the tests that pin 1.6 moved on;
+  - the outbox built once from `ART_ROOT` and shared by every tap;
+  - `python -m arrt heresay [--show N]` dispatched in `__main__.py` to `command.run`;
+  - Chunk 01's acceptance run: a local server that reads one Art Institute work leaves its record in the queue, and
+    `--show 1` prints it.
+- **Also from Chunk 02's review:** a search whose response fails while its body is still arriving (a read timeout, a
+  dropped connection) is queued with nothing today, though § Design says a search that failed on the way is told with
+  its error. Catch it where the body is read (`_Teed.__iter__` in arrt/src/arrt/library/heresay/tap.py), with a test.
+  Add tests for the tap's two refusals no Art Institute request reaches (a body and URL parameters both; a streamed
+  body that reads as empty) once a plugin here can reach them, and rename
+  `test_the_art_institute_tells_a_get_of_one_record_as_a_fetch_and_nothing_else`, which now also checks a search label.
 - **Description:**
   - Build every built-in plugin's client on the host transport, and label its record
     GETs: commons, met, smk, navigart, yale, getty, rijksmuseum and wikidata.
