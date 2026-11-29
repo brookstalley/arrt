@@ -2,7 +2,7 @@
 artifact: build-plan
 version: 1
 scope: test-advice
-branch: worktree-agent-aa508ca0863640b68
+branch: perf/test-advice
 base: develop
 working-branches: []
 partition: one delegate (an isolated worktree) builds every chunk, since they touch disjoint trees. The coordinator integrates, runs the heavy suites and the Critic. A second branch, feat/hearsay-tell, owns the Hearsay code (the tap, the outbox, the plugin loading) and its tests, which are not on develop yet, so this plan leaves them alone; their causes are reported, not fixed.
@@ -34,6 +34,10 @@ P3, P4, P9, P10 and P11 of prawduct's `docs/test-determinism.md`.
 - **Nothing is declared expected.** A cause that is the test's subject (docker in the image
   test, a wheel build, Playwright's own transport) is left and reported with its reason, for
   the owner to decide. `.testament.toml` gets no `[[uncacheable]]` entry from this plan.
+  **Superseded by the owner's rulings of 2026-11-29** (`.prawduct/owner-rulings.md`, "testament's
+  cache advice, four rulings" and "two more rulings"): those causes are declared expected, each
+  with its reason beside it, in Chunk 07 and Chunk 08, and the plan's original goal held until
+  the owner ruled.
 - **Out of scope:** `testament upgrade`; the Hearsay files named in `partition`.
 
 ## Chunks
@@ -75,8 +79,9 @@ P3, P4, P9, P10 and P11 of prawduct's `docs/test-determinism.md`.
   - a wall that is not shuffled no longer makes a generator, in arrt/src/arrt/programming/schedule.py;
   - the served application's two reads inside uvicorn and the MCP session manager, answered
     in arrt/tests/serving.py;
-  - every roster a test builds is handed the owner's clock, since the roster's default sits in
-    arrt/src/arrt/library/sources/loading.py, which another branch is editing.
+  - every roster a test built was handed the owner's clock while the roster's default sat in
+    arrt/src/arrt/library/sources/loading.py, which another branch was editing; Chunk 09 changed the
+    two defaults and removed those arguments.
 - **Deliverables:** arrt/src/arrt/clock.py, arrt/tests/conftest.py, arrt/tests/fakes.py,
   arrt/tests/serving.py, arrt/tests/browser/conftest.py, arrt/tests/unit/test_clock_owner.py,
   arrt/tests/unit/test_schedule.py
@@ -121,7 +126,8 @@ P3, P4, P9, P10 and P11 of prawduct's `docs/test-determinism.md`.
   at import (P10), and two command-line tests call `main` in-process (P9); the real command line
   keeps one subprocess test. The wheel builds of contract/tests/test_package.py and
   contract/tests/test_typed.py are the subject of those tests and are left.
-- **Deliverables:** contract/tests/conftest.py, contract/tests/test_freeze_release.py
+- **Deliverables:** contract/tests/isolated_git.py (the isolation was a process-wide `conftest.py` until the Critic's
+  review of 2026-11-29; Chunk 09), contract/tests/test_freeze_release.py
 - **Done when:** the advice for contract/tests/test_freeze_release.py names one cause, the test
   that proves the real command line.
 
@@ -243,3 +249,38 @@ wrapper's reading of a child is what the service records.
   arrt/tools/search_latency.py, .testament.toml
 - **Done when:** the advice for the integration and browser selections that read the corpus, and for the
   schedule's tests, names neither cause, with request ids in the report.
+
+### Chunk 09: The Critic's findings of 2026-11-29 (review rev-20261129T185650Z)
+
+- **Type:** code
+- **What:** one blocking finding, ten warnings and ten native-review items.
+  1. **The root conftest's own import.** `from arrt import clock as ambient` moved inside the fixtures that use it
+     in arrt/tests/conftest.py (not waived: it can move, and the conftest's other module-level `arrt` imports
+     predate this branch and type the fixtures that build the services).
+  2. **The direct-read guard reads syntax.** `arrt/tests/unit/test_clock_owner.py` walks each module's tree for the
+     name of any read of the machine, called or not (a default, a `default_factory`, an imported name, `secrets`,
+     the module-level `random` functions), with one seeded case per spelling and near misses it must leave alone.
+     It found arrt/src/arrt/library/sources/nga.py's `clock=time.time`, now `ambient.wall_seconds`. The exemption
+     list holds the owner alone, which is all the guard enforces.
+  3. **The roster's defaults.** The two `now` defaults in arrt/src/arrt/library/sources/loading.py take
+     `ambient.now` (the owner lifted the restriction on those two lines), and 120 `now=ambient.now` arguments
+     went from the tests, fakes.py, conftest.py and arrt/src/arrt/library/sources/testing.py. Call sites of
+     `SourceRoster.of`, `SourceRoster.empty` and `load_sources` counted before and after, 140 and 140; 16 keep
+     a clock of their own (a `MOMENT` the test chose, to pin what the plugin tally stamps).
+  4. **The Player's bearer secret.** arrt/tests/unit/test_clients.py pins a distinctive secret and asserts it is what
+     is issued, hashed and rotated; the production secret (43 url-safe characters from 32 random bytes, never
+     repeating), identity (a random UUID) and staging name (32 hex digits) are asked of the machine's own
+     sources in tests marked uncacheable for that reason, in that file and arrt/tests/unit/test_clock_owner.py.
+  5. **The frozen corpus's tables.** `test_a_frozen_file_is_what_its_seed_generates` in
+     arrt/tests/integration/test_large_corpus.py also holds each file's tables line and header to the module's.
+  6. **The id namespace.** A fixture wider than one test counts its identities' first eight characters in the
+     upper half of their range (arrt/tests/fakes.py), so two owners cannot make equal selection names; the browser
+     suite's session fixture takes that owner (arrt/tests/browser/conftest.py).
+  7. **`the_moment_is`** builds from what answers now, so an earlier `the_sources_are` holds.
+  8. **The contract suite's git isolation** is scoped to a block (contract/tests/isolated_git.py) used for the
+     repositories the freeze tests make and nothing else.
+  9. **The Playwright declarations.** Testament names a site by its exact path and function, with no wildcard and no
+     package form; tests/test_one_python.py holds every `python3.N` in .testament.toml to `.python-version`.
+  10. **Two tools.** arrt/tools/search_latency.py refuses before it makes a scratch directory, and
+     arrt/tools/ux_walk.py reads the suite's seed from arrt/tests/large_corpus.py.
+- **Done when:** each item has a commit and a failing run against its re-break, in the report.

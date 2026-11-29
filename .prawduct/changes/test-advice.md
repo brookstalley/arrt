@@ -47,6 +47,18 @@ The owner's rulings of the same day (`.prawduct/owner-rulings.md`) were built af
 - **The property tests** of the schedule are marked uncacheable, with hypothesis's own reads as the reason; the search
   is kept.
 
+The Critic's review of the branch (2026-11-29) was answered after it:
+
+- **The guard that production reads the machine through the owner** walks each module's syntax for the name of any
+  read, called or not, so a `clock=time.time` default is a read; it found `nga.py`'s, which now takes the owner.
+- **`loading.py`'s two `now` defaults** take the owner, so no roster built without one reads the machine; 120 explicit
+  arguments in the tests went.
+- **A bearer secret, an identity and a staging name** are checked in the form production makes them, in tests marked
+  uncacheable because the machine's entropy is their subject; the service's own tests pin the secret.
+- **The frozen corpus's files** are held to the module's tables and header as well as their draws.
+- **The contract suite's git isolation** covers the repositories its tests make and no more; the Playwright declarations are
+  held to the pinned Python.
+
 ## Consumer note
 none: no route, schema or behaviour changes; the owner reads the same machine clock and random
 source the code read directly.

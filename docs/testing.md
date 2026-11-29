@@ -55,8 +55,11 @@ fixture builds, a function fixture so each test counts from the start): the mome
 their first eight characters as a real one does. So a test's result depends on what the test
 does, which is what lets testament reuse it (`testament cacheability`). **A test that needs a
 moment of its own asks for `the_moment_is`**, never for a patch of a module's `datetime`, and a
-test that builds a roster passes `now=ambient.now`. `tests/unit/test_clock_owner.py` fails a
-production module that reads the machine directly. The browser suite keeps the machine's moment and wall clock (its page ages what the server
+test that builds a roster passes `now=` only for a moment of its own: the roster's default is the owner's.
+`tests/unit/test_clock_owner.py` fails a production module that reads the machine directly. It walks each
+module's syntax for the name of any read (a call, a default such as `clock=time.time`, a `default_factory`, an
+imported name, `secrets`, the module-level `random` functions), and `arrt/clock.py` is the one module it exempts.
+The browser suite keeps the machine's moment and wall clock (its page ages what the server
 stamps by its own `Date.now()`) and the rest of the pinned owner, and the served application's
 reads inside uvicorn and the MCP session manager are answered from the owner by
 `servers_ambient_reads` in `serving.py`, which a test that starts its own server uses too.
