@@ -35,14 +35,15 @@ import json
 import logging
 import sqlite3
 import threading
-import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
+
+from arrt import clock as ambient
 
 log = logging.getLogger(__name__)
 
@@ -148,7 +149,7 @@ class Counts:
 
 
 def _utc_now() -> datetime:
-    return datetime.now(UTC)
+    return ambient.now()
 
 
 class Outbox:
@@ -213,7 +214,7 @@ class Outbox:
                     return self._ended(Put.FULL, source=source, detail=f"waiting items hold {waiting} bytes of a {self._cap} cap")
                 connection.execute(
                     "INSERT INTO items (key, kind, source, queued_at, payload, size, search_key) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (key or str(uuid.uuid4()), kind.value, source, self._now().isoformat(), body, size, search_key),
+                    (key or ambient.new_id(), kind.value, source, self._now().isoformat(), body, size, search_key),
                 )
                 connection.commit()
             except (sqlite3.Error, OSError, Unusable) as exc:

@@ -13,7 +13,6 @@ import json
 import os
 import sqlite3
 import sys
-import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -21,6 +20,7 @@ import pytest
 from PIL import Image
 
 from arrt import atomic
+from arrt import clock as ambient
 from arrt.library.acquisition.master import make_master
 from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME, CatalogueBackup
 from arrt.programming.manifest.builder import write_atomically
@@ -183,7 +183,7 @@ def test_only_this_writer_s_stale_staging_files_for_the_destination_are_swept(tm
     destination = tmp_path / "work.jpg"
     ours = [atomic.staging_path(destination), atomic.staging_path(destination, keep_suffix=True)]
     strangers = [tmp_path / "work.jpg.notes.tmp", tmp_path / ".other.jpg.abc.tmp", destination]
-    aged = time.time() - hours * 3600
+    aged = ambient.wall_seconds() - hours * 3600
     for path in (*ours, *strangers):
         path.write_bytes(b"x")
         os.utime(path, (aged, aged))

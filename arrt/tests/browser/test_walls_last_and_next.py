@@ -11,7 +11,7 @@ schedule hanging a theme published.
 """
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
@@ -22,6 +22,7 @@ pytest.importorskip(
 
 from playwright.sync_api import expect
 
+from arrt import clock as ambient
 from arrt.persistence.records import MatMethod, RenditionKind
 
 #: Each work's slot: long enough that no test crosses one while it runs.
@@ -73,7 +74,7 @@ def hopper(services, the_wall, works):
 
 def report_state(services, wall, state, work_id=None, *, since, at=None):
     """What a minor 3 Player says its wall's screen is doing."""
-    at = at or datetime.now(UTC)
+    at = at or ambient.now()
     services.display.record_heartbeat(
         wall.id,
         {
@@ -89,7 +90,7 @@ def screen_off_on(services, hall):
     services.clients.record_heartbeat(
         hall.id,
         {
-            "reported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "reported_at": ambient.now().isoformat(timespec="seconds"),
             "outputs": [{"name": "hdmi-a-1", "kind": "framebuffer", "connected": False, "screen": None}],
             "label_outputs": [{"name": "epd-0", "kind": "epaper", "connected": True, "size": [800, 480]}],
         },
@@ -99,7 +100,7 @@ def screen_off_on(services, hall):
 @pytest.fixture
 def went_dark(services, the_wall, hopper, works, hall):
     """Automat was up, then the screen went off."""
-    now = datetime.now(UTC)
+    now = ambient.now()
     automat = works[1]
     report_state(services, the_wall, "showing_art", automat.id, since=now - timedelta(minutes=10), at=now - timedelta(minutes=2))
     report_state(services, the_wall, "dark", since=now - timedelta(minutes=1), at=now)
@@ -150,7 +151,7 @@ def test_a_wall_that_has_shown_nothing_leads_with_the_next_work_dimmed(ui, servi
     screen does. Renamed from *…leads with its state alone*, which the ruling replaced."""
     upcoming = services.display.get_wall_view(the_wall.id).upcoming
     assert upcoming, "the fixture must schedule works, or there is no next work to lead with"
-    report_state(services, the_wall, "dark", since=datetime.now(UTC) - timedelta(minutes=1))
+    report_state(services, the_wall, "dark", since=ambient.now() - timedelta(minutes=1))
     open_walls(ui)
 
     lead = card(ui, the_wall).locator(".wall-now")
@@ -173,7 +174,7 @@ def test_a_next_work_that_cannot_be_read_leads_nothing_and_stays_in_the_row(ui, 
     upcoming = services.display.get_wall_view(the_wall.id).upcoming
     first = upcoming[0].work_id
     assert len({slot.work_id for slot in upcoming[:3]}) > 1, "the row must hold another work"
-    report_state(services, the_wall, "dark", since=datetime.now(UTC) - timedelta(minutes=1))
+    report_state(services, the_wall, "dark", since=ambient.now() - timedelta(minutes=1))
     ui.page.route(f"**/api/works/{first}", lambda route: route.fulfill(status=500, json={"error": "the catalogue is busy"}))
     open_walls(ui)
 
@@ -187,7 +188,7 @@ def test_a_next_work_that_cannot_be_read_leads_nothing_and_stays_in_the_row(ui, 
 
 
 def test_a_dark_wall_with_nothing_scheduled_leads_with_its_state_alone(ui, services, the_wall):
-    report_state(services, the_wall, "dark", since=datetime.now(UTC) - timedelta(minutes=1))
+    report_state(services, the_wall, "dark", since=ambient.now() - timedelta(minutes=1))
     open_walls(ui)
 
     lead = card(ui, the_wall).locator(".wall-now")
@@ -295,7 +296,7 @@ def test_a_wall_no_screen_shows_leads_with_that_and_not_with_what_it_showed(ui, 
 @pytest.mark.parametrize(("state", "words"), [("in_use", "Somebody is using the screen"), ("unreachable", "Not known")])
 def test_a_screen_showing_nothing_of_ours_leads_with_the_last_shown_work(ui, services, the_wall, hopper, works, state, words):
     """Not only off: in use, or not known, the work last up is still the best picture of the room."""
-    now = datetime.now(UTC)
+    now = ambient.now()
     report_state(services, the_wall, "showing_art", works[2].id, since=now - timedelta(minutes=10), at=now - timedelta(minutes=2))
     report_state(services, the_wall, state, since=now - timedelta(minutes=1), at=now)
     open_walls(ui)
@@ -308,7 +309,7 @@ def test_a_screen_showing_nothing_of_ours_leads_with_the_last_shown_work(ui, ser
 
 def test_a_silent_wall_whose_last_report_named_no_work_leads_with_the_last_shown_work(ui, services, the_wall, hopper, works):
     """Its last report said the screen was off, ten minutes ago: silent, and the work before that still leads."""
-    now = datetime.now(UTC)
+    now = ambient.now()
     report_state(
         services, the_wall, "showing_art", works[3].id, since=now - timedelta(minutes=30), at=now - timedelta(minutes=20)
     )
@@ -328,7 +329,7 @@ def test_a_wall_whose_report_cannot_be_read_says_when_its_last_work_was_last_see
     ui, services, settings, the_wall, hopper, works
 ):
     """A showing with no end yet, and nothing readable about the screen: "last seen", not "until"."""
-    now = datetime.now(UTC)
+    now = ambient.now()
     report_state(services, the_wall, "showing_art", works[0].id, since=now - timedelta(minutes=5), at=now - timedelta(minutes=1))
     (settings.art_root / f"display-heartbeat-{the_wall.id}.json").write_text("{not json", encoding="utf-8")
     open_walls(ui)
@@ -363,7 +364,7 @@ def test_a_next_work_that_cannot_be_read_is_said_in_its_place(ui, services, the_
 
 def test_after_a_skip_next_is_redrawn_from_the_new_schedule(ui, services, the_wall, hopper, works):
     """The watch replaces the lead and Next together, so Next never names the work now up."""
-    now = datetime.now(UTC)
+    now = ambient.now()
     report_state(services, the_wall, "showing_art", works[0].id, since=now - timedelta(minutes=1), at=now)
     open_walls(ui)
     nxt = card(ui, the_wall).locator(".wall-next li a")
@@ -390,7 +391,7 @@ def test_after_a_skip_next_is_redrawn_from_the_new_schedule(ui, services, the_wa
     titles = {work.id: work.title for work in works}
     redrawn = [titles[slot.work_id] for slot in up]
     assert redrawn != before, "the skip left Next as it was, so a redraw could not be seen"
-    report_state(services, the_wall, "showing_art", works[1].id, since=datetime.now(UTC))
+    report_state(services, the_wall, "showing_art", works[1].id, since=ambient.now())
     # As long as any assertion here waits: the watch asks every two seconds and
     # goes on for minutes, so ten seconds was a bound on the runner, not the claim.
     expect(said).to_contain_text(f"{the_wall.name} now shows Automat.", use_inner_text=True)

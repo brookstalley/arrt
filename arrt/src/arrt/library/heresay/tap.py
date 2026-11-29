@@ -59,7 +59,6 @@ import json
 import logging
 import threading
 import time
-import uuid
 import zlib
 from collections.abc import Callable, Iterator, Sequence
 from compression import zstd
@@ -72,6 +71,7 @@ from typing import Any, Final, Protocol
 import httpx
 from heresay_client import Document, Fetch, Search, SearchResult
 
+from arrt import clock as ambient
 from arrt.library.heresay import calls
 from arrt.library.sources.plugin import OutgoingRequest, SearchHit, TellFetch, TellSearch
 from arrt.persistence.heresay_outbox import Kind, Outbox, Put
@@ -339,7 +339,7 @@ class TellingTransport(httpx.BaseTransport):
         label: Label,
         outbox: Outbox,
         inner: httpx.BaseTransport | None = None,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = ambient.now,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._source = source
@@ -586,7 +586,7 @@ class TellingTransport(httpx.BaseTransport):
             # knows the museum returned more than the results kept.
             degradation={"arrt_left_out": {"returned": len(hits), **left_out}} if left_out else None,
         )
-        key = str(uuid.uuid4())
+        key = ambient.new_id()
         if self._outbox.put(Kind.SEARCH, source=self._source, payload=search.wire(), key=key) is Put.QUEUED:
             calls.told(key)
 

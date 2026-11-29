@@ -8,9 +8,9 @@ migration being wired into the open at all.
 """
 
 import sqlite3
-import uuid
 from datetime import UTC, datetime
 
+from arrt import clock as ambient
 from arrt.persistence.discovery_records import Verdict
 from arrt.persistence.file import open_catalogue_file
 from arrt.persistence.sqlite_discovery import SqliteDiscovery
@@ -21,8 +21,8 @@ _MOMENT = datetime(2026, 9, 30, 9, 0, tzinfo=UTC).isoformat()
 def _catalogue_holding(path, verdicts: dict[str, str]) -> dict[str, str]:
     """A file whose candidate works hold these verdicts, by title. Returns title -> work id."""
     open_catalogue_file(path).close()
-    run_id = str(uuid.uuid4())
-    ids = {title: str(uuid.uuid4()) for title in verdicts}
+    run_id = ambient.new_id()
+    ids = {title: ambient.new_id() for title in verdicts}
     connection = sqlite3.connect(path)
     try:
         connection.execute(

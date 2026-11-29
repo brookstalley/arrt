@@ -35,13 +35,14 @@ import json
 import logging
 import sqlite3
 import threading
-import time
 import types
 import typing
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, Final, Protocol
+
+from arrt import clock as ambient
 
 log = logging.getLogger(__name__)
 
@@ -134,7 +135,7 @@ class Kept[K: Hashable, V]:
 class KeptAnswers:
     """The file every namespace keeps its answers in, safe to share between request threads."""
 
-    def __init__(self, path: Path | str, *, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, path: Path | str, *, clock: Callable[[], float] = ambient.wall_seconds) -> None:
         self._path = path
         self._clock = clock
         self._lock = threading.Lock()
@@ -153,7 +154,7 @@ class KeptAnswers:
         )
 
     @classmethod
-    def in_memory(cls, *, clock: Callable[[], float] = time.time) -> KeptAnswers:
+    def in_memory(cls, *, clock: Callable[[], float] = ambient.wall_seconds) -> KeptAnswers:
         """Answers kept for the life of the process only: what a caller that wired no file gets."""
         return cls(":memory:", clock=clock)
 

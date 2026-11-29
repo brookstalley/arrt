@@ -221,7 +221,9 @@ def test_a_file_served_plain_is_kept_gzipped_all_the_same(world):
 
     world.catalogue().entry(1185)
 
-    assert gzip.decompress((world.directory / "objects.csv.gz").read_bytes()) == world.data.bodies["objects.csv"]
+    kept = (world.directory / "objects.csv.gz").read_bytes()
+    assert gzip.decompress(kept) == world.data.bodies["objects.csv"]
+    assert kept[4:8] == b"\0\0\0\0", "the gzip header carries a modification time, so the same download is not the same bytes"
 
 
 def test_a_second_query_within_the_day_asks_nothing(world):

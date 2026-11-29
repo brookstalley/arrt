@@ -160,15 +160,13 @@ class TestWhatObserveFinds:
         [None, b"{not json at all", b"[1, 2, 3]", b'{"reported_at": 1754400000}'],
         ids=["absent", "unreadable", "not-an-object", "no-timestamp"],
     )
-    def test_a_reading_with_nothing_to_age_never_reads_the_clock(self, tmp_path, monkeypatch, document):
+    def test_a_reading_with_nothing_to_age_never_reads_the_clock(self, tmp_path, the_moment_is, document):
         """Its answer depends on the file alone, which is what lets a test of one be reused from the runner's cache."""
 
-        class NoClock(datetime):
-            @classmethod
-            def now(cls, tz=None):
-                raise AssertionError("the clock was read for a reading with nothing to age")
+        def no_clock() -> datetime:
+            raise AssertionError("the clock was read for a reading with nothing to age")
 
-        monkeypatch.setattr(observations, "datetime", NoClock)
+        the_moment_is(no_clock)
         path = tmp_path / "doc.json"
         if document is not None:
             path.write_bytes(document)

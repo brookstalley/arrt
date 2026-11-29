@@ -9,12 +9,13 @@ below reads both and compares them.
 
 import hashlib
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import httpx
 import pytest
 from arrt_contract import root, routes, validator
 
+from arrt import clock as ambient
 from arrt.programming.manifest.heartbeat import STALE_AFTER_SECONDS, heartbeat_path_in
 
 CONTRACT = root()
@@ -70,7 +71,7 @@ def work(ready_work):
 
 def _write_heartbeat(wall_settings, wall_id, document, *, age=timedelta(seconds=2)):
     """What the wall's controller last wrote, as the file the server reads."""
-    stamped = {**document, "reported_at": _instant(datetime.now(UTC) - age)}
+    stamped = {**document, "reported_at": _instant(ambient.now() - age)}
     heartbeat_path_in(wall_settings.art_root, wall_id).write_text(json.dumps(stamped), encoding="utf-8")
 
 

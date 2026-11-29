@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from arrt import clock as ambient
 from arrt.persistence.catalogue import StorageError
 from arrt.persistence.file import open_catalogue_file
 from arrt.persistence.records import Client, Display
@@ -141,7 +142,7 @@ def _display(display_id: str, client_id: str, output: str) -> Display:
         client_id=client_id,
         output=output,
         kind="framebuffer",
-        first_seen=datetime.now(UTC),
+        first_seen=ambient.now(),
     )
 
 
@@ -156,7 +157,7 @@ def test_the_widened_display_column_refuses_a_display_that_does_not_exist(tmp_pa
         with pytest.raises(StorageError, match="refers to a record that is not stored"):
             catalogue.update_wall(replace(wall, display_id="nowhere"))
 
-        catalogue.add_client(Client(id="c1", name="The Pi", created_at=datetime.now(UTC)))
+        catalogue.add_client(Client(id="c1", name="The Pi", created_at=ambient.now()))
         catalogue.add_display(_display("d1", "c1", "hdmi-a-1"))
         catalogue.update_wall(replace(wall, display_id="d1"))
         assert catalogue.get_wall("w-study").display_id == "d1"
@@ -168,7 +169,7 @@ def test_opening_again_changes_nothing_and_keeps_an_assignment(tmp_path, caplog)
     """Idempotent with the inputs varied: the second open meets a wall the first did not have assigned."""
     path = _wall_token_catalogue(tmp_path / "catalogue.sqlite")
     first = SqliteCatalogue(open_catalogue_file(path))
-    first.add_client(Client(id="c1", name="The Pi", created_at=datetime.now(UTC)))
+    first.add_client(Client(id="c1", name="The Pi", created_at=ambient.now()))
     first.add_display(_display("d1", "c1", "frame"))
     wall = first.get_wall("w-living")
     first.update_wall(replace(wall, display_id="d1"))

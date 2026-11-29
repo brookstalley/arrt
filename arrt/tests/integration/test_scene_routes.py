@@ -7,10 +7,12 @@ own words.
 """
 
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 
 import httpx
 import pytest
+
+from arrt import clock as ambient
 
 
 @pytest.fixture
@@ -137,7 +139,7 @@ def test_a_wall_reports_reaching_the_scene_through_its_heartbeat(http, services,
     draft = http.post("/api/scenes").json()
     http.put(f"/api/scenes/{draft['scene_id']}/pins/{hall['wall_id']}", json={"work_id": dali.id})
     http.post(f"/api/scenes/{draft['scene_id']}/apply", json={"lifetime": "hold"})
-    now = datetime.now(UTC).isoformat()
+    now = ambient.now().isoformat()
 
     beat = {
         "schema": {"major": 1, "minor": 3},

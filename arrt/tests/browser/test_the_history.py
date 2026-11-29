@@ -8,7 +8,7 @@ is asserted is what the page makes of what the server really records.
 """
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -19,6 +19,7 @@ pytest.importorskip(
 
 from playwright.sync_api import expect
 
+from arrt import clock as ambient
 from arrt.persistence.records import EventKind
 
 #: A Get started from Ask, as `discovery.py`'s `_record_started` writes it.
@@ -85,7 +86,7 @@ def test_a_date_is_said_as_a_readable_date_and_how_long_ago(ui, services, work_w
     stamp = ui.page.locator("ol.history-events li time").first
     stamp.wait_for()
 
-    expect(stamp).to_contain_text(str(datetime.now(UTC).year), use_inner_text=True)
+    expect(stamp).to_contain_text(str(ambient.now().year), use_inner_text=True)
     # Seconds ago, and recent: the event was written a moment before the page
     # opened. Not "at most 3 seconds", which a loaded parallel run exceeded; the
     # contract is the readable age, and a minute bounds "a moment" without timing:
@@ -94,7 +95,7 @@ def test_a_date_is_said_as_a_readable_date_and_how_long_ago(ui, services, work_w
         re.compile(r"\((?:\d|[1-5]\d) seconds? ago\)$"), use_inner_text=True
     )
     # The machine instant is in the attribute, never in what is read.
-    expect(stamp).to_have_attribute("datetime", re.compile("^" + re.escape(str(datetime.now(UTC).year))))
+    expect(stamp).to_have_attribute("datetime", re.compile("^" + re.escape(str(ambient.now().year))))
     expect(stamp).not_to_contain_text("T", use_inner_text=True)
 
 
@@ -215,7 +216,7 @@ def test_a_get_of_chosen_works_says_how_many(ui, services):
     stamp = ui.page.locator("ol.history-events li time").first
     stamp.wait_for()
     occurred = datetime.fromisoformat(stamp.get_attribute("datetime"))  # one-shot: the instant to compare with the clock
-    assert datetime.now(UTC) - occurred < timedelta(minutes=1)
+    assert ambient.now() - occurred < timedelta(minutes=1)
     expect(ui.view).to_contain_text("Started a Get for 2 works", use_inner_text=True)
 
 

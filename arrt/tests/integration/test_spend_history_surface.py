@@ -1,11 +1,11 @@
 """The Spend page's read, over real HTTP: the months, and the sentence the server says each in."""
 
-from datetime import UTC, datetime
 from decimal import Decimal
 
 import httpx
 import pytest
 
+from arrt import clock as ambient
 from arrt.library.services.discovery import SpendTotal
 from arrt.persistence.discovery_records import CostStatus, InitiatedBy, SpendCategory
 
@@ -17,7 +17,7 @@ def http(server_url):
 
 
 def test_the_months_answer_in_the_servers_own_sentences(http, services):
-    now = datetime.now(UTC)
+    now = ambient.now()
     run = services.discovery.start_discovery_run(intent_text="Dalí", initiated_by=InitiatedBy.WEB_UI)
     services.discovery.record_spend(
         category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("0.0213"), discovery_run_id=run.id, model_id="the-model", at=now

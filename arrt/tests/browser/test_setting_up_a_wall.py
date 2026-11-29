@@ -16,7 +16,6 @@ reported. And the vocabulary half (F5, finding 8): no screen of the four says
 
 import json
 import re
-from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -28,6 +27,7 @@ pytest.importorskip(
 
 from playwright.sync_api import expect
 
+from arrt import clock as ambient
 from arrt.http import api as http_api
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
 from arrt.services.health import PicturesReading
@@ -47,7 +47,7 @@ REPORT_ARRIVES_MS = 15_000
 
 def report(settings, client, document=TWO_SCREENS):
     """What a running Player's report leaves under the art root, stamped now."""
-    stamped = {"reported_at": datetime.now(UTC).isoformat(timespec="seconds")} | document
+    stamped = {"reported_at": ambient.now().isoformat(timespec="seconds")} | document
     client_heartbeat_path_in(settings.art_root, client.id).write_text(json.dumps(stamped), encoding="utf-8")
 
 

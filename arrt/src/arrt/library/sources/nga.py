@@ -455,7 +455,9 @@ def _writer(raw: BinaryIO, *, compress: bool) -> Iterator[Callable[[bytes], obje
     if not compress:
         yield raw.write
         return
-    with gzip.GzipFile(fileobj=raw, mode="wb") as zipped:
+    # A fixed modification time in the header, which nothing reads: left to itself gzip stamps the clock, so
+    # the same download is the same bytes, and a test that writes one reads no clock.
+    with gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as zipped:
         yield zipped.write
 
 

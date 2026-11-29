@@ -15,9 +15,11 @@ step, on the surface built to prevent it.
 
 import json
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
+
+from arrt import clock as ambient
 
 # At import time, not in a fixture. A marker deselection still *collects* this
 # module, so the default run — which does not install the browser group — has to
@@ -40,7 +42,7 @@ def two_walls(services):
 def _reported(settings, wall, *, ago_seconds: float = 0.0) -> None:
     """Put a heartbeat where the display serving that wall would have put one."""
     settings.heartbeat_path(wall.id).write_text(
-        json.dumps({"reported_at": (datetime.now(UTC) - timedelta(seconds=ago_seconds)).isoformat()}),
+        json.dumps({"reported_at": (ambient.now() - timedelta(seconds=ago_seconds)).isoformat()}),
         encoding="utf-8",
     )
 
@@ -90,7 +92,7 @@ def _on_a_player(services, *walls) -> None:
         {"name": f"hdmi-a-{index}", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}
         for index in range(1, len(walls) + 1)
     ]
-    services.clients.record_heartbeat(player.id, {"reported_at": datetime.now(UTC).isoformat(), "outputs": outputs})
+    services.clients.record_heartbeat(player.id, {"reported_at": ambient.now().isoformat(), "outputs": outputs})
 
 
 def test_the_summary_names_the_wall_that_has_gone_quiet(ui, settings, services, two_walls):

@@ -26,11 +26,12 @@ And the publisher's two promises:
 
 import json
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from arrt_contract import transport
 
+from arrt import clock as ambient
 from arrt.programming import feeds as feeds_module
 from arrt.programming.feeds import FEED_MAX_BYTES, served_size
 from arrt.programming.manifest.v2 import read_published
@@ -211,7 +212,7 @@ def test_a_roll_over_the_bound_leaves_the_heartbeat_answered_and_the_feed_as_it_
         for _ in range(2):
             display.record_heartbeat(
                 wall_id,
-                {"schema": {"major": 1, "minor": 1}, "reported_at": datetime.now(UTC).isoformat(), "current_work_id": None},
+                {"schema": {"major": 1, "minor": 1}, "reported_at": ambient.now().isoformat(), "current_work_id": None},
             )
 
     assert path.read_bytes() == aged
@@ -272,7 +273,7 @@ def test_a_neighbour_over_the_bound_keeps_its_feed_and_the_wall_acted_on_steps_a
     assert wall_settings.manifest_v2_path(study).read_bytes() == study_before
     assert [line.wall_id for line in _over_bound_lines(caplog)] == [study]
     assert any("Study" in r.getMessage() and "could not be rebuilt" in r.getMessage() for r in caplog.records)
-    assert _overlaps_after(feed(wall_id), feed(study), datetime.now(UTC)) == []
+    assert _overlaps_after(feed(wall_id), feed(study), ambient.now()) == []
 
 
 def test_a_neighbour_at_the_walls_pace_that_cannot_be_rebuilt_is_stepped_aside_from(
@@ -309,13 +310,13 @@ def test_a_neighbour_at_the_walls_pace_that_cannot_be_rebuilt_is_stepped_aside_f
     assert feed(study).slots == before
     said = [r for r in caplog.records if "Study" in r.getMessage() and "could not be rebuilt" in r.getMessage()]
     assert len(said) == 1, "the study's refusal was said once per run of the pass, not once"
-    assert _overlaps_after(feed(wall_id), feed(study), datetime.now(UTC)) == []
+    assert _overlaps_after(feed(wall_id), feed(study), ambient.now()) == []
 
 
 # -- one instant per act ---------------------------------------------------------------
 
 
-def test_a_step_moves_on_from_the_work_on_the_wall_at_the_instant_its_feed_starts(display, themed, wall_id, feed, monkeypatch):
+def test_a_step_moves_on_from_the_work_on_the_wall_at_the_instant_its_feed_starts(display, themed, wall_id, feed, the_moment_is):
     """Next chooses the work after the one up now, and schedules from the same now.
 
     The clock here reads now once and, at every later reading, just past the
@@ -325,18 +326,18 @@ def test_a_step_moves_on_from_the_work_on_the_wall_at_the_instant_its_feed_start
     """
     themed(wall_id, "A", "B", "C", name="Alphabet")
     old = feed(wall_id)
-    up = old.on_the_wall(datetime.now(UTC))
-    jump = up.until - datetime.now(UTC) + timedelta(seconds=1)
+    up = old.on_the_wall(ambient.now())
+    jump = up.until - ambient.now() + timedelta(seconds=1)
     readings: list[None] = []
 
-    class Jumping(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            readings.append(None)
-            real = datetime.now(tz)
-            return real if len(readings) == 1 else real + jump
+    pinned = ambient.current().now
 
-    monkeypatch.setattr(feeds_module, "datetime", Jumping)
+    def jumping() -> datetime:
+        readings.append(None)
+        reading = pinned()
+        return reading if len(readings) == 1 else reading + jump
+
+    the_moment_is(jumping)
 
     shown = display.step_display(wall_id)
 
@@ -346,7 +347,7 @@ def test_a_step_moves_on_from_the_work_on_the_wall_at_the_instant_its_feed_start
 
 
 def test_every_wall_of_an_act_has_its_scene_layer_decided_for_the_acts_one_instant(
-    display, themed, ready_work, wall_id, monkeypatch
+    display, themed, ready_work, wall_id, monkeypatch, the_moment_is
 ):
     """Each wall's scene layer and each schedule of one act read one now, however slowly the act runs."""
     x, y = ready_work("X"), ready_work("Y")
@@ -355,11 +356,11 @@ def test_every_wall_of_an_act_has_its_scene_layer_decided_for_the_acts_one_insta
     themed(wall_id, works=[x, y], name="Hall's", interval=HOUR // 2)
     readings: list[None] = []
 
-    class Slow(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            readings.append(None)
-            return datetime.now(tz) + timedelta(seconds=len(readings))
+    pinned = ambient.current().now
+
+    def slow() -> datetime:
+        readings.append(None)
+        return pinned() + timedelta(seconds=len(readings))
 
     seen: list[tuple[str, str, datetime]] = []
     pins, build = display._feeds._control_pins, feeds_module.build_schedule
@@ -372,7 +373,7 @@ def test_every_wall_of_an_act_has_its_scene_layer_decided_for_the_acts_one_insta
         seen.append(("schedule", arguments["wall_id"], arguments["now"]))
         return build(**arguments)
 
-    monkeypatch.setattr(feeds_module, "datetime", Slow)
+    the_moment_is(slow)
     monkeypatch.setattr(display._feeds, "_control_pins", recording_pins)
     monkeypatch.setattr(feeds_module, "build_schedule", recording_build)
 

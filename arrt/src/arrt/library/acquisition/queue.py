@@ -55,11 +55,12 @@ import logging
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Final, Protocol
 
 from arrt import atomic
+from arrt import clock as ambient
 from arrt.library.acquisition.master import MASTER_RULE
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR, below_the_floor
 from arrt.library.acquisition.preparation import PreparationResult
@@ -406,7 +407,7 @@ class AcquisitionQueue:
         acquisition: Acquirer,
         preparation: Preparer,
         *,
-        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        clock: Callable[[], datetime] = ambient.now,
         loaded_at: datetime | None = None,
         museum_of: Callable[[str], str] = museum_name,
     ) -> None:

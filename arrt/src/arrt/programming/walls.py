@@ -13,13 +13,12 @@ Methods are synchronous, for the reason `catalogue.py` gives.
 """
 
 import logging
-import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Final
 
+from arrt import clock as ambient
 from arrt.persistence.records import (
     SceneStatus,
     Showing,
@@ -211,7 +210,7 @@ class Walls:
         published = self._feeds.published(wall_id)
         if published is None:
             return ()
-        now = datetime.now(UTC)
+        now = ambient.now()
         return tuple(slot for slot in published.slots if slot.start > now)[:UPCOMING]
 
     def _view(self, wall: Wall, themes: Mapping[str, Theme], hanging: Mapping[str, str], reading: WallsReading) -> WallView:
@@ -247,7 +246,7 @@ class Walls:
         second wall was a thing an operator could record and be told would not
         light up.
         """
-        wall = Wall(id=str(uuid.uuid4()), name=require_text(name, field="name"), created_at=datetime.now(UTC))
+        wall = Wall(id=ambient.new_id(), name=require_text(name, field="name"), created_at=ambient.now())
         with self._store.transaction():
             self._refuse_a_taken_name(wall)
             store_write(self._store.add_wall, wall)

@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
+from arrt import clock as ambient
 from arrt.library.acquisition.queue import GIVE_UP_AFTER, AcquisitionQueue
 from arrt.library.acquisition.service import AcquisitionOutcome, AcquisitionResult
 from arrt.persistence.records import AcquisitionMethod, FetchOutcome, QueuedAcquisition, RightsStatus, SourceClass
@@ -272,7 +273,7 @@ def test_through_the_route_every_recorded_failure_is_aged_whatever_it_said(outco
     old = work("Before the column")
     store.set_queued_acquisition(QueuedAcquisition(artwork_id=old, failures=GIVE_UP_AFTER, detail="a 404.", failed_at=None))
     # After the server's queue was made, so a fault recorded now is under this load.
-    at = datetime.now(UTC)
+    at = ambient.now()
     fetcher = Saying({work(f"Said {outcome}"): outcome}, otherwise=outcome)
     AcquisitionQueue(store, service, fetcher, NeverPrepared(), clock=lambda: at).run()
 
@@ -280,7 +281,7 @@ def test_through_the_route_every_recorded_failure_is_aged_whatever_it_said(outco
 
     assert (found["count"], found["age_unknown"]) == (2 + len(fetcher.others), 1)
     assert datetime.fromisoformat(found["newest_failed_at"]) == at
-    assert found["newest_age_seconds"] == pytest.approx((datetime.now(UTC) - at).total_seconds(), abs=30)
+    assert found["newest_age_seconds"] == pytest.approx((ambient.now() - at).total_seconds(), abs=30)
 
 
 def test_through_the_route_only_the_row_from_before_the_column_is_unaged(server_url, store, service, work):

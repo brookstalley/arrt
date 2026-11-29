@@ -129,6 +129,18 @@ def test_the_boot_refuses_before_it_seeds_anything_when_the_example_is_missing(t
     assert made == []
 
 
+def test_the_boot_refuses_a_size_with_no_frozen_corpus_before_it_seeds_anything(tmp_path, monkeypatch):
+    """A size nobody has written is refused with the command that writes it, and no scratch library is made."""
+    made = []
+    monkeypatch.setattr(ux_walk.tempfile, "mkdtemp", lambda *a, **k: made.append(a) or str(tmp_path / "made"))
+    monkeypatch.setattr(ux_walk.subprocess, "Popen", lambda *a, **k: pytest.fail("the server was started"))
+
+    with pytest.raises(RuntimeError, match=r"tests/large_corpus\.py 123"):
+        ux_walk.boot_synthetic(123)
+
+    assert made == []
+
+
 def test_the_declared_names_are_read_from_commented_lines_too():
     text = "ART_ROOT=\n# A comment about it.\n#BACKUP_DIR=\n# LABEL_UNITS=imperial\nlowercase=no\n"
 

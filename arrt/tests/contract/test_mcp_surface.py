@@ -13,6 +13,7 @@ import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
+from arrt import clock as ambient
 from arrt.ask.prompt import ASK_SCOPE
 from arrt.library.facade import PlayableWork, UnplayableReason
 from arrt.mcp.registry import DESCRIPTION_BUDGET_BYTES
@@ -691,14 +692,13 @@ def test_a_tool_name_holding_a_retired_word_is_not_refused():
 async def test_the_spend_history_over_mcp_is_get_api_spend(server_url, services):
     """`art_spend(action='history')` against `GET /api/spend`, whole, with a known and an unknown-cost call this month."""
     import json
-    from datetime import UTC, datetime
     from decimal import Decimal
 
     import httpx
 
     from arrt.persistence.discovery_records import CostStatus, InitiatedBy, SpendCategory
 
-    now = datetime.now(UTC)
+    now = ambient.now()
     run = services.discovery.start_discovery_run(intent_text="Dalí", initiated_by=InitiatedBy.MCP_CLIENT)
     for cost, status in ((Decimal("0.0213"), CostStatus.KNOWN), (Decimal(0), CostStatus.UNKNOWN)):
         services.discovery.record_spend(

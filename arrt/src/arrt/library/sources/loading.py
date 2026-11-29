@@ -72,12 +72,13 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
 from typing import Final, NoReturn, TypeVar
 
+from arrt import clock as ambient
 from arrt.library.discovery.browse import BrowseQuery, CollectionBrowse, CollectionBrowseFailure, OfferedGroup
 from arrt.library.discovery.images import (
     DEFAULT_PREVIEW_MAX_BYTES,
@@ -1264,7 +1265,7 @@ class SourceRoster:
         readers: Mapping[str, tuple[Callable[[str], bool], Reader]] | None = None,
         unavailable: Mapping[str, tuple[Callable[[str], bool], str]] | None = None,
         unknowable: Mapping[str, str] | None = None,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = ambient.now,
         deadlines: Deadlines = DEFAULT_DEADLINES,
         preview_max_bytes: int = DEFAULT_PREVIEW_MAX_BYTES,
     ) -> SourceRoster:
@@ -1414,7 +1415,7 @@ def load_sources(
     *,
     order: Sequence[str] = DEFAULT_SOURCE_ORDER,
     entry_points: Iterable[importlib.metadata.EntryPoint] | None = None,
-    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    now: Callable[[], datetime] = ambient.now,
     data_root: Path | None = None,
     deadlines: Deadlines = DEFAULT_DEADLINES,
     wait_for: WaitFor = _wait,

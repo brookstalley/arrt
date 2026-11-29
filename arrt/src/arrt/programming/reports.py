@@ -12,10 +12,11 @@ Methods are synchronous, for the reason `catalogue.py` gives.
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Final
 
+from arrt import clock as ambient
 from arrt import observations
 from arrt.persistence.records import (
     Showing,
@@ -332,7 +333,7 @@ class Reports:
     def _largest_screen_of(self, wall: Wall) -> tuple[int, int] | None:
         if wall.display_id is None:
             return None
-        since = datetime.now(UTC) - SCREEN_MEMORY
+        since = ambient.now() - SCREEN_MEMORY
         recent = [(w, h) for w, h, at in self._store.reported_screens(wall.display_id) if at >= since]
         return max(recent, key=lambda size: size[0] * size[1], default=None)
 
@@ -398,7 +399,7 @@ class Reports:
         width, height = screen.get("width_px"), screen.get("height_px")
         if not isinstance(width, int) or not isinstance(height, int) or width < 1 or height < 1:
             return
-        now = datetime.now(UTC)
+        now = ambient.now()
         # The wall's display and the sizes it knows are read inside the
         # transaction that writes and forgets: a heartbeat landing between a read
         # and the forgetting refreshed a size this one then forgot, and a wall

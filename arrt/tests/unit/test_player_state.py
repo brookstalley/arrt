@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from arrt_contract import vocabulary
 
+from arrt import clock as ambient
 from arrt.programming import client_heartbeat, display_state, player_state
 from arrt.programming.manifest.heartbeat import STALE_AFTER_SECONDS
 from arrt.programming.player_state import OutputKind, PlayerState, player_reading, player_state_of
@@ -112,7 +113,7 @@ def test_the_client_service_gives_each_label_panel_its_own_state(services):
     clients = services.clients
     door = clients.add_client(name="The Pi by the door")
     services.access.issue(door.id)
-    clients.record_heartbeat(door.id, {**PANELS, "reported_at": datetime.now(UTC).isoformat()})
+    clients.record_heartbeat(door.id, {**PANELS, "reported_at": ambient.now().isoformat()})
     wall = services.display.add_wall(name="Landing")
     clients.add_label(wall.id, client_id=door.id, output="epd-2")
 

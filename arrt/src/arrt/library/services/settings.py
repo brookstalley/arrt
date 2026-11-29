@@ -25,11 +25,12 @@ import re
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import Final, cast
 
+from arrt import clock as ambient
 from arrt.library.dimensions import Units
 from arrt.persistence.discovery import DiscoveryStore
 from arrt.persistence.discovery_records import InitiatedBy, StoredSetting
@@ -373,7 +374,7 @@ class SettingsService:
         stored = StoredSetting(
             key=key,
             value=setting.render(parsed),
-            updated_at=datetime.now(UTC),
+            updated_at=ambient.now(),
             updated_by=require_member(surface, enum=InitiatedBy, field="surface"),
         )
         store_write(self._store.put_setting, stored)

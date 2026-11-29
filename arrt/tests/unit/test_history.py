@@ -39,19 +39,12 @@ class TestProgrammingWritesOnlyActsOnTheWalls:
 
 
 class TestReadingTheHistory:
-    def test_two_acts_in_one_clock_tick_read_newest_written_first(self, service, monkeypatch):
+    def test_two_acts_in_one_clock_tick_read_newest_written_first(self, service, the_moment_is):
         """`rowid` breaks the tie, so a page boundary never falls differently between two reads."""
         for title in ("first", "second", "third"):
             service.record_event(EventKind.ARCHIVED, work_id=title, detail={"title": title})
         frozen = service.list_events().events[0].occurred_at
-        from arrt.library.services import catalogue as module
-
-        class _Frozen:
-            @staticmethod
-            def now(_tz=None):
-                return frozen
-
-        monkeypatch.setattr(module, "datetime", _Frozen)
+        the_moment_is(lambda: frozen)
         service.record_event(EventKind.RESTORED, work_id="tied-a")
         service.record_event(EventKind.RESTORED, work_id="tied-b")
 

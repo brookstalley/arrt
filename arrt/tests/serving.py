@@ -6,13 +6,19 @@ sub-app's lifespan, and the lifespan is what makes the MCP mount work.
 
 import threading
 import time
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any, Final
+from unittest import mock
 
 import httpx
 import pytest
 import uvicorn
+import uvicorn.server
+from mcp.server import streamable_http_manager
+
+from arrt import clock as ambient
 
 #: How long one of the suite's own requests may take before it fails. httpx's
 #: default is 5 s, and contention alone comes close to it: with three full
@@ -53,6 +59,45 @@ def bound_the_suites_requests() -> None:
         defaults["timeout"] = httpx.Timeout(SUITE_REQUEST_SECONDS)
 
 
+class _ServersTime:
+    """`time` as uvicorn's server loop sees it: the wall clock is the suite's owner, the rest is the module's own.
+
+    The loop reads the wall clock every tenth of a second, for the `Date` header
+    it stamps on each response, so a test that reaches a served application
+    reads the clock whatever the test does. Answering it from `arrt.clock` puts
+    the header at the instant the suite pins. Timeouts and sleeps still run on
+    the machine's monotonic clock, which is how long a test waits and says
+    nothing of what it returns.
+    """
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(time, name)
+
+    @staticmethod
+    def time() -> float:
+        return ambient.wall_seconds()
+
+
+def _a_session_id() -> uuid.UUID:
+    """What the MCP session manager names a session by: the owner's next identity, not a random draw."""
+    return uuid.UUID(ambient.new_id())
+
+
+@contextmanager
+def servers_ambient_reads() -> Iterator[None]:
+    """Answer the two reads a served application makes inside its dependencies from `arrt.clock`.
+
+    Both patches name an attribute of the dependency and fail, by `mock`'s own
+    refusal, if a release of it stops carrying that attribute: the harness is then
+    told to look again rather than left reading the machine in silence.
+    """
+    with (
+        mock.patch.object(uvicorn.server, "time", _ServersTime()),
+        mock.patch.object(streamable_http_manager, "uuid4", _a_session_id),
+    ):
+        yield
+
+
 @contextmanager
 def serve(app: Any) -> Iterator[str]:
     """Serve `app` on an ephemeral loopback port until the block ends; yields its URL.
@@ -61,6 +106,11 @@ def serve(app: Any) -> Iterator[str]:
     bound**, so no other process can take the port between choosing and binding
     (conftest's `server_url` says why that matters under the parallel suite).
     """
+    with servers_ambient_reads():
+        yield from _serve(app)
+
+
+def _serve(app: Any) -> Iterator[str]:
     config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)

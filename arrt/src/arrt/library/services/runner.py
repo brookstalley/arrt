@@ -40,12 +40,12 @@ import threading
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from time import monotonic
 from typing import Final
 
+from arrt import clock as ambient
 from arrt.counting import agree, counted, noun
 from arrt.library.acquisition.urls import UrlRefused, check_fetchable
 from arrt.library.discovery.browse import (
@@ -656,7 +656,7 @@ class DiscoveryRunner:
             )
         if (year is None) != (month is None):
             raise ServiceError("A month needs both year and month, or neither — omitting both reports the current month.")
-        now = datetime.now(UTC)
+        now = ambient.now()
         # The **UTC** month, matching the boundary the provider's own credit
         # limit resets on. A report on the operator's local month would disagree
         # with the only figure that can actually stop spending.

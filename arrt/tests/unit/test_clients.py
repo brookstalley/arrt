@@ -5,14 +5,16 @@ HTTP and MCP both bind these, so a rule tested only through
 one surface would be a rule the other could miss.
 """
 
+import base64
 import hashlib
 import json
 import logging
+import re
 from dataclasses import replace
-from datetime import UTC, datetime
 
 import pytest
 
+from arrt import clock as ambient
 from arrt.persistence.catalogue import StorageError
 from arrt.programming.access import REFUSAL_LOG_INTERVAL_SECONDS, Admission, PlayerAccess
 from arrt.programming.client_heartbeat import MAX_OUTPUTS, client_heartbeat_path_in
@@ -134,21 +136,39 @@ def test_removing_a_client_stops_its_token_and_drops_its_report(clients, access,
 # -- tokens -----------------------------------------------------------------------------
 
 
-def test_a_token_is_stored_only_as_its_sha256(access, store, pi):
+def test_a_token_is_stored_only_as_its_sha256(access, store, pi, the_sources_are):
+    """The service mints through the owner: what is issued is what the owner gave, and what is stored is its hash."""
+    the_sources_are(new_secret=lambda: "a-distinctive-bearer-secret-the-owner-gave")
+
     issued = access.issue(pi.id)
 
     stored = store.get_client(pi.id)
-    assert stored.token_verifier == hashlib.sha256(issued.token.encode()).hexdigest()
+    assert issued.token == "a-distinctive-bearer-secret-the-owner-gave"
+    assert stored.token_verifier == hashlib.sha256(b"a-distinctive-bearer-secret-the-owner-gave").hexdigest()
     assert stored.token_issued_at == issued.issued_at
     assert issued.client_id == pi.id
-    assert len(issued.token) >= 43, "32 random bytes, url-safe"
+    assert issued.token not in stored.token_verifier
 
 
-def test_rotating_stops_the_old_token_at_once(access, pi):
+@pytest.mark.uncacheable("its subject is the production secret source, which draws from the machine's entropy")
+def test_the_production_secret_is_32_random_bytes_as_url_safe_text_and_never_repeats():
+    """What a Player's bearer secret is made of, asked of the machine's own source: the suite's is counted, so the
+    tests above cannot say whether a deployed server's is strong."""
+    drawn = [ambient.SYSTEM.new_secret() for _ in range(20)]
+
+    assert all(re.fullmatch(r"[A-Za-z0-9_-]{43}", secret) for secret in drawn), drawn
+    assert all(len(base64.urlsafe_b64decode(secret + "=")) == 32 for secret in drawn)
+    assert len(set(drawn)) == len(drawn), "a secret repeated within twenty draws"
+
+
+def test_rotating_stops_the_old_token_at_once(access, pi, the_sources_are):
+    secrets = iter(["the-first-secret-the-owner-gave", "the-second-secret-the-owner-gave"])
+    the_sources_are(new_secret=lambda: next(secrets))
+
     first = access.issue(pi.id).token
     second = access.issue(pi.id).token
 
-    assert first != second
+    assert (first, second) == ("the-first-secret-the-owner-gave", "the-second-secret-the-owner-gave")
     assert access.identify(first) is None
     assert access.identify(second).id == pi.id
 
@@ -460,7 +480,7 @@ def test_a_report_from_an_unknown_client_is_refused(clients):
 
 def test_a_display_two_players_report_is_a_trouble_though_its_wall_reads_unassigned(services, clients, wall_id):
     """`unassigned` is a setup step, but the fault behind this one is not: the health reading names it."""
-    now = datetime.now(UTC).isoformat()
+    now = ambient.now().isoformat()
     frame = {"name": "frame", "kind": "frame", "connected": True, "screen": [3840, 2160], "identity": "uuid:the-one-frame"}
     hall = clients.add_client(name="The Pi in the hall")
     study = clients.add_client(name="The Pi in the study")

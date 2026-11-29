@@ -12,12 +12,12 @@ Methods are synchronous, for the reason `catalogue.py` gives.
 """
 
 import logging
-import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Final
 
+from arrt import clock as ambient
 from arrt.library.facade import (
     EventKind,
     LibraryFacade,
@@ -134,7 +134,7 @@ class Scenes:
             ended = self.settle_scenes()
             draft = self._lookups.current_draft()
             if draft is None:
-                draft = Scene(id=str(uuid.uuid4()), status=SceneStatus.DRAFT, created_at=datetime.now(UTC))
+                draft = Scene(id=ambient.new_id(), status=SceneStatus.DRAFT, created_at=ambient.now())
                 store_write(self._store.add_scene, draft)
             view = self._scene_view(draft)
         self.record_ended(ended)
@@ -215,7 +215,7 @@ class Scenes:
                     self._themes.require_showable(pin.work_id)
                 except ServiceError as refusal:
                     raise ServiceError(f"{wall.name}: {refusal}") from refusal
-            now = datetime.now(UTC)
+            now = ambient.now()
             ended += [
                 self._end(other, at=now, how=SceneEnding.REPLACED, words=f"replaced by scene {scene_id}")
                 for other in self._store.list_scenes(SceneStatus.LIVE)
@@ -248,14 +248,14 @@ class Scenes:
         with self._feeds.publishing():
             ended = self.settle_scenes()
             scene = self._require_scene(scene_id, SceneStatus.LIVE)
-            released = self._end(scene, at=datetime.now(UTC), how=SceneEnding.RELEASED, words="released")
+            released = self._end(scene, at=ambient.now(), how=SceneEnding.RELEASED, words="released")
             self._feeds.patch_walls(pin.wall_id for pin in released[1])
         self.record_ended([*ended, released])
         return self.get_scene(scene_id)
 
     def live_scene(self) -> SceneView | None:
         """The scene on the walls now, or None. A preview whose end has passed is not live, written or not."""
-        now = datetime.now(UTC)
+        now = ambient.now()
         with self._store.reading():
             live = [scene for scene in self._store.list_scenes(SceneStatus.LIVE) if scene.status_at(now) is SceneStatus.LIVE]
             return self._scene_view(max(live, key=applied_at)) if live else None
@@ -305,7 +305,7 @@ class Scenes:
         return walls
 
     def _scene_view(self, scene: Scene) -> SceneView:
-        now = datetime.now(UTC)
+        now = ambient.now()
         if scene.status_at(now) is not scene.status:
             scene = replace(scene, status=scene.status_at(now), ended_at=scene.until)
         return SceneView(scene=scene, pins=tuple(self._store.list_pins(scene.id)))
@@ -314,7 +314,7 @@ class Scenes:
         scene = self._store.get_scene(scene_id)
         if scene is None:
             raise NotFound(f"No scene with id {scene_id!r}.")
-        actual = scene.status_at(datetime.now(UTC))
+        actual = scene.status_at(ambient.now())
         if actual is not status:
             raise ServiceError(_SCENE_NOT[status].format(status=actual.value))
         return scene
@@ -366,7 +366,7 @@ class Scenes:
         next write is contract-valid and ignored. This only makes the store and
         the journal say so.
         """
-        now = datetime.now(UTC)
+        now = ambient.now()
         return [
             self._end(scene, at=scene.until, how=SceneEnding.RAN_OUT, words=f"ran out at {scene.until.isoformat()}")
             for scene in self._store.list_scenes(SceneStatus.LIVE)

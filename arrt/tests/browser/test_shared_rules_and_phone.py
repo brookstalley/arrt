@@ -15,7 +15,6 @@ finding was about.
 
 import json
 import sys
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -31,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 import ux_walk  # tools/ is not a package; the path is inserted above
 
+from arrt import clock as ambient
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
 
 ROUTES = ux_walk.declared_routes(ux_walk.APP_JS.read_text(encoding="utf-8"))
@@ -332,7 +332,7 @@ def test_on_a_phone_the_players_table_fits_and_keeps_its_names_whole(ui, service
     hall = services.clients.add_client(name="Hall Pi")
     services.access.issue(hall.id)
     reported = {
-        "reported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "reported_at": ambient.now().isoformat(timespec="seconds"),
         "outputs": [
             {"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]},
             {"name": "hdmi-a-2", "kind": "framebuffer", "connected": False, "screen": None},
