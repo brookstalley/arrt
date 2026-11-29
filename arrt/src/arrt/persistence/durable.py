@@ -71,7 +71,8 @@ made the request.
 **Concurrency.** One connection is opened with `check_same_thread=False` and every
 statement runs under a single reentrant lock. Many threads reach it: the HTTP
 handlers, which are synchronous and run on Starlette's worker threadpool; MCP
-tool calls and Ask's tools, on asyncio's default executor; and the background
+tool calls and Ask's tools, each on a bounded pool of its own
+(`arrt/src/arrt/services/threads.py`); and the background
 threads, which are the topic sweep, the acquisition queue, the scheduler and
 each discovery run. (The backup opens a connection of its own and never touches
 this one.) The lock is what makes that safe rather than usually-safe.

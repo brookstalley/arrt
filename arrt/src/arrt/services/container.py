@@ -117,10 +117,14 @@ class OneCatalogueFile(CatalogueStore, ProgrammingStore, Protocol):
 #: store's lock for, median / worst: 2,000 works on 4 walls 414 / 497 ms, on 12
 #: walls 461 / 546 ms; 5,000 works on 4 walls 1,131 / 1,195 ms, on 12 walls
 #: 1,713 / 2,525 ms (that run under other load on the machine); 85-90 % of it the
-#: Library's per-work `playable` lookups. The deployment's NAS is slower than
-#: that machine, so a pass there costs more. Every five minutes that was an act
-#: waiting a second or more each pass; one in six spends under 0.3 s of lock a
-#: pass on average here. A drift check tolerates the wait: what it mends is a
+#: Library's per-work `playable` lookups. Those are now batched (five statements,
+#: six with an artist, at any size), and measured the same way, old and new taking
+#: turns on one seeded file with the machine loaded, the median (worst) became
+#: 2,000 works on 4 walls 250 (432) ms, 5,000 on 12 walls 1,534 (2,555) ms; what is
+#: left is each wall's feed read and the works' readiness, outside the store. The
+#: deployment's NAS is slower than that machine, so a pass there costs more. Every
+#: five minutes that was an act waiting a second or more each pass; one in six
+#: keeps that rare, and the cadence stayed when the lookups were batched. A drift check tolerates the wait: what it mends is a
 #: feed changed behind the server's back or an announcement a crash lost (which
 #: the start's own reconcile mends first), and either is put right within half
 #: an hour rather than five minutes, while every act's own publish is immediate.

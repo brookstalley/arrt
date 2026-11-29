@@ -95,9 +95,10 @@ from arrt.persistence.sqlite import SqliteCatalogue
 from arrt.persistence.sqlite_discovery import SqliteDiscovery
 from arrt.programming import feeds as feeds_module
 from arrt.programming.display import DisplayService, DisplaySettings
+
+# prawduct:allow prawduct/test-scope -- every test runs the autouse report guard, which wraps these writers
 from arrt.programming.reports import Reports
 from arrt.services.container import Services
-from arrt.services.fields import require_text
 
 _SEEDED_TITLES = ("I Saw the Figure 5 in Gold", "Nighthawks", "The Persistence of Memory")
 
@@ -991,6 +992,8 @@ def _record_facet_of_a_new_work(
     instants and ids a test's shared clock and id counter hand out are the same
     as they were. `test_large_corpus.py` holds the rows' shape.
     """
+    from arrt.services.fields import require_text
+
     # Private names of the service: a rename fails here, loudly, as an AttributeError.
     store = service._store
     at = service._now()

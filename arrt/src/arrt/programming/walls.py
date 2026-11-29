@@ -219,10 +219,13 @@ class Walls:
 
         **The one way into the walls reading** (`Placements.read_walls`): the
         walls answers, the health answer and a scene's walls all take theirs
-        here, so how the reading is taken is decided once. The scope excludes
-        this process's writers while the rows and the report files are read,
-        and joins a scope its caller already holds. The reports are aged at
-        `at`, the instant the caller read, or now by this clock.
+        here, so how the reading is taken is decided once. The scope holds this
+        process's store writers off while the rows and the report files are
+        read, and joins a scope its caller already holds. A report file is
+        written outside any store scope, by an atomic replace (`Reports`), so a
+        report that lands during the read is read whole: the one before or the
+        new one, never a part of each. The reports are aged at `at`, the instant
+        the caller read, or now by this clock.
         """
         with self._store.reading():
             return self._placements.read_walls(wall_ids, at)

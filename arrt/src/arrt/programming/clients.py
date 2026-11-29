@@ -567,10 +567,13 @@ class ClientService:
         """Every client, or the one named, each view built from one survey of who shows what (`ClientsReading`).
 
         **One store scope for the rows and one read of each Player's report.**
-        The scope excludes this process's writers for the whole read, so the
-        clients listed, the walls each shows and the wall on each of its
+        The scope holds this process's store writers off for the whole read, so
+        the clients listed, the walls each shows and the wall on each of its
         displays are one instant's; each report file is read once, inside it,
-        and each Player's view is judged from that read. A named client the
+        and each Player's view is judged from that read. A report file is
+        written outside any store scope, by an atomic replace (`Reports`), so a
+        report that lands during the read is read whole, the one before or the
+        new one. A named client the
         catalogue does not hold is refused, as `get_client` does.
         """
         with self._store.reading():
