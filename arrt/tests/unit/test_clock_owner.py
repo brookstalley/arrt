@@ -106,6 +106,15 @@ def test_the_suites_identities_are_uuids_that_never_repeat_and_never_meet_a_coun
     assert not set(drawn) & set(first_counted)
 
 
+def test_the_first_eight_characters_of_the_suites_identities_differ_as_a_real_ones_do():
+    """Code names a record by the head of its id (a selection's name carries it), so ids that agreed there would collide."""
+    sources = pinned_sources()
+
+    heads = {sources.new_id()[:8] for _ in range(50)}
+
+    assert len(heads) == 50
+
+
 def test_a_fixture_wider_than_one_test_mints_identities_in_a_namespace_of_its_own():
     """Its rows and a test's rows, counted from one each, are never the same id."""
     within, beyond = pinned_sources(), pinned_sources(outside_a_test=True)

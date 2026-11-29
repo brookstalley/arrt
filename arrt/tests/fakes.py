@@ -74,9 +74,11 @@ def _counter() -> Callable[[], int]:
 #: is never older than what the clock says is stale.
 PINNED_AT = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
 
-#: The high bits of every identity the pinned owner mints, so one never equals an id
-#: `counted_ids` counts from one (a migration's wall, say) in the same table.
-_PINNED_ID_NAMESPACE = 0x0A11 << 112
+#: The middle bits of every identity the pinned owner mints, so one never equals an id
+#: `counted_ids` counts from one (a migration's wall, say) in the same table. The count
+#: itself is the high bits: code names a record by the first eight characters of its id,
+#: as a selection's name does, and ids that agreed there would collide.
+_PINNED_ID_NAMESPACE = 0x0A11 << 64
 
 
 def pinned_sources(*, outside_a_test: bool = False) -> Sources:
@@ -95,11 +97,11 @@ def pinned_sources(*, outside_a_test: bool = False) -> Sources:
     """
     moments, ids, tokens, secrets = _counter(), _counter(), _counter(), _counter()
     wall = PINNED_AT.timestamp()
-    namespace = _PINNED_ID_NAMESPACE + (1 << 96 if outside_a_test else 0)
+    namespace = _PINNED_ID_NAMESPACE + (1 << 48 if outside_a_test else 0)
     return Sources(
         now=lambda: PINNED_AT + timedelta(microseconds=moments()),
         wall_seconds=lambda: wall,
-        new_id=lambda: str(uuid.UUID(int=namespace + ids())),
+        new_id=lambda: str(uuid.UUID(int=(ids() << 96) + namespace)),
         new_token=lambda: f"{tokens():032x}",
         new_secret=lambda: base64.urlsafe_b64encode(secrets().to_bytes(32, "big")).rstrip(b"=").decode("ascii"),
     )
