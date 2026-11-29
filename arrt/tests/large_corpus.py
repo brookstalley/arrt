@@ -314,8 +314,9 @@ def read(size: int, seed: int) -> Corpus:
 
 
 #: The sizes the suite reads, at the default seed: the session corpus, the contact sheet and the
-#: navigation tests' (2,000), the facet walk's (300) and the small ones (200).
-USED_SIZES: Final = (4000, 2000, 300, 200)
+#: navigation tests' (2,000), the facet walk's (300), the small ones (200), and the synthetic
+#: UX walk's own test (24, `tools/ux_walk.py`).
+USED_SIZES: Final = (4000, 2000, 300, 200, 24)
 
 
 def main(argv: list[str]) -> int:

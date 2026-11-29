@@ -222,8 +222,8 @@ wrapper's reading of a child is what the service records.
 - **Type:** code
 - **What:** built from `.prawduct/owner-rulings.md`, "2026-11-29: testament's cache advice, two more rulings".
   1. **The large corpus is frozen as data.** The generator and the tables moved out of arrt/tests/conftest.py
-     into arrt/tests/large_corpus.py, which also reads and writes the files; the corpus is the four files in
-     arrt/tests/fixtures/large_corpus/ (the default seed at 4,000, 2,000, 300 and 200 works, 291 KB, one artist or
+     into arrt/tests/large_corpus.py, which also reads and writes the files; the corpus is the five files in
+     arrt/tests/fixtures/large_corpus/ (the default seed at 4,000, 2,000, 300, 200 and 24 works, 295 KB, one artist or
      work to a line, each holding the tables its numbers index so a later edit to a table shows as a file that no
      longer matches its seed). `build_large_catalogue` in arrt/tests/conftest.py reads a file and draws nothing;
      a size with no file is refused with the command that writes it. arrt/tools/search_latency.py, which asks for
