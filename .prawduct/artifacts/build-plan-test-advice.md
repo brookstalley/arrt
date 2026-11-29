@@ -260,8 +260,10 @@ wrapper's reading of a child is what the service records.
   2. **The direct-read guard reads syntax.** `arrt/tests/unit/test_clock_owner.py` walks each module's tree for the
      name of any read of the machine, called or not (a default, a `default_factory`, an imported name, `secrets`,
      the module-level `random` functions), with one seeded case per spelling and near misses it must leave alone.
-     It found arrt/src/arrt/library/sources/nga.py's `clock=time.time`, now `ambient.wall_seconds`. The exemption
-     list holds the owner alone, which is all the guard enforces.
+     It found arrt/src/arrt/library/sources/nga.py's `clock=time.time`. That one stays: a built-in plugin may import
+     nothing from arrt but the interface (`test_the_built_in_plugins_import_nothing_from_arrt_but_the_interface`,
+     which failed on a first attempt to take the owner), so the exemption list holds the owner and nga.py, each
+     with its reason, and a test fails when an exempted module stops reading the machine.
   3. **The roster's defaults.** The two `now` defaults in arrt/src/arrt/library/sources/loading.py take
      `ambient.now` (the owner lifted the restriction on those two lines), and 120 `now=ambient.now` arguments
      went from the tests, fakes.py, conftest.py and arrt/src/arrt/library/sources/testing.py. Call sites of

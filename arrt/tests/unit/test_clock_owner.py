@@ -272,11 +272,16 @@ def test_the_guard_leaves_alone_what_does_not_read_the_machine(source):
     assert _reads_of_the_machine(source) == []
 
 
-#: Source files that are allowed to read the machine, and why. Only the owner: every other
-#: module asks it. The list is what `test_production_reads...` exempts, so it holds only
+#: Source files that are allowed to read the machine, and why: the owner, and a built-in plugin
+#: that may not import it. Every other module asks it. The list is what `test_production_reads...` exempts, so it holds only
 #: what that test enforces.
 _MAY_READ_THE_MACHINE = {
     "clock.py": "the owner itself, which is where the machine is read",
+    "library/sources/nga.py": (
+        "a built-in plugin, which imports nothing from arrt but the interface "
+        "(`test_source_plugins.py::test_the_built_in_plugins_import_nothing_from_arrt_but_the_interface`), "
+        "so it cannot take the owner; its `clock=` parameter is how a test gives it a moment"
+    ),
 }
 
 
@@ -296,9 +301,10 @@ def test_production_reads_the_moment_and_draws_identities_through_the_owner():
     assert not reads, f"read the machine directly instead of `arrt.clock`: {reads}"
 
 
-def test_the_owner_is_the_one_module_that_reads_the_machine():
-    assert _direct_reads_in(SOURCE / "clock.py"), "clock.py reads nothing, so the guard sees nothing: it is not looking"
-    assert sorted(_MAY_READ_THE_MACHINE) == ["clock.py"]
+@pytest.mark.parametrize("name", sorted(_MAY_READ_THE_MACHINE))
+def test_a_module_exempted_from_the_guard_still_reads_the_machine(name):
+    """So the list shrinks as modules move: an entry whose module reads nothing is removed, and the guard is looking."""
+    assert _direct_reads_in(SOURCE / name), f"{name} no longer reads the machine; remove it from _MAY_READ_THE_MACHINE"
 
 
 def test_a_moment_set_after_other_replacements_keeps_them(the_sources_are, the_moment_is):

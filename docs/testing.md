@@ -58,7 +58,8 @@ moment of its own asks for `the_moment_is`**, never for a patch of a module's `d
 test that builds a roster passes `now=` only for a moment of its own: the roster's default is the owner's.
 `tests/unit/test_clock_owner.py` fails a production module that reads the machine directly. It walks each
 module's syntax for the name of any read (a call, a default such as `clock=time.time`, a `default_factory`, an
-imported name, `secrets`, the module-level `random` functions), and `arrt/clock.py` is the one module it exempts.
+imported name, `secrets`, the module-level `random` functions), and `arrt/clock.py` is the module it exempts, with `library/sources/nga.py`, a built-in plugin that may import nothing from
+`arrt` but its interface.
 The browser suite keeps the machine's moment and wall clock (its page ages what the server
 stamps by its own `Date.now()`) and the rest of the pinned owner, and the served application's
 reads inside uvicorn and the MCP session manager are answered from the owner by

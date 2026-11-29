@@ -50,7 +50,8 @@ The owner's rulings of the same day (`.prawduct/owner-rulings.md`) were built af
 The Critic's review of the branch (2026-11-29) was answered after it:
 
 - **The guard that production reads the machine through the owner** walks each module's syntax for the name of any
-  read, called or not, so a `clock=time.time` default is a read; it found `nga.py`'s, which now takes the owner.
+  read, called or not, so a `clock=time.time` default is a read; it found `nga.py`'s, which stays (a built-in plugin may
+  import nothing from arrt but its interface) and is the one exemption beside the owner, with its reason.
 - **`loading.py`'s two `now` defaults** take the owner, so no roster built without one reads the machine; 120 explicit
   arguments in the tests went.
 - **A bearer secret, an identity and a staging name** are checked in the form production makes them, in tests marked

@@ -51,7 +51,6 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from arrt import clock as ambient
 from arrt.library.sources import (
     DEFAULT_PREVIEW_MAX_BYTES,
     AcquisitionMethod,
@@ -244,7 +243,7 @@ class NgaCatalogue:
         directory: Path,
         user_agent: str,
         transport: httpx.BaseTransport | None = None,
-        clock: Callable[[], float] = ambient.wall_seconds,
+        clock: Callable[[], float] = time.time,
         schedule: Callable[[float, Callable[[], None]], None] = _daemon_timer,
     ) -> None:
         self._directory = directory
