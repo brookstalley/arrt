@@ -4,6 +4,14 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-29: this session lands audit wave 3
+
+Told that wave 3's coordinator session is gone, with Chunk 85 part-done and Chunk 86 not begun, and asked whether this
+session takes over landing it, the owner: "Yes to your recommendations, there is no other arrt session". So this
+session finishes Chunk 85 through a delegate, merges the Chunk 80 follow-up and Chunk 85, merges `develop` in (the
+test-advice work, #456), runs Chunk 86's checks and the cumulative review, and opens and merges the pull request into
+`develop` once CI is green and the review is clean. Chunk 81's Q1 part and Chunk 84 (Q3) move to the next plan, as
+Chunk 85's brief says, since neither question is answered.
 ## 2026-11-29: Chunk 04 of the Heresay plan waits for audit Wave 3 (#451)
 
 Asked whether Chunk 04 (the sender, its configuration and the health line) should wait for audit Wave 3 to land in
@@ -141,6 +149,50 @@ but the full stack may not accept or process our data until post-demo". So Arrt
 starts telling Hearsay what it fetches and judges soon, and Hearsay may only keep it
 (no mapping, no art vocabulary) until after the demo. The intake shape is still
 Hearsay's to name, and anything leaving the machine still takes the owner's approval.
+## 2026-11-25: contract-v1.3.0 may be cut during wave 3
+
+Asked once the Player's wave-3 phases 1 to 3 were integrated, because the Player plan's
+Chunks 07 and 08 move its pin to 1.3.0 and wait for the tag, and the plan has the owner approve
+a contract tag (it cites a 2026-11-13 ruling for that, which this file's 2026-11-13 entry does not
+state; asked either way). The advisor recommended cutting `contract-v1.3.0` on the server's
+`fix/audit-wave-3` head once Chunks 72, 88 and 89 are merged, after confirming nothing has
+changed `contract/` since Chunk 87. The owner: "yes please on your recommendations". As ruled:
+the advisor cuts and pushes that tag on that head under that condition, and
+`build-plan-audit-wave-3.md`'s Chunk 82 freezes 1.3.0 from it. The tag sits on a commit of the
+integration branch, which a true merge into `develop` keeps in its history.
+
+## 2026-11-25: five answers while wave 3 was being integrated
+
+Seven questions stood at the end of the reports while `build-plan-audit-wave-3.md` was being
+integrated, five of them with the advisor's recommendation. The owner: "yes to all
+recommendations". The two without one stay open: whether the Player's once-a-minute status
+poll keeps a sleeping television's network awake or shows anything (to be seen at a set), and
+the two wave-2 questions (whether to amend the four norm texts, and which household settings
+are set where; that plan's Chunks 81 and 84). As ruled:
+
+1. **Contract 1.3.0's two narrowings are ratified as bounded exceptions to "a minor
+   version only adds".** A Player's report (the client heartbeat) names at most 32 outputs
+   and at most 32 label outputs, and a feed that lists the same staging entry twice is
+   refused, where 1.2.0 accepted both. *(Corrected 2026-11-29: this first put the cap on a
+   feed; the contract and the code put it on the report, `MAX_OUTPUTS_PER_REPORT`.)*
+   The home is `player-contract.md` § Releases; the tag waits for nothing else from the
+   owner.
+2. **Before any Player deploy, the costs of "remove only what it recorded uploading" are
+   accepted.** Pictures an older Player uploaded without recording them stay on the
+   television until a person deletes them. Rolling back to the Player release before
+   schema 5 brings back that release's sweep, which clears the household's own pictures,
+   so **a Player rollback across that release needs the owner's say-so each time**.
+   Recorded in Arrt Player's `owner-rulings.md` under the same date, which is its home.
+3. **MCP keeps "run" in its names; every sentence a person reads says "Get".** `run_id`,
+   `list_runs` and the action names stay, because changing them would break every MCP
+   client a second time; a sentence the server writes that reaches a screen, or a refusal
+   an agent relays to a person, says "Get".
+4. **The strings that say "your library" stay as they are.** About thirty sentences say
+   "your library" or "In your library" in lower case; they are not capitalised.
+5. **The delegate-verification norm keeps "runs all five".** There are six suites; the
+   sixth, `image`, runs only on a run signed with the owner's secret, which neither CI nor
+   a delegate's run holds. `project-preferences.md` `## Workflow`, `Delegate verification`,
+   is unchanged.
 
 ## 2026-11-20: six answers while part 2b was finishing
 

@@ -1,11 +1,11 @@
-"""The type gate: mypy over the curation plane and the contract package, its strict seam, and where it runs.
+"""The type gate: mypy over the server and the contract package, its strict seam, and where it runs.
 
 `arrt/pyproject.toml`'s `[tool.mypy]` checks the tree at mypy's defaults plus five
-flags and checks the seam between the Library and Programming strictly;
-`contract/pyproject.toml`'s checks the package's source `--strict`. The plan that
-built it is `build-plan-audit-wave-2.md` (Chunks 09 to 11, and its DECISION lines).
-The ratchet, an `ignore_errors` override naming the modules that did not yet check
-clean, was emptied by Chunk 11 and its block removed: every module is checked.
+flags and checks the seam between the Library and Programming strictly, because a
+type that loosens there lets one side reach into the other unseen;
+`contract/pyproject.toml`'s checks the package's source `--strict`, because a Player
+imports it. There is no `ignore_errors` override: no module is excused from the
+check, so an error anywhere fails it.
 
 **Where the type check runs: here, once per change, on the pool.** The test below
 runs mypy in each project with that project's own configuration and fails, naming
@@ -74,7 +74,7 @@ STRICT_FLAGS = (
     "extra_checks",
 )
 
-#: What `[tool.mypy]` checks: the plane's source and, since 2026-11-20, the system
+#: What `[tool.mypy]` checks: the server's source and, since 2026-11-20, the system
 #: tests, which run the server as a process. Until then it
 #: was `["src/arrt"]`, and the system tests held 26 errors nothing reported.
 CHECKED_FILES = ["src/arrt", "tests/system"]

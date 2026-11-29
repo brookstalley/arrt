@@ -7,19 +7,34 @@ cosmetic — rewording a description — is a real behavioural change.
 
 import json
 import re
+from datetime import datetime
 from importlib.metadata import version
 
 import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from arrt import clock as ambient
 from arrt.ask.prompt import ASK_SCOPE
 from arrt.library.facade import PlayableWork, UnplayableReason
 from arrt.mcp.registry import DESCRIPTION_BUDGET_BYTES
 from arrt.mcp.tools import ART_DISPLAY, ART_PLAYERS, ART_THEME, TOOLS, TOOLS_BY_NAME
 from arrt.persistence.records import FetchStatus, VocabularyKind
 from arrt.services.errors import ServiceError
+
+
+def _services_clock() -> datetime:
+    raise AssertionError("the services' clock is read only inside a test (`_now_is_the_services`)")
+
+
+@pytest.fixture(autouse=True)
+def _now_is_the_services(shared_clock, monkeypatch):
+    """`_now` reads the services' clock (`shared_clock`), so what a test writes beside them is on their time."""
+    monkeypatch.setitem(globals(), "_services_clock", shared_clock)
+
+
+def _now() -> datetime:
+    return _services_clock()
+
 
 #: A regression here silently renames the entire MCP tool surface for every
 #: client. Tool names are a frozen contract: never renamed, never removed.
@@ -305,8 +320,8 @@ def test_a_stale_render_is_refused_in_the_words_the_tip_uses(service, display, l
 
 # -- the wall a refusal turns on must be in the text that documents it ----------
 #
-# `delete_theme` refused before this chunk and refuses after it, and the *reason*
-# changed underneath: "the active theme, while another exists" became "a theme
+# `delete_theme` refuses, and the *reason* it gives changed underneath:
+# "the active theme, while another exists" became "a theme
 # hanging on any wall". A refusal that changes without its tip changing is the
 # drift the guards above exist for, and it has now happened twice on this file's
 # watch, so the delete tip gets the same treatment `show_now`'s did.
@@ -698,7 +713,7 @@ async def test_the_spend_history_over_mcp_is_get_api_spend(server_url, services)
 
     from arrt.persistence.discovery_records import CostStatus, InitiatedBy, SpendCategory
 
-    now = ambient.now()
+    now = _now()
     run = services.discovery.start_discovery_run(intent_text="Dalí", initiated_by=InitiatedBy.MCP_CLIENT)
     for cost, status in ((Decimal("0.0213"), CostStatus.KNOWN), (Decimal(0), CostStatus.UNKNOWN)):
         services.discovery.record_spend(

@@ -1,6 +1,6 @@
 """Which works an Artworks filter selects, composed across the seam, and what each option would count.
 
-**Neither plane reaches the other; this composes them.** The Library answers
+**Neither side of the seam reaches the other; this composes them.** The Library answers
 what its own narrowings select (`matching_ids`) and each work's size band
 (`fit_bands`). Programming answers a theme's members, which works a wall plays
 now (`work_ids_on_walls`) and when each work was last shown
@@ -23,7 +23,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Final
 
-from arrt import clock as ambient
 from arrt.library.services.survey import FIT_BANDS
 from arrt.services.errors import ServiceError
 
@@ -140,7 +139,7 @@ def narrowing(
     bands = services.survey.fit_bands(base)
     on_walls = services.display.work_ids_on_walls()
     last_shown = services.display.last_shown_by_work()
-    now = ambient.now()
+    now = services.now()
     return Narrowing(
         base=base,
         # An unknown theme is refused here, by name, as the listing always has.

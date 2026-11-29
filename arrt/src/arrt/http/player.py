@@ -2,7 +2,7 @@
 
 `player-contract.md` § Transport is the specification, and `contract/routes.json`
 holds these routes' spelling, so the server and a Player in another repository
-agree on them the way both planes already agree on the heartbeat's filename. They
+agree on them the way the server and a Player already agree on the heartbeat's filename. They
 sit at the root, beside `/api` rather than under it: `/api` is the curator's
 surface, and this one is the Player's.
 
@@ -17,7 +17,7 @@ application turns into the `401` or `403` (`app.py`), so no handler branches on
 the answer. A handler then makes its service call and turns the answer into a
 response. The token check is the access service's, and the refusal log with it.
 
-**Synchronous `def`**, for the reason `api.py` gives: the work is real file and
+**Synchronous `def`**, for the reason `http/api.py` gives: the work is real file and
 database I/O, and Starlette runs a sync handler in a worker thread. The client
 heartbeat and the wall heartbeat are the two `async def`s, because each reads
 the raw body so that a body that is not a JSON object is refused with the same
@@ -49,6 +49,10 @@ from arrt.services.container import Services
 #: raising it cuts no contract tag. Without it the body was read whole and parsed
 #: before anything judged it, by any holder of a client token.
 BODY_LIMIT_BYTES: Final[int] = 256 * 1024
+
+#: Why a client heartbeat whose body is not JSON was refused, in the words its
+#: Player's reading carries (`ClientService.refused`).
+NOT_JSON: Final[str] = "its body is not JSON."
 
 _BodyHandler = Callable[[Request], Coroutine[Any, Any, Response]]
 
@@ -202,6 +206,9 @@ async def client_heartbeat(request: Request, presenting: Annotated[Client, Depen
     try:
         document = json.loads(await request.body())
     except ValueError:
+        # Remembered and journalled as any refused report is, so the Player
+        # reads as one whose reports are refused, not one never heard from.
+        await run_in_threadpool(services.clients.refused, presenting.id, NOT_JSON)
         return JSONResponse(status_code=400, content={"error": "A client heartbeat is a JSON object, and this body is not JSON."})
     await run_in_threadpool(services.clients.record_heartbeat, presenting.id, document)
     return Response(status_code=204)

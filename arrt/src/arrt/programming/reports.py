@@ -16,24 +16,24 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Final
 
-from arrt import clock as ambient
 from arrt import observations
 from arrt.persistence.records import (
     Showing,
     Wall,
 )
 from arrt.programming import adequacy, showings
-from arrt.programming.clients import Placements, WallsReading
+from arrt.programming.clients import PlacementSurvey, WallsReading
 from arrt.programming.display_state import SETUP, DisplayState, ReportedState, ScreenState, reported_state
 from arrt.programming.feeds import FeedPublisher
-from arrt.programming.lookups import Lookups
+from arrt.programming.lookups import Clock, Lookups, machine_now
 from arrt.programming.manifest import heartbeat
 from arrt.programming.manifest.builder import write_atomically
 from arrt.programming.manifest.heartbeat import HeartbeatReading
 from arrt.programming.scenes import Scenes
 from arrt.programming.settings import DisplaySettings
 from arrt.programming.store import ProgrammingStore
-from arrt.programming.themes import Themes
+from arrt.programming.themes import ThemePlacement, Themes
+from arrt.programming.walls import Walls
 from arrt.services.errors import ServiceError
 from arrt.services.store import store_write
 
@@ -66,6 +66,24 @@ class SizeJudgement:
     screen: tuple[int, int] | None
     too_small: frozenset[str]
     unjudged: Unjudged | None
+
+
+@dataclass(frozen=True, slots=True)
+class ThemesSeen:
+    """Every theme with the walls hanging it, who shows each wall and each such wall's sizes, from one reading.
+
+    **One answer, one reading**, as `WallsReading` is for walls. A themes
+    listing says of each wall hanging a theme its display, who shows it and
+    its sizes; the walls read apart from who shows them let one listing name
+    a wall on a display beside that display holding no wall, when the wall
+    moved between the two reads. Built by `Reports.read_themes`.
+    """
+
+    themes: Sequence[ThemePlacement]
+    #: Who shows what, read in the same store scope as `themes`.
+    survey: PlacementSurvey
+    #: Each wall hanging a theme, by id, judged by the row `themes` holds.
+    sizes: Mapping[str, SizeJudgement]
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,17 +204,39 @@ class Reports:
         lookups: Lookups,
         feeds: FeedPublisher,
         themes: Themes,
+        walls: Walls,
         scenes: Scenes,
+        *,
+        now: Clock = machine_now,
     ) -> None:
         self._store = store
         self._settings = settings
+        #: The clock a report is judged and kept by (read once an act): which screens are recent, what a heartbeat records.
+        self._now = now
         #: The facade's one set of lookups (`lookups.py`).
         self._lookups = lookups
         self._feeds = feeds
         self._themes = themes
+        #: The facade's walls, whose `read_wall_reports` is the one way into the walls reading.
+        self._walls = walls
         self._scenes = scenes
 
     # -- reads: what each wall's Player says about itself -----------------------
+
+    def read_themes(self) -> ThemesSeen:
+        """Every theme with the walls hanging it, who shows each and each one's sizes: one store scope (`ThemesSeen`).
+
+        The scope keeps this process's writers out while the themes, the hangs,
+        the walls, who shows each and each wall's recent screens are read, so
+        all of them are one instant's. Who shows what is the walls reading's
+        own (`Walls.read_wall_reports`), asked for no wall's report: a themes
+        listing says no wall's state.
+        """
+        with self._store.reading():
+            themes = self._themes.survey_themes()
+            survey = self._walls.read_wall_reports(frozenset()).survey
+            sizes = {wall.id: self.judge_sizes_of(wall) for placement in themes for wall in placement.walls}
+        return ThemesSeen(themes=themes, survey=survey, sizes=sizes)
 
     def survey_wall_status(self) -> Sequence[WallHeartbeat]:
         """Every wall with whatever the display serving it last said.
@@ -208,16 +248,7 @@ class Reports:
         decided — which is exactly the question a wall that has gone silent is
         answered by.
         """
-        return wall_statuses(self.read_wall_reports())
-
-    def read_wall_reports(self) -> WallsReading:
-        """Every wall's report and who shows it, one survey and one read of each file (`Placements.read_walls`).
-
-        One survey of who shows what, so every wall's state is read at one
-        instant and by `Placements`, the one place that decides it; the
-        Players' states come from the same read (`WallsReading.players`).
-        """
-        return Placements(self._store, self._settings.art_root).read_walls()
+        return wall_statuses(self._walls.read_wall_reports())
 
     # -- what a Player reads and writes --------------------------------------------
 
@@ -237,16 +268,24 @@ class Reports:
         problem = heartbeat.problem_with(document)
         if problem is not None:
             raise ServiceError(f"That is not a heartbeat this server can read: {problem}")
+        # The act's one instant: the screen it records and the previews it
+        # settles are decided for the same moment. Read before any lock, unlike
+        # a write's stamp, because the act is a file write and two transactions
+        # with a bulkhead between them, and no one lock spans them. Behind a
+        # writer it waited on, the instant is early by the wait, which costs
+        # nothing: a size seen later is still fresh, and a preview not settled at
+        # this beat is settled at the next.
+        now = self._now()
         write_atomically(self._settings.heartbeat_path(wall_id), document)
         self._record_showing(wall_id, document)
-        self._record_screen(wall_id, document)
+        self._record_screen(wall_id, document, now)
         # A live wall's heartbeat is the clock a preview's end is noticed by,
         # as it is for the horizon's roll. Behind a bulkhead, as the showings
         # record is: this is the store's account of what the Player already did,
         # and must never cost the wall its roll.
         try:
             with self._store.transaction():
-                ended = self._scenes.settle_scenes()
+                ended = self._scenes.settle_scenes(now)
             self._scenes.record_ended(ended)
         except Exception:  # prawduct:allow prawduct/broad-except -- expiry bookkeeping never stops a heartbeat
             log.exception(
@@ -333,7 +372,7 @@ class Reports:
     def _largest_screen_of(self, wall: Wall) -> tuple[int, int] | None:
         if wall.display_id is None:
             return None
-        since = ambient.now() - SCREEN_MEMORY
+        since = self._now() - SCREEN_MEMORY
         recent = [(w, h) for w, h, at in self._store.reported_screens(wall.display_id) if at >= since]
         return max(recent, key=lambda size: size[0] * size[1], default=None)
 
@@ -385,7 +424,7 @@ class Reports:
                 found.setdefault(work_id, []).append(name)
         return {work_id: sorted(names) for work_id, names in found.items()}
 
-    def _record_screen(self, wall_id: str, document: Mapping[str, Any]) -> None:
+    def _record_screen(self, wall_id: str, document: Mapping[str, Any], now: datetime | None = None) -> None:
         """Keep the screen size a minor 2 heartbeat reports, and forget sizes too old to count.
 
         A heartbeat with no capabilities (before minor 2), or with capabilities
@@ -399,7 +438,8 @@ class Reports:
         width, height = screen.get("width_px"), screen.get("height_px")
         if not isinstance(width, int) or not isinstance(height, int) or width < 1 or height < 1:
             return
-        now = ambient.now()
+        # `now` is the heartbeat's own instant; a caller with none reads the clock once, here.
+        now = self._now() if now is None else now
         # The wall's display and the sizes it knows are read inside the
         # transaction that writes and forgets: a heartbeat landing between a read
         # and the forgetting refreshed a size this one then forgot, and a wall

@@ -15,10 +15,10 @@ Methods are synchronous, for the reason `catalogue.py` gives.
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 from enum import StrEnum
 from typing import Final
 
-from arrt import clock as ambient
 from arrt.persistence.records import (
     SceneStatus,
     Showing,
@@ -29,7 +29,7 @@ from arrt.programming import shape
 from arrt.programming.clients import Placements, WallsReading
 from arrt.programming.display_state import DisplayState
 from arrt.programming.feeds import FeedPublisher, log_published
-from arrt.programming.lookups import Lookups
+from arrt.programming.lookups import Clock, IdSource, Lookups, machine_now, new_id
 from arrt.programming.manifest import heartbeat
 from arrt.programming.manifest.v2 import SCHEMA_MAJOR as MANIFEST_MAJOR
 from arrt.programming.schedule import Slot
@@ -146,11 +146,22 @@ class Walls:
     """Read and write the walls, their settings, and what each shows now."""
 
     def __init__(
-        self, store: ProgrammingStore, settings: DisplaySettings, lookups: Lookups, feeds: FeedPublisher, themes: Themes
+        self,
+        store: ProgrammingStore,
+        settings: DisplaySettings,
+        lookups: Lookups,
+        feeds: FeedPublisher,
+        themes: Themes,
+        *,
+        now: Clock = machine_now,
+        mint_id: IdSource = new_id,
     ) -> None:
         self._store = store
         self._settings = settings
-        self._placements = Placements(store, settings.art_root)
+        #: The clock a wall is stamped by and its upcoming slots are counted from (read once an answer), and its ids' source.
+        self._now = now
+        self._mint_id = mint_id
+        self._placements = Placements(store, settings.art_root, now=now)
         #: The facade's one set of lookups (`lookups.py`).
         self._lookups = lookups
         self._feeds = feeds
@@ -196,24 +207,39 @@ class Walls:
         with self._store.reading():
             if wall_id is not None:
                 self._lookups.get_wall(wall_id)
-            reading = self._placements.read_walls(wall_id)
+            # One instant for the reports' ages and the slots still to come.
+            now = self._now()
+            reading = self.read_wall_reports(None if wall_id is None else frozenset({wall_id}), at=now)
             themes = {theme.id: theme for theme in self._store.list_themes()}
             hanging = {assignment.wall_id: assignment.theme_id for assignment in self._store.list_assignments()}
-            return WallsSeen(views=[self._view(wall, themes, hanging, reading) for wall in reading.walls], reading=reading)
+            return WallsSeen(views=[self._view(wall, themes, hanging, reading, now) for wall in reading.walls], reading=reading)
 
-    def read_reports(self) -> WallsReading:
-        """Every wall's report and who shows each, one survey and one read of each file (`Placements.read_walls`)."""
-        return self._placements.read_walls()
+    def read_wall_reports(self, wall_ids: frozenset[str] | None = None, at: datetime | None = None) -> WallsReading:
+        """Every wall's report, or those named, and who shows each: one survey and one read of each file, in one store scope.
 
-    def _upcoming(self, wall_id: str) -> Sequence[Slot]:
+        **The one way into the walls reading** (`Placements.read_walls`): the
+        walls answers, the health answer and a scene's walls all take theirs
+        here, so how the reading is taken is decided once. The scope holds this
+        process's store writers off while the rows and the report files are
+        read, and joins a scope its caller already holds. A report file is
+        written outside any store scope, by an atomic replace (`Reports`), so a
+        report that lands during the read is read whole: the one before or the
+        new one, never a part of each. The reports are aged at `at`, the instant
+        the caller read, or now by this clock.
+        """
+        with self._store.reading():
+            return self._placements.read_walls(wall_ids, at)
+
+    def _upcoming(self, wall_id: str, now: datetime) -> Sequence[Slot]:
         """The published schedule's next slots, starting after now: the one on the wall now is not among them."""
         published = self._feeds.published(wall_id)
         if published is None:
             return ()
-        now = ambient.now()
         return tuple(slot for slot in published.slots if slot.start > now)[:UPCOMING]
 
-    def _view(self, wall: Wall, themes: Mapping[str, Theme], hanging: Mapping[str, str], reading: WallsReading) -> WallView:
+    def _view(
+        self, wall: Wall, themes: Mapping[str, Theme], hanging: Mapping[str, str], reading: WallsReading, now: datetime
+    ) -> WallView:
         theme_id = hanging.get(wall.id)
         report = reading.reports[wall.id]
         return WallView(
@@ -224,7 +250,7 @@ class Walls:
             # read its state is: None while there is no such report.
             reads_feed=None if report.contents is None else heartbeat.reads_major(report.contents, MANIFEST_MAJOR),
             last_shown=self._store.latest_showing(wall.id),
-            upcoming=self._upcoming(wall.id),
+            upcoming=self._upcoming(wall.id, now),
         )
 
     # -- writes: walls --------------------------------------------------------
@@ -242,12 +268,13 @@ class Walls:
         rather than a gap. Each wall gets its own feed, named by the wall's
         id, from the moment a theme is hung on it, and a client is admitted only
         to the walls assigned to it. Nothing is overwritten and no client can
-        open a wall it does not show; until 2026-08-12 both were false, and a
-        second wall was a thing an operator could record and be told would not
-        light up.
+        open a wall it does not show.
         """
-        wall = Wall(id=ambient.new_id(), name=require_text(name, field="name"), created_at=ambient.now())
+        chosen = require_text(name, field="name")
+        # The instant is read under the store's lock, so walls added at once are
+        # stamped in the order they were written.
         with self._store.transaction():
+            wall = Wall(id=self._mint_id(), name=chosen, created_at=self._now())
             self._refuse_a_taken_name(wall)
             store_write(self._store.add_wall, wall)
         return wall

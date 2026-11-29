@@ -26,7 +26,7 @@ or no report yet) is never a trouble, because it is a step not yet taken.
 
 **There is no budget balance here; the month's budget is the sidebar's**
 (`library/services/spending.py`, `GET /api/budget`, the owner's ruling of
-2026-10-07, #290). It stays off this panel because this panel's remedy for a
+2026-10-07). It stays off this panel because this panel's remedy for a
 stale figure is to state its age, and the provider's `limit_remaining` fails by
 inversion rather than by staleness: it was observed reporting credit while live
 calls were already being refused, so an age beside it would not warn anyone
@@ -46,8 +46,8 @@ from pathlib import Path
 
 from arrt import clock as ambient
 from arrt import observations
-from arrt.counting import counted
-from arrt.library.acquisition.queue import RETRY_AFTER, AcquisitionPhase, AcquisitionState
+from arrt.counting import agree, counted, figure, times
+from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState, failure_instant
 from arrt.library.services.pictures import PictureStore
 from arrt.library.services.watches import WatchesReading
 from arrt.library.sources.loading import PluginReading, PluginState, SourceRoster
@@ -119,9 +119,8 @@ class SourceHealth:
         if reading.faults == 0:
             said = f"The {museum} plugin is loaded, with no faults since startup."
             return said if not reading.unasked else f"{said[:-1]}; it could not be asked {unasked}."
-        plural = "fault" if reading.faults == 1 else "faults"
         said = (
-            f"The {museum} plugin is loaded, with {reading.faults} {plural} since startup, the last "
+            f"The {museum} plugin is loaded, with {counted(reading.faults, 'fault')} since startup, the last "
             f"{self.last_fault_age_seconds:.0f} seconds ago ({reading.last_fault}). Each was recorded as the "
             "source not being reachable, so works it would have answered wait instead of being settled."
         )
@@ -153,9 +152,9 @@ class SourceHealth:
     def _unasked(self) -> str:
         """How many times the plugin could not be asked, when last, and what it said then."""
         reading = self.reading
-        times = "once" if reading.unasked == 1 else f"{reading.unasked} times"
+        how_often = times(reading.unasked)
         age = "" if self.last_unasked_age_seconds is None else f", the last {self.last_unasked_age_seconds:.0f} seconds ago"
-        return f"{times}{age} ({reading.last_unasked})"
+        return f"{how_often}{age} ({reading.last_unasked})"
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,46 +178,20 @@ class PicturesReading:
 
     def describe(self) -> str:
         """The count in a sentence, with its age, and what could not be read when anything could not."""
-        counted = f"counted {self.age_seconds:.0f} seconds ago"
+        measured = f"counted {self.age_seconds:.0f} seconds ago"
         if self.unreadable:
-            entries = "entry" if self.unreadable == 1 else "entries"
             return (
-                f"The picture store could not be read in full: {self.unreadable:,} {entries} refused, so the "
-                f"{self.pictures_files:,} files and {self.pictures_bytes / 1_000_000:,.1f} MB counted are short by "
-                f"what they hold ({counted}). Cards whose pictures are there go without them until the disk "
+                f"The picture store could not be read in full: {counted(self.unreadable, 'entry', 'entries')} refused, so the "
+                f"{counted(self.pictures_files, 'file')} and {self.pictures_bytes / 1_000_000:,.1f} MB counted are short by "
+                f"what they hold ({measured}). Cards whose pictures are there go without them until the disk "
                 "answers."
             )
         if self.pictures_files == 0:
-            return f"The picture store keeps no pictures yet ({counted})."
-        plural = "file" if self.pictures_files == 1 else "files"
+            return f"The picture store keeps no pictures yet ({measured})."
         return (
-            f"The picture store keeps {self.pictures_files:,} {plural}, {self.pictures_bytes / 1_000_000:,.1f} MB, "
-            f"{counted}. Each picture is two files, one per size kept."
+            f"The picture store keeps {counted(self.pictures_files, 'file')}, {self.pictures_bytes / 1_000_000:,.1f} MB, "
+            f"{measured}. Each picture is two files, one per size kept."
         )
-
-
-def failure_instant(state: AcquisitionState) -> datetime | None:
-    """When this work's last fetch failed, or None when that is not known.
-
-    **The queue's own record of it** (`failed_at`), which
-    `AcquisitionQueue._record_failure` writes at every failure, the one it gives
-    up on included, whatever the failure's outcome.
-
-    **A derivation only for a row written before that column existed**, which
-    holds none: its instant is read back from the retry schedule the queue
-    applied at that failure (`next_try_at` is the failure's instant plus
-    `RETRY_AFTER[failures - 1]`). Such a row given up on has no `next_try_at`
-    either, so its instant is not known, and no instant is guessed.
-    `arrt/tests/unit/test_failed_fetches.py` drives the real queue for the
-    first and seeds rows without the column for the second.
-    """
-    if state.failed_at is not None:
-        return state.failed_at
-    if state.phase is not AcquisitionPhase.FAILED or state.next_try_at is None:
-        return None
-    if not 1 <= state.failures <= len(RETRY_AFTER):
-        return None
-    return state.next_try_at - RETRY_AFTER[state.failures - 1]
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,15 +223,15 @@ class FailedFetches:
 
     def describe(self) -> str:
         """The count in a sentence, with the newest failure's age, or that it is not recorded."""
-        works = "1 work" if self.count == 1 else f"{self.count:,} works"
-        said = f"The queue holds {works} whose picture could not be fetched"
+        said = f"The queue holds {counted(self.count, 'work')} whose picture could not be fetched"
         if self.newest_age_seconds is None:
             return f"{said}; when the newest failed is not recorded."
         aged = observations.ago(self.newest_age_seconds)
         if not self.age_unknown:
             return f"{said}; the newest failed {aged}."
         return (
-            f"{said}; the newest whose time is recorded failed {aged}, and {self.age_unknown:,} failed at a time " "not recorded."
+            f"{said}; the newest whose time is recorded failed {aged}, "
+            f"and {figure(self.age_unknown)} failed at a time not recorded."
         )
 
 
@@ -288,6 +261,10 @@ class TroubleKind(StrEnum):
     SOURCE = "source"
     WATCH = "watch"
     FAILED_FETCHES = "failed_fetches"
+    #: A wall keeping the feed it has because its next would be larger than a
+    #: Player reads, and no person asked for that feed, so nobody else was told
+    #: (`FeedPublisher.feeds_over_bound`); its subject is the wall.
+    FEED = "feed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,8 +272,8 @@ class Trouble:
     """One thing the household is told of on the top bar and the System badge: a fault, never a setup step."""
 
     about: TroubleKind
-    #: The wall's or Player's id, the plugin's name, the display's identity; null
-    #: for the backup, a Watch and the failed fetches.
+    #: The wall's or Player's id (the wall's for a feed), the plugin's name, the
+    #: display's identity; null for the backup, a Watch and the failed fetches.
     subject: str | None
     #: The wall's display state or the Player's state, for those two; null otherwise.
     state: str | None
@@ -361,19 +338,27 @@ class WallsNow:
     """Each wall as a walls answer says it, every part of it from one reading (`HealthService.observe_walls`).
 
     A wall's view (`views`, with its display state and whether its Player
-    reads the feed), its report (`walls[id]`), its wait (`waiting.get(id)`)
-    and who shows it, its display and its labels (`survey`) are one read of
-    the store and of each report file, so an answer built from them cannot say
-    a wall waits while saying it shows a work, nor that it is unassigned beside
-    the Player that shows it.
+    reads the feed), its wait (`waiting.get(id)`) and who shows it, its
+    display and its labels (`survey`) are one read of the store and of each
+    report file, so an answer built from them cannot say a wall waits while
+    saying it shows a work, nor that it is unassigned beside the Player that
+    shows it. **A wall's display state is held once, in its view**, and its
+    wait is judged from that one: a second copy built beside it is a second
+    place for the two to part.
     """
 
     #: Every wall read, or the one asked for, in the order walls are listed.
     views: Sequence[WallView]
-    walls: Mapping[str, WallHeartbeat]
+    #: Each wall's wait, by wall id, judged from its view's display state.
     waiting: Mapping[str, WallWait]
     #: Who shows each wall, its display and its labels, from the same read.
     survey: PlacementSurvey
+    #: Why each wall's report cannot be read, by wall id, for the walls whose
+    #: report cannot be (`HeartbeatReading.problem`): from the read its view's
+    #: display state was judged from, so what made a report unreadable is said
+    #: beside the state it made silent. The reason alone, never the reading, so
+    #: no reader can judge a wall's state a second time from it.
+    report_problems: Mapping[str, str]
 
 
 def walls_waiting(walls: Sequence[WallHeartbeat], players: Sequence[ClientView]) -> dict[str, WallWait]:
@@ -414,7 +399,7 @@ class HealthReading:
     #: document, and the panel showing it is what gives those rows a reader.
     #:
     #: **A list rather than one reading**, because with a display per wall the
-    #: interesting question stopped being "has the display plane reported" and
+    #: interesting question stopped being "has the Player reported" and
     #: became "which wall has not". One shared reading could not have answered it.
     walls: Sequence[WallHeartbeat]
     #: When the catalogue was last safely copied, or that nothing has copied it.
@@ -433,9 +418,22 @@ class HealthReading:
     players: Sequence[ClientView] = ()
     #: What the queue holds as failed, or None when it holds nothing failed.
     failed_fetches: FailedFetches | None = None
+    #: Each wall held back because its next feed would be larger than a Player
+    #: reads, with that feed's size in bytes, by wall id: a refusal no person
+    #: was told of (a roll, a reconcile, a neighbour's rebuild), and the wall
+    #: keeps the feed it has until one of its feeds is written
+    #: (`FeedPublisher.feeds_over_bound`).
+    feeds_over_bound: Mapping[str, int] = field(default_factory=dict)
+    #: The instant the reading was gathered at, by the health service's clock:
+    #: what a trouble's age is counted to when no other instant is given.
+    read_at: datetime | None = None
 
-    def troubles(self) -> tuple[Trouble, ...]:
+    def troubles(self, now: datetime | None = None) -> tuple[Trouble, ...]:
         """Every fault this reading holds, in one list: what the top bar and the System badge count.
+
+        `now` is the instant a trouble's age is counted to (a Player refused
+        for how long): the reading's own (`read_at`) when none is given, and
+        the machine's only for a reading built with neither.
 
         **Derived only from states whose setup flag is false** (`display_state.SETUP`,
         `player_state.SETUP`): a wall with no Player, and a Player with no token or
@@ -467,7 +465,9 @@ class HealthReading:
                     if view.player.state is PlayerState.NOT_HEARD_FROM and states.get(shown.wall.id) in display_state.TROUBLES
                 ]
                 with_their_player.update(wall.id for wall in quiet)
-                found.append(Trouble(TroubleKind.PLAYER, view.client.id, str(view.player.state), _player_words(view, quiet)))
+                at = now if now is not None else self.read_at if self.read_at is not None else ambient.now()
+                words = _player_words(view, quiet, now=at)
+                found.append(Trouble(TroubleKind.PLAYER, view.client.id, str(view.player.state), words))
             for fault in view.faults:
                 faults.setdefault(fault.identity, fault)
         found[:0] = [
@@ -478,6 +478,11 @@ class HealthReading:
         for identity, fault in faults.items():
             names = " and ".join(client.name for client in fault.clients)
             found.append(Trouble(TroubleKind.DISPLAY_FAULT, identity, None, f"{names} both report one display"))
+        found.extend(
+            Trouble(TroubleKind.FEED, seen.wall.id, None, _feed_words(seen.wall))
+            for seen in self.walls
+            if seen.wall.id in self.feeds_over_bound
+        )
         found.extend(_backup_troubles(self.backup))
         found.extend(_source_troubles(self.sources))
         found.extend(Trouble(TroubleKind.WATCH, None, None, f"Watch “{words}” is overdue") for words in self.watches.overdue)
@@ -485,8 +490,7 @@ class HealthReading:
             found.append(Trouble(TroubleKind.WATCH, None, None, "Watches wait: the unattended allowance is spent"))
         if self.failed_fetches is not None:
             count = self.failed_fetches.count
-            works = "1 work" if count == 1 else f"{count:,} works"
-            found.append(Trouble(TroubleKind.FAILED_FETCHES, None, None, f"{works} could not fetch a picture"))
+            found.append(Trouble(TroubleKind.FAILED_FETCHES, None, None, f"{counted(count, 'work')} could not fetch a picture"))
         return tuple(found)
 
     def setup_steps(self) -> tuple[SetupStep, ...]:
@@ -545,7 +549,7 @@ class HealthReading:
             return waits
         # The rest's sentence speaks only of the walls it was given, so the
         # waiting walls are said after it as not among them.
-        return f"{describe_wall_status(rest)} {waits[:-1]}, so {'it is' if len(waiting) == 1 else 'they are'} not counted there."
+        return f"{describe_wall_status(rest)} {waits[:-1]}, so {agree(len(waiting), 'it is', 'they are')} not counted there."
 
 
 def _waits_for(wait: WallWait | None, view: ClientView) -> bool:
@@ -563,32 +567,48 @@ def _wall_words(seen: WallHeartbeat) -> str:
     return f"{name} has not reported"
 
 
-def _player_words(view: ClientView, quiet: Sequence[Wall] = ()) -> str:
-    """A Player in fault, as the top bar says it, naming the walls not reporting with it."""
+def _feed_words(wall: Wall) -> str:
+    """A wall whose next feed was too large, as the top bar says it, with what makes it smaller (`FeedTooLarge`'s remedy)."""
+    return (
+        f"{wall.name}'s new feed is too large for its Player, so it keeps the one it has; "
+        "a longer time for each work on it makes the feed smaller"
+    )
+
+
+def _player_words(view: ClientView, quiet: Sequence[Wall] = (), *, now: datetime) -> str:
+    """A Player in fault, as the top bar says it, naming the walls not reporting with it.
+
+    **A Player whose reports this server refuses** (its state's `since` is the
+    first refusal, `clients.view_of`) is said for how long, then in the words
+    Players says it in (`ClientHeartbeatReading.describe`): the problem the
+    Player was refused for.
+    """
     name = view.client.name
     if view.player.state is PlayerState.REPORT_UNREADABLE:
-        return f"{name}'s report cannot be read"
+        if view.player.since is None:
+            return f"{name}'s report cannot be read"
+        refused_for = observations.in_words((now - view.player.since).total_seconds())
+        return f"{name}'s reports have been refused for {refused_for}. {view.heartbeat.describe()}"
     said = f"{name} has not been heard from for {observations.in_words(view.heartbeat.age_seconds or 0.0)}"
     if not quiet:
         return said
-    return f"{said}, nor {'has' if len(quiet) == 1 else 'have'} {_listed([wall.name for wall in quiet])}"
+    return f"{said}, nor {agree(len(quiet), 'has', 'have')} {_listed([wall.name for wall in quiet])}"
 
 
 def _setup_words(view: ClientView, walls: Sequence[str] = ()) -> str:
     """A Player being set up, as the top bar says it, naming the walls that wait for it."""
     name = view.client.name
-    one = len(walls) == 1
     if view.player.state is PlayerState.NO_TOKEN:
         said = f"{name} has no token yet"
-        return said if not walls else f"{said}, so {_listed(walls)} {'waits' if one else 'wait'} for it"
+        return said if not walls else f"{said}, so {_listed(walls)} {agree(len(walls), 'waits', 'wait')} for it"
     said = f"{name} is waiting for its first report"
-    return said if not walls else f"{said}, and so {'is' if one else 'are'} {_listed(walls)}"
+    return said if not walls else f"{said}, and so {agree(len(walls), 'is', 'are')} {_listed(walls)}"
 
 
 def _waiting_words(walls: Sequence[str], view: ClientView) -> str:
     """Walls that have not reported because their Player is being set up, as the wall's panel says it."""
     name = view.client.name
-    wait = "waits" if len(walls) == 1 else "wait"
+    wait = agree(len(walls), "waits", "wait")
     if view.player.state is PlayerState.NO_TOKEN:
         return f"{_listed(walls)} {wait} for {name}, which has no token yet"
     return f"{_listed(walls)} {wait} for {name}'s first report"
@@ -679,14 +699,18 @@ class HealthService:
         # One reading for the walls and the Players, so whom a wall waits for,
         # and which Player shows it, are said of the instant its state is.
         walls = self._display.read_wall_reports()
+        # One instant for the reading: the backup's age and a trouble's are counted to it.
+        now = self._now()
         return HealthReading(
             walls=wall_statuses(walls),
-            backup=backup.read(self._backup_receipt_path),
+            backup=backup.read(self._backup_receipt_path, now=now),
             sources=self.observe_sources(),
             pictures=self.observe_pictures(),
             watches=self._watches(),
             players=tuple(walls.players()),
             failed_fetches=self.observe_failed_fetches(),
+            feeds_over_bound=self._display.feeds_over_bound(),
+            read_at=now,
         )
 
     def observe_walls(self, wall_id: str | None = None) -> WallsNow:
@@ -706,12 +730,18 @@ class HealthService:
         wall named that the catalogue does not hold is refused (`NotFound`).
         """
         seen = self._display.read_walls(wall_id)
-        walls = wall_statuses(seen.reading)
+        # Each wall's state as its view holds it, never judged again.
+        walls = [
+            WallHeartbeat(wall=view.wall, heartbeat=seen.reading.reports[view.wall.id], state=view.display_state)
+            for view in seen.views
+        ]
         return WallsNow(
             views=seen.views,
-            walls={each.wall.id: each for each in walls},
             waiting=walls_waiting(walls, seen.reading.players()),
             survey=seen.reading.survey,
+            report_problems={
+                wall_id: report.problem for wall_id, report in seen.reading.reports.items() if report.problem is not None
+            },
         )
 
     def observe_failed_fetches(self) -> FailedFetches | None:

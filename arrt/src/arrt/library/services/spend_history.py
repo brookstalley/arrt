@@ -32,7 +32,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
 
-from arrt import clock as ambient
 from arrt.library.months import utc_month_of
 from arrt.library.services.discovery import DiscoveryService, SpendTotal
 from arrt.persistence.discovery_records import CostStatus, DiscoveryRun, SpendCategory, SpendRecord
@@ -109,7 +108,7 @@ def read(discovery: DiscoveryService, *, now: datetime | None = None, limit: int
     The current month is always listed, spent in or not, so a page opened before
     anything is spent says so ("$0.00") rather than listing nothing.
     """
-    moment = now if now is not None else ambient.now()
+    moment = now if now is not None else discovery.now()
     this_month = _key(moment)
     ledger = discovery.spend_ledger()
     by_month: dict[tuple[int, int], list[SpendRecord]] = defaultdict(list)

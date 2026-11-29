@@ -221,7 +221,7 @@ def test_exhaustion_is_403_and_says_what_clears_it():
     with pytest.raises(KeyExhausted) as raised:
         client_over(handler).complete(prompt="anything")
 
-    assert str(raised.value).startswith("This month's budget is spent"), "the curator reads the cause first (#290)"
+    assert str(raised.value).startswith("This month's budget is spent"), "the curator reads the cause first"
     assert "Key limit exceeded" in str(raised.value), "the provider's own words survive"
     assert "monthly reset" in str(raised.value)
 

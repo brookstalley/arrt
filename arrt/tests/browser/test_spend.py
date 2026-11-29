@@ -10,7 +10,7 @@ budget is spent, in the server's words.
 """
 
 import pytest
-from conftest import Ui
+from page_ui import Ui
 from payloads import a_candidate, a_run, a_run_view, a_spend, a_spend_history, an_estimate
 
 from arrt.http.models import BudgetOut, CostTiersOut
@@ -34,7 +34,7 @@ def a_budget(state, *, remaining=None, budget=None, spent=None, note=None) -> di
 def _the_budget_says(ui, said: list[str]) -> None:
     """The sidebar's budget words are exactly `said`, in the order drawn, each with its whitespace folded.
 
-    The line is a link since audit-6 finding 10 and its note a paragraph; one
+    The line is a link and its note a paragraph; one
     union locator keeps them in the order they are drawn.
     """
     expect(ui.page.locator("#sidebar .budget .budget-line, #sidebar .budget .budget-note")).to_have_text(

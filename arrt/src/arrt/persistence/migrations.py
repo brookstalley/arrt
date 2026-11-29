@@ -32,18 +32,12 @@ from pathlib import Path
 from typing import Final, Literal
 
 from arrt import clock as ambient
+from arrt.defaults import DEFAULT_WALL_NAME
+
+#: Re-exported from `arrt.defaults`, where they are declared: importing them from here gives the same object.
+__all__ = ["DEFAULT_WALL_NAME"]
 
 log = logging.getLogger(__name__)
-
-#: What the deployment's one wall is called when nobody has said. Deliberately
-#: not a place — "Living room" would be a confident lie on every deployment that
-#: is not one — and deliberately not empty, because the name is the noun every
-#: confirmation about that wall is built around.
-#:
-#: Declared here rather than in `config.py` so that this module, which is where
-#: the name is first needed and where the default has to be applied, does not
-#: have to reach up into configuration for it. `config.py` reads it back down.
-DEFAULT_WALL_NAME: Final[str] = "The wall"
 
 #: The oldest SQLite measured to drop a column from this catalogue's tables.
 #: `ALTER TABLE ... DROP COLUMN` arrived in 3.35 (2021), but up to at least 3.50.4
@@ -290,7 +284,7 @@ def retire_wall_tokens(connection: sqlite3.Connection) -> None:
     nothing. Dropping the verifiers rather than leaving them unread makes that
     true of the file as well as of the code: there is no stored verifier left for
     a later change to start honouring again by mistake. No transition is kept,
-    by the plan's ruling: there is one Player, and it moves to a client token in
+    by ruling: there is one Player, and it moves to a client token in
     the same change.
 
     Guarded by the file: a column already gone is skipped, so a second open, or

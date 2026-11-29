@@ -25,22 +25,24 @@ Methods are synchronous, for the reason `catalogue.py` gives.
 
 import json
 import logging
+import threading
+import weakref
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
-from arrt import clock as ambient
 from arrt.library.facade import LibraryFacade
 from arrt.persistence.records import Client, Display, LabelOutput, Wall
 from arrt.programming import client_heartbeat
 from arrt.programming.client_heartbeat import ClientHeartbeatReading
 from arrt.programming.display_state import DisplayState, ScreenState, display_state_of
-from arrt.programming.lookups import Lookups
+from arrt.programming.lookups import Clock, IdSource, Lookups, machine_now, new_id
 from arrt.programming.manifest import heartbeat
 from arrt.programming.manifest.builder import write_atomically
 from arrt.programming.manifest.heartbeat import STALE_AFTER_SECONDS, HeartbeatReading, heartbeat_path_in
-from arrt.programming.player_state import PlayerReading, player_reading
+from arrt.programming.player_state import PlayerReading, PlayerState, player_reading
 from arrt.programming.store import ProgrammingStore
 from arrt.services.errors import NotFound, ServiceError
 from arrt.services.fields import require_text
@@ -66,6 +68,108 @@ def place_identity(client_id: str, output: str) -> str:
     could not be asked, and is re-keyed to the set's own id when it can.
     """
     return f"{client_id}/{output}"
+
+
+# -- reports refused ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class RefusedReport:
+    """A Player's last report this server refused, remembered until it sends one it accepts."""
+
+    #: Why it was refused, in `client_heartbeat.problem_with`'s words: what the
+    #: Player's reading carries as its problem.
+    problem: str
+    #: When the last refused report arrived, by this server's clock.
+    at: datetime
+    #: When the first of the refusals since the Player last had a report
+    #: accepted arrived (or since this server started), by this server's
+    #: clock: the instant the Player's reading is `report_unreadable` since.
+    since: datetime
+
+
+class RefusedReports:
+    """Each Player's last refused report, in memory only, cleared by the next report accepted.
+
+    **In memory, never written**: a refused report is one the server writes
+    nothing of (`player-contract.md` § Transport, the client heartbeat's `400`
+    rows). What it keeps is what the household is told meanwhile: a Player whose
+    every report is refused is a Player in trouble, not one that has not yet
+    reported.
+
+    **A restart forgets it.** The Player then reads as its file says: one whose
+    report was accepted before reads `reporting`, then `not_heard_from` (a
+    trouble) once that report is stale; one never accepted reads
+    `awaiting_report`, a setup step that is counted nowhere. Either lasts until
+    the server refuses its next report, which a Player at contract 1.3.0 sends
+    only when its report changes or it restarts, so possibly never. Accepted
+    for what a durable record would cost: the contract's sentence that the
+    server writes nothing of a refused report, and, since a restart is most
+    often an upgrade, a trouble kept about a report the new server might accept.
+    """
+
+    def __init__(self) -> None:
+        # Heartbeats are recorded on worker threads while readers survey.
+        self._lock = threading.Lock()
+        self._by_client: dict[str, RefusedReport] = {}
+
+    def note(self, client_id: str, problem: str, at: datetime) -> bool:
+        """Remember a refusal; True when it starts a run, False when it repeats the last one's problem."""
+        with self._lock:
+            previous = self._by_client.get(client_id)
+            since = at if previous is None else previous.since
+            self._by_client[client_id] = RefusedReport(problem=problem, at=at, since=since)
+        return previous is None or previous.problem != problem
+
+    def clear(self, client_id: str) -> None:
+        """Forget a Player's refusal: it sent a report that was accepted, or it was removed."""
+        with self._lock:
+            self._by_client.pop(client_id, None)
+
+    def now(self) -> Mapping[str, RefusedReport]:
+        """Every refusal remembered, by client id, as one copy taken at once."""
+        with self._lock:
+            return dict(self._by_client)
+
+
+#: One memory per store. Programming builds more than one `Placements` over the
+#: one store (`Walls` holds its own, and the health reading reads Players through
+#: it), and every one of them must read the refusals `ClientService` notes; the
+#: store is what they all share. Weak, so a store dropped takes its refusals
+#: with it, as a restart does.
+_REFUSALS: weakref.WeakKeyDictionary[object, RefusedReports] = weakref.WeakKeyDictionary()
+_REFUSALS_LOCK: Final[threading.Lock] = threading.Lock()
+
+
+def refused_reports_of(store: ProgrammingStore) -> RefusedReports:
+    """The refusals remembered for the Players of this store."""
+    with _REFUSALS_LOCK:
+        found = _REFUSALS.get(store)
+        if found is None:
+            found = _REFUSALS[store] = RefusedReports()
+        return found
+
+
+def heard(reading: ClientHeartbeatReading, refused: RefusedReport | None) -> ClientHeartbeatReading:
+    """The Player's report as the household is told of it: its file, unless its last report was refused.
+
+    A refused report replaces the file's word: the Player is talking, and what
+    it says cannot be read, which `player_state` calls `report_unreadable` and
+    every surface states with `problem`. The file's outputs say nothing about
+    now once a later report was refused, so none are carried; its settings page
+    address is, because that page is where the Player's report is put right.
+    """
+    if refused is None:
+        return reading
+    return ClientHeartbeatReading(
+        path=reading.path,
+        reported_at=None,
+        age_seconds=None,
+        outputs=(),
+        problem=refused.problem,
+        absent=False,
+        settings_url=reading.settings_url,
+    )
 
 
 # -- what is read together ---------------------------------------------------------------
@@ -138,6 +242,10 @@ class PlacementSurvey:
     readings: Mapping[str, ClientHeartbeatReading]
     #: Keyed by identity; only identities two or more clients report now.
     faults: Mapping[str, DisplayFault]
+    #: Each Player's last refused report, by client id, read after `readings`
+    #: (`RefusedReports`). Read into the Player's own reading only (`view_of`):
+    #: who shows a wall, and its faults, are the files' to say.
+    refused: Mapping[str, RefusedReport] = field(default_factory=dict)
 
     def placement_of(self, wall: Wall) -> WallPlacement:
         display = None if wall.display_id is None else self.displays.get(wall.display_id)
@@ -227,22 +335,37 @@ class Placements:
     which Walls calls a report stale — so a host switched off stops claiming its
     display, and a Frame moved from it to another host is not held in fault by a
     report nobody will ever replace.
+
+    Every report it reads is aged by `now`, read once a reading, so the reports
+    one answer carries are aged from one instant, and by the clock the client
+    service stamps its records with.
     """
 
-    def __init__(self, store: ProgrammingStore, art_root: Path) -> None:
+    def __init__(self, store: ProgrammingStore, art_root: Path, *, now: Clock = machine_now) -> None:
         self._store = store
         self._art_root = art_root
+        self._now = now
+        self._refused = refused_reports_of(store)
 
-    def survey(self) -> PlacementSurvey:
+    def survey(self, at: datetime | None = None) -> PlacementSurvey:
+        """Every Player and its report, read now, or at `at` when the caller has read the clock for its whole answer."""
         with self._store.reading():
             clients = {client.id: client for client in self._store.list_clients()}
             displays = {display.id: display for display in self._store.list_displays()}
             walls = list(self._store.list_walls())
             label_outputs = list(self._store.list_label_outputs())
+        # Read once the rows are, just before the files: a report written while
+        # the survey waited on the store's lock is then not aged from before it
+        # was written, which would read as a report from the future.
+        at = self._now() if at is None else at
         readings = {
-            client_id: client_heartbeat.read(client_heartbeat.client_heartbeat_path_in(self._art_root, client_id))
+            client_id: client_heartbeat.read(client_heartbeat.client_heartbeat_path_in(self._art_root, client_id), now=at)
             for client_id in clients
         }
+        # After the files: a report accepted meanwhile is written before its
+        # refusal is cleared, so a refusal read here is never older than the
+        # file read beside it.
+        refused = {client_id: found for client_id, found in self._refused.now().items() if client_id in clients}
         return PlacementSurvey(
             clients=clients,
             displays=displays,
@@ -250,31 +373,52 @@ class Placements:
             label_outputs=label_outputs,
             readings=readings,
             faults=_faults(clients, displays, walls, readings),
+            refused=refused,
         )
 
     def placement_of(self, wall: Wall) -> WallPlacement:
         return self.survey().placement_of(wall)
 
-    def read_walls(self, wall_id: str | None = None) -> WallsReading:
-        """Every wall, or the one named, with one survey and one read of each wall's report (`WallsReading`).
+    def read_walls(self, wall_ids: frozenset[str] | None = None, at: datetime | None = None) -> WallsReading:
+        """Every wall, or those named, with one survey and one read of each wall's report (`WallsReading`).
 
-        **A wall's answer reads every Player's report, and no other wall's.** The
-        survey reads them all because who shows a wall depends on them: a
-        display two Players report now is in fault, and shown by neither. The
-        Player that shows the wall is judged from the same read. A wall named
-        that the survey does not hold is read as no wall: the caller has
-        already looked it up, or answers for none.
+        **An answer about some walls reads their reports and every Player's, and
+        no other wall's.** The survey reads every Player's because who shows a
+        wall depends on them: a display two Players report now is in fault, and
+        shown by neither, and no record says so but those reports. The Player
+        that shows the wall is judged from the same read. A wall named that the
+        survey does not hold is read as no wall: the caller has already looked
+        it up, or answers for none. Every report is aged at `at`, the instant
+        the caller read for its whole answer, or now.
         """
-        survey = self.survey()
-        walls = [wall for wall in survey.walls if wall_id is None or wall.id == wall_id]
+        at = self._now() if at is None else at
+        survey = self.survey(at)
+        walls = [wall for wall in survey.walls if wall_ids is None or wall.id in wall_ids]
         return WallsReading(
-            survey=survey, reports={wall.id: heartbeat.read(heartbeat_path_in(self._art_root, wall.id)) for wall in walls}
+            survey=survey,
+            reports={wall.id: heartbeat.read(heartbeat_path_in(self._art_root, wall.id), now=at) for wall in walls},
         )
 
-    def wall_state(self, wall: Wall) -> WallState:
-        """The wall's display state, the one answer Walls, the MCP walls read and every label give."""
-        reading = heartbeat.read(heartbeat_path_in(self._art_root, wall.id))
-        return WallState(state=self.survey().wall_state(wall, reading), reading=reading)
+    def captioned_wall(self, label_id: str) -> tuple[Wall, WallState] | None:
+        """The wall a label output captions and that wall's display state, or None while it captions none.
+
+        What a label's document says, and only that reads it. **One store
+        scope for the label's row, the wall's, who shows the wall and the
+        wall's report**, as `read_walls` takes the walls answers': a wall's row
+        read apart from who shows it let a document judge the wall by a row a
+        write had since replaced, and caption a wall as showing after it was
+        taken off its screen and Walls said unassigned. The state is judged as
+        `WallsReading.state_of` judges every wall's.
+        """
+        with self._store.reading():
+            label = self._store.get_label_output(label_id)
+            if label is None or label.wall_id is None:
+                return None
+            reading = self.read_walls(frozenset({label.wall_id}))
+        if not reading.walls:
+            return None
+        [wall] = reading.walls
+        return wall, WallState(state=reading.state_of(wall), reading=reading.reports[wall.id])
 
 
 def is_current(reading: ClientHeartbeatReading) -> bool:
@@ -336,6 +480,24 @@ class ClientView:
 
 
 @dataclass(frozen=True, slots=True)
+class ClientsReading:
+    """Every Player, or the one asked for, with who shows what, every report read once: what one Players answer says.
+
+    **One answer, one reading**, as `WallsReading` is for walls. A Players
+    answer says of each Player the walls it shows, its displays and the wall on
+    each, its faults and its report. Each of those read from a reading of its
+    own let one answer contradict itself: a Player assigned between two reads
+    listed a wall it shows beside its display on no wall. Built by
+    `ClientService.read_clients`; every such answer reads it alone.
+    """
+
+    #: Who shows what, and every Player's report as read.
+    survey: PlacementSurvey
+    #: Each Player read, from `survey` and its report there, in the order clients are listed.
+    views: Sequence[ClientView]
+
+
+@dataclass(frozen=True, slots=True)
 class WallAssignment:
     """A wall just placed on a display, and anything the curator should know about it."""
 
@@ -366,11 +528,23 @@ class LabelAssignment:
 class ClientService:
     """Record clients, keep their displays and label outputs, and place walls and labels on them."""
 
-    def __init__(self, store: ProgrammingStore, settings: DisplaySettings, library: LibraryFacade) -> None:
+    def __init__(
+        self,
+        store: ProgrammingStore,
+        settings: DisplaySettings,
+        library: LibraryFacade,
+        *,
+        now: Clock = machine_now,
+        mint_id: IdSource = new_id,
+    ) -> None:
         self._store = store
         self._settings = settings
         self._library = library
-        self.placements = Placements(store, settings.art_root)
+        #: The clock a Player, a display or a refusal is recorded by (read once an act), and the source of their ids.
+        self._now = now
+        self._mint_id = mint_id
+        self.placements = Placements(store, settings.art_root, now=now)
+        self._refused = refused_reports_of(store)
         #: Identities whose fault has been said in the journal this episode, so
         #: a fault is said once rather than at every heartbeat that meets it.
         self._faults_said: set[str] = set()
@@ -384,13 +558,33 @@ class ClientService:
         return client
 
     def list_clients(self) -> Sequence[ClientView]:
-        """Every client, with what it shows, holds and last reported."""
-        survey = self.placements.survey()
-        return [self._view(client, survey) for client in self._store.list_clients()]
+        """Every client, with what it shows, holds and last reported (`read_clients`)."""
+        return self.read_clients().views
 
     def get_client_view(self, client_id: str) -> ClientView:
-        client = self.get_client(client_id)
-        return self._view(client, self.placements.survey())
+        """One client, with what it shows, holds and last reported (`read_clients`)."""
+        [view] = self.read_clients(client_id).views
+        return view
+
+    def read_clients(self, client_id: str | None = None) -> ClientsReading:
+        """Every client, or the one named, each view built from one survey of who shows what (`ClientsReading`).
+
+        **One store scope for the rows and one read of each Player's report.**
+        The scope holds this process's store writers off for the whole read, so
+        the clients listed, the walls each shows and the wall on each of its
+        displays are one instant's; each report file is read once, inside it,
+        and each Player's view is judged from that read. A report file is
+        written outside any store scope, by an atomic replace (`Reports`), so a
+        report that lands during the read is read whole, the one before or the
+        new one. A named client the
+        catalogue does not hold is refused, as `get_client` does.
+        """
+        with self._store.reading():
+            if client_id is not None:
+                self.get_client(client_id)
+            survey = self.placements.survey()
+        read = [client for client in survey.clients.values() if client_id is None or client.id == client_id]
+        return ClientsReading(survey=survey, views=[view_of(client, survey, survey.readings[client.id]) for client in read])
 
     def walls_of(self, client_id: str) -> Sequence[Wall]:
         """The walls this client shows now, in the order walls are listed."""
@@ -434,20 +628,17 @@ class ClientService:
         """What `GET /labels/{label_id}` answers, as the bytes the ETag hashes; None while it captions no wall.
 
         `contract/schemas/label.v1.schema.json` is the shape. The state is the
-        wall's, from `Placements.wall_state`, the one answer Walls gives too. The
+        wall's, read with the label's row in one reading (`Placements.captioned_wall`). The
         label text is the work's, read through the Library facade: the work on
         screen with `showing_art`; with `silent` the work the last report showed;
         with `unreachable` the work the heartbeat last named; otherwise none, and
         none for a picture this wall did not put there. The renderer runs the
         label rule over it (`contract/vectors/label-rule.json`).
         """
-        label = self._store.get_label_output(label_id)
-        if label is None or label.wall_id is None:
+        captioned = self.placements.captioned_wall(label_id)
+        if captioned is None:
             return None
-        wall = self._store.get_wall(label.wall_id)
-        if wall is None:
-            return None
-        found = self.placements.wall_state(wall)
+        wall, found = captioned
         shown = found.state
         work_id = _captioned_work(found)
         text = None if work_id is None else self._library.labels([work_id]).get(work_id)
@@ -464,15 +655,19 @@ class ClientService:
         }
         return json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
-    def read_heartbeat(self, client_id: str) -> ClientHeartbeatReading:
-        return client_heartbeat.read(self._heartbeat_path(client_id))
+    def read_heartbeat(self, client_id: str, at: datetime | None = None) -> ClientHeartbeatReading:
+        """A client's report, aged by this service's clock: read now, or at `at`, the instant the act already read."""
+        return client_heartbeat.read(self._heartbeat_path(client_id), now=self._now() if at is None else at)
 
     # -- writes: clients ------------------------------------------------------
 
     def add_client(self, *, name: str) -> Client:
         """Record a client. It has no token until one is issued, and drives no wall."""
-        client = Client(id=ambient.new_id(), name=require_text(name, field="name"), created_at=ambient.now())
-        store_write(self._store.add_client, client)
+        name = require_text(name, field="name")
+        # Stamped once the act holds the store, as a report's first display is.
+        with self._store.transaction():
+            client = Client(id=self._mint_id(), name=name, created_at=self._now())
+            store_write(self._store.add_client, client)
         log.info("Recorded client %r.", client.name)
         return client
 
@@ -513,6 +708,7 @@ class ClientService:
         # After the commit: the report of a client the server no longer knows
         # would otherwise sit under the art root with nothing ever reading it.
         self._heartbeat_path(client.id).unlink(missing_ok=True)
+        self._refused.clear(client.id)
         log.info("Removed client %r; %d wall(s) it drove are now unassigned.", client.name, len(released))
         return released
 
@@ -531,24 +727,27 @@ class ClientService:
         # Read where it is written, as every whole-row write of a wall is: a
         # setting changed meanwhile would otherwise be put back by this one.
         with self._store.transaction():
+            # The act's one instant: a display it records and the reports it reads.
+            now = self._now()
             wall = self._require_wall(wall_id)
             client = self.get_client(client_id)
-            output = self._require_output(client, wall, output)
-            display = self._display_on(client.id, output) or self._record_place(client, output)
+            output = self._require_output(client, wall, output, at=now)
+            display = self._display_on(client.id, output) or self._record_place(client, output, seen_at=now)
             placed = self._place(wall, display, client)
         log.info("Wall %r is now shown by client %r on output %r.", wall.name, client.name, output)
-        return WallAssignment(wall=placed, display=display, client=client, notice=self._notice(display, client))
+        return WallAssignment(wall=placed, display=display, client=client, notice=self._notice(display, client, at=now))
 
     def assign_display(self, wall_id: str, *, display_id: str) -> WallAssignment:
         """Show this wall on a display, by the display's id. Refused when it already shows another wall."""
         # Read where it is written, for the reason `assign_wall` gives.
         with self._store.transaction():
+            now = self._now()
             wall = self._require_wall(wall_id)
             display = self.get_display(display_id)
             client = None if display.client_id is None else self._store.get_client(display.client_id)
             placed = self._place(wall, display, client)
         log.info("Wall %r is now on display %r.", wall.name, display.identity)
-        return WallAssignment(wall=placed, display=display, client=client, notice=self._notice(display, client))
+        return WallAssignment(wall=placed, display=display, client=client, notice=self._notice(display, client, at=now))
 
     def unassign_wall(self, wall_id: str) -> Wall:
         """Take a wall off its display. Unassigning an unassigned wall is not an error."""
@@ -576,7 +775,7 @@ class ClientService:
         with self._store.transaction():
             label = self._label_output_on(client.id, output)
             if label is None:
-                label = LabelOutput(id=ambient.new_id(), client_id=client.id, output=output)
+                label = LabelOutput(id=self._mint_id(), client_id=client.id, output=output)
                 store_write(self._store.add_label_output, label)
             if label.wall_id not in (None, wall.id):
                 other = self._store.get_wall(label.wall_id) if label.wall_id is not None else None
@@ -614,31 +813,54 @@ class ClientService:
         """Keep what a client said about its outputs, and bring its displays and label outputs up to it.
 
         Refused, and nothing written, if it is not a document this server can
-        read — so the listing never shows a report it would call unreadable. The
-        file is what Settings › Players reads; the records are what walls and
-        labels are placed on (`_reconcile_display` says how each output is
-        matched to one).
+        read — so the listing never shows a report it would call unreadable —
+        and the refusal remembered (`refused`). The file is what Settings ›
+        Players reads; the records are what walls and labels are placed on
+        (`_reconcile_display` says how each output is matched to one). A report
+        accepted clears a refusal, after its file is written
+        (`Placements.survey` says why in that order).
         """
         client = self.get_client(client_id)
         problem = client_heartbeat.problem_with(document)
         if problem is not None:
+            self.refused(client.id, problem)
             raise ServiceError(f"That is not a client heartbeat this server can read: {problem}")
         # A dict by now: `problem_with` refuses anything else.
         report = cast("dict[str, Any]", document)
         write_atomically(self._heartbeat_path(client_id), report)
+        self._refused.clear(client.id)
         with self._store.transaction():
+            # Read once the act holds the store, so a report that waited for
+            # another act is stamped after what that act wrote, never before.
+            seen_at = self._now()
             for output in report["outputs"]:
-                self._reconcile_display(client, output["name"], output["kind"], output.get("identity"))
+                self._reconcile_display(client, output["name"], output["kind"], output.get("identity"), seen_at)
             for label in report.get("label_outputs", []):
                 if self._label_output_on(client.id, label["name"]) is None:
                     store_write(
                         self._store.add_label_output,
-                        LabelOutput(id=ambient.new_id(), client_id=client.id, output=label["name"]),
+                        LabelOutput(id=self._mint_id(), client_id=client.id, output=label["name"]),
                     )
+
+    def refused(self, client_id: str, problem: str) -> None:
+        """Remember that this Player's report was refused, and say so in the journal once per run of one problem.
+
+        The Player then reads `report_unreadable`, with `problem`, until a report
+        is accepted (`RefusedReports`). A Player that sends the same refused
+        report every cycle writes one line, not one a cycle; a different problem
+        starts a new run and writes again.
+        """
+        if self._refused.note(client_id, problem, self._now()):
+            log.warning(
+                "A report from client %s was refused; it reads as unreadable until one is accepted: %s",
+                client_id,
+                problem,
+                extra={"event": "client.report_refused", "client_id": client_id, "problem": problem},
+            )
 
     # -- helpers --------------------------------------------------------------
 
-    def _reconcile_display(self, client: Client, output: str, kind: str, identity: str | None) -> None:
+    def _reconcile_display(self, client: Client, output: str, kind: str, identity: str | None, seen_at: datetime) -> None:
         """Make the display this client reports on `output` the one recorded there.
 
         - **No identity** (an HDMI connector, or a Frame that could not be asked
@@ -657,20 +879,20 @@ class ClientService:
         here = self._display_on(client.id, output)
         if identity is None:
             if here is None:
-                self._record_place(client, output, kind=kind)
+                self._record_place(client, output, seen_at=seen_at, kind=kind)
             elif here.kind != kind:
                 store_write(self._store.update_display, replace(here, kind=kind))
             return
         known = next((display for display in self._store.list_displays() if display.identity == identity), None)
         if known is None:
-            self._first_report(client, output, kind, identity, here)
+            self._first_report(client, output, kind, identity, here, seen_at)
             return
         if known.client_id == client.id and known.output == output:
             self._faults_said.discard(identity)
             if known.kind != kind:
                 store_write(self._store.update_display, replace(known, kind=kind))
             return
-        if known.client_id not in (None, client.id) and self._still_reports(known.client_id, identity):
+        if known.client_id not in (None, client.id) and self._still_reports(known.client_id, identity, at=seen_at):
             self._say_fault(client, known)
             return
         self._faults_said.discard(identity)
@@ -687,7 +909,7 @@ class ClientService:
 
         The move is automatic (`clients.md`: a Frame moved to another Pi), and it
         is also what any Player's token can do by reporting a display another
-        Player has stopped reporting (audit-8 F10), so a move nobody made is one
+        Player has stopped reporting, so a move nobody made is one
         an operator can find in the journal.
         """
         holder = None if display.client_id in (None, client.id) else self._store.get_client(display.client_id)
@@ -711,7 +933,9 @@ class ClientService:
             },
         )
 
-    def _first_report(self, client: Client, output: str, kind: str, identity: str, here: Display | None) -> None:
+    def _first_report(
+        self, client: Client, output: str, kind: str, identity: str, here: Display | None, seen_at: datetime
+    ) -> None:
         """An identity the server has not seen, reported on `output`: name the display there, or record it."""
         if here is not None and here.identity == place_identity(client.id, output):
             store_write(self._store.update_display, replace(here, identity=identity, kind=kind))
@@ -722,12 +946,12 @@ class ClientService:
         store_write(
             self._store.add_display,
             Display(
-                id=ambient.new_id(),
+                id=self._mint_id(),
                 identity=identity,
                 client_id=client.id,
                 output=output,
                 kind=kind,
-                first_seen=ambient.now(),
+                first_seen=seen_at,
             ),
         )
 
@@ -764,8 +988,8 @@ class ClientService:
         store_write(self._store.update_display, replace(display, client_id=None))
         log.info("The display %s is no longer on output %r; no client shows its wall.", display.identity, display.output)
 
-    def _still_reports(self, client_id: str, identity: str) -> bool:
-        reading = self.read_heartbeat(client_id)
+    def _still_reports(self, client_id: str, identity: str, *, at: datetime) -> bool:
+        reading = self.read_heartbeat(client_id, at)
         return is_current(reading) and any(output.identity == identity for output in reading.outputs)
 
     def _say_fault(self, client: Client, display: Display) -> None:
@@ -781,7 +1005,7 @@ class ClientService:
             holder.name if holder is not None else "another client",
         )
 
-    def _record_place(self, client: Client, output: str, *, kind: str | None = None) -> Display:
+    def _record_place(self, client: Client, output: str, *, seen_at: datetime, kind: str | None = None) -> Display:
         """The display on a client's output that no device has named, recorded by place.
 
         One left with no client under that identity is taken back rather than
@@ -789,7 +1013,7 @@ class ClientService:
         """
         identity = place_identity(client.id, output)
         if kind is None:
-            reported = {entry.name: entry for entry in self.read_heartbeat(client.id).outputs}.get(output)
+            reported = {entry.name: entry for entry in self.read_heartbeat(client.id, seen_at).outputs}.get(output)
             kind = None if reported is None else reported.kind
         orphan = next((display for display in self._store.list_displays() if display.identity == identity), None)
         if orphan is not None:
@@ -797,12 +1021,12 @@ class ClientService:
             store_write(self._store.update_display, restored)
             return restored
         display = Display(
-            id=ambient.new_id(),
+            id=self._mint_id(),
             identity=identity,
             client_id=client.id,
             output=output,
             kind=kind,
-            first_seen=ambient.now(),
+            first_seen=seen_at,
         )
         store_write(self._store.add_display, display)
         return display
@@ -820,22 +1044,19 @@ class ClientService:
         store_write(self._store.update_wall, placed)
         return placed
 
-    def _view(self, client: Client, survey: PlacementSurvey) -> ClientView:
-        return view_of(client, survey, survey.readings.get(client.id) or self.read_heartbeat(client.id))
-
-    def _notice(self, display: Display, client: Client | None) -> str | None:
+    def _notice(self, display: Display, client: Client | None, *, at: datetime) -> str | None:
         if client is None:
             return (
                 f"No Player reports the display {display.identity} now, so nothing shows this wall until one does. "
                 "The assignment is kept either way."
             )
-        fault = self.placements.survey().faults.get(display.identity)
+        fault = self.placements.survey(at).faults.get(display.identity)
         if fault is not None:
             return fault.describe()
-        return self._unconfirmed(client, display.output)
+        return self._unconfirmed(client, display.output, at=at)
 
-    def _unconfirmed(self, client: Client, output: str) -> str | None:
-        names = self.read_heartbeat(client.id).output_names()
+    def _unconfirmed(self, client: Client, output: str, *, at: datetime) -> str | None:
+        names = self.read_heartbeat(client.id, at).output_names()
         if names is None:
             return (
                 f"{client.name} has not reported its outputs yet, so whether it has one called {output!r} "
@@ -876,16 +1097,16 @@ class ClientService:
             None,
         )
 
-    def _require_output(self, client: Client, wall: Wall, output: str) -> str:
+    def _require_output(self, client: Client, wall: Wall, output: str, *, at: datetime) -> str:
         """The output's name, or a refusal that says what to do when none was chosen.
 
         An empty name is what Walls sends for a Player that has reported no
         screens, since it has none to offer; "output cannot be empty" told the
-        curator nothing of that (the 2026-11-19 UX walk's finding 2).
+        curator nothing of that.
         """
         if output.strip():
             return output.strip()
-        names = self.read_heartbeat(client.id).output_names()
+        names = self.read_heartbeat(client.id, at).output_names()
         if names is None:
             raise ServiceError(
                 f"{client.name} has not reported its screens yet, so there is no screen to show {wall.name} on. "
@@ -912,6 +1133,18 @@ def view_of(client: Client, survey: PlacementSurvey, reading: ClientHeartbeatRea
     """One client's view from a survey and its report as read: the clients route's row, and the health route's Player."""
     displays = survey.displays_of(client.id)
     labels = survey.label_outputs_of(client.id)
+    refused = survey.refused.get(client.id)
+    reading = heard(reading, refused)
+    player = player_reading(
+        token_issued=client.token_issued_at is not None,
+        reading=reading,
+        recorded_displays=[display.output for display in displays],
+        recorded_labels=[label.output for label in labels],
+    )
+    if refused is not None and player.state is PlayerState.REPORT_UNREADABLE:
+        # Its reports have been refused since then: what Status says beside the
+        # server's words (`health._player_words`).
+        player = replace(player, since=refused.since)
     return ClientView(
         client=client,
         walls=survey.shown_walls(client.id),
@@ -919,12 +1152,7 @@ def view_of(client: Client, survey: PlacementSurvey, reading: ClientHeartbeatRea
         label_outputs=labels,
         faults=survey.faults_of(client.id),
         heartbeat=reading,
-        player=player_reading(
-            token_issued=client.token_issued_at is not None,
-            reading=reading,
-            recorded_displays=[display.output for display in displays],
-            recorded_labels=[label.output for label in labels],
-        ),
+        player=player,
     )
 
 

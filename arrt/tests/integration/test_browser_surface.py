@@ -17,14 +17,13 @@ import io
 import json
 import pathlib
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import ClassVar
 
 import httpx
 import pytest
 from PIL import Image
 
-from arrt import clock as ambient
 from arrt.http.pages import STATIC_DIR, UI_PATHS
 from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME
 from arrt.persistence.records import (
@@ -37,6 +36,20 @@ from arrt.persistence.records import (
     SourceClass,
 )
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
+
+
+def _services_clock() -> datetime:
+    raise AssertionError("the services' clock is read only inside a test (`_now_is_the_services`)")
+
+
+@pytest.fixture(autouse=True)
+def _now_is_the_services(shared_clock, monkeypatch):
+    """`_now` reads the services' clock (`shared_clock`), so what a test writes beside them is on their time."""
+    monkeypatch.setitem(globals(), "_services_clock", shared_clock)
+
+
+def _now() -> datetime:
+    return _services_clock()
 
 
 def _contextual_and_destination_screens() -> set[str]:
@@ -108,7 +121,7 @@ def shown_by_a_reporting_player(shown_by_a_player, services, settings):
             {"name": f"hdmi-a-{index}", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}
             for index in range(1, len(wall_ids) + 1)
         ]
-        report = {"reported_at": ambient.now().isoformat(), "outputs": outputs}
+        report = {"reported_at": _now().isoformat(), "outputs": outputs}
         client_heartbeat_path_in(settings.art_root, player).write_text(json.dumps(report), encoding="utf-8")
         return player
 
@@ -474,7 +487,7 @@ class TestHealth:
     def test_the_panel_names_the_wall_that_has_not_reported(self, http, wall, shown_by_a_reporting_player):
         """The reason the heartbeat became one file per wall.
 
-        A one-room installation could be told "the display plane has not
+        A one-room installation could be told "the Player has not
         reported" and act on it; a two-room one cannot, and one shared heartbeat
         had no way to say which room was dark — the second display would have
         overwritten the first's report every minute. Both walls are on a Player:
@@ -505,7 +518,7 @@ class TestHealth:
         second = http.post("/api/walls", json={"name": "The study"}).json()
         shown_by_a_reporting_player(wall["wall_id"], second["wall_id"])
         settings.heartbeat_path(wall["wall_id"]).write_text(
-            json.dumps({"reported_at": ambient.now().isoformat()}),
+            json.dumps({"reported_at": _now().isoformat()}),
             encoding="utf-8",
         )
 
@@ -523,7 +536,7 @@ class TestHealth:
         """
         shown_by_a_player(wall["wall_id"])
         settings.heartbeat_path(wall["wall_id"]).write_text(
-            json.dumps({"reported_at": (ambient.now() - timedelta(minutes=2)).isoformat()}), encoding="utf-8"
+            json.dumps({"reported_at": (_now() - timedelta(minutes=2)).isoformat()}), encoding="utf-8"
         )
 
         assert http.get("/api/health").json()["description"] == "'The wall' last reported 2 minutes ago."
@@ -536,11 +549,9 @@ class TestHealth:
         """
         second = http.post("/api/walls", json={"name": "The study"}).json()
         shown_by_a_player(wall["wall_id"], second["wall_id"])
-        settings.heartbeat_path(wall["wall_id"]).write_text(
-            json.dumps({"reported_at": ambient.now().isoformat()}), encoding="utf-8"
-        )
+        settings.heartbeat_path(wall["wall_id"]).write_text(json.dumps({"reported_at": _now().isoformat()}), encoding="utf-8")
         settings.heartbeat_path(second["wall_id"]).write_text(
-            json.dumps({"reported_at": (ambient.now() - timedelta(minutes=2)).isoformat()}), encoding="utf-8"
+            json.dumps({"reported_at": (_now() - timedelta(minutes=2)).isoformat()}), encoding="utf-8"
         )
 
         assert http.get("/api/health").json()["description"] == (
@@ -557,11 +568,9 @@ class TestHealth:
         """
         second = http.post("/api/walls", json={"name": "The study"}).json()
         shown_by_a_reporting_player(wall["wall_id"], second["wall_id"])
-        settings.heartbeat_path(wall["wall_id"]).write_text(
-            json.dumps({"reported_at": ambient.now().isoformat()}), encoding="utf-8"
-        )
+        settings.heartbeat_path(wall["wall_id"]).write_text(json.dumps({"reported_at": _now().isoformat()}), encoding="utf-8")
         settings.heartbeat_path(second["wall_id"]).write_text(
-            json.dumps({"reported_at": (ambient.now() - timedelta(days=4)).isoformat()}), encoding="utf-8"
+            json.dumps({"reported_at": (_now() - timedelta(days=4)).isoformat()}), encoding="utf-8"
         )
 
         health = http.get("/api/health").json()
@@ -594,13 +603,11 @@ class TestHealth:
         second = http.post("/api/walls", json={"name": "The study"}).json()
         third = http.post("/api/walls", json={"name": "The landing"}).json()
         shown_by_a_reporting_player(wall["wall_id"], second["wall_id"])
-        settings.heartbeat_path(wall["wall_id"]).write_text(
-            json.dumps({"reported_at": ambient.now().isoformat()}), encoding="utf-8"
-        )
+        settings.heartbeat_path(wall["wall_id"]).write_text(json.dumps({"reported_at": _now().isoformat()}), encoding="utf-8")
 
         silent = http.get("/api/health").json()["description"]
         settings.heartbeat_path(second["wall_id"]).write_text(
-            json.dumps({"reported_at": (ambient.now() - timedelta(minutes=2)).isoformat()}), encoding="utf-8"
+            json.dumps({"reported_at": (_now() - timedelta(minutes=2)).isoformat()}), encoding="utf-8"
         )
         reported = http.get("/api/health").json()["description"]
 
@@ -615,11 +622,11 @@ class TestHealth:
             json.dumps(
                 {
                     "schema": {"major": 1, "minor": 3},
-                    "reported_at": ambient.now().isoformat(),
+                    "reported_at": _now().isoformat(),
                     "television_reachable": True,
                     "television_showing_art": True,
                     "current_work_id": "w-dali",
-                    "display_state": {"state": "dark", "work_id": None, "since": ambient.now().isoformat()},
+                    "display_state": {"state": "dark", "work_id": None, "since": _now().isoformat()},
                 }
             ),
             encoding="utf-8",
@@ -640,7 +647,7 @@ class TestHealth:
         for client_id in (waiting, quiet):
             assert http.post(f"/api/clients/{client_id}/token").status_code == 200
         client_heartbeat_path_in(settings.art_root, quiet).write_text(
-            json.dumps({"reported_at": (ambient.now() - timedelta(hours=3)).isoformat(), "outputs": []}),
+            json.dumps({"reported_at": (_now() - timedelta(hours=3)).isoformat(), "outputs": []}),
             encoding="utf-8",
         )
 
@@ -659,7 +666,7 @@ class TestHealth:
         reports are as old. The study Pi reports now and shows the landing,
         which has never reported: that silence is the landing's own.
         """
-        stale = (ambient.now() - timedelta(hours=3)).isoformat()
+        stale = (_now() - timedelta(hours=3)).isoformat()
         hall = http.post("/api/clients", json={"name": "The hall Pi"}).json()["client_id"]
         study = http.post("/api/clients", json={"name": "The study Pi"}).json()["client_id"]
         second = http.post("/api/walls", json={"name": "The study"}).json()
@@ -667,7 +674,7 @@ class TestHealth:
         for client_id, reported_at, outputs in ((hall, stale, ("hdmi-a-1", "hdmi-a-2")), (study, None, ("hdmi-a-1",))):
             assert http.post(f"/api/clients/{client_id}/token").status_code == 200
             report = {
-                "reported_at": reported_at or ambient.now().isoformat(),
+                "reported_at": reported_at or _now().isoformat(),
                 "outputs": [{"name": name, "kind": "framebuffer", "connected": True, "screen": [1920, 1080]} for name in outputs],
             }
             client_heartbeat_path_in(settings.art_root, client_id).write_text(json.dumps(report), encoding="utf-8")
@@ -842,9 +849,9 @@ class TestHealth:
         no_token = read()
         assert http.post(f"/api/clients/{player}/token").status_code == 200
         awaiting = read()
-        report(ambient.now())
+        report(_now())
         reporting = read()
-        report(ambient.now() - timedelta(hours=3))
+        report(_now() - timedelta(hours=3))
         quiet = read()
 
         assert no_token == ("silent", "no_token", [("player", "no_token")], [])
@@ -867,7 +874,7 @@ class TestHealth:
         """
         player = shown_by_a_player(wall["wall_id"])
         assert http.post(f"/api/clients/{player}/token").status_code == 200
-        stale = (ambient.now() - timedelta(hours=3)).isoformat()
+        stale = (_now() - timedelta(hours=3)).isoformat()
         settings.heartbeat_path(wall["wall_id"]).write_text(json.dumps({"reported_at": stale}), encoding="utf-8")
 
         health = http.get("/api/health").json()
@@ -903,7 +910,7 @@ class TestHealth:
         assert http.get("/api/health").json()["failed_fetches"] is None
         assert not [t for t in http.get("/api/health").json()["troubles"] if t["about"] == "failed_fetches"]
 
-        now = ambient.now()
+        now = _now()
         for title, failed_ago in (("Nighthawks", timedelta(hours=2)), ("Automat", timedelta(hours=5))):
             store.set_queued_acquisition(
                 QueuedAcquisition(
@@ -922,6 +929,74 @@ class TestHealth:
         assert found["count"] == http.get("/api/acquisitions").json()["failing"]
         assert [t["words"] for t in health["troubles"] if t["about"] == "failed_fetches"] == ["3 works could not fetch a picture"]
 
+    def test_a_wall_whose_next_feed_is_too_large_is_a_trouble_on_both_surfaces_until_one_fits(
+        self, http, services, settings, wall, ready_work, shown_by_a_reporting_player, monkeypatch
+    ):
+        """A theme grown past the bound a Player reads stops the wall rolling forward: Status says so, and stops when it fits.
+
+        The bound is lowered past the wall's feed (as the publisher's tests
+        do), the feed aged to under the horizon a roll leaves, and the wall's
+        Player reports: the roll is refused and the wall keeps its feed. Before,
+        only the journal said so, once. The trouble is the health answer's and
+        `art_display(action='status')`'s alike, and a feed of the wall published
+        again ends it.
+        """
+        from arrt.mcp import bindings
+        from arrt.programming import feeds as feeds_module
+
+        wall_id = wall["wall_id"]
+        shown_by_a_reporting_player(wall_id)
+        theme = services.display.add_theme(name="Late night")
+        for title in ("Nighthawks", "Automat"):
+            services.display.add_to_theme(theme_id=theme.id, artwork_id=ready_work(title).id)
+        services.display.activate_theme(theme.id, wall_id=wall_id)
+        path = settings.manifest_v2_path(wall_id)
+        document = json.loads(path.read_text(encoding="utf-8"))
+        for span in [document["schedule"]["horizon"], *document["schedule"]["slots"]]:
+            for key in ("from", "until"):
+                span[key] = (datetime.fromisoformat(span[key]) - timedelta(days=1, hours=1)).isoformat()
+        path.write_text(json.dumps(document), encoding="utf-8")
+        aged = path.read_bytes()
+        assert not [t for t in http.get("/api/health").json()["troubles"] if t["about"] == "feed"]
+        bound = feeds_module.FEED_MAX_BYTES
+        monkeypatch.setattr(feeds_module, "FEED_MAX_BYTES", 1024, raising=False)
+
+        beat = {"schema": {"major": 1, "minor": 1}, "reported_at": _now().isoformat(), "current_work_id": None}
+        services.display.record_heartbeat(wall_id, beat)
+
+        assert path.read_bytes() == aged, "the roll was not refused, so nothing is held back"
+        said = [t for t in http.get("/api/health").json()["troubles"] if t["about"] == "feed"]
+        told = [t for t in bindings._wall_status(services, {})["troubles"] if t["about"] == "feed"]
+        assert [(t["subject"], t["state"]) for t in said] == [(wall_id, None)]
+        assert said[0]["words"].startswith(f"{wall['name']}'s new feed is too large for its Player")
+        assert told == said
+
+        monkeypatch.setattr(feeds_module, "FEED_MAX_BYTES", bound, raising=False)
+        services.display.activate_theme(theme.id, wall_id=wall_id)
+
+        assert not [t for t in http.get("/api/health").json()["troubles"] if t["about"] == "feed"]
+        assert not [t for t in bindings._wall_status(services, {})["troubles"] if t["about"] == "feed"]
+
+    def test_every_kind_of_trouble_is_listed_on_the_model_and_linked_from_status_but_the_backup(self):
+        """`TroubleKind` is the kinds' owner; `TroubleOut`'s field says each, and Status links each but the backup to its page.
+
+        Read from the two files a reader of the answer reads: the model's field
+        comment and `screens/health.js`'s `troubleTarget`. A kind added to the
+        server and to neither is a trouble Status cannot send anyone to mend.
+        """
+        import inspect
+
+        from arrt.http import models
+        from arrt.services.health import TroubleKind
+
+        documented = inspect.getsource(models.TroubleOut)
+        linking = (STATIC_DIR / "screens" / "health.js").read_text(encoding="utf-8")
+        begins = linking.index("function troubleTarget(")
+        target = linking[begins : linking.index("\n}\n", begins)]
+
+        assert [kind for kind in TroubleKind if f"`{kind}`" not in documented] == []
+        assert [kind for kind in TroubleKind if f'trouble.about === "{kind}"' not in target] == [TroubleKind.BACKUP]
+
     def test_the_panel_reports_what_the_display_plane_said_about_itself(self, http, settings, wall):
         """The failure table maps TV, panel and last-error state onto this document.
 
@@ -934,13 +1009,13 @@ class TestHealth:
         settings.heartbeat_path(wall["wall_id"]).write_text(
             json.dumps(
                 {
-                    # The keys the display plane's writer actually emits. They were
+                    # The keys a Player's writer actually emits. They were
                     # invented here — `tv_connected` — while no writer existed, and
                     # a fixture naming a field nothing produces is how a surface
-                    # gets built against a document that never arrives. The two
-                    # planes cannot import each other, so what holds them together
+                    # gets built against a document that never arrives. The server
+                    # and the Player cannot import each other, so what holds them together
                     # is each holding its key to the contract's `instant_key`.
-                    "reported_at": ambient.now().isoformat(),
+                    "reported_at": _now().isoformat(),
                     "television_reachable": False,
                     "last_error": "the television refused the pairing token",
                     # And one key no writer emits, because pass-through of the
@@ -964,10 +1039,10 @@ class TestHealth:
         """ "345600 seconds ago" is a conversion the reader has to do themselves.
 
         On the one surface built so they would not have to, and for the failure it
-        exists to catch — a plane that has been down since Tuesday.
+        exists to catch — a Player that has been down since Tuesday.
         """
         settings.heartbeat_path(wall["wall_id"]).write_text(
-            json.dumps({"reported_at": (ambient.now() - timedelta(days=4)).isoformat()}),
+            json.dumps({"reported_at": (_now() - timedelta(days=4)).isoformat()}),
             encoding="utf-8",
         )
         assert "4 days ago" in http.get("/api/health").json()["walls"][0]["heartbeat"]["description"]
@@ -986,10 +1061,10 @@ class TestHealth:
         assert "nothing has written one yet" in backup["description"]
         assert set(backup) == self.OBSERVATION_FIELDS | {"completed_at"}
 
-    def test_a_recorded_backup_is_reported_with_its_age(self, http, settings):
+    def test_a_recorded_backup_is_reported_with_its_age(self, http, settings, shared_clock):
         """The moment a writer lands, this reports real ages with nothing to wire.
 
-        Written against the contract Chunk 20's job will meet — the receipt's
+        Written against the contract the backup job meets — the receipt's
         filename and its `completed_at` key — so a job that spelled either
         differently fails here rather than reporting a fresh backup for ever.
         """
@@ -997,7 +1072,8 @@ class TestHealth:
         receipt.write_text(
             json.dumps(
                 {
-                    "completed_at": (ambient.now() - timedelta(days=6)).isoformat(),
+                    # On the services' clock, which the reading counts the age to.
+                    "completed_at": (shared_clock() - timedelta(days=6)).isoformat(),
                     "destination": "nas.lan:/volume1/backups/catalogue-2026-08-05.sqlite",
                 }
             ),
@@ -1011,7 +1087,7 @@ class TestHealth:
     def test_no_budget_balance_appears_anywhere_on_the_panel(self, http):
         """The month's budget is the sidebar's, from `/api/budget`, and never this panel's.
 
-        Shown since the owner's ruling of 2026-10-07 (#290), which reversed the
+        Shown since the owner's ruling of 2026-10-07, which reversed the
         2026-08-04 decision to show it nowhere. It stays off this panel: the
         panel states observations with their ages, and `limit_remaining` fails
         by inversion rather than by staleness (it reads non-zero while calls are
@@ -1029,11 +1105,11 @@ class TestHealth:
         # the word check above. `pictures` is the picture store's files and bytes,
         # added 2026-10-06 by the owner's ruling that the store has no ceiling and
         # is watched here instead. There is no `artwork_box`: the geometry was one
-        # television's, and the owner removed it on 2026-10-08 (#266). `watches` is
+        # television's, and the owner removed it on 2026-10-08. `watches` is
         # the overdue Watches and whether a spent allowance holds one, added
-        # 2026-11-09 because a Watch runs with nobody watching (`build-plan-watches.md`).
-        # `players`, `failed_fetches` and `troubles` are the one health model
-        # (audit 2026-11-19): each Player's state, the queue's failed works, and
+        # 2026-11-09 because a Watch runs with nobody watching.
+        # `players`, `failed_fetches` and `troubles` are the one health model:
+        # each Player's state, the queue's failed works, and
         # the faults among every reading here, which the top bar counts.
         # `setup_steps` is what remains to be set up, which it states and never
         # counts: a step, never a verdict.
@@ -1072,7 +1148,7 @@ class TestHealth:
 
 class TestTheWholeLoop:
     def test_the_whole_curatorial_loop_runs_over_http(self, http, hold, wall):
-        """Chunk 10B's acceptance criterion, start to finish.
+        """The whole curatorial loop, start to finish.
 
         See the works, build a theme, put it on the wall, and read exactly why a
         work that is in the theme is not on the wall.

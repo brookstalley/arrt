@@ -1,6 +1,6 @@
 """Programming's consistency: a row read where it is written, a feed written only with what decided it, one act one rebuild.
 
-The 2026-11-19 audit (audit-2 S2, S3, S4). Each is a fault of interleaving or of
+Each of the three is a fault of interleaving or of
 rollback, so each test forces the interleaving or the failure rather than hoping
 for it:
 
@@ -21,20 +21,31 @@ import json
 import logging
 import threading
 from collections.abc import Callable
+from datetime import datetime
 
 import pytest
 
-from arrt import clock as ambient
 from arrt.persistence.catalogue import StorageError
 from arrt.persistence.records import ThemeAssignment
 from arrt.programming import feeds as feeds_module
 from arrt.services.errors import ServiceError
 
-_OLD_REPORT_AT = "2026-10-02T14:00:05+00:00"
+#: Long before the services' clock starts (`fakes.CLOCK_STARTS_AT`), so a report that says nothing about now.
+_OLD_REPORT_AT = "2025-10-02T14:00:05+00:00"
+
+
+def _services_clock() -> datetime:
+    raise AssertionError("the services' clock is read only inside a test (`_now_is_the_services`)")
+
+
+@pytest.fixture(autouse=True)
+def _now_is_the_services(shared_clock, monkeypatch):
+    """`_now` reads the services' clock (`shared_clock`), so what a test writes beside them is on their time."""
+    monkeypatch.setitem(globals(), "_services_clock", shared_clock)
 
 
 def _now() -> str:
-    return ambient.now().isoformat()
+    return _services_clock().isoformat()
 
 
 def _frame_report(identity: str, *, at: str) -> dict:
@@ -90,8 +101,8 @@ def _between_read_and_write(monkeypatch, store, method: str, act: Callable[[], o
     lock lands: after the write, when the read and the write share one
     transaction, and between them when they do not. Nothing sleeps and nothing
     is timed: the curator waits for `act` each time, and `act` never waits on the
-    lock. (Until 2026-11-20 this started `act` at the read and waited up to a
-    second for it to land, a timing bound.)
+    lock. (It does not start `act` at the read and wait up to a
+    second for it to land, which would be a timing bound.)
 
     Returns a function, called once the curator's act has returned, that says
     whether `act` ran and raises what it raised.
@@ -189,7 +200,7 @@ def test_a_heartbeat_between_a_curators_read_and_write_keeps_its_display(
 
 
 def test_a_merge_names_both_players_at_warning(services, wall_id, moved_frame, caplog):
-    """Audit-8 F10, as the plan's DECISION rules it: the move stays automatic, and is said at WARNING naming both."""
+    """The move stays automatic, and is said at WARNING naming both."""
     heartbeat, _ = moved_frame
     with caplog.at_level(logging.WARNING, logger="arrt.programming.clients"):
         heartbeat()
@@ -297,7 +308,7 @@ def test_a_start_republishes_a_feed_of_another_theme_than_the_one_hung(display, 
     display.activate_theme(other.id, wall_id=wall_id)
     # Written around the service: the catalogue names the theme hung before, the
     # feed the one whose commit failed.
-    store.set_assignment(ThemeAssignment(wall_id=wall_id, theme_id=hung.id, assigned_at=ambient.now()))
+    store.set_assignment(ThemeAssignment(wall_id=wall_id, theme_id=hung.id, assigned_at=_services_clock()))
     study_before = wall_settings.manifest_v2_path(study).read_bytes()
 
     result = display.reconcile()

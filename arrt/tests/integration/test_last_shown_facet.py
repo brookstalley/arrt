@@ -1,6 +1,6 @@
-"""Artworks' *Last shown* facet, and the clean-up filters on the tool surface (#316).
+"""Artworks' *Last shown* facet, and the clean-up filters on the tool surface.
 
-`build-plan-shown-record.md` Chunk 03. *Last shown* narrows to the works no wall
+*Last shown* narrows to the works no wall
 has shown, never or not in a period, each period counting the never-shown
 works too (the owner, 2026-10-15). Which works were shown, and when, is
 Programming's log of showings (`last_shown_by_work`); the Library's narrowings
@@ -20,7 +20,6 @@ import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from arrt import clock as ambient
 from arrt.persistence.records import Showing
 
 #: Each test work's title, and how long ago a wall last showed it (None: never).
@@ -37,9 +36,12 @@ OURS = "Shown"
 
 
 @pytest.fixture
-def shown(services, seeded_service, store):
-    """The five works, the four that were shown each with one showing on a wall since removed."""
-    now = ambient.now()
+def shown(services, seeded_service, store, shared_clock):
+    """The five works, the four that were shown each with one showing on a wall since removed.
+
+    Aged from the services' clock, which the narrowing counts each period back from.
+    """
+    now = shared_clock()
     works = {}
     for title, age in AGES.items():
         works[title] = seeded_service.add_artwork(title=title)
@@ -156,7 +158,7 @@ async def test_an_unknown_period_is_refused_by_name_on_both_surfaces(http, serve
 
 
 async def test_the_tool_surface_takes_the_size_and_wall_filters_too(http, server_url, shown, services, ready_work, wall_id):
-    """`art_catalogue(action='list')` had neither of #288's filters; both now select as the browser's listing does.
+    """`art_catalogue(action='list')` takes the size and the wall filter, and both select as the browser's listing does.
 
     A work with a master, which `unknown` leaves out, and a work hung, which *Not on any wall* leaves out, so
     a surface ignoring either filter answers differently.

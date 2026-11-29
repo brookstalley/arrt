@@ -43,6 +43,7 @@ from typing import Final
 from arrt import clock as ambient
 from arrt.persistence.records import Client
 from arrt.programming.clients import Placements
+from arrt.programming.lookups import Clock, machine_now
 from arrt.programming.store import ProgrammingStore
 from arrt.services.errors import NotFound
 from arrt.services.store import store_write
@@ -88,10 +89,20 @@ def verifier_of(token: str) -> str:
 class PlayerAccess:
     """Issue client tokens, and decide whether a presented one opens a wall."""
 
-    def __init__(self, store: ProgrammingStore, placements: Placements, *, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        store: ProgrammingStore,
+        placements: Placements,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        now: Clock = machine_now,
+    ) -> None:
         self._store = store
         self._placements = placements
+        #: Seconds on a clock that only moves forward, for how long a refusal stays quiet (`_log_refusal`).
         self._clock = clock
+        #: The instant a token is recorded as issued (`issue`).
+        self._now = now
         self._last_logged: dict[str, float] = {}
         self._logging = threading.Lock()
 
@@ -104,10 +115,12 @@ class PlayerAccess:
         and shown.
         """
         token = ambient.new_secret()
-        issued_at = ambient.now()
         # Read where it is written: the whole row goes back, and a client read
         # before a rename landed would put the old name back with the new token.
+        # The instant too: read before the lock, a rotation that waited on another
+        # would be stamped earlier than the one it replaced.
         with self._store.transaction():
+            issued_at = self._now()
             client = self._store.get_client(client_id)
             if client is None:
                 raise NotFound(f"No client with id {client_id!r} is recorded.")
@@ -136,7 +149,7 @@ class PlayerAccess:
         shown_by = None if wall is None else self._placements.placement_of(wall).shown_by
         if shown_by is not None and shown_by.id == client.id:
             return Admission.ADMITTED
-        # Named by a wall this plane holds, never by the id in the URL: that id
+        # Named by a wall the server holds, never by the id in the URL: that id
         # is the caller's choice, and whatever it typed must not reach the journal.
         asked = f"wall {wall.name!r}" if wall is not None else "a wall this server does not hold"
         self._log_refusal(f"client {client.name!r}", f"it asked for {asked}, which is not assigned to it")
@@ -150,7 +163,7 @@ class PlayerAccess:
         label = self._store.get_label_output(label_id)
         if label is not None and label.client_id == client.id:
             return Admission.ADMITTED
-        # Named by what this plane holds, never by the id in the URL, for the
+        # Named by what the server holds, never by the id in the URL, for the
         # reason `admit` gives.
         asked = (
             f"label output {label.output!r} of another client"

@@ -15,9 +15,10 @@ step, on the surface built to prevent it.
 
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
+from fixed_instant import A_FIXED_NOON
 
 from arrt import clock as ambient
 
@@ -39,10 +40,10 @@ def two_walls(services):
     return living_room, services.display.add_wall(name="Study")
 
 
-def _reported(settings, wall, *, ago_seconds: float = 0.0) -> None:
-    """Put a heartbeat where the display serving that wall would have put one."""
+def _reported(settings, wall, *, ago_seconds: float = 0.0, now: datetime | None = None) -> None:
+    """Put a heartbeat where the display serving that wall would have put one, `ago_seconds` before `now` (the machine's)."""
     settings.heartbeat_path(wall.id).write_text(
-        json.dumps({"reported_at": (ambient.now() - timedelta(seconds=ago_seconds)).isoformat()}),
+        json.dumps({"reported_at": ((now or ambient.now()) - timedelta(seconds=ago_seconds)).isoformat()}),
         encoding="utf-8",
     )
 
@@ -77,7 +78,7 @@ def test_the_panel_names_every_wall_it_is_reporting_on(ui, settings, two_walls):
         expect(ui.page.locator(".wall-reading h2").filter(has_text=re.compile(rf"^\s*{re.escape(name)}\s*$"))).to_have_count(1)
 
 
-def _on_a_player(services, *walls) -> None:
+def _on_a_player(services, *walls, now: datetime | None = None) -> None:
     """Put each wall on one of a reporting Player's screens, as Walls › Edit… does: only then is a report expected of it.
 
     The Player has reported: one that has not, or has no token, is
@@ -92,13 +93,13 @@ def _on_a_player(services, *walls) -> None:
         {"name": f"hdmi-a-{index}", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}
         for index in range(1, len(walls) + 1)
     ]
-    services.clients.record_heartbeat(player.id, {"reported_at": ambient.now().isoformat(), "outputs": outputs})
+    services.clients.record_heartbeat(player.id, {"reported_at": (now or ambient.now()).isoformat(), "outputs": outputs})
 
 
 def test_the_summary_names_the_wall_that_has_gone_quiet(ui, settings, services, two_walls):
     """The sentence a reader takes away, with the room in it.
 
-    Before the split this could only ever have said that *a* display plane had
+    Before the split this could only ever have said that *a* Player had
     not reported, which on a two-room installation is a fact nobody can act on.
     Both walls are on a Player: one with none is a step of setting up, and is
     never named as quiet (below).
@@ -136,7 +137,8 @@ def test_the_summary_never_names_a_wall_no_player_shows_as_quiet(ui, settings, t
     expect(ui.page.locator("#status")).not_to_contain_text("has not reported", use_inner_text=True)
 
 
-def test_a_wall_that_has_never_reported_says_so_without_a_verdict(ui, settings, services, two_walls):
+@pytest.mark.at_a_fixed_instant(A_FIXED_NOON)
+def test_a_wall_that_has_never_reported_says_so_without_a_verdict(ui, settings, services, two_walls, shared_clock):
     """Absent is a true reading, and never a fault or a colour.
 
     A wall no display has been pointed at yet is the state of every second room
@@ -146,15 +148,15 @@ def test_a_wall_that_has_never_reported_says_so_without_a_verdict(ui, settings, 
     a Player reports, and its report is four days old.
     """
     living_room, study = two_walls
-    _on_a_player(services, living_room)
-    _reported(settings, living_room, ago_seconds=4 * 24 * 60 * 60)
+    _on_a_player(services, living_room, now=shared_clock())
+    _reported(settings, living_room, ago_seconds=4 * 24 * 60 * 60, now=shared_clock())
 
     ui.open("#health")
     # Wait on the wall that never reported: it is the one this test is about, and
     # waiting on the other would let the assertions run before its panel painted.
     ui.page.wait_for_selector(f".panel h2:has-text('{study.name}')")
 
-    # In the household's words (audit 2026-11-19, F5): a Player reports for a
+    # In the household's words: a Player reports for a
     # wall; "heartbeat" and "display" for the Player are retired. "No Player
     # has ever reported for this wall." is not said of a wall no Player shows:
     # it is said of a wall a Player shows that has never reported
@@ -168,7 +170,7 @@ def test_a_wall_that_has_never_reported_says_so_without_a_verdict(ui, settings, 
     expect(ui.view).to_contain_text("4 days ago", use_inner_text=True)
     # Never a green dot. The panel states what was found and how long ago; whether
     # four days is alarming depends on whether that television was switched off on
-    # purpose, which this plane does not know.
+    # purpose, which the server does not know.
     # As words: a whitespace-separated word that is one of them, which is what splitting the page found.
     expect(ui.view).not_to_contain_text(re.compile(r"(?<!\S)(?:healthy|degraded|OK)(?!\S)"), use_inner_text=True)
 
@@ -233,7 +235,7 @@ def test_a_player_being_set_up_that_shows_two_walls_reads_as_one_step_everywhere
 def test_the_panel_states_every_installed_source_plugin_in_words(ui, a_health_reading, a_source_reading):
     """Declined, failed and loaded each as its own row, the state a word and never only a colour.
 
-    A row rather than a sentence since the owner's ruling of 2026-10-08 (#265):
+    A row rather than a sentence since the owner's ruling of 2026-10-08:
     a box per source was too long. What the sentence carried is still on the
     row: the state in words, the reason a plugin is not working here, and the
     fault count (`test_the_status_sources_table.py` holds it at every width).
@@ -340,3 +342,76 @@ def test_a_healthy_store_shows_no_could_not_be_read_fact(ui, a_health_reading):
     # The panel has its own words before its absence means anything.
     expect(panel).to_contain_text("Kept pictures", use_inner_text=True)
     expect(panel).not_to_contain_text("Could not be read", use_inner_text=True)
+
+
+def test_a_wall_whose_next_feed_is_too_large_is_on_status_linked_to_its_wall_and_counted(
+    ui, services, settings, two_walls, ready_work, monkeypatch
+):
+    """A theme grown past the bound a Player reads: Status names the wall, sends the reader to it, and the badge counts it.
+
+    The real server refuses the wall's roll (the bound lowered past its feed,
+    the feed aged under the horizon a roll leaves, its Player reporting), so
+    what the page says is the server's trouble; its words are read from the
+    server's own reading. Before, only the journal said so, once.
+    """
+    from arrt.programming import feeds as feeds_module
+
+    living_room, study = two_walls
+    _on_a_player(services, living_room, study)
+    theme = services.display.add_theme(name="Late night")
+    for title in ("Nighthawks", "Automat"):
+        services.display.add_to_theme(theme_id=theme.id, artwork_id=ready_work(title).id)
+    services.display.activate_theme(theme.id, wall_id=study.id)
+    path = settings.manifest_v2_path(study.id)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    for span in [document["schedule"]["horizon"], *document["schedule"]["slots"]]:
+        for key in ("from", "until"):
+            span[key] = (datetime.fromisoformat(span[key]) - timedelta(days=1, hours=1)).isoformat()
+    path.write_text(json.dumps(document), encoding="utf-8")
+    for wall in (living_room, study):
+        _reported(settings, wall)
+    monkeypatch.setattr(feeds_module, "FEED_MAX_BYTES", 1024, raising=False)
+    services.display.record_heartbeat(
+        study.id, {"schema": {"major": 1, "minor": 1}, "reported_at": ambient.now().isoformat(), "current_work_id": None}
+    )
+    troubles = services.health.observe().troubles()
+    [words] = [trouble.words for trouble in troubles if str(trouble.about) == "feed"]
+
+    ui.open("#health")
+
+    trouble = ui.page.locator("#view .troubles li[data-about='feed'] a")
+    expect(trouble).to_have_text(words, use_inner_text=True)
+    expect(trouble).to_have_attribute("href", f"#walls?wall={study.id}")
+    expect(ui.page.locator("#status")).to_contain_text(words, use_inner_text=True)
+    badge = ui.page.locator("nav.sidebar a.section-link[data-view='health'] .status-count")
+    expect(badge).to_have_text(str(len(troubles)), use_inner_text=True)
+    trouble.click()
+    ui.page.wait_for_selector(f"section.wall[data-wall='{study.id}']")
+
+
+def test_a_player_whose_reports_are_refused_is_on_status_in_the_servers_words_and_for_how_long(ui, services):
+    """Its first report refused: Status says what Players says it was refused for, and for how long, linked to the Player.
+
+    Before, Status said only that its report could not be read, and nowhere
+    when the server began refusing it.
+    """
+    from arrt.services.errors import ServiceError
+
+    player = services.clients.add_client(name="The Pi in the hall")
+    services.access.issue(player.id)
+    refused = {"reported_at": ambient.now().isoformat(), "outputs": [{"name": "hdmi-a-1", "kind": "hdmi"}]}
+    with pytest.raises(ServiceError):
+        services.clients.record_heartbeat(player.id, refused)
+    players_words = services.clients.get_client_view(player.id).heartbeat.describe()
+
+    ui.open("#health")
+
+    trouble = ui.page.locator("#view .troubles li[data-about='player'] a")
+    expect(trouble).to_have_text(
+        re.compile(rf"^The Pi in the hall's reports have been refused for \d+ seconds?\. {re.escape(players_words)}$"),
+        use_inner_text=True,
+    )
+    expect(trouble).to_have_attribute("href", f"#clients?client={player.id}")
+    expect(ui.page.locator("#status")).to_contain_text(players_words, use_inner_text=True)
+    state = ui.page.locator(f"#view .player-readings li[data-player='{player.id}'] .player-state")
+    expect(state).to_have_text(re.compile(r"Report unreadable"), use_inner_text=True)

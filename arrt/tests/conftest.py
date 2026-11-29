@@ -15,17 +15,20 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, Final
 
 import player_e2e_header
 import pytest
-from fakes import FakeEngine, FakeReader, open_catalogue, pinned_sources
+from fakes import FakeEngine, FakeReader, Ticking, counted_ids, open_catalogue, pinned_sources
 from fault_guard import FaultRecords
 from feed_guard import checked as feed_checked
+from fixed_instant import AT_A_FIXED_INSTANT_MARKER, fixed_instant
 from langchain_core.language_models import BaseChatModel
 from large_corpus import _LARGE_CORPUS_SEED, _LARGE_CORPUS_SIZE
 from large_corpus import read as read_corpus
 from PIL import Image
+from report_guard import NO_PLAYER_REPORTS_MARKER, ReportsForNoPlayer
 from serving import bound_the_suites_requests, serve
 
 from arrt.app import create_app
@@ -64,7 +67,7 @@ from arrt.library.discovery.dedup import work_dedup_key
 from arrt.library.discovery.openrouter import KeyStatus
 from arrt.library.facade import LibraryFacade
 from arrt.library.registry import Registry
-from arrt.library.services.catalogue import CatalogueService
+from arrt.library.services.catalogue import CatalogueService, machine_now
 from arrt.library.services.discovery import DiscoveryService
 from arrt.library.services.look import LOOK_THREAD_NAME
 from arrt.library.services.runner import RUN_THREAD_NAME, DiscoveryRunner
@@ -86,11 +89,15 @@ from arrt.persistence.records import (
     RightsStatus,
     SourceClass,
     VocabularyKind,
+    WorkFacet,
 )
 from arrt.persistence.sqlite import SqliteCatalogue
 from arrt.persistence.sqlite_discovery import SqliteDiscovery
 from arrt.programming import feeds as feeds_module
 from arrt.programming.display import DisplayService, DisplaySettings
+
+# prawduct:allow prawduct/test-scope -- every test runs the autouse report guard, which wraps these writers
+from arrt.programming.reports import Reports
 from arrt.services.container import Services
 
 _SEEDED_TITLES = ("I Saw the Figure 5 in Gold", "Nighthawks", "The Persistence of Memory")
@@ -108,6 +115,16 @@ def pytest_configure(config: pytest.Config) -> None:
     """
     bound_the_suites_requests()
     config.addinivalue_line("markers", "uncacheable(why): never reuse this test's result from testament's cache")
+    config.addinivalue_line(
+        "markers",
+        f"{AT_A_FIXED_INSTANT_MARKER}(instant): a browser test whose assertion reads a date or an age: the services' clock "
+        "starts at the instant and the page's Date is fixed at it (`fixed_instant.py`)",
+    )
+    config.addinivalue_line(
+        "markers",
+        f"{NO_PLAYER_REPORTS_MARKER}(why): the test keeps a wall's report while no Player shows the wall, on purpose "
+        "(`reports_only_where_a_player_shows`)",
+    )
 
 
 # -- the real-Player test, said by name on every run (`player_e2e_header.py`) --------------
@@ -267,10 +284,58 @@ def seeded_titles() -> tuple[str, ...]:
     return _SEEDED_TITLES
 
 
+#: The browser suite's tests, which keep the machine's clock (`shared_clock`).
+_BROWSER_TESTS: Final = Path(__file__).parent / "browser"
+
+
 @pytest.fixture
-def catalogue_file(tmp_path) -> Iterator[SqliteDurableStore]:
+def shared_clock(
+    request: pytest.FixtureRequest, the_moment_is: Callable[[Callable[[], datetime]], None]
+) -> Callable[[], datetime]:
+    """The one clock every service the shared fixtures build reads: `fakes.Ticking`, from a fixed instant.
+
+    A test that reads no other clock then reads the same instants on every run,
+    and the test runner can reuse its result. A test that writes what a service
+    compares with its own clock (a report's `reported_at`, a moment something
+    happened) takes this fixture and reads it, never `datetime.now()`; one that
+    needs time to pass calls `advance` on it.
+
+    **The browser suite keeps the machine's clock** unless the test says otherwise.
+    Its page reads the browser's own (`Date.now`) against the server's instants, so
+    a clock fixed on the server alone would put every age a screen shows months
+    out. A test whose assertion reads a date or an age carries
+    `@pytest.mark.at_a_fixed_instant(instant)`: this is then a `Ticking` from that
+    instant, and the `ui` fixture fixes the page's `Date` at it (`fixed_instant.py`).
+
+    **It is also the moment `arrt.clock` answers** for the rest of the test, so a
+    service handed this clock and code that reads the owner read one clock, and a
+    report a test writes is on the same time as the service that ages it. The one
+    exception is a browser test on the machine's clock, where the owner already
+    reads the machine (`arrt/tests/browser/conftest.py`).
+    """
+    if request.path.is_relative_to(_BROWSER_TESTS) and fixed_instant(request) is None:
+        return machine_now
+    instant = fixed_instant(request) if request.path.is_relative_to(_BROWSER_TESTS) else None
+    clock = Ticking() if instant is None else Ticking(start=instant)
+    the_moment_is(clock)
+    return clock
+
+
+@pytest.fixture
+def shared_ids() -> Callable[[], str]:
+    """The one source of every id a test's catalogue file and services mint: counted, so no two of them repeat.
+
+    One source rather than one each: a wall the file is opened with, a theme, a
+    Player and a staging file named for an id all draw from it, so no two records,
+    and no two files named after one, can be given the same id.
+    """
+    return counted_ids()
+
+
+@pytest.fixture
+def catalogue_file(tmp_path, shared_ids: Callable[[], str]) -> Iterator[SqliteDurableStore]:
     """An empty catalogue file, with every table both adapters read."""
-    opened = open_catalogue(tmp_path / "catalogue.sqlite")
+    opened = open_catalogue(tmp_path / "catalogue.sqlite", new_id=shared_ids)
     yield opened
     opened.close()
 
@@ -344,7 +409,7 @@ def wall_id(store: SqliteCatalogue) -> str:
     catalogue with no wall has nowhere to hang anything and every operation that
     changes a wall names one. Read back rather than remembered: the id is a UUID
     minted at open, and a test that invented one would be asserting against a
-    wall the plane does not have.
+    wall the server does not have.
     """
     walls = store.list_walls()
     assert len(walls) == 1, f"a freshly opened catalogue should have exactly one wall, found {len(walls)}"
@@ -352,7 +417,7 @@ def wall_id(store: SqliteCatalogue) -> str:
 
 
 @pytest.fixture
-def a_player_shows_the_wall(services: Services, wall_id: str):
+def a_player_shows_the_wall(services: Services, wall_id: str, shared_clock: Callable[[], datetime]):
     """A Player, with a token, on the catalogue's wall: what a test needs before it writes a report for that wall.
 
     A report for a wall is what the wall's Player sends, and a Player reports only with a token
@@ -362,15 +427,13 @@ def a_player_shows_the_wall(services: Services, wall_id: str):
     The Player is set up all the way: token issued, wall placed on its output, and it has
     reported that output.
     """
-    from arrt import clock
-
     client = services.clients.add_client(name="Hall Pi")
     services.access.issue(client.id)
     services.clients.assign_wall(wall_id, client_id=client.id, output="hdmi-a-1")
     services.clients.record_heartbeat(
         client.id,
         {
-            "reported_at": clock.now().isoformat(),
+            "reported_at": shared_clock().isoformat(),
             "outputs": [{"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}],
         },
     )
@@ -487,7 +550,7 @@ def kept(settings: Settings, kept_clock: Callable[[], float]) -> Iterator[KeptAn
 
 
 @pytest.fixture
-def sources() -> SourceRoster:
+def sources(shared_clock: Callable[[], datetime]) -> SourceRoster:
     """The plugins the services are built over: the Art Institute's reader, with its real claims.
 
     A museum source records the object's page; the tile fetcher needs the image
@@ -497,7 +560,7 @@ def sources() -> SourceRoster:
     and without it every such fetch is a deployment fault before it reaches the
     code the test is about. A test that needs other plugins overrides this fixture.
     """
-    return SourceRoster.of(readers={"artic": (artic_claims, FakeReader())})
+    return SourceRoster.of(readers={"artic": (artic_claims, FakeReader())}, now=shared_clock)
 
 
 @pytest.fixture
@@ -513,8 +576,10 @@ def services(
     open_stream: StreamOpener | None,
     sources: SourceRoster,
     key_status: Callable[[], KeyStatus] | None,
+    shared_clock: Callable[[], datetime],
+    shared_ids: Callable[[], str],
 ) -> Services:
-    """Every service, wired the way the entry point wires them."""
+    """Every service, wired the way the entry point wires them, over the one clock and id source (`shared_clock`)."""
     return Services.bind(
         catalogue=store,
         discovery=discovery_store,
@@ -533,7 +598,7 @@ def services(
         # about wiring, and one with hostile DNS could pass them for the wrong reason.
         #
         # Passed through the container rather than assigned onto the built service.
-        # It was `bound.acquisition._resolve = …` until 2026-08-04, and a private
+        # Not `bound.acquisition._resolve = …`: a private
         # attribute written from outside is a guard that disarms in silence: rename
         # it and every acquisition test starts resolving real hostnames again with
         # nothing failing to say so.
@@ -544,6 +609,8 @@ def services(
         sources=sources,
         key_status=key_status,
         monthly_budget_usd=settings.monthly_budget_usd,
+        now=shared_clock,
+        mint_id=shared_ids,
     )
 
 
@@ -795,7 +862,7 @@ def propose(discovery: DiscoveryService, run: DiscoveryRun):
             proposed_title=title,
             rationale="The intent asked for Surrealism and this is its best-known example.",
             # The key every writer derives from the title and artist it stores,
-            # so a test that restarts the plane does not watch its rows re-keyed.
+            # so a test that restarts the server does not watch its rows re-keyed.
             work_dedup_key=dedup_key or work_dedup_key(title=title, artist=fields.get("proposed_artist")),
             **fields,
         )
@@ -804,15 +871,14 @@ def propose(discovery: DiscoveryService, run: DiscoveryRun):
 
 
 @pytest.fixture
-def add_image(discovery: DiscoveryService):
+def add_image(discovery: DiscoveryService, shared_ids: Callable[[], str]):
     """Record one image instance for a work, defaulting everything the test does not name."""
 
     def _add(work, *, url=None, confidence=0.9, **fields):
-        from arrt import clock as ambient
 
         return discovery.record_image(
             candidate_work_id=work.id,
-            url=url or f"https://museum.example/{ambient.new_id()}",
+            url=url or f"https://museum.example/{shared_ids()}",
             provider="artic",
             source_class=SourceClass.INSTITUTIONAL,
             acquisition_method=AcquisitionMethod.DEZOOMIFY,
@@ -898,22 +964,51 @@ def build_large_catalogue(
         # is made of) and `inferred` for the three no collection reliably carries. That split is
         # the corpus's job here: a fixture where every row said `inferred` could not tell a surface
         # that marks the rare sourced value from one that marks nothing.
-        for kind, value, derivation in (
+        claims = [
             (VocabularyKind.MOVEMENT, each.movement, FacetDerivation.INFERRED),
             (VocabularyKind.ERA, _century(each.year), FacetDerivation.INFERRED),
             (VocabularyKind.SUBJECT, each.subject, FacetDerivation.INFERRED),
             (VocabularyKind.MEDIUM, each.medium, FacetDerivation.SOURCED),
-        ):
-            service.record_facet(artwork_id=work.id, kind=kind, value=value, derivation=derivation)
+        ]
         if artist is not None:
-            service.record_facet(
-                artwork_id=work.id,
-                kind=VocabularyKind.ARTIST,
-                value=artist.name,
-                derivation=FacetDerivation.SOURCED,
-            )
+            claims.append((VocabularyKind.ARTIST, artist.name, FacetDerivation.SOURCED))
+        for kind, value, derivation in claims:
+            _record_facet_of_a_new_work(service, work.id, kind, value, derivation)
         works.append(work)
     return works
+
+
+def _record_facet_of_a_new_work(
+    service: CatalogueService, artwork_id: str, kind: VocabularyKind, value: str, derivation: FacetDerivation
+) -> None:
+    """`service.record_facet` for a work this fixture just added, without the two reads that make it safe for any work.
+
+    `record_facet` reads the work, to refuse one that is not there, and its facets,
+    to make a claim made twice a no-op: 40,000 reads here, more than half of what
+    the 4,000-work build cost. Neither can find anything for a work added a line
+    before, with one value of each kind. **What it keeps is what the service
+    writes**: the value stripped and non-empty, the service's own clock read once
+    and its id source drawn once per row, in `record_facet`'s order, so the
+    instants and ids a test's shared clock and id counter hand out are the same
+    as they were. `test_large_corpus.py` holds the rows' shape.
+    """
+    from arrt.services.fields import require_text
+
+    # Private names of the service: a rename fails here, loudly, as an AttributeError.
+    store = service._store
+    at = service._now()
+    store.add_facet(
+        WorkFacet(
+            id=service._mint_id(),
+            artwork_id=artwork_id,
+            kind=kind,
+            value=require_text(value, field="value"),
+            derivation=derivation,
+            created_at=at,
+            source_note=None,
+            value_qid=None,
+        )
+    )
 
 
 def _century(year: int) -> str:
@@ -1066,17 +1161,16 @@ def every_feed_keeps_the_contract() -> Iterator[None]:
 
     **Patched where the publisher looks the builder up**, `feeds.py`'s namespace.
     A patch on a name the publisher no longer calls applies cleanly and checks
-    nothing, and every test stays green; until 2026-11-19 this patched
-    `display.py`, where the builder lived. So the guard also refuses to be
+    nothing, and every test stays green. So the guard also refuses to be
     vacuous: a test in which a feed was renamed into place (the last step of
     every publish, `atomic.promote`, which is looked up on the module and so
     reaches every caller) while the guard checked no feed fails at teardown,
     naming the feeds it never saw.
 
-    **Its patches are its own, not the test's `monkeypatch`.** Until 2026-11-20
-    they were made through the test's `monkeypatch`, so a test calling
-    `monkeypatch.undo()` to lift its own patch mid-test lifted the guard's too, and
-    every feed it published afterwards went unchecked. A test that replaces
+    **Its patches are its own, not the test's `monkeypatch`.** Made through the
+    test's `monkeypatch`, a test calling
+    `monkeypatch.undo()` to lift its own patch mid-test would lift the guard's too, and
+    every feed it published afterwards would go unchecked. A test that replaces
     either guarded name itself fails at teardown by name, rather than leaving a
     patch the guard's own undo cannot order against.
 
@@ -1142,3 +1236,34 @@ def _museum_names_reset():
     names.declare_museums({})
     yield
     names.declare_museums({})
+
+
+# -- reports only for walls a Player shows ------------------------------------------------
+
+#: The writers of a wall's report: a heartbeat kept, and a report kept as a showing.
+_REPORT_WRITERS: Final = ("record_heartbeat", "keep_showing")
+
+
+@pytest.fixture(autouse=True)
+def reports_only_where_a_player_shows(request: pytest.FixtureRequest) -> Iterator[ReportsForNoPlayer]:
+    """Fail a test that keeps a wall's report for a wall no Player shows, unless it is marked as meaning to.
+
+    Wraps both writers of a wall's report on `Reports`, so a report kept through
+    the facade, a route, a tool or the server in its thread is seen alike. **Its
+    patches are its own**, as the feed guard's are, and a writer renamed fails
+    here, at the patch, rather than leaving a guard that watches nothing.
+
+    The browser suite is under it too: its server runs in this process, so a report
+    its page or a seed keeps goes through the same writers.
+    """
+    found = ReportsForNoPlayer()
+    patches = pytest.MonkeyPatch()
+    for writer in _REPORT_WRITERS:
+        patches.setattr(Reports, writer, found.watching(writer, getattr(Reports, writer)))
+    try:
+        yield found
+    finally:
+        patches.undo()
+    complaint = found.complaint()
+    if complaint is not None and request.node.get_closest_marker(NO_PLAYER_REPORTS_MARKER) is None:
+        pytest.fail(complaint, pytrace=False)
