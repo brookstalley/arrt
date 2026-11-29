@@ -37,6 +37,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
+#: The command a file names as the one that rebuilds it, so a file says how to regenerate itself.
+REBUILD: Final = "cd arrt && uv run python tests/large_corpus.py"
+
 FROZEN: Final = Path(__file__).resolve().parent / "fixtures" / "large_corpus"
 
 # -- a thousands-scale corpus, for measuring text search -------------------
@@ -228,7 +231,7 @@ def write(size: int, seed: int) -> Path:
     """Generate the corpus and write its file, one artist or work to a line so a change reads as a diff."""
     corpus = generate(size, seed)
     lines = [
-        {"corpus": "large", "seed": seed, "size": size, "rebuild": "cd arrt && uv run python tests/large_corpus.py"},
+        {"corpus": "large", "seed": seed, "size": size, "rebuild": REBUILD},
         _tables(),
         *corpus["artists"],
         *corpus["works"],

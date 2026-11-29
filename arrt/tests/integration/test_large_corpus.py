@@ -20,7 +20,7 @@ by hand, or a table changed without rebuilding, fails by name.
 import json
 
 import pytest
-from large_corpus import _LARGE_CORPUS_SEED, USED_SIZES, generate, path_for
+from large_corpus import _LARGE_CORPUS_SEED, REBUILD, USED_SIZES, _tables, generate, path_for
 
 from arrt.library.services.catalogue import MAX_LIST_LIMIT
 
@@ -79,6 +79,11 @@ class TestTheFrozenFiles:
         generated = generate(size, _LARGE_CORPUS_SEED)
 
         assert lines[2:] == [*generated["artists"], *generated["works"]]
+        # The numbers index the file's own tables, so the file is the module's corpus only while
+        # the tables it carries are the module's: a string edited in `large_corpus.py` without a
+        # rebuild leaves every row above equal and the corpus different.
+        assert lines[1] == json.loads(json.dumps(_tables())), "a table in large_corpus.py changed without a rebuild"
+        assert lines[0] == {"corpus": "large", "seed": _LARGE_CORPUS_SEED, "size": size, "rebuild": REBUILD}
 
     def test_the_same_seed_generates_the_same_corpus_and_another_seed_another(self):
         assert generate(200, _LARGE_CORPUS_SEED) == generate(200, _LARGE_CORPUS_SEED)

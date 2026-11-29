@@ -128,7 +128,12 @@ def test_a_fixture_wider_than_one_test_mints_identities_in_a_namespace_of_its_ow
     """Its rows and a test's rows, counted from one each, are never the same id."""
     within, beyond = pinned_sources(), pinned_sources(outside_a_test=True)
 
-    assert not {within.new_id() for _ in range(20)} & {beyond.new_id() for _ in range(20)}
+    inside, outside = [within.new_id() for _ in range(20)], [beyond.new_id() for _ in range(20)]
+
+    assert not set(inside) & set(outside)
+    # Nor the first eight characters, which code names a record by: a selection's name carries
+    # them and theme names are unique, so equal heads across the two owners would collide.
+    assert not {name[:8] for name in inside} & {name[:8] for name in outside}
 
 
 def test_a_served_application_reads_the_wall_clock_and_names_its_mcp_sessions_through_the_owner():

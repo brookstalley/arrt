@@ -108,17 +108,20 @@ else:
 
 # The page reads the real clock (`Date.now()`) to say how long ago something was, so
 # the server it talks to stamps by the real one too. The root conftest's pinned owner
-# (`arrt/clock.py`) is replaced here, for the module-scoped server and for each test, by the
-# same owner with the machine's moment and wall clock: identities, tokens, secrets and
-# shuffles stay counted and fixed, since nothing in the page reads those.
-def _the_real_clock_and_the_pinned_rest() -> ambient.Sources:
-    return replace(pinned_sources(), now=ambient.SYSTEM.now, wall_seconds=ambient.SYSTEM.wall_seconds)
+# (`arrt/clock.py`) is replaced here, for a fixture wider than one test and for each test, by
+# the same owner with the machine's moment and wall clock: identities, tokens, secrets and
+# shuffles stay counted and fixed, since nothing in the page reads those. The wider fixtures
+# draw from their own namespace of identities, as the root conftest's do.
+def _the_real_clock_and_the_pinned_rest(*, outside_a_test: bool = False) -> ambient.Sources:
+    return replace(
+        pinned_sources(outside_a_test=outside_a_test), now=ambient.SYSTEM.now, wall_seconds=ambient.SYSTEM.wall_seconds
+    )
 
 
 # prawduct:allow prawduct/test-scope -- arrt.clock imports only the standard library, so no dependency is added
 @pytest.fixture(scope="session", autouse=True)
 def _the_suites_ambient_reads() -> Iterator[None]:
-    previous = ambient.install(_the_real_clock_and_the_pinned_rest())
+    previous = ambient.install(_the_real_clock_and_the_pinned_rest(outside_a_test=True))
     yield
     ambient.install(previous)
 

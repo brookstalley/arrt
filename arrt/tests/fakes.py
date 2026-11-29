@@ -80,6 +80,10 @@ PINNED_AT = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
 #: as a selection's name does, and ids that agreed there would collide.
 _PINNED_ID_NAMESPACE = 0x0A11 << 64
 
+#: Where the first eight characters of a wider fixture's ids start counting: the upper half of the
+#: range, which a test's own count never reaches.
+_OUTSIDE_A_TEST_HEADS = 1 << 31
+
 
 def pinned_shuffler(seed: str) -> Callable[[MutableSequence[str]], None]:
     """The suite's shuffle: a fixed order for each seed and each call, made without `random`.
@@ -111,15 +115,19 @@ def pinned_sources(*, outside_a_test: bool = False) -> Sources:
 
     `outside_a_test` names the owner a fixture wider than one test draws from, which
     mints identities in a namespace of its own: a row such a fixture wrote and a row
-    a test then writes beside it never share an id, though each owner counts from one.
+    a test then writes beside it never share an id, **or the first eight characters of
+    one**, though each owner counts from one. The heads matter because code names a record
+    by them (`Themes.hang_selection`'s name carries `theme_id[:8]`, and theme names are
+    unique), so the two owners count in different halves of that range.
     """
     moments, ids, tokens, secrets = _counter(), _counter(), _counter(), _counter()
     wall = PINNED_AT.timestamp()
     namespace = _PINNED_ID_NAMESPACE + (1 << 48 if outside_a_test else 0)
+    head_offset = _OUTSIDE_A_TEST_HEADS if outside_a_test else 0
     return Sources(
         now=lambda: PINNED_AT + timedelta(microseconds=moments()),
         wall_seconds=lambda: wall,
-        new_id=lambda: str(uuid.UUID(int=(ids() << 96) + namespace, version=4)),
+        new_id=lambda: str(uuid.UUID(int=((ids() + head_offset) << 96) + namespace, version=4)),
         new_token=lambda: f"{tokens():032x}",
         new_secret=lambda: base64.urlsafe_b64encode(secrets().to_bytes(32, "big")).rstrip(b"=").decode("ascii"),
         shuffler=pinned_shuffler,
