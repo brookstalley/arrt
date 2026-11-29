@@ -1493,7 +1493,7 @@ class TestWhenAWorkLastFailed:
 
 
 class TestFailuresGroupedByOutcomeAndPlugin:
-    """#318: one cause worded two ways split into two groups; what the fetch said, at which plugin, is the group."""
+    """One cause worded two ways split into two groups; what the fetch said, at which plugin, is the group."""
 
     def test_two_works_that_could_not_be_asked_in_two_wordings_are_one_group(self, queue, work, fetcher):
         first, second, elsewhere = work("Toward a Folded Map"), work("Harbour at Dusk"), work("A Third")

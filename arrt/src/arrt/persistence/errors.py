@@ -7,14 +7,15 @@ de-domained once two adapters sat over it. Its import line then went on reading
 the generic tier reached *through* the module declaring `CatalogueStore` to get
 its error type.
 
-The four importers are `durable.py`, `adapter.py`, `sqlite.py` and
-`services/store.py` — the generic tier and the catalogue side; `sqlite_discovery.py`
-imports neither error type.
+The importers are `durable.py`, `adapter.py`, `sqlite.py`, `catalogue.py`,
+`services/store.py` and `library/acquisition/queue.py` — the generic tier, the
+catalogue side and the acquisition queue; `sqlite_discovery.py` imports neither
+error type.
 
 Nothing was broken and nothing was mis-ordered at import — it was a layering
 statement the code contradicted in one line. This is that line's other end.
 
-**`catalogue.py` re-exports both**, so the four importers and anything outside
+**`catalogue.py` re-exports both**, so every importer and anything outside
 this package keep working unchanged. That is not a transitional shim to be tidied
 away later: `CatalogueStore`'s own methods raise these, and a caller holding a
 catalogue store should not have to know which module the exception class was

@@ -145,7 +145,7 @@ def in_words(seconds: float) -> str:
     days ago", and this is what produces it.
 
     **A negative age is reported as itself rather than folded into zero.** The
-    the server and a Player can run on different machines, and two clocks disagreeing is precisely
+    server and a Player can run on different machines, and two clocks disagreeing is precisely
     the quiet fault this surface exists to state out loud — "0 seconds ago" for a
     document stamped tomorrow would state the opposite.
     """

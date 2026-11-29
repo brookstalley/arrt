@@ -119,7 +119,7 @@ class TestTheGrid:
         assert all(card["shown"]["preview_available"] for card in page["works"])
 
     def test_a_card_says_whether_a_source_confirms_its_work(self, http, engine):
-        """#276: the model's word on its source reaches the card; the order it sets is the review service's."""
+        """The model's word on its source reaches the card; the order it sets is the review service's."""
         engine.result = WorkList(
             works=(
                 replace(a_work("The Elephants"), source_confirmed=False),

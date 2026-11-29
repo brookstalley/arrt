@@ -180,7 +180,7 @@ def main(argv: Sequence[str] = ()) -> None:
     """
     parser = argparse.ArgumentParser(
         prog="python -m arrt",
-        description="Run the curation plane.",
+        description="Run the Arrt server.",
     )
     parser.add_argument(
         "--init",
