@@ -22,11 +22,10 @@ part is a copy that can drift on its own:
 
 import pathlib
 import re
-import subprocess
 import tomllib
 
 import yaml
-from repository import ROOT, projects
+from repository import ROOT, projects, tracked_files
 
 PIN = ROOT / ".python-version"
 DOCKERFILE = ROOT / "arrt" / "Dockerfile"
@@ -106,9 +105,7 @@ def test_every_image_in_the_tree_runs_the_uv_the_deploy_image_runs():
     failure this file exists for, moved to where the tests run. Every tracked
     Dockerfile, by `git ls-files`, so the next image is held with no edit here.
     """
-    listed = subprocess.run(
-        ["git", "-C", str(ROOT), "ls-files", "*Dockerfile"], capture_output=True, text=True, check=True
-    ).stdout.split()
+    listed = [name for name in tracked_files() if name.endswith("Dockerfile")]
     images = [ROOT / name for name in listed]
     assert DOCKERFILE in images and len(images) >= 2, f"expected the deploy image and the pool's, found {listed}"
     for image in images:
