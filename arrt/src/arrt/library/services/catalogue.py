@@ -25,17 +25,17 @@ without an event loop.
 
 import hashlib
 import logging
-import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Final
 
 from PIL import Image, UnidentifiedImageError
 
+from arrt import clock as ambient
 from arrt.library.acquisition.color import parse_hex, rgb_to_lab
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR
 from arrt.library.events import LibraryEvents, WorkChange, WorkChanged, WorkChangedHandler
@@ -100,12 +100,12 @@ MAX_SEARCH_TERMS: Final[int] = 8
 
 def machine_now() -> datetime:
     """This machine's clock, in UTC: what a service reads when it was handed no clock."""
-    return datetime.now(UTC)
+    return ambient.now()
 
 
 def new_id() -> str:
     """A fresh random identity: what a service mints when it was handed no id source."""
-    return str(uuid.uuid4())
+    return ambient.new_id()
 
 
 @dataclass(frozen=True, slots=True)

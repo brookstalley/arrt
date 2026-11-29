@@ -52,11 +52,13 @@ refuses a one-shot read or a fixed sleep in a converted file.
 import io
 import json
 import pathlib
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from PIL import Image
 
+from arrt import clock as ambient
 from arrt.http import api as http_api
 from arrt.http.models import (
     BackupOut,
@@ -100,6 +102,25 @@ except ImportError:  # collected without the browser group: every test here skip
     expect = None
 else:
     expect.set_options(timeout=EXPECT_TIMEOUT_MS)
+
+
+# The page reads the real clock (`Date.now()`) to say how long ago something was, so
+# the server it talks to answers from the real one too. The root conftest's pinned
+# owner (`arrt/clock.py`) is replaced here, for the module-scoped server and for each test.
+# prawduct:allow prawduct/test-scope -- arrt.clock imports only the standard library, so no dependency is added
+@pytest.fixture(scope="session", autouse=True)
+def _the_suites_ambient_reads() -> Iterator[None]:
+    previous = ambient.install(ambient.SYSTEM)
+    yield
+    ambient.install(previous)
+
+
+# prawduct:allow prawduct/test-scope -- arrt.clock imports only the standard library, so no dependency is added
+@pytest.fixture(autouse=True)
+def _each_test_starts_its_ambient_reads_over(_the_suites_ambient_reads: None) -> Iterator[None]:
+    previous = ambient.install(ambient.SYSTEM)
+    yield
+    ambient.install(previous)
 
 
 def pytest_collection_modifyitems(items):

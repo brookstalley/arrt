@@ -12,21 +12,22 @@ import random
 import struct
 import threading
 import time
-import uuid
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Final
 
 import player_e2e_header
 import pytest
-from fakes import FakeEngine, FakeReader, open_catalogue
+from fakes import FakeEngine, FakeReader, open_catalogue, pinned_sources
 from fault_guard import FaultRecords
 from feed_guard import checked as feed_checked
 from langchain_core.language_models import BaseChatModel
 from PIL import Image
 from serving import bound_the_suites_requests, serve
 
+from arrt import clock as ambient
 from arrt.app import create_app
 from arrt.config import (
     CATALOGUE_FILENAME,
@@ -153,6 +154,45 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, config: p
     """What this run did with the real-Player test, in one line of its own wording for each case."""
     seen = config.stash.get(_PLAYER_E2E_SEEN, [])
     terminalreporter.write_line(player_e2e_header.after_collection(player_e2e_header.merged(seen) if seen else None))
+
+
+# A suite's reads of the clock and the random source go to one owner (`arrt/clock.py`),
+# and the owner answers from `fakes.pinned_sources` for every test. Production code then
+# makes no ambient read under test, so what a test returns is a function of what the test
+# does, and testament can reuse a result it has already seen.
+# prawduct:allow prawduct/test-scope -- arrt.clock imports only the standard library, so no dependency is added
+@pytest.fixture(scope="session", autouse=True)
+def _the_suites_ambient_reads() -> Iterator[None]:
+    """Install the pinned owner before any module-scoped fixture builds a service, and lift it at the end."""
+    previous = ambient.install(pinned_sources())
+    yield
+    ambient.install(previous)
+
+
+# prawduct:allow prawduct/test-scope -- arrt.clock imports only the standard library, so no dependency is added
+@pytest.fixture(autouse=True)
+def _each_test_starts_its_ambient_reads_over(_the_suites_ambient_reads: None) -> Iterator[None]:
+    """Count the moments and the identities from the start in every test, so a test never depends on the one before it."""
+    previous = ambient.install(pinned_sources())
+    yield
+    ambient.install(previous)
+
+
+@pytest.fixture
+def the_moment_is() -> Iterator[Callable[[Callable[[], datetime]], None]]:
+    """Answer the moment from a function the test gives, for the rest of the test; the identities and the rest stay as they were.
+
+    For a test of how a service reads the clock: that it reads it once for one act, or
+    that two acts a second apart are told apart. The function it passes is called for
+    every reading, so it can count them or move on at each.
+    """
+    original = ambient.current()
+
+    def move(now: Callable[[], datetime]) -> None:
+        ambient.install(replace(original, now=now))
+
+    yield move
+    ambient.install(original)
 
 
 @pytest.fixture(autouse=True)
@@ -307,7 +347,7 @@ def a_player_shows_the_wall(services: Services, wall_id: str):
     services.clients.record_heartbeat(
         client.id,
         {
-            "reported_at": datetime.now(UTC).isoformat(),
+            "reported_at": ambient.now().isoformat(),
             "outputs": [{"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}],
         },
     )
@@ -747,7 +787,7 @@ def add_image(discovery: DiscoveryService):
     def _add(work, *, url=None, confidence=0.9, **fields):
         return discovery.record_image(
             candidate_work_id=work.id,
-            url=url or f"https://museum.example/{uuid.uuid4()}",
+            url=url or f"https://museum.example/{ambient.new_id()}",
             provider="artic",
             source_class=SourceClass.INSTITUTIONAL,
             acquisition_method=AcquisitionMethod.DEZOOMIFY,

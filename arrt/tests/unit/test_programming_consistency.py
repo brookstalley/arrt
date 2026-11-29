@@ -21,10 +21,10 @@ import json
 import logging
 import threading
 from collections.abc import Callable
-from datetime import UTC, datetime
 
 import pytest
 
+from arrt import clock as ambient
 from arrt.persistence.catalogue import StorageError
 from arrt.persistence.records import ThemeAssignment
 from arrt.programming import feeds as feeds_module
@@ -34,7 +34,7 @@ _OLD_REPORT_AT = "2026-10-02T14:00:05+00:00"
 
 
 def _now() -> str:
-    return datetime.now(UTC).isoformat()
+    return ambient.now().isoformat()
 
 
 def _frame_report(identity: str, *, at: str) -> dict:
@@ -297,7 +297,7 @@ def test_a_start_republishes_a_feed_of_another_theme_than_the_one_hung(display, 
     display.activate_theme(other.id, wall_id=wall_id)
     # Written around the service: the catalogue names the theme hung before, the
     # feed the one whose commit failed.
-    store.set_assignment(ThemeAssignment(wall_id=wall_id, theme_id=hung.id, assigned_at=datetime.now(UTC)))
+    store.set_assignment(ThemeAssignment(wall_id=wall_id, theme_id=hung.id, assigned_at=ambient.now()))
     study_before = wall_settings.manifest_v2_path(study).read_bytes()
 
     result = display.reconcile()

@@ -26,6 +26,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from arrt import clock as ambient
+
 log = logging.getLogger(__name__)
 
 
@@ -98,7 +100,7 @@ def observe(path: Path, *, key: str, now: datetime | None = None) -> Observation
     # The clock is read only here, where there is an instant to age: a reading
     # with nothing to age then depends on the file alone, and a test of one can be
     # reused from the test runner's cache.
-    moment = now or datetime.now(UTC)
+    moment = now or ambient.now()
     return Observation(
         path=path,
         at=at,

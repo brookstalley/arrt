@@ -11,12 +11,12 @@ import json
 import os
 import sqlite3
 import threading
-import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from fakes import counted_tokens
 
+from arrt import clock as ambient
 from arrt.persistence import backup
 from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME, BackupFailed, CatalogueBackup, start_backups
 
@@ -394,7 +394,7 @@ def _left_by_a_killed_copy(directory, name, *, hours_old):
     directory.mkdir(parents=True, exist_ok=True)
     staged = atomic.staging_path(directory / name)
     staged.write_bytes(b"half a catalogue")
-    stamp = time.time() - hours_old * 3600
+    stamp = ambient.wall_seconds() - hours_old * 3600
     os.utime(staged, (stamp, stamp))
     return staged
 

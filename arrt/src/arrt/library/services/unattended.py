@@ -19,10 +19,11 @@ first; nothing else does.
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 
+from arrt import clock as ambient
 from arrt.library.months import utc_month_of
 from arrt.library.services.discovery import SpendTotal
 from arrt.library.services.settings import UNATTENDED_ALLOWANCE, UNATTENDED_WORK, SettingsService, Switch
@@ -104,7 +105,7 @@ class UnattendedAllowance:
         store: DiscoveryStore,
         *,
         has_key: bool,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = ambient.now,
     ) -> None:
         self._settings = settings
         self._store = store

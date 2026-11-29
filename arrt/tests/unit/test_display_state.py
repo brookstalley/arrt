@@ -13,6 +13,7 @@ import pytest
 from arrt_contract import root, vocabulary
 from arrt_contract import schema as contract_schema
 
+from arrt import clock as ambient
 from arrt.programming import display_state
 from arrt.programming.display_state import ScreenState, display_state_of
 from arrt.programming.manifest import heartbeat
@@ -165,9 +166,7 @@ def test_survey_walls_carries_each_walls_state(services, wall_settings):
     # A Player reports only with a token, and one with none is `no_token` whatever it reports (`player_state.py`).
     services.access.issue(client.id)
     services.clients.assign_wall(hall.id, client_id=client.id, output="hdmi-a-1")
-    services.display.record_heartbeat(
-        hall.id, {**minor_3("in_use"), "reported_at": datetime.now(UTC).isoformat(timespec="seconds")}
-    )
+    services.display.record_heartbeat(hall.id, {**minor_3("in_use"), "reported_at": ambient.now().isoformat(timespec="seconds")})
 
     states = {view.wall.id: view.display_state.state for view in services.display.survey_walls()}
 
@@ -192,7 +191,7 @@ def test_the_health_survey_carries_the_same_state_walls_does(services):
         {
             **minor_3("dark"),
             "television_showing_art": True,
-            "reported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "reported_at": ambient.now().isoformat(timespec="seconds"),
         },
     )
 

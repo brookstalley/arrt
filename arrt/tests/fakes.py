@@ -15,16 +15,18 @@ that refuses.
 
 from __future__ import annotations
 
+import base64
 import itertools
 import threading
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from arrt.clock import Sources
 from arrt.library.discovery.browse import BrowseQuery, CollectionBrowseFailure, OfferedGroup
 from arrt.library.discovery.engine import (
     EngineFailure,
@@ -64,6 +66,37 @@ def _counter() -> Callable[[], int]:
             return next(numbers)
 
     return next_number
+
+
+#: The moment the suite's clock starts at, in every test. After every date a test writes
+#: down as the past, and before any real run of the suite, so a file a test just wrote
+#: is never older than what the clock says is stale.
+PINNED_AT = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
+
+#: The high bits of every identity the pinned owner mints, so one never equals an id
+#: `counted_ids` counts from one (a migration's wall, say) in the same table.
+_PINNED_ID_NAMESPACE = 0x0A11 << 112
+
+
+def pinned_sources() -> Sources:
+    """The clock and the random source a test runs under: `arrt.clock`'s reads, answered without the machine.
+
+    The moment steps one microsecond a call from `PINNED_AT`, as the real one moves
+    between two acts, so two rows written one after the other are ordered by when
+    they were written and never tie. Identities, staging names and secrets are
+    counted, each from its own number, so none repeats within one call of this
+    function. Two tests that make the same calls in the same order get the same
+    values, whichever ran first.
+    """
+    moments, ids, tokens, secrets = _counter(), _counter(), _counter(), _counter()
+    wall = PINNED_AT.timestamp()
+    return Sources(
+        now=lambda: PINNED_AT + timedelta(microseconds=moments()),
+        wall_seconds=lambda: wall,
+        new_id=lambda: str(uuid.UUID(int=_PINNED_ID_NAMESPACE + ids())),
+        new_token=lambda: f"{tokens():032x}",
+        new_secret=lambda: base64.urlsafe_b64encode(secrets().to_bytes(32, "big")).rstrip(b"=").decode("ascii"),
+    )
 
 
 def counted_ids() -> Callable[[], str]:

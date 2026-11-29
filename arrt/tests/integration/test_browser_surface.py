@@ -17,13 +17,14 @@ import io
 import json
 import pathlib
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import ClassVar
 
 import httpx
 import pytest
 from PIL import Image
 
+from arrt import clock as ambient
 from arrt.http.pages import STATIC_DIR, UI_PATHS
 from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME
 from arrt.persistence.records import (
@@ -107,7 +108,7 @@ def shown_by_a_reporting_player(shown_by_a_player, services, settings):
             {"name": f"hdmi-a-{index}", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}
             for index in range(1, len(wall_ids) + 1)
         ]
-        report = {"reported_at": datetime.now(UTC).isoformat(), "outputs": outputs}
+        report = {"reported_at": ambient.now().isoformat(), "outputs": outputs}
         client_heartbeat_path_in(settings.art_root, player).write_text(json.dumps(report), encoding="utf-8")
         return player
 
@@ -504,7 +505,7 @@ class TestHealth:
         second = http.post("/api/walls", json={"name": "The study"}).json()
         shown_by_a_reporting_player(wall["wall_id"], second["wall_id"])
         settings.heartbeat_path(wall["wall_id"]).write_text(
-            json.dumps({"reported_at": datetime.now(UTC).isoformat()}),
+            json.dumps({"reported_at": ambient.now().isoformat()}),
             encoding="utf-8",
         )
 
@@ -522,7 +523,7 @@ class TestHealth:
         """
         shown_by_a_player(wall["wall_id"])
         settings.heartbeat_path(wall["wall_id"]).write_text(
-            json.dumps({"reported_at": (datetime.now(UTC) - timedelta(minutes=2)).isoformat()}), encoding="utf-8"
+            json.dumps({"reported_at": (ambient.now() - timedelta(minutes=2)).isoformat()}), encoding="utf-8"
         )
 
         assert http.get("/api/health").json()["description"] == "'The wall' last reported 2 minutes ago."
@@ -536,10 +537,10 @@ class TestHealth:
         second = http.post("/api/walls", json={"name": "The study"}).json()
         shown_by_a_player(wall["wall_id"], second["wall_id"])
         settings.heartbeat_path(wall["wall_id"]).write_text(
-            json.dumps({"reported_at": datetime.now(UTC).isoformat()}), encoding="utf-8"
+            json.dumps({"reported_at": ambient.now().isoformat()}), encoding="utf-8"
         )
         settings.heartbeat_path(second["wall_id"]).write_text(
-            json.dumps({"reported_at": (datetime.now(UTC) - timedelta(minutes=2)).isoformat()}), encoding="utf-8"
+            json.dumps({"reported_at": (ambient.now() - timedelta(minutes=2)).isoformat()}), encoding="utf-8"
         )
 
         assert http.get("/api/health").json()["description"] == (
@@ -557,10 +558,10 @@ class TestHealth:
         second = http.post("/api/walls", json={"name": "The study"}).json()
         shown_by_a_reporting_player(wall["wall_id"], second["wall_id"])
         settings.heartbeat_path(wall["wall_id"]).write_text(
-            json.dumps({"reported_at": datetime.now(UTC).isoformat()}), encoding="utf-8"
+            json.dumps({"reported_at": ambient.now().isoformat()}), encoding="utf-8"
         )
         settings.heartbeat_path(second["wall_id"]).write_text(
-            json.dumps({"reported_at": (datetime.now(UTC) - timedelta(days=4)).isoformat()}), encoding="utf-8"
+            json.dumps({"reported_at": (ambient.now() - timedelta(days=4)).isoformat()}), encoding="utf-8"
         )
 
         health = http.get("/api/health").json()
@@ -594,12 +595,12 @@ class TestHealth:
         third = http.post("/api/walls", json={"name": "The landing"}).json()
         shown_by_a_reporting_player(wall["wall_id"], second["wall_id"])
         settings.heartbeat_path(wall["wall_id"]).write_text(
-            json.dumps({"reported_at": datetime.now(UTC).isoformat()}), encoding="utf-8"
+            json.dumps({"reported_at": ambient.now().isoformat()}), encoding="utf-8"
         )
 
         silent = http.get("/api/health").json()["description"]
         settings.heartbeat_path(second["wall_id"]).write_text(
-            json.dumps({"reported_at": (datetime.now(UTC) - timedelta(minutes=2)).isoformat()}), encoding="utf-8"
+            json.dumps({"reported_at": (ambient.now() - timedelta(minutes=2)).isoformat()}), encoding="utf-8"
         )
         reported = http.get("/api/health").json()["description"]
 
@@ -614,11 +615,11 @@ class TestHealth:
             json.dumps(
                 {
                     "schema": {"major": 1, "minor": 3},
-                    "reported_at": datetime.now(UTC).isoformat(),
+                    "reported_at": ambient.now().isoformat(),
                     "television_reachable": True,
                     "television_showing_art": True,
                     "current_work_id": "w-dali",
-                    "display_state": {"state": "dark", "work_id": None, "since": datetime.now(UTC).isoformat()},
+                    "display_state": {"state": "dark", "work_id": None, "since": ambient.now().isoformat()},
                 }
             ),
             encoding="utf-8",
@@ -639,7 +640,7 @@ class TestHealth:
         for client_id in (waiting, quiet):
             assert http.post(f"/api/clients/{client_id}/token").status_code == 200
         client_heartbeat_path_in(settings.art_root, quiet).write_text(
-            json.dumps({"reported_at": (datetime.now(UTC) - timedelta(hours=3)).isoformat(), "outputs": []}),
+            json.dumps({"reported_at": (ambient.now() - timedelta(hours=3)).isoformat(), "outputs": []}),
             encoding="utf-8",
         )
 
@@ -658,7 +659,7 @@ class TestHealth:
         reports are as old. The study Pi reports now and shows the landing,
         which has never reported: that silence is the landing's own.
         """
-        stale = (datetime.now(UTC) - timedelta(hours=3)).isoformat()
+        stale = (ambient.now() - timedelta(hours=3)).isoformat()
         hall = http.post("/api/clients", json={"name": "The hall Pi"}).json()["client_id"]
         study = http.post("/api/clients", json={"name": "The study Pi"}).json()["client_id"]
         second = http.post("/api/walls", json={"name": "The study"}).json()
@@ -666,7 +667,7 @@ class TestHealth:
         for client_id, reported_at, outputs in ((hall, stale, ("hdmi-a-1", "hdmi-a-2")), (study, None, ("hdmi-a-1",))):
             assert http.post(f"/api/clients/{client_id}/token").status_code == 200
             report = {
-                "reported_at": reported_at or datetime.now(UTC).isoformat(),
+                "reported_at": reported_at or ambient.now().isoformat(),
                 "outputs": [{"name": name, "kind": "framebuffer", "connected": True, "screen": [1920, 1080]} for name in outputs],
             }
             client_heartbeat_path_in(settings.art_root, client_id).write_text(json.dumps(report), encoding="utf-8")
@@ -841,9 +842,9 @@ class TestHealth:
         no_token = read()
         assert http.post(f"/api/clients/{player}/token").status_code == 200
         awaiting = read()
-        report(datetime.now(UTC))
+        report(ambient.now())
         reporting = read()
-        report(datetime.now(UTC) - timedelta(hours=3))
+        report(ambient.now() - timedelta(hours=3))
         quiet = read()
 
         assert no_token == ("silent", "no_token", [("player", "no_token")], [])
@@ -866,7 +867,7 @@ class TestHealth:
         """
         player = shown_by_a_player(wall["wall_id"])
         assert http.post(f"/api/clients/{player}/token").status_code == 200
-        stale = (datetime.now(UTC) - timedelta(hours=3)).isoformat()
+        stale = (ambient.now() - timedelta(hours=3)).isoformat()
         settings.heartbeat_path(wall["wall_id"]).write_text(json.dumps({"reported_at": stale}), encoding="utf-8")
 
         health = http.get("/api/health").json()
@@ -902,7 +903,7 @@ class TestHealth:
         assert http.get("/api/health").json()["failed_fetches"] is None
         assert not [t for t in http.get("/api/health").json()["troubles"] if t["about"] == "failed_fetches"]
 
-        now = datetime.now(UTC)
+        now = ambient.now()
         for title, failed_ago in (("Nighthawks", timedelta(hours=2)), ("Automat", timedelta(hours=5))):
             store.set_queued_acquisition(
                 QueuedAcquisition(
@@ -939,7 +940,7 @@ class TestHealth:
                     # gets built against a document that never arrives. The two
                     # planes cannot import each other, so what holds them together
                     # is each holding its key to the contract's `instant_key`.
-                    "reported_at": datetime.now(UTC).isoformat(),
+                    "reported_at": ambient.now().isoformat(),
                     "television_reachable": False,
                     "last_error": "the television refused the pairing token",
                     # And one key no writer emits, because pass-through of the
@@ -966,7 +967,7 @@ class TestHealth:
         exists to catch — a plane that has been down since Tuesday.
         """
         settings.heartbeat_path(wall["wall_id"]).write_text(
-            json.dumps({"reported_at": (datetime.now(UTC) - timedelta(days=4)).isoformat()}),
+            json.dumps({"reported_at": (ambient.now() - timedelta(days=4)).isoformat()}),
             encoding="utf-8",
         )
         assert "4 days ago" in http.get("/api/health").json()["walls"][0]["heartbeat"]["description"]
@@ -996,7 +997,7 @@ class TestHealth:
         receipt.write_text(
             json.dumps(
                 {
-                    "completed_at": (datetime.now(UTC) - timedelta(days=6)).isoformat(),
+                    "completed_at": (ambient.now() - timedelta(days=6)).isoformat(),
                     "destination": "nas.lan:/volume1/backups/catalogue-2026-08-05.sqlite",
                 }
             ),

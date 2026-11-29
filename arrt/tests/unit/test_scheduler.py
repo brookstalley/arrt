@@ -9,12 +9,13 @@ import dataclasses
 import json
 import logging
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 import pytest
 from fakes import GATE_SECONDS
 
+from arrt import clock as ambient
 from arrt.app import create_app
 from arrt.library.discovery.engine import EngineFailure
 from arrt.library.discovery.openrouter import KeyStatus
@@ -61,7 +62,7 @@ def tried_ago(services, watch_id: str, ago: timedelta) -> None:
     """Move a Watch's last attempt into the past, and when it was written with it, as time passing would."""
     store = services.watches._store
     watch = store.get_watch(watch_id)
-    then = datetime.now(UTC) - ago
+    then = ambient.now() - ago
     store.update_watch(
         dataclasses.replace(
             watch, last_attempt_at=then, created_at=min(watch.created_at, then), updated_at=min(watch.updated_at, then)

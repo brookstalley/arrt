@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from arrt import clock as ambient
 from arrt.library.services.taste import NEEDS_RATIONALE, TasteService, validated_write
 from arrt.persistence.discovery_records import Affinity, AffinityDerivation, AffinitySentiment
 from arrt.persistence.records import VocabularyKind
@@ -32,7 +33,7 @@ def an_inferred_row(discovery_store, *, value="Agnes Martin", rationale="they as
 
     Through the store directly, because no caller can write one now.
     """
-    now = datetime.now(UTC)
+    now = ambient.now()
     row = Affinity(
         id=f"affinity-{value}",
         kind=VocabularyKind.ARTIST,

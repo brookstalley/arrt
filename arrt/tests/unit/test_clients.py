@@ -9,10 +9,10 @@ import hashlib
 import json
 import logging
 from dataclasses import replace
-from datetime import UTC, datetime
 
 import pytest
 
+from arrt import clock as ambient
 from arrt.persistence.catalogue import StorageError
 from arrt.programming.access import REFUSAL_LOG_INTERVAL_SECONDS, Admission, PlayerAccess
 from arrt.programming.client_heartbeat import MAX_OUTPUTS, client_heartbeat_path_in
@@ -460,7 +460,7 @@ def test_a_report_from_an_unknown_client_is_refused(clients):
 
 def test_a_display_two_players_report_is_a_trouble_though_its_wall_reads_unassigned(services, clients, wall_id):
     """`unassigned` is a setup step, but the fault behind this one is not: the health reading names it."""
-    now = datetime.now(UTC).isoformat()
+    now = ambient.now().isoformat()
     frame = {"name": "frame", "kind": "frame", "connected": True, "screen": [3840, 2160], "identity": "uuid:the-one-frame"}
     hall = clients.add_client(name="The Pi in the hall")
     study = clients.add_client(name="The Pi in the study")

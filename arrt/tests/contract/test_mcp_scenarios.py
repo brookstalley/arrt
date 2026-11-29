@@ -14,12 +14,12 @@ day a sixth tool or a new action arrives with nothing exercising it.
 
 import json
 from dataclasses import replace
-from datetime import UTC, datetime
 
 import pytest
 from fakes import a_museum_holding, a_roster, a_work, a_work_list, stored_awaiting_approval, take_the_picture_away
 from scenarios import ACCEPTANCE_ROUTE, DISCOVERY_ROUTE, REFERENCE_ROUTE, REVIEW_ROUTE, Call, Transcript, connect
 
+from arrt import clock as ambient
 from arrt.library.discovery.engine import WorkList
 from arrt.mcp.registry import HELP_ACTION
 from arrt.mcp.tools import TOOLS
@@ -533,7 +533,7 @@ async def test_walls_and_a_themes_page_say_which_works_are_too_small_for_a_wall(
     services.display.record_heartbeat(
         wall.id,
         {
-            "reported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "reported_at": ambient.now().isoformat(timespec="seconds"),
             "current_work_id": None,
             "schema": {"major": 1, "minor": 2},
             "capabilities": {

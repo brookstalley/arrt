@@ -13,6 +13,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from arrt.programming import schedule as schedule_module
 from arrt.programming.schedule import (
     HORIZON,
     Keep,
@@ -44,6 +45,26 @@ def _wall(work_ids, *, slot_seconds=180, shuffle=False, now=NOW, start=None, pre
 
 def _shown_elsewhere(slot, others):
     return any(o.work_id == slot.work_id and o.overlaps(slot.start, slot.until) for o in others)
+
+
+def test_a_wall_in_its_themes_order_never_makes_a_random_generator(monkeypatch):
+    """Nothing is shuffled, so nothing is drawn: its schedule depends on its inputs alone, which a test runner can reuse."""
+
+    def refused(*_arguments, **_keywords):
+        raise AssertionError("a wall that is not shuffled made a random generator")
+
+    monkeypatch.setattr(schedule_module.random, "Random", refused)
+
+    built = _wall(["a", "b", "c"], shuffle=False)
+
+    assert [slot.work_id for slot in built.slots[:4]] == ["a", "b", "c", "a"]
+
+
+def test_a_shuffled_wall_comes_up_in_the_order_its_seed_has_always_given():
+    """The generator is made when the first cycle is shuffled, and holds the order the seed gave when it was made at the start."""
+    built = _wall([f"w{i}" for i in range(6)], shuffle=True, seed="the-seed")
+
+    assert [slot.work_id for slot in built.slots[:12]] == ["w5", "w1", "w2", "w3", "w0", "w4", "w2", "w0", "w3", "w5", "w1", "w4"]
 
 
 works = st.lists(st.sampled_from([f"w{i}" for i in range(8)]), min_size=1, max_size=8, unique=True)

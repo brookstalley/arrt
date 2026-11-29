@@ -10,7 +10,6 @@ the bindings Settings › Players uses.
 
 import hashlib
 import json
-from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -18,6 +17,7 @@ from arrt_contract import MAX_OUTPUTS_PER_REPORT, fixtures, released, root, rout
 from arrt_contract import schema as contract_schema
 from jsonschema import Draft202012Validator
 
+from arrt import clock as ambient
 from arrt.programming import client_heartbeat
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
 
@@ -365,7 +365,7 @@ def test_each_players_row_carries_its_state_and_each_outputs(heartbeat_url, toke
     assert {output["state"] for output in before[hall_pi.id]["state"]["outputs"]} == {"awaiting_report"}
 
     report = _fixture("fixtures/client-heartbeat.v1/valid/frame-with-identity-and-a-panel.json")
-    report["reported_at"] = datetime.now(UTC).isoformat()
+    report["reported_at"] = ambient.now().isoformat()
     assert httpx.post(heartbeat_url, json=report, headers=_bearer(token)).status_code == 204
     after = rows()[hall_pi.id]["state"]
 
@@ -390,7 +390,7 @@ def test_a_player_with_two_label_panels_and_no_screen_has_a_state_for_each(serve
     door = services.clients.add_client(name="The Pi by the door")
     token = services.access.issue(door.id).token
     report = _fixture("fixtures/client-heartbeat.v1/valid/panels-and-no-display.json")
-    report["reported_at"] = datetime.now(UTC).isoformat()
+    report["reported_at"] = ambient.now().isoformat()
     assert [label["connected"] for label in report["label_outputs"]] == [True, False]
     assert httpx.post(heartbeat_url, json=report, headers=_bearer(token)).status_code == 204
 

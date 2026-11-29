@@ -21,6 +21,7 @@ import httpx
 import pytest
 from fakes import a_work, a_work_list, spent, stored_awaiting_approval, works
 
+from arrt import clock as ambient
 from arrt.library.discovery.dedup import work_dedup_key
 from arrt.library.discovery.engine import BudgetExhausted, EngineFailure, ProposedWork, WorkList, unavailable_engine
 from arrt.library.discovery.openrouter import OpenRouterClient
@@ -604,7 +605,7 @@ def test_a_re_search_s_unknown_call_counts_in_its_parent_s_total(runner, service
 
 def test_spend_with_nothing_named_reports_the_current_utc_month(runner):
     """UTC, matching the boundary the provider's own credit limit resets on."""
-    now = datetime.now(UTC)
+    now = ambient.now()
 
     report = runner.spend_report()
 

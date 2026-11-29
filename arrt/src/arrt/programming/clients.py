@@ -25,13 +25,12 @@ Methods are synchronous, for the reason `catalogue.py` gives.
 
 import json
 import logging
-import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from arrt import clock as ambient
 from arrt.library.facade import LibraryFacade
 from arrt.persistence.records import Client, Display, LabelOutput, Wall
 from arrt.programming import client_heartbeat
@@ -472,7 +471,7 @@ class ClientService:
 
     def add_client(self, *, name: str) -> Client:
         """Record a client. It has no token until one is issued, and drives no wall."""
-        client = Client(id=str(uuid.uuid4()), name=require_text(name, field="name"), created_at=datetime.now(UTC))
+        client = Client(id=ambient.new_id(), name=require_text(name, field="name"), created_at=ambient.now())
         store_write(self._store.add_client, client)
         log.info("Recorded client %r.", client.name)
         return client
@@ -577,7 +576,7 @@ class ClientService:
         with self._store.transaction():
             label = self._label_output_on(client.id, output)
             if label is None:
-                label = LabelOutput(id=str(uuid.uuid4()), client_id=client.id, output=output)
+                label = LabelOutput(id=ambient.new_id(), client_id=client.id, output=output)
                 store_write(self._store.add_label_output, label)
             if label.wall_id not in (None, wall.id):
                 other = self._store.get_wall(label.wall_id) if label.wall_id is not None else None
@@ -634,7 +633,7 @@ class ClientService:
                 if self._label_output_on(client.id, label["name"]) is None:
                     store_write(
                         self._store.add_label_output,
-                        LabelOutput(id=str(uuid.uuid4()), client_id=client.id, output=label["name"]),
+                        LabelOutput(id=ambient.new_id(), client_id=client.id, output=label["name"]),
                     )
 
     # -- helpers --------------------------------------------------------------
@@ -723,12 +722,12 @@ class ClientService:
         store_write(
             self._store.add_display,
             Display(
-                id=str(uuid.uuid4()),
+                id=ambient.new_id(),
                 identity=identity,
                 client_id=client.id,
                 output=output,
                 kind=kind,
-                first_seen=datetime.now(UTC),
+                first_seen=ambient.now(),
             ),
         )
 
@@ -798,12 +797,12 @@ class ClientService:
             store_write(self._store.update_display, restored)
             return restored
         display = Display(
-            id=str(uuid.uuid4()),
+            id=ambient.new_id(),
             identity=identity,
             client_id=client.id,
             output=output,
             kind=kind,
-            first_seen=datetime.now(UTC),
+            first_seen=ambient.now(),
         )
         store_write(self._store.add_display, display)
         return display

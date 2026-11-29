@@ -41,12 +41,13 @@ import errno
 import logging
 import os
 import tempfile
-import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import BinaryIO, Final
+
+from arrt import clock as ambient
 
 log = logging.getLogger(__name__)
 
@@ -245,7 +246,7 @@ def sweep_stale_in(directory: Path, *, names: str, older_than: timedelta = STALE
     stem, dot, suffix = names.rpartition(".")
     patterns = [f".{names}.*.tmp", f".{stem}.*.partial.{suffix}" if dot else f".{names}.*.partial"]
     # A file's mtime is stamped by the wall clock, so its age is measured by that one.
-    cutoff = (now if now is not None else time.time()) - older_than.total_seconds()
+    cutoff = (now if now is not None else ambient.wall_seconds()) - older_than.total_seconds()
     removed = 0
     for pattern in patterns:
         for stray in directory.glob(pattern):

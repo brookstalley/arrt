@@ -17,7 +17,7 @@ here carries the fields `GET /api/clients` does.
 """
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -26,6 +26,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from unit.test_surface_parity import WALL_RENAMES, check_renamed, in_http_names
 
+from arrt import clock as ambient
 from arrt import observations
 from arrt.http import api as http_api
 from arrt.mcp import bindings
@@ -114,9 +115,7 @@ async def test_the_listing_carries_what_the_client_reported_in_the_browsers_fiel
     # A token and a report, so the Player is `reporting`; a settings page address
     # the contract's pattern passes, so `settings_url` is a value and not the null default.
     await ok(server_url, "issue_client_token", client_id=hall)
-    _report(
-        settings, hall, {**_REPORT, "reported_at": datetime.now(UTC).isoformat(), "settings_url": "http://player.example:8080/"}
-    )
+    _report(settings, hall, {**_REPORT, "reported_at": ambient.now().isoformat(), "settings_url": "http://player.example:8080/"})
 
     [client] = (await ok(server_url, "clients"))["clients"]
     [browser] = (await request("GET", f"{server_url}/api/clients")).json()["clients"]
@@ -309,7 +308,7 @@ async def test_the_walls_read_carries_each_walls_display_state_in_the_browsers_s
     heartbeat_path_in(settings.art_root, wall).write_text(
         json.dumps(
             {
-                "reported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                "reported_at": ambient.now().isoformat(timespec="seconds"),
                 "current_work_id": "w-dali-1",
                 "schema": {"major": 1, "minor": 3},
                 "display_state": {"state": "in_use", "work_id": None, "since": "2026-10-08T20:15:00-06:00"},
@@ -352,7 +351,7 @@ _FRAME = "uuid:8e7b6c2a-1f3d-4e5a-9b0c-2d4e6f8a0b1c"
 
 def _frame_report() -> dict:
     return {
-        "reported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "reported_at": ambient.now().isoformat(timespec="seconds"),
         "outputs": [{"name": "frame", "kind": "frame", "connected": True, "screen": None, "identity": _FRAME}],
         "label_outputs": [{"name": "epd-0", "kind": "epaper", "connected": True, "size": [800, 480]}],
     }
@@ -460,7 +459,7 @@ async def test_the_status_carries_the_health_models_readings_value_for_value(
     and the wall it shows (one trouble), a wall no Player shows and a Player with
     no token (two setup steps), and a work whose picture failed to fetch.
     """
-    stale = (datetime.now(UTC) - timedelta(hours=3)).isoformat()
+    stale = (ambient.now() - timedelta(hours=3)).isoformat()
     await ok(server_url, "issue_client_token", client_id=hall)
     _report(settings, hall, {**_REPORT, "reported_at": stale})
     await ok(server_url, "assign_wall", wall_id=wall, client_id=hall, output="hdmi-a-1")
@@ -478,7 +477,7 @@ async def test_the_status_carries_the_health_models_readings_value_for_value(
         is_primary=True,
     )
     store.set_queued_acquisition(
-        QueuedAcquisition(artwork_id=work.id, failures=2, next_try_at=datetime.now(UTC) + timedelta(hours=20), detail="a 404.")
+        QueuedAcquisition(artwork_id=work.id, failures=2, next_try_at=ambient.now() + timedelta(hours=20), detail="a 404.")
     )
 
     reading = services.health.observe()
@@ -634,7 +633,7 @@ async def _answer_about(server_url: str, surface: str, wall: str, name: str) -> 
 
 
 def _wall_report(work_id: str, majors: list[int] | None = None) -> str:
-    document: dict = {"reported_at": datetime.now(UTC).isoformat(timespec="seconds"), "current_work_id": work_id}
+    document: dict = {"reported_at": ambient.now().isoformat(timespec="seconds"), "current_work_id": work_id}
     if majors is not None:
         document["capabilities"] = {"backend": "frame", "label_modes": ["none"], "manifest_majors": majors}
     return json.dumps(document)
@@ -821,7 +820,7 @@ async def test_a_walls_or_health_answer_reads_each_report_file_once_however_many
     players = [services.clients.add_client(name=name).id for name in ("Study Pi", "Landing Pi")]
     for each in players:
         services.access.issue(each)
-        _report(settings, each, {**_REPORT, "reported_at": datetime.now(UTC).isoformat()})
+        _report(settings, each, {**_REPORT, "reported_at": ambient.now().isoformat()})
     services.clients.assign_wall(walls[0], client_id=players[0], output="hdmi-a-1")
     services.clients.assign_wall(walls[1], client_id=players[0], output="hdmi-a-2")
     services.clients.assign_wall(walls[2], client_id=players[1], output="hdmi-a-1")

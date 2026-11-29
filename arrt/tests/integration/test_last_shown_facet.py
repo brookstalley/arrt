@@ -13,13 +13,14 @@ leave them, at instants either side of each period's edge.
 """
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import httpx
 import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
+from arrt import clock as ambient
 from arrt.persistence.records import Showing
 
 #: Each test work's title, and how long ago a wall last showed it (None: never).
@@ -38,7 +39,7 @@ OURS = "Shown"
 @pytest.fixture
 def shown(services, seeded_service, store):
     """The five works, the four that were shown each with one showing on a wall since removed."""
-    now = datetime.now(UTC)
+    now = ambient.now()
     works = {}
     for title, age in AGES.items():
         works[title] = seeded_service.add_artwork(title=title)

@@ -177,7 +177,6 @@ def build(
     # make two builds of the same schedule differ.
     now = now.replace(microsecond=0)
     length = timedelta(seconds=slot_seconds)
-    rng = random.Random(seed)  # noqa: S311 -- an order for pictures, not a secret
     busy = _Busy(
         {
             other: [slot for slot in slots if slot.covers(now)] if other in movable else slots
@@ -200,7 +199,7 @@ def build(
         horizon_from = now
     horizon_until = horizon_from + HORIZON
 
-    order = _Order(work_ids, shuffle=shuffle, rng=rng)
+    order = _Order(work_ids, shuffle=shuffle, seed=seed)
     if kept is not None:
         order.after(kept.work_id)
     elif isinstance(start, StartFresh) and start.first_work_id is not None:
@@ -501,10 +500,14 @@ class _Order:
     the household rule needs it, they bend (`take`).
     """
 
-    def __init__(self, work_ids: Sequence[str], *, shuffle: bool, rng: random.Random) -> None:
+    def __init__(self, work_ids: Sequence[str], *, shuffle: bool, seed: str) -> None:
         self._works = list(work_ids)
         self._shuffle = shuffle
-        self._rng = rng
+        self._seed = seed
+        #: Made when the first cycle is shuffled, so a wall that keeps its theme's
+        #: order never starts a generator. Nothing is drawn before then, so the
+        #: order is what a generator made at the start would give.
+        self._rng: random.Random | None = None
         self._remaining: list[str] = []
         self._last: str | None = None
 
@@ -553,5 +556,7 @@ class _Order:
     def _cycle(self) -> list[str]:
         cycle = list(self._works)
         if self._shuffle:
+            if self._rng is None:
+                self._rng = random.Random(self._seed)  # noqa: S311 -- an order for pictures, not a secret
             self._rng.shuffle(cycle)
         return cycle
