@@ -879,10 +879,6 @@ def synthetic_command(module: str = "arrt") -> list[str]:
     return [sys.executable, "-c", SYNTHETIC_LAUNCHER, module]
 
 
-#: The seed the synthetic corpus is read at: the suite's, whose files are frozen.
-_SYNTHETIC_SEED = 20260812
-
-
 def boot_synthetic(size: int) -> tuple[subprocess.Popen, str, Path]:
     """Seed a scratch ART_ROOT with the suite's large corpus and start the real entry point on it."""
     declared = names_to_blank()  # first, so a refusal seeds nothing and leaves no scratch library behind
@@ -904,16 +900,16 @@ def boot_synthetic(size: int) -> tuple[subprocess.Popen, str, Path]:
     # The corpus is frozen as data, one file per size, so a size nobody has
     # written is refused here, before a scratch library is made, with the
     # command that writes it (as `search_latency.py` does).
-    from large_corpus import path_for
+    from large_corpus import _LARGE_CORPUS_SEED, path_for
 
-    if not path_for(size, _SYNTHETIC_SEED).is_file():
+    if not path_for(size, _LARGE_CORPUS_SEED).is_file():
         raise RuntimeError(
-            f"no frozen corpus of {size} works at seed {_SYNTHETIC_SEED}: write it with "
+            f"no frozen corpus of {size} works at seed {_LARGE_CORPUS_SEED}: write it with "
             f"`cd arrt && uv run python tests/large_corpus.py {size}`, then run this again"
         )
 
     root = Path(tempfile.mkdtemp(prefix="ux-walk-"))
-    catalogue_file, _service, _works = _open_seeded_catalogue(root / CATALOGUE_FILENAME, size=size, seed=_SYNTHETIC_SEED)
+    catalogue_file, _service, _works = _open_seeded_catalogue(root / CATALOGUE_FILENAME, size=size, seed=_LARGE_CORPUS_SEED)
     catalogue_file.close()
     port = _free_port()
     environment = synthetic_environment(os.environ, art_root=root, port=port, declared=declared)

@@ -51,7 +51,7 @@ sys.path.insert(0, str(_CURATION / "src"))
 sys.path.insert(0, str(_CURATION / "tests"))
 
 from conftest import _open_seeded_catalogue  # noqa: E402 -- after the sys.path insert above
-from large_corpus import path_for  # noqa: E402 -- after the sys.path insert above
+from large_corpus import _LARGE_CORPUS_SEED, path_for  # noqa: E402 -- after the sys.path insert above
 
 from arrt.library.services.catalogue import CatalogueService  # noqa: E402 -- after the sys.path insert above
 from arrt.persistence.durable import SqliteDurableStore  # noqa: E402 -- after the sys.path insert above
@@ -125,16 +125,19 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--works", type=int, default=4000, help="How many works to seed. Default 4000, the fixture's size.")
     parser.add_argument("--repeats", type=int, default=50, help="How many times to run each query. Default 50.")
-    parser.add_argument("--seed", type=int, default=20260812, help="The corpus seed, so a run is comparable to the last.")
+    parser.add_argument(
+        "--seed", type=int, default=_LARGE_CORPUS_SEED, help="The corpus seed, so a run is comparable to the last."
+    )
     arguments = parser.parse_args()
 
-    scratch = Path(tempfile.mkdtemp(prefix="search-latency-"))
-    started = time.perf_counter()
+    # Before a scratch directory is made or the clock started, so a refusal leaves nothing behind.
     if not path_for(arguments.works, arguments.seed).is_file():
         sys.exit(
             f"no frozen corpus of {arguments.works} works at seed {arguments.seed}: write it with "
             f"`uv run python tests/large_corpus.py {arguments.works} --seed {arguments.seed}`, then run this again"
         )
+    scratch = Path(tempfile.mkdtemp(prefix="search-latency-"))
+    started = time.perf_counter()
     catalogue_file, service, works = _open_seeded_catalogue(
         scratch / "catalogue.sqlite", size=arguments.works, seed=arguments.seed
     )
