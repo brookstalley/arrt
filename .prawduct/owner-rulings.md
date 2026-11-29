@@ -4,6 +4,17 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-29: testament's cache advice, two more rulings
+
+Put to the owner after the second round of the test-advice work left two causes:
+
+1. **`build_large_catalogue`** (`arrt/tests/conftest.py`) draws its corpus from a seeded random stream, which earlier
+   measurements were made on. Asked whether to freeze it as a data file so its tests can be cached without changing the
+   corpus, the owner: "Yes". The corpus is generated once by the current code and committed, and the fixture reads it.
+2. **The hypothesis property tests**, whose clock and random reads are hypothesis's own. Asked whether to declare them
+   expected rather than run them derandomized, the owner: "Yes". They are declared expected in testament's
+   configuration, with the reason beside them, and keep hypothesis's search.
+
 ## 2026-11-29: testament's cache advice, four rulings
 
 Put to the owner after the test-advice work (`.prawduct/artifacts/build-plan-test-advice.md`) left four kinds of
