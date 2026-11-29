@@ -1514,6 +1514,35 @@ class PicturesOut(BaseModel):
     description: str
 
 
+class HeresayOut(BaseModel):
+    """What waits to be told to Heresay, what it refused, when it was last told, and whether sending is on.
+
+    The same names, and the same values, as `art_display`'s `status` carries
+    (`test_surface_parity.py`). An observation, never a verdict.
+    """
+
+    #: `off` (nothing leaves the machine), `starting`, `sending`, `waiting`
+    #: (Heresay could not take more for now; tried again later) or `stopped`
+    #: (nothing more goes until the operator acts).
+    sending: str
+    #: Why the sender waits or stopped; null otherwise.
+    problem: str | None
+    waiting: int
+    #: Bytes of payload the waiting items hold.
+    waiting_bytes: int
+    #: Seconds since the oldest waiting item was queued; null when none waits.
+    oldest_age_seconds: float | None
+    #: Items Heresay refused, kept with their codes until the operator acts.
+    refused: int
+    #: Items Heresay kept, kept here too for a replay.
+    sent: int
+    last_sent_at: str | None
+    last_sent_age_seconds: float | None
+    #: Why the queue file cannot be read; not null means every count is unknown, not zero.
+    unreadable: str | None
+    description: str
+
+
 class PlayerHealthOut(BaseModel):
     """One Player and its state, for Status and the top bar."""
 
@@ -1614,6 +1643,9 @@ class HealthOut(BaseModel):
     #: installed, which the panel says in words.
     sources: list[SourcePluginOut]
     pictures: PicturesOut
+    #: What waits to be told to Heresay and whether sending is on; null for a
+    #: server given no queue, which a deployment never is.
+    heresay: HeresayOut | None = None
     #: What the Watches need a person to know, since nothing else will tell them.
     watches: WatchesHealthOut
     #: Every Player with its state and each output's, in the order Players lists them.

@@ -1,0 +1,176 @@
+"""A mock Heresay, answering in the shapes its contract (`api-contract.md`, 1.7) records, for the sender's tests.
+
+It keeps what a real one keeps that the sender's claims rest on: each reader by
+(kind, name, version), each tell by its `Idempotency-Key` with the body it came
+with (the same key with another body is `idempotency_key_reused`, the same
+body a replay), and every tell in the order it arrived. `failing` scripts what
+the next calls to a route meet: an answer's status and code, no answer at all,
+or a tell kept and its answer lost.
+"""
+
+import json
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx
+from heresay_client import HeresayClient
+
+URL = "https://heresay.test"
+KEY = "hk_test_SEEDED-KEY-never-in-a-log-0123456789"
+ENVIRONMENT = "production"
+PRODUCT = "pd_arrt"
+
+#: The retryable and refusing codes the contract lists, with their status, as a problem object carries them.
+PROBLEMS = {
+    "store_unavailable": (503, "dependency", True),
+    "rate_limited": (429, "refusal", True),
+    "invalid_field": (422, "caller", False),
+    "idempotency_key_reused": (409, "caller", False),
+    "unauthenticated": (401, "refusal", False),
+    "reader_not_allowed": (403, "refusal", False),
+    "internal": (500, "internal", False),
+}
+
+
+@dataclass
+class Told:
+    path: str
+    key: str
+    body: dict[str, Any]
+
+
+@dataclass
+class Heresay:
+    environment: str = ENVIRONMENT
+    #: Each reader's id by (kind, name, version).
+    readers: dict[tuple[str, str, str], str] = field(default_factory=dict)
+    #: Each tell kept, in the order it arrived; a replay adds nothing.
+    told: list[Told] = field(default_factory=list)
+    #: Every request that reached it, as (method, path).
+    asked: list[tuple[str, str]] = field(default_factory=list)
+    #: What the next calls to a path meet, in order: a code from `PROBLEMS`,
+    #: "unreachable" (no answer), or "lost" (kept, and its answer never arrives).
+    failing: dict[str, list[str]] = field(default_factory=dict)
+    #: The ids it gives start with this, so a reset store's ids differ.
+    generation: str = "a"
+    _keys: dict[str, tuple[str, str, dict[str, Any]]] = field(default_factory=dict)
+    _counter: int = 0
+
+    def reset(self) -> None:
+        """A production reset: nothing kept, no reader, no key; and new ids from here on."""
+        self.readers.clear()
+        self.told.clear()
+        self._keys.clear()
+        self.generation = chr(ord(self.generation) + 1)
+
+    def client(self, *, key: str = KEY, environment: str = ENVIRONMENT) -> HeresayClient:
+        async def no_wait(_: float) -> None:
+            return None
+
+        return HeresayClient(
+            URL,
+            key,
+            environment=environment,
+            http=httpx.AsyncClient(transport=httpx.MockTransport(self.handle)),
+            sleep=no_wait,
+            jitter_draw=lambda: 0.0,
+        )
+
+    def tells(self, path: str) -> list[Told]:
+        return [each for each in self.told if each.path == path]
+
+    # -- answering ------------------------------------------------------------
+
+    def _id(self, prefix: str) -> str:
+        self._counter += 1
+        return f"{prefix}_{self.generation}{self._counter}"
+
+    def _stamp(self) -> dict[str, Any]:
+        state = len(self.told)
+        return {
+            "policy": None,
+            "policy_version": None,
+            "store_state": state,
+            "latest_store_state": state,
+            "behind": False,
+            "contract": "1.7",
+            "viewer": PRODUCT,
+            "environment": self.environment,
+        }
+
+    def _problem(self, code: str) -> httpx.Response:
+        status, kind, retryable = PROBLEMS[code]
+        return httpx.Response(
+            status,
+            json={
+                "type": f"urn:heresay:error:{code}",
+                "title": f"the mock says {code}",
+                "status": status,
+                "code": code,
+                "class": kind,
+                "retryable": retryable,
+                "request_id": "req_mock",
+            },
+        )
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        self.asked.append((request.method, path))
+        scripted = self.failing.get(path)
+        failure = scripted.pop(0) if scripted else None
+        if failure == "unreachable":
+            raise httpx.ConnectError("the mock is not answering", request=request)
+        if failure is not None and failure != "lost":
+            return self._problem(failure)
+        if request.headers.get("authorization") != f"Bearer {KEY}":
+            return self._problem("unauthenticated")
+        if path == "/contract":
+            return self._handshake()
+        body = json.loads(request.content)
+        if path == "/readers":
+            return self._register(body)
+        answer = self._tell(path, request.headers["idempotency-key"], body)
+        if failure == "lost" and answer.status_code == 200 and not answer.json().get("replayed"):
+            raise httpx.ReadTimeout("the answer was lost on its way back", request=request)
+        return answer
+
+    def _handshake(self) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "service": "heresay",
+                "environment": self.environment,
+                "product": PRODUCT,
+                "roles": ["consumer"],
+                "contracts": [{"version": "1.7", "status": "stable", "sunset": None}],
+                "default_policy": None,
+                "default_policy_version": None,
+                "store_state": len(self.told),
+            },
+        )
+
+    def _register(self, body: dict[str, Any]) -> httpx.Response:
+        triple = (body["kind"], body["name"], body["version"])
+        created = triple not in self.readers
+        if created:
+            self.readers[triple] = self._id("rd")
+        return httpx.Response(200, json={"reader": self.readers[triple], "created": created, "stamp": self._stamp()})
+
+    def _tell(self, path: str, key: str, body: dict[str, Any]) -> httpx.Response:
+        if key in self._keys:
+            first_path, first_body, answer = self._keys[key]
+            if (first_path, first_body) != (path, body):
+                return self._problem("idempotency_key_reused")
+            return httpx.Response(200, json={**answer, "replayed": True})
+        if body["reader"] not in self.readers.values():
+            return self._problem("reader_not_allowed")
+        events = {answer.get("event") for _, _, answer in self._keys.values()}
+        if path == "/tell/fetch" and body["search"] is not None and body["search"] not in events:
+            return self._problem("invalid_field")
+        if path == "/tell/search":
+            answer = {"event": self._id("st"), "stamp": self._stamp()}
+        else:
+            answer = {"request": self._id("st"), "document": self._id("doc"), "document_new": True, "stamp": self._stamp()}
+        self.told.append(Told(path, key, body))
+        self._keys[key] = (path, body, answer)
+        return httpx.Response(200, json=answer)

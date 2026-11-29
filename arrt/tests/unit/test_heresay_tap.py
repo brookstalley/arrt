@@ -12,6 +12,7 @@ import gzip
 import json
 import logging
 import sqlite3
+import urllib.request
 import zlib
 from compression import zstd
 from datetime import UTC, datetime
@@ -20,9 +21,9 @@ import httpx
 import pytest
 from heresay_museum import INSTANT, PAGE_URL, RECORD, RECORD_URL, Chunked, answering, plugin_on
 
-from arrt.library.heresay.tap import TEXT_CAP_BYTES, TellingTransport
+from arrt.library.heresay.tap import TEXT_CAP_BYTES, EnvironmentProxies, TellingTransport
 from arrt.library.sources import ImageQuery, ImageSearchFailure, OutgoingRequest, TellFetch, TellSearch, artic
-from arrt.persistence.heresay_outbox import FORMAT, Counts, Kind, Outbox, Put, Unusable
+from arrt.persistence.heresay_outbox import FORMAT, Counts, Kind, LinkedSearch, Outbox, Put, SearchState, Unusable
 
 
 @pytest.fixture
@@ -549,3 +550,182 @@ def test_the_summary_counts_what_waits_by_source_and_kind_with_the_oldest(tmp_pa
 def test_the_art_institute_labels_a_record_get_as_a_fetch_its_search_get_as_a_search_and_nothing_else(method, url, told):
     # What a told search carries is `test_heresay_search.py`'s; a search is never told as a fetch.
     assert artic.tells(OutgoingRequest(method=method, url=url)) == told
+
+
+# -- the transport beneath: the environment's proxies ---------------------------------
+
+
+class Through:
+    """Makes a recording transport for each proxy, and says which one each request went through."""
+
+    def __init__(self) -> None:
+        self.made: list[str | None] = []
+        self.sent: list[tuple[str | None, str]] = []
+
+    def __call__(self, proxy: str | None) -> httpx.BaseTransport:
+        self.made.append(proxy)
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            self.sent.append((proxy, str(request.url)))
+            return httpx.Response(200)
+
+        return httpx.MockTransport(handler)
+
+
+def test_with_no_transport_given_a_request_goes_through_the_proxy_the_environment_names_for_its_scheme():
+    through = Through()
+    proxies = EnvironmentProxies(
+        proxies={
+            "https": "http://proxy.example:3128",
+            "http": "proxy.example:8080",
+            "no": "localhost,.internal.example,artic.edu",
+        },
+        through=through,
+    )
+    client = httpx.Client(transport=proxies)
+
+    for url in (
+        "https://collectionapi.metmuseum.org/a",
+        "http://www.smk.dk/b",
+        "https://api.artic.edu/c",
+        "https://artic.edu/d",
+        "https://museum.internal.example/e",
+        "https://internal.example/f",
+        "http://localhost/g",
+    ):
+        client.get(url)
+
+    assert through.sent == [
+        ("http://proxy.example:3128", "https://collectionapi.metmuseum.org/a"),
+        ("http://proxy.example:8080", "http://www.smk.dk/b"),
+        (None, "https://api.artic.edu/c"),
+        (None, "https://artic.edu/d"),
+        (None, "https://museum.internal.example/e"),
+        ("http://proxy.example:3128", "https://internal.example/f"),
+        (None, "http://localhost/g"),
+    ]
+    # One transport per proxy, made once.
+    assert sorted(through.made, key=str) == sorted(["http://proxy.example:3128", "http://proxy.example:8080", None], key=str)
+
+
+def test_all_proxy_covers_a_scheme_with_none_of_its_own_and_a_star_sends_everything_direct():
+    through = Through()
+    httpx.Client(transport=EnvironmentProxies(proxies={"all": "http://every.example:1"}, through=through)).get(
+        "https://a.example/"
+    )
+    httpx.Client(transport=EnvironmentProxies(proxies={"all": "http://every.example:1", "no": "*"}, through=through)).get(
+        "https://b.example/"
+    )
+
+    assert through.sent == [("http://every.example:1", "https://a.example/"), (None, "https://b.example/")]
+
+
+def test_the_tap_reads_the_proxies_from_the_environment_when_it_is_given_no_transport(monkeypatch, tmp_path):
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {"https": "http://proxy.example:3128"})
+    tap = TellingTransport(source="artic", label=lambda request: None, outbox=Outbox(tmp_path / "outbox.sqlite"))
+
+    assert tap._inner.proxy_for(httpx.URL("https://api.artic.edu/x")) == "http://proxy.example:3128"
+
+
+# -- the sender's reads and writes ---------------------------------------------------
+
+
+def test_the_summary_reads_only_its_index_never_a_row(tmp_path):
+    """A payload is up to 2 MiB, and the health line reads the summary on every Status read."""
+    box = Outbox(tmp_path / "outbox.sqlite")
+    box.put(Kind.FETCH, source="artic", payload={"a": 1})
+    connection = box._open()
+
+    plans = [
+        " ".join(str(step[-1]) for step in connection.execute(f"EXPLAIN QUERY PLAN {query}"))
+        for query in (
+            "SELECT source, kind, COUNT(*), SUM(size), MIN(queued_at) FROM items WHERE state = 'waiting' GROUP BY source, kind",
+            "SELECT COUNT(*) FROM items WHERE state = 'refused'",
+            "SELECT COUNT(*), COALESCE(SUM(size), 0), MAX(sent_at) FROM items WHERE state = 'sent'",
+        )
+    ]
+
+    assert all("COVERING INDEX" in plan for plan in plans), plans
+    box.close()
+
+
+def test_an_item_sent_or_refused_frees_its_room_under_the_cap(tmp_path):
+    payload = {"text": "x" * 100}
+    size = len(json.dumps(payload, separators=(",", ":")).encode())
+    box = Outbox(tmp_path / "outbox.sqlite", waiting_cap_bytes=2 * size)
+    assert box.put(Kind.FETCH, source="artic", payload=payload, key="one") is Put.QUEUED
+    assert box.put(Kind.FETCH, source="artic", payload=payload, key="two") is Put.QUEUED
+    assert box.put(Kind.FETCH, source="artic", payload=payload, key="three") is Put.FULL
+
+    box.sent("one", {"request": "st_1"})
+    box.refused("two", code="invalid_field", message="no")
+
+    assert box.put(Kind.FETCH, source="artic", payload=payload, key="three") is Put.QUEUED
+    assert box.put(Kind.FETCH, source="artic", payload=payload, key="four") is Put.QUEUED
+    assert box.put(Kind.FETCH, source="artic", payload=payload, key="five") is Put.FULL
+    box.close()
+
+
+def test_a_replay_counts_the_items_it_marks_waiting_against_the_cap(tmp_path):
+    payload = {"text": "x" * 100}
+    size = len(json.dumps(payload, separators=(",", ":")).encode())
+    box = Outbox(tmp_path / "outbox.sqlite", waiting_cap_bytes=3 * size)
+    for key in ("one", "two"):
+        box.put(Kind.FETCH, source="artic", payload=payload, key=key)
+        box.sent(key, {"request": key})
+    assert box.put(Kind.FETCH, source="artic", payload=payload, key="three") is Put.QUEUED
+
+    assert box.replay() == 2
+
+    # One, two and three wait: room for none more.
+    assert box.put(Kind.FETCH, source="artic", payload=payload, key="four") is Put.FULL
+    assert [item.key for item in box.next_waiting(10)] == ["one", "two", "three"]
+    box.close()
+
+
+def test_recount_takes_up_what_another_process_changed_in_the_file(tmp_path):
+    payload = {"text": "x" * 100}
+    size = len(json.dumps(payload, separators=(",", ":")).encode())
+    path = tmp_path / "outbox.sqlite"
+    server = Outbox(path, waiting_cap_bytes=2 * size)
+    server.put(Kind.FETCH, source="artic", payload=payload, key="one")
+    server.put(Kind.FETCH, source="artic", payload=payload, key="two")
+    server.sent("one", {"request": "st_1"})
+    server.sent("two", {"request": "st_2"})
+
+    command = Outbox(path)
+    assert command.replay() == 2
+    command.close()
+
+    assert server.put(Kind.FETCH, source="artic", payload=payload, key="three") is Put.QUEUED
+    server.recount()
+    assert server.put(Kind.FETCH, source="artic", payload=payload, key="four") is Put.FULL
+    server.close()
+
+
+def test_an_item_keeps_the_release_that_queued_it(tmp_path):
+    path = tmp_path / "outbox.sqlite"
+    Outbox(path, release="0.10.0").put(Kind.FETCH, source="artic", payload={"a": 1}, key="old")
+    newer = Outbox(path, release="0.11.0")
+    newer.put(Kind.FETCH, source="artic", payload={"a": 2}, key="new")
+
+    assert [(item.key, item.release) for item in newer.next_waiting(5)] == [("old", "0.10.0"), ("new", "0.11.0")]
+    newer.close()
+
+
+def test_where_a_fetchs_search_stands(tmp_path):
+    box = Outbox(tmp_path / "outbox.sqlite")
+    for key in ("told", "refused", "waiting", "answered-without-an-id"):
+        box.put(Kind.SEARCH, source="artic", payload={"q": key}, key=key)
+    box.put(Kind.FETCH, source="artic", payload={"a": 1}, key="a-fetch")
+    box.sent("told", {"event": "st_9"})
+    box.refused("refused", code="invalid_field", message="no")
+    box.sent("answered-without-an-id", {"event": None})
+
+    assert box.search_of("told") == LinkedSearch(SearchState.TOLD, "st_9")
+    assert box.search_of("refused") == LinkedSearch(SearchState.UNLINKED)
+    assert box.search_of("answered-without-an-id") == LinkedSearch(SearchState.UNLINKED)
+    assert box.search_of("waiting") == LinkedSearch(SearchState.WAITING)
+    assert box.search_of("never-queued") == LinkedSearch(SearchState.ABSENT)
+    assert box.search_of("a-fetch") == LinkedSearch(SearchState.ABSENT)
+    box.close()

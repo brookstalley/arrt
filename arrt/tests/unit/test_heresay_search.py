@@ -32,7 +32,7 @@ from arrt.library.services.runner import DiscoveryRunner
 from arrt.library.sources import TellSearch, artic
 from arrt.library.sources.loading import Deadlines, SourceRoster
 from arrt.persistence.discovery_records import InitiatedBy
-from arrt.persistence.heresay_outbox import Kind, Outbox
+from arrt.persistence.heresay_outbox import Kind, Outbox, Put
 
 SEARCH_URL = "https://api.artic.edu/api/v1/artworks/search"
 FIELDS = "id,title,artist_title,date_display,image_id,is_public_domain,thumbnail,api_link"
@@ -437,6 +437,68 @@ def test_a_record_the_museum_says_is_gone_inside_a_search_call_is_linked_to_it(o
 
     search, gone = queued(outbox)
     assert (gone.kind, gone.payload["outcome"], gone.search_key) == (Kind.FETCH, "failed", search.key)
+
+
+class SearchTwiceThenRead:
+    """A plugin whose call searches twice and then reads a record: the second search is the one the record is for."""
+
+    def __init__(self, client: httpx.Client, second: str) -> None:
+        self._client = client
+        self._second = second
+
+    @property
+    def provider(self) -> str:
+        return "artic"
+
+    def find_images(self, query: ImageQuery) -> list:
+        self._client.get(f"{SEARCH_URL}?q={quote(query.title)}")
+        self._client.get(f"{SEARCH_URL}?q={quote(self._second)}")
+        self._client.get(RECORD_URL)
+        return []
+
+    def fetch_preview(self, url: str) -> bytes | None:
+        return None
+
+
+def test_a_record_read_after_a_search_that_was_not_told_is_linked_to_no_search_rather_than_an_earlier_one(outbox):
+    """The second search's query is past Heresay's limit, so it is not told; the record was read for it, not the first."""
+    tap = TellingTransport(
+        source="artic", label=artic.tells, outbox=outbox, inner=httpx.MockTransport(record_or_search()), now=lambda: INSTANT
+    )
+    roster = SourceRoster.of(finders=[SearchTwiceThenRead(httpx.Client(transport=tap), "x" * (QUERY_CAP_CHARS + 1))])
+
+    list(roster.finders[0].find_images(ImageQuery(title=TITLE)))
+
+    first, fetch = queued(outbox)
+    assert (first.kind, first.payload["query"]) == (Kind.SEARCH, TITLE)
+    assert (fetch.kind, fetch.search_key) == (Kind.FETCH, None)
+
+
+def test_a_record_read_after_a_search_the_queue_could_not_take_is_linked_to_no_search(tmp_path):
+    """A full queue refuses the second search; the record after it still lands in neither's name."""
+
+    class FullForTheSecondSearch(Outbox):
+        searches = 0
+
+        def put(self, kind, **kwargs):
+            if kind is Kind.SEARCH:
+                self.searches += 1
+                if self.searches == 2:
+                    return Put.FULL
+            return super().put(kind, **kwargs)
+
+    box = FullForTheSecondSearch(tmp_path / "outbox.sqlite", now=lambda: INSTANT)
+    tap = TellingTransport(
+        source="artic", label=artic.tells, outbox=box, inner=httpx.MockTransport(record_or_search()), now=lambda: INSTANT
+    )
+    roster = SourceRoster.of(finders=[SearchTwiceThenRead(httpx.Client(transport=tap), "Seurat")])
+
+    list(roster.finders[0].find_images(ImageQuery(title=TITLE)))
+
+    first, fetch = queued(box)
+    assert first.kind is Kind.SEARCH
+    assert (fetch.kind, fetch.search_key) == (Kind.FETCH, None)
+    box.close()
 
 
 class BrowseThenRead:

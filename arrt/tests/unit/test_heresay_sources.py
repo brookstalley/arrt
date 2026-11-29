@@ -599,7 +599,8 @@ def test_the_servers_wiring_tells_the_deployments_queue_what_a_museum_plugin_rea
     monkeypatch.setattr(
         tap_module.httpx,
         "HTTPTransport",
-        lambda: httpx.MockTransport(
+        # The tap's own transport beneath, built with the proxy the environment names (none here).
+        lambda proxy=None: httpx.MockTransport(
             lambda request: httpx.Response(200, content=record, headers={"content-type": "application/json"})
         ),
     )

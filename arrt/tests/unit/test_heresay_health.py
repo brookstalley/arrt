@@ -1,0 +1,87 @@
+"""The Heresay line's reading: the queue's counts and ages, and the sender's state, in the sentence Status and MCP state."""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from arrt.library.heresay.sender import OFF, SenderStatus, Sending
+from arrt.persistence.heresay_outbox import Kind, Outbox
+from arrt.services.health import HeresayReading, heresay_reading
+
+QUEUED = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
+NOW = QUEUED + timedelta(hours=2)
+
+
+def test_a_queue_not_yet_made_reads_as_nothing_waiting_and_is_not_made(tmp_path):
+    box = Outbox(tmp_path / "heresay" / "outbox.sqlite")
+
+    reading = heresay_reading(box, OFF, now=NOW)
+
+    assert (reading.waiting, reading.refused, reading.sent, reading.unreadable) == (0, 0, 0, None)
+    assert reading.describe() == (
+        "Nothing waits to be told to Heresay. Nothing has been told to it yet. Sending is off, so nothing leaves the machine."
+    )
+    assert not (tmp_path / "heresay").exists()
+
+
+def test_what_waits_was_refused_and_was_sent_is_counted_with_its_ages(tmp_path):
+    box = Outbox(tmp_path / "outbox.sqlite", now=lambda: QUEUED)
+    for key in ("a", "b", "c", "d"):
+        box.put(Kind.FETCH, source="artic", payload={"text": "x" * 500_000}, key=key)
+    box.refused("a", code="invalid_field", message="no")
+    sent_at = NOW - timedelta(minutes=5)
+    Outbox(tmp_path / "outbox.sqlite", now=lambda: sent_at).sent("b", {"request": "st_1"})
+
+    reading = heresay_reading(box, SenderStatus(Sending.SENDING), now=NOW)
+
+    assert (reading.waiting, reading.refused, reading.sent) == (2, 1, 1)
+    assert reading.oldest_age_seconds == 7200.0
+    assert reading.last_sent_at == sent_at
+    assert reading.last_sent_age_seconds == 300.0
+    assert reading.describe() == (
+        "2 items (1.0 MB) wait to be told to Heresay, the oldest queued 2 hours ago. Heresay refused 1 item, kept with "
+        "its code until the operator acts. It was last told 5 minutes ago. Sending is on."
+    )
+    box.close()
+
+
+@pytest.mark.parametrize(
+    ("status", "ending"),
+    [
+        (SenderStatus(Sending.STARTING), "Sending is on, and Heresay has not answered yet."),
+        (
+            SenderStatus(Sending.WAITING, "unreachable (no answer)"),
+            "Sending is on, and waits to try again: unreachable (no answer).",
+        ),
+        (
+            SenderStatus(Sending.STOPPED, "Heresay refused the handshake: contract_unsupported"),
+            (
+                "Sending has stopped, and nothing more goes until the operator acts: Heresay refused the handshake: "
+                "contract_unsupported."
+            ),
+        ),
+    ],
+)
+def test_the_senders_state_ends_the_sentence(tmp_path, status, ending):
+    reading = heresay_reading(Outbox(tmp_path / "outbox.sqlite"), status, now=NOW)
+
+    assert reading.sending == str(status.sending)
+    assert reading.problem == status.problem
+    assert reading.describe().endswith(ending)
+
+
+def test_a_queue_that_cannot_be_read_says_its_counts_are_unknown_not_zero(tmp_path):
+    path = tmp_path / "outbox.sqlite"
+    path.write_bytes(b"not a database, only bytes " * 200)
+
+    reading = heresay_reading(Outbox(path), OFF, now=NOW)
+
+    assert reading.unreadable is not None
+    assert reading.describe().startswith("Heresay's queue cannot be read, so what waits for it is not known: ")
+
+
+@pytest.mark.parametrize(("size", "said"), [(1, "(1 byte)"), (79, "(79 bytes)"), (48_200, "(48.2 kB)"), (2_500_000, "(2.5 MB)")])
+def test_a_small_queue_is_sized_in_a_unit_that_does_not_round_it_to_nothing(size, said):
+    reading = HeresayReading("off", None, 1, size, 0.0, 0, 0, None, None)
+
+    assert reading.describe().startswith(f"1 item {said} waits to be told to Heresay")

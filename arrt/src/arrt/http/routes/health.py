@@ -7,6 +7,7 @@ from arrt.http.models import (
     FailedFetchesOut,
     HealthOut,
     HeartbeatOut,
+    HeresayOut,
     PicturesOut,
     PlayerHealthOut,
     SetupStepOut,
@@ -21,7 +22,7 @@ from arrt.http.routes.sources import _source_plugin
 from arrt.http.routes.walls import _display_state, _wall_wait
 from arrt.persistence.records import BackupReading
 from arrt.programming.manifest.heartbeat import HeartbeatReading
-from arrt.services.health import FailedFetches, HealthReading, PicturesReading, walls_waiting
+from arrt.services.health import FailedFetches, HealthReading, HeresayReading, PicturesReading, walls_waiting
 
 router = APIRouter(prefix=API_PREFIX)
 
@@ -56,6 +57,7 @@ def _health(reading: HealthReading) -> HealthOut:
         backup=_backup(reading.backup),
         sources=[_source_plugin(each) for each in reading.sources],
         pictures=_pictures(reading.pictures),
+        heresay=None if reading.heresay is None else _heresay(reading.heresay),
         watches=WatchesHealthOut(overdue=list(reading.watches.overdue), allowance_spent=reading.watches.allowance_spent),
         players=[
             PlayerHealthOut(client_id=view.client.id, name=view.client.name, state=_player_state(view.player))
@@ -90,6 +92,22 @@ def _pictures(reading: PicturesReading) -> PicturesOut:
         pictures_bytes=reading.pictures_bytes,
         pictures_files=reading.pictures_files,
         age_seconds=reading.age_seconds,
+        unreadable=reading.unreadable,
+        description=reading.describe(),
+    )
+
+
+def _heresay(reading: HeresayReading) -> HeresayOut:
+    return HeresayOut(
+        sending=reading.sending,
+        problem=reading.problem,
+        waiting=reading.waiting,
+        waiting_bytes=reading.waiting_bytes,
+        oldest_age_seconds=reading.oldest_age_seconds,
+        refused=reading.refused,
+        sent=reading.sent,
+        last_sent_at=_instant(reading.last_sent_at),
+        last_sent_age_seconds=reading.last_sent_age_seconds,
         unreadable=reading.unreadable,
         description=reading.describe(),
     )

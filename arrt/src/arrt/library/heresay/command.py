@@ -4,6 +4,12 @@ This is how the owner reads what would leave the machine before sending is
 turned on. A thin binding over the queue's own reads (`Outbox.summary`,
 `Outbox.next_waiting`), so what it prints is what the health line and the
 sender read.
+
+`python -m arrt heresay replay` marks every sent item waiting again, for after
+the owner says Heresay's production store was reset (`Outbox.replay`). The
+sender then sends each again in its original order under its original key,
+and a fetch goes with its search's new event id. Against a Heresay that was not
+reset, every item is answered as a replay and nothing is stored twice.
 """
 
 import argparse
@@ -19,6 +25,12 @@ def parser() -> argparse.ArgumentParser:
     command = argparse.ArgumentParser(
         prog="python -m arrt heresay",
         description="Show what is queued for Heresay, and exactly what a send would make.",
+    )
+    command.add_argument(
+        "action",
+        nargs="?",
+        choices=["replay"],
+        help="replay: mark every item already sent waiting again, after Heresay's store was reset.",
     )
     command.add_argument(
         "--show",
@@ -39,6 +51,9 @@ def run(arguments: Sequence[str], *, outbox: Outbox, out: TextIO) -> int:
         print(f"Heresay's queue at {outbox.path} does not exist yet: nothing has been queued.", file=out)
         return 0
     try:
+        if asked.action == "replay":
+            replayed = outbox.replay()
+            print(f"Marked {replayed} sent item(s) waiting again, to be sent in their original order.", file=out)
         summary = outbox.summary()
         items = outbox.next_waiting(asked.show) if asked.show else ()
     except Unusable as exc:
@@ -75,6 +90,7 @@ def describe(summary: Summary, *, path: str) -> str:
 def shown(item: Item, *, number: int, of: int) -> str:
     """One item: what it is, then its payload exactly as it will be sent."""
     head = f"# {number} of {of}: {item.kind.value} from {item.source}, queued {_when(item.queued_at)}, key {item.key}"
+    head += f"\n# `reader` is sent as the id Heresay gives {item.payload.get('reader')} at release {item.release}"
     if item.search_key is not None:
         head += f"\n# `search` is filled in when it is sent, from the answer to item {item.search_key}"
     return head + "\n" + json.dumps(item.payload, indent=2, ensure_ascii=False)

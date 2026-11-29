@@ -66,6 +66,8 @@ from arrt.library.acquisition.preparation import PreparationSettings
 from arrt.library.discovery.dedup import work_dedup_key
 from arrt.library.discovery.openrouter import KeyStatus
 from arrt.library.facade import LibraryFacade
+from arrt.library.heresay.sender import OFF as HERESAY_OFF
+from arrt.library.heresay.sender import SenderStatus
 from arrt.library.registry import Registry
 from arrt.library.services.catalogue import CatalogueService, machine_now
 from arrt.library.services.discovery import DiscoveryService
@@ -77,6 +79,7 @@ from arrt.library.sources.loading import SourceRoster
 from arrt.persistence.discovery_records import DiscoveryRun, InitiatedBy
 from arrt.persistence.durable import SqliteDurableStore
 from arrt.persistence.file import open_catalogue_file
+from arrt.persistence.heresay_outbox import Outbox
 from arrt.persistence.kept import KeptAnswers
 from arrt.persistence.migrations import DEFAULT_WALL_NAME
 from arrt.persistence.records import (
@@ -578,6 +581,8 @@ def services(
     key_status: Callable[[], KeyStatus] | None,
     shared_clock: Callable[[], datetime],
     shared_ids: Callable[[], str],
+    heresay_outbox: Outbox | None,
+    heresay_sending: Callable[[], SenderStatus],
 ) -> Services:
     """Every service, wired the way the entry point wires them, over the one clock and id source (`shared_clock`)."""
     return Services.bind(
@@ -609,9 +614,27 @@ def services(
         sources=sources,
         key_status=key_status,
         monthly_budget_usd=settings.monthly_budget_usd,
+        heresay=heresay_outbox,
+        heresay_sending=heresay_sending,
         now=shared_clock,
         mint_id=shared_ids,
     )
+
+
+@pytest.fixture
+def heresay_outbox() -> Outbox | None:
+    """No queue of what Heresay is told, as most tests have: the health panel then states none.
+
+    A module about the health line overrides this with a scratch queue, and
+    `heresay_sending` with its sender's `status`.
+    """
+    return None
+
+
+@pytest.fixture
+def heresay_sending() -> Callable[[], SenderStatus]:
+    """Sending off, which is what a deployment is until the owner turns it on."""
+    return lambda: HERESAY_OFF
 
 
 @pytest.fixture

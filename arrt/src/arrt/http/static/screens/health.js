@@ -620,6 +620,35 @@ function picturesPanel(health) {
   ]);
 }
 
+/* What waits to be told to Heresay, the operator's claim store, and whether
+ * sending is on. The queue fills whether or not anything is sent, so with
+ * sending off this is the one place a person sees how much waits. The server's
+ * sentence carries the ages; the facts below give the counts. A server given no
+ * queue (a test's) carries none, and the panel is left out. */
+function heresayPanel(health) {
+  const heresay = health.heresay;
+  if (!heresay) return null;
+  const sending = {
+    off: "Off: nothing leaves the machine",
+    starting: "On, and Heresay has not answered yet",
+    sending: "On",
+    waiting: "On, waiting to try again",
+    stopped: "Stopped until the operator acts",
+  };
+  return el("div", { class: "panel heresay-reading" }, [
+    el("h2", { text: "Heresay" }),
+    el("p", { class: heresay.sending === "stopped" || heresay.unreadable ? "reading-sentence fault" : "reading-sentence", text: heresay.description }),
+    heresay.unreadable
+      ? null
+      : facts([
+          ["Sending", sending[heresay.sending] || heresay.sending],
+          ["Waiting", number(heresay.waiting)],
+          ["Refused", heresay.refused ? number(heresay.refused) : null],
+          ["Last told", heresay.last_sent_at ? dated(heresay.last_sent_at) : "Never"],
+        ]),
+  ]);
+}
+
 /* The Watches a person needs to know about, since they run with nobody watching:
  * the overdue ones by their words, and a spent allowance holding one. Each is on
  * the status indicator too; this is where it opens to, with the way to the page
@@ -680,6 +709,7 @@ export async function viewHealth(generation) {
     watchesPanel(health),
     spendPanel(),
     picturesPanel(health),
+    heresayPanel(health),
     el("div", { class: "panel" }, [
       el("h2", { text: "Backup" }),
       // The server's sentence names the record's file when there is no backup

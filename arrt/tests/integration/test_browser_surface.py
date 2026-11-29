@@ -1112,7 +1112,9 @@ class TestHealth:
         # each Player's state, the queue's failed works, and
         # the faults among every reading here, which the top bar counts.
         # `setup_steps` is what remains to be set up, which it states and never
-        # counts: a step, never a verdict.
+        # counts: a step, never a verdict. `heresay` is what waits to be told to
+        # Heresay and whether sending is on, added 2026-11-29: a queue that
+        # fills whether or not anything is sent is watched here.
         assert set(http.get("/api/health").json()) == {
             "walls",
             "description",
@@ -1124,6 +1126,7 @@ class TestHealth:
             "failed_fetches",
             "troubles",
             "setup_steps",
+            "heresay",
         }
 
     def test_each_installed_sources_yield_is_counted_from_the_library(self, http, hold):

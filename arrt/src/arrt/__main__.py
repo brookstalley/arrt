@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable, Sequence
 
 import uvicorn
+from heresay_client import HeresayClient
 from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
 
@@ -23,6 +24,8 @@ from arrt.library.discovery.images import offers_images
 from arrt.library.discovery.openrouter import KeyStatus, OpenRouterClient
 from arrt.library.discovery.phase_one import build_engine
 from arrt.library.heresay import command as heresay_command
+from arrt.library.heresay.sender import OFF as HERESAY_OFF
+from arrt.library.heresay.sender import Sender
 from arrt.library.heresay.wiring import registry_transport, tap_over
 from arrt.library.registry import Registry
 from arrt.library.registry.remembering import RememberingRegistry
@@ -185,6 +188,32 @@ def _registry(settings: Settings, outbox: Outbox) -> Registry | None:
 HERESAY_COMMAND = "heresay"
 
 
+def _heresay_sender(settings: Settings, outbox: Outbox) -> Sender | None:
+    """The sender, when the owner has turned sending on; otherwise none, and nothing leaves the machine.
+
+    The key is read from its file here, at start, so a key that cannot be read
+    refuses the start by name; it is handed to the client and never logged.
+    """
+    heresay = settings.heresay
+    if heresay is None or not heresay.send:
+        return None
+    key = heresay.read_key()
+    return Sender(
+        outbox,
+        client=lambda: HeresayClient(heresay.url, key, environment=heresay.environment),
+    )
+
+
+def _heresay_line(settings: Settings) -> str:
+    """Whether anything is sent to Heresay, for the startup line: never its address or its key."""
+    heresay = settings.heresay
+    if heresay is None:
+        return "heresay sending=off (HERESAY_URL, HERESAY_KEY_FILE and HERESAY_ENVIRONMENT are unset); the queue still fills"
+    if not heresay.send:
+        return f"heresay sending=off (HERESAY_SEND is not on) environment={heresay.environment}; the queue still fills"
+    return f"heresay sending=on environment={heresay.environment}"
+
+
 def _heresay(arguments: Sequence[str]) -> int:
     """`python -m arrt heresay`: the deployment's queue, read through the command's own binding."""
     settings = Settings.from_env()
@@ -209,7 +238,10 @@ def main(argv: Sequence[str] = ()) -> None:
     parser = argparse.ArgumentParser(
         prog="python -m arrt",
         description="Run the Arrt server.",
-        epilog=f"python -m arrt {HERESAY_COMMAND} [--show N]: what is queued for Heresay, and what a send would make.",
+        epilog=(
+            f"python -m arrt {HERESAY_COMMAND} [replay] [--show N]: what is queued for Heresay, what a send would make, "
+            "and, after Heresay's store was reset, every sent item marked to go again."
+        ),
     )
     parser.add_argument(
         "--init",
@@ -282,6 +314,10 @@ def main(argv: Sequence[str] = ()) -> None:
 
     # The one queue of what Heresay is told, shared by every tap; opened on first use.
     outbox = Outbox.under(settings.art_root)
+    # Whether anything leaves the machine for Heresay, on one line: the queue
+    # fills either way, and with sending off this is where the operator learns so.
+    heresay_sender = _heresay_sender(settings, outbox)
+    log.info(_heresay_line(settings))
     registry = _registry(settings, outbox)
     sources = _sources(settings, registry, outbox)
     # Which museum phase 2 asks, and whether it can be asked at all. Logged for
@@ -387,6 +423,8 @@ def main(argv: Sequence[str] = ()) -> None:
             mat_engine=_mat_engine(settings),
             registry=registry,
             kept=kept,
+            heresay=outbox,
+            heresay_sending=(lambda: HERESAY_OFF) if heresay_sender is None else heresay_sender.status,
         )
         # The catalogue file outlives any single version of this code, so rules
         # added since it was written are brought to it here rather than assumed
@@ -423,6 +461,7 @@ def main(argv: Sequence[str] = ()) -> None:
                 ask_model=_ask_model(settings),
                 ask_step_limit=settings.ask_step_limit,
                 ask_tools=_ask_tools(settings),
+                heresay_sender=heresay_sender,
             ),
             host=settings.host,
             port=settings.port,

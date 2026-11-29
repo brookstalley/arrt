@@ -96,6 +96,7 @@ from arrt.services.container import Services
 from arrt.services.errors import ServiceError
 from arrt.services.health import (
     FailedFetches,
+    HeresayReading,
     PicturesReading,
     SetupStep,
     SourceHealth,
@@ -1551,7 +1552,7 @@ def _verdict_notice(outcome: VerdictOutcome) -> str | None:
 #: `GET /api/health` is, and `test_surface_parity.py` compares these two names
 #: against every field of `HealthReading`, so a signal added to the panel has to
 #: be placed here or in `_STATUS_LEAVES` with a reason.
-_STATUS_CARRIES: Final[frozenset[str]] = frozenset({"walls", "pictures", "players", "failed_fetches"})
+_STATUS_CARRIES: Final[frozenset[str]] = frozenset({"walls", "pictures", "players", "failed_fetches", "heresay"})
 
 #: The panel's readings this action leaves out, and why.
 _STATUS_LEAVES: Final[Mapping[str, str]] = {
@@ -1605,6 +1606,8 @@ def _wall_status(services: Services, _arguments: Mapping[str, Any]) -> dict[str,
         # A store with no ceiling is watched, not bounded, and "is anything
         # wrong" includes a disk refusing it.
         pictures=_pictures_fields(reading.pictures),
+        # What waits to be told to Heresay, and whether sending is on.
+        heresay=None if reading.heresay is None else _heresay_fields(reading.heresay),
         # Each Player's state, the queue's failed
         # fetches (null when it holds none), and the two lists the top bar is
         # made of, each the reading's own: what needs attention, and the steps
@@ -1655,6 +1658,23 @@ def _pictures_fields(reading: PicturesReading) -> dict[str, Any]:
         "pictures_bytes": reading.pictures_bytes,
         "pictures_files": reading.pictures_files,
         "age_seconds": reading.age_seconds,
+        "unreadable": reading.unreadable,
+        "description": reading.describe(),
+    }
+
+
+def _heresay_fields(reading: HeresayReading) -> dict[str, Any]:
+    """Heresay's queue and sender, in `GET /api/health`'s `heresay` names (`test_surface_parity.py`)."""
+    return {
+        "sending": reading.sending,
+        "problem": reading.problem,
+        "waiting": reading.waiting,
+        "waiting_bytes": reading.waiting_bytes,
+        "oldest_age_seconds": reading.oldest_age_seconds,
+        "refused": reading.refused,
+        "sent": reading.sent,
+        "last_sent_at": _moment(reading.last_sent_at),
+        "last_sent_age_seconds": reading.last_sent_age_seconds,
         "unreadable": reading.unreadable,
         "description": reading.describe(),
     }

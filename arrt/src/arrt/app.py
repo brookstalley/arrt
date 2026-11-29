@@ -18,6 +18,8 @@ it. Driving the session manager from this application's own lifespan is what
 makes the mount work.
 """
 
+import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncIterator, Callable, Collection, Sequence
 from contextlib import asynccontextmanager
@@ -37,6 +39,7 @@ from arrt.config import DEFAULT_ASK_STEP_LIMIT, DEFAULT_BACKUP_INTERVAL_SECONDS
 from arrt.http import api, ask, pages, player
 from arrt.http.hosts import HostGuard
 from arrt.library.acquisition.queue import start_acquisition_queue
+from arrt.library.heresay.sender import Sender
 from arrt.library.services.scheduler import start_scheduler
 from arrt.library.services.topic_sweep import start_topic_sweep
 from arrt.mcp.server import build_server, dispatch
@@ -101,6 +104,7 @@ def create_app(
     ask_step_limit: int = DEFAULT_ASK_STEP_LIMIT,
     ask_tools: Sequence[BaseTool] = (),
     allowed_hosts: Collection[str] = frozenset(),
+    heresay_sender: Sender | None = None,
 ) -> FastAPI:
     """Build the application around already-constructed services.
 
@@ -123,6 +127,11 @@ def create_app(
     **The scheduler is off unless asked for (`schedule`), the strongest case of
     all**: its passes start discovery runs that spend with nobody watching. A
     suite drives a pass itself (`services.scheduler.run_pass()`).
+
+    **Nothing is sent to Heresay without `heresay_sender`**, which `main` gives
+    only when the owner has turned sending on. It runs as a task of this
+    lifespan, beside the server's own work on the event loop, and is cancelled
+    when the server stops; what it has not sent stays queued.
 
     **Ask answers nothing without `ask_model`**, the keyless deployment. Its
     agent is built here, over the same `dispatch` the MCP surface calls, so its
@@ -156,11 +165,16 @@ def create_app(
             log.info("the catalogue will not be backed up; BACKUP_DIR is not set")
         else:
             log.info("backing up the catalogue every %ds", backup_interval_seconds)
+        sending = None if heresay_sender is None else asyncio.create_task(heresay_sender.run(), name="heresay-sender")
         try:
             async with session_manager.run():
                 log.info("server ready; MCP server mounted at %s", MCP_PATH)
                 yield
         finally:
+            if sending is not None:
+                sending.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await sending
             for halt in reversed(halts):
                 halt()
 

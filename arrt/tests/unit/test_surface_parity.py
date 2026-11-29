@@ -54,7 +54,7 @@ from arrt.persistence.discovery_records import (
     UnresolvedReason,
 )
 from arrt.persistence.records import Artist, Artwork, Theme
-from arrt.services.health import PicturesReading, SourceHealth
+from arrt.services.health import HeresayReading, PicturesReading, SourceHealth
 
 WHEN = datetime(2026, 8, 6, 12, 0, tzinfo=UTC)
 
@@ -561,6 +561,39 @@ def test_the_picture_store_readings_agree_value_for_value():
     check_parity("Pictures", set(bindings._pictures_fields(reading)), _fields(http_models.PicturesOut))
     assert bindings._pictures_fields(reading) == http_api._pictures(reading).model_dump()
     assert {"pictures_bytes", "pictures_files"} <= set(bindings._pictures_fields(reading))
+
+
+@pytest.mark.parametrize(
+    "reading",
+    [
+        HeresayReading(
+            sending="waiting",
+            problem="unreachable (no answer from Heresay)",
+            waiting=1_204,
+            waiting_bytes=9_876_543,
+            oldest_age_seconds=7_200.0,
+            refused=3,
+            sent=812,
+            last_sent_at=WHEN,
+            last_sent_age_seconds=61.0,
+        ),
+        HeresayReading("stopped", "the queue cannot be used", 0, 0, None, 0, 0, None, None, unreadable="it is not a database"),
+    ],
+    ids=["waiting", "unreadable"],
+)
+def test_the_heresay_readings_agree_value_for_value(reading):
+    """Status and `art_display(action='status')` state the queue and the sender in the same names and values."""
+    tool = bindings._heresay_fields(reading)
+
+    check_parity("Heresay", set(tool), _fields(http_models.HeresayOut))
+    assert tool == http_api._heresay(reading).model_dump()
+    assert (tool["sending"], tool["problem"], tool["refused"], tool["unreadable"]) == (
+        reading.sending,
+        reading.problem,
+        reading.refused,
+        reading.unreadable,
+    )
+    assert tool["last_sent_at"] == (None if reading.last_sent_at is None else WHEN.isoformat())
 
 
 def check_not_yet_on_mcp(record: str, mcp: set[str], http: set[str], not_yet: frozenset[str]) -> None:

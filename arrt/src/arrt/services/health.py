@@ -43,17 +43,20 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
+from typing import Final
 
 from arrt import clock as ambient
 from arrt import observations
 from arrt.counting import agree, counted, figure, times
 from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState, failure_instant
+from arrt.library.heresay.sender import OFF, SenderStatus, Sending
 from arrt.library.services.pictures import PictureStore
 from arrt.library.services.watches import WatchesReading
 from arrt.library.sources.loading import PluginReading, PluginState, SourceRoster
 from arrt.library.sources.names import museum_name
 from arrt.persistence import backup
 from arrt.persistence.discovery_records import SearchTally, SourceYield
+from arrt.persistence.heresay_outbox import Outbox, Unusable
 from arrt.persistence.records import BackupReading, Wall
 from arrt.programming import display_state, player_state
 from arrt.programming.clients import ClientView, DisplayFault, PlacementSurvey
@@ -192,6 +195,106 @@ class PicturesReading:
             f"The picture store keeps {counted(self.pictures_files, 'file')}, {self.pictures_bytes / 1_000_000:,.1f} MB, "
             f"{measured}. Each picture is two files, one per size kept."
         )
+
+
+@dataclass(frozen=True, slots=True)
+class HeresayReading:
+    """What waits to be told to Heresay, what it refused, when it was last told, and whether sending is on.
+
+    Here because the queue fills whether or not anything is sent, and with
+    sending off it is the one place a person sees how much waits. An
+    observation with its ages, never a verdict: a refused item is kept until the
+    operator acts, and is stated, not judged.
+    """
+
+    #: The sender's state (`Sending`): `off`, `starting`, `sending`, `waiting` or `stopped`.
+    sending: str
+    #: Why the sender waits or stopped, or None.
+    problem: str | None
+    waiting: int
+    #: Bytes of payload the waiting items hold.
+    waiting_bytes: int
+    #: Seconds since the oldest waiting item was queued; None when none waits.
+    oldest_age_seconds: float | None
+    #: Items Heresay refused, kept with their codes until the operator acts.
+    refused: int
+    #: Items Heresay kept, which are kept here too for a replay.
+    sent: int
+    last_sent_at: datetime | None
+    last_sent_age_seconds: float | None
+    #: Why the queue file could not be read, or None. Not None means every
+    #: count above is unknown rather than zero.
+    unreadable: str | None = None
+
+    def describe(self) -> str:
+        """The queue and the sender in a sentence or three, with their ages."""
+        if self.unreadable is not None:
+            return f"Heresay's queue cannot be read, so what waits for it is not known: {self.unreadable}."
+        if not self.waiting:
+            said = "Nothing waits to be told to Heresay."
+        else:
+            aged = "" if self.oldest_age_seconds is None else f", the oldest queued {observations.ago(self.oldest_age_seconds)}"
+            said = (
+                f"{counted(self.waiting, 'item')} ({_size(self.waiting_bytes)}) "
+                f"{agree(self.waiting, 'waits', 'wait')} to be told to Heresay{aged}."
+            )
+        if self.refused:
+            codes = agree(self.refused, "its code", "their codes")
+            said += f" Heresay refused {counted(self.refused, 'item')}, kept with {codes} until the operator acts."
+        if self.last_sent_age_seconds is None:
+            said += " Nothing has been told to it yet."
+        else:
+            said += f" It was last told {observations.ago(self.last_sent_age_seconds)}."
+        return f"{said} {_sending_words(self.sending, self.problem)}"
+
+
+#: Decimal units, as the picture store's sentence counts its bytes.
+_UNITS: Final[tuple[tuple[str, int], ...]] = (("MB", 1_000_000), ("kB", 1_000))
+
+
+def _size(size: int) -> str:
+    """Bytes in the unit that keeps a small queue from reading as 0.0 MB."""
+    for unit, scale in _UNITS:
+        if size >= scale:
+            return f"{size / scale:,.1f} {unit}"
+    return counted(size, "byte")
+
+
+def _sending_words(sending: str, problem: str | None) -> str:
+    match sending:
+        case Sending.OFF:
+            return "Sending is off, so nothing leaves the machine."
+        case Sending.STARTING:
+            return "Sending is on, and Heresay has not answered yet."
+        case Sending.SENDING:
+            return "Sending is on."
+        case Sending.WAITING:
+            return f"Sending is on, and waits to try again: {problem}."
+        case _:
+            return f"Sending has stopped, and nothing more goes until the operator acts: {problem}."
+
+
+def heresay_reading(outbox: Outbox, status: SenderStatus, *, now: datetime) -> HeresayReading:
+    """The queue's summary and the sender's state, now. A queue not yet made reads as empty and is not made."""
+    sending, problem = str(status.sending), status.problem
+    if not outbox.path.exists():
+        return HeresayReading(sending, problem, 0, 0, None, 0, 0, None, None)
+    try:
+        summary = outbox.summary()
+    except Unusable as exc:
+        return HeresayReading(sending, problem, 0, 0, None, 0, 0, None, None, unreadable=str(exc))
+    oldest = summary.oldest_waiting
+    return HeresayReading(
+        sending=sending,
+        problem=problem,
+        waiting=sum(group.count for group in summary.waiting),
+        waiting_bytes=sum(group.size for group in summary.waiting),
+        oldest_age_seconds=None if oldest is None else max(0.0, (now - oldest).total_seconds()),
+        refused=summary.refused,
+        sent=summary.sent,
+        last_sent_at=summary.last_sent,
+        last_sent_age_seconds=None if summary.last_sent is None else max(0.0, (now - summary.last_sent).total_seconds()),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -427,6 +530,9 @@ class HealthReading:
     #: The instant the reading was gathered at, by the health service's clock:
     #: what a trouble's age is counted to when no other instant is given.
     read_at: datetime | None = None
+    #: What waits to be told to Heresay and whether sending is on, or None for a
+    #: service given no queue.
+    heresay: HeresayReading | None = None
 
     def troubles(self, now: datetime | None = None) -> tuple[Trouble, ...]:
         """Every fault this reading holds, in one list: what the top bar and the System badge count.
@@ -656,8 +762,15 @@ class HealthService:
         searches: Callable[[Sequence[str]], Mapping[str, SearchTally]] | None = None,
         watches: Callable[[], WatchesReading],
         queue: Callable[[], Sequence[AcquisitionState]] | None = None,
+        heresay: Outbox | None = None,
+        heresay_sending: Callable[[], SenderStatus] = lambda: OFF,
         now: Callable[[], datetime] = ambient.now,
     ) -> None:
+        #: Heresay's queue and the sender's state, for the health line. None
+        #: observes none, for a caller testing another part of the panel;
+        #: `main` always gives the deployment's queue.
+        self._heresay = heresay
+        self._heresay_sending = heresay_sending
         #: The walls, the Players and who shows what, read together
         #: (`DisplayService.read_wall_reports`, `read_walls`): every Player's
         #: state is judged from the read the walls' states are.
@@ -711,7 +824,14 @@ class HealthService:
             failed_fetches=self.observe_failed_fetches(),
             feeds_over_bound=self._display.feeds_over_bound(),
             read_at=now,
+            heresay=self.observe_heresay(now),
         )
+
+    def observe_heresay(self, now: datetime | None = None) -> HeresayReading | None:
+        """What waits to be told to Heresay and whether sending is on, or None when no queue was given."""
+        if self._heresay is None:
+            return None
+        return heresay_reading(self._heresay, self._heresay_sending(), now=self._now() if now is None else now)
 
     def observe_walls(self, wall_id: str | None = None) -> WallsNow:
         """Every wall, or the one named, as a walls answer says it: one read of the store and of each report.

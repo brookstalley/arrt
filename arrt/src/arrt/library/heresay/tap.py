@@ -52,6 +52,13 @@ request answered with a redirect is remembered by the address it points to, and
 the request to that address is told under the first one's label, with the first
 address as `url_requested` and its own as `url_final`.
 
+**Proxies.** An `httpx.Client` built on a transport of its own reads no proxy
+from the environment, so a plugin handed this one would lose the proxy its own
+client honoured. When no transport is given beneath it, the tap sends each
+request direct, or through the proxy the environment names for its scheme
+(`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, as the standard library reads them),
+with `NO_PROXY`'s hosts sent direct by httpx's rules for it.
+
 **Content encoding.** A transport sees the body before httpx decodes it, so the
 copy decodes it itself, with the standard library: gzip and deflate (`zlib`),
 and zstd (`compression.zstd`), the encodings this httpx asks for. A body in any
@@ -63,6 +70,7 @@ import json
 import logging
 import threading
 import time
+import urllib.request
 import zlib
 from collections.abc import Callable, Iterator, Sequence
 from compression import zstd
@@ -346,6 +354,68 @@ class _Teed(httpx.SyncByteStream):
             self._dropped(exc)
 
 
+class EnvironmentProxies(httpx.BaseTransport):
+    """Each request direct, or through the proxy the environment names for its scheme, as a plain client goes.
+
+    `proxies` is what `urllib.request.getproxies()` reads (its `no` entry is
+    `NO_PROXY`), and `through` makes the transport for one proxy; both are the
+    environment's and httpx's unless a test gives its own.
+    """
+
+    def __init__(
+        self,
+        *,
+        proxies: dict[str, str] | None = None,
+        through: Callable[[str | None], httpx.BaseTransport] | None = None,
+    ) -> None:
+        self._proxies = urllib.request.getproxies() if proxies is None else proxies
+        self._through = through if through is not None else _transport_through
+        self._lock = threading.Lock()
+        self._made: dict[str | None, httpx.BaseTransport] = {}
+
+    def proxy_for(self, url: httpx.URL) -> str | None:
+        """The proxy a request to `url` goes through, or `None` for direct."""
+        proxy = self._proxies.get(url.scheme) or self._proxies.get("all")
+        if not proxy or _bypassed(url.host, self._proxies.get("no", "")):
+            return None
+        return proxy if "://" in proxy else f"http://{proxy}"
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        proxy = self.proxy_for(request.url)
+        with self._lock:
+            transport = self._made.get(proxy)
+            if transport is None:
+                transport = self._made[proxy] = self._through(proxy)
+        return transport.handle_request(request)
+
+    def close(self) -> None:
+        with self._lock:
+            made, self._made = list(self._made.values()), {}
+        for transport in made:
+            transport.close()
+
+
+def _bypassed(host: str, no_proxy: str) -> bool:
+    """Whether `NO_PROXY` sends `host` direct, by httpx's rules for it: `*` is every host, `.example.org` its
+    subdomains, and `example.org` the name and its subdomains."""
+    host = host.lower().rstrip(".")
+    for entry in (part.strip().lower() for part in no_proxy.split(",")):
+        if entry == "*":
+            return True
+        if not entry:
+            continue
+        if entry.startswith("."):
+            if host.endswith(entry):
+                return True
+        elif host == entry or host.endswith(f".{entry}"):
+            return True
+    return False
+
+
+def _transport_through(proxy: str | None) -> httpx.BaseTransport:
+    return httpx.HTTPTransport(proxy=proxy)
+
+
 class TellingTransport(httpx.BaseTransport):
     """One plugin's transport: the museum's, with what the plugin's label marks copied to the queue."""
 
@@ -363,7 +433,7 @@ class TellingTransport(httpx.BaseTransport):
         self._reader = reader_name(source)
         self._label = label
         self._outbox = outbox
-        self._inner = inner if inner is not None else httpx.HTTPTransport()
+        self._inner = inner if inner is not None else EnvironmentProxies()
         self._now = now
         self._monotonic = monotonic
         self._lock = threading.Lock()
@@ -498,6 +568,9 @@ class TellingTransport(httpx.BaseTransport):
             )
             return None
         if isinstance(tell, TellSearch):
+            # Before anything can refuse it, so a search not queued never
+            # leaves an earlier search's link for the records read after it.
+            calls.asked()
             try:
                 query, scope = _asked_of(outgoing, tell, streamed=streamed)
             except _NotTold as reason:

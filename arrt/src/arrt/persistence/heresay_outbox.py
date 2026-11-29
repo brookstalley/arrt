@@ -24,6 +24,14 @@ before the first send. What the format must answer, from the queue's consumers
    so a production reset of Heresay can be replayed in the original order with
    the original keys (owner, 2026-11-26, `owner-rulings.md`).
 
+Two fields of a payload are not yet what goes out, since only Heresay can give
+them: `reader` holds the reader's name (`arrt-artic`), which a tell names by the
+id Heresay gave it (`rd_…`), registered at the Arrt release that queued the
+item (`release`); and a fetch made for a search gets that search's event id in
+`search` from the answer to the search's own tell. The sender fills both in
+(`arrt.library.heresay.sender`), each the same on every attempt, so a retry
+under an item's key sends the same body.
+
 **A write never fails the fetch that made it.** `put` catches the SQLite and OS
 errors a write can raise, counts them, and answers `False`. A damaged file, or
 one of another format, is never replaced, because it may hold items not yet
@@ -40,6 +48,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Final
 
@@ -47,8 +56,11 @@ from arrt import clock as ambient
 
 log = logging.getLogger(__name__)
 
-#: The format this module reads and writes (`PRAGMA user_version`).
-FORMAT: Final[int] = 1
+#: The format this module reads and writes (`PRAGMA user_version`). Format 1
+#: kept no release and read each row's size past its payload; no queue of it was
+#: ever written outside a test or a scratch root, so it is refused by name, never
+#: moved.
+FORMAT: Final[int] = 2
 
 #: Where the queue lives under `ART_ROOT`.
 RELATIVE_PATH: Final[Path] = Path("heresay") / "outbox.sqlite"
@@ -60,25 +72,30 @@ RELATIVE_PATH: Final[Path] = Path("heresay") / "outbox.sqlite"
 #: good. *The figure is the builder's, offered to the owner as removable.*
 DEFAULT_WAITING_CAP_BYTES: Final[int] = 512 * 1024 * 1024
 
+# Every small column comes before the payload and the answer, so the summary
+# and the sender's reads never walk a large payload's overflow pages to reach
+# one; the summary's index covers every column it reads, so it reads no row.
 _SCHEMA: Final[str] = """
 CREATE TABLE items (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     key TEXT NOT NULL UNIQUE,
     kind TEXT NOT NULL CHECK (kind IN ('fetch', 'search')),
     source TEXT NOT NULL,
+    release TEXT NOT NULL,
     queued_at TEXT NOT NULL,
-    payload TEXT NOT NULL,
     size INTEGER NOT NULL,
-    search_key TEXT REFERENCES items (key),
+    search_key TEXT,
     state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'sent', 'refused')),
     attempts INTEGER NOT NULL DEFAULT 0,
-    last_error TEXT,
-    refused_code TEXT,
-    refused_message TEXT,
     sent_at TEXT,
-    answer TEXT
+    refused_code TEXT,
+    last_error TEXT,
+    refused_message TEXT,
+    answer TEXT,
+    payload TEXT NOT NULL
 );
 CREATE INDEX items_by_state ON items (state, seq);
+CREATE INDEX items_summary ON items (state, source, kind, queued_at, size, sent_at);
 """
 
 
@@ -137,6 +154,30 @@ class Item:
     payload: Mapping[str, Any]
     #: The search this fetch was made for, by its item key, or `None`.
     search_key: str | None
+    #: The Arrt release that queued it: the version of the reader it is told under.
+    release: str = ""
+    #: How many sends of it have failed and left it waiting.
+    attempts: int = 0
+
+
+class SearchState(StrEnum):
+    """Where a fetch's search stands, for the sender filling in the fetch's `search`."""
+
+    #: Told, and Heresay gave its event id.
+    TOLD = "told"
+    #: Refused by Heresay for good, or told and answered with no id: the fetch goes unlinked.
+    UNLINKED = "unlinked"
+    #: Not sent yet, so the fetch waits for it.
+    WAITING = "waiting"
+    #: No such item: its put failed or it was never queued, so the fetch goes unlinked.
+    ABSENT = "absent"
+
+
+@dataclass(frozen=True, slots=True)
+class LinkedSearch:
+    state: SearchState
+    #: Heresay's event id, set only when `state` is `TOLD`.
+    event: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +193,14 @@ def _utc_now() -> datetime:
     return ambient.now()
 
 
+def arrt_release() -> str:
+    """This Arrt's release, the version its readers are registered at with Heresay."""
+    try:
+        return version("arrt")
+    except PackageNotFoundError:  # a source tree with nothing installed
+        return "0.0.0+unknown"
+
+
 class Outbox:
     """The queue file, opened on first use."""
 
@@ -161,12 +210,19 @@ class Outbox:
         *,
         waiting_cap_bytes: int = DEFAULT_WAITING_CAP_BYTES,
         now: Callable[[], datetime] = _utc_now,
+        release: str | None = None,
     ) -> None:
         self._path = path
         self._cap = waiting_cap_bytes
         self._now = now
+        self._release = release if release is not None else arrt_release()
         self._lock = threading.Lock()
         self._connection: sqlite3.Connection | None = None
+        # The bytes of payload the waiting items hold, summed once when the file
+        # opens and kept by every write after, so a put inside a museum read
+        # never sums the queue. Summed again by `recount`, since another process
+        # (the `heresay` command's replay) can change the file under it.
+        self._waiting_bytes = 0
         # Why the file was refused, once it was: it is not asked again.
         self._refused: str | None = None
         self._counts = Counts()
@@ -209,16 +265,18 @@ class Outbox:
         with self._lock:
             try:
                 connection = self._open()
-                waiting = connection.execute("SELECT COALESCE(SUM(size), 0) FROM items WHERE state = 'waiting'").fetchone()[0]
+                waiting = self._waiting_bytes
                 if waiting + size > self._cap:
                     return self._ended(Put.FULL, source=source, detail=f"waiting items hold {waiting} bytes of a {self._cap} cap")
                 connection.execute(
-                    "INSERT INTO items (key, kind, source, queued_at, payload, size, search_key) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (key or ambient.new_id(), kind.value, source, self._now().isoformat(), body, size, search_key),
+                    "INSERT INTO items (key, kind, source, release, queued_at, size, search_key, payload) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (key or ambient.new_id(), kind.value, source, self._release, self._now().isoformat(), size, search_key, body),
                 )
                 connection.commit()
             except (sqlite3.Error, OSError, Unusable) as exc:
                 return self._ended(Put.FAILED, source=source, detail=str(exc))
+            self._waiting_bytes = waiting + size
             return self._ended(Put.QUEUED, source=source, detail="")
 
     def _ended(self, how: Put, *, source: str, detail: str) -> Put:
@@ -283,8 +341,8 @@ class Outbox:
             rows = (
                 self._open()
                 .execute(
-                    "SELECT key, kind, source, queued_at, payload, search_key FROM items WHERE state = 'waiting' "
-                    "ORDER BY seq LIMIT ?",
+                    "SELECT key, kind, source, release, queued_at, search_key, attempts, payload FROM items "
+                    "WHERE state = 'waiting' ORDER BY seq LIMIT ?",
                     (limit,),
                 )
                 .fetchall()
@@ -294,12 +352,106 @@ class Outbox:
                 key=key,
                 kind=Kind(kind),
                 source=source,
+                release=release,
                 queued_at=datetime.fromisoformat(queued_at),
                 payload=json.loads(payload),
                 search_key=search_key,
+                attempts=attempts,
             )
-            for key, kind, source, queued_at, payload, search_key in rows
+            for key, kind, source, release, queued_at, search_key, attempts, payload in rows
         )
+
+    def search_of(self, search_key: str) -> LinkedSearch:
+        """Where the search a fetch was made for stands. Raises `Unusable` as `summary` does."""
+        with self._reading():
+            row = self._open().execute("SELECT kind, state, answer FROM items WHERE key = ?", (search_key,)).fetchone()
+        if row is None or row[0] != Kind.SEARCH.value:
+            return LinkedSearch(SearchState.ABSENT)
+        state, answer = row[1], row[2]
+        if state == "waiting":
+            return LinkedSearch(SearchState.WAITING)
+        event = None if answer is None else json.loads(answer).get("event")
+        if state == "sent" and isinstance(event, str):
+            return LinkedSearch(SearchState.TOLD, event)
+        return LinkedSearch(SearchState.UNLINKED)
+
+    def answer_of(self, key: str) -> Mapping[str, Any] | None:
+        """Heresay's last answer for an item, kept through a replay until it is sent again; `None` if never sent."""
+        with self._reading():
+            row = self._open().execute("SELECT answer FROM items WHERE key = ?", (key,)).fetchone()
+        if row is None or row[0] is None:
+            return None
+        answer: Mapping[str, Any] = json.loads(row[0])
+        return answer
+
+    # -- the sender's writes --------------------------------------------------
+    #
+    # Each raises `Unusable` when the file cannot be written: the sender, which
+    # runs off every museum read, stops and says so rather than sending an
+    # item it could not record as sent.
+
+    def sent(self, key: str, answer: Mapping[str, Any]) -> None:
+        """Record that Heresay kept the item, with its answer (its ids and store state)."""
+        with self._writing() as connection:
+            size = connection.execute("SELECT size FROM items WHERE key = ? AND state = 'waiting'", (key,)).fetchone()
+            connection.execute(
+                "UPDATE items SET state = 'sent', sent_at = ?, answer = ?, last_error = NULL WHERE key = ?",
+                (self._now().isoformat(), json.dumps(answer, ensure_ascii=False, separators=(",", ":")), key),
+            )
+            connection.commit()
+            if size is not None:
+                self._waiting_bytes = max(0, self._waiting_bytes - size[0])
+
+    def refused(self, key: str, *, code: str, message: str) -> None:
+        """Record that Heresay refused the item for good: kept, with its code, until the operator acts."""
+        with self._writing() as connection:
+            size = connection.execute("SELECT size FROM items WHERE key = ? AND state = 'waiting'", (key,)).fetchone()
+            connection.execute(
+                "UPDATE items SET state = 'refused', refused_code = ?, refused_message = ?, attempts = attempts + 1 "
+                "WHERE key = ?",
+                (code, message, key),
+            )
+            connection.commit()
+            if size is not None:
+                self._waiting_bytes = max(0, self._waiting_bytes - size[0])
+
+    def failed(self, key: str, *, error: str) -> None:
+        """Record a send that failed and may be tried again: the item stays waiting."""
+        with self._writing() as connection:
+            connection.execute("UPDATE items SET attempts = attempts + 1, last_error = ? WHERE key = ?", (error, key))
+            connection.commit()
+
+    def replay(self) -> int:
+        """Mark every sent item waiting again, in its original order, under its original key; how many.
+
+        For after a production reset of Heresay, when the owner says so. Each
+        keeps its answer until it is sent again, so a fetch waits for its
+        search's new event id and never goes with the old one.
+        """
+        with self._writing() as connection:
+            count = connection.execute("UPDATE items SET state = 'waiting', attempts = 0 WHERE state = 'sent'").rowcount
+            connection.commit()
+            self._waiting_bytes = self._summed(connection)
+        return count
+
+    def recount(self) -> None:
+        """Sum the waiting items' bytes again, from the file: another process may have changed it."""
+        with self._writing() as connection:
+            self._waiting_bytes = self._summed(connection)
+
+    @staticmethod
+    def _summed(connection: sqlite3.Connection) -> int:
+        total: int = connection.execute("SELECT COALESCE(SUM(size), 0) FROM items WHERE state = 'waiting'").fetchone()[0]
+        return total
+
+    @contextmanager
+    def _writing(self) -> Iterator[sqlite3.Connection]:
+        """The lock and the connection, with any way a write fails told as `Unusable`."""
+        with self._lock:
+            try:
+                yield self._open()
+            except (sqlite3.Error, OSError) as exc:
+                raise Unusable(f"{self._path} cannot be written: {exc}") from exc
 
     @contextmanager
     def _reading(self) -> Iterator[None]:
@@ -340,6 +492,7 @@ class Outbox:
             connection.close()
             self._refused = f"{self._path} {fault}; it is left as it is, since it may hold items not yet sent"
             raise Unusable(self._refused)
+        self._waiting_bytes = self._summed(connection)
         self._connection = connection
         return connection
 

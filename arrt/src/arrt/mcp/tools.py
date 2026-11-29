@@ -1848,6 +1848,11 @@ ART_DISPLAY: Final = ToolRecord(
                     "so these only grow; no size is called too large."
                 ),
                 (
+                    "heresay carries what waits to be told to Heresay, the operator's claim store (waiting, "
+                    "refused, last_sent_at), and whether sending is on (sending: off, starting, sending, waiting or "
+                    "stopped, with problem saying why). The queue fills whether or not anything is sent."
+                ),
+                (
                     "This reports an observation and its age in seconds, never a verdict about health. "
                     "If no Player has ever reported for a wall, it says so plainly rather than reporting a zero."
                 ),
