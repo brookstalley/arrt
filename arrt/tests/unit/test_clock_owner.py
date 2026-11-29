@@ -15,6 +15,7 @@ are held here, because each can break without a test noticing:
 
 import re
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -59,14 +60,18 @@ def test_every_read_goes_to_the_installed_sources():
         new_id=lambda: "an-id",
         new_token=lambda: "a-token",
         new_secret=lambda: "a-secret",
+        shuffler=lambda seed: lambda items: items.reverse(),
     )
     previous = ambient.install(sources)
     try:
         answers = (ambient.now(), ambient.wall_seconds(), ambient.new_id(), ambient.new_token(), ambient.new_secret())
+        shuffled = ["a", "b", "c"]
+        ambient.shuffler("any seed")(shuffled)
     finally:
         ambient.install(previous)
 
     assert answers == (PINNED_AT, 12.5, "an-id", "a-token", "a-secret")
+    assert shuffled == ["c", "b", "a"]
 
 
 def test_the_machines_sources_are_what_runs_when_nothing_is_installed():
@@ -102,6 +107,9 @@ def test_the_suites_identities_are_uuids_that_never_repeat_and_never_meet_a_coun
     first_counted = [counted() for _ in range(50)]
 
     assert len(set(drawn)) == 50
+    assert {(uuid.UUID(name).version, uuid.UUID(name).variant) for name in drawn} == {
+        (4, uuid.RFC_4122)
+    }, "a minted identity is shaped as a random UUID, as `uuid4()` makes one"
     assert all(re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", name) for name in drawn + minted)
     assert not set(drawn) & set(first_counted)
 
@@ -149,7 +157,7 @@ def test_the_suites_wall_clock_holds_still_at_the_pinned_moment():
 
 
 #: What reads the machine's clock or random source directly, wherever it is spelled.
-_DIRECT_READ = re.compile(r"datetime\.now\(|\btime\.time\(\)|\buuid4\(|\bsecrets\.token_|os\.urandom\(")
+_DIRECT_READ = re.compile(r"datetime\.now\(|\btime\.time\(\)|\buuid4\(|\bsecrets\.token_|os\.urandom\(|\brandom\.Random\(")
 
 #: Source files that still read the machine themselves, and why each has not moved to the
 #: owner. Each is a defect to remove, not a place the owner cannot reach: the entry goes

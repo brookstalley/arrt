@@ -11,10 +11,11 @@ defaults to the owner's functions below: the defaults are bound once, to the
 dispatchers, so replacing the owner reaches them too.
 """
 
+import random
 import secrets
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, MutableSequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -34,6 +35,10 @@ class Sources:
     new_token: Callable[[], str]
     #: A bearer secret, which no one but its holder may be able to guess.
     new_secret: Callable[[], str]
+    #: A shuffler made from a seed: each call puts a list in a new order, in place. Two made
+    #: from one seed put the same lists in the same orders, call for call, which is what lets
+    #: a wall rebuilt from the same inputs play the same pictures.
+    shuffler: Callable[[str], Callable[[MutableSequence[str]], None]]
 
 
 def _system_now() -> datetime:
@@ -52,9 +57,18 @@ def _system_new_secret() -> str:
     return secrets.token_urlsafe(32)
 
 
+def _system_shuffler(seed: str) -> Callable[[MutableSequence[str]], None]:
+    return random.Random(seed).shuffle  # noqa: S311 -- an order for pictures, not a secret
+
+
 #: This machine's clock and random source: what runs unless a suite installs its own.
 SYSTEM = Sources(
-    now=_system_now, wall_seconds=time.time, new_id=_system_new_id, new_token=_system_new_token, new_secret=_system_new_secret
+    now=_system_now,
+    wall_seconds=time.time,
+    new_id=_system_new_id,
+    new_token=_system_new_token,
+    new_secret=_system_new_secret,
+    shuffler=_system_shuffler,
 )
 
 
@@ -99,9 +113,14 @@ def new_token() -> str:
     return _owner.sources.new_token()
 
 
+def shuffler(seed: str) -> Callable[[MutableSequence[str]], None]:
+    """A function that shuffles a list in place, repeatably for one `seed`."""
+    return _owner.sources.shuffler(seed)
+
+
 def new_secret() -> str:
     """A bearer secret, as URL-safe text."""
     return _owner.sources.new_secret()
 
 
-__all__ = ["SYSTEM", "Sources", "current", "install", "new_id", "new_secret", "new_token", "now", "wall_seconds"]
+__all__ = ["SYSTEM", "Sources", "current", "install", "new_id", "new_secret", "new_token", "now", "shuffler", "wall_seconds"]

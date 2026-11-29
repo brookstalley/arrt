@@ -60,12 +60,13 @@ needed, and that wall's clash is named. Ruling that out needs the walls'
 schedules searched together, not built one at a time (#436).
 """
 
-import random
 from bisect import bisect_left
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, MutableSequence, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final
+
+from arrt import clock as ambient
 
 #: How far ahead a home wall's schedule reaches (`player-contract.md` § Settled
 #: before wave 4: the owner, 2026-10-08). Long enough to ride out a weekend with
@@ -507,7 +508,7 @@ class _Order:
         #: Made when the first cycle is shuffled, so a wall that keeps its theme's
         #: order never starts a generator. Nothing is drawn before then, so the
         #: order is what a generator made at the start would give.
-        self._rng: random.Random | None = None
+        self._shuffler: Callable[[MutableSequence[str]], None] | None = None
         self._remaining: list[str] = []
         self._last: str | None = None
 
@@ -556,7 +557,9 @@ class _Order:
     def _cycle(self) -> list[str]:
         cycle = list(self._works)
         if self._shuffle:
-            if self._rng is None:
-                self._rng = random.Random(self._seed)  # noqa: S311 -- an order for pictures, not a secret
-            self._rng.shuffle(cycle)
+            # The owner's shuffler: `random.Random(seed)` in production, so a deployed wall
+            # plays the order it always has, and a fixed one under the suite.
+            if self._shuffler is None:
+                self._shuffler = ambient.shuffler(self._seed)
+            self._shuffler(cycle)
         return cycle

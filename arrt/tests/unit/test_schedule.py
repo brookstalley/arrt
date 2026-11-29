@@ -13,7 +13,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from arrt.programming import schedule as schedule_module
+from arrt import clock as ambient
 from arrt.programming.schedule import (
     HORIZON,
     Keep,
@@ -47,24 +47,50 @@ def _shown_elsewhere(slot, others):
     return any(o.work_id == slot.work_id and o.overlaps(slot.start, slot.until) for o in others)
 
 
-def test_a_wall_in_its_themes_order_never_makes_a_random_generator(monkeypatch):
-    """Nothing is shuffled, so nothing is drawn: its schedule depends on its inputs alone, which a test runner can reuse."""
+def test_a_wall_in_its_themes_order_never_asks_for_a_shuffler(the_sources_are):
+    """Nothing is shuffled, so nothing is asked for: its schedule depends on its inputs alone."""
 
-    def refused(*_arguments, **_keywords):
-        raise AssertionError("a wall that is not shuffled made a random generator")
+    def refused(_seed):
+        raise AssertionError("a wall that is not shuffled asked for a shuffler")
 
-    monkeypatch.setattr(schedule_module.random, "Random", refused)
+    the_sources_are(shuffler=refused)
 
     built = _wall(["a", "b", "c"], shuffle=False)
 
     assert [slot.work_id for slot in built.slots[:4]] == ["a", "b", "c", "a"]
 
 
-def test_a_shuffled_wall_comes_up_in_the_order_its_seed_has_always_given():
-    """The generator is made when the first cycle is shuffled, and holds the order the seed gave when it was made at the start."""
-    built = _wall([f"w{i}" for i in range(6)], shuffle=True, seed="the-seed")
+def test_a_shuffled_wall_comes_up_in_the_suites_order_for_its_seed():
+    """**The suite's order** (`fakes.pinned_shuffler`), not the one a deployed wall plays: it draws nothing from `random`.
 
-    assert [slot.work_id for slot in built.slots[:12]] == ["w5", "w1", "w2", "w3", "w0", "w4", "w2", "w0", "w3", "w5", "w1", "w4"]
+    A different seed gives a different order, and the second cycle is not the first again.
+    """
+    built = _wall([f"w{i}" for i in range(6)], shuffle=True, seed="the-seed")
+    other = _wall([f"w{i}" for i in range(6)], shuffle=True, seed="another-seed")
+
+    shown = [slot.work_id for slot in built.slots[:12]]
+    assert shown == ["w1", "w3", "w5", "w2", "w4", "w0", "w3", "w2", "w0", "w5", "w4", "w1"]
+    assert shown[:6] != shown[6:]
+    assert [slot.work_id for slot in other.slots[:6]] != shown[:6]
+
+
+@pytest.mark.uncacheable("its subject is the production shuffle, which draws from random.Random(seed)")
+def test_production_shuffles_a_wall_by_random_with_its_seed_as_it_always_has(the_sources_are):
+    """What a deployed wall plays: one seed gives one order, two seeds give two, and the order is `random.Random`'s.
+
+    The literal is the order the code gave before the shuffle went through the owner (taken
+    from that code), so a deployed wall plays what it played.
+    """
+    the_sources_are(shuffler=ambient.SYSTEM.shuffler)
+
+    first = _wall([f"w{i}" for i in range(6)], shuffle=True, seed="the-seed")
+    again = _wall([f"w{i}" for i in range(6)], shuffle=True, seed="the-seed")
+    other = _wall([f"w{i}" for i in range(6)], shuffle=True, seed="another-seed")
+
+    shown = [slot.work_id for slot in first.slots[:12]]
+    assert shown == ["w5", "w1", "w2", "w3", "w0", "w4", "w2", "w0", "w3", "w5", "w1", "w4"]
+    assert [slot.work_id for slot in again.slots[:12]] == shown
+    assert [slot.work_id for slot in other.slots[:6]] != shown[:6]
 
 
 works = st.lists(st.sampled_from([f"w{i}" for i in range(8)]), min_size=1, max_size=8, unique=True)

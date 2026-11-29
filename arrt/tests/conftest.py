@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Final
+from typing import Any, Final
 
 import player_e2e_header
 import pytest
@@ -176,6 +176,18 @@ def _each_test_starts_its_ambient_reads_over(_the_suites_ambient_reads: None) ->
     previous = ambient.install(pinned_sources())
     yield
     ambient.install(previous)
+
+
+@pytest.fixture
+def the_sources_are() -> Iterator[Callable[..., None]]:
+    """Replace some of the owner's answers for the rest of the test (`the_sources_are(shuffler=f)`); the rest stay."""
+    original = ambient.current()
+
+    def replace_answers(**answers: Any) -> None:
+        ambient.install(replace(ambient.current(), **answers))
+
+    yield replace_answers
+    ambient.install(original)
 
 
 @pytest.fixture

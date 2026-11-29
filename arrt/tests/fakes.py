@@ -16,10 +16,11 @@ that refuses.
 from __future__ import annotations
 
 import base64
+import hashlib
 import itertools
 import threading
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, MutableSequence, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -81,13 +82,31 @@ PINNED_AT = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
 _PINNED_ID_NAMESPACE = 0x0A11 << 64
 
 
+def pinned_shuffler(seed: str) -> Callable[[MutableSequence[str]], None]:
+    """The suite's shuffle: a fixed order for each seed and each call, made without `random`.
+
+    Each call puts the list in the order of a hash of the seed, the call's number and
+    each item, so successive cycles of one wall differ from each other as a real shuffle's
+    do, and the same seed always gives the same cycles. **It is not the order a deployed
+    wall plays**, which is `random.Random(seed)`'s (`arrt/clock.py`): a test that names a
+    shuffled order names this one, and says so.
+    """
+    calls = itertools.count(1)
+
+    def shuffle(items: MutableSequence[str]) -> None:
+        call = next(calls)
+        items[:] = sorted(items, key=lambda item: hashlib.sha256(f"{seed}:{call}:{item}".encode()).hexdigest())
+
+    return shuffle
+
+
 def pinned_sources(*, outside_a_test: bool = False) -> Sources:
     """The clock and the random source a test runs under: `arrt.clock`'s reads, answered without the machine.
 
     The moment steps one microsecond a call from `PINNED_AT`, as the real one moves
     between two acts, so two rows written one after the other are ordered by when
-    they were written and never tie. Identities, staging names and secrets are
-    counted, each from its own number, so none repeats within one call of this
+    they were written and never tie. Identities (shaped as a random UUID, version 4, as the code that mints one
+    expects), staging names and secrets are counted, each from its own number, so none repeats within one call of this
     function. Two tests that make the same calls in the same order get the same
     values, whichever ran first.
 
@@ -101,9 +120,10 @@ def pinned_sources(*, outside_a_test: bool = False) -> Sources:
     return Sources(
         now=lambda: PINNED_AT + timedelta(microseconds=moments()),
         wall_seconds=lambda: wall,
-        new_id=lambda: str(uuid.UUID(int=(ids() << 96) + namespace)),
+        new_id=lambda: str(uuid.UUID(int=(ids() << 96) + namespace, version=4)),
         new_token=lambda: f"{tokens():032x}",
         new_secret=lambda: base64.urlsafe_b64encode(secrets().to_bytes(32, "big")).rstrip(b"=").decode("ascii"),
+        shuffler=pinned_shuffler,
     )
 
 
