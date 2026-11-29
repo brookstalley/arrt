@@ -46,6 +46,21 @@ type-checked with the source (`[tool.mypy] files` in `arrt/pyproject.toml`). The
 Player's test is another marker of the same directory
 (§ The real-Player test).
 
+**The curation suite reads no clock and draws no identity of its own.** Production reads
+the moment, a file's wall-clock age, and every new identity, staging name and secret through
+`arrt/clock.py`, which answers from the machine as a direct read did. `arrt/tests/conftest.py`
+installs `fakes.pinned_sources` for every test (a session fixture for what a module-scoped
+fixture builds, a function fixture so each test counts from the start): the moment starts at
+`fakes.PINNED_AT` and steps a microsecond a call, and identities are counted, differing in
+their first eight characters as a real one does. So a test's result depends on what the test
+does, which is what lets testament reuse it (`testament cacheability`). **A test that needs a
+moment of its own asks for `the_moment_is`**, never for a patch of a module's `datetime`, and a
+test that builds a roster passes `now=ambient.now`. `tests/unit/test_clock_owner.py` fails a
+production module that reads the machine directly. The browser suite installs the real clock
+instead (its page ages what the server stamps by its own `Date.now()`), and the served
+application's reads inside uvicorn and the MCP session manager are answered from the owner by
+`serving.py`.
+
 **That suite runs across cores** — `-n auto` is in the curation plane's
 `addopts`, so `uv run pytest` is already parallel (118s → 21s, measured
 2026-08-05). **To debug a failure, run it here with `uv run pytest … -n0`**:

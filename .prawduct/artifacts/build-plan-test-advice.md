@@ -90,7 +90,9 @@ P3, P4, P9, P10 and P11 of prawduct's `docs/test-determinism.md`.
   (`random.Random(seed)` in arrt/src/arrt/programming/schedule.py: a different generator
   would change the order every deployed wall plays in); the tile-fetch tests that start a
   stand-in child process (arrt/src/arrt/library/acquisition/dezoomify.py is their subject);
-  the Hearsay files named in `partition`; arrt/src/arrt/library/sources/nga.py's clock default.
+  the large-corpus builder `build_large_catalogue` in arrt/tests/conftest.py, whose seeded
+  `random.Random` stream is the corpus the earlier measurements were taken against; the Hearsay
+  code named in `partition`; arrt/src/arrt/library/sources/nga.py's clock default.
 
 ### Chunk 03: The governance suite's subprocesses
 
@@ -130,3 +132,13 @@ P3, P4, P9, P10 and P11 of prawduct's `docs/test-determinism.md`.
   ones met were not slow here: the same tests ran in about half a second on the other runners
   and eleven seconds on one, so the cause is that runner's, and nothing in a test is changed.
 - **Done when:** each is reported with the figures that show whose it is.
+
+### Chunk 06: The image and browser suites
+
+- **Type:** code
+- **What:** nothing is changed. The image suite's one cause is `_docker` in
+  tests/the_image_test_stage.py, whose subject is building the image. The browser suite's causes
+  are inside Playwright's transport and connection and uvicorn's loop, driven by a real Chromium
+  and a real server by design (`docs/testing.md` § The browser suite).
+- **Done when:** each is reported with its reason, for the owner to decline in
+  .testament.toml or not.
