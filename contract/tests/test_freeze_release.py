@@ -30,7 +30,9 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
+from unittest import mock
 
+import isolated_git
 import pytest
 
 import arrt_contract
@@ -50,13 +52,22 @@ def _load_tool() -> ModuleType:
 
 freeze_release = _load_tool()
 
-#: The environment every child starts in: `conftest.py` sets it in this process, so that
-#: git reads nothing of the machine's own configuration or the time now, and signs nothing.
-_GIT_ENVIRONMENT = dict(os.environ)
+
+def _freeze(*arguments, **keywords):
+    """`freeze_release.freeze` on a repository a test made, with git reading nothing of the machine."""
+    with isolated_git.isolated():
+        return freeze_release.freeze(*arguments, **keywords)
+
+
+def _main(arguments):
+    with isolated_git.isolated():
+        return freeze_release.main(arguments)
 
 
 def _git(repo: Path, *arguments: str) -> str:
-    done = subprocess.run(["git", *arguments], cwd=repo, env=_GIT_ENVIRONMENT, capture_output=True, text=True, check=True)
+    done = subprocess.run(
+        ["git", *arguments], cwd=repo, env=isolated_git.environment(), capture_output=True, text=True, check=True
+    )
     return done.stdout.strip()
 
 
@@ -107,7 +118,7 @@ def _tagged(path: Path, version: str, *, with_table: bool) -> Path:
 def test_a_release_is_copied_from_its_tag_with_what_a_copy_holds_and_nothing_else(tmp_path):
     repo = _tagged(tmp_path / "repo", "2.0.0", with_table=True)
 
-    directory = freeze_release.freeze(repo, "2.0.0", tmp_path / "released")
+    directory = _freeze(repo, "2.0.0", tmp_path / "released")
 
     assert directory == tmp_path / "released" / "2.0.0"
     written = _tree(directory)
@@ -126,7 +137,7 @@ def test_a_tag_without_the_table_and_the_words_gives_a_copy_without_them(tmp_pat
     """1.0.0 and 1.1.0 have neither file: the copy does not invent them, and does not fail for their absence."""
     repo = _tagged(tmp_path / "repo", "1.5.0", with_table=False)
 
-    directory = freeze_release.freeze(repo, "1.5.0", tmp_path / "released")
+    directory = _freeze(repo, "1.5.0", tmp_path / "released")
 
     assert not (directory / "transport.json").exists()
     assert not (directory / "vocabulary.json").exists()
@@ -142,7 +153,7 @@ def test_a_tag_without_the_table_and_the_words_gives_a_copy_without_them(tmp_pat
 def test_sha256_records_the_tag_its_commit_and_each_file_by_path_in_order(tmp_path):
     repo = _tagged(tmp_path / "repo", "2.0.0", with_table=True)
 
-    directory = freeze_release.freeze(repo, "2.0.0", tmp_path / "released")
+    directory = _freeze(repo, "2.0.0", tmp_path / "released")
 
     text = (directory / "sha256.json").read_text(encoding="utf-8")
     recorded = json.loads(text)
@@ -172,7 +183,7 @@ def test_the_tag_is_what_is_copied_never_the_working_tree(tmp_path):
     _git(repo, "add", "--all")
     _git(repo, "commit", "--quiet", "--message", "after the release")
 
-    directory = freeze_release.freeze(repo, "2.0.0", tmp_path / "released")
+    directory = _freeze(repo, "2.0.0", tmp_path / "released")
 
     assert (directory / "routes.json").read_bytes() == ROUTES
     assert (directory / "fixtures" / "manifest.v2" / "valid" / "a.json").read_bytes() == VALID
@@ -184,7 +195,7 @@ def test_a_version_that_is_not_three_whole_numbers_is_refused_and_nothing_is_wri
     repo = _tagged(tmp_path / "repo", "1.2.0", with_table=True)
 
     with pytest.raises(freeze_release.FreezeError, match="is not a version"):
-        freeze_release.freeze(repo, version, tmp_path / "released")
+        _freeze(repo, version, tmp_path / "released")
 
     assert not (tmp_path / "released").exists()
 
@@ -193,7 +204,7 @@ def test_a_tag_that_is_not_there_is_refused_by_name(tmp_path):
     repo = _tagged(tmp_path / "repo", "1.2.0", with_table=True)
 
     with pytest.raises(freeze_release.FreezeError, match=r"contract-v9\.9\.9"):
-        freeze_release.freeze(repo, "9.9.9", tmp_path / "released")
+        _freeze(repo, "9.9.9", tmp_path / "released")
 
     assert not (tmp_path / "released").exists()
 
@@ -204,7 +215,7 @@ def test_a_branch_named_like_the_tag_is_not_the_tag(tmp_path):
     _git(repo, "branch", "contract-v3.0.0")
 
     with pytest.raises(freeze_release.FreezeError, match=r"contract-v3\.0\.0"):
-        freeze_release.freeze(repo, "3.0.0", tmp_path / "released")
+        _freeze(repo, "3.0.0", tmp_path / "released")
 
 
 def test_a_directory_that_is_not_a_repository_is_refused_by_name(tmp_path, monkeypatch):
@@ -212,7 +223,7 @@ def test_a_directory_that_is_not_a_repository_is_refused_by_name(tmp_path, monke
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
 
     with pytest.raises(freeze_release.FreezeError, match=r"contract-v1\.2\.0"):
-        freeze_release.freeze(tmp_path / "plain", "1.2.0", tmp_path / "released")
+        _freeze(tmp_path / "plain", "1.2.0", tmp_path / "released")
 
 
 @pytest.mark.parametrize("missing", ["routes.json", "fixtures/index.json"])
@@ -224,7 +235,7 @@ def test_a_tag_without_what_every_release_has_is_refused_and_nothing_is_written(
     _git(repo, "-c", "tag.gpgsign=false", "tag", "--annotate", "--message", "release", "contract-v1.3.0")
 
     with pytest.raises(freeze_release.FreezeError, match=missing):
-        freeze_release.freeze(repo, "1.3.0", tmp_path / "released")
+        _freeze(repo, "1.3.0", tmp_path / "released")
 
     assert not (tmp_path / "released").exists()
 
@@ -233,11 +244,11 @@ def test_a_release_is_copied_once_and_never_again(tmp_path):
     """Re-copying a release is editing it into agreement with HEAD, so a directory that is there is left as it is."""
     repo = _tagged(tmp_path / "repo", "2.0.0", with_table=True)
     released = tmp_path / "released"
-    freeze_release.freeze(repo, "2.0.0", released)
+    _freeze(repo, "2.0.0", released)
     (released / "2.0.0" / "routes.json").write_bytes(b"edited\n")
 
     with pytest.raises(freeze_release.FreezeError, match="already exists"):
-        freeze_release.freeze(repo, "2.0.0", released)
+        _freeze(repo, "2.0.0", released)
 
     assert (released / "2.0.0" / "routes.json").read_bytes() == b"edited\n"
 
@@ -248,9 +259,24 @@ def test_a_copy_is_one_released_would_list_by_version(tmp_path):
     assert freeze_release.VERSION.pattern == packages_pattern
     repo = _tagged(tmp_path / "repo", "10.0.0", with_table=True)
 
-    directory = freeze_release.freeze(repo, "10.0.0", tmp_path / "released")
+    directory = _freeze(repo, "10.0.0", tmp_path / "released")
 
     assert arrt_contract._version_of(directory) == (10, 0, 0)  # noqa: SLF001 -- held to the package's own reading of a name
+
+
+def test_git_is_isolated_for_a_repository_a_test_made_and_for_nothing_else():
+    """This checkout's own reads (`release_tags`) and the wheel builds keep the machine's environment."""
+    with mock.patch.dict(
+        os.environ, {"GIT_COMMITTER_DATE": "as the machine has it", "GIT_CONFIG_GLOBAL": "/the/machines/config"}
+    ):
+        with isolated_git.isolated():
+            inside = (os.environ["GIT_COMMITTER_DATE"], os.environ["GIT_CONFIG_GLOBAL"])
+
+        assert inside == ("@0 +0000", os.devnull)
+        assert (os.environ["GIT_COMMITTER_DATE"], os.environ["GIT_CONFIG_GLOBAL"]) == (
+            "as the machine has it",
+            "/the/machines/config",
+        ), "the isolation outlived the block that asked for it"
 
 
 # -- the command line -----------------------------------------------------------------
@@ -259,7 +285,7 @@ def test_a_copy_is_one_released_would_list_by_version(tmp_path):
 def test_the_command_line_writes_a_copy_and_says_how_many_files(tmp_path, capsys):
     repo = _tagged(tmp_path / "repo", "2.0.0", with_table=True)
 
-    status = freeze_release.main(["2.0.0", "--repo", str(repo), "--out", str(tmp_path / "released")])
+    status = _main(["2.0.0", "--repo", str(repo), "--out", str(tmp_path / "released")])
 
     done = capsys.readouterr()
     assert status == 0, done.err
@@ -270,7 +296,7 @@ def test_the_command_line_writes_a_copy_and_says_how_many_files(tmp_path, capsys
 def test_the_command_line_refuses_with_a_message_and_a_failing_status(tmp_path, capsys):
     repo = _tagged(tmp_path / "repo", "2.0.0", with_table=True)
 
-    status = freeze_release.main(["9.9.9", "--repo", str(repo), "--out", str(tmp_path / "released")])
+    status = _main(["9.9.9", "--repo", str(repo), "--out", str(tmp_path / "released")])
 
     done = capsys.readouterr()
     assert status == 1
@@ -329,7 +355,7 @@ def test_each_committed_copy_is_the_bytes_the_tool_writes_from_its_tag(version, 
             "run `git fetch origin --tags` and run this again"
         )
 
-    written = freeze_release.freeze(repo, version, tmp_path)
+    written = freeze_release.freeze(repo, version, tmp_path)  # this checkout's own tags: the machine's git
 
     committed = arrt_contract.released()[version]
     assert _tree(written) == _tree(committed)
