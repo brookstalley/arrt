@@ -710,7 +710,9 @@ living room Pi has no token yet, so The hall and The study wait for it"), and a 
 waiting for it is neither a step nor a trouble of its own. Such a wall's `display_state`
 stays `silent`, the state a Player's label already carries (a new state would change the
 contract), and `GET /api/health` says beside it whom it waits for, `waiting_for`
-(`{client_id, name, state, words}`), which Status's panel and the Walls card read. A wall
+(`{client_id, name, state, words}`), which Status's panel reads; the Walls card reads the
+same `waiting_for` from the walls answer (`GET /api/walls`), which carries it since audit
+wave 3, so Walls asks `/api/health` for nothing of a wall. A wall
 waits only while its Player is being set up and nothing was ever written for it, or its
 Player has no token; a wall whose reports came and stopped is a trouble, as it always
 was.
@@ -740,6 +742,39 @@ may have run and been billed with nobody told (no status, a 5xx or a 408), apart
 an answered refusal (`arrt/src/arrt/ask/agent.py`). Since Chunk 62 each such call, and
 each call the provider answered without saying what it cost, is a spend row of its own
 marked unknown, never a known $0 (`app._record_ask_cost`, `arrt/src/arrt/app.py`).
+
+### What audit wave 3 adds to Status and the journal (2026-11-25)
+
+**Two troubles, and a Player's refused report** (`build-plan-audit-wave-3.md`;
+`arrt/src/arrt/services/health.py`, `TroubleKind`). A wall whose next feed would be larger
+than a Player reads, held back by an act no person asked for (a heartbeat's roll, a
+reconcile, a neighbour rebuilt), is a trouble, `about: feed`, its subject the wall
+("‹wall›'s new feed is too large for its Player, so it keeps the one it has; a longer time
+for each work on it makes the feed smaller"); a person's own act refused for size is said
+to them in its dialog and is not a trouble. It is read from
+`FeedPublisher.feeds_over_bound`, which is **kept in memory**: a start begins with none,
+and a wall is found again only when a roll or a reconcile next tries its feed and is
+refused, not by the start itself. A Player whose client heartbeat the server refused reads
+`report_unreadable` (the contract's `player_states`) on Players, MCP's `clients` and
+Status, where it read as waiting for its first report or not heard from; Status's trouble
+says for how long and why ("‹name›'s reports have been refused for ‹age›. Its last report
+could not be read: ‹problem›"), and the walls answer carries the same problem as
+`report_problem`, which the Walls card states. The refusal too is kept in memory only,
+because 1.3.0 § Transport says the server writes nothing of a refused report: a restart
+forgets it, and the Player reads as its last accepted report says until its next report
+is refused, which a Player at 1.3.0 sends only when its report changes or it restarts, so
+possibly never (`RefusedReports`, `arrt/src/arrt/programming/clients.py`). Status's
+sources table gains Searches, Answers with an image and Median latency, read from the
+search record (`data-model.md` § SourceSearch).
+
+**What the journal gains**, each line JSON with its `event`:
+
+| Event | Level | Says |
+|---|---|---|
+| `tool_call.queued` | WARNING | an MCP or Ask call waits for a thread because every thread of its pool is busy (`pool`: `mcp`, 16 threads, or `ask`, 8; `threads`; `waiting`, how many wait), once per call that waits (`arrt/src/arrt/services/threads.py`) |
+| `look.pictures_wait` | WARNING | a look's preview fetches wait for a place among the process-wide `PREVIEW_FETCHES_AT_ONCE` (48), once per look that waited, with `pictures`, `fetches_running`, `fetches_waiting` and `fetches_bound`: where a person diagnosing the server's memory sees how many previews were in flight (`arrt/src/arrt/library/services/look.py`) |
+| `client.report_refused` | WARNING | a Player's client heartbeat was refused, with `client_id` and `problem`; once per run of one problem, so a Player sending the same refused report every cycle writes one line (`arrt/src/arrt/programming/clients.py`). uvicorn's access line for each `400` is kept as before |
+| `feed.over_bound` | WARNING | unchanged, and now beside the trouble above: said once per wall until a feed of the wall is written again |
 
 ### The panel shows staleness in absolute terms
 

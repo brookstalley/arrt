@@ -1280,7 +1280,7 @@ OBSERVED_EVERY_SUITE_PASSED = {
     ],
     ids=["one suite", "every suite"],
 )
-def test_this_chunks_observed_runs_are_read_as_accepted_and_passed(stderr, envelope, collected, tmp_path):
+def test_observed_runs_of_one_suite_and_of_every_suite_are_read_as_accepted_and_passed(stderr, envelope, collected, tmp_path):
     progress = pof.Progress(echo=lambda line: None)
     progress.read(iter(stderr.splitlines(keepends=True)))
 

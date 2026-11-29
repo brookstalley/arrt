@@ -10,6 +10,32 @@ each entry, which is the durable form.
 
 ## Pending
 
+### Audit wave 3, at a browser on the NAS — added 2026-11-29
+
+**`build-plan-audit-wave-3.md`**, the chunks named in each item. On the NAS once the
+release carrying wave 3 is deployed, at a desktop and on a phone (or the browser's
+narrow view, 390 px). Each item says what to look at and what to report; none is a gate.
+
+- **Artworks on a phone (Chunk 71).** No style was changed: at 390 × 844 the first
+  work's title ends at 557 px (Overview) and 574 px (Posters), with 6 to 101 chips in
+  the rails, and a browser test holds that the whole title fits and the page does not
+  arrive scrolled. On a real phone, say whether the toolbar and rails still feel like
+  too much before the first work.
+- **A Get that is gone (Chunk 71).** Open a Get's address after it was deleted (or a
+  made-up id): the not-found page, its second line the server's sentence, with no
+  banner. Say whether the sentence reads as a person's words.
+- **Status's sources table (Chunk 73 and its follow-up).** Three columns after Only
+  here: Searches, Answers with an image ("60 of 80 answers" under the rate) and Median
+  latency. On a phone, the rate's sentence stands under the source's name instead.
+  Say whether "Answers with an image" reads as what it is, a share of the answers and
+  not of the searches.
+- **Two troubles that are hard to make (Chunks 72 and 88).** If either appears, note
+  how it reads: a wall keeping its feed because its next is too large for its Player
+  ("‹wall›'s new feed is too large for its Player, so it keeps the one it has; …"), and
+  a Player whose reports are refused (Players reads *Report unreadable*; Status says
+  for how long and why; the wall's card says its last report cannot be read and why).
+  Neither is expected in the household; this item is closed by seeing nothing wrong.
+
 ### Audit wave 2b, at a browser on the NAS — added 2026-11-20
 
 **`build-plan-audit-wave-2b.md`**, the chunks named in each item. On the NAS once the

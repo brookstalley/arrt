@@ -342,7 +342,9 @@ has it), not on a run in GitHub's runner.
 
 **For the operator's hands** (the plan's Chunk 55 checklist): close by hand what this
 record settles; cut `contract-v1.3.0` on the merge commit and freeze it in the next plan's
-first commit; tell the Player's coordinator about 1.3.0, including its two answers that are not additive, and the sources' coordinator about
+first commit *(not so, 2026-11-29: the owner ratified 1.3.0's narrowings on 2026-11-25, the
+tag was cut on audit wave 3's integration branch after that plan's Chunk 87, and its Chunk 82
+froze it; `changes/audit-wave-3.md`)*; tell the Player's coordinator about 1.3.0, including its two answers that are not additive, and the sources' coordinator about
 interface 1.6 and the testing helper; branch protection, knowing the required check now
 waits for the real-Player pair and that a fork's pull request can never pass it; the
 `live_binary` dezoomify probe on this machine; one manual `drift-freshness.yml` dispatch

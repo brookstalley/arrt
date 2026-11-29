@@ -1,31 +1,31 @@
 """`information-architecture.md`'s per-screen tables describe the screens that exist.
 
-The artifact describes the curation surface in three per-screen tables —
+The artifact describes the browser's screens in three per-screen tables —
 § Screen Inventory, § Information Hierarchy and § Screen States — plus a
 one-sentence enumeration of the contextual screens in § Navigation Structure.
 All four are supposed to agree with `app.js`'s route table, which is the surface's
 own list of every screen it can show.
 
 **This file exists because the rule that was supposed to hold them together is a
-rule asking a human to read two lists against each other, and it has now failed
+rule asking a human to read two lists against each other, and it has failed
 three times in the same artifact.** § Information Hierarchy states it outright —
 "One row here per screen in § Screen Inventory, and the agreement is the check" —
-and records that the agreement was last restored a chunk after the screens
-shipped, when Critic review put the two side by side (#123). #148 then found the
-same shape twice more: a Run screen routed and in none of the three tables, and a
-§ Screen States table claiming to assess every screen while carrying seven of ten.
+and the agreement was once restored only after the screens had shipped, when a
+review put the two side by side; later a Run screen was routed and in none of the
+three tables, and a § Screen States table claimed to assess every screen while
+carrying seven of ten.
 
-The drift is invisible per-chunk. A chunk that adds a screen adds it where the
-work is, and the artifact's tables are three scrolls away in a different project's
-directory; nothing about that chunk's diff looks wrong. That is the class of
+The drift is invisible in any one change. A change that adds a screen adds it where
+the work is, and the artifact's tables are three scrolls away in a different
+project's directory; nothing about that change's diff looks wrong. That is the class of
 failure a test catches and a reading does not, which is why the rule keeps its
 sentence — it still says what agreement *means* — and loses its job to this file.
 
 It reads both sources rather than importing either, the technique
 `test_plane_isolation.py` already uses, and it
 lives in the root suite because the two files it compares are in two different
-projects: `.prawduct/artifacts/` is the repository's and `app.js` is the curation
-plane's, and neither plane's suite spans both.
+projects: `.prawduct/artifacts/` is the repository's and `app.js` is the
+server's, and neither project's suite spans both.
 
 The guard is proven able to fail below, in both directions, because a check
 nobody has watched go red is a check nobody knows is wired up — and shipping an
@@ -369,7 +369,7 @@ class TestTheGuardCanFail:
             test_every_route_has_a_name()
 
     def test_it_catches_a_contextual_enumeration_that_drifted(self, monkeypatch: pytest.MonkeyPatch):
-        """The fourth surface, and the one #148 found drifted with the tables."""
+        """The fourth surface, which has drifted with the tables before."""
         monkeypatch.setattr(
             sys.modules[__name__],
             "routes",

@@ -306,7 +306,9 @@ something other than `reported_at` (§ Transport). A Player moving its pin may:
 > cutover). Its schema and fixtures left `contract/`, and a major 1 document is
 > kept as a refusal fixture for a major 2 reader
 > (`contract/fixtures/manifest.v2/invalid/major-1.json`). What follows is the
-> record of what the walls ran on until then.
+> record of what the walls ran on until then, **except § Transport below, which is
+> the live transport of every major** (its routes and their answers, stated as data
+> in `contract/transport.json`) and stands under this heading only because it was written here.
 
 ### The manifest
 
