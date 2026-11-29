@@ -208,6 +208,12 @@ why = "imports in a fresh interpreter to prove what a process loads, which an in
 site = "arrt/tests/unit/test_plugin_testing_helper.py:test_the_helper_is_not_part_of_the_interface_and_loading_the_interface_does_not_load_it"
 why = "imports in a fresh interpreter to prove what a process loads, which an in-process import cannot show"
 
+# The frozen large corpus is read from files; the tests that draw from `random` are the ones that
+# hold each file to the generator that made it, so the generator is their subject.
+[[suites.curation.uncacheable]]
+site = "arrt/tests/large_corpus.py:generate"
+why = "holds each frozen corpus file to what its seed generates; the generator's own random stream is the subject"
+
 # -- browser -----------------------------------------------------------------------------
 # Playwright drives a real Chromium over a pipe to a node process, reading the machine's clock
 # and drawing ids as it does; no test of this suite can avoid them.

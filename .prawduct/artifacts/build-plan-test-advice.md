@@ -152,10 +152,9 @@ P3, P4, P9, P10 and P11 of prawduct's `docs/test-determinism.md`.
      plays today. The suite pins `pinned_shuffler` in arrt/tests/fakes.py, which orders by a hash and
      imports nothing from `random`, and arrt/tests/unit/test_schedule.py pins that order by name and
      keeps one test (`test_production_shuffles_a_wall_by_random_with_its_seed_as_it_always_has`) that
-     the production order is still the seeded one. `build_large_catalogue` in arrt/tests/conftest.py is
-     not routed: its seeded `random.Random` stream is the corpus the earlier measurements were taken
-     against (its docstring says so), and a stream that is not Mersenne Twister's would change every
-     title, artist and facet in it.
+     the production order is still the seeded one. `build_large_catalogue` in arrt/tests/conftest.py was not routed in this chunk: its seeded `random.Random`
+     stream is the corpus the earlier measurements were taken against, and a stream that is not Mersenne
+     Twister's would change every title, artist and facet in it. Chunk 08 froze it as data instead.
   2. **The tile-fetch tests** in arrt/tests/unit/test_acquisition_service.py: the inventory below.
      The service's own seam is `fetch_tiles` (`TileFetcher`, in arrt/src/arrt/library/acquisition/dezoomify.py),
      which already existed, so no seam was added.
@@ -217,3 +216,30 @@ arrt/tests/unit/test_acquisition_dezoomify.py and were not touched. **New and ke
 child:** `TestTheRealChild::test_what_the_child_ended_with_is_what_the_service_records`, a complete
 and a partial ending reaching the record, which checks what only the two together show: that the
 wrapper's reading of a child is what the service records.
+
+### Chunk 08: The owner's two further rulings of 2026-11-29
+
+- **Type:** code
+- **What:** built from `.prawduct/owner-rulings.md`, "2026-11-29: testament's cache advice, two more rulings".
+  1. **The large corpus is frozen as data.** The generator and the tables moved out of arrt/tests/conftest.py
+     into arrt/tests/large_corpus.py, which also reads and writes the files; the corpus is the four files in
+     arrt/tests/fixtures/large_corpus/ (the default seed at 4,000, 2,000, 300 and 200 works, 291 KB, one artist or
+     work to a line, each holding the tables its numbers index so a later edit to a table shows as a file that no
+     longer matches its seed). `build_large_catalogue` in arrt/tests/conftest.py reads a file and draws nothing;
+     a size with no file is refused with the command that writes it. arrt/tools/search_latency.py, which asks for
+     any size, says to write the file first. Before the switch the old generator's database output (artists,
+     works, facets, field by field, four sizes) was compared with the new reader's: identical. Tests added in
+     arrt/tests/integration/test_large_corpus.py (`TestTheFrozenFiles`) hold each file to what its seed generates
+     and the seed to mattering; they draw from `random`, so `arrt/tests/large_corpus.py:generate` is declared in
+     .testament.toml with that reason.
+  2. **The property tests are declared expected.** Declared by marker, not by site: hypothesis reaches a
+     different function of its own on each run (the sites went from three to seven and kept moving), so a
+     declaration by `.venv` path never settles and breaks on a Python bump or a hypothesis release. The
+     fourteen `@given` tests of arrt/tests/unit/test_schedule.py carry `property_test`, an `uncacheable` mark whose
+     reason is that hypothesis reads the clock and draws itself and its search is the point. The search is
+     unchanged: no profile is derandomized.
+- **Deliverables:** arrt/tests/large_corpus.py, arrt/tests/fixtures/large_corpus/20260812-4000.jsonl,
+  arrt/tests/conftest.py, arrt/tests/integration/test_large_corpus.py, arrt/tests/unit/test_schedule.py,
+  arrt/tools/search_latency.py, .testament.toml
+- **Done when:** the advice for the integration and browser selections that read the corpus, and for the
+  schedule's tests, names neither cause, with request ids in the report.

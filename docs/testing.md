@@ -62,6 +62,12 @@ reads inside uvicorn and the MCP session manager are answered from the owner by
 `servers_ambient_reads` in `serving.py`, which a test that starts its own server uses too.
 **A wall's shuffle goes through the owner as well:** production's is `random.Random(seed)`, the
 suite's is `fakes.pinned_shuffler`, so a test that names a shuffled order names the suite's.
+**The thousands-scale corpus is frozen as data**: `tests/large_corpus.py` generates it (from `random.Random(seed)`, as
+it always was) and `tests/fixtures/large_corpus/<seed>-<size>.jsonl` holds the result, which `build_large_catalogue` reads,
+so no test draws at test time. A size with no file is refused with the command that writes one
+(`cd arrt && uv run python tests/large_corpus.py <size>`); `TestTheFrozenFiles` in `test_large_corpus.py` holds each file to
+its generator, so a table edited without a rebuild fails by name. **The schedule's property tests** are marked
+`uncacheable`: hypothesis reads the clock and draws its own numbers, and the search is the point.
 **The causes declared expected** (a process is the test's subject, or git's index is) are in
 `.testament.toml`, each with its reason.
 
