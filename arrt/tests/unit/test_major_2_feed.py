@@ -11,23 +11,19 @@ import json
 import logging
 import sqlite3
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from feed_guard import problems
 
+from arrt import clock as ambient
 from arrt.library.facade import UnplayableReason
 from arrt.library.services import catalogue as catalogue_module
 from arrt.library.services.catalogue import CatalogueService
 from arrt.persistence.file import open_catalogue_file
 from arrt.persistence.records import MatMethod, RenditionKind, ThemeAssignment, ThemeMembership
 from arrt.persistence.sqlite import SqliteCatalogue
-from arrt.programming import display as display_module
 from arrt.programming import feeds as feeds_module
-from arrt.programming import reports as reports_module
-from arrt.programming import scenes as scenes_module
-from arrt.programming import themes as themes_module
-from arrt.programming import walls as walls_module
 from arrt.programming.display import Unjudged
 from arrt.programming.manifest.builder import KeptOff
 from arrt.programming.manifest.v2 import read_published
@@ -77,7 +73,7 @@ def feed(wall_settings):
 
 
 def _now():
-    return datetime.now(UTC)
+    return ambient.now()
 
 
 # -- sync: hanging a theme, re-hanging it, hanging a selection --------------------------
@@ -504,7 +500,7 @@ def test_a_tallest_bound_alone_leaves_off_only_the_taller_work(display, three_sh
 
 
 @pytest.fixture
-def clock(monkeypatch):
+def clock(the_moment_is):
     """The clock the display service publishes by, which a test can move on a whole second.
 
     A feed's slots start on whole seconds, so two publishes inside one second
@@ -520,14 +516,9 @@ def clock(monkeypatch):
             self.offset += timedelta(seconds=seconds)
 
     held = Clock()
+    pinned = ambient.current().now
 
-    class Moved(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return datetime.now(tz) + held.offset
-
-    for module in (display_module, feeds_module, themes_module, walls_module, scenes_module, reports_module):
-        monkeypatch.setattr(module, "datetime", Moved)
+    the_moment_is(lambda: pinned() + held.offset)
     return held
 
 
@@ -958,7 +949,7 @@ def test_a_slower_neighbour_is_built_against_the_hall_s_first_slot_alone_and_eac
     assert sorted(writes) == sorted([wall_id, study])
 
 
-def test_every_wall_of_one_pass_is_scheduled_from_one_instant(display, mastered, theme_of, wall_id, monkeypatch):
+def test_every_wall_of_one_pass_is_scheduled_from_one_instant(display, mastered, theme_of, wall_id, monkeypatch, the_moment_is):
     """The study, rebuilt beside the hall, is built from the hall's *now*, however slowly the pass runs.
 
     Read again for the study, *now* could fall past one of its slot boundaries
@@ -974,11 +965,11 @@ def test_every_wall_of_one_pass_is_scheduled_from_one_instant(display, mastered,
     display.activate_theme(theme.id, wall_id=wall_id)
     readings = []
 
-    class Slow(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            readings.append(None)
-            return datetime.now(tz) + timedelta(seconds=len(readings))
+    pinned = ambient.current().now
+
+    def slow() -> datetime:
+        readings.append(None)
+        return pinned() + timedelta(seconds=len(readings))
 
     builds = []
     build = feeds_module.build_schedule
@@ -987,7 +978,7 @@ def test_every_wall_of_one_pass_is_scheduled_from_one_instant(display, mastered,
         builds.append((arguments["wall_id"], arguments["now"]))
         return build(**arguments)
 
-    monkeypatch.setattr(feeds_module, "datetime", Slow)
+    the_moment_is(slow)
     monkeypatch.setattr(feeds_module, "build_schedule", recording_build)
 
     display.show_work_now(wall_id, a.id)
@@ -1354,7 +1345,7 @@ def test_a_later_smaller_report_does_not_clear_the_judgement_within_the_window(
 def test_a_screen_last_reported_beyond_the_window_no_longer_counts_and_is_forgotten(
     store, display, mastered, theme_of, wall_id, shown_by_a_client
 ):
-    store.record_screen(shown_by_a_client.display_id, 3840, 2160, datetime.now(UTC) - timedelta(days=8))
+    store.record_screen(shown_by_a_client.display_id, 3840, 2160, ambient.now() - timedelta(days=8))
 
     display.record_heartbeat(wall_id, _beat_with_screen(1920, 1080))
 
@@ -1406,7 +1397,7 @@ def test_the_largest_screen_is_by_area_whatever_order_the_store_returns(display,
 
 
 def test_a_stale_size_does_not_count_even_before_a_heartbeat_forgets_it(store, display, wall_id, shown_by_a_client):
-    store.record_screen(shown_by_a_client.display_id, 3840, 2160, datetime.now(UTC) - timedelta(days=8))
+    store.record_screen(shown_by_a_client.display_id, 3840, 2160, ambient.now() - timedelta(days=8))
 
     assert display.largest_screen(wall_id) is None
 
@@ -1490,7 +1481,7 @@ def test_the_same_size_reported_within_the_hour_writes_nothing(store, display, w
 
 
 def test_the_same_size_reported_after_the_hour_refreshes_its_time(store, display, wall_id, shown_by_a_client):
-    two_hours_ago = datetime.now(UTC) - timedelta(hours=2)
+    two_hours_ago = ambient.now() - timedelta(hours=2)
     store.record_screen(shown_by_a_client.display_id, 3840, 2160, two_hours_ago)
 
     display.record_heartbeat(wall_id, _beat_with_screen(3840, 2160))

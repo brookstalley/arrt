@@ -12,12 +12,13 @@ test here publishes is also checked against the contract as it is built
 import ast
 import json
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 from feed_guard import problems
 
+from arrt import clock as ambient
 from arrt.persistence.file import open_catalogue_file
 from arrt.persistence.records import MatMethod, RenditionKind, SceneLifetime, SceneStatus
 from arrt.persistence.sqlite import SqliteCatalogue
@@ -77,7 +78,7 @@ def two_walls(display, mastered, wall_id):
 
 
 def _now():
-    return datetime.now(UTC)
+    return ambient.now()
 
 
 # -- a draft stages ---------------------------------------------------------------------

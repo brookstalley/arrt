@@ -7,10 +7,9 @@ overwritten. Driven through `set_verdict`, the caller that applies it, so a rule
 nobody calls fails here.
 """
 
-from datetime import UTC, datetime
-
 import pytest
 
+from arrt import clock as ambient
 from arrt.library.services.taste import observed_sentiment
 from arrt.persistence.discovery_records import Affinity, AffinityDerivation, AffinitySentiment, Verdict
 from arrt.persistence.records import VocabularyKind
@@ -118,7 +117,7 @@ def test_a_stated_judgment_under_another_spelling_is_never_overwritten(services,
 
 
 def an_inferred_klimt(discovery_store, value: str = "Gustav Klímt") -> Affinity:
-    now = datetime.now(UTC)
+    now = ambient.now()
     row = Affinity(
         id="inferred-klimt",
         kind=VocabularyKind.ARTIST,
@@ -220,7 +219,7 @@ def test_reobserving_again_changes_nothing_and_follows_new_verdicts(services, de
 
 
 def test_reobserving_withdraws_an_observed_judgment_with_no_verdicts_behind_it(services, discovery_store):
-    now = datetime.now(UTC)
+    now = ambient.now()
     discovery_store.add_affinity(
         Affinity(
             id="orphan",

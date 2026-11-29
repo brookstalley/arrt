@@ -25,6 +25,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fakes import a_decodable_jpeg, an_image
 
+from arrt import clock as ambient
 from arrt.library.acquisition.queue import run_acquisition_queue
 from arrt.library.discovery.images import FoundImage, ImageQuery
 from arrt.library.discovery.pool import ImageSourcePool
@@ -323,7 +324,7 @@ def test_while_the_source_still_owes_an_answer_the_queue_neither_passes_again_an
 ):
     """The refused work is due by the clock, but no pass can ask it until the owed call ends."""
     work = accepted(service, slow, "Fetched")
-    row = a_due_retry(store, work, now=datetime.now(UTC)) if tried_before else None
+    row = a_due_retry(store, work, now=ambient.now()) if tried_before else None
     ask_about_every_work(a_run(sources), slow, works=1)
     queue = services.acquisition_queue
 
@@ -345,7 +346,7 @@ def test_a_work_a_pass_did_not_ask_because_its_source_owed_an_answer_is_tried_as
     """Through the queue's own loop: it sleeps after the refused pass, and the owed call's end is what wakes it."""
     work = accepted(service, slow, "Fetched")
     if tried_before:
-        a_due_retry(store, work, now=datetime.now(UTC))
+        a_due_retry(store, work, now=ambient.now())
     ask_about_every_work(a_run(sources), slow, works=1)
     queue = services.acquisition_queue
     # Acceptance nudged the queue; taken here, so the loop's second pass is the

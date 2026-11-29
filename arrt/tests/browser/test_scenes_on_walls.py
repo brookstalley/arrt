@@ -8,9 +8,10 @@ and its work, and that the section says what the walls did.
 """
 
 import re
-from datetime import UTC, datetime
 
 import pytest
+
+from arrt import clock as ambient
 
 pytest.importorskip(
     "playwright.sync_api",
@@ -144,7 +145,7 @@ def test_a_wall_somebody_is_watching_television_on_says_it_is_waiting(ui, two_wa
     draft = display.draft_scene().scene
     display.pin_scene(draft.id, walls["The wall"], persistence.id)
     display.apply_scene(draft.id, lifetime="hold")
-    now = datetime.now(UTC).isoformat()
+    now = ambient.now().isoformat()
     display.record_heartbeat(
         walls["The wall"],
         {
@@ -246,7 +247,7 @@ def test_a_wall_the_scene_reached_says_scene_in_its_badge_and_one_not_reached_do
     display.pin_scene(draft.id, walls["The wall"], persistence.id)
     display.pin_scene(draft.id, walls["Study"], golconda.id)
     display.apply_scene(draft.id, lifetime="hold")
-    now = datetime.now(UTC).isoformat()
+    now = ambient.now().isoformat()
     display.record_heartbeat(
         walls["The wall"],
         {

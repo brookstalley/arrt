@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
+from arrt import clock as ambient
 from arrt.library.facade import PlayableWork
 from arrt.programming.manifest.builder import media_document
 from arrt.programming.schedule import Schedule, Slot
@@ -88,7 +89,7 @@ class Feed:
 def as_document(feed: Feed) -> dict[str, Any]:
     document: dict[str, Any] = {
         "schema": {"major": SCHEMA_MAJOR, "minor": SCHEMA_MINOR},
-        "generated_at": datetime.now(UTC).isoformat(),
+        "generated_at": ambient.now().isoformat(),
         "playlist": {"id": feed.playlist_id, "name": feed.playlist_name},
     }
     if feed.settings:

@@ -11,11 +11,14 @@ Each test that asserts a failure names the input that trips it, and the mutation
 that would break it is in the test's docstring where it is not obvious.
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import pathlib
 import subprocess
 import sys
+import types
 from datetime import date
 
 import pytest
@@ -276,15 +279,22 @@ RECORDED_MUSEUM_RED = [
 
 
 def _main(tmp_path, report, exit_code, contract, monkeypatch, now="2026-11-19"):
+    """The judge's `main`, called in this process with the arguments the workflow gives it.
+
+    The one test that starts the script as a child proves the entry point itself; these
+    are about what the judge decides, so they run its `main` as it is and a test of one
+    can be reused from the test runner's cache.
+    """
     summary = tmp_path / "summary.md"
     verdict = tmp_path / "verdict.json"
     summary.write_text("")
-    env = {"GITHUB_STEP_SUMMARY": str(summary), "PATH": "/usr/bin:/bin"}
-    result = subprocess.run(
-        [sys.executable, str(SCRIPTS / "judge_drift_probes.py"), str(report), "--pytest-exit", exit_code,
-         "--contract", contract, "--verdict", str(verdict), "--now", now],
-        capture_output=True, text=True, env=env, check=False,
-    )  # fmt: skip
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        returncode = _load("judge_drift_probes").main(
+            [str(report), "--pytest-exit", exit_code, "--contract", contract, "--verdict", str(verdict), "--now", now]
+        )
+    result = types.SimpleNamespace(returncode=returncode, stdout=printed.getvalue())
     return result, summary.read_text(), json.loads(verdict.read_text()) if verdict.exists() else None
 
 

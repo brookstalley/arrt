@@ -53,12 +53,13 @@ from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from functools import partial
 from pathlib import Path
 from typing import Final
 
+from arrt import clock as ambient
 from arrt.library.discovery.images import ImageQuery
 from arrt.library.discovery.phase_two import JudgedImage, PhaseTwoEngine, WikidataLink
 from arrt.library.discovery.pool import AskOutcome, ImageSourcePool, SourceAnswer
@@ -265,7 +266,7 @@ class LookService:
         pool: ImageSourcePool | None,
         judge: PhaseTwoEngine | None,
         pictures: PictureStore,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = ambient.now,
         spawn: Callable[[Callable[[], None]], None] = _daemon_thread,
     ) -> None:
         if (pool is None) != (judge is None):

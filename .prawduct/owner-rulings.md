@@ -4,6 +4,38 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-29: testament's cache advice, two more rulings
+
+Put to the owner after the second round of the test-advice work left two causes:
+
+1. **`build_large_catalogue`** (`arrt/tests/conftest.py`) draws its corpus from a seeded random stream, which earlier
+   measurements were made on. Asked whether to freeze it as a data file so its tests can be cached without changing the
+   corpus, the owner: "Yes". The corpus is generated once by the current code and committed, and the fixture reads it.
+2. **The hypothesis property tests**, whose clock and random reads are hypothesis's own. Asked whether to declare them
+   expected rather than run them derandomized, the owner: "Yes". They are declared expected in testament's
+   configuration, with the reason beside them, and keep hypothesis's search.
+
+## 2026-11-29: testament's cache advice, four rulings
+
+Put to the owner after the test-advice work (`.prawduct/artifacts/build-plan-test-advice.md`) left four kinds of
+cause unfixed. The owner, in their words:
+
+1. **Shuffled walls:** "Tests should find a way to use a deterministic, cacheable approach here. We can accept a slight
+   risk that a truly random order will perform differently than a fixed test-only frozen set (or whatever the right
+   solution is)." So the suite replaces the shuffle's random source through the owner it already replaces for the
+   clock and ids, and a test's shuffled order may differ from the order a deployed wall plays.
+2. **The tile-fetch tests that start a stand-in child process:** "We should only test unique capabilities of the
+   wrapper and service... if we're testing the same thing 22 times in a row, that's painful. Agree we do need
+   integration tests but let's get crisp on what each test is really testing, and not make them heavier or more
+   repetitive than they need to be." So each of those tests is held to the one capability it alone checks; a
+   capability of the service alone is tested without the child, and the real child stays only where the wrapper and
+   the service together are the subject.
+3. **The guards' read of the checkout's own git index** (`tests/repository.py`): "Yes declare." It is declared
+   expected in testament's configuration.
+4. **Causes whose subject is a process** (Playwright's internals, the image suite's docker build, the wheel builds,
+   the tests that prove a real command line or client process): "Yes, leave as is and declare." Left as they are, and
+   declared expected.
+
 ## 2026-11-25: how Arrt tells Hearsay (#451)
 
 Three recommendations put to the owner while #451's requirements were written, after

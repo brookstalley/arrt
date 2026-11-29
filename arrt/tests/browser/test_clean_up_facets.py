@@ -9,7 +9,7 @@ filters* / *Hide filters*.
 """
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
@@ -20,6 +20,7 @@ pytest.importorskip(
 
 from playwright.sync_api import expect
 
+from arrt import clock as ambient
 from arrt.persistence.records import AcquisitionMethod, FetchStatus, RightsStatus, Showing, SourceClass
 
 
@@ -165,7 +166,7 @@ def shown_once(store, seeded_service, sized):
         for entry in seeded_service.list_artworks().entries
         if entry.artwork.id not in {work.id for work in sized.values()}
     ]
-    now = datetime.now(UTC)
+    now = ambient.now()
     for work_id, days in ((sized["large"].id, 10), (sized["tiny"].id, 40), (seeded[0], 200), (seeded[1], 400)):
         seen = now - timedelta(days=days)
         store.save_showing(

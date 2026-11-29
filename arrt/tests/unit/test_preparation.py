@@ -11,9 +11,7 @@ walks past the wall.
 """
 
 import sqlite3
-import uuid
 from dataclasses import replace
-from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -21,6 +19,7 @@ import httpx
 import pytest
 from PIL import Image
 
+from arrt import clock as ambient
 from arrt.library.acquisition.master import MASTER_RULE
 from arrt.library.acquisition.mat import MAT_PRESETS, MatChoice, MatEngine
 from arrt.library.acquisition.preparation import (
@@ -720,11 +719,11 @@ def _legacy_mat(service, artwork_id, hex_rgb):
             service._store.update_mat_color(replace(colour, is_current=False))
     service._store.add_mat_color(
         MatColor(
-            id=str(uuid.uuid4()),
+            id=ambient.new_id(),
             artwork_id=artwork_id,
             hex_rgb=hex_rgb,
             method=MatMethod.MANUAL,
-            chosen_at=datetime.now(UTC),
+            chosen_at=ambient.now(),
             reason="Carried from 2024.",
         )
     )

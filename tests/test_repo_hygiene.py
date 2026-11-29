@@ -15,7 +15,7 @@ import pathlib
 import subprocess
 
 import pytest
-from repository import ROOT, projects, projects_present
+from repository import ROOT, projects, projects_present, tracked_files
 
 
 def _source_trees(names: list[str]) -> tuple[str, ...]:
@@ -119,6 +119,5 @@ def test_no_package_directory_is_gitignored():
 
 def test_the_tv_token_is_not_tracked():
     """It was committed to a public repo once. Keep it from happening twice."""
-    tracked = subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.splitlines()
-    offenders = [p for p in tracked if pathlib.Path(p).name in {"token_file", ".env"}]
+    offenders = [p for p in tracked_files() if pathlib.Path(p).name in {"token_file", ".env"}]
     assert not offenders, f"credential files must never be tracked: {offenders}"

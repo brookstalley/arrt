@@ -11,10 +11,10 @@ holds load and render with their rationale.
 
 import asyncio
 import json
-from datetime import UTC, datetime
 
 import httpx
 
+from arrt import clock as ambient
 from arrt.persistence.discovery_records import Affinity, AffinityDerivation, AffinitySentiment
 from arrt.persistence.records import VocabularyKind
 
@@ -178,7 +178,7 @@ def test_an_inferred_judgment_already_held_loads_and_renders(server_url, service
     vacuously true, and "renders" is the row coming back through the read the
     Taste screen makes with everything it draws present.
     """
-    now = datetime.now(UTC)
+    now = ambient.now()
     services.discovery._store.add_affinity(
         Affinity(
             id="affinity-held",
@@ -235,7 +235,7 @@ async def test_the_brief_is_the_text_ask_is_told(server_url, services):
         server_url, "art_taste", action="set", kind="artist", value="Kandinsky", sentiment="loves", open_to_more=True
     )
     assert not failed
-    now = datetime.now(UTC)
+    now = ambient.now()
     services.discovery._store.add_affinity(
         Affinity(
             id="affinity-observed",

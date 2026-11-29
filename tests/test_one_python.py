@@ -22,11 +22,10 @@ part is a copy that can drift on its own:
 
 import pathlib
 import re
-import subprocess
 import tomllib
 
 import yaml
-from repository import ROOT, projects
+from repository import ROOT, projects, tracked_files
 
 PIN = ROOT / ".python-version"
 DOCKERFILE = ROOT / "arrt" / "Dockerfile"
@@ -53,6 +52,19 @@ def _dockerfile_uv() -> str:
     found = re.findall(r"^FROM ghcr\.io/astral-sh/uv:([^@\s]+)", DOCKERFILE.read_text(encoding="utf-8"), re.M)
     assert len(found) == 1, f"expected one uv image in {DOCKERFILE.name}, found {found}"
     return found[0]
+
+
+def test_every_python_version_the_testament_manifest_names_is_the_pins():
+    """`.testament.toml` names sites inside the project's own `.venv`, whose path carries the Python's minor version.
+
+    Testament matches a site by its exact path, so after a bump to another minor version those
+    declarations would match nothing and the causes they decline would come back as advice.
+    """
+    minor = ".".join(_pin().split(".")[:2])
+    named = set(re.findall(r"/lib/python(\d+\.\d+)/", (ROOT / ".testament.toml").read_text(encoding="utf-8")))
+
+    assert named, "the manifest names no site inside a virtualenv, so this guard holds nothing: remove it or restore them"
+    assert named == {minor}, f".testament.toml names Python {sorted(named)} in a site path and the pin is {minor}"
 
 
 def test_the_pin_names_one_exact_release():
@@ -106,9 +118,7 @@ def test_every_image_in_the_tree_runs_the_uv_the_deploy_image_runs():
     failure this file exists for, moved to where the tests run. Every tracked
     Dockerfile, by `git ls-files`, so the next image is held with no edit here.
     """
-    listed = subprocess.run(
-        ["git", "-C", str(ROOT), "ls-files", "*Dockerfile"], capture_output=True, text=True, check=True
-    ).stdout.split()
+    listed = [name for name in tracked_files() if name.endswith("Dockerfile")]
     images = [ROOT / name for name in listed]
     assert DOCKERFILE in images and len(images) >= 2, f"expected the deploy image and the pool's, found {listed}"
     for image in images:

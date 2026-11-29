@@ -21,12 +21,12 @@ import sqlite3
 import stat
 import subprocess
 import sys
-import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from arrt import atomic
+from arrt import clock as ambient
 from arrt.persistence import backup, file, migrations
 from arrt.persistence.backup import SNAPSHOTS_KEPT, SnapshotFailed, take_pre_migration_snapshot
 from arrt.persistence.file import open_catalogue_file
@@ -541,7 +541,7 @@ def test_an_open_that_copies_sweeps_what_a_killed_copy_left_staged(tmp_path):
     backups.mkdir()
     staged = atomic.staging_path(backups / "pre-migration-20261118T090000Z.sqlite")
     staged.write_bytes(b"half a catalogue")
-    two_days_ago = time.time() - 2 * 86400  # the sweep reads the wall clock, as an mtime is stamped by it
+    two_days_ago = ambient.wall_seconds() - 2 * 86400  # the sweep reads the wall clock, as an mtime is stamped by it
     os.utime(staged, (two_days_ago, two_days_ago))
 
     _open(path, Clock(), snapshot_directory=backups)

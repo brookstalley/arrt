@@ -12,8 +12,10 @@ between fresh and stale falls.
 """
 
 import importlib.util
+import io
 import json
 import pathlib
+import runpy
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
@@ -173,6 +175,20 @@ def test_every_job_named_in_the_tier_map_exists_in_the_workflow():
             assert f'name: "{name}"' in workflow, f"{tier} maps to a job named {name!r}, which no longer exists"
 
 
+def _run_the_script(monkeypatch, capsys, arguments: list[str], stdin: str) -> tuple[object, str]:
+    """The script's own `__main__` block, in this process: its arguments, its stdin read and its `SystemExit`.
+
+    What differs from a child process is the interpreter starting, which the one test
+    that starts one proves; the code that reads the arguments and the pipe is run as it
+    is, so a test of it can be reused from the test runner's cache.
+    """
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), *arguments])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
+    with pytest.raises(SystemExit) as stopped:
+        runpy.run_path(str(SCRIPT), run_name="__main__")
+    return stopped.value.code, capsys.readouterr().out
+
+
 def test_the_entry_point_reads_stdin_and_exits_nonzero():
     """The workflow pipes `gh` output in and reads the exit code — so drive both.
 
@@ -192,18 +208,13 @@ def test_the_entry_point_reads_stdin_and_exits_nonzero():
     assert "never completed successfully" in result.stdout
 
 
-def test_the_entry_point_exits_zero_on_a_healthy_pair():
+def test_the_entry_point_exits_zero_on_a_healthy_pair(monkeypatch, capsys):
     """The other half: a passing check must not fail the job."""
     runs = json.dumps([_run(2, (MUSEUM, "success"))])
 
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--now", "2026-08-06T12:00:00Z"],
-        input=runs,
-        capture_output=True,
-        text=True,
-    )
+    code, printed = _run_the_script(monkeypatch, capsys, ["--now", "2026-08-06T12:00:00Z"], runs)
 
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert code == 0, printed
 
 
 # -- known-blocked rows: the file's age is this check's; a blocked run's freshness is the job's -------
@@ -282,25 +293,22 @@ def test_a_blocked_probe_does_not_make_a_never_run_tier_fresh(capsys):
     assert "have never completed successfully" in capsys.readouterr().out
 
 
-def test_the_entry_point_checks_the_blocked_file_it_is_given():
+def test_the_entry_point_checks_the_blocked_file_it_is_given(monkeypatch, capsys):
     runs = json.dumps(_healthy_at(WRITTEN))
 
-    fresh = subprocess.run(
-        [sys.executable, str(SCRIPT), "--now", "2026-11-19T12:00:00Z", "--blocked", str(BLOCKED)],
-        input=runs,
-        capture_output=True,
-        text=True,
+    fresh_code, fresh_printed = _run_the_script(
+        monkeypatch, capsys, ["--now", "2026-11-19T12:00:00Z", "--blocked", str(BLOCKED)], runs
     )
-    expired = subprocess.run(
-        [sys.executable, str(SCRIPT), "--now", "2027-01-19T12:00:00Z", "--blocked", str(BLOCKED)],
-        input=json.dumps(_healthy_at(datetime(2027, 1, 19, 12, 0, tzinfo=UTC))),
-        capture_output=True,
-        text=True,
+    expired_code, expired_printed = _run_the_script(
+        monkeypatch,
+        capsys,
+        ["--now", "2027-01-19T12:00:00Z", "--blocked", str(BLOCKED)],
+        json.dumps(_healthy_at(datetime(2027, 1, 19, 12, 0, tzinfo=UTC))),
     )
 
-    assert fresh.returncode == 0, fresh.stdout + fresh.stderr
-    assert expired.returncode == 1
-    assert "expired on 2027-01-18" in expired.stdout
+    assert fresh_code == 0, fresh_printed
+    assert expired_code == 1
+    assert "expired on 2027-01-18" in expired_printed
 
 
 def test_the_workflow_hands_the_freshness_check_the_blocked_file():

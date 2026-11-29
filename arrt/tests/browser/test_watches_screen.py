@@ -7,11 +7,11 @@ Watch's on its Get, and an overdue Watch reaches the status indicator and Status
 """
 
 import re
-from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
 
+from arrt import clock as ambient
 from arrt.library.discovery.openrouter import KeyStatus
 from arrt.library.services.discovery import SpendTotal
 from arrt.persistence.discovery_records import CostStatus, InitiatedBy, SpendCategory
@@ -185,7 +185,7 @@ def test_with_nothing_overdue_the_indicator_says_nothing_of_watches(ui, services
 def _spent_with_one_unknown(services, *, initiated_by, watch_id=None):
     """A run that was billed $0.0213 and made one call whose cost is unknown, as the ledger records them."""
     run = services.discovery.start_discovery_run(intent_text=WORDS, initiated_by=initiated_by, watch_id=watch_id)
-    now = datetime.now(UTC)
+    now = ambient.now()
     services.discovery.record_spend(
         category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("0.0213"), discovery_run_id=run.id, model_id="m", at=now
     )

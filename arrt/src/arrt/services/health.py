@@ -40,10 +40,11 @@ binding the architecture requires.
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
+from arrt import clock as ambient
 from arrt import observations
 from arrt.counting import counted
 from arrt.library.acquisition.queue import RETRY_AFTER, AcquisitionPhase, AcquisitionState
@@ -635,7 +636,7 @@ class HealthService:
         searches: Callable[[Sequence[str]], Mapping[str, SearchTally]] | None = None,
         watches: Callable[[], WatchesReading],
         queue: Callable[[], Sequence[AcquisitionState]] | None = None,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = ambient.now,
     ) -> None:
         #: The walls, the Players and who shows what, read together
         #: (`DisplayService.read_wall_reports`, `read_walls`): every Player's

@@ -9,10 +9,10 @@ a theme and never reach the wall with nothing saying so.
 
 import json
 import logging
-from datetime import UTC, datetime
 
 import pytest
 
+from arrt import clock as ambient
 from arrt.library import readiness
 from arrt.library.dimensions import Units
 from arrt.library.facade import UnplayableReason
@@ -607,13 +607,13 @@ class TestOneFeedPerWall:
         theme = theme_of(first, second)
         display.activate_theme(theme.id, wall_id=living_room)
         display.activate_theme(theme.id, wall_id=study)
-        on_the_study = feed(study).on_the_wall(datetime.now(UTC))
+        on_the_study = feed(study).on_the_wall(ambient.now())
 
         with caplog.at_level(logging.INFO, logger="arrt.programming.display"):
             display.show_work_now(living_room, second.id)
 
         assert feed(living_room).slots[0].work_id == second.id
-        kept = feed(study).on_the_wall(datetime.now(UTC))
+        kept = feed(study).on_the_wall(ambient.now())
         assert (kept.work_id, kept.start) == (on_the_study.work_id, on_the_study.start)
         assert any("The study" in r.getMessage() and "rebuilt beside" in r.getMessage() for r in caplog.records)
 
@@ -624,7 +624,7 @@ class TestOneFeedPerWall:
         display.activate_theme(theme.id, wall_id=living_room)
         display.activate_theme(theme.id, wall_id=study)
         # Not the study's work now: showing that would be a clash nothing could avoid, and is named.
-        on_the_study = feed(study).on_the_wall(datetime.now(UTC)).work_id
+        on_the_study = feed(study).on_the_wall(ambient.now()).work_id
         shown = next(work.id for work in (first, second, third) if work.id != on_the_study)
 
         display.show_work_now(living_room, shown)

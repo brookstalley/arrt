@@ -25,12 +25,13 @@ opinion beside it, so the two cannot disagree about whether it will act.
 
 import logging
 import sqlite3
-import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Final, Literal
+
+from arrt import clock as ambient
 
 log = logging.getLogger(__name__)
 
@@ -57,12 +58,12 @@ _DROP_COLUMN_SINCE: Final[tuple[int, int, int]] = (3, 53, 1)
 
 def system_now() -> datetime:
     """The moment a migration stamps the rows it writes, unless its caller passes one."""
-    return datetime.now(UTC)
+    return ambient.now()
 
 
 def random_id() -> str:
     """A new row's id, unless the migration's caller passes a way to name it."""
-    return str(uuid.uuid4())
+    return ambient.new_id()
 
 
 def establish_the_wall(

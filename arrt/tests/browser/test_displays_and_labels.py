@@ -12,9 +12,10 @@ client would have left.
 """
 
 import re
-from datetime import UTC, datetime
 
 import pytest
+
+from arrt import clock as ambient
 
 pytest.importorskip(
     "playwright.sync_api",
@@ -27,7 +28,7 @@ FRAME_ID = "uuid:00000000-0000-4000-8000-000000000001"
 
 
 def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    return ambient.now().isoformat(timespec="seconds")
 
 
 #: Two HDMI outputs, a Frame and one panel: every kind of surface a client has.

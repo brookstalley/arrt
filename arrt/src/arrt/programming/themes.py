@@ -14,14 +14,13 @@ Methods are synchronous, for the reason `catalogue.py` gives.
 """
 
 import logging
-import uuid
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Final
 
+from arrt import clock as ambient
 from arrt.library.facade import (
     EventKind,
     LibraryFacade,
@@ -271,9 +270,9 @@ class Themes:
         automatic promotion `reconcile` did and is dropped for the same reason.
         """
         theme = Theme(
-            id=str(uuid.uuid4()),
+            id=ambient.new_id(),
             name=require_text(name, field="name"),
-            created_at=datetime.now(UTC),
+            created_at=ambient.now(),
             description=description,
         )
         store_write(self._store.add_theme, theme)
@@ -355,7 +354,7 @@ class Themes:
                     self._insert(theme_id=target.id, artwork_id=work_id, position=None)
                     joined.append(work_id)
                     joined_by_theme[target.name] += 1
-                store_write(self._store.record_offer, work_id, datetime.now(UTC))
+                store_write(self._store.record_offer, work_id, ambient.now())
         for name, count in joined_by_theme.items():
             log.info("Added %d newly accepted work(s) to theme %r.", count, name)
         for work_id, theme_id in vanished:
@@ -420,7 +419,7 @@ class Themes:
             replaced = self._store.get_assignment(wall_id)
             store_write(
                 self._store.set_assignment,
-                ThemeAssignment(wall_id=wall_id, theme_id=theme_id, assigned_at=datetime.now(UTC)),
+                ThemeAssignment(wall_id=wall_id, theme_id=theme_id, assigned_at=ambient.now()),
             )
             build = self._feeds.sync(wall_id)
             self.retire_selection(replaced)
@@ -445,8 +444,8 @@ class Themes:
         chosen = list(dict.fromkeys(artwork_ids))
         if not chosen:
             raise ServiceError("A selection needs at least one work to hang.")
-        now = datetime.now(UTC)
-        theme_id = str(uuid.uuid4())
+        now = ambient.now()
+        theme_id = ambient.new_id()
         # One act, the wall and what it replaces read inside it, as `activate_theme`
         # says, and the Library asked there too, in the order the refusals have
         # always come in, as the build inside the act asks it.
@@ -537,7 +536,7 @@ class Themes:
             looking_at = self._lookups.get_wall(wall_id) if wall_id is not None else None
             if any(exclusion.artwork_id == artwork_id for exclusion in self._store.list_exclusions()):
                 raise ServiceError(f"Artwork {artwork_id!r} is already kept off every wall.")
-            exclusion = WorkExclusion(artwork_id=artwork_id, excluded_at=datetime.now(UTC))
+            exclusion = WorkExclusion(artwork_id=artwork_id, excluded_at=ambient.now())
             store_write(self._store.add_exclusion, exclusion)
             self._feeds.withdraw(artwork_id, [wall.id for wall in self._store.list_walls()], cause="being kept off every wall")
         self._library.record(
@@ -668,7 +667,7 @@ class Themes:
 
     def _insert(self, *, theme_id: str, artwork_id: str, position: int | None) -> ThemeMembership:
         """Write the membership at `position` (the end for None), renumbering what it displaces. Publishes nothing."""
-        membership = ThemeMembership(theme_id=theme_id, artwork_id=artwork_id, added_at=datetime.now(UTC), position=None)
+        membership = ThemeMembership(theme_id=theme_id, artwork_id=artwork_id, added_at=ambient.now(), position=None)
         with self._store.transaction():
             others = list(self._store.list_memberships(theme_id))
             index = len(others) if position is None else min(position, len(others))
@@ -696,7 +695,7 @@ class Themes:
         joined, once, as `add_to_theme` says.
         """
         chosen = list(dict.fromkeys(artwork_ids))
-        now = datetime.now(UTC)
+        now = ambient.now()
         # The theme read inside, as `add_to_theme` says.
         with self._feeds.publishing():
             self.get_listed_theme(theme_id)

@@ -224,7 +224,7 @@ class TestAClaimedUrlIsReadBeforeItIsFetched:
         """Whatever method the source recorded: the reader decides how its page is fetched."""
         fetched: list[str] = []
         roster = SourceRoster.of(
-            readers={"gallery": (claims_example, StubReader(answer=FetchLocator.direct("https://cdn.example.net/x.jpg")))}
+            readers={"gallery": (claims_example, StubReader(answer=FetchLocator.direct("https://cdn.example.net/x.jpg")))},
         )
         work, _ = _work(service, url="https://example.org/works/7", provider="gallery")
 
@@ -237,7 +237,7 @@ class TestAClaimedUrlIsReadBeforeItIsFetched:
         """An address this deployment did not record is exactly the kind to check."""
         fetched: list[str] = []
         roster = SourceRoster.of(
-            readers={"gallery": (claims_example, StubReader(answer=FetchLocator.direct("http://127.0.0.1/admin")))}
+            readers={"gallery": (claims_example, StubReader(answer=FetchLocator.direct("http://127.0.0.1/admin")))},
         )
         work, _ = _work(service, url="https://example.org/works/7", provider="gallery")
 

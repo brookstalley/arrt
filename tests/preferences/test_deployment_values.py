@@ -9,10 +9,9 @@ root's governance suite rather than in either plane's own.
 import os
 import pathlib
 import re
-import subprocess
 
 import pytest
-from repository import projects
+from repository import projects, tracked_files
 
 #: Shapes no source line may carry, comments included: a private-range IPv4
 #: address, and a path under a named person's home directory. These are what a
@@ -138,12 +137,10 @@ def test_no_tracked_file_carries_this_machines_deployment_values():
     if not values:
         pytest.skip("no .env deployment values and no $HOME here, so there is nothing of this machine's to look for")
     repository_root = _REPOSITORY_ROOT
-    tracked = subprocess.run(
-        ["git", "ls-files", "-z"], cwd=repository_root, capture_output=True, check=True, text=True
-    ).stdout.split("\0")
+    tracked = tracked_files()
     assert len(tracked) > 100, "git ls-files returned almost nothing; the scan would be vacuous"
     offenders = []
-    for name in filter(None, tracked):
+    for name in tracked:
         path = repository_root / name
         try:
             text = path.read_text(encoding="utf-8")
@@ -261,11 +258,8 @@ def _tracked_text_files() -> dict[str, str]:
     The working tree only, never history: what is already published is the
     owner's to deal with, and a guard that read history would fail on it forever.
     """
-    tracked = subprocess.run(
-        ["git", "ls-files", "-z"], cwd=_REPOSITORY_ROOT, capture_output=True, check=True, text=True
-    ).stdout.split("\0")
     files = {}
-    for name in filter(None, tracked):
+    for name in tracked_files():
         try:
             files[name] = (_REPOSITORY_ROOT / name).read_text(encoding="utf-8")
         except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):

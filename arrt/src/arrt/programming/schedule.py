@@ -60,12 +60,13 @@ needed, and that wall's clash is named. Ruling that out needs the walls'
 schedules searched together, not built one at a time (#436).
 """
 
-import random
 from bisect import bisect_left
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, MutableSequence, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final
+
+from arrt import clock as ambient
 
 #: How far ahead a home wall's schedule reaches (`player-contract.md` § Settled
 #: before wave 4: the owner, 2026-10-08). Long enough to ride out a weekend with
@@ -177,7 +178,6 @@ def build(
     # make two builds of the same schedule differ.
     now = now.replace(microsecond=0)
     length = timedelta(seconds=slot_seconds)
-    rng = random.Random(seed)  # noqa: S311 -- an order for pictures, not a secret
     busy = _Busy(
         {
             other: [slot for slot in slots if slot.covers(now)] if other in movable else slots
@@ -200,7 +200,7 @@ def build(
         horizon_from = now
     horizon_until = horizon_from + HORIZON
 
-    order = _Order(work_ids, shuffle=shuffle, rng=rng)
+    order = _Order(work_ids, shuffle=shuffle, seed=seed)
     if kept is not None:
         order.after(kept.work_id)
     elif isinstance(start, StartFresh) and start.first_work_id is not None:
@@ -501,10 +501,14 @@ class _Order:
     the household rule needs it, they bend (`take`).
     """
 
-    def __init__(self, work_ids: Sequence[str], *, shuffle: bool, rng: random.Random) -> None:
+    def __init__(self, work_ids: Sequence[str], *, shuffle: bool, seed: str) -> None:
         self._works = list(work_ids)
         self._shuffle = shuffle
-        self._rng = rng
+        self._seed = seed
+        #: Made when the first cycle is shuffled, so a wall that keeps its theme's
+        #: order never starts a generator. Nothing is drawn before then, so the
+        #: order is what a generator made at the start would give.
+        self._shuffler: Callable[[MutableSequence[str]], None] | None = None
         self._remaining: list[str] = []
         self._last: str | None = None
 
@@ -553,5 +557,9 @@ class _Order:
     def _cycle(self) -> list[str]:
         cycle = list(self._works)
         if self._shuffle:
-            self._rng.shuffle(cycle)
+            # The owner's shuffler: `random.Random(seed)` in production, so a deployed wall
+            # plays the order it always has, and a fixed one under the suite.
+            if self._shuffler is None:
+                self._shuffler = ambient.shuffler(self._seed)
+            self._shuffler(cycle)
         return cycle

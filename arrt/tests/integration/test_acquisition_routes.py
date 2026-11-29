@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
+from arrt import clock as ambient
 from arrt.persistence.records import AcquisitionMethod, FetchOutcome, QueuedAcquisition, RightsStatus, SourceClass
 
 
@@ -95,7 +96,7 @@ def test_the_listing_carries_a_failure_s_next_try_and_a_pause_s_remedy(http, acc
     failed = accepted("Failed once")
     # Due now, so the pass reaches the disk check on it and pauses.
     accepted("Due now")
-    next_try = datetime.now(UTC) + timedelta(hours=1)
+    next_try = ambient.now() + timedelta(hours=1)
     store.set_queued_acquisition(QueuedAcquisition(artwork_id=failed.id, failures=1, next_try_at=next_try, detail="reset."))
     from dataclasses import replace
 
@@ -122,7 +123,7 @@ def test_a_failed_work_is_counted_on_the_listing_and_listed_under_its_cause_not_
     failed = [accepted(f"Failed {number}") for number in range(3)]
     for work in failed:
         store.set_queued_acquisition(
-            QueuedAcquisition(artwork_id=work.id, failures=1, next_try_at=datetime.now(UTC) + timedelta(hours=1), detail="reset.")
+            QueuedAcquisition(artwork_id=work.id, failures=1, next_try_at=ambient.now() + timedelta(hours=1), detail="reset.")
         )
 
     listing = http.get("/api/acquisitions").json()
@@ -147,7 +148,7 @@ def test_works_failing_for_one_refusal_are_one_cause_and_each_is_named_by_title(
             QueuedAcquisition(
                 artwork_id=work.id,
                 failures=1,
-                next_try_at=datetime.now(UTC) + timedelta(hours=1),
+                next_try_at=ambient.now() + timedelta(hours=1),
                 detail=f"Artwork {work.id!r} has no source to acquire from.",
             )
         )
@@ -168,7 +169,7 @@ def test_the_in_line_works_and_a_cause_s_works_page_at_the_service_s_default(htt
     for number in range(30):
         work = accepted(f"Failed {number:02}")
         store.set_queued_acquisition(
-            QueuedAcquisition(artwork_id=work.id, failures=1, next_try_at=datetime.now(UTC) + timedelta(hours=1), detail="reset.")
+            QueuedAcquisition(artwork_id=work.id, failures=1, next_try_at=ambient.now() + timedelta(hours=1), detail="reset.")
         )
 
     first = http.get("/api/acquisitions").json()

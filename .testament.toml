@@ -122,3 +122,138 @@ requires = ["docker", "docker-heavy", "arch:x86_64"]
 max_batches_per_runner = 1
 [suites.image.setup]
 steps = [["uv", "sync", "--frozen"]]
+
+# Causes that keep a test's result out of testament's cache on purpose, each with its reason
+# (`testament guide project`, "Declining a cause"). The owner ruled on 2026-11-29 that the
+# read of the checkout's own git index and every cause whose subject is a process are expected
+# (`.prawduct/owner-rulings.md`, "testament's cache advice, four rulings"). A test declared here
+# stays uncacheable: the entry says the cause is not one to fix. What is not on this list is
+# either fixed or still a cause.
+
+# -- governance --------------------------------------------------------------------------
+
+[[suites.governance.uncacheable]]
+site = "tests/repository.py:tracked_files"
+why = "the guards' subject is which files this checkout tracks, and git's index is the only place that says; read once per process"
+
+[[suites.governance.uncacheable]]
+site = "tests/preferences/test_citations_resolve.py:_check_ignore"
+why = "asks git whether this checkout ignores a path a record cites, which is the check's subject"
+
+[[suites.governance.uncacheable]]
+site = "tests/test_repo_hygiene.py:_ignored"
+why = "asks git which paths this checkout's ignore rules exclude, which is the check's subject"
+
+[[suites.governance.uncacheable]]
+site = ".github/scripts/pool_or_fallback.py:RealPool.run"
+why = "the pool driver's subject is a client process it starts, reads the progress of and stops at a limit; the stand-in client is the thing under test"
+
+[[suites.governance.uncacheable]]
+site = "tests/test_ci_fallback.py:_run_browser_job"
+why = "runs the workflow's own shell step, which is the subject of the test"
+
+[[suites.governance.uncacheable]]
+site = "tests/test_ci_fallback.py:test_each_retrys_warning_reaches_the_step_log_before_the_next_attempt_prints"
+why = "its subject is the order two processes' output reaches a log, which only a real child shows"
+
+[[suites.governance.uncacheable]]
+site = "tests/test_ci_fallback.py:test_the_subcommand_runs_a_manifest_of_its_own_and_writes_the_suites_report"
+why = "runs the fallback subcommand for real, with this interpreter's pytest, and reads the report the guard reads"
+
+[[suites.governance.uncacheable]]
+site = "tests/preferences/test_type_gate.py:_run_mypy"
+why = "the type gate is mypy run over the projects, a process by definition"
+
+[[suites.governance.uncacheable]]
+site = "tests/test_default_suite_ci_scope.py:_collected"
+why = "asks pytest, through uv, what each suite's default selection collects, which is the guard's subject"
+
+[[suites.governance.uncacheable]]
+site = "tests/test_check_drift_freshness.py:test_the_entry_point_reads_stdin_and_exits_nonzero"
+why = "the one test that starts the script as CI does, to prove its real entry point; the others call it in this process"
+
+[[suites.governance.uncacheable]]
+site = "tests/test_judge_drift_probes.py:test_called_without_the_pytest_exit_it_refuses_rather_than_assuming_success"
+why = "the one test that starts the script as CI does, to prove its real entry point; the others call main in this process"
+
+# -- contract ----------------------------------------------------------------------------
+
+[[suites.contract.uncacheable]]
+site = "contract/tests/test_package.py:wheel"
+why = "builds the wheel and installs it, which is what the tests of the package's contents are about"
+
+[[suites.contract.uncacheable]]
+site = "contract/tests/test_typed.py:wheel"
+why = "builds the wheel and installs it, which is what the typed-package test is about"
+
+[[suites.contract.uncacheable]]
+site = "contract/tests/test_typed.py:test_a_type_checker_in_an_environment_that_installed_the_wheel_reads_the_package_as_typed"
+why = "runs a type checker in an environment that installed the wheel, which is the test"
+
+[[suites.contract.uncacheable]]
+site = "contract/tests/test_freeze_release.py:test_the_command_line_defaults_to_this_checkout_and_its_released_directory"
+why = "the one test that starts freeze_release.py as a command, to prove its real entry point; the others call main in this process"
+
+# -- curation ----------------------------------------------------------------------------
+
+[[suites.curation.uncacheable]]
+items = "arrt/tests/unit/test_acquisition_service.py::TestTheRealChild::*"
+why = "the wrapper and the service together against a stand-in dezoomify child process; every other tile-fetch test uses the service's fetch_tiles seam"
+
+[[suites.curation.uncacheable]]
+site = "arrt/tests/unit/test_plugin_testing_helper.py:test_naming_a_museum_does_not_load_the_helper"
+why = "imports in a fresh interpreter to prove what a process loads, which an in-process import cannot show"
+
+[[suites.curation.uncacheable]]
+site = "arrt/tests/unit/test_plugin_testing_helper.py:test_the_helper_is_not_part_of_the_interface_and_loading_the_interface_does_not_load_it"
+why = "imports in a fresh interpreter to prove what a process loads, which an in-process import cannot show"
+
+[[suites.curation.uncacheable]]
+site = "arrt/tests/unit/test_ux_walk_isolation.py:_run_probe"
+why = "starts the synthetic server's own launcher and reads the environment that process actually sees; the child's isolation is the subject"
+
+# The frozen large corpus is read from files; the tests that draw from `random` are the ones that
+# hold each file to the generator that made it, so the generator is their subject.
+[[suites.curation.uncacheable]]
+site = "arrt/tests/large_corpus.py:generate"
+why = "holds each frozen corpus file to what its seed generates; the generator's own random stream is the subject"
+
+# -- browser -----------------------------------------------------------------------------
+# Playwright drives a real Chromium over a pipe to a node process, reading the machine's clock
+# and drawing ids as it does; no test of this suite can avoid them.
+#
+# A site is a path and a function, matched exactly (a wildcard in the path matches nothing, tried
+# 2026-11-29), and testament names none by package. These name the project's own `.venv`, which
+# `[setup]` above makes at `arrt/.venv` on every runner, and the minor version of the Python in
+# it: `tests/test_one_python.py` holds every `python3.N` in this file to `.python-version`, so a
+# Python bump fails there rather than turning these into declarations that match nothing.
+
+[[suites.browser.uncacheable]]
+site = "arrt/.venv/lib/python3.14/site-packages/playwright/_impl/_connection.py:Connection._send_message_to_server"
+why = "Playwright's own connection stamps each message with the clock"
+
+[[suites.browser.uncacheable]]
+site = "arrt/.venv/lib/python3.14/site-packages/playwright/_impl/_transport.py:PipeTransport.connect"
+why = "Playwright starts its node driver as a child process"
+
+[[suites.browser.uncacheable]]
+site = "arrt/.venv/lib/python3.14/site-packages/playwright/_impl/_waiter.py:Waiter.__init__"
+why = "Playwright names each wait with a random id"
+
+[[suites.browser.uncacheable]]
+site = "arrt/src/arrt/clock.py:_system_now"
+why = "this suite runs the server on the machine's clock, since the page ages what the server stamps by its own Date.now()"
+
+[[suites.browser.uncacheable]]
+site = "arrt/src/arrt/clock.py:wall_seconds"
+why = "this suite runs the server on the machine's clock, since the page ages what the server stamps by its own Date.now()"
+
+# -- image -------------------------------------------------------------------------------
+
+[[suites.image.uncacheable]]
+site = "tests/the_image_test_stage.py:_docker"
+why = "the image suite builds the server image with docker, which is its subject"
+
+[[suites.image.uncacheable]]
+site = "tests/the_image_test_stage.py:test_the_image_test_stage_builds_and_its_suite_ran"
+why = "the image suite builds the server image with docker, which is its subject"

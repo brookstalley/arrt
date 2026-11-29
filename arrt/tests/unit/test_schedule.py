@@ -13,6 +13,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from arrt import clock as ambient
 from arrt.programming.schedule import (
     HORIZON,
     Keep,
@@ -46,6 +47,61 @@ def _shown_elsewhere(slot, others):
     return any(o.work_id == slot.work_id and o.overlaps(slot.start, slot.until) for o in others)
 
 
+def test_a_wall_in_its_themes_order_never_asks_for_a_shuffler(the_sources_are):
+    """Nothing is shuffled, so nothing is asked for: its schedule depends on its inputs alone."""
+
+    def refused(_seed):
+        raise AssertionError("a wall that is not shuffled asked for a shuffler")
+
+    the_sources_are(shuffler=refused)
+
+    built = _wall(["a", "b", "c"], shuffle=False)
+
+    assert [slot.work_id for slot in built.slots[:4]] == ["a", "b", "c", "a"]
+
+
+def test_a_shuffled_wall_comes_up_in_the_suites_order_for_its_seed():
+    """**The suite's order** (`fakes.pinned_shuffler`), not the one a deployed wall plays: it draws nothing from `random`.
+
+    A different seed gives a different order, and the second cycle is not the first again.
+    """
+    built = _wall([f"w{i}" for i in range(6)], shuffle=True, seed="the-seed")
+    other = _wall([f"w{i}" for i in range(6)], shuffle=True, seed="another-seed")
+
+    shown = [slot.work_id for slot in built.slots[:12]]
+    assert shown == ["w1", "w3", "w5", "w2", "w4", "w0", "w3", "w2", "w0", "w5", "w4", "w1"]
+    assert shown[:6] != shown[6:]
+    assert [slot.work_id for slot in other.slots[:6]] != shown[:6]
+
+
+@pytest.mark.uncacheable("its subject is the production shuffle, which draws from random.Random(seed)")
+def test_production_shuffles_a_wall_by_random_with_its_seed_as_it_always_has(the_sources_are):
+    """What a deployed wall plays: one seed gives one order, two seeds give two, and the order is `random.Random`'s.
+
+    The literal is the order the code gave before the shuffle went through the owner (taken
+    from that code), so a deployed wall plays what it played.
+    """
+    the_sources_are(shuffler=ambient.SYSTEM.shuffler)
+
+    first = _wall([f"w{i}" for i in range(6)], shuffle=True, seed="the-seed")
+    again = _wall([f"w{i}" for i in range(6)], shuffle=True, seed="the-seed")
+    other = _wall([f"w{i}" for i in range(6)], shuffle=True, seed="another-seed")
+
+    shown = [slot.work_id for slot in first.slots[:12]]
+    assert shown == ["w5", "w1", "w2", "w3", "w0", "w4", "w2", "w0", "w3", "w5", "w1", "w4"]
+    assert [slot.work_id for slot in again.slots[:12]] == shown
+    assert [slot.work_id for slot in other.slots[:6]] != shown[:6]
+
+
+#: Every `@given` test below runs under hypothesis, which reads the clock and draws its own random
+#: numbers to search with. The search is the point, so no profile is derandomized; the reads are
+#: declared rather than fixed. (A declaration by the library function that reads, in
+#: `.testament.toml`, does not settle: hypothesis reaches a different function on each run.)
+property_test = pytest.mark.uncacheable(
+    "hypothesis reads the clock and random numbers itself, and its search is what the test is for"
+)
+
+
 works = st.lists(st.sampled_from([f"w{i}" for i in range(8)]), min_size=1, max_size=8, unique=True)
 # Fifteen minutes up: a shorter slot adds slots, not cases, and the checks below
 # are quadratic in them.
@@ -65,6 +121,7 @@ def _contract_rules_hold(schedule):
         assert earlier.until == later.start
 
 
+@property_test
 @settings(max_examples=150, deadline=None)
 @given(work_ids=works, slot_seconds=seconds, shuffle=st.booleans(), seed=st.text(max_size=4))
 def test_every_schedule_keeps_the_contract_rules(work_ids, slot_seconds, shuffle, seed):
@@ -75,6 +132,7 @@ def test_every_schedule_keeps_the_contract_rules(work_ids, slot_seconds, shuffle
     assert schedule.slots[-1].until == schedule.horizon_until
 
 
+@property_test
 @settings(max_examples=150, deadline=None)
 @given(work_ids=works, slot_seconds=seconds, shuffle=st.booleans(), seed=st.text(max_size=4))
 def test_every_work_comes_up_once_before_any_repeats_and_never_twice_running(work_ids, slot_seconds, shuffle, seed):
@@ -88,6 +146,7 @@ def test_every_work_comes_up_once_before_any_repeats_and_never_twice_running(wor
         assert all(a != b for a, b in pairwise(shown))
 
 
+@property_test
 @settings(max_examples=150, deadline=None)
 @given(
     mine=works,
@@ -128,6 +187,7 @@ def test_a_work_is_on_two_walls_at_once_only_as_a_named_clash(mine, theirs, mine
     _contract_rules_hold(schedule)
 
 
+@property_test
 @settings(max_examples=150, deadline=None)
 @given(
     work_ids=works,
@@ -149,6 +209,7 @@ def test_a_kept_rebuild_leaves_the_slot_on_the_wall_untouched(work_ids, slot_sec
         assert rebuilt.slots[1].work_id != on_the_wall.work_id
 
 
+@property_test
 @settings(max_examples=100, deadline=None)
 @given(work_ids=works, slot_seconds=seconds, shuffle=st.booleans(), data=st.data())
 def test_starting_fresh_begins_now_with_the_work_asked_for(work_ids, slot_seconds, shuffle, data):
@@ -412,6 +473,7 @@ def _single_work(wall_id, work_id, *, offset, slot_seconds=HOUR):
     return [Slot(work_id, start - length, start), *slots]
 
 
+@property_test
 @settings(max_examples=150, deadline=None)
 @given(
     hall_offset=st.integers(min_value=1, max_value=HOUR),
@@ -433,6 +495,7 @@ def test_two_walls_locked_on_one_work_each_are_unlocked_by_one_pass(hall_offset,
         assert not _shown_elsewhere(slot, built["study"].slots)
 
 
+@property_test
 @settings(max_examples=100, deadline=None)
 @given(
     hall_offset=st.integers(min_value=1, max_value=HOUR),
@@ -454,6 +517,7 @@ def test_repeated_passes_from_either_wall_never_lock_again(hall_offset, study_of
             assert not _shown_elsewhere(slot, published["study"])
 
 
+@property_test
 @settings(max_examples=150, deadline=None)
 @given(
     walls=st.dictionaries(
@@ -538,6 +602,7 @@ def _apart_after_now(built, now):
     ]
 
 
+@property_test
 @settings(max_examples=150, deadline=None)
 @given(
     hall_offset=st.integers(min_value=0, max_value=2 * HOUR),
@@ -570,6 +635,7 @@ def test_a_wall_quicker_than_its_neighbour_takes_turns_inside_the_neighbours_slo
     assert kept.until - kept.start < 2 * timedelta(seconds=hall_seconds * times)
 
 
+@property_test
 @settings(max_examples=200, deadline=None)
 @given(
     hall=st.lists(st.sampled_from(["p", "q", "r", "s"]), min_size=2, max_size=4, unique=True),
@@ -625,6 +691,7 @@ def test_a_neighbour_with_a_work_to_spare_leaves_the_shared_one_to_the_neighbour
         _contract_rules_hold(schedule)
 
 
+@property_test
 @settings(max_examples=150, deadline=None)
 @given(
     offsets=st.fixed_dictionaries({wall: st.integers(min_value=0, max_value=2 * HOUR) for wall in ("a", "n1", "n2")}),
@@ -696,6 +763,7 @@ def test_where_a_pass_cannot_keep_three_walls_apart_the_wall_built_later_names_t
                 assert (slot.work_id, slot.start, earlier) in named
 
 
+@property_test
 @settings(max_examples=100, deadline=None)
 @given(
     offsets=st.fixed_dictionaries({wall: st.integers(min_value=0, max_value=2 * HOUR) for wall in ("hall", "kitchen", "study")})
@@ -715,6 +783,7 @@ def test_two_slower_neighbours_sharing_works_line_up_with_each_other(offsets):
     assert _apart_after_now(built, AT) == []
 
 
+@property_test
 @settings(max_examples=150, deadline=None)
 @given(
     hall=st.permutations(["x", "y"]),
@@ -756,6 +825,7 @@ def test_a_slower_neighbour_that_cannot_be_rebuilt_is_stepped_aside_from_by_the_
     ] == []
 
 
+@property_test
 @settings(max_examples=100, deadline=None)
 @given(hall_offset=st.integers(min_value=0, max_value=2 * HOUR), study_offset=st.integers(min_value=0, max_value=2 * HOUR))
 def test_a_quicker_wall_with_one_work_is_built_first_and_the_slower_one_steps_aside(hall_offset, study_offset):

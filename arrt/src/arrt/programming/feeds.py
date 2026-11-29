@@ -22,11 +22,12 @@ import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
 from arrt import atomic
+from arrt import clock as ambient
 from arrt.library.facade import LibraryFacade, PlayableWork, Unplayable
 from arrt.persistence.records import Scene, ScenePin, SceneStatus, Wall
 from arrt.programming import shape
@@ -282,9 +283,9 @@ class FeedPublisher:
         """
         act = self._act.current()
         if act is None:
-            return datetime.now(UTC)
+            return ambient.now()
         if act.now is None:
-            act.now = datetime.now(UTC)
+            act.now = ambient.now()
         return act.now
 
     def published(self, wall_id: str) -> Published | None:
