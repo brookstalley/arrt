@@ -27,10 +27,10 @@ governed_by:
       - "rule 4, Library changes reach Programming as events → conforms: 72's nudge of the acquisition queue on an identity change is the Library's own, inside the Library"
       - "operation logic lives only in the service layer; a handler that validates, orders or decides is the violation → conforms after 75: the mat act's two hand-written validators (http/api.py set_work_mat, mcp/bindings.py _set_mat_color) become one service method both bindings call"
       - "the 2026-07-27 Decision Log entry, scoped 2026-08-06 (each binding formats its own results; the parity test holds them alike) → conforms: this plan keeps it (the DECISION in § Goals); draft 38's view models are not built"
-      - "Direction norm 1's home → ruling needed: Q1(d); 81 waits for it"
+      - "Direction norm 1's home → ruling needed: Q1(d), unanswered as of 2026-11-29; 81 moved to the next plan (dropped)"
   - artifact: player-contract
     dispositions:
-      - "a minor is additive, a released tag is not moved → ruling needed: contract 1.3.0's cap of 32 outputs is the second answer 1.3.0 does not add; 82 waits for the owner's ratification before contract-v1.3.0 is cut and frozen. Conforms otherwise: 87 changes only the unreleased 1.3.0 (three index rows read by the rule's own words, and one table row's wording), never contract/released/, and each change makes a reader's obligation smaller, never larger"
+      - "a minor is additive, a released tag is not moved → conforms by ruling: the owner ratified 1.3.0's cap of 32 outputs and its refusal of a repeated staging entry as bounded exceptions (owner-rulings.md, 2026-11-25, ruling 1); contract-v1.3.0 was cut and 82 froze it. Conforms otherwise: 87 changes only the unreleased 1.3.0 (three index rows read by the rule's own words, and one table row's wording), never contract/released/, and each change makes a reader's obligation smaller, never larger"
       - "a Player refuses only what the index marks player_must_refuse, which is what it acts on (shape it reads, instants, the semantic rules) and never a presentation setting → conforms after 87: three of the 28 manifest fixtures 1.3.0 marks must-refuse name fields no Player acts on, and 87 marks them as the rule says"
   - artifact: api-contract
     dispositions:
@@ -40,7 +40,7 @@ governed_by:
   - artifact: data-model
     dispositions:
       - "a persisted format is designed from its consumers' questions → conforms: no chunk adds a column or a table; 73 reads the search record's existing columns (asked_at, answered_at, images) for questions its docstring already lists"
-      - "per-device runtime state never lives in the catalogue → ruling needed: Q1(c); 81 waits for it"
+      - "per-device runtime state never lives in the catalogue → ruling needed: Q1(c), unanswered as of 2026-11-29; 81 moved to the next plan (dropped)"
   - artifact: information-architecture
     dispositions:
       - "the *arr layout and the toolbar's rules (Select last on the right, ruling 6 of 2026-11-19) → conforms: 71 shortens Artworks' chrome on a phone without moving Select or removing a control"
@@ -58,8 +58,11 @@ governed_by:
     dispositions:
       - "Commit attribution: none → conforms: every brief says the preference outranks a session reminder asking for trailers, and the integrator counts trailer lines before each merge"
       - "Delegation and Delegate verification (feature tests only, fail-first proof, full repo-relative paths checked before dispatch) → conforms: each chunk names its ceiling and the input that turns each new check red; verify-chunk-refs was run on every chunk; 72 and 73 change arrt/src/arrt/http/models.py and run the whole browser suite, the one exception the delegate brief allows"
-      - "the async scope and the lint selection (norm texts false of the code) → ruling needed: Q1(a), Q1(b); 68 adds no coroutine module"
-      - "Delegate verification's count of suites ('runs all five', where there are six) → ruling needed: the owner is asked whether five, the suites that read the contract, is meant; 81 waits for it"
+      - "the async scope and the lint selection (norm texts false of the code) → ruling needed: Q1(a), Q1(b), unanswered as of 2026-11-29 and moved with 81 to the next plan; 68 adds no coroutine module"
+      - "Delegate verification's count of suites ('runs all five', where there are six) → conforms by ruling: 'runs all five' stays (owner-rulings.md, 2026-11-25, ruling 5: the sixth, image, runs only on a run signed with the owner's secret); nothing changes"
+dropped:
+  - "81: moved to the next plan. Q1 (whether to amend the four norm texts: the async scope, the lint selection, the per-device norm and Direction norm 1's home, and to hold the per-device norm in test_catalogue_store.py's forbidden-columns check) was unanswered on 2026-11-29, when 85 ran. The chunk's other question, the delegate-verification count, was ruled on 2026-11-25 ('runs all five' stays, owner-rulings.md ruling 5) and changes nothing, so no part of the chunk is left to build here"
+  - "84: moved to the next plan. Q3 (which presentation and household settings the server lets a household set, and where) was unanswered on 2026-11-29, when 85 ran; the chunk was written to wait for that answer and builds nothing without it"
 partition: "delegated, in six dispatch groups on one integration branch, fix/audit-wave-3, every build delegate in its own isolated worktree reset to that branch, never more than six at once. Group A, parallel, six: 67, 68, 69, 70, 71, and 87 (contract/ alone, so it may run beside them; it is the one chunk the contract's tag waits for besides the owner). Group B, parallel: 72 (67, 70), 88 (67, 87). Group C, parallel: 73 (67, 71, 72), 76 (67, 69, 70, 72, 88). Group D, parallel: 74 (68, 69, 73), 75 (67, 73), 77 (72, 76). Group E, parallel: 78 (67, 73, 75), 79 (67, 71, 72, 73, 77). Group F: 80 (every build chunk). Then 81 to 84 as the owner answers each question, 85, and 86 the coordinator's. The order comes from the files: arrt/src/arrt/services/health.py 67 → 72 → 73 → 74; arrt/src/arrt/http/api.py and arrt/src/arrt/mcp/bindings.py 67 → 73 → 75 → 78; arrt/src/arrt/programming/feeds.py 70 → 72 → 76; arrt/src/arrt/services/container.py 72 → 76 → 77; arrt/src/arrt/programming/clients.py 67 → 88 → 76; contract/ and .prawduct/artifacts/player-contract.md 87 → 82; arrt/src/arrt/ask/agent.py 68 → 74; arrt/src/arrt/library/sources/loading.py and arrt/src/arrt/library/services/runner.py 69 → 74; arrt/src/arrt/http/static/app.css 71 → 73; arrt/tests/conftest.py 77 → 79. Opus-class, high: 67, 68, 70, 73, 75. Opus-class, medium: 71, 72, 77, 85, 87, 88. Sonnet-class, high: 69, 74, 76, 78, 79, 80, 81, 82, 83. The coordinator holds the integration branch or names one integrator, and merges each delegate branch with a scoped merge commit."
 ---
 
@@ -119,7 +122,9 @@ counts failed fetches.
 - **Response taken:** proceed. The owner's standing instruction is to fix substantially all
   of the identified product issues by delegated builders under this repository's
   governance. Five questions are open and unanswered (§ What waits for the owner); four
-  chunks wait for them and nothing else does.
+  chunks wait for them and nothing else does. *(As of 2026-11-29: the owner answered the
+  cap, `staging-repeated`, "your library" and the count on 2026-11-25; Q1 and Q3 are
+  unanswered, and 81 and 84 moved to the next plan, `dropped:` above.)*
 - **Product:** the household and an agent read one story wherever they read it. A Players
   answer, a walls answer and a scene's walls each say what they say from one reading, as
   2b made the walls answers do. Status names a wall whose feed stopped rolling forward
@@ -331,10 +336,10 @@ What the code already settles, with their evidence.
 | T33 | Native review 2's (6) two wrappers over one walls reading, (7) a wall's state carried twice, (8) a scene's walls read every report | 67 |
 | T34 | Native review 2's (5) alternating failures never give up | Settled by 2b's record: accepted as its cost |
 | T35 | A run that stopped waiting before its worker reached the check writes only `image_pool.late` at WARNING (the last review's demoted observation) | Not built: the line exists and names the late answer; no reader counts it |
-| T36 | Q1, the four norm texts, and the forbidden-columns check (rows 7, 8, 37) | 81, waits for the owner |
-| T37 | The delegate-verification norm says five where there are six suites | 81, waits for the owner |
-| T38 | Contract 1.3.0's cap as a bounded exception; the tag and its frozen copy | 82, waits for the owner and the operator |
-| T39 | Q3, which household settings are set where (rows 74, 81, 83, L33) | 84, waits for the owner |
+| T36 | Q1, the four norm texts, and the forbidden-columns check (rows 7, 8, 37) | 81: unanswered, moved to the next plan |
+| T37 | The delegate-verification norm says five where there are six suites | Ruled 2026-11-25: five stays; nothing to change |
+| T38 | Contract 1.3.0's cap as a bounded exception; the tag and its frozen copy | 82: ratified 2026-11-25, tag cut, frozen |
+| T39 | Q3, which household settings are set where (rows 74, 81, 83, L33) | 84: unanswered, moved to the next plan |
 | T40 | #318's measurement against the real library | The operator's, after a Retry of the real queue (86's checklist) |
 | T41 | #442's cause | Not established; every Skip test now asserts its POST, so the next red names it. No chunk |
 | T42 | #150, the paid probe re-checked by hand | The operator's (86's checklist) |
@@ -353,6 +358,10 @@ What the code already settles, with their evidence.
 
 ## What waits for the owner
 
+**As of 2026-11-29:** the cap and `staging-repeated` were ratified, "your library" stays and
+the count stays five (`.prawduct/owner-rulings.md`, 2026-11-25, rulings 1, 4 and 5); Q1 and
+Q3 have no answer, and 81 and 84 moved to the next plan. The questions as they were asked:
+
 Each was checked against `.prawduct/owner-rulings.md` (2026-11-19 and 2026-11-20); none has
 a ruling. Asked once, together, as the advisor recommends.
 
@@ -368,7 +377,8 @@ a ruling. Asked once, together, as the advisor recommends.
 - **Contract 1.3.0's cap:** ratify the cap of 32 outputs and 32 label outputs per client
   heartbeat as a second bounded exception to "a minor is additive" (`player-contract.md` §
   Versioning), or have the cap wait for a major? `contract-v1.3.0` is not cut until this is
-  answered (the 2026-11-13 ruling: the owner approves a contract tag). Nothing in this plan
+  answered (the owner approves a contract tag; this cited a 2026-11-13 ruling, which that
+  entry does not state, and the owner approved this tag on 2026-11-25). Nothing in this plan
   assumes the answer. → 82. The Player plan's Chunk 07 (its pin to 1.3.0) waits for the
   same answer, the tag, and 87.
 - **Possibly, `staging-repeated`:** if 87 finds that 1.2.0's prose did not already oblige a
@@ -404,7 +414,8 @@ a ruling. Asked once, together, as the advisor recommends.
   because the walls answer carries no report problem. Chunk 72 puts that problem on the
   walls answer.
 - **2026-11-20 (Chunk 70), what batching did and did not buy:** the Library answers a set of
-  works in five store reads where it sent about ten a work. Measured in-process on one
+  works in five store reads, six when any of them has an artist, where it sent about ten a
+  work. Measured in-process on one
   loaded machine, old and new taking turns: a reconcile with nothing to fix went from 629 to
   250 ms at 2,000 works on four walls and from 3,454 to 1,534 ms at 5,000 on twelve. The
   cadence (every sixth scheduler pass) is left as it is: what remains of a pass is outside
@@ -414,6 +425,33 @@ a ruling. Asked once, together, as the advisor recommends.
   the pool's one runner with a browser crashed renderers under load (counted by the
   integrator across its passes). Delegates and the integrator run with no fallback; a red
   that is only a renderer crash is rerun once by file and counted.
+- **2026-11-25 (Chunk 89), the preview fetches' own bound:** at most
+  `PREVIEW_FETCHES_AT_ONCE` (48, eight looks' worth) run at once across the process, the
+  rest waiting in order; a second look at a picture already being fetched joins that fetch
+  (`arrt/src/arrt/library/services/look.py`). Measured before: 8 looks meant 48 fetches, 16
+  meant 96. Left outside the bound: `LookService.picture` on HTTP threads, a Get's previews
+  through `PreviewCache.store`, and a preview's size checked after its bytes arrive.
+- **2026-11-25 (Chunk 72), the read scope kept across report-file reads:** the health and
+  Players answers read the walls' and Players' report files inside the catalogue's read
+  scope, so the files and the rows are of one reading. Cost: every catalogue writer waits
+  for those file reads on each health answer; measured at integration with 12 walls and 6
+  Players on the pool, the health answer held the store a median of 1.07 ms and a writer
+  waited a median of 0.87 ms. The owner may veto.
+- **2026-11-25 (Chunk 73), the search record's index replaced:**
+  `source_searches_by_provider` is dropped and `source_searches_counted` created, because
+  the hit rate reads `images`; the generation is unchanged, and an older release opening
+  the file builds its own index again (`data-model.md` § SourceSearch)
+  answers). Accepted at integration on the measured first-open cost.
+- **2026-11-25 (Chunk 88, as finished), a refused report is remembered in memory only:** a
+  restart forgets it, because 1.3.0 § Transport says the server writes nothing of a refused
+  report; a durable note would contradict the frozen wording. Cost: after a restart such a
+  Player reads as its last accepted report says until its next report is refused, which a
+  Player at 1.3.0 sends only when its report changes or it restarts (`clients.md`). The
+  owner may veto; a durable record would need a later minor to reword § Transport.
+- **2026-11-25 (Chunks 87 and 82), `staging-repeated`:** 1.2.0's prose did not oblige a
+  reader to refuse a repeated staging entry, so 1.3.0's must-refuse row is a narrowing; the
+  owner ratified it with the cap (ruling 1 of 2026-11-25), and Arrt Player's reader refuses
+  it from its pin to `contract-v1.3.0`.
 
 ## Chunks
 
@@ -719,12 +757,13 @@ a ruling. Asked once, together, as the advisor recommends.
 
 - **Type:** code
 - **Closes:** the bound Chunk 68 removed without replacing (§ Decisions made mid-build).
-- **Found at HEAD:** `arrt/src/arrt/library/discovery/look.py` opens up to `INLINED` (6)
+- **Found at HEAD:** `arrt/src/arrt/library/services/look.py` (this said
+  `library/discovery/look.py`, a path that does not exist) opens up to `INLINED` (6)
   preview fetches for each look, each reading up to the preview ceiling into memory, on an
   executor of the look's own that is shut down without waiting, so a fetch past the look's
   deadline runs on; nothing bounds how many run across looks. Before Chunk 68 the shared
   pool of eight threads bounded concurrent looks; MCP's pool is now sixteen.
-- **Owns:** `arrt/src/arrt/library/discovery/look.py`, its tests, and
+- **Owns:** `arrt/src/arrt/library/services/look.py`, its tests, and
   `arrt/src/arrt/services/threads.py` only if the bound belongs beside the pools.
 - **Deliverables:**
   - Measure first: with N looks in flight against a source whose previews never finish,
@@ -782,8 +821,11 @@ a ruling. Asked once, together, as the advisor recommends.
   - A wall whose feed is held back for its size is a trouble (a new kind, `feed`, its
     subject the wall), named on Status in the household's words with what to do, linking to
     the wall, counted on the top bar and the System badge; it clears when the wall's feed is
-    next published. Since the record is in memory, the first scheduler pass after a start
-    (which reconciles) finds it again; the trouble says nothing it cannot know.
+    next published. Since the record is in memory, a start begins with none, and a wall is
+    found again only when a roll or a reconcile next tries its feed and is refused (as
+    built; this said the first scheduler pass after a start finds it, which is not so: a
+    reconcile with nothing to change does not try the feed); the trouble says nothing it
+    cannot know.
   - A changed Wikidata item wakes the acquisition queue.
   - The disk-fault words come from one table the set is derived from, or the words are
     looked up with a sentence for an errno that has none; never a `KeyError`.
@@ -1099,7 +1141,9 @@ a ruling. Asked once, together, as the advisor recommends.
 
 - **Type:** code
 - **Closes:** T19, T18.
-- **Found at HEAD:** 16 files under `arrt/tests/browser/` read `datetime.now` or
+- **Found at HEAD:** 16 files under `arrt/tests/browser/` (as built, seven tests whose
+  assertion reads a date or an age carry the fixed-instant marker, in four files, counted
+  2026-11-29; 79's report said five) read `datetime.now` or
   `time.time()` to seed what they serve (11 sites in `test_walls_last_and_next.py`, the
   file of #442's flake); the browser tests run against a real server process.
   `build_large_catalogue` (`arrt/tests/conftest.py`) seeds 4,000 works one by one for
@@ -1150,6 +1194,9 @@ a ruling. Asked once, together, as the advisor recommends.
 
 ### Chunk 81: Four norm texts, and the delegate-verification count
 
+- **Outcome (2026-11-29, recorded by 85):** moved to the next plan (`dropped:`). Q1 had no
+  answer. The count was ruled on 2026-11-25: "runs all five" stays
+  (`.prawduct/owner-rulings.md`, ruling 5), so `project-preferences.md` is unchanged.
 - **Type:** doc-only (one test)
 - **Closes:** T36, T37, as ruled.
 - **Found at HEAD:** `.prawduct/artifacts/project-preferences.md` says each project selects
@@ -1179,6 +1226,9 @@ a ruling. Asked once, together, as the advisor recommends.
 
 ### Chunk 82: Contract 1.3.0 frozen beside the others
 
+- **Outcome (2026-11-25):** the owner ratified the cap and `staging-repeated` (ruling 1 of
+  2026-11-25) and approved the tag; `contract-v1.3.0` was cut on `20970bf4`, and this chunk
+  froze `contract/released/1.3.0/` from it, `release_tags` green by hand.
 - **Type:** code
 - **Closes:** T38: the 2b record's "cut `contract-v1.3.0` on the merge commit and freeze it in
   the next plan's first commit", which could not be first because the tag is not cut.
@@ -1203,8 +1253,9 @@ a ruling. Asked once, together, as the advisor recommends.
   suite whole (new tracked files); `release_tags` by hand.
 - **Model:** Sonnet-class, high: a tool that exists, run once on a tag.
 - **Waits for:** 87 (1.3.0's last changes before the tag); the owner: the cap, and
-  `staging-repeated` if 87 puts it; then the operator: the `contract-v1.3.0` tag (the
-  2026-11-13 ruling: the owner approves a contract tag). The Player plan's Chunk 07 moves its
+  `staging-repeated` if 87 puts it; then the operator: the `contract-v1.3.0` tag (the owner
+  approves a contract tag: approved for this one on 2026-11-25; the 2026-11-13 entry once
+  cited here does not state it). The Player plan's Chunk 07 moves its
   pin once the tag exists.
 
 ### Chunk 83: "Your library" in what a person reads
@@ -1227,6 +1278,8 @@ a ruling. Asked once, together, as the advisor recommends.
 
 ### Chunk 84: What a household sets, and where (Q3)
 
+- **Outcome (2026-11-29, recorded by 85):** moved to the next plan (`dropped:`): Q3 had no
+  answer.
 - **Type:** doc-only until ruled
 - **Closes:** T39, as ruled.
 - **Found at HEAD:** `contract/schemas/manifest.v2.schema.json` carries label facts, viewing
