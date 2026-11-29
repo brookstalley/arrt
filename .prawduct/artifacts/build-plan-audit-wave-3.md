@@ -44,7 +44,7 @@ governed_by:
   - artifact: information-architecture
     dispositions:
       - "the *arr layout and the toolbar's rules (Select last on the right, ruling 6 of 2026-11-19) → conforms: 71 shortens Artworks' chrome on a phone without moving Select or removing a control"
-      - "the vocabulary (the Library) → ruling needed: whether 'your library' in about 31 client strings takes the capital; 83 waits for it"
+      - "the vocabulary (the Library) → conforms by ruling: 'your library' stays in lower case (owner-rulings.md, 2026-11-25, ruling 4); 83 is done by that ruling with no change"
   - artifact: security-model
     dispositions:
       - "outside text reaches the page as text → conforms: 71 draws the server's refusal sentence as text"
@@ -320,7 +320,7 @@ What the code already settles, with their evidence.
 | T17 | Direct clock reads in Programming's modules (2b's left-open list) | 76 |
 | T18 | The prototype-scale test's `build_large_catalogue` (2b Chunk 43) | 79 |
 | T19 | Browser tests that seed a time from `datetime.now` (#438's remainder) | 79, after its own measurement |
-| T20 | About 28 client strings say "your library" (for the owner) | 83, waits for the owner |
+| T20 | About 28 client strings say "your library" (for the owner) | 83: ruled 2026-11-25, they stay; nothing to change |
 | T21 | The run's not-found page draws the router's words | 71 |
 | T22 | `walls.js` joins `waiting_for` from `/api/health` | 67 |
 | T23 | A guard for fixtures that write a wall's report for a wall no Player shows (2b Chunk 63) | 77 |
@@ -1260,6 +1260,9 @@ a ruling. Asked once, together, as the advisor recommends.
 
 ### Chunk 83: "Your library" in what a person reads
 
+- **Outcome (2026-11-25, recorded by 85):** done by the owner's ruling, with no change: the
+  strings stay in lower case (`.prawduct/owner-rulings.md`, 2026-11-25, ruling 4), and
+  `arrt/tests/unit/test_client_vocabulary.py` is unchanged.
 - **Type:** code
 - **Closes:** T20, as ruled.
 - **Found at HEAD:** "your library" occurs 31 times in 13 files under
