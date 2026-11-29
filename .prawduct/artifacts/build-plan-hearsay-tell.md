@@ -171,6 +171,11 @@ curated schemes (Heresay #47). They get a plan of their own then, and
   - 2026-11-26 (builder): a queue file that is damaged or of another format is never replaced (it may hold unsent items): every write is refused and counted. A failed or full queue logs once when it starts and once when it ends, not per document.
   - 2026-11-26 (**owner ruled**, `owner-rulings.md`): the Art Institute's reader asked for `fields=id,image_id`, so the record told was two ids and a licence block (measured on object 27992). It now asks for the whole record, still one GET.
   - 2026-11-29 (**owner ruled**, `owner-rulings.md`): Hearsay was renamed Heresay as a hard cutover, with no old name on the wire, so 0.2.1 could no longer reach production. Arrt moved to the current client (on 2026-11-29 `heresay-client` 0.8.0, contract 1.7) before Chunk 02, and its own names followed: `arrt.library.heresay`, `arrt.persistence.heresay_outbox`, `ART_ROOT/heresay/`, the `heresay` command and `heresay.*` log events. The fetch and search bodies are the same bytes in both clients (Heresay's session, checked against its release), so no queued item changes. No queue had been written outside the tests, so nothing moves from `ART_ROOT/hearsay/`. The branch and this plan keep their names (`feat/hearsay-tell`), which the plan's records and the merged PR #455 cite.
+  - 2026-11-29 (builder): a search's results are read off the museum's response for each request (the label's `results`), not paired with the plugin's answer. The owner's words were "query and response are fine", and Arrt tells "the museum's response" (`owner-rulings.md`, ruling 3). The plugin's answer is filtered (the Art Institute drops a record with no image or no dimensions), so pairing would tell less than the museum returned. Reading per request also settles attribution across several requests with no guesswork. A search plugin whose museum returns ids without titles (the Met) is Chunk 03's to settle.
+  - 2026-11-29 (builder): a POST whose JSON body is the structured query is told with an empty `query` and the body whole as `scope`. The museum received no query text, and Heresay matches exactly on provider, query and scope.
+  - 2026-11-29 (builder): the Art Institute's surname check (`_names_one_artist`, `limit: 0`) is not told. Its answer is names and counts, not records, and told as a search it would read as one that found nothing.
+  - 2026-11-29 (builder): results left out (no URL, no title, past 100) are named in `degradation` as `{"arrt_left_out": {"returned": N, ...}}`, as well as counted, so a reader of the search knows the museum returned more than the results kept. *Mine.*
+  - 2026-11-29 (builder): Chunk 02 was built before Wave 3 merged, as Chunk 01 was. Its edit to `loading.py` is two lines that Wave 3 does not touch: `find_images` and `browse` run inside `searching`.
 - **Level: High** for the intake, and Medium for the tap's redirect handling,
   which is settled only by building it against the Art Institute. Chunk 01's
   verify-api questions are answered (2026-11-25, Heresay's session from its `api-contract.md` Tell, and the
@@ -219,22 +224,29 @@ curated schemes (Heresay #47). They get a plan of their own then, and
 - **Searches.** The query must be what the museum received, and only the plugin
   knows that. The host's `ImageQuery` is Arrt's request to the plugin, and each
   plugin turns it into its own museum query: URL parameters, an Elasticsearch body,
-  or SPARQL. So the query is read off the request:
-  - A plugin's label marks its search requests `search`.
-  - It names how the query text and the scope are read from that request (a URL
-    parameter, or the POST body).
-  - The tap captures them as the request goes out.
-  - The host's wrapper around `find_images` and `browse` (`loading.py`) pairs those
-    requests with the call's answer, and queues one Search per museum search request.
-    A call that ends with no answer, empty or failed, is queued too.
-  - Each result carries its rank, URL and title.
-  - A fetch made while that call runs carries a link to the search's queue row. The
-    sender turns the link into Heresay's id.
-  - **Open, settled by building it (Level Medium for this part):** how results are
-    attributed when one call makes several search requests (paging, or the Art
-    Institute's surname recovery). *Inferred default:* each result goes to the
-    request whose response it came from, and the host never splits a merged list by
-    guesswork. A result it cannot attribute is counted and not told.
+  or SPARQL. So the query is read off the request, and the results off the
+  museum's response:
+  - A plugin's label answers `TellSearch` for a search request. It names the URL
+    parameter that holds the query text, and a `results` reader that turns the
+    museum's parsed response into the results it returned, in its own order.
+  - The tap reads the query and the scope off the request as it goes out: the named
+    parameter is the query, and the other parameters, or a JSON body whole, are the
+    scope. A POST body with no query text is told with an empty query. A query over
+    Heresay's 2,000 characters is not told, never cut.
+  - The tap queues one Search per labelled request, when its response ends. A
+    search the museum answered with an error status, or that failed on the way, is
+    queued with that error and no results. One the host stopped waiting for is
+    queued when the museum does answer.
+  - Each result carries its rank (the museum's place for it, from 0), URL, title
+    and score. A result without a URL or a title is left out, as are results past
+    Heresay's 100. What was left out is counted in the log and named in the
+    search's `degradation`, under `arrt_left_out`.
+  - The host's wrapper around `find_images` and `browse` (`loading.py`) marks the
+    call (`arrt.library.heresay.calls`). A fetch made during it carries a link to
+    the latest search that call queued. The sender turns the link into Heresay's id.
+  - **Attribution when one call makes several search requests is exact:** each
+    request is told with its own response's results, so nothing is split by
+    guesswork.
 
 ### The queue (`ART_ROOT/heresay/outbox.sqlite`, its own file)
 
@@ -336,14 +348,15 @@ sender, the owner's inspection, the health line, and #454):
 ### Chunk 02: Searches
 
 - **Description:**
-  - Search labels and the query reader for the Art Institute, whose POST body is the
-    structured query.
-  - The `loading.py` wrapper queues one Search per museum search request, with the
-    query exactly as sent, including an empty or failed one.
-  - Fetches made during the call carry the search's link.
+  - Search labels and the results readers for the Art Institute, whose POST body is
+    the structured query.
+  - The tap queues one Search per labelled museum search request, with the query
+    exactly as sent, including an empty or failed one (§ Design, Searches).
+  - The `loading.py` wrapper marks each `find_images` and `browse` call, and fetches
+    made during it carry the search's link.
 - **Depends on:** Chunk 01
-- **Deliverables:** search items in the queue and their links from fetches, in the
-  `loading.py` wrapper.
+- **Deliverables:** search items in the queue, queued by the tap, and their links
+  from fetches, marked by the `loading.py` wrapper.
 - **Tests:**
   - One search with results, one with none, one that failed, and one past its deadline.
   - The told query and scope equal the bytes the museum's request carried, compared
@@ -370,6 +383,11 @@ sender, the owner's inspection, the health line, and #454):
   - The National Gallery of Art's CSV downloads are labelled not told, with the reason
     (Heresay #47) beside the label.
   - The Wikidata registry gets the transport and its label.
+  - **Before labelling a search whose URL carries a credential:** a search's scope is
+    every URL parameter but its query, so a key in the URL would be told. Settle how
+    a label leaves such a parameter out, and test that no labelled request's scope
+    carries a configured key. *Mine, from Chunk 02's review: no plugin's search
+    carries one today.*
 - **Depends on:** Chunk 01; after Chunk 02, because both edit the plugins.
 - **Deliverables:** labels for nine plugins and the registry.
 - **Tests:**

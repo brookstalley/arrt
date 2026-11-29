@@ -90,6 +90,7 @@ from arrt.library.discovery.images import (
     LinkGone,
     offers_images,
 )
+from arrt.library.heresay.calls import searching
 from arrt.library.sources.names import declare_museums, museum_name
 from arrt.library.sources.plugin import API_VERSION, Declined, SourceContext, SourceParts, SourcePlugin
 from arrt.library.sources.reading import FetchLocator, Reader
@@ -1042,7 +1043,8 @@ class _ContainedFinder:
         # answer of the plugin's, so nothing counts or resets.
         admitted = self._calls.admit("find_images")
         try:
-            self._calls.run("find_images", self._deadlines.finder, ask, admitted=admitted)
+            # Inside `searching`, so a record the plugin reads for this search is told as made for it.
+            self._calls.run("find_images", self._deadlines.finder, lambda: searching(ask), admitted=admitted)
         except _DeadlinePassed as passed:
             _pass_heard(self._plugin, unasked=True)
             failure: Exception = ImageSearchFailure(_past_deadline(self._plugin, "find_images", passed, self._tally))
@@ -1141,7 +1143,9 @@ class _ContainedCollection:
     def browse(self, queries: Sequence[BrowseQuery], *, per_query: int) -> Sequence[OfferedGroup]:
         try:
             groups = self._calls.run(
-                "browse", self._deadlines.browse, lambda: _groups(self._inner.browse(queries, per_query=per_query))
+                "browse",
+                self._deadlines.browse,
+                lambda: searching(lambda: _groups(self._inner.browse(queries, per_query=per_query))),
             )
         except _DeadlinePassed as passed:
             raise CollectionBrowseFailure(_past_deadline(self._plugin, "browse", passed, self._tally)) from None

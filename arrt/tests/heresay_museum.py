@@ -21,9 +21,16 @@ PAGE_URL = "https://www.artic.edu/artworks/27992/a-sunday-on-la-grande-jatte-188
 INSTANT = datetime(2026, 11, 26, 5, 0, tzinfo=UTC)
 
 
-def plugin_on(outbox: Outbox, handler, *, label=artic.tells):
+def plugin_on(outbox: Outbox, handler, *, label=artic.tells, monotonic=None):
     """The Art Institute's parts, as the host builds them, on a tap over `handler`."""
-    tap = TellingTransport(source="artic", label=label, outbox=outbox, inner=httpx.MockTransport(handler), now=lambda: INSTANT)
+    tap = TellingTransport(
+        source="artic",
+        label=label,
+        outbox=outbox,
+        inner=httpx.MockTransport(handler),
+        now=lambda: INSTANT,
+        **({} if monotonic is None else {"monotonic": monotonic}),
+    )
     parts = artic.PLUGIN.create(
         SourceContext(
             environ={"ARTIC_USER_AGENT": "arrt-test (test@example.org)"},

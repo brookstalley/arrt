@@ -39,6 +39,7 @@ but it is a correctness detail now and not a guard, and reading it as a guard is
 what this paragraph exists to prevent.
 """
 
+import json
 import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
@@ -62,11 +63,13 @@ from arrt.library.sources import (
     OfferedGroup,
     OutgoingRequest,
     RightsStatus,
+    SearchHit,
     SourceClass,
     SourceContext,
     SourceParts,
     SourcePlugin,
     TellFetch,
+    TellSearch,
 )
 
 log = logging.getLogger(__name__)
@@ -869,22 +872,97 @@ def _create(context: SourceContext) -> SourceParts | Declined:
 #: The path of one object's record in the API, the address `ArticReader` reads.
 _RECORD_PATH: Final[re.Pattern[str]] = re.compile(r"/api/v1/artworks/\d+")
 
+#: The path of the collection's search, which `ArticFinder` asks with a GET and
+#: `ArticCollectionBrowse` with a POST.
+_SEARCH_PATH: Final[str] = urlsplit(_SEARCH_URL).path
 
-def tells(request: OutgoingRequest) -> TellFetch | None:
-    """Which requests Heresay is told of: a GET of one object's record, as the museum's own (`world`).
 
-    Its address names the object and the fields asked for, and none of the words
-    a curator or a run supplied, so it says nothing of this deployment. The
-    search (`/artworks/search`) is not a record, and the IIIF host's images and
-    previews are not text.
-    """
-    if request.method != "GET":
+def _result_url(entry: Mapping[str, Any]) -> str | None:
+    """The address a search result names, as an instance would record it (`_instance`)."""
+    if link := _text(entry.get("api_link")):
+        return link
+    identifier = entry.get("id")
+    if isinstance(identifier, int) and not isinstance(identifier, bool):
+        return f"{_OBJECT_URL}/{identifier}"
+    return None
+
+
+def _hit(entry: object, score: object) -> SearchHit | None:
+    """One record a search returned, as the museum gave it, or `None` for a place that holds no record."""
+    if not isinstance(entry, dict) or (url := _result_url(entry)) is None:
         return None
+    return SearchHit(url=url, title=_text(entry.get("title")) or None, score=_number(score))
+
+
+def _search_results(answer: object) -> list[SearchHit | None]:
+    """What the per-work search returned: its `data` array, in the museum's order."""
+    data = answer.get("data") if isinstance(answer, dict) else None
+    if not isinstance(data, list):
+        return []
+    return [_hit(entry, entry.get("_score") if isinstance(entry, dict) else None) for entry in data]
+
+
+def _browse_results(answer: object) -> list[SearchHit | None]:
+    """What a browse returned: each facet's hits, facet by facet in the order the response gives them.
+
+    The response groups its records by facet, and has no one ranking across
+    them, so the museum's own order is the order told.
+    """
+    if not isinstance(answer, dict):
+        return []
+    hits: list[SearchHit | None] = []
+    for bucket in _buckets(answer, _FACET_AGG).values():
+        if isinstance(bucket, dict):
+            # The record is a hit's `_source`, and its score sits beside it.
+            hits.extend(_hit(row.get("_source"), row.get("_score")) if isinstance(row, dict) else None for row in _hits(bucket))
+    return hits
+
+
+def _browses_holdings(body: bytes) -> bool:
+    """Whether a POST's body asks for the works each facet holds (`_holdings`), and not for names only."""
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        return False
+    aggs = parsed.get("aggs") if isinstance(parsed, dict) else None
+    return isinstance(aggs, dict) and _FACET_AGG in aggs
+
+
+def _search_label(request: OutgoingRequest) -> TellSearch | None:
+    """How a request to the collection's search is told: the per-work GET, a browse's POST, or not at all."""
+    if request.method == "GET":
+        return TellSearch(results=_search_results, query_param="q")
+    if request.method == "POST" and _browses_holdings(request.body):
+        return TellSearch(results=_browse_results)
+    return None
+
+
+def tells(request: OutgoingRequest) -> TellFetch | TellSearch | None:
+    """Which requests Heresay is told of: one object's record, and the collection's searches.
+
+    - **A GET of one object's record** is the museum's own (`world`). Its address
+      names the object, and none of the words a curator or a run supplied, so it
+      says nothing of this deployment.
+    - **The per-work search**, a GET whose `q` parameter is the work's title, is a
+      search: `q` is its query and the other parameters its scope.
+    - **A browse**, a POST whose JSON body is the structured query, is a search
+      with no query text: the body is its scope, and each facet's hits are its
+      results.
+    - **The surname check** (`_names_one_artist`) is not told. It asks the same
+      endpoint how many artists a surname reaches, with `limit: 0`, and its answer
+      holds names and counts, not records. Told as a search, it would read as one
+      that found nothing.
+    - The IIIF host's images and previews are not text, and are never told.
+    """
     try:
         parts = urlsplit(request.url)
     except ValueError:
         return None
-    if (parts.hostname or "").lower() == "api.artic.edu" and _RECORD_PATH.fullmatch(parts.path):
+    if (parts.hostname or "").lower() != "api.artic.edu":
+        return None
+    if parts.path == _SEARCH_PATH:
+        return _search_label(request)
+    if request.method == "GET" and _RECORD_PATH.fullmatch(parts.path):
         return TellFetch(audience="world")
     return None
 

@@ -25,6 +25,23 @@ What it holds to:
 - **At most 2 MiB of a document's text is kept**, Heresay's limit. A longer one is
   queued cut, with the characters kept and the characters it had.
 
+**Searches.** A request the label marks `TellSearch` is told as a Search, never
+as a fetch: a record inside a search's response is a search result. What the
+museum was asked is read off the request as it goes out (the URL parameter the
+label names, the other parameters or the JSON body as the scope), so the query
+is told exactly as the museum received it. What it returned is read off its
+response by the label's `results`, request by request, so a call that searches
+several times tells each search with its own results, and nothing is split by
+guesswork. A search the museum answered with an error status, or that failed
+on the way (a timeout, a refused connection), is told with that error and no
+results, because Heresay keeps a failed search apart from one that found
+nothing. Nothing else about the call goes: not why it was asked, nor the work,
+run or request it was asked for, since none of it is on the request. A search
+is told only to Arrt's own audience (`Search.wire()` says `product`).
+
+A record read while the host's search call runs is linked to the latest search
+that call queued (`arrt.library.heresay.calls`).
+
 **Redirects.** httpx follows a redirect by sending the next request through the
 same transport, and nothing on that request says it is a redirect. So a labelled
 request answered with a redirect is remembered by the address it points to, and
@@ -38,28 +55,40 @@ other encoding is not told.
 """
 
 import codecs
+import json
 import logging
 import threading
 import time
+import uuid
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from compression import zstd
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.message import Message
 from email.utils import parsedate_to_datetime
-from typing import Final, Protocol
+from typing import Any, Final, Protocol
 
 import httpx
-from heresay_client import Document, Fetch
+from heresay_client import Document, Fetch, Search, SearchResult
 
-from arrt.library.sources.plugin import OutgoingRequest, TellFetch
-from arrt.persistence.heresay_outbox import Kind, Outbox
+from arrt.library.heresay import calls
+from arrt.library.sources.plugin import OutgoingRequest, SearchHit, TellFetch, TellSearch
+from arrt.persistence.heresay_outbox import Kind, Outbox, Put
 
 log = logging.getLogger(__name__)
 
 #: The most of one document's text Heresay keeps, in bytes of UTF-8. Past it a
 #: document is sent cut, and Heresay marks it so and never reads it as the record.
 TEXT_CAP_BYTES: Final[int] = 2 * 1024 * 1024
+
+#: The longest query Heresay keeps, in characters. A longer one is not told,
+#: since a query cut short is a query the museum never received.
+QUERY_CAP_CHARS: Final[int] = 2000
+
+#: The most results one told search carries, Heresay's limit. Past it the rest
+#: are dropped, and the search says so in its `degradation`.
+RESULTS_CAP: Final[int] = 100
 
 #: The statuses on a labelled request that mean the museum says the record is gone.
 _GONE: Final[frozenset[int]] = frozenset({404, 410})
@@ -72,7 +101,51 @@ _REDIRECTS_REMEMBERED: Final[int] = 256
 
 
 class Label(Protocol):
-    def __call__(self, request: OutgoingRequest, /) -> TellFetch | None: ...
+    def __call__(self, request: OutgoingRequest, /) -> TellFetch | TellSearch | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class _Asked:
+    """A labelled search as it went out: what the museum was asked, and when."""
+
+    label: TellSearch
+    query: str
+    scope: dict[str, Any]
+    retrieved_at: datetime
+    #: The monotonic clock when it went out, for its duration.
+    started: float
+
+
+class _NotTold(Exception):
+    """A labelled search the tap cannot tell as the museum received it."""
+
+
+def _asked_of(request: OutgoingRequest, label: TellSearch) -> tuple[str, dict[str, Any]]:
+    """The query and the scope, read off the request exactly as it was sent."""
+    url = httpx.URL(request.url)
+    params: dict[str, Any] = {}
+    for name in url.params:
+        values = url.params.get_list(name)
+        params[name] = values[0] if len(values) == 1 else values
+    query = ""
+    if label.query_param is not None:
+        found = params.pop(label.query_param, None)
+        if not isinstance(found, str):
+            raise _NotTold(f"the request carries no single {label.query_param!r} parameter")
+        query = found
+    if request.body:
+        if params:
+            raise _NotTold("the request carries both a body and parameters, so no one of them is its scope")
+        try:
+            body = json.loads(request.body)
+        except ValueError as exc:
+            raise _NotTold(f"the request's body is not JSON ({exc})") from None
+        if not isinstance(body, dict):
+            raise _NotTold(f"the request's body is a JSON {type(body).__name__}, not an object")
+        params = body
+    if len(query) > QUERY_CAP_CHARS:
+        raise _NotTold(f"the query is {len(query)} characters, past Heresay's {QUERY_CAP_CHARS}")
+    return query, params
 
 
 def is_text(content_type: str | None) -> bool:
@@ -278,13 +351,22 @@ class TellingTransport(httpx.BaseTransport):
         self._monotonic = monotonic
         self._lock = threading.Lock()
         # Where a labelled request's redirect points: (first address, label, when).
-        self._redirects: dict[str, tuple[str, TellFetch, float]] = {}
+        self._redirects: dict[str, tuple[str, TellFetch | _Asked, float]] = {}
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         followed = self._followed(url)
         url_requested, tell = followed if followed is not None else (url, self._labelled(request))
-        response = self._inner.handle_request(request)
+        try:
+            response = self._inner.handle_request(request)
+        except httpx.TransportError as exc:
+            # A search that failed on the way was still asked, and Heresay keeps
+            # a failed search apart from one that found nothing. A record that
+            # never arrived is not told (see the module's docstring).
+            if isinstance(tell, _Asked):
+                asked, error = tell, f"{type(exc).__name__}: {exc}"
+                self._guarded(lambda: self._queue_search(asked, error=error))
+            raise
         if tell is not None:
             try:
                 self._tap(request, response, url_requested, tell)
@@ -299,17 +381,36 @@ class TellingTransport(httpx.BaseTransport):
             extra={"event": "heresay.not_copied", "source": self._source, "error": repr(exc)},
         )
 
-    def _tap(self, request: httpx.Request, response: httpx.Response, url_requested: str, tell: TellFetch) -> None:
-        """Remember a redirect, queue a gone record, or copy a text body as it is read."""
+    def _guarded(self, step: Callable[[], None]) -> None:
+        try:
+            step()
+        except Exception as exc:  # noqa: BLE001  # prawduct:allow prawduct/broad-except -- never fails the fetch
+            self._dropped(exc)
+
+    def _not_told(self, reason: str) -> None:
+        """A labelled search that cannot be told as it was: not told, and the search goes on."""
+        log.info(
+            "a search a plugin labels cannot be told as the museum received it, so it is not told",
+            extra={"event": "heresay.search_not_told", "source": self._source, "reason": reason},
+        )
+
+    def _tap(self, request: httpx.Request, response: httpx.Response, url_requested: str, tell: TellFetch | _Asked) -> None:
+        """Remember a redirect, queue a gone record or a failed search, or copy a text body as it is read."""
         url = str(request.url)
         if response.is_redirect and "location" in response.headers:
             self._remember(str(request.url.join(response.headers["location"])), url_requested, tell)
             return
-        if response.status_code in _GONE:
+        if isinstance(tell, _Asked) and not response.is_success:
+            status = response.status_code
+            self._queue_search(tell, error=f"HTTP {status} {httpx.codes.get_reason_phrase(status)}")
+            return
+        if isinstance(tell, TellFetch) and response.status_code in _GONE:
             self._queue_gone(url_requested, url, response.status_code, tell)
             return
         content_type = response.headers.get("content-type", "")
         if not (response.is_success and is_text(content_type)):
+            if isinstance(tell, _Asked):
+                self._not_told(f"the museum answered with {content_type or 'no content type'}, not a document")
             return
         # A response already read inside the transport (a test's, or one a
         # wrapping transport read) is never iterated again by the client, and its
@@ -323,7 +424,10 @@ class TellingTransport(httpx.BaseTransport):
         last_modified = _http_date(response.headers.get("last-modified"))
 
         def ended(read: _Copy) -> None:
-            self._queue_read(url_requested, url, read, media, tell, etag=etag, last_modified=last_modified)
+            if isinstance(tell, _Asked):
+                self._queue_answered(tell, read)
+            else:
+                self._queue_read(url_requested, url, read, media, tell, etag=etag, last_modified=last_modified)
 
         if read_already:
             copy.feed(response.content)
@@ -337,13 +441,14 @@ class TellingTransport(httpx.BaseTransport):
 
     # -- the label ------------------------------------------------------------
 
-    def _labelled(self, request: httpx.Request) -> TellFetch | None:
+    def _labelled(self, request: httpx.Request) -> TellFetch | _Asked | None:
         try:
             body = request.content
         except httpx.RequestNotRead:
             body = b""
+        outgoing = OutgoingRequest(method=request.method, url=str(request.url), body=body)
         try:
-            tell = self._label(OutgoingRequest(method=request.method, url=str(request.url), body=body))
+            tell = self._label(outgoing)
         except Exception as exc:  # noqa: BLE001  # prawduct:allow prawduct/broad-except -- a raising label is not told
             # A label is plugin code, asked of every request; its bug must not fail the museum fetch.
             log.warning(
@@ -351,15 +456,22 @@ class TellingTransport(httpx.BaseTransport):
                 extra={"event": "heresay.label_failed", "source": self._source, "error": repr(exc)},
             )
             return None
-        if tell is not None and not isinstance(tell, TellFetch):
+        if tell is not None and not isinstance(tell, TellFetch | TellSearch):
             log.warning(
-                "a plugin's label answered something other than a TellFetch, so its request is not told",
+                "a plugin's label answered something other than a TellFetch or a TellSearch, so its request is not told",
                 extra={"event": "heresay.label_failed", "source": self._source, "error": repr(tell)},
             )
             return None
+        if isinstance(tell, TellSearch):
+            try:
+                query, scope = _asked_of(outgoing, tell)
+            except _NotTold as reason:
+                self._not_told(str(reason))
+                return None
+            return _Asked(label=tell, query=query, scope=scope, retrieved_at=self._now(), started=self._monotonic())
         return tell
 
-    def _remember(self, location: str, url_requested: str, tell: TellFetch) -> None:
+    def _remember(self, location: str, url_requested: str, tell: TellFetch | _Asked) -> None:
         with self._lock:
             now = self._monotonic()
             for stale in [k for k, (_, _, at) in self._redirects.items() if now - at > _REDIRECT_WAIT_SECONDS]:
@@ -368,7 +480,7 @@ class TellingTransport(httpx.BaseTransport):
                 del self._redirects[next(iter(self._redirects))]
             self._redirects[location] = (url_requested, tell, now)
 
-    def _followed(self, url: str) -> tuple[str, TellFetch] | None:
+    def _followed(self, url: str) -> tuple[str, TellFetch | _Asked] | None:
         with self._lock:
             remembered = self._redirects.pop(url, None)
         if remembered is None or self._monotonic() - remembered[2] > _REDIRECT_WAIT_SECONDS:
@@ -402,7 +514,7 @@ class TellingTransport(httpx.BaseTransport):
             last_modified=last_modified,
             document=Document(text=copy.text, mime_type=media),
         )
-        self._outbox.put(Kind.FETCH, source=self._source, payload=fetch.wire())
+        self._outbox.put(Kind.FETCH, source=self._source, payload=fetch.wire(), search_key=calls.linked())
 
     def _queue_gone(self, url_requested: str, url_final: str, status: int, tell: TellFetch) -> None:
         fetch = Fetch(
@@ -414,7 +526,69 @@ class TellingTransport(httpx.BaseTransport):
             outcome="failed",
             reason=f"HTTP {status} {httpx.codes.get_reason_phrase(status)}",
         )
-        self._outbox.put(Kind.FETCH, source=self._source, payload=fetch.wire())
+        self._outbox.put(Kind.FETCH, source=self._source, payload=fetch.wire(), search_key=calls.linked())
+
+    def _queue_answered(self, asked: _Asked, copy: _Copy) -> None:
+        """A search the museum answered: its results, read off the response by the label."""
+        if copy.cut:
+            self._not_told(f"the museum's answer is past the {TEXT_CAP_BYTES}-byte cap, so its results cannot all be read")
+            return
+        try:
+            answer = json.loads(copy.text)
+        except ValueError as exc:
+            self._not_told(f"the museum's answer is not JSON ({exc})")
+            return
+        try:
+            hits = list(asked.label.results(answer))
+        except Exception as exc:  # noqa: BLE001  # prawduct:allow prawduct/broad-except -- a results reader is plugin code
+            log.warning(
+                "a plugin's search results could not be read, so its search is not told",
+                extra={"event": "heresay.label_failed", "source": self._source, "error": repr(exc)},
+            )
+            return
+        self._queue_search(asked, hits=hits)
+
+    def _queue_search(self, asked: _Asked, *, hits: Sequence[SearchHit | None] = (), error: str | None = None) -> None:
+        """Queue one search with the results Heresay takes, and say what was left out."""
+        results: list[SearchResult] = []
+        unreadable = untitled = past_cap = 0
+        for place, hit in enumerate(hits):
+            if not isinstance(hit, SearchHit) or not hit.url:
+                unreadable += 1
+            elif not hit.title:
+                untitled += 1
+            elif len(results) >= RESULTS_CAP:
+                past_cap += 1
+            else:
+                # The museum's own place for it, from 0, so a dropped result
+                # leaves its gap rather than moving the ones after it up.
+                results.append(SearchResult(rank=place, url=hit.url, title=hit.title, snippet=hit.snippet, score=hit.score))
+        left_out = {
+            name: count for name, count in (("unreadable", unreadable), ("untitled", untitled), ("past_limit", past_cap)) if count
+        }
+        if left_out:
+            log.info(
+                "some results a museum's search returned are not told, since Heresay takes none without a URL and a title, "
+                "and at most %d",
+                RESULTS_CAP,
+                extra={"event": "heresay.results_left_out", "source": self._source, **left_out},
+            )
+        search = Search(
+            reader=self._reader,
+            provider=self._source,
+            query=asked.query,
+            scope=asked.scope,
+            retrieved_at=asked.retrieved_at,
+            results=results,
+            duration_ms=max(0, round((self._monotonic() - asked.started) * 1000)),
+            error=error,
+            # Arrt's own note, under its own name, so a reader of the search
+            # knows the museum returned more than the results kept.
+            degradation={"arrt_left_out": {"returned": len(hits), **left_out}} if left_out else None,
+        )
+        key = str(uuid.uuid4())
+        if self._outbox.put(Kind.SEARCH, source=self._source, payload=search.wire(), key=key) is Put.QUEUED:
+            calls.told(key)
 
 
 def _http_date(value: str | None) -> datetime | None:

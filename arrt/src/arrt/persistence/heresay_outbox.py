@@ -188,8 +188,21 @@ class Outbox:
 
     # -- writing --------------------------------------------------------------
 
-    def put(self, kind: Kind, *, source: str, payload: Mapping[str, Any], search_key: str | None = None) -> Put:
-        """Queue one payload, and say how that ended. Never raises for the file's sake."""
+    def put(
+        self,
+        kind: Kind,
+        *,
+        source: str,
+        payload: Mapping[str, Any],
+        search_key: str | None = None,
+        key: str | None = None,
+    ) -> Put:
+        """Queue one payload, and say how that ended. Never raises for the file's sake.
+
+        `key` is the item's idempotency key, minted here when the caller names
+        none. A caller names it when something it queues later must point at
+        this item: a fetch made for a search carries the search's key.
+        """
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         size = len(body.encode("utf-8"))
         with self._lock:
@@ -200,7 +213,7 @@ class Outbox:
                     return self._ended(Put.FULL, source=source, detail=f"waiting items hold {waiting} bytes of a {self._cap} cap")
                 connection.execute(
                     "INSERT INTO items (key, kind, source, queued_at, payload, size, search_key) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (str(uuid.uuid4()), kind.value, source, self._now().isoformat(), body, size, search_key),
+                    (key or str(uuid.uuid4()), kind.value, source, self._now().isoformat(), body, size, search_key),
                 )
                 connection.commit()
             except (sqlite3.Error, OSError, Unusable) as exc:

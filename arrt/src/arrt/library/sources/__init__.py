@@ -40,11 +40,13 @@ from arrt.library.sources.plugin import (
     Audience,
     Declined,
     OutgoingRequest,
+    SearchHit,
     SourceContext,
     SourceFactory,
     SourceParts,
     SourcePlugin,
     TellFetch,
+    TellSearch,
 )
 from arrt.library.sources.reading import FetchLocator, LocatorKind, Reader
 from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass
@@ -76,12 +78,14 @@ __all__ = [
     "Registry",
     "RegistryUnavailable",
     "RightsStatus",
+    "SearchHit",
     "SourceClass",
     "SourceContext",
     "SourceFactory",
     "SourceParts",
     "SourcePlugin",
     "TellFetch",
+    "TellSearch",
     "manifest_images",
     "manifest_metadata",
 ]

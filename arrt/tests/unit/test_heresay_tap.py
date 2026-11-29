@@ -21,7 +21,7 @@ import pytest
 from heresay_museum import INSTANT, PAGE_URL, RECORD, RECORD_URL, Chunked, answering, plugin_on
 
 from arrt.library.heresay.tap import TEXT_CAP_BYTES, TellingTransport
-from arrt.library.sources import ImageQuery, ImageSearchFailure, OutgoingRequest, TellFetch, artic
+from arrt.library.sources import ImageQuery, ImageSearchFailure, OutgoingRequest, TellFetch, TellSearch, artic
 from arrt.persistence.heresay_outbox import FORMAT, Counts, Kind, Outbox, Put, Unusable
 
 
@@ -290,13 +290,14 @@ SEARCH_ANSWER = json.dumps(
 ).encode()
 
 
-def test_a_search_and_its_response_are_not_told_as_a_fetch(outbox):
+def test_a_search_and_its_response_are_told_as_a_search_and_never_as_a_fetch(outbox):
     parts = plugin_on(outbox, answering(SEARCH_ANSWER))
 
     found = parts.finder.find_images(ImageQuery(title="A Sunday on La Grande Jatte", artist="Georges Seurat"))
 
     assert found
-    assert queued(outbox) == []
+    # The record inside the response is a search result, so nothing is a fetch.
+    assert [item.kind for item in queued(outbox)] == [Kind.SEARCH]
 
 
 def test_a_preview_is_never_told(outbox):
@@ -537,7 +538,7 @@ def test_the_summary_counts_what_waits_by_source_and_kind_with_the_oldest(tmp_pa
     [
         ("GET", RECORD_URL, TellFetch(audience="world")),
         ("GET", "https://api.artic.edu/api/v1/artworks/27992", TellFetch(audience="world")),
-        ("GET", "https://api.artic.edu/api/v1/artworks/search?q=Seurat", None),
+        ("GET", "https://api.artic.edu/api/v1/artworks/search?q=Seurat", TellSearch(artic._search_results, "q")),
         ("POST", "https://api.artic.edu/api/v1/artworks/search", None),
         ("POST", RECORD_URL, None),
         ("GET", "https://www.artic.edu/artworks/27992/a-sunday", None),
@@ -545,5 +546,6 @@ def test_the_summary_counts_what_waits_by_source_and_kind_with_the_oldest(tmp_pa
         ("GET", "https://api.artic.edu.example.org/api/v1/artworks/27992", None),
     ],
 )
-def test_the_art_institute_tells_a_get_of_one_record_and_nothing_else(method, url, told):
+def test_the_art_institute_tells_a_get_of_one_record_as_a_fetch_and_nothing_else(method, url, told):
+    # Its searches are told as searches (`test_heresay_search.py`), never as fetches.
     assert artic.tells(OutgoingRequest(method=method, url=url)) == told

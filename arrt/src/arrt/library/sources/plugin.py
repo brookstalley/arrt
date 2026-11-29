@@ -12,7 +12,7 @@ interface a plugin author reads first, and everything Arrt does with them belong
 to the loader.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal
@@ -116,6 +116,45 @@ class TellFetch:
 
 
 @dataclass(frozen=True, slots=True)
+class SearchHit:
+    """One result a museum's search returned, as a `TellSearch`'s `results` reads it from the response (1.7).
+
+    What the museum said, not what the plugin made of it: a result the plugin
+    would not offer (no image, no dimensions) is still one the search returned.
+    `title` is `None` where the museum gave none; Heresay takes no result without
+    one, so the host drops it from what is told and counts it.
+    """
+
+    url: str
+    title: str | None
+    score: float | None = None
+    snippet: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TellSearch:
+    """A label's answer for a request that searches the museum: tell it as a search (1.7).
+
+    The host reads what the museum was asked off the request itself, so a query
+    is told exactly as the museum received it and never as the plugin's
+    paraphrase. For a request with no body, the query is the URL parameter
+    `query_param` names, and the scope is every other parameter. For a request
+    whose body is a JSON object, the body is the structured query, told whole as
+    the scope, and the query is the `query_param` parameter, or empty when it
+    names none. Anything else is not told.
+
+    `results` reads the museum's parsed JSON response into the results it
+    returned, in the museum's own order, with `None` for a place the museum
+    filled with something that is not a result. It is plugin code, run on a
+    response the plugin is reading anyway; whatever it raises tells nothing of
+    that search, and the search goes on.
+    """
+
+    results: Callable[[object], Sequence[SearchHit | None]]
+    query_param: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class SourceParts:
     """What a loaded plugin provides: any of a finder, a reader, and a collection to browse.
 
@@ -195,11 +234,11 @@ class SourcePlugin:
     #: bounds, because the host stops waiting there.
     deadlines: Mapping[str, float] | None = None
     #: Which of this plugin's requests the host tells Heresay about (1.7): a
-    #: `TellFetch` for a request that reads a record, or `None` for one that is
-    #: not told. A request the label does not mark is never told, so a plugin
+    #: `TellFetch` for a request that reads a record, a `TellSearch` for one that
+    #: searches the museum, or `None` for one that is not told. A request the label does not mark is never told, so a plugin
     #: without one tells nothing. Only a text response is told whatever the label
     #: says: an image, a tile or a preview never is. Static, like `claims`, and
     #: asked of every request the plugin sends on the host's transport, so it
     #: must be cheap. A label that raises tells nothing about that request, and
     #: the request goes on.
-    tells: Callable[[OutgoingRequest], TellFetch | None] | None = None
+    tells: Callable[[OutgoingRequest], TellFetch | TellSearch | None] | None = None
