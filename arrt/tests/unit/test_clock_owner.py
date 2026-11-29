@@ -309,3 +309,16 @@ def test_replacements_made_in_the_other_order_hold_too(the_sources_are, the_mome
     the_sources_are(new_id=lambda: "an-id-the-test-chose")
 
     assert (ambient.new_id(), ambient.now()) == ("an-id-the-test-chose", PINNED_AT + timedelta(days=3))
+
+
+@pytest.mark.uncacheable("its subject is the production identity and staging-name sources, which draw from the machine's entropy")
+def test_the_production_identities_are_random_uuids_and_the_staging_names_are_32_hex_digits_that_never_repeat():
+    """What a deployed server mints, asked of the machine's own sources: the suite's are counted, and a test that
+    reads them cannot say whether these are shaped as a record's identity and a staging file's name must be."""
+    ids = [ambient.SYSTEM.new_id() for _ in range(20)]
+    tokens = [ambient.SYSTEM.new_token() for _ in range(20)]
+
+    assert {(uuid.UUID(name).version, uuid.UUID(name).variant) for name in ids} == {(4, uuid.RFC_4122)}
+    assert all(re.fullmatch(r"[0-9a-f]{32}", token) for token in tokens), tokens
+    assert len(set(ids)) == len(ids)
+    assert len(set(tokens)) == len(tokens)
