@@ -4,6 +4,13 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-29: Chunk 04 of the Heresay plan waits for audit Wave 3 (#451)
+
+Asked whether Chunk 04 (the sender, its configuration and the health line) should wait for audit Wave 3 to land in
+`develop`, since it edits `config.py` and the settings service Wave 3 rewrites, the owner: "Yes to your recs". So Wave 3
+lands in `develop` first; then `develop` is merged into `feat/hearsay-tell`, Chunk 03's wiring is finished, and Chunk 04
+is built against Wave 3's settings. Where it landed: the plan's Goals, 2026-11-29.
+
 ## 2026-11-29: Wikidata's SPARQL waits for Heresay to keep a request's body (#451)
 
 Asked whether to leave the registry's SPARQL untold until Heresay can keep a request's body with its answer, or to have
