@@ -61,13 +61,17 @@ from arrt.library.sources import (
     ImageService,
     ItemId,
     LocatorKind,
+    OutgoingRequest,
     Registry,
     RegistryUnavailable,
     RightsStatus,
+    SearchHit,
     SourceClass,
     SourceContext,
     SourceParts,
     SourcePlugin,
+    TellFetch,
+    TellSearch,
 )
 
 log = logging.getLogger(__name__)
@@ -569,14 +573,63 @@ def _create(context: SourceContext) -> SourceParts:
     It never declines: the museum's data needs no key, and it names itself with
     the deployment's own agent (`ACQUISITION_USER_AGENT`).
     """
+    # Both parts on the host's transport, so whatever this plugin reads is told
+    # as its label says (`tells`).
     return SourceParts(
         finder=RijksmuseumFinder(
-            user_agent=context.user_agent, registry=context.registry, preview_max_bytes=context.preview_max_bytes
+            user_agent=context.user_agent,
+            registry=context.registry,
+            transport=context.transport,
+            preview_max_bytes=context.preview_max_bytes,
         ),
-        reader=RijksmuseumReader(user_agent=context.user_agent),
+        reader=RijksmuseumReader(user_agent=context.user_agent, transport=context.transport),
     )
+
+
+def _search_results(answer: object) -> list[SearchHit | None]:
+    """What the search returned: its `orderedItems`, in the museum's order, each as its record's address.
+
+    The search answers with record addresses alone, so no result carries a
+    title, and Heresay takes none without one. The search is still told, with
+    its query and scope as the museum received them and its results counted as
+    left out, so a reader of it knows the museum returned them.
+    """
+    items = answer.get("orderedItems") if isinstance(answer, dict) else None
+    if not isinstance(items, list):
+        return []
+    hits: list[SearchHit | None] = []
+    for item in items:
+        record = item.get("id") if isinstance(item, dict) else None
+        hits.append(SearchHit(url=record, title=None) if isinstance(record, str) and _RECORD.fullmatch(record) else None)
+    return hits
+
+
+def tells(request: OutgoingRequest) -> TellFetch | TellSearch | None:
+    """Which requests Heresay is told of: the museum's records, and its collection search.
+
+    - **A GET of a record on the museum's ID host** (an object, or the visual
+      item and digital object it links to) is the museum's own (`world`): its
+      address is a number, and carries none of the words a curator or a run
+      supplied.
+    - **The collection search**, a GET whose `title` parameter is the work's
+      title, is a search: `title` is its query, and the other parameters (the
+      maker, and that an image is available) its scope.
+    - An image service's `info.json` describes an image, not the object, and the
+      images are not text, so neither is told.
+    """
+    if request.method != "GET":
+        return None
+    if _RECORD.fullmatch(request.url):
+        return TellFetch(audience="world")
+    try:
+        parts = urlsplit(request.url)
+    except ValueError:
+        return None
+    if f"{parts.scheme}://{parts.netloc}{parts.path}" == _SEARCH_URL:
+        return TellSearch(results=_search_results, query_param="title")
+    return None
 
 
 #: What the `rijksmuseum` entry point names. Written for interface major 1 as a
 #: literal, as a plugin outside this repository would write it.
-PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims)
+PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims, tells=tells)

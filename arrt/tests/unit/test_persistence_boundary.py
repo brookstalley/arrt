@@ -197,6 +197,10 @@ _MAY_REACH_THE_NETWORK = {
     # handed through the transport beneath it, unchanged, and makes none of its
     # own; what it adds is a copy of what the plugin reads, for Heresay's queue.
     "arrt.library.heresay.tap",
+    # The Wikidata registry's label for that tap. `urllib.parse` only, to read the
+    # address and parameters of a request the registry is about to send; it sends
+    # none of its own.
+    "arrt.library.heresay.registry",
     # The plugin interface, for the type of the transport it hands a plugin
     # (`SourceContext.transport`): `httpx.BaseTransport` names it, and nothing in
     # the module makes a request or builds a client.

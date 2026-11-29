@@ -61,6 +61,7 @@ from arrt.library.sources import (
     ImageQueryUnanswerable,
     ImageSearchFailure,
     ItemId,
+    OutgoingRequest,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -68,6 +69,7 @@ from arrt.library.sources import (
     SourceContext,
     SourceParts,
     SourcePlugin,
+    TellFetch,
 )
 
 log = logging.getLogger(__name__)
@@ -692,7 +694,9 @@ def _create(context: SourceContext) -> SourceParts | Declined:
             "this Arrt gives plugins no directory of their own (source interface 1.2), "
             "and the NGA is read from a copy of its open data kept there"
         )
-    catalogue = NgaCatalogue(directory=directory, user_agent=context.user_agent)
+    # Every client on the host's transport, so what this plugin reads is told as
+    # its label says (`tells`): today, nothing.
+    catalogue = NgaCatalogue(directory=directory, user_agent=context.user_agent, transport=context.transport)
     reader = NgaReader(catalogue=catalogue)
     if context.registry is None:
         return SourceParts(reader=reader)
@@ -700,11 +704,24 @@ def _create(context: SourceContext) -> SourceParts | Declined:
         catalogue=catalogue,
         registry=context.registry,
         user_agent=context.user_agent,
+        transport=context.transport,
         preview_max_bytes=context.preview_max_bytes,
     )
     return SourceParts(finder=finder, reader=reader)
 
 
+def tells(_request: OutgoingRequest) -> TellFetch | None:
+    """Nothing this plugin reads is told, for now.
+
+    **The open data's two CSV files are not told** until Heresay settles how a
+    CSV is kept (Heresay #47): each is a table of the whole collection, not one
+    record. They are the only text this plugin reads; its previews and images
+    are not text. The label is here, answering nothing, so the decision
+    has one place to change when Heresay can take them.
+    """
+    return None
+
+
 #: What the `nga` entry point names. Written for interface major 1 as a literal,
 #: as a plugin outside this repository would write it.
-PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims)
+PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims, tells=tells)

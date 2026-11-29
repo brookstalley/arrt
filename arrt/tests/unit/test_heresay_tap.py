@@ -546,6 +546,6 @@ def test_the_summary_counts_what_waits_by_source_and_kind_with_the_oldest(tmp_pa
         ("GET", "https://api.artic.edu.example.org/api/v1/artworks/27992", None),
     ],
 )
-def test_the_art_institute_tells_a_get_of_one_record_as_a_fetch_and_nothing_else(method, url, told):
-    # Its searches are told as searches (`test_heresay_search.py`), never as fetches.
+def test_the_art_institute_labels_a_record_get_as_a_fetch_its_search_get_as_a_search_and_nothing_else(method, url, told):
+    # What a told search carries is `test_heresay_search.py`'s; a search is never told as a fetch.
     assert artic.tells(OutgoingRequest(method=method, url=url)) == told

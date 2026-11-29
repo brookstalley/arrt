@@ -240,5 +240,8 @@ class SourcePlugin:
     #: says: an image, a tile or a preview never is. Static, like `claims`, and
     #: asked of every request the plugin sends on the host's transport, so it
     #: must be cheap. A label that raises tells nothing about that request, and
-    #: the request goes on.
+    #: the request goes on. A request's address is told whole (a search's scope
+    #: is every parameter but its query), so a label answers `None` for one whose
+    #: address carries a key or any other secret. Only a GET is told as a fetch,
+    #: since a told fetch carries no body.
     tells: Callable[[OutgoingRequest], TellFetch | TellSearch | None] | None = None

@@ -22,6 +22,10 @@ What it holds to:
   Other failures (timeouts, 5xx, refusals) say more about the network than the
   record, and are not told. *That line is the builder's.*
 - **A body read only in part is not told**: nobody can say what the rest held.
+- **Only a GET is told as a fetch.** A told fetch carries the address it was
+  asked at and nothing of the request's body, so the answer to a POST would
+  reach Heresay without what asked for it. A label that marks one is wrong, and
+  that request is not told.
 - **At most 2 MiB of a document's text is kept**, Heresay's limit. A longer one is
   queued cut, with the characters kept and the characters it had.
 
@@ -33,8 +37,8 @@ is told exactly as the museum received it. What it returned is read off its
 response by the label's `results`, request by request, so a call that searches
 several times tells each search with its own results, and nothing is split by
 guesswork. A search the museum answered with an error status, or that failed
-on the way (a timeout, a refused connection), is told with that error and no
-results, because Heresay keeps a failed search apart from one that found
+on the way (a timeout, a refused connection, a body that broke while it
+arrived), is told with that error and no results, because Heresay keeps a failed search apart from one that found
 nothing. Nothing else about the call goes: not why it was asked, nor the work,
 run or request it was asked for, since none of it is on the request. A search
 is told only to Arrt's own audience (`Search.wire()` says `product`).
@@ -120,8 +124,10 @@ class _NotTold(Exception):
     """A labelled search the tap cannot tell as the museum received it."""
 
 
-def _asked_of(request: OutgoingRequest, label: TellSearch) -> tuple[str, dict[str, Any]]:
+def _asked_of(request: OutgoingRequest, label: TellSearch, *, streamed: bool) -> tuple[str, dict[str, Any]]:
     """The query and the scope, read off the request exactly as it was sent."""
+    if streamed:
+        raise _NotTold("the request's body is a stream, so what it asked cannot be read as it was sent")
     url = httpx.URL(request.url)
     params: dict[str, Any] = {}
     for name in url.params:
@@ -299,16 +305,27 @@ class _Teed(httpx.SyncByteStream):
         copy: _Copy,
         ended: Callable[[_Copy], None],
         dropped: Callable[[Exception], None],
+        broke: Callable[[httpx.TransportError], None],
     ) -> None:
         self._inner = inner
         self._copy: _Copy | None = copy
         self._ended = ended
         self._dropped = dropped
+        self._broke = broke
 
     def __iter__(self) -> Iterator[bytes]:
-        for chunk in self._inner:
-            self._copying(_Copy.feed, chunk)
-            yield chunk
+        try:
+            for chunk in self._inner:
+                self._copying(_Copy.feed, chunk)
+                yield chunk
+        except httpx.TransportError as exc:
+            # The body broke on the way (a read timeout, a dropped connection):
+            # what it held is unknown, so no copy is kept, and the error goes on
+            # to the plugin as it would untapped.
+            if self._copy is not None:
+                self._copy = None
+                self._broke(exc)
+            raise
         self._copying(_Copy.end)
 
     def close(self) -> None:
@@ -434,7 +451,14 @@ class TellingTransport(httpx.BaseTransport):
             copy.end()
             ended(copy)
         elif isinstance(response.stream, httpx.SyncByteStream):
-            response.stream = _Teed(response.stream, copy, ended, self._dropped)
+            response.stream = _Teed(response.stream, copy, ended, self._dropped, lambda exc: self._broke(tell, exc))
+
+    def _broke(self, tell: TellFetch | _Asked, exc: httpx.TransportError) -> None:
+        """A labelled body that broke while it arrived: a search is told with its error, as one that failed
+        before it was answered is; a record read in part is not told (see the module's docstring)."""
+        if isinstance(tell, _Asked):
+            error = f"{type(exc).__name__}: {exc}"
+            self._guarded(lambda: self._queue_search(tell, error=error))
 
     def close(self) -> None:
         self._inner.close()
@@ -443,9 +467,11 @@ class TellingTransport(httpx.BaseTransport):
 
     def _labelled(self, request: httpx.Request) -> TellFetch | _Asked | None:
         try:
-            body = request.content
+            body, streamed = request.content, False
         except httpx.RequestNotRead:
-            body = b""
+            # A body sent as a stream is read by the connection, never here, so
+            # the label sees none.
+            body, streamed = b"", True
         outgoing = OutgoingRequest(method=request.method, url=str(request.url), body=body)
         try:
             tell = self._label(outgoing)
@@ -462,9 +488,18 @@ class TellingTransport(httpx.BaseTransport):
                 extra={"event": "heresay.label_failed", "source": self._source, "error": repr(tell)},
             )
             return None
+        if isinstance(tell, TellFetch) and request.method != "GET":
+            # A told fetch carries only the address it was asked at, so a POST's
+            # answer would reach Heresay without the body that asked for it.
+            log.warning(
+                "a plugin's label marks a %s as a fetch, and only a GET is told as one, so its request is not told",
+                request.method,
+                extra={"event": "heresay.label_failed", "source": self._source, "error": f"TellFetch for {request.method}"},
+            )
+            return None
         if isinstance(tell, TellSearch):
             try:
-                query, scope = _asked_of(outgoing, tell)
+                query, scope = _asked_of(outgoing, tell, streamed=streamed)
             except _NotTold as reason:
                 self._not_told(str(reason))
                 return None

@@ -4,6 +4,14 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-29: Wikidata's SPARQL waits for Heresay to keep a request's body (#451)
+
+Asked whether to leave the registry's SPARQL untold until Heresay can keep a request's body with its answer, or to have
+the registry GET the queries that fit a URL, the owner: "Yes agree on wait, please make sure heresay has that as a
+backlog item". So the registry's SPARQL POSTs stay untold (`arrt.library.heresay.registry.tells`), and Heresay's backlog
+holds the request (brookstalley/hearsay#124). Where it landed: the 2026-11-29 lines under Goals in
+`.prawduct/artifacts/build-plan-hearsay-tell.md`.
+
 ## 2026-11-29: testament's cache advice, two more rulings
 
 Put to the owner after the second round of the test-advice work left two causes:

@@ -33,7 +33,7 @@ acquisition path's checked transport, one hop at a time, like every other source
 import logging
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
-from urllib.parse import unquote, urlsplit, urlunsplit
+from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
 
 import httpx
 
@@ -45,6 +45,7 @@ from arrt.library.sources import (
     ImageQuery,
     ImageQueryUnanswerable,
     ImageSearchFailure,
+    OutgoingRequest,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -52,6 +53,7 @@ from arrt.library.sources import (
     SourceContext,
     SourceParts,
     SourcePlugin,
+    TellFetch,
 )
 
 log = logging.getLogger(__name__)
@@ -82,6 +84,11 @@ _TIMEOUT_SECONDS: Final[float] = 20.0
 _FILE_PATH_PREFIX: Final[str] = "https://commons.wikimedia.org/wiki/Special:FilePath/"
 
 
+def _client(transport: httpx.BaseTransport | None) -> httpx.Client:
+    """The one client policy, on the host's transport when it hands one over (1.7)."""
+    return httpx.Client(transport=transport, timeout=httpx.Timeout(_TIMEOUT_SECONDS, connect=10.0), follow_redirects=False)
+
+
 class CommonsFinder:
     """The image a work's Wikidata item names, as Commons holds it."""
 
@@ -96,7 +103,7 @@ class CommonsFinder:
         self._registry = registry
         self._headers = {"User-Agent": user_agent, "Accept": "application/json"}
         self._preview_max_bytes = preview_max_bytes
-        self._http = client or httpx.Client(timeout=httpx.Timeout(_TIMEOUT_SECONDS, connect=10.0), follow_redirects=False)
+        self._http = client or _client(None)
 
     @property
     def provider(self) -> str:
@@ -288,11 +295,38 @@ def _create(context: SourceContext) -> SourceParts | Declined:
         return Declined("WIKIDATA_USER_AGENT is unset, and Commons is reached only through a work's Wikidata item")
     if context.registry is None:
         return Declined("no registry is configured, and Commons is reached only through a work's Wikidata item")
+    # On the host's transport, so whatever this plugin reads is told as its label says (`tells`).
     return SourceParts(
-        finder=CommonsFinder(registry=context.registry, user_agent=user_agent, preview_max_bytes=context.preview_max_bytes)
+        finder=CommonsFinder(
+            registry=context.registry,
+            user_agent=user_agent,
+            client=_client(context.transport),
+            preview_max_bytes=context.preview_max_bytes,
+        )
     )
+
+
+def tells(request: OutgoingRequest) -> TellFetch | None:
+    """Which requests Heresay is told of: what Commons says about one file, and nothing else.
+
+    **A GET of the API's `imageinfo` for a file** is Commons' own record of that
+    file (`world`): the file's name comes from the work's Wikidata item, not
+    from any words a curator or a run supplied. The renderings and previews it
+    names are not text, and are never told.
+    """
+    if request.method != "GET":
+        return None
+    try:
+        parts = urlsplit(request.url)
+    except ValueError:
+        return None
+    if f"{parts.scheme}://{parts.netloc}{parts.path}" != API_URL:
+        return None
+    params = parse_qs(parts.query)
+    asks_imageinfo = params.get("action") == ["query"] and params.get("prop") == ["imageinfo"] and "titles" in params
+    return TellFetch(audience="world") if asks_imageinfo else None
 
 
 #: What the `commons` entry point names. Written for interface major 1 as a
 #: literal, as a plugin outside this repository would write it.
-PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create)
+PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, tells=tells)
