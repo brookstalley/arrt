@@ -56,10 +56,14 @@ their first eight characters as a real one does. So a test's result depends on w
 does, which is what lets testament reuse it (`testament cacheability`). **A test that needs a
 moment of its own asks for `the_moment_is`**, never for a patch of a module's `datetime`, and a
 test that builds a roster passes `now=ambient.now`. `tests/unit/test_clock_owner.py` fails a
-production module that reads the machine directly. The browser suite installs the real clock
-instead (its page ages what the server stamps by its own `Date.now()`), and the served
-application's reads inside uvicorn and the MCP session manager are answered from the owner by
-`serving.py`.
+production module that reads the machine directly. The browser suite keeps the machine's moment and wall clock (its page ages what the server
+stamps by its own `Date.now()`) and the rest of the pinned owner, and the served application's
+reads inside uvicorn and the MCP session manager are answered from the owner by
+`servers_ambient_reads` in `serving.py`, which a test that starts its own server uses too.
+**A wall's shuffle goes through the owner as well:** production's is `random.Random(seed)`, the
+suite's is `fakes.pinned_shuffler`, so a test that names a shuffled order names the suite's.
+**The causes declared expected** (a process is the test's subject, or git's index is) are in
+`.testament.toml`, each with its reason.
 
 **That suite runs across cores** — `-n auto` is in the curation plane's
 `addopts`, so `uv run pytest` is already parallel (118s → 21s, measured

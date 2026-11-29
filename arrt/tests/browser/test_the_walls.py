@@ -18,7 +18,6 @@ the state every deployment with no display attached is actually in.
 
 import json
 import re
-from datetime import UTC, datetime
 
 import pytest
 
@@ -32,6 +31,7 @@ pytest.importorskip(
 
 from playwright.sync_api import expect
 
+from arrt import clock as ambient
 from arrt.persistence.records import MatMethod, RenditionKind
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
 
@@ -180,7 +180,7 @@ def a_reporting_wall(services, a_shown_wall):
     feed = json.loads(services.display.published_manifest_v2(a_shown_wall.id))
     services.display.record_heartbeat(
         a_shown_wall.id,
-        {"reported_at": datetime.now(UTC).isoformat(timespec="seconds"), "current_work_id": next(iter(feed["works"]))},
+        {"reported_at": ambient.now().isoformat(timespec="seconds"), "current_work_id": next(iter(feed["works"]))},
     )
     return a_shown_wall
 
@@ -197,7 +197,7 @@ def a_quiet_wall(services, a_shown_wall):
     services.clients.record_heartbeat(
         hall.id,
         {
-            "reported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "reported_at": ambient.now().isoformat(timespec="seconds"),
             "outputs": [{"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}],
         },
     )
@@ -494,7 +494,7 @@ def test_a_dark_wall_whose_player_has_not_reported_is_one_notice(ui, services, a
     services.clients.record_heartbeat(
         hall.id,
         {
-            "reported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "reported_at": ambient.now().isoformat(timespec="seconds"),
             "outputs": [{"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}],
         },
     )
@@ -776,7 +776,7 @@ def test_a_wall_whose_theme_is_entirely_excluded_is_not_offered_a_skip(ui, servi
     hall = services.clients.add_client(name="Hall Pi")
     services.access.issue(hall.id)
     services.clients.assign_wall(the_wall.id, client_id=hall.id, output="hdmi-a-1")
-    services.display.record_heartbeat(the_wall.id, {"reported_at": datetime.now(UTC).isoformat(timespec="seconds")})
+    services.display.record_heartbeat(the_wall.id, {"reported_at": ambient.now().isoformat(timespec="seconds")})
 
     ui.open("#walls")
     ui.page.wait_for_selector("section.wall .wall-controls")
@@ -840,7 +840,7 @@ def _reads(services, wall, majors):
     services.display.record_heartbeat(
         wall.id,
         {
-            "reported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "reported_at": ambient.now().isoformat(timespec="seconds"),
             "capabilities": {**capabilities, "manifest_majors": majors},
         },
     )
@@ -1083,7 +1083,7 @@ def _report(settings, client, document=HALL_REPORT):
     """What a running client's heartbeat leaves under the art root."""
     path = client_heartbeat_path_in(settings.art_root, client.id)
     if isinstance(document, dict):
-        document = document | {"reported_at": datetime.now(UTC).isoformat(timespec="seconds")}
+        document = document | {"reported_at": ambient.now().isoformat(timespec="seconds")}
     path.write_text(document if isinstance(document, str) else json.dumps(document), encoding="utf-8")
 
 

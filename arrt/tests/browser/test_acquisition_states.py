@@ -12,11 +12,12 @@ what the worker would have left.
 """
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from payloads import a_candidate, a_candidate_page, a_card
 
+from arrt import clock as ambient
 from arrt.library.acquisition.queue import QueuePause
 from arrt.library.acquisition.service import remedy_for
 from arrt.persistence.records import AcquisitionMethod, FetchOutcome, QueuedAcquisition, RightsStatus, SourceClass
@@ -93,7 +94,7 @@ def test_a_work_the_queue_gave_up_on_says_why_and_retry_puts_it_back(ui, accepte
 
 def test_a_failed_work_says_which_try_failed_and_when_the_next_is(ui, accepted, store):
     work = accepted()
-    next_try = datetime.now(UTC) + timedelta(hours=1)
+    next_try = ambient.now() + timedelta(hours=1)
     store.set_queued_acquisition(
         QueuedAcquisition(artwork_id=work.id, failures=1, next_try_at=next_try, detail="the connection was reset.")
     )
@@ -110,7 +111,7 @@ def test_a_failed_work_says_which_try_failed_and_when_the_next_is(ui, accepted, 
 def test_a_work_being_fetched_says_since_when_and_that_it_takes_a_while(ui, accepted, services):
     work = accepted()
     # What the worker sets while it holds this work; the suite runs no worker.
-    services.acquisition_queue._fetching = (work.id, datetime.now(UTC))
+    services.acquisition_queue._fetching = (work.id, ambient.now())
 
     open_work(ui, work)
 
@@ -124,7 +125,7 @@ def test_a_work_being_fetched_says_since_when_and_that_it_takes_a_while(ui, acce
 def test_a_paused_queue_says_why_and_what_ends_it_on_the_work_page(ui, accepted, services):
     work = accepted()
     services.acquisition_queue._enter_pause(
-        QueuePause(condition="NotEnoughSpace", detail="only 1.2 GB free; 2.0 GB required.", since=datetime.now(UTC))
+        QueuePause(condition="NotEnoughSpace", detail="only 1.2 GB free; 2.0 GB required.", since=ambient.now())
     )
 
     open_work(ui, work)
@@ -187,7 +188,7 @@ def _failed(store, work, detail, *, failures=1):
         QueuedAcquisition(
             artwork_id=work.id,
             failures=failures,
-            next_try_at=None if failures >= 4 else datetime.now(UTC) + timedelta(hours=1),
+            next_try_at=None if failures >= 4 else ambient.now() + timedelta(hours=1),
             detail=detail,
         )
     )
@@ -492,7 +493,7 @@ def _said(store, work, outcome, detail, *, failures=1, plugin="artic"):
             detail=detail,
             outcome=outcome,
             plugin=plugin,
-            failed_at=datetime.now(UTC),
+            failed_at=ambient.now(),
         )
     )
 

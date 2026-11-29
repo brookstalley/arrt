@@ -9,11 +9,11 @@ the default, so a control that changed only the page would fail.
 
 import json
 import re
-from datetime import UTC, datetime
 
 import httpx
 import pytest
 
+from arrt import clock as ambient
 from arrt.persistence.records import MatMethod, RenditionKind
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
 
@@ -42,7 +42,7 @@ def hall(services, settings):
     """A Player that has reported its two screens, and shows no wall yet."""
     client = services.clients.add_client(name="Hall Pi")
     services.access.issue(client.id)
-    document = REPORT | {"reported_at": datetime.now(UTC).isoformat(timespec="seconds")}
+    document = REPORT | {"reported_at": ambient.now().isoformat(timespec="seconds")}
     client_heartbeat_path_in(settings.art_root, client.id).write_text(json.dumps(document), encoding="utf-8")
     return client
 
@@ -135,7 +135,7 @@ def test_a_placement_the_server_cannot_confirm_is_said_in_the_dialog_which_stays
     was made, rather than closing over it. Settings › Players said it until
     ruling 7 of 2026-10-27 took assigning off that page.
     """
-    stamp = {"reported_at": datetime.now(UTC).isoformat(timespec="seconds")}
+    stamp = {"reported_at": ambient.now().isoformat(timespec="seconds")}
     study_mac = services.clients.add_client(name="Study Mac")
     services.access.issue(study_mac.id)
     for client in (hall, study_mac):
@@ -215,7 +215,7 @@ def test_a_label_panel_is_added_from_the_dialog_and_stopped_there(ui, services, 
     # Reported, too: a panel its report does not list is kept with a notice, and
     # the dialog stays open to say it (the test beside this one's subject).
     panel = {"name": "epd-0", "kind": "epaper", "connected": True, "size": [800, 480]}
-    document = REPORT | {"label_outputs": [panel], "reported_at": datetime.now(UTC).isoformat(timespec="seconds")}
+    document = REPORT | {"label_outputs": [panel], "reported_at": ambient.now().isoformat(timespec="seconds")}
     client_heartbeat_path_in(settings.art_root, hall.id).write_text(json.dumps(document), encoding="utf-8")
     labelled = services.clients.add_label(the_wall.id, client_id=hall.id, output="epd-0")
     services.clients.remove_label(the_wall.id, label_id=labelled.label.id)
@@ -631,7 +631,7 @@ def test_delete_names_what_goes_and_what_stays_and_the_wall_is_gone(ui, services
         hall.id,
         REPORT
         | {
-            "reported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "reported_at": ambient.now().isoformat(timespec="seconds"),
             "label_outputs": [{"name": "epd-0", "kind": "epaper", "connected": True, "size": [800, 480]}],
         },
     )
@@ -707,7 +707,7 @@ def test_delete_says_a_selection_goes_and_counts_label_panels(ui, services, the_
     services.display.hang_selection([work_with_an_image(title="Golconda").id], wall_id=study.id)
     panels = [{"name": f"epd-{n}", "kind": "epaper", "connected": True, "size": [800, 480]} for n in (0, 1)]
     services.clients.record_heartbeat(
-        hall.id, REPORT | {"reported_at": datetime.now(UTC).isoformat(timespec="seconds"), "label_outputs": panels}
+        hall.id, REPORT | {"reported_at": ambient.now().isoformat(timespec="seconds"), "label_outputs": panels}
     )
     for panel in panels:
         services.clients.add_label(study.id, client_id=hall.id, output=panel["name"])

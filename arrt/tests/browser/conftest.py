@@ -53,9 +53,11 @@ import io
 import json
 import pathlib
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fakes import pinned_sources
 from PIL import Image
 
 from arrt import clock as ambient
@@ -105,12 +107,18 @@ else:
 
 
 # The page reads the real clock (`Date.now()`) to say how long ago something was, so
-# the server it talks to answers from the real one too. The root conftest's pinned
-# owner (`arrt/clock.py`) is replaced here, for the module-scoped server and for each test.
+# the server it talks to stamps by the real one too. The root conftest's pinned owner
+# (`arrt/clock.py`) is replaced here, for the module-scoped server and for each test, by the
+# same owner with the machine's moment and wall clock: identities, tokens, secrets and
+# shuffles stay counted and fixed, since nothing in the page reads those.
+def _the_real_clock_and_the_pinned_rest() -> ambient.Sources:
+    return replace(pinned_sources(), now=ambient.SYSTEM.now, wall_seconds=ambient.SYSTEM.wall_seconds)
+
+
 # prawduct:allow prawduct/test-scope -- arrt.clock imports only the standard library, so no dependency is added
 @pytest.fixture(scope="session", autouse=True)
 def _the_suites_ambient_reads() -> Iterator[None]:
-    previous = ambient.install(ambient.SYSTEM)
+    previous = ambient.install(_the_real_clock_and_the_pinned_rest())
     yield
     ambient.install(previous)
 
@@ -118,7 +126,7 @@ def _the_suites_ambient_reads() -> Iterator[None]:
 # prawduct:allow prawduct/test-scope -- arrt.clock imports only the standard library, so no dependency is added
 @pytest.fixture(autouse=True)
 def _each_test_starts_its_ambient_reads_over(_the_suites_ambient_reads: None) -> Iterator[None]:
-    previous = ambient.install(ambient.SYSTEM)
+    previous = ambient.install(_the_real_clock_and_the_pinned_rest())
     yield
     ambient.install(previous)
 
@@ -261,7 +269,7 @@ def a_player_shows(services):
             player = services.clients.add_client(name=name)
             services.access.issue(player.id)
             outputs = [{"name": f"hdmi-a-{n}", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]} for n in (1, 2)]
-            services.clients.record_heartbeat(player.id, {"reported_at": datetime.now(UTC).isoformat(), "outputs": outputs})
+            services.clients.record_heartbeat(player.id, {"reported_at": ambient.now().isoformat(), "outputs": outputs})
         services.clients.assign_wall(wall_id, client_id=player.id, output=output)
         return player
 

@@ -84,7 +84,7 @@ def _a_session_id() -> uuid.UUID:
 
 
 @contextmanager
-def _the_servers_ambient_reads() -> Iterator[None]:
+def servers_ambient_reads() -> Iterator[None]:
     """Answer the two reads a served application makes inside its dependencies from `arrt.clock`.
 
     Both patches name an attribute of the dependency and fail, by `mock`'s own
@@ -106,7 +106,7 @@ def serve(app: Any) -> Iterator[str]:
     bound**, so no other process can take the port between choosing and binding
     (conftest's `server_url` says why that matters under the parallel suite).
     """
-    with _the_servers_ambient_reads():
+    with servers_ambient_reads():
         yield from _serve(app)
 
 

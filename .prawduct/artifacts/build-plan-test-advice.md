@@ -136,9 +136,84 @@ P3, P4, P9, P10 and P11 of prawduct's `docs/test-determinism.md`.
 ### Chunk 06: The image and browser suites
 
 - **Type:** code
-- **What:** nothing is changed. The image suite's one cause is `_docker` in
+- **What:** nothing was changed in the first round. The image suite's one cause is `_docker` in
   tests/the_image_test_stage.py, whose subject is building the image. The browser suite's causes
-  are inside Playwright's transport and connection and uvicorn's loop, driven by a real Chromium
-  and a real server by design (`docs/testing.md` § The browser suite).
+  are inside Playwright's transport and connection, driven by a real Chromium and a real server by
+  design (`docs/testing.md` § The browser suite). Chunk 07 declares them.
 - **Done when:** each is reported with its reason, for the owner to decline in
   .testament.toml or not.
+
+### Chunk 07: The owner's four rulings of 2026-11-29
+
+- **Type:** code
+- **What:** built from `.prawduct/owner-rulings.md`, "2026-11-29: testament's cache advice, four rulings".
+  1. **Shuffled walls.** The shuffle's random source is the owner's, in arrt/src/arrt/clock.py
+     (`shuffler`): production keeps `random.Random(seed)`, so a deployed wall plays the order it
+     plays today. The suite pins `pinned_shuffler` in arrt/tests/fakes.py, which orders by a hash and
+     imports nothing from `random`, and arrt/tests/unit/test_schedule.py pins that order by name and
+     keeps one test (`test_production_shuffles_a_wall_by_random_with_its_seed_as_it_always_has`) that
+     the production order is still the seeded one. `build_large_catalogue` in arrt/tests/conftest.py is
+     not routed: its seeded `random.Random` stream is the corpus the earlier measurements were taken
+     against (its docstring says so), and a stream that is not Mersenne Twister's would change every
+     title, artist and facet in it.
+  2. **The tile-fetch tests** in arrt/tests/unit/test_acquisition_service.py: the inventory below.
+     The service's own seam is `fetch_tiles` (`TileFetcher`, in arrt/src/arrt/library/acquisition/dezoomify.py),
+     which already existed, so no seam was added.
+  3. **The guards' read of the checkout's git index** is declared in .testament.toml (site
+     `tracked_files` in tests/repository.py). tests/test_repo_hygiene.py and tests/test_one_python.py
+     now read the list through it, and the checkout's ignore rules are asked in two places declared
+     beside it.
+  4. **Causes whose subject is a process** are declared in .testament.toml, each with its reason:
+     the list is in the change record, .prawduct/changes/test-advice.md. Not declared: the 3 uvicorn
+     `on_tick` reads from a test that started its own server (arrt/tests/integration/test_edge_headers.py),
+     which are fixed by `servers_ambient_reads` in arrt/tests/serving.py, and the browser suite's
+     identities, secrets and shuffles, which are the suite's pinned ones with only the moment real
+     (arrt/tests/browser/conftest.py).
+- **Deliverables:** .testament.toml, arrt/tests/unit/test_acquisition_service.py,
+  arrt/tests/unit/test_schedule.py, arrt/tests/fakes.py, arrt/tests/serving.py,
+  arrt/tests/integration/test_edge_headers.py, arrt/tests/browser/conftest.py,
+  tests/test_repo_hygiene.py, tests/test_one_python.py
+- **Done when:** the advice for each narrowed selection names none of them, with request ids in the report.
+
+#### The tile-fetch inventory: the 22 tests that started a stand-in child, and where each capability is held now
+
+Capabilities belong either to the service alone (what it records, keeps, reclaims or refuses for
+a fetch's ending) or to the wrapper and the child together (what the wrapper reads off the child's
+exit, its output and the file it left, held in arrt/tests/unit/test_acquisition_dezoomify.py). A
+service test now ends the fetch through the `fetch_tiles` seam with `_Tiles`; three tests keep the
+real child.
+
+| # | Old test | The one capability | Belongs to | Now |
+|---|---|---|---|---|
+| 1 | a complete tiled fetch records an ok status | a complete ending is held as acquired, source ok | service | `test_a_tile_fetch_is_recorded_as_it_ended_and_the_image_is_held[complete]` |
+| 2 | a partial tiled fetch is recorded as partial and still held | a partial ending is held, source `partial_tiles` | service | same test, `[partial]` |
+| 3 | a tile fetch onto a full disk pauses the queue | wrapper reads the disk-full lines off the child, the queue pauses and counts no failure | wrapper and service together | kept, real child: `TestTheRealChild::test_a_tile_fetch_onto_a_full_disk_pauses_the_queue_saying_the_disk_is_full` |
+| 4 | a completed fetch reclaims its tile cache | a complete ending reclaims the cache | service | `test_the_tile_cache_is_reclaimed_after_a_complete_fetch_and_kept_after_a_partial_one[a complete fetch reclaims its tiles]` |
+| 5 | a partial fetch keeps its tile cache | a partial ending keeps the cache | service | same test, `[a partial one keeps them so a retry is cheap]` |
+| 6 | each source caches tiles under its own id | the cache passed to the fetcher is one per source | service | `test_each_source_caches_tiles_under_its_own_id` (asserts the path given to the fetcher) |
+| 7 | a failed tiled retry keeps the held image and its row | a failed ending replaces nothing | service | `TestAFailedRetryCostsTheWorkNothing::test_a_failed_tiled_retry_keeps_the_held_image_and_its_row` |
+| 8 | a failing promotion keeps the tiles a retry would use | unreadable bytes are a failure that keeps the cache | service | `TestAFailedRetryCostsTheWorkNothing::test_a_failing_promotion_keeps_the_tiles_a_retry_would_use` |
+| 9 | a partial refetch does not replace a complete master | the guard refuses a gappy refetch of a complete master | service | `test_a_partial_refetch_does_not_replace_a_complete_master` (one scenario, assertions of 9 to 12) |
+| 10 | the refused attempt is recorded on the source and not on the original | the refusal's effect on the two rows | service | same test |
+| 11 | the refused bytes are discarded rather than left beside the original | the refused bytes are discarded | service | same test |
+| 12 | the refused attempt keeps the tiles | the refusal keeps the cache | service | same test |
+| 13 | a complete refetch does replace a held partial | the guard does not freeze a work at a partial | service | `test_what_a_refetch_does_to_the_image_a_work_holds[a complete replaces a partial]` |
+| 14 | a partial replaces a held partial | a partial may replace a partial | service | same test, `[a partial replaces a partial]` |
+| 15 | a first partial acquisition is still held | a partial with nothing held is kept | service | same test, `[a first partial is held]` |
+| 16 | a complete refetch from a smaller scan is allowed | pixel count is not compared | service | same test, `[a smaller complete is allowed]` |
+| 17 | a partial does not replace an original of unrecorded completeness | rows without `fetch_status` get the protective reading | service | kept as its own test, on the seam |
+| 18 | a partial is promoted when the held row names a file that is gone | a row outliving its file protects nothing | service | kept as its own test, on the seam |
+| 19 | the fetcher is given the resolved url, not the recorded one | the resolved URL is what is fetched | service | `test_the_fetcher_is_given_the_resolved_url_journalled_with_both_and_the_recorded_one_is_left_alone` |
+| 20 | the resolution is journalled with both urls | the journal names both URLs | service | same test |
+| 21 | a provider that needed no resolution is not journalled as resolved | pass-through is not journalled | service | `test_a_provider_that_needed_no_resolution_is_not_journalled_as_resolved` |
+| 22 | the recorded url is left alone for provenance | the source's URL is not rewritten | service | same test as 19 |
+
+Not among the 22 and rewritten onto the seam for the same reason: the three resolution tests that
+asserted the stand-in was never run (a plugin not loaded, a plugin that cannot be asked, a resolved
+URL refused) now assert the fetcher was never called. The wrapper's own capabilities (a complete,
+partial or failed ending read off a child, the full-disk lines, the cache directory made before
+the child starts, the URL fenced from the options) are held in
+arrt/tests/unit/test_acquisition_dezoomify.py and were not touched. **New and kept with a real
+child:** `TestTheRealChild::test_what_the_child_ended_with_is_what_the_service_records`, a complete
+and a partial ending reaching the record, which checks what only the two together show: that the
+wrapper's reading of a child is what the service records.

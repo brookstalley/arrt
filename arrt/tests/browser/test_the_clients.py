@@ -21,7 +21,7 @@ file the server reads, at the path the server derives.
 
 import json
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -36,6 +36,7 @@ pytest.importorskip(
 
 from playwright.sync_api import expect
 
+from arrt import clock as ambient
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
 
 #: A report of two outputs. `reported_at` is stamped when `report` writes it,
@@ -56,7 +57,7 @@ WITH_A_PANEL = TWO_OUTPUTS | {"label_outputs": [{"name": "epd-0", "kind": "epape
 
 def report(settings, client, document=TWO_OUTPUTS):
     """What a running Player's heartbeat leaves under the art root, stamped now unless the document says when."""
-    stamped = {"reported_at": datetime.now(UTC).isoformat(timespec="seconds")} | document
+    stamped = {"reported_at": ambient.now().isoformat(timespec="seconds")} | document
     client_heartbeat_path_in(settings.art_root, client.id).write_text(json.dumps(stamped), encoding="utf-8")
 
 
@@ -421,7 +422,7 @@ def test_a_report_older_than_three_heartbeats_says_nothing_about_now(ui, service
     on one report, in the same words for its age (#295).
     """
     services.access.issue(hall.id)
-    old = datetime.now(UTC) - timedelta(days=5)
+    old = ambient.now() - timedelta(days=5)
     report(settings, hall, TWO_OUTPUTS | {"reported_at": old.isoformat(timespec="seconds")})
     services.clients.assign_wall(the_wall.id, client_id=hall.id, output="hdmi-a-1")
     open_players(ui)
@@ -448,7 +449,7 @@ def test_a_report_older_than_three_heartbeats_says_nothing_about_now(ui, service
 def test_a_report_just_inside_the_threshold_still_speaks_for_now(ui, services, settings, hall, the_wall):
     """The paired case: two minutes old is a report, not a stopped Player."""
     services.access.issue(hall.id)
-    recent = datetime.now(UTC) - timedelta(minutes=2)
+    recent = ambient.now() - timedelta(minutes=2)
     report(settings, hall, TWO_OUTPUTS | {"reported_at": recent.isoformat(timespec="seconds")})
     services.clients.assign_wall(the_wall.id, client_id=hall.id, output="hdmi-a-1")
     open_players(ui)

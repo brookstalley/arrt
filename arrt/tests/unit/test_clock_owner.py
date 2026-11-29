@@ -23,7 +23,7 @@ import pytest
 import uvicorn.server
 from fakes import PINNED_AT, counted_ids, pinned_sources
 from mcp.server import streamable_http_manager
-from serving import _the_servers_ambient_reads
+from serving import servers_ambient_reads
 
 from arrt import clock as ambient
 from arrt.library.services.catalogue import CatalogueService
@@ -132,7 +132,7 @@ def test_a_fixture_wider_than_one_test_mints_identities_in_a_namespace_of_its_ow
 
 def test_a_served_application_reads_the_wall_clock_and_names_its_mcp_sessions_through_the_owner():
     """uvicorn's loop and the MCP session manager read the machine themselves; the harness answers both from the owner."""
-    with _the_servers_ambient_reads():
+    with servers_ambient_reads():
         assert uvicorn.server.time.time() == ambient.wall_seconds()
         assert uvicorn.server.time.monotonic is time.monotonic
         # The first identity this test draws from the owner, which a fresh test starts counting at.
