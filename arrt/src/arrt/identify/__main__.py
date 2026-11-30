@@ -13,10 +13,12 @@ import sys
 
 from arrt import logs
 from arrt.config import Settings
+from arrt.library.heresay.wiring import registry_transport
 from arrt.library.registry import RegistryUnavailable
 from arrt.library.registry.wikidata import WikidataRegistry
 from arrt.library.services.identity import IdentityReport, IdentityService
 from arrt.persistence.file import open_configured_catalogue
+from arrt.persistence.heresay_outbox import Outbox
 from arrt.persistence.sqlite import SqliteCatalogue
 
 
@@ -35,7 +37,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    registry = WikidataRegistry(user_agent=settings.wikidata_user_agent)
+    # What it reads of Commons is queued for Heresay, as the server's reads are.
+    outbox = Outbox.under(settings.art_root)
+    registry = WikidataRegistry(user_agent=settings.wikidata_user_agent, transport=registry_transport(outbox))
     catalogue_file = open_configured_catalogue(settings)
     try:
         report = IdentityService(SqliteCatalogue(catalogue_file), registry).match()
@@ -49,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         catalogue_file.close()
         registry.close()
+        outbox.close()
 
     for line in render(report):
         print(line)  # noqa: T201 -- the report is this tool's output

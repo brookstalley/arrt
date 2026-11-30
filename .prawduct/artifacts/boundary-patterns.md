@@ -364,6 +364,13 @@
   that plugin only, in the curation plane. **Neither upstream nor derived, and
   neither transported nor backed up:** deleting it costs one download at the next
   query that asks the NGA.
+- **`heresay/` joins the contract (added 2026-11-29, #451).**
+  `heresay/outbox.sqlite` is the queue of what Arrt tells Heresay: each museum
+  document and search the sources read, as the payload that will be sent, and every
+  item sent, kept for a replay. Written by the host's tap and the sender, read by
+  `python -m arrt heresay` and the health reading, in the curation plane only.
+  **Neither upstream nor derived, and neither transported nor backed up:** losing it
+  loses what was not yet sent (`operational-spec.md` § Backup and Restore).
 - **The preview sweep is retired (2026-10-06, `build-plan-picture-store.md`
   Chunk 02).** From 2026-08-03 candidate previews were a disposable third class
   under `previews/`, deleted by a periodic sweep once every work naming one was

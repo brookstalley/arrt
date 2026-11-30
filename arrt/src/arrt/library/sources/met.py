@@ -46,13 +46,17 @@ from arrt.library.sources import (
     ImageQuery,
     ImageSearchFailure,
     ItemId,
+    OutgoingRequest,
     Registry,
     RegistryUnavailable,
     RightsStatus,
+    SearchHit,
     SourceClass,
     SourceContext,
     SourceParts,
     SourcePlugin,
+    TellFetch,
+    TellSearch,
 )
 
 log = logging.getLogger(__name__)
@@ -72,6 +76,7 @@ _OBJECT_PREFIX: Final[str] = f"https://{_API_HOST}/public/collection/v1/objects/
 
 #: `/v1/search` was retired on 2026-10-01; this one pages with `offset`/`limit`.
 _SEARCH_URL: Final[str] = f"https://{_API_HOST}/public/collection/v1.1/search"
+_SEARCH_PATH: Final[str] = urlsplit(_SEARCH_URL).path
 
 #: The only host an image or preview is read from. The API names it, and a name
 #: from a JSON answer is checked rather than taken, because this plugin reads
@@ -521,12 +526,58 @@ def _create(context: SourceContext) -> SourceParts:
     It never declines: the API needs no key, and it names itself with the
     deployment's own agent (`ACQUISITION_USER_AGENT`).
     """
+    # Both parts on the host's transport, so whatever this plugin reads is told
+    # as its label says (`tells`).
     return SourceParts(
-        finder=MetFinder(user_agent=context.user_agent, registry=context.registry, preview_max_bytes=context.preview_max_bytes),
-        reader=MetReader(user_agent=context.user_agent),
+        finder=MetFinder(
+            user_agent=context.user_agent,
+            registry=context.registry,
+            transport=context.transport,
+            preview_max_bytes=context.preview_max_bytes,
+        ),
+        reader=MetReader(user_agent=context.user_agent, transport=context.transport),
     )
+
+
+def _search_results(answer: object) -> list[SearchHit | None]:
+    """What the search returned: its `objectIDs`, in the Met's order, each as the object's record address.
+
+    The Met's search answers with ids alone, so no result carries a title, and
+    Heresay takes none without one. The search is still told, with its query and
+    scope as the Met received them and its results counted as left out, so a
+    reader of it knows the Met returned them.
+    """
+    ids = answer.get("objectIDs") if isinstance(answer, dict) else None
+    if not isinstance(ids, list):
+        return []
+    return [
+        SearchHit(url=object_url(i), title=None) if isinstance(i, int) and not isinstance(i, bool) and i > 0 else None
+        for i in ids
+    ]
+
+
+def tells(request: OutgoingRequest) -> TellFetch | TellSearch | None:
+    """Which requests Heresay is told of: one object's record, and the collection's search.
+
+    - **A GET of one object's record** is the Met's own (`world`): its address
+      names the object and none of the words a curator or a run supplied.
+    - **The search**, a GET whose `q` parameter is a title or an artist's name,
+      is a search: `q` is its query and the other parameters its scope.
+    - The image host's originals and previews are not text, and are never told.
+    """
+    if request.method != "GET":
+        return None
+    if _api_id(request.url) is not None:
+        return TellFetch(audience="world")
+    try:
+        parts = urlsplit(request.url)
+    except ValueError:
+        return None
+    if parts.scheme == "https" and parts.hostname == _API_HOST and parts.path == _SEARCH_PATH:
+        return TellSearch(results=_search_results, query_param="q")
+    return None
 
 
 #: What the `met` entry point names. Written for interface major 1 as a literal,
 #: as a plugin outside this repository would write it.
-PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims)
+PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims, tells=tells)

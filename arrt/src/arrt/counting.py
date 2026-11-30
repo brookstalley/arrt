@@ -106,3 +106,20 @@ def agree_partitive(part: int, whole: int, singular: str, plural: str) -> str:
     **are** on the wall", which is the fix over-applied.
     """
     return agree(whole if part == 0 else part, singular, plural)
+
+
+#: Binary units, largest first: a queue's cap is set in MiB, so its sizes are said in the same unit.
+_BYTE_UNITS: tuple[tuple[str, int], ...] = (("GiB", 1 << 30), ("MiB", 1 << 20), ("KiB", 1 << 10))
+
+
+def in_bytes(size: int) -> str:
+    """A size in the largest binary unit it reaches, so a small one never reads as 0.0 MiB.
+
+    One spelling for every surface that sizes the same bytes: Status and
+    `python -m arrt heresay` both say Heresay's queue, whose cap is 512 MiB, and
+    a figure in decimal MB beside a cap in MiB reads as a cap overrun.
+    """
+    for unit, scale in _BYTE_UNITS:
+        if size >= scale:
+            return f"{size / scale:,.1f} {unit}"
+    return counted(size, "byte")

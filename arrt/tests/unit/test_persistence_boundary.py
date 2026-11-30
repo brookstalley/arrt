@@ -37,6 +37,12 @@ _MAY_IMPORT_SQLITE = {
     # connections of its own that write the catalogue only that mark. Inside the
     # persistence package, the line this guard draws.
     "arrt.persistence.backup",
+    # Heresay's queue, which is not the catalogue and holds no record: a file of
+    # its own, outside every backup generation. A failed write must be counted and
+    # never reach the museum fetch that made it, so it catches the driver's own
+    # errors on the connection it opens itself, as the kept answers file does.
+    # Inside the persistence package, the line this guard draws.
+    "arrt.persistence.heresay_outbox",
 }
 
 _DRIVER = "sqlite3"
@@ -186,6 +192,19 @@ _MAY_REACH_THE_NETWORK = {
     # `urllib.parse` only, to read the host a sighting's page is on: the count by
     # host is the whole answer, and the page itself is never fetched here.
     "arrt.library.services.sightings",
+    # The host's transport a source plugin's client is built on, the far side of
+    # the image seam with the museum clients above. It sends each request it is
+    # handed through the transport beneath it, unchanged, and makes none of its
+    # own; what it adds is a copy of what the plugin reads, for Heresay's queue.
+    "arrt.library.heresay.tap",
+    # The Wikidata registry's label for that tap. `urllib.parse` only, to read the
+    # address and parameters of a request the registry is about to send; it sends
+    # none of its own.
+    "arrt.library.heresay.registry",
+    # The plugin interface, for the type of the transport it hands a plugin
+    # (`SourceContext.transport`): `httpx.BaseTransport` names it, and nothing in
+    # the module makes a request or builds a client.
+    "arrt.library.sources.plugin",
 }
 
 _REACHES_THE_NETWORK = {"httpx", "requests", "urllib", "urllib3", "http", "socket", "aiohttp", "openai", "anthropic"}

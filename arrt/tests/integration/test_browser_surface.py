@@ -977,8 +977,9 @@ class TestHealth:
         assert not [t for t in http.get("/api/health").json()["troubles"] if t["about"] == "feed"]
         assert not [t for t in bindings._wall_status(services, {})["troubles"] if t["about"] == "feed"]
 
-    def test_every_kind_of_trouble_is_listed_on_the_model_and_linked_from_status_but_the_backup(self):
-        """`TroubleKind` is the kinds' owner; `TroubleOut`'s field says each, and Status links each but the backup to its page.
+    def test_every_kind_of_trouble_is_listed_on_the_model_and_linked_from_status_but_those_mended_on_it(self):
+        """`TroubleKind` is the kinds' owner; `TroubleOut`'s field says each, and Status links each to its page but the
+        backup and Heresay, whose panels are on Status itself.
 
         Read from the two files a reader of the answer reads: the model's field
         comment and `screens/health.js`'s `troubleTarget`. A kind added to the
@@ -995,7 +996,8 @@ class TestHealth:
         target = linking[begins : linking.index("\n}\n", begins)]
 
         assert [kind for kind in TroubleKind if f"`{kind}`" not in documented] == []
-        assert [kind for kind in TroubleKind if f'trouble.about === "{kind}"' not in target] == [TroubleKind.BACKUP]
+        on_status = [TroubleKind.BACKUP, TroubleKind.HERESAY]
+        assert [kind for kind in TroubleKind if f'trouble.about === "{kind}"' not in target] == on_status
 
     def test_the_panel_reports_what_the_display_plane_said_about_itself(self, http, settings, wall):
         """The failure table maps TV, panel and last-error state onto this document.
@@ -1112,7 +1114,9 @@ class TestHealth:
         # each Player's state, the queue's failed works, and
         # the faults among every reading here, which the top bar counts.
         # `setup_steps` is what remains to be set up, which it states and never
-        # counts: a step, never a verdict.
+        # counts: a step, never a verdict. `heresay` is what waits to be told to
+        # Heresay and whether sending is on, added 2026-11-29: a queue that
+        # fills whether or not anything is sent is watched here.
         assert set(http.get("/api/health").json()) == {
             "walls",
             "description",
@@ -1124,6 +1128,7 @@ class TestHealth:
             "failed_fetches",
             "troubles",
             "setup_steps",
+            "heresay",
         }
 
     def test_each_installed_sources_yield_is_counted_from_the_library(self, http, hold):

@@ -373,8 +373,11 @@ pages are lost with it; a later search of the work records them.
   (`ACQUISITION_USER_AGENT`); the
   preview size ceiling; the registry, when one is configured (the Commons and
   Wikidata finders need it); the environment, read-only, for
-  the plugin's own settings; and, since 1.2, a directory of its own (§ A plugin's
-  own directory). A plugin documents its own environment variables,
+  the plugin's own settings; since 1.2, a directory of its own (§ A plugin's
+  own directory); and, since 1.7, the host's HTTP transport (`transport`), which a
+  plugin with a `tells` label builds every client it asks its holder with on, so
+  the host can tell Heresay what it reads (§ Trust). A plugin documents its own
+  environment variables,
   and the built-ins keep the names deployments already set (`ARTIC_USER_AGENT`,
   `WIKIDATA_USER_AGENT`).
 - **Order.** Every finder is asked at once, and order only breaks ties, as the
@@ -442,6 +445,26 @@ read. A plugin that walks a collection (a collection browse, a
 copy of a catalogue) is the case this ruling does not cover; a holder's published
 open data, which the NGA's is, is offered for exactly that.
 
+**A plugin's reads are told to Heresay** (1.7, #451; the owner's rulings "how Arrt
+tells Hearsay" in `owner-rulings.md`). Heresay is the operator's own claim store, and
+Arrt is one of its readers. A plugin that declares a `tells` label and builds its
+clients on `SourceContext.transport` has its requests pass through the host's tap
+(`arrt.library.heresay.tap`), which sends each one unchanged and answers with the
+holder's response unchanged, and copies what the label marks into a queue on disk
+(`ART_ROOT/heresay/outbox.sqlite`): a record read as a fetch, a search as a search,
+with its query and scope read off the request and its results off the holder's
+answer. Only a text response is told, never an image, a tile or a preview, and a
+request's address is told whole, so a label answers `None` for one that carries a key.
+A tell never slows or fails the read: a label that raises, a response that cannot be
+copied, or a queue that cannot be written leaves that request untold and the read goes
+on (`observability-strategy.md` § What Arrt tells Heresay). Nothing leaves the machine
+until the owner turns sending on (`operational-spec.md` § Configuration). Every
+built-in plugin is labelled, and the Wikidata registry has a label of its own; the
+NGA's open-data CSVs and the registry's SPARQL queries are not told. A plugin written
+for 1.6 builds its own clients and is told of nothing. The tap is host code, so the
+trust a plugin is given is unchanged: it could always reach anything Arrt can, and the
+label only says which of its reads to copy.
+
 ## Versioning and errors
 
 - **`arrt.library.sources.API_VERSION`** is `major.minor`, starting at `1.0`. A plugin
@@ -486,6 +509,15 @@ open data, which the NGA's is, is offered for exactly that.
   ImageSearchFailure)`) reads there as "could not be asked", as before. A plugin
   built for 1.5 never raises it, loads unchanged, and is treated exactly as
   before.
+- **1.7 (2026-11-29, #451) added `SourceContext.transport` and `SourcePlugin.tells`**,
+  with `TellFetch`, `TellSearch`, `SearchHit` and `OutgoingRequest`, for the tap § Trust
+  describes. `tells` is static, like `claims`, and asked of every request the plugin
+  sends on the host's transport: a `TellFetch` for a GET of one record, a `TellSearch`
+  (naming the parameter that carries the query, and reading the holder's results off
+  its parsed answer) for a search, `None` for anything else. A label that is not
+  callable leaves the plugin out at load, by name. A plugin built for 1.6 loads
+  unchanged, builds its own clients and tells nothing. How to write one is
+  `docs/source-plugins.md`.
   *Also in wave 2b, none of it a change to the interface:* a run answers with the
   sources that answered within 30 seconds and records a later answer for the work's
   next pass (`docs/source-plugins.md` § Deadlines); within one pass a plugin that

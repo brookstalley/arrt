@@ -16,7 +16,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import player_e2e_header
 import pytest
@@ -96,6 +96,11 @@ from arrt.persistence.sqlite_discovery import SqliteDiscovery
 from arrt.programming import feeds as feeds_module
 from arrt.programming.display import DisplayService, DisplaySettings
 
+if TYPE_CHECKING:
+    # Named only for the fixtures' types; the fixtures import what they run, so
+    # a test that never asks for them does not depend on Heresay's modules.
+    from arrt.library.heresay.sender import SenderStatus
+    from arrt.persistence.heresay_outbox import Outbox
 # prawduct:allow prawduct/test-scope -- every test runs the autouse report guard, which wraps these writers
 from arrt.programming.reports import Reports
 from arrt.services.container import Services
@@ -578,6 +583,8 @@ def services(
     key_status: Callable[[], KeyStatus] | None,
     shared_clock: Callable[[], datetime],
     shared_ids: Callable[[], str],
+    heresay_outbox: Outbox | None,
+    heresay_sending: Callable[[], SenderStatus],
 ) -> Services:
     """Every service, wired the way the entry point wires them, over the one clock and id source (`shared_clock`)."""
     return Services.bind(
@@ -609,9 +616,29 @@ def services(
         sources=sources,
         key_status=key_status,
         monthly_budget_usd=settings.monthly_budget_usd,
+        heresay=heresay_outbox,
+        heresay_sending=heresay_sending,
         now=shared_clock,
         mint_id=shared_ids,
     )
+
+
+@pytest.fixture
+def heresay_outbox() -> Outbox | None:
+    """No queue of what Heresay is told, as most tests have: the health panel then states none.
+
+    A module about the health line overrides this with a scratch queue, and
+    `heresay_sending` with its sender's `status`.
+    """
+    return None
+
+
+@pytest.fixture
+def heresay_sending() -> Callable[[], SenderStatus]:
+    """Sending off, which is what a deployment is until the owner turns it on."""
+    from arrt.library.heresay.sender import OFF
+
+    return lambda: OFF
 
 
 @pytest.fixture

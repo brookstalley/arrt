@@ -776,6 +776,41 @@ search record (`data-model.md` § SourceSearch).
 | `client.report_refused` | WARNING | a Player's client heartbeat was refused, with `client_id` and `problem`; once per run of one problem, so a Player sending the same refused report every cycle writes one line (`arrt/src/arrt/programming/clients.py`). uvicorn's access line for each `400` is kept as before |
 | `feed.over_bound` | WARNING | unchanged, and now beside the trouble above: said once per wall until a feed of the wall is written again |
 
+### What Arrt tells Heresay (2026-11-29, #451)
+
+**Status's Heresay panel, and `heresay` on `GET /api/health` and `art_display(action='status')`**
+(`HeresayReading`, `arrt/src/arrt/services/health.py`): what waits to be told, its bytes and
+the age of the oldest; what Heresay refused, kept with its codes for the record (`python -m
+arrt heresay` lists them by code); what was sent, when last, and the bytes kept of it for a
+replay (`sent_bytes`), which no cap bounds; and whether sending is `off`, `starting`, `sending`
+(from the handshake on, and again once an item goes after a wait), `waiting` (with why, and
+when it tries again: `retry_at`, `retry_in_seconds`) or `stopped` (with why, and that a
+restart is what sends again). With sending off it
+is the one place a person sees how much waits, since the queue fills regardless. An
+observation with its ages, never a verdict, except one: **a stopped sender is a trouble**
+(`about: heresay`, no subject, "Sending to Heresay has stopped"), which the top bar counts,
+because nothing more is told until its cause is mended and the server restarted (the owner's ruling of 2026-11-29). It
+is mended on Status itself, as the backup is, so the trouble links nowhere else. A sender
+that waits is not a trouble: it tries again by itself. A queue file that cannot be read
+reads as `unreadable`, every count unknown rather than zero.
+
+**What the journal gains**, each line JSON with its `event`. The tap's and the queue's lines
+never fail a read; the sender's say what it did with the queue:
+
+| Event | Level | Says |
+|---|---|---|
+| `heresay.label_failed` | WARNING | a plugin's `tells` label, or its search's results reader, raised or answered something it may not (a `TellFetch` for a request that is not a GET); that request is not told and the read goes on, with `source` and `error` (`library/heresay/tap.py`) |
+| `heresay.not_copied` | INFO | a labelled response could not be copied; not told, the read goes on |
+| `heresay.search_not_told` | INFO | a labelled search cannot be told as the museum received it or as it answered (a streamed body, a body beside parameters, an answer that is not a document, not JSON, or past the size the tap copies), with `reason`; the search goes on |
+| `heresay.results_left_out` | INFO | some results a search returned are not told, counted as `unreadable`, `untitled` and `past_limit`: Heresay takes none without a URL and a title, and at most a fixed number |
+| `heresay.queue_failed` / `heresay.queue_full` / `heresay.queued` | WARNING / WARNING / INFO | the queue cannot be written, or is at its cap, so what the sources read is not kept for Heresay; then written again, with the counts missed so far. Said once per change of state, not per read (`persistence/heresay_outbox.py`) |
+| `heresay.connected` | INFO | the handshake passed, naming Heresay's `environment` and `product` (the product a deployment's key belongs to, checked at the first send) |
+| `heresay.sent` | INFO | once per pass over the queue that sent anything, with `count` |
+| `heresay.refused` | WARNING | Heresay refused one item with a code of its `caller` class, kept with its `code` for the record and never sent again, with `key` and `source` |
+| `heresay.unreachable` | WARNING | Heresay cannot take what waits for now, or the queue file is locked by another process; said once when a wait starts (again after an item has gone since), and the items stay queued |
+| `heresay.stopped` | ERROR | the sender has stopped, with `problem`: Heresay refused the sender (the key, its role, its readers, the contract, the environment) or answered a code that is not retryable and not the caller's; nothing more goes until that is mended and the server restarted |
+| `heresay.sender_raised` | ERROR | the sender raised, with its traceback, and has stopped; Status says so as for `heresay.stopped` |
+
 ### The panel shows staleness in absolute terms
 
 **Never a green dot.** The health panel displays "last heartbeat: 4 days ago", not
@@ -967,7 +1002,9 @@ rather than retry.
 **No secret may ever reach a log line.** This has unusual force here because the
 repository is **public** and log excerpts are exactly what gets pasted into a
 GitHub issue. Concretely: no OpenRouter API key, no TV pairing token, no
-client token, no full `Authorization` header, no `.env` dump on startup. A refused
+client token, no Heresay key, no full `Authorization` header, no `.env` dump on
+startup. The startup line says whether Heresay sending is on and in which
+environment, and never its address or its key (`arrt/tests/integration/test_startup.py`). A refused
 Player request is logged by the client it came from, or as "an unknown client",
 with the reason (`Refused a Player request from …`), once per that subject per
 ten minutes, and never with the token it presented or the wall id it asked for;

@@ -20,7 +20,9 @@ from arrt.config import (
     DEFAULT_PORT,
     DEFAULT_ROTATION_INTERVAL_SECONDS,
     DEFAULT_ROTATION_SHUFFLE,
+    HERESAY_VARIABLES,
     ConfigError,
+    HeresaySettings,
     Settings,
     retired_settings_in,
 )
@@ -850,3 +852,83 @@ def test_an_environment_allowance_above_the_environment_budget_refuses_to_start(
 
     with pytest.raises(ConfigError, match="UNATTENDED_ALLOWANCE_USD is a share of the month's budget, \\$20"):
         Settings.from_env()
+
+
+# -- Heresay ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def no_heresay(monkeypatch, tmp_path):
+    monkeypatch.setenv("ART_ROOT", str(tmp_path))
+    for name in (*HERESAY_VARIABLES, "HERESAY_SEND"):
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def test_with_no_heresay_variable_set_there_is_no_heresay_and_nothing_is_refused(no_heresay):
+    assert Settings.from_env().heresay is None
+
+
+def test_all_three_read_back_by_their_names_and_sending_is_off_unless_turned_on(no_heresay, tmp_path):
+    no_heresay.setenv("HERESAY_URL", "https://heresay.example")
+    no_heresay.setenv("HERESAY_KEY_FILE", str(tmp_path / "key"))
+    no_heresay.setenv("HERESAY_ENVIRONMENT", "production")
+
+    assert Settings.from_env().heresay == HeresaySettings(
+        url="https://heresay.example", key_file=tmp_path / "key", environment="production", send=False
+    )
+    no_heresay.setenv("HERESAY_SEND", "on")
+    assert Settings.from_env().heresay.send is True
+
+
+@pytest.mark.parametrize("given", [("HERESAY_URL",), ("HERESAY_KEY_FILE", "HERESAY_ENVIRONMENT"), ("HERESAY_ENVIRONMENT",)])
+def test_partial_heresay_configuration_is_refused_naming_what_is_missing(no_heresay, given):
+    for name in given:
+        no_heresay.setenv(name, "set")
+    missing = [name for name in HERESAY_VARIABLES if name not in given]
+
+    with pytest.raises(ConfigError) as refused:
+        Settings.from_env()
+
+    message = str(refused.value)
+    assert "all three, or none" in message
+    assert all(name in message.split(" not:", maxsplit=1)[0].split(", and ")[1] for name in missing), message
+    assert all(name in message.split(", and ", maxsplit=1)[0] for name in given), message
+
+
+def test_sending_turned_on_with_nothing_to_send_to_is_refused_by_name(no_heresay):
+    no_heresay.setenv("HERESAY_SEND", "yes")
+
+    with pytest.raises(ConfigError, match="HERESAY_SEND is on, and HERESAY_URL, HERESAY_KEY_FILE, HERESAY_ENVIRONMENT"):
+        Settings.from_env()
+
+
+def test_a_send_flag_that_is_not_a_boolean_is_refused_by_name(no_heresay):
+    no_heresay.setenv("HERESAY_SEND", "maybe")
+
+    with pytest.raises(ConfigError, match="HERESAY_SEND must be true or false"):
+        Settings.from_env()
+
+
+def test_the_key_is_read_from_its_file_stripped_and_never_held_by_the_settings(no_heresay, tmp_path):
+    key_file = tmp_path / "key"
+    key_file.write_text("  hk_live_abcdef0123456789\n", encoding="utf-8")
+    no_heresay.setenv("HERESAY_URL", "https://heresay.example")
+    no_heresay.setenv("HERESAY_KEY_FILE", str(key_file))
+    no_heresay.setenv("HERESAY_ENVIRONMENT", "production")
+    settings = Settings.from_env()
+
+    assert settings.heresay.read_key() == "hk_live_abcdef0123456789"
+    assert "hk_live_abcdef0123456789" not in repr(settings)
+    assert "hk_live_abcdef0123456789" not in str(settings.redacted())
+
+
+@pytest.mark.parametrize("content", [None, "", "  \n"])
+def test_a_key_file_that_is_missing_or_empty_is_refused_by_name_and_never_by_its_value(tmp_path, content):
+    key_file = tmp_path / "key"
+    if content is not None:
+        key_file.write_text(content, encoding="utf-8")
+    heresay = HeresaySettings(url="https://heresay.example", key_file=key_file, environment="production", send=True)
+
+    with pytest.raises(ConfigError, match=f"HERESAY_KEY_FILE names {key_file}"):
+        heresay.read_key()

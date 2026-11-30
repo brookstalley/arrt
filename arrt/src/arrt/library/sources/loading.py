@@ -93,8 +93,9 @@ from arrt.library.discovery.images import (
     LinkGone,
     offers_images,
 )
+from arrt.library.heresay.calls import searching
 from arrt.library.sources.names import declare_museums, museum_name
-from arrt.library.sources.plugin import API_VERSION, Declined, SourceContext, SourceParts, SourcePlugin
+from arrt.library.sources.plugin import API_VERSION, Declined, SourceContext, SourceParts, SourcePlugin, Tap
 from arrt.library.sources.reading import FetchLocator, Reader
 from arrt.logs import scrub
 
@@ -1063,7 +1064,8 @@ class _ContainedFinder:
         # answer of the plugin's, so nothing counts or resets.
         admitted = self._calls.admit("find_images")
         try:
-            self._calls.run("find_images", self._deadlines.finder, ask, admitted=admitted)
+            # Inside `searching`, so a record the plugin reads for this search is told as made for it.
+            self._calls.run("find_images", self._deadlines.finder, lambda: searching(ask), admitted=admitted)
         except _DeadlinePassed as passed:
             _pass_heard(self._plugin, unasked=True)
             failure: Exception = ImageSearchFailure(
@@ -1168,7 +1170,9 @@ class _ContainedCollection:
     def browse(self, queries: Sequence[BrowseQuery], *, per_query: int) -> Sequence[OfferedGroup]:
         try:
             groups = self._calls.run(
-                "browse", self._deadlines.browse, lambda: _groups(self._inner.browse(queries, per_query=per_query))
+                "browse",
+                self._deadlines.browse,
+                lambda: searching(lambda: _groups(self._inner.browse(queries, per_query=per_query))),
             )
         except _DeadlinePassed as passed:
             raise CollectionBrowseFailure(
@@ -1461,6 +1465,7 @@ def load_sources(
     data_root: Path | None = None,
     deadlines: Deadlines = DEFAULT_DEADLINES,
     wait_for: WaitFor = _wait,
+    tap: Tap | None = None,
 ) -> SourceRoster:
     """Load every installed plugin, and say what became of each.
 
@@ -1472,7 +1477,10 @@ def load_sources(
     (`_own_directory`). `deadlines` is how long each call into a loaded plugin is
     waited for unless the plugin declares its own (`SourcePlugin.deadlines`); the
     wiring takes the named defaults. `wait_for` is how the waiting is done, a
-    parameter only so a test can run a long deadline on simulated time.
+    parameter only so a test can run a long deadline on simulated time. `tap`
+    builds the transport a plugin with a `tells` label is handed
+    (`SourceContext.transport`), one per plugin, from its name and its label; with
+    none, or for a plugin with no label, the context's own transport stands.
     """
     found = list(importlib.metadata.entry_points(group=ENTRY_POINT_GROUP) if entry_points is None else entry_points)
     tally = _Tally(now)
@@ -1496,7 +1504,7 @@ def load_sources(
         # Before the factory runs, so a factory that hangs leaves its name in the
         # journal rather than a startup that simply stops.
         log.info("loading source plugin %s", entry.name, extra={"event": "source.loading", "plugin": entry.name})
-        plugin, loaded = _load_one(entry, replace(context, data_dir=_own_directory(data_root, entry.name)))
+        plugin, loaded = _load_one(entry, replace(context, data_dir=_own_directory(data_root, entry.name)), tap)
         if plugin is not None:
             plugins[entry.name] = plugin
         if isinstance(loaded, SourceParts):
@@ -1650,18 +1658,25 @@ def _own_directory(data_root: Path | None, name: str) -> Path | None:
 
 
 def _load_one(  # noqa: PLR0911 -- one return per way a plugin can fail to load, each named
-    entry: importlib.metadata.EntryPoint, context: SourceContext
+    entry: importlib.metadata.EntryPoint, context: SourceContext, tap: Tap | None = None
 ) -> tuple[SourcePlugin | None, SourceParts | Declined | str]:
-    """The plugin object, if one was got, and its parts, its decline, or why it could not be loaded."""
+    """The plugin object, if one was got, and its parts, its decline, or why it could not be loaded.
+
+    A plugin with a `tells` label is handed the transport `tap` builds for it,
+    one per plugin; a label that cannot be asked of a request is refused here,
+    by name, as a reader with no claims is, rather than failing on every request.
+    """
     try:
         plugin = entry.load()
     except Exception as exc:  # noqa: BLE001  # prawduct:allow prawduct/broad-except -- an unimportable plugin is left out, named
         return None, _unimportable(exc)
     if not isinstance(plugin, SourcePlugin):
         return None, f"its entry point names a {type(plugin).__name__}, not a SourcePlugin"
-    refused = _version_refusal(plugin)
+    refused = _version_refusal(plugin) or _label_refusal(plugin)
     if refused is not None:
         return plugin, refused
+    if tap is not None and plugin.tells is not None:
+        context = replace(context, transport=tap(entry.name, plugin.tells))
     try:
         answer = plugin.create(context)
     except Exception as exc:  # noqa: BLE001  # prawduct:allow prawduct/broad-except -- a raising factory is left out, and named
@@ -1708,6 +1723,14 @@ def _version_refusal(plugin: SourcePlugin) -> str | None:
         return f"it needs source interface {major}.{needs}, and this Arrt is {major}.{minor}"
     declared = declared_deadlines(plugin, DEFAULT_DEADLINES)
     return declared if isinstance(declared, str) else None
+
+
+def _label_refusal(plugin: SourcePlugin) -> str | None:
+    """Why a plugin's `tells` label cannot be asked of a request, or `None` when it can or there is none."""
+    tells = getattr(plugin, "tells", None)
+    if tells is not None and not callable(tells):
+        return f"its tells label is a {type(tells).__name__}, which cannot be asked of a request"
+    return None
 
 
 def _breach(name: str, plugin: SourcePlugin, parts: SourceParts) -> str | None:

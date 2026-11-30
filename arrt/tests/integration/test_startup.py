@@ -43,11 +43,14 @@ from arrt.config import (
     DEFAULT_TILE_BINARY,
     DEFAULT_TILE_MAX_PIXELS,
     DEFAULT_TILE_TIMEOUT_SECONDS,
+    ConfigError,
+    HeresaySettings,
     Settings,
 )
 from arrt.library.dimensions import Units
 from arrt.library.discovery.phase_one import OpenRouterEngine
 from arrt.library.facade import LibraryFacade
+from arrt.library.heresay.sender import Sender
 from arrt.library.registry import RegistrySimilar
 from arrt.library.services.artists import RegistryState
 from arrt.library.services.catalogue import CatalogueService
@@ -649,7 +652,7 @@ def test_the_registry_pages_answer_from_what_the_last_process_kept(tmp_path, mon
             answered.append(services.artists.similar("Q43270"))
             return object()
 
-        monkeypatch.setattr(entry_point, "_registry", lambda settings: registry)
+        monkeypatch.setattr(entry_point, "_registry", lambda settings, outbox: registry)
         monkeypatch.setattr(entry_point, "create_app", capture)
         monkeypatch.setattr(entry_point.uvicorn, "run", lambda app, **kwargs: None)
         entry_point.main()
@@ -841,3 +844,72 @@ def test_the_entry_point_gives_the_guard_the_deployments_names(tmp_path, monkeyp
     built = _built_by_main(tmp_path, monkeypatch, allowed_hosts=frozenset({"arrt.example"}))
 
     assert built["allowed_hosts"] == frozenset({"arrt.example"})
+
+
+#: Heresay's key, shaped like an issued one, and an address the startup line must not carry either.
+HERESAY_KEY = "hk_live_9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a3928"
+HERESAY_URL = "https://heresay.operator-only.example"
+
+
+def _heresay_settings(tmp_path, *, send: bool) -> HeresaySettings:
+    key_file = tmp_path / "heresay.key"
+    key_file.write_text(HERESAY_KEY + "\n", encoding="utf-8")
+    return HeresaySettings(url=HERESAY_URL, key_file=key_file, environment="production", send=send)
+
+
+def test_startup_with_sending_on_wires_the_sender_and_never_logs_the_key_or_the_address(tmp_path, monkeypatch, caplog):
+    art_root = tmp_path / "art"
+    _stub_settings(monkeypatch, art_root, heresay=_heresay_settings(tmp_path, send=True))
+    built: dict = {}
+
+    def capture(services, **kwargs):
+        built.update(kwargs)
+        built["health"] = services.health
+        return object()
+
+    monkeypatch.setattr(entry_point, "create_app", capture)
+    monkeypatch.setattr(entry_point.uvicorn, "run", lambda app, **kwargs: None)
+
+    with caplog.at_level("DEBUG"):
+        entry_point.main()
+
+    assert isinstance(built["heresay_sender"], Sender)
+    assert "heresay sending=on environment=production" in caplog.text
+    assert HERESAY_KEY not in caplog.text
+    assert "9f8e7d6c5b4a" not in caplog.text, "nor any fragment of it"
+    assert HERESAY_URL not in caplog.text
+    # The health line reads the deployment's queue and this sender's state.
+    assert built["health"].observe_heresay().sending == "starting"
+
+
+def test_startup_with_sending_off_wires_no_sender_and_says_the_queue_still_fills(tmp_path, monkeypatch, caplog):
+    art_root = tmp_path / "art"
+    _stub_settings(monkeypatch, art_root, heresay=_heresay_settings(tmp_path, send=False))
+    built: dict = {}
+
+    def capture(services, **kwargs):
+        built.update(kwargs)
+        built["health"] = services.health
+        return object()
+
+    monkeypatch.setattr(entry_point, "create_app", capture)
+    monkeypatch.setattr(entry_point.uvicorn, "run", lambda app, **kwargs: None)
+
+    with caplog.at_level("INFO"):
+        entry_point.main()
+
+    assert built["heresay_sender"] is None
+    assert "heresay sending=off (HERESAY_SEND is not on)" in caplog.text
+    assert "the queue still fills" in caplog.text
+    reading = built["health"].observe_heresay()
+    assert (reading.sending, reading.waiting) == ("off", 0)
+
+
+def test_startup_with_sending_on_and_a_key_file_that_cannot_be_read_refuses_by_name(tmp_path, monkeypatch):
+    art_root = tmp_path / "art"
+    missing = HeresaySettings(url=HERESAY_URL, key_file=tmp_path / "no-such.key", environment="production", send=True)
+    _stub_settings(monkeypatch, art_root, heresay=missing)
+    monkeypatch.setattr(entry_point.uvicorn, "run", lambda app, **kwargs: pytest.fail("served with no key"))
+
+    with pytest.raises(ConfigError, match=r"HERESAY_KEY_FILE names .*no-such\.key, which cannot be read"):
+        entry_point.main()

@@ -8,13 +8,15 @@ import inspect
 import threading
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fakes import FakeRegistry
 
 from arrt.__main__ import _registry
-from arrt.library.registry import Registry, RegistryUnavailable
+from arrt.library.registry import CommonsFile, Registry, RegistryUnavailable
 from arrt.library.registry.remembering import PAGES_REMEMBERED_SECONDS, RememberingRegistry
 from arrt.library.registry.wikidata import WikidataRegistry
+from arrt.persistence.heresay_outbox import Outbox
 
 ITEM = "Q5308687"
 PAGE = "https://www.moma.org/collection/works/80249"
@@ -184,9 +186,28 @@ def test_every_other_question_reaches_the_registry_underneath_unchanged(question
     assert asked == [(question, tuple(args), kwargs)]
 
 
-def test_the_wiring_hands_the_plugins_and_phase_two_wikidata_remembering_its_pages():
-    registry = _registry(SimpleNamespace(wikidata_user_agent="arrt-tests/0 (+https://example.org)"))
+def test_the_wiring_hands_the_plugins_and_phase_two_wikidata_remembering_its_pages(tmp_path):
+    outbox = Outbox(tmp_path / "outbox.sqlite")
+    registry = _registry(SimpleNamespace(wikidata_user_agent="arrt-tests/0 (+https://example.org)"), outbox)
 
     assert isinstance(registry, RememberingRegistry)
     assert isinstance(registry.inner, WikidataRegistry)
-    assert _registry(SimpleNamespace(wikidata_user_agent="")) is None
+    assert _registry(SimpleNamespace(wikidata_user_agent=""), outbox) is None
+    outbox.close()
+
+
+def test_the_wired_registry_tells_the_queue_what_commons_says_of_a_file(tmp_path):
+    """What the registry reads of Commons reaches the deployment's queue, through the tap the wiring gave it."""
+    outbox = Outbox(tmp_path / "outbox.sqlite")
+    registry = _registry(SimpleNamespace(wikidata_user_agent="arrt-tests/0 (+https://example.org)"), outbox)
+    tap = registry.inner._http._transport
+    answer = {"query": {"pages": [{"imageinfo": [{"width": 640, "height": 480, "mime": "image/jpeg"}]}]}}
+    # The museum under the tap, as the network is in production.
+    tap._inner = httpx.MockTransport(lambda request: httpx.Response(200, json=answer))
+
+    registry.image_size(CommonsFile("https://commons.wikimedia.org/wiki/Special:FilePath/Starry.jpg"))
+
+    [item] = list(outbox.next_waiting(10))
+    assert (item.source, item.payload["reader"], item.payload["witness_audience"]) == ("wikidata", "arrt-wikidata", "world")
+    assert item.payload["url_requested"].startswith("https://commons.wikimedia.org/w/api.php?")
+    outbox.close()

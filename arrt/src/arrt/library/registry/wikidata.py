@@ -210,9 +210,20 @@ _COMMONS_FILE: Final[re.Pattern[str]] = re.compile(r"^https?://commons\.wikimedi
 class WikidataRegistry:
     """The `Registry` over Wikidata's query service."""
 
-    def __init__(self, *, user_agent: str, client: httpx.Client | None = None, timeout: float = TIMEOUT_SECONDS) -> None:
+    def __init__(
+        self,
+        *,
+        user_agent: str,
+        client: httpx.Client | None = None,
+        transport: httpx.BaseTransport | None = None,
+        timeout: float = TIMEOUT_SECONDS,
+    ) -> None:
+        """`transport` is the host's, which tells Heresay what `arrt.library.heresay.registry.tells` marks; `client`,
+        a test's own, takes its place."""
         self._headers = {"User-Agent": user_agent, "Accept": "application/sparql-results+json"}
-        self._http = client or httpx.Client(timeout=httpx.Timeout(timeout, connect=10.0), follow_redirects=False)
+        self._http = client or httpx.Client(
+            transport=transport, timeout=httpx.Timeout(timeout, connect=10.0), follow_redirects=False
+        )
 
     def works_by_identifier(
         self, scheme: IdentifierScheme, values: Sequence[str]

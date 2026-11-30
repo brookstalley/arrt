@@ -4,6 +4,23 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-30: Arrt's first production send to Heresay is approved (#451)
+
+Heresay's session relayed that the owner had told it "Yes approved" to Arrt's first production send, recorded in
+Heresay's rulings for `pd_35`. Asked here to confirm it, the owner: "Yes confirmed". Read as approval of the first
+send, and nothing more: it does not skip the plan's steps before it (`build-plan-hearsay-tell.md` § Governance
+Checkpoints, "Before the first send"): the branch's review, the PR and merge, a release and a deploy, each asked for,
+and the owner reading a real `python -m arrt heresay --show` on the NAS before setting the four `HERESAY_*` variables
+in the private deployment config.
+
+## 2026-11-29: a stopped Heresay sender is a trouble in the top bar (#451)
+
+Asked "Should a stopped Heresay sender also raise a warning in the top bar? Right now it shows only in the Status
+panel", with the builder recommending leaving it until the first send, the owner: "1 yes". Read as yes to the question:
+a sender that has stopped (nothing more is sent until the operator acts) is a trouble the top bar and the System badge
+count, linking to Status, not only a sentence in its panel. A sender waiting to try again is not one. Where it landed:
+the plan's Goals, 2026-11-29, and `HealthReading.troubles`.
+
 ## 2026-11-29: this session lands audit wave 3
 
 Told that wave 3's coordinator session is gone, with Chunk 85 part-done and Chunk 86 not begun, and asked whether this
@@ -12,6 +29,20 @@ session finishes Chunk 85 through a delegate, merges the Chunk 80 follow-up and 
 test-advice work, #456), runs Chunk 86's checks and the cumulative review, and opens and merges the pull request into
 `develop` once CI is green and the review is clean. Chunk 81's Q1 part and Chunk 84 (Q3) move to the next plan, as
 Chunk 85's brief says, since neither question is answered.
+## 2026-11-29: Chunk 04 of the Heresay plan waits for audit Wave 3 (#451)
+
+Asked whether Chunk 04 (the sender, its configuration and the health line) should wait for audit Wave 3 to land in
+`develop`, since it edits `config.py` and the settings service Wave 3 rewrites, the owner: "Yes to your recs". So Wave 3
+lands in `develop` first; then `develop` is merged into `feat/hearsay-tell`, Chunk 03's wiring is finished, and Chunk 04
+is built against Wave 3's settings. Where it landed: the plan's Goals, 2026-11-29.
+
+## 2026-11-29: Wikidata's SPARQL waits for Heresay to keep a request's body (#451)
+
+Asked whether to leave the registry's SPARQL untold until Heresay can keep a request's body with its answer, or to have
+the registry GET the queries that fit a URL, the owner: "Yes agree on wait, please make sure heresay has that as a
+backlog item". So the registry's SPARQL POSTs stay untold (`arrt.library.heresay.registry.tells`), and Heresay's backlog
+holds the request (brookstalley/hearsay#124). Where it landed: the 2026-11-29 lines under Goals in
+`.prawduct/artifacts/build-plan-hearsay-tell.md`.
 
 ## 2026-11-29: testament's cache advice, two more rulings
 
@@ -45,6 +76,57 @@ cause unfixed. The owner, in their words:
    the tests that prove a real command line or client process): "Yes, leave as is and declare." Left as they are, and
    declared expected.
 
+## 2026-11-29: Arrt uses Heresay's current client, and Arrt's names follow the rename (#451)
+
+Hearsay was renamed Heresay on 2026-11-29 as a hard cutover, with no old name kept on
+the wire, so `hearsay-client` 0.2.1 can no longer reach production (relayed by
+Heresay's coordinating session the same day). Three answers from the owner:
+
+1. **Arrt uses the current Heresay client.** The owner: "replace with 'current
+   heresay client'... we can't keep updating rulings for each new version". This
+   replaces 2026-11-26 item 5 below. Arrt pins the client by commit, as Heresay asks of
+   consumers, and moving the pin to Heresay's newest release needs no new ruling. On
+   2026-11-29 that release was `heresay-client` 0.8.0, contract 1.7.
+2. **Arrt's own names follow the rename.** The module, the queue, the command and the
+   queue's directory under `ART_ROOT` are called Heresay. The owner: "Yes rename".
+3. **The move to the current client comes before Chunk 02 (searches).** The owner:
+   "Yes do now".
+
+## 2026-11-26: the Art Institute's reader asks for the whole record (#451)
+
+Building Chunk 01, a live read of object 27992 showed that the reader asked the
+museum for `fields=id,image_id`, so the record told to Hearsay would be two ids
+and a licence block. The advisor recommended asking for the whole record, still
+one GET. The owner: "yes agreed on asking for the whole record". Where it
+landed: `ArticReader.read` in `arrt/src/arrt/library/sources/artic.py`, and
+`build-plan-hearsay-tell.md` § Goals, decisions made mid-build.
+
+## 2026-11-26: what Hearsay takes from Arrt, and for how long (relayed)
+
+Ruled in Hearsay's session, where the owner said "yes to all the recommendations"
+of Hearsay's contributor proposal (Hearsay's private `docs/decisions/contributors.md`).
+Hearsay's session relayed the parts that bind Arrt on 2026-11-26. The owner's own
+words are in that file; ask Hearsay's session for a section.
+
+1. **Arrt keeps each body it sends**, and replays them after a production reset of
+   Hearsay, until Hearsay's data is kept for good. `build-plan-hearsay-tell.md`'s
+   queue keeps sent items for this, with a replay command.
+2. **Arrt's judgements wait.** "Record R is, or isn't, work W" waits until a
+   product's own statements resolve through curated schemes (Hearsay #47).
+3. **What goes is museum records and what discovery learns, and nothing else.** The
+   household's intents, rationales, verdicts and taste never go. For searches, the
+   owner confirmed the line in their own words the same day, relayed by Hearsay's
+   session: "agreed -- query and response are fine. your line is exactly right."
+   Arrt tells the query exactly as the museum received it, and the museum's
+   response. Why the search was asked is never told.
+4. **"Keep only until after the demo" means keep-only.** Hearsay keeps what it is
+   told and deletes nothing afterwards.
+5. **The client is `hearsay-client` 0.2.1** (`1cc664d1`): 0.2.0 plus `py.typed`, for
+   contract 1.1. *Replaced 2026-11-29 (above): Arrt uses the current Heresay client.*
+
+On Hearsay's side: each mapping lists the products whose fetches it reads, approved
+with the mapping, and a museum mapping will name `arrt`. Registering a product stays
+an operator step.
 ## 2026-11-25: how Arrt tells Hearsay (#451)
 
 Three recommendations put to the owner while #451's requirements were written, after

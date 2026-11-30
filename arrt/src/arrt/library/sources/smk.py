@@ -49,13 +49,17 @@ from arrt.library.sources import (
     ImageQueryUnanswerable,
     ImageSearchFailure,
     ItemId,
+    OutgoingRequest,
     Registry,
     RegistryUnavailable,
     RightsStatus,
+    SearchHit,
     SourceClass,
     SourceContext,
     SourceParts,
     SourcePlugin,
+    TellFetch,
+    TellSearch,
 )
 
 log = logging.getLogger(__name__)
@@ -70,6 +74,8 @@ MUSEUM: Final[str] = "SMK, National Gallery of Denmark"
 _API_HOST: Final[str] = "api.smk.dk"
 _OBJECT_URL: Final[str] = f"https://{_API_HOST}/api/v1/art/"
 _SEARCH_URL: Final[str] = f"https://{_API_HOST}/api/v1/art/search/"
+_OBJECT_PATH: Final[str] = urlsplit(_OBJECT_URL).path
+_SEARCH_PATH: Final[str] = urlsplit(_SEARCH_URL).path
 
 #: Where `image_native` points, on the API's own host: the IIIF original's
 #: download, or, for an object with no IIIF image, its only file.
@@ -516,12 +522,57 @@ def _create(context: SourceContext) -> SourceParts:
     It never declines: the API needs no key, and it names itself with the
     deployment's own agent (`ACQUISITION_USER_AGENT`).
     """
+    # Both parts on the host's transport, so whatever this plugin reads is told
+    # as its label says (`tells`).
     return SourceParts(
-        finder=SmkFinder(user_agent=context.user_agent, registry=context.registry, preview_max_bytes=context.preview_max_bytes),
-        reader=SmkReader(user_agent=context.user_agent),
+        finder=SmkFinder(
+            user_agent=context.user_agent,
+            registry=context.registry,
+            transport=context.transport,
+            preview_max_bytes=context.preview_max_bytes,
+        ),
+        reader=SmkReader(user_agent=context.user_agent, transport=context.transport),
     )
+
+
+def _search_results(answer: object) -> list[SearchHit | None]:
+    """What the search returned: its `items`, in SMK's order, each under its page and its first title."""
+    items = answer.get("items") if isinstance(answer, dict) else None
+    if not isinstance(items, list):
+        return []
+    hits: list[SearchHit | None] = []
+    for item in items:
+        page = item.get("frontend_url") if isinstance(item, dict) else None
+        hits.append(SearchHit(url=page, title=_first_text(item.get("titles"), "title")) if isinstance(page, str) else None)
+    return hits
+
+
+def tells(request: OutgoingRequest) -> TellFetch | TellSearch | None:
+    """Which requests Heresay is told of: one object's record, and the collection's search.
+
+    - **A GET of one object's record** (the object API asked by `object_number`)
+      is SMK's own (`world`): its address names the object and none of the words
+      a curator or a run supplied.
+    - **The search**, a GET whose `keys` parameter is a title, or a title and an
+      artist's name, is a search: `keys` is its query and the other parameters
+      (the fields searched, the filter, the rows, the language) its scope.
+    - Images and thumbnails are not text, and are never told.
+    """
+    if request.method != "GET":
+        return None
+    try:
+        parts = urlsplit(request.url)
+    except ValueError:
+        return None
+    if parts.scheme != "https" or parts.hostname != _API_HOST:
+        return None
+    if parts.path == _SEARCH_PATH:
+        return TellSearch(results=_search_results, query_param="keys")
+    if parts.path == _OBJECT_PATH and "object_number" in dict(parse_qsl(parts.query)):
+        return TellFetch(audience="world")
+    return None
 
 
 #: What the `smk` entry point names. Written for interface major 1 as a literal,
 #: as a plugin outside this repository would write it.
-PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims)
+PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims, tells=tells)

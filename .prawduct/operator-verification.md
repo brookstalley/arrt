@@ -10,6 +10,19 @@ each entry, which is the durable form.
 
 ## Pending
 
+### Heresay's line on Status — added 2026-11-29
+
+**`build-plan-hearsay-tell.md`**, Chunk 04. On the NAS once a release carrying it is
+deployed, with sending still off, at a desktop and on a phone (390 px). Status has a
+**Heresay** panel after Kept pictures: a sentence ("N items (… MB) wait to be told to
+Heresay, the oldest queued … ago. Nothing has been told to it yet. Sending is off, so
+nothing leaves the machine."), then Sending, Waiting and Last told. A browser test holds
+the words and that the panel fits 390 px without the page scrolling sideways; produce it
+locally with `cd arrt && uv run pytest -m browser -n0 tests/browser/test_the_heresay_line.py`.
+Say whether the panel reads as an observation rather than as a fault, and whether its
+place among the panels is right. After the first send (Chunk 05), look again: the
+sentence then says when Heresay was last told.
+
 ### Audit wave 3, at a browser on the NAS — added 2026-11-29
 
 **`build-plan-audit-wave-3.md`**, the chunks named in each item. On the NAS once the

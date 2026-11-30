@@ -21,6 +21,7 @@ from typing import Final
 
 from dotenv import load_dotenv
 
+from arrt.counting import agree
 from arrt.defaults import (
     DEFAULT_PREVIEW_MAX_BYTES,
     DEFAULT_SOURCE_ORDER,
@@ -355,6 +356,58 @@ class ConfigError(RuntimeError):
     """A required deployment value is missing or unusable."""
 
 
+#: The three variables that say where Heresay is and how Arrt is known to it:
+#: all of them, or none.
+HERESAY_VARIABLES: Final[tuple[str, ...]] = ("HERESAY_URL", "HERESAY_KEY_FILE", "HERESAY_ENVIRONMENT")
+
+
+@dataclass(frozen=True, slots=True)
+class HeresaySettings:
+    """Where Heresay is, the file its key is in, the environment it must say it serves, and whether to send.
+
+    The key is not held here: it is read from its file when sending starts
+    (`read_key`), so no settings object, `redacted()` included, ever carries it.
+    """
+
+    url: str
+    key_file: Path
+    environment: str
+    send: bool
+
+    def read_key(self) -> str:
+        """The key, from its file, stripped. Refused by name, never by its value, when it cannot be read or is empty."""
+        try:
+            key = self.key_file.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ConfigError(f"HERESAY_KEY_FILE names {self.key_file}, which cannot be read ({type(exc).__name__}).") from exc
+        if not key:
+            raise ConfigError(f"HERESAY_KEY_FILE names {self.key_file}, which holds no key.")
+        return key
+
+
+def _heresay() -> HeresaySettings | None:
+    """Heresay's settings, or None when none of its variables is set; partial configuration is refused by name."""
+    given = {name: os.environ.get(name, "").strip() for name in HERESAY_VARIABLES}
+    send = _flag("HERESAY_SEND", default=False)
+    missing = [name for name, value in given.items() if not value]
+    if len(missing) == len(HERESAY_VARIABLES):
+        if send:
+            raise ConfigError(f"HERESAY_SEND is on, and {', '.join(missing)} are not set. Set all three, or turn sending off.")
+        return None
+    if missing:
+        named = [name for name in HERESAY_VARIABLES if name not in missing]
+        raise ConfigError(
+            f"{', '.join(named)} {agree(len(named), 'is', 'are')} set, and {', '.join(missing)} "
+            f"{agree(len(missing), 'is', 'are')} not: Heresay needs all three, or none. Check .env."
+        )
+    return HeresaySettings(
+        url=given["HERESAY_URL"],
+        key_file=Path(given["HERESAY_KEY_FILE"]),
+        environment=given["HERESAY_ENVIRONMENT"],
+        send=send,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     """The resolved deployment values the server runs on."""
@@ -457,6 +510,9 @@ class Settings:
     #: (`arrt.http.hosts`). Empty unless a deployment reaches the server by name,
     #: which is when it must list the name or be refused by it.
     allowed_hosts: frozenset[str] = frozenset()
+    #: Where Heresay is and whether to send to it, or None while this deployment
+    #: names none. The queue fills either way; nothing is sent unless `send`.
+    heresay: HeresaySettings | None = None
 
     @property
     def discovery_settings(self) -> DiscoverySettings:
@@ -645,6 +701,7 @@ class Settings:
             # Positive: a limit of zero would refuse every reply after charging for nothing.
             ask_step_limit=_positive_int("ASK_STEP_LIMIT", DEFAULT_ASK_STEP_LIMIT),
             searxng_url=os.environ.get("SEARXNG_URL") or None,
+            heresay=_heresay(),
         )
 
     def redacted(self) -> dict[str, object]:

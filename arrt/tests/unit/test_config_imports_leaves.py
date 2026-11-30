@@ -33,6 +33,7 @@ SOURCE_ROOT = pathlib.Path(arrt.__file__).resolve().parent.parent
 LEAVES: frozenset[str] = frozenset(
     {
         "arrt",
+        "arrt.counting",
         "arrt.defaults",
         "arrt.services",
         "arrt.services.errors",

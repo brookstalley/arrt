@@ -422,11 +422,14 @@ described before then is in the Decision Log, under 2026-07-20.
  MCP ──────►│    /  and /api   browser interface and its JSON API   │── HTTPS ──► OpenRouter,
             │    /mcp          MCP, streamable HTTP                 │             museum APIs,
             │    ├─ Library      works · originals · discovery ·    │             Wikidata, Commons
-            │    │               Watches · scheduler · masters      │
+            │    │               Watches · scheduler · masters      │── HTTP(S) ► Heresay, the
+            │    │                                                  │             operator's own,
+            │    │                                                  │             when sending is on
             │    └─ Programming  themes · walls · clients ·         │
             │                    displays · labels · schedule       │
             │    ART_ROOT: catalogue.sqlite · raw/ · presentation/  │
             │              thumbs/ · pictures/ · feeds · heartbeats │
+            │              heresay/ (what waits to be told)         │
             │    Player surface (contract/routes.json):             │
             │      GET /client          POST /client/heartbeat      │
             │      GET /walls/{id}/manifest/v2                      │
@@ -628,8 +631,12 @@ network.
               SqliteDurableStore                  generic: tables, keys, rows. Knows no artwork
   ```
 
-  **`AcquisitionService` is the one service that leaves the machine to do its
-  job**, and its three foreign edges are injected rather than reached for: an HTTP
+  **`AcquisitionService`'s three foreign edges are injected rather than reached
+  for** *(corrected 2026-11-29, #451: this sentence called it "the one service that
+  leaves the machine to do its job", which was never so: `DiscoveryService` asks
+  OpenRouter and the finders, `PreparationService`'s mat engine asks a vision
+  model, the registry asks Wikidata, and the Heresay sender is a further edge,
+  channel 8 below)*: an HTTP
   stream opener, a name resolver, and a route from a source's URL to the reader
   of the plugin that claims it (`SourceRoster.route`, since 2026-10-03; a
   per-provider tile-target resolver before that), which is the one that reaches a
@@ -983,6 +990,7 @@ them, all in the server process:
 | 5 | Model + search | HTTPS | server → OpenRouter | sync | Foreign API |
 | 6 | Sources | HTTPS | server → museum APIs | sync | Foreign API |
 | 7 | **Registry** *(2026-10-01)* | HTTPS to two constant endpoints, no redirects followed: POST to the query service, and since 2026-10-05 GET to the Commons API for a picture's pixel size | server → Wikidata's query service; Commons | sync | `wikidata-findings.md`; `library/registry/` |
+| 8 | **Heresay** *(2026-11-29, #451)*: the museum documents and searches the sources read, from a queue on disk | HTTP(S) to the operator's own Heresay at `HERESAY_URL`, through `heresay-client`, with its consumer key; only when the owner turns sending on | server → Heresay | async (a task drains the queue oldest first) | Heresay's contract, which `heresay-client` states; `library/heresay/` |
 
 *(Renumbered 2026-11-19. The table before then numbered the file channels 1, 2
 and 2b and the television and e-paper links 5 and 6; it is in the Decision Log,
@@ -999,6 +1007,10 @@ Channels 5 and 6 reach the open internet and are where prompt-injection content
 enters; bounds are in `security-model.md`. Channel 7 reaches it too, and what
 comes back is anyone-editable text shown in the curator's browser rather than
 read by a model: `security-model.md` § Registry text records what bounds it.
+Channel 8 carries out only what channels 6 and 7 already brought in, and reads
+back only Heresay's ids and codes, never a document; it goes to a service the
+operator runs, under a key of its own (`security-model.md` § Credentials and
+Secrets).
 
 ### The theme manifest
 

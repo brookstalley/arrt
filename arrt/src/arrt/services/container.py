@@ -59,6 +59,8 @@ from arrt.library.discovery.phase_two import PhaseTwoEngine
 from arrt.library.discovery.pool import ImageSourcePool
 from arrt.library.events import WorkChange
 from arrt.library.facade import LibraryFacade
+from arrt.library.heresay.sender import OFF as HERESAY_OFF
+from arrt.library.heresay.sender import SenderStatus
 from arrt.library.registry import Registry
 from arrt.library.services.artists import ArtistService
 from arrt.library.services.catalogue import CatalogueService, machine_now, new_id
@@ -89,6 +91,7 @@ from arrt.library.sources.loading import SourceRoster
 from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME
 from arrt.persistence.catalogue import CatalogueStore
 from arrt.persistence.discovery import DiscoveryStore
+from arrt.persistence.heresay_outbox import Outbox
 from arrt.persistence.kept import KeptAnswers
 from arrt.programming.access import PlayerAccess
 from arrt.programming.clients import ClientService
@@ -351,6 +354,10 @@ class Services:
         key_status: Callable[[], KeyStatus] | None = None,
         #: The month's budget on a key with no limit (`MONTHLY_BUDGET_USD`).
         monthly_budget_usd: Decimal | None = None,
+        #: Heresay's queue, and how the sender says where it stands, for the
+        #: health line. None states none: most suites have no queue.
+        heresay: Outbox | None = None,
+        heresay_sending: Callable[[], SenderStatus] = lambda: HERESAY_OFF,
         #: The one clock every service built here reads, and the one source of
         #: every identity they mint. A deployment passes neither and gets the
         #: machine's; a suite passes its own, so what one service stamps and
@@ -527,6 +534,8 @@ class Services:
             # the walls' reading carries, the two halves of the one health
             # model the top bar counts.
             queue=acquisition_queue.failed_states,
+            heresay=heresay,
+            heresay_sending=heresay_sending,
             now=now,
         )
         return cls(

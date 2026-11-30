@@ -58,7 +58,7 @@ from arrt.http.routes.acquisitions import _acquisition
 from arrt.http.routes.candidates import _candidate_card, _verdict_notice
 from arrt.http.routes.clients import _player_state
 from arrt.http.routes.common import API_PREFIX, service_error_response
-from arrt.http.routes.health import _failed_fetches, _health, _pictures
+from arrt.http.routes.health import _failed_fetches, _health, _heresay, _pictures
 from arrt.http.routes.registry import LOOK_AGAIN, _look
 from arrt.http.routes.runs import _spend, _spend_history
 from arrt.http.routes.sources import _source_plugin
@@ -234,6 +234,7 @@ __all__ = [
     "_display_state",
     "_failed_fetches",
     "_health",
+    "_heresay",
     "_last_shown",
     "_look",
     "_pictures",

@@ -11,6 +11,7 @@ import sqlite3
 import pytest
 
 from arrt.identify import __main__ as command
+from arrt.library.heresay.tap import TellingTransport
 from arrt.library.registry import RegistryUnavailable
 from arrt.library.registry.identifiers import IdentifierScheme
 from arrt.library.services.catalogue import CatalogueService
@@ -48,9 +49,10 @@ def catalogue_path(tmp_path):
 
 
 class FakeWikidata:
-    def __init__(self, *, user_agent, fail=False):
+    def __init__(self, *, user_agent, fail=False, transport=None):
         self.user_agent = user_agent
         self.fail = fail
+        self.transport = transport
 
     def works_by_identifier(self, scheme, values):
         if self.fail:
@@ -80,6 +82,8 @@ def test_it_matches_the_catalogue_and_reports_what_it_found(catalogue_path, monk
     assert command.main([]) == 0
 
     assert built[0].user_agent == "arrt-test (+https://example.org)"
+    # What the matcher reads of Commons is queued for Heresay, as the server's reads are.
+    assert isinstance(built[0].transport, TellingTransport)
     out = capsys.readouterr().out
     assert "Works: 1 matched" in out
     assert "Artists: 1 matched" in out

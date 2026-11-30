@@ -66,6 +66,16 @@ dependencies = [
     # this code imports them, and unpinned because 3tears' own pins decide them.
     "langchain",
     "langchain-core",
+    # What Arrt tells Heresay (`library/heresay/`). The queue builds each payload
+    # with the client's own `wire()`, so what `python -m arrt heresay --show`
+    # prints is what the sender will send. Arrt follows Heresay's current
+    # release, which states the contract minor production serves; a client older
+    # than that is refused at connect. Pinned to one commit, as Heresay asks of
+    # its consumers, and as GitHub's archive of it rather than `git+https`,
+    # because the image's stages install no git and uv fetches an archive over
+    # HTTPS and hashes it in `uv.lock`. Where it comes from is
+    # `[tool.uv.sources]`, since hatchling refuses a URL here.
+    "heresay-client==0.8.0",
 ]
 
 # 3tears core arrives with the pins above (3tears-langgraph depends on it, and it
@@ -194,6 +204,9 @@ python-preference = "only-managed"
 # An editable path while the contract lives in this repository, so a contract
 # change and the code it changes land in one commit with every suite behind it.
 arrt-contract = { path = "../contract", editable = true }
+# One commit of the client, as GitHub's archive of it (see its entry above).
+# The repository keeps the service's old name.
+heresay-client = { url = "https://github.com/brookstalley/hearsay-client/archive/ed1e3221a590a2ad144dfc66aa479a23fb6f2d7d.tar.gz" }
 
 [build-system]
 requires = ["hatchling"]

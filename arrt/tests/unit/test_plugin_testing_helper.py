@@ -1,7 +1,7 @@
 """`arrt.library.sources.testing`: a plugin tested as the host runs it, shown on the misbehaving fixture plugins.
 
 The fixture distribution of `tests/integration/test_a_misbehaving_plugin.py`
-(`tests/fixtures/plugins/misbehaving/`, six plugins declaring 1.4 to 1.7) is
+(`tests/fixtures/plugins/misbehaving/`, six plugins declaring 1.4 to 1.8) is
 what the helper is shown on: each plugin gets, through the helper alone and with
 no server, the outcome that end-to-end test already proves for it over `/api`.
 The helper's own claim is that it runs the host's code, so the second half of
@@ -34,6 +34,7 @@ from arrt.library.discovery.images import FoundImage, ImageQuery
 from arrt.library.sources import Declined, FetchLocator, ImageSearchFailure, ItemId, SourceParts, SourcePlugin
 from arrt.library.sources import testing as plugin_testing
 from arrt.library.sources.loading import DEADLINE_CEILING_SECONDS, ENTRY_POINT_GROUP
+from arrt.library.sources.plugin import API_VERSION
 from arrt.library.sources.testing import (
     AskOutcome,
     FetchOutcome,
@@ -302,10 +303,10 @@ def test_a_deadline_past_the_ceiling_is_refused_at_load_by_name(fixture):
         overdue.ask(asked_for("The Elephants"))
 
 
-def test_a_plugin_needing_interface_1_7_is_refused_at_load_by_name(fixture):
+def test_a_plugin_needing_interface_1_8_is_refused_at_load_by_name(fixture):
     newer = host(fixture.NEWER, name="newer")
 
-    assert (newer.reading.state, newer.reading.reason) == ("failed", "it needs source interface 1.7, and this Arrt is 1.6")
+    assert (newer.reading.state, newer.reading.reason) == ("failed", "it needs source interface 1.8, and this Arrt is 1.7")
 
 
 def test_an_entry_point_is_loaded_the_way_the_host_loads_it_so_a_typo_in_one_fails_here():
@@ -661,7 +662,8 @@ def test_the_fixture_plugins_declare_the_interface_minors_the_issue_names():
     finally:
         sys.modules.pop(PACKAGE, None)
         sys.path.remove(str(FIXTURE))
-    assert declared == {"STEADY": 4, "MISBEHAVING": 5, "GONE": 6, "NEWER": 7}
+    # NEWER is one minor past this Arrt, whatever this Arrt provides, so it is always refused at load.
+    assert declared == {"STEADY": 4, "MISBEHAVING": 5, "GONE": 6, "NEWER": API_VERSION[1] + 1}
 
 
 def test_two_hosts_in_one_test_each_speak_under_their_own_museums_name(fixture):
