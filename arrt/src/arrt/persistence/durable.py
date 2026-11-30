@@ -299,9 +299,19 @@ class SqliteDurableStore:
             # rather than skipping, so a widening that ran afterwards never ran at
             # all. Running it first costs nothing on a new file, where there is no
             # existing table to widen.
-            self._widen_existing_tables(schema)
-            self._connection.executescript(schema)
-            self._connection.commit()
+            widening, added = self._widening(schema)
+            # One transaction, because a statement outside one commits by itself
+            # and each commit waits for the disk: a new file would wait once for
+            # every table and index. It is also all or nothing: a schema that
+            # fails leaves the file as it was, the added columns included.
+            # Immediate, because a lock first wanted half way through is refused
+            # at once when another writer holds it, where one asked for at the
+            # start is waited for. One script, because `executescript` commits
+            # whatever is pending before it runs.
+            with self._connection:
+                self._connection.executescript("\n".join(["BEGIN IMMEDIATE;", *widening, schema]))
+            for table, name in added:
+                log.info("Added column %r to table %r, which this catalogue file predated.", name, table)
             # After the schema, because a migration carries rows into tables the
             # schema has just created; before `_read_schema`, because one may
             # take a column away and this store validates every identifier
@@ -591,8 +601,8 @@ class SqliteDurableStore:
 
     # -- internals ------------------------------------------------------------
 
-    def _widen_existing_tables(self, schema: str) -> None:
-        """Add columns the declared schema has and the file on disk does not.
+    def _widening(self, schema: str) -> tuple[list[str], list[tuple[str, str]]]:
+        """The statements that add the columns the declared schema has and the file on disk does not, and which they are.
 
         `CREATE TABLE IF NOT EXISTS` does nothing whatsoever to a table that
         already exists, so a column added to the DDL never reaches a file written
@@ -639,6 +649,8 @@ class SqliteDurableStore:
         finally:
             intended.close()
 
+        statements: list[str] = []
+        added: list[tuple[str, str]] = []
         actual = _describe(self._connection)
         for table, columns in wanted.items():
             present = actual.get(table)
@@ -663,8 +675,9 @@ class SqliteDurableStore:
                         "which SQLite cannot add to a table that already has rows. This needs a written migration."
                     )
                 declaration = _column_declaration(column, references[table].get(name))
-                self._connection.execute(f'ALTER TABLE "{table}" ADD COLUMN {declaration}')
-                log.info("Added column %r to table %r, which this catalogue file predated.", name, table)
+                statements.append(f'ALTER TABLE "{table}" ADD COLUMN {declaration};')
+                added.append((table, name))
+        return statements, added
 
     def _read_schema(self) -> dict[str, _TableInfo]:
         """What each table actually has, read from the open file.
