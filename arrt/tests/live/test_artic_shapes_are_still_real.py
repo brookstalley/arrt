@@ -258,18 +258,18 @@ def test_the_resolved_image_service_is_really_a_iiif_endpoint():
     assert int(payload["height"]) > 0
 
 
-def test_the_image_host_still_serves_a_jpeg_tile_and_refuses_the_same_tile_as_png():
+def test_the_image_host_still_refuses_a_png_tile(api_reader):
     """Why the reader describes its tiles as JPEG: the service lists PNG, and the host answers 403 to it.
 
-    Red on the PNG half means the museum serves what it lists again, and the
-    description can go: PNG loses nothing and JPEG does.
+    Red means the museum serves what it lists again, and the description can go: PNG
+    loses nothing and JPEG does. Asked without the image host's `info.json`, and
+    asserted alone, so a runner the host refuses outright is green here: it too is
+    answered 403, and only a served PNG is red.
     """
-    target = reader().read(GOLDEN_BIRD_API).url
-    tile = f"{target}/0,0,512,512/256,256/0/default"
+    target = api_reader.read(GOLDEN_BIRD_API).url
 
-    with httpx.Client(headers={"User-Agent": "arrt (contract test)"}, timeout=20.0, follow_redirects=True) as client:
-        assert client.get(f"{tile}.jpg").status_code == 200
-        assert client.get(f"{tile}.png").status_code == 403
+    with httpx.Client(headers={"User-Agent": "arrt (contract test)"}, timeout=20.0) as client:
+        assert client.get(f"{target}/0,0,512,512/256,256/0/default.png").status_code == 403
 
 
 # -- browsing the collection by artist ---------------------------------------

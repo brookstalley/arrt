@@ -341,8 +341,8 @@ def reclaim_tile_cache(tile_cache: Path) -> None:
 def _write_jpeg_tiles(url: str, jpeg: JpegTiles, tile_cache: Path) -> Path:
     """Write the `info.json` that has the binary ask for `url`'s tiles as JPEG, and say where.
 
-    Level 0 implies JPEG and nothing else, where the levels above it imply PNG
-    whatever `formats` says (measured at 2.18.1). `@id` is the URL the caller
+    Level 0 implies JPEG and nothing else; level 2 implies PNG whatever `formats`
+    says (`dezoomify-cli-findings.md`). `@id` is the URL the caller
     checked, so every tile is asked for under that address.
     """
     path = (tile_cache / JPEG_TILES_NAME).resolve()

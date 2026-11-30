@@ -325,22 +325,51 @@ def test_only_a_tiles_locator_describes_jpeg_tiles():
 @pytest.mark.parametrize(
     ("header", "words"),
     [
-        (("X-Who", "one\r\nCookie: two"), "one line of printable ASCII"),
-        (("X-Who", "a\nb"), "one line of printable ASCII"),
-        (("X-Who", ""), "one line of printable ASCII"),
-        (("X-Who", "caf\u00e9"), "one line of printable ASCII"),
-        (("X Who", "a"), "one line of printable ASCII"),
-        (("X-Who: a\r\nY", "a"), "one line of printable ASCII"),
-        (("User-Agent", "a"), "does not carry User-Agent"),
-        (("COOKIE", "a"), "does not carry COOKIE"),
-        (("Authorization", "a"), "does not carry Authorization"),
-        (("host", "a"), "does not carry host"),
-        (("referer", "a"), "does not carry referer"),
+        (("AIC-User-Agent", "one\r\nCookie: two"), "one line of printable ASCII"),
+        (("AIC-User-Agent", "a\nb"), "one line of printable ASCII"),
+        (("AIC-User-Agent", "a\n"), "one line of printable ASCII"),
+        (("AIC-User-Agent", ""), "one line of printable ASCII"),
+        (("AIC-User-Agent", "caf\u00e9"), "one line of printable ASCII"),
+        *[
+            ((name, "a"), "only headers that say who is calling")
+            for name in (
+                "User-Agent",
+                "-User-Agent",
+                "AIC User-Agent",
+                "X: a\r\nAIC-User-Agent",
+                "AIC-User-Agent\n",
+                "AIC-User-Agent-Key",
+                "From-Key",
+                "Cookie",
+                "Authorization",
+                "Proxy-Authorization",
+                "X-Api-Key",
+                "Host",
+                "Referer",
+                "Range",
+                "Accept-Encoding",
+                "",
+            )
+        ],
     ],
 )
-def test_a_locators_header_cannot_start_another_or_replace_one_the_host_sets(header, words):
+def test_a_locators_header_says_who_is_calling_and_cannot_start_another(header, words):
     with pytest.raises(ValueError, match=words):
         FetchLocator.tiles(GETTY_IRISES, headers=(header,))
+
+
+@pytest.mark.parametrize("name", ["AIC-User-Agent", "api-user-agent", "X-Some-User-Agent", "From", "from"])
+def test_a_header_that_says_who_is_calling_is_taken(name):
+    assert FetchLocator.tiles(GETTY_IRISES, headers=((name, "who (who@example.org)"),)).headers[0][0] == name
+
+
+@pytest.mark.parametrize("wrong", [f"{GETTY_IRISES}/info.json", f"{GETTY_IRISES}/"])
+def test_jpeg_tiles_are_asked_for_under_the_services_base_and_nothing_else(wrong):
+    """Every other tiles locator gives the `info.json`, and under that address each tile would be a 404 of its own."""
+    FetchLocator.tiles(wrong)
+
+    with pytest.raises(ValueError, match=r"base URI, not its info\.json"):
+        FetchLocator.tiles(wrong, jpeg=JpegTiles(10, 10, 5, 5, (1,)))
 
 
 def test_only_a_tiles_locator_carries_headers():

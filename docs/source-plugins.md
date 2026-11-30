@@ -185,7 +185,8 @@ At most one of each, in `SourceParts`:
   plugin's rows to the other's reader. So each records, and claims, its own
   (`source-plugins.md` § One holder, two plugins).
 - `read(url)` returns `FetchLocator.direct(url)` (an image), `.tiles(url)` (a
-  URL `dezoomify-rs` reads, such as a IIIF `info.json`), or `.none(reason)` (the
+  URL `dezoomify-rs` reads, such as a IIIF `info.json`, or a service's base URI
+  with `jpeg`, § Reading IIIF), or `.none(reason)` (the
   page is the expected one and shows no image).
 - A reader says how to fetch and never fetches the image itself.
 - **A plugin with a reader declares `claims`, and one that declares `claims`
@@ -223,10 +224,12 @@ is the example.
 
 `FetchLocator.tiles(url, headers=…)` (1.8) takes headers, as pairs of a name and a
 value, sent with each request for the image. They are for a holder that asks callers to say who they are in
-a header of its own. A value is one line of printable ASCII and never a secret (the
-tile fetcher is handed it as an argument), and `User-Agent`, `Referer`, `Host`,
-`Cookie` and `Authorization` are refused with a `ValueError`. A plugin that uses
-either declares `api_minor=8`.
+a header of its own, so only `From` and a name ending in `-User-Agent` are taken, with
+a value of one line of printable ASCII; anything else is a `ValueError`. Never put a
+secret in one: the tile fetcher is handed it as an argument, and sends it on to
+wherever the holder redirects. With `jpeg`, `url` is the service's base URI, and one
+ending in `/info.json` or `/` is a `ValueError`. A plugin that uses either declares
+`api_minor=8`.
 
 ## Answers, and the page that is not the page
 
@@ -638,7 +641,7 @@ nothing else in the module:
 | `Asked` | `outcome, images, pages, failure, faulted` |
 | `Settled` | `instances, refusals, pages, waits` |
 | `JudgedInstance` | `found, confidence, meets_minimum, rationale` |
-| `WouldFetch` | `method, url` |
+| `WouldFetch` | `method, url, jpeg, headers` |
 | `Read` | `plugin, outcome, again, detail, fetch, unavailable` |
 
 `wait_for` is the loader's own seam for how a call is waited for, so a test can

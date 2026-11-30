@@ -13,6 +13,7 @@ a root governance test, which runs from a checkout, not from that image.
 import importlib.util
 import json
 import pathlib
+import re
 import sys
 from datetime import date, timedelta
 
@@ -34,7 +35,7 @@ def test_the_rows_in_the_repository_all_hold_on_the_day_they_were_written():
     rows, problems = known_blocked.check(known_blocked.BLOCKED_FILE, WRITTEN)
 
     assert problems == []
-    assert len(rows) == 5
+    assert len(rows) == 3
 
 
 def test_every_row_names_a_probe_that_exists_in_the_live_suite():
@@ -66,7 +67,7 @@ def test_every_row_names_the_issue_where_the_museums_refusals_are_worked():
 
 
 def test_the_rows_are_the_probes_that_ask_the_art_institutes_image_host_and_each_is_intermittent():
-    """The three the 2026-11-16 run failed (run 43902569784) and the 2026-11-23 run passed, and the two written since."""
+    """The three the 2026-11-16 run failed (run 43902569784) and the 2026-11-23 run passed."""
     rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, WRITTEN)
 
     assert sorted(row.test.split("::")[1] for row in rows) == sorted(
@@ -74,11 +75,18 @@ def test_the_rows_are_the_probes_that_ask_the_art_institutes_image_host_and_each
             "test_the_search_response_still_carries_the_masters_dimensions_not_the_previews",
             "test_every_iiif_response_is_still_843_pixels_wide",
             "test_the_resolved_image_service_is_really_a_iiif_endpoint",
-            "test_the_image_host_still_serves_a_jpeg_tile_and_refuses_the_same_tile_as_png",
-            "test_the_art_institutes_tiles_are_fetched_as_jpeg_through_its_reader",
         ]
     )
     assert all(row.intermittent for row in rows)
+
+
+def test_every_row_cites_the_run_its_probe_was_red_in():
+    """A row written before its probe was ever red excuses the first red, which is the one the probe is for."""
+    rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, WRITTEN)
+
+    assert rows
+    for row in rows:
+        assert re.search(r"\brun \d{8,}\b", row.reason), row.test
 
 
 def test_a_reason_never_states_a_cause_the_record_does_not():

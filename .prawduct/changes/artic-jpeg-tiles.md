@@ -18,3 +18,6 @@ The drift alarm: the binary's own probes ask a host that serves what it lists, a
 
 A deployment changes nothing. A plugin written for 1.7 loads unchanged. A work whose Art Institute fetch failed is
 fetched by retrying it. The Player contract and the API are unchanged.
+
+`AIC-User-Agent`, with the contact address a deployment puts in `ARTIC_USER_AGENT`, follows a redirect if the museum's
+image host ever answers one (`security-model.md`).

@@ -119,7 +119,8 @@ A reader answers with one of:
 
 - **direct**: an image URL Arrt fetches over HTTP;
 - **tiles**: a URL `dezoomify-rs` can read (a IIIF `info.json`, a Google Arts &
-  Culture page, and the other formats it supports);
+  Culture page, and the other formats it supports), or, with `jpeg` (1.8), an image
+  service's base URI;
 - **none**: the page is the one the reader expected, and it shows no image.
 
 Arrt fetches every locator itself, through the existing guards (`check_fetchable`
@@ -523,7 +524,7 @@ label only says which of its reads to copy.
   asked for as JPEG, for a holder that refuses the PNG it lists, with `url` the
   service's base URI; it holds sizes and no address. `headers` are sent with each
   request for the image, for a holder with a header of its own in which a caller
-  says who it is. A plugin built for 1.7 gives neither and its tiles are fetched
+  says who it is, and no other header is taken. A plugin built for 1.7 gives neither and its tiles are fetched
   exactly as before. `artic` uses both (`artic-api-findings.md`).
   *Also in wave 2b, none of it a change to the interface:* a run answers with the
   sources that answered within 30 seconds and records a later answer for the work's

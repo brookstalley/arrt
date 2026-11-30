@@ -581,14 +581,74 @@ class TestReadingAnObjectsImageService:
         assert captured[1].headers["AIC-User-Agent"] == USER_AGENT
         assert target == FetchLocator.tiles(service, jpeg=INFO_TILES, headers=IDENTIFIED)
 
+    @pytest.mark.parametrize("status", [401, 403, 408, 429, 500, 503])
+    def test_a_host_that_refuses_or_is_broken_is_could_not_be_asked(self, status):
+        with pytest.raises(ImageSearchFailure, match="Could not read the image service of object 91194"):
+            _reader(_museum(info=httpx.Response(status, text="Forbidden"))).read("https://api.artic.edu/api/v1/artworks/91194")
+
+    def test_an_image_service_answering_a_page_is_could_not_be_asked(self):
+        with pytest.raises(ImageSearchFailure, match="not JSON"):
+            _reader(_museum(info=httpx.Response(200, text="<html>"))).read("https://api.artic.edu/api/v1/artworks/91194")
+
+    def test_an_image_service_that_cannot_be_reached_is_could_not_be_asked(self):
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/info.json"):
+                raise httpx.ConnectTimeout("timed out", request=request)
+            return httpx.Response(200, json=GOLDEN_BIRD_OBJECT)
+
+        with pytest.raises(ImageSearchFailure, match="timed out"):
+            _reader(handler).read("https://api.artic.edu/api/v1/artworks/91194")
+
     @pytest.mark.parametrize(
         "info",
-        [httpx.Response(403, text="Forbidden"), httpx.Response(200, text="<html>"), {}, {**INFO_JSON, "tiles": []}],
-        ids=["refused", "not JSON", "not an info.json", "no tiles"],
+        [
+            *[httpx.Response(status, text="no such image") for status in (400, 404, 410)],
+            {},
+            [],
+            {**INFO_JSON, "tiles": []},
+            {**INFO_JSON, "width": 0},
+        ],
+        ids=["400", "404", "410", "an empty object", "a list", "no tiles", "no width"],
     )
-    def test_an_image_service_that_does_not_describe_its_tiles_is_could_not_be_asked(self, info):
-        with pytest.raises(ImageSearchFailure):
-            _reader(_museum(info=info)).read("https://api.artic.edu/api/v1/artworks/91194")
+    def test_one_image_with_no_usable_answer_is_left_to_the_fetch_whose_failure_gives_up(self, info):
+        """Not "could not be asked", which is asked every pass for ever and, three in a row, holds the museum back."""
+        target = _reader(_museum(info=info)).read("https://api.artic.edu/api/v1/artworks/91194")
+
+        service = "https://www.artic.edu/iiif/2/c8024369-fa0a-6438-0072-f9b9929a800b"
+        assert target == FetchLocator.tiles(f"{service}/info.json", headers=IDENTIFIED)
+
+    @pytest.mark.parametrize("location", ["https://www.artic.edu/iiif/2/elsewhere/info.json", "http://127.0.0.1/info.json"])
+    def test_a_redirect_of_the_image_service_is_not_followed(self, location):
+        """Read before Arrt has checked any address the museum names, and carrying who is calling."""
+        captured: list[httpx.Request] = []
+        museum = _museum(info=httpx.Response(302, headers={"location": location}), asked=captured)
+
+        with pytest.raises(ImageSearchFailure, match="a redirect, which is not followed"):
+            _reader(museum).read("https://api.artic.edu/api/v1/artworks/91194")
+
+        assert len(captured) == 2
+
+    def test_an_info_json_is_read_under_a_ceiling(self):
+        sent: list[int] = []
+
+        class Endless(httpx.SyncByteStream):
+            def __iter__(self):
+                for _ in range(10_000):
+                    sent.append(65_536)
+                    yield b" " * 65_536
+
+        with pytest.raises(ImageSearchFailure, match="over 262,144 bytes"):
+            _reader(_museum(info=httpx.Response(200, stream=Endless()))).read("https://api.artic.edu/api/v1/artworks/91194")
+
+        assert len(sent) == 5, "reading stopped at the first chunk past the ceiling"
+
+    def test_an_info_json_of_exactly_the_ceiling_is_read(self):
+        body = json.dumps(INFO_JSON).encode()
+        padded = body + b" " * (256 * 1024 - len(body))
+
+        target = _reader(_museum(info=httpx.Response(200, content=padded))).read("https://api.artic.edu/api/v1/artworks/91194")
+
+        assert target.jpeg == INFO_TILES
 
     def test_an_object_with_no_image_is_answered_without_asking_the_image_service(self):
         captured: list[httpx.Request] = []

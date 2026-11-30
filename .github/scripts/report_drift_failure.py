@@ -32,7 +32,7 @@ the evidence stopped being visible. The operator closes it, having done the work
 **A comment never calls an excused probe "still failing".** The probe jobs
 read `.github/known-blocked.json` (`judge_drift_probes.py`) and succeed when their only
 red probes are listed, so a failure reported here is by construction something *else*:
-a probe that is red and not listed, a listed one that turned green, a row that expired,
+a probe that is red and not listed, a listed one that turned green (and is not `intermittent`), a row that expired,
 or a run that verified nothing. When the judge left a verdict file, the comment names
 those, and lists the excused probes as "known-blocked until {date}" beside them, so
 the issue's history says which probes moved and which were already accounted for.

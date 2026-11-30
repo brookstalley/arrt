@@ -16,8 +16,8 @@ the IIIF `info.json` dimensions on separate works. So an instance's size is know
 from the same response that found it, and the per-result IIIF round trip a
 careful implementation would otherwise make is not needed at all.
 
-**Every IIIF response is 843 pixels wide, whatever is asked for.** A request for
-`full/full` or any other size redirects to `full/843,`. That is why the preview
+**A whole-image IIIF response is 843 pixels wide, whatever is asked for.** A request
+for `full/full` or any other size redirects to `full/843,`. That is why the preview
 URL is built at exactly that size rather than negotiated: asking for anything
 else returns the same bytes after an extra round trip. It is also why an instance
 here is `dezoomify` — full resolution is reachable only by walking a region grid,
@@ -60,6 +60,7 @@ from arrt.library.sources import (
     FoundImage,
     ImageQuery,
     ImageSearchFailure,
+    JpegTiles,
     OfferedGroup,
     OutgoingRequest,
     RightsStatus,
@@ -113,6 +114,12 @@ _IIIF_FALLBACK: Final[str] = "https://www.artic.edu/iiif/2"
 #: rather than taken — a path change under this host needs no release, a host
 #: change does.
 _IIIF_TRUSTED_PREFIX: Final[str] = "https://www.artic.edu/"
+
+#: What the image service answers when it is there and this image is not.
+_NO_SUCH_IMAGE: Final[frozenset[int]] = frozenset({400, 404, 410})
+
+#: The most of an `info.json` that is read. The largest measured is under 2 KiB.
+_INFO_MAX_BYTES: Final[int] = 256 * 1024
 
 #: The only derivative size the service actually serves. Not a tuning knob: every
 #: other size redirects here, so a different number costs a round trip and
@@ -426,19 +433,64 @@ class ArticReader:
                 "publishes no image of it."
             )
         service = f"{_iiif_base(payload.get('config')).rstrip('/')}/{image_id}"
-        info = _request(
-            self._http,
-            self._headers,
-            "GET",
-            f"{service}/info.json",
-            what=f"read the image service of object {object_id}",
-            failure=ImageSearchFailure,
-        )
+        # The host challenges some callers (a User-Agent naming github.com, as Arrt's
+        # default does) unless they identify themselves as the museum asks.
+        headers = tuple(self._headers.items())
+        tiles = self._tiles(service, object_id)
+        if tiles is None:
+            return FetchLocator.tiles(f"{service}/info.json", headers=headers)
         # The service says it serves PNG, and its host answers 403 to every PNG
         # tile and 200 to the same tile as JPEG (`artic-api-findings.md`).
-        # The host also challenges some callers (a User-Agent naming github.com, as
-        # Arrt's default does) unless they identify themselves as the museum asks.
-        return FetchLocator.tiles(service, jpeg=jpeg_tiles(info), headers=tuple(self._headers.items()))
+        return FetchLocator.tiles(service, jpeg=tiles, headers=headers)
+
+    def _tiles(self, service: str, object_id: str) -> JpegTiles | None:
+        """The tiles the image service describes, or None when it has no usable answer about this one image.
+
+        None, and not a failure, for what is wrong with one image (no such image, or
+        an `info.json` that describes no tiles): the tile fetcher is then given the
+        service as it is, fails, and the failure is retried on the schedule that gives
+        up. A failure says the holder could not be asked, which is asked again every
+        pass, so one broken image would be asked for ever and a few of them would hold
+        back every other work of this museum's. That is raised for what is wrong with
+        the host: no answer, a refusal, or a body that is not JSON.
+
+        Read under a ceiling and with no redirect followed: this runs before Arrt has
+        checked any address the museum named.
+        """
+        what = f"read the image service of object {object_id}"
+        body = bytearray()
+        try:
+            with self._http.stream("GET", f"{service}/info.json", headers=self._headers, follow_redirects=False) as response:
+                if response.status_code in _NO_SUCH_IMAGE:
+                    log.warning(
+                        "the image service has no answer for one image",
+                        extra={
+                            "event": "artic.no_image_service",
+                            "object_id": object_id,
+                            "status": response.status_code,
+                        },
+                    )
+                    return None
+                if response.is_redirect:
+                    raise ImageSearchFailure(f"Could not {what}: it answered a redirect, which is not followed.")
+                response.raise_for_status()
+                for chunk in response.iter_bytes():
+                    body += chunk
+                    if len(body) > _INFO_MAX_BYTES:
+                        raise ImageSearchFailure(f"Could not {what}: the answer is over {_INFO_MAX_BYTES:,} bytes.")
+            info = json.loads(body)
+        except httpx.HTTPError as exc:
+            raise ImageSearchFailure(f"Could not {what}: {exc}") from exc
+        except ValueError as exc:
+            raise ImageSearchFailure(f"Could not {what}: the response was not JSON ({exc}).") from exc
+        try:
+            return jpeg_tiles(info)
+        except ImageSearchFailure as exc:
+            log.warning(
+                "the image service describes no tiles for one image",
+                extra={"event": "artic.no_image_service", "object_id": object_id, "reason": str(exc)},
+            )
+            return None
 
 
 #: The hosts an Art Institute object URL is recorded under: the museum's own page,
@@ -967,7 +1019,8 @@ def tells(request: OutgoingRequest) -> TellFetch | TellSearch | None:
       endpoint how many artists a surname reaches, with `limit: 0`, and its answer
       holds names and counts, not records. Told as a search, it would read as one
       that found nothing.
-    - The IIIF host's images and previews are not text, and are never told.
+    - The IIIF host's images, previews and `info.json` (an image's sizes, no record
+      of the object) are never told.
     """
     try:
         parts = urlsplit(request.url)
@@ -984,4 +1037,4 @@ def tells(request: OutgoingRequest) -> TellFetch | TellSearch | None:
 
 #: What the `artic` entry point names. Written for interface major 1 as a
 #: literal, as a plugin outside this repository would write it.
-PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims, tells=tells)
+PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, api_minor=8, create=_create, claims=claims, tells=tells)

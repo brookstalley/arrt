@@ -31,7 +31,7 @@ from fakes import FakeRegistry
 
 from arrt.library import sources as interface
 from arrt.library.discovery.images import FoundImage, ImageQuery
-from arrt.library.sources import Declined, FetchLocator, ImageSearchFailure, ItemId, SourceParts, SourcePlugin
+from arrt.library.sources import Declined, FetchLocator, ImageSearchFailure, ItemId, JpegTiles, SourceParts, SourcePlugin
 from arrt.library.sources import testing as plugin_testing
 from arrt.library.sources.loading import DEADLINE_CEILING_SECONDS, ENTRY_POINT_GROUP
 from arrt.library.sources.plugin import API_VERSION
@@ -385,6 +385,24 @@ def test_a_reader_answering_either_kind_of_locator_says_what_the_host_would_fetc
 
     assert (read.plugin, read.outcome, read.again, read.fetch) == ("foo", None, None, WouldFetch(method, url))
     assert read.detail == "the reader answered; the host would fetch it next, and this helper does not"
+
+
+def test_a_tiles_answer_says_how_its_tiles_would_be_asked_for():
+    """So that a plugin's test fails when its reader stops describing its tiles, or stops saying who is calling."""
+    tiles, headers = JpegTiles(10, 10, 5, 5, (1,)), (("AIC-User-Agent", "who"),)
+    url = "https://foo.example.org/iiif/2/x"
+
+    class Describes:
+        def read(self, url):
+            return FetchLocator.tiles(url, jpeg=tiles, headers=headers)
+
+    plugin = SourcePlugin(
+        api_major=1,
+        create=lambda context: SourceParts(reader=Describes()),
+        claims=lambda url: url.startswith("https://foo.example.org/"),
+    )
+
+    assert host(plugin, name="foo").read(url).fetch == WouldFetch("tiles", url, jpeg=tiles, headers=headers)
 
 
 @pytest.mark.parametrize(

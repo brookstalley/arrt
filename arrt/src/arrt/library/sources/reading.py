@@ -12,15 +12,15 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final, Protocol, runtime_checkable
 
-#: What a header a locator carries may be named, and what it may say: printable
-#: ASCII, so that a value cannot end its own line and begin another header.
-_HEADER_NAME: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9-]+")
-_HEADER_VALUE: Final[re.Pattern[str]] = re.compile(r"[ -~]+")
+#: The headers a locator may carry: `From`, or a holder's own `…-User-Agent` (the Art
+#: Institute's `AIC-User-Agent`). They say who is calling, which is all they are for,
+#: so no credential or transport header can be one: the binary is handed its headers as
+#: arguments, which any process on the machine can read.
+_IDENTIFYING: Final[re.Pattern[str]] = re.compile(r"from|[a-z0-9]+(?:-[a-z0-9]+)*-user-agent", re.IGNORECASE)
 
-#: Headers a locator may not carry: what the host sets on every fetch, and what
-#: carries a secret, since the binary is handed its headers as arguments, which
-#: any process on the machine can read.
-_HOST_HEADERS: Final[frozenset[str]] = frozenset({"user-agent", "referer", "host", "cookie", "authorization"})
+#: What such a header may say: printable ASCII, so that a value cannot end its own
+#: line and begin another header.
+_HEADER_VALUE: Final[re.Pattern[str]] = re.compile(r"[ -~]+")
 
 
 class LocatorKind(StrEnum):
@@ -29,7 +29,7 @@ class LocatorKind(StrEnum):
     #: An image URL, fetched over HTTP.
     DIRECT = "direct"
     #: A URL `dezoomify-rs` reads: a IIIF `info.json`, a Google Arts & Culture
-    #: page, or another format it supports.
+    #: page, or another format it supports. With `jpeg`, an image service's base URI.
     TILES = "tiles"
     #: The page is the one the reader expected, and it shows no image. Not the
     #: same as could-not-be-asked: the holder answered, and said there is nothing.
@@ -78,8 +78,8 @@ class FetchLocator:
     #: `dezoomify-rs`, which is right for every holder that serves what it declares.
     jpeg: JpegTiles | None = None
     #: Headers sent with each request for a `TILES` image (1.8), as name and value:
-    #: how a holder asks to be told who is calling, where it has a header of its
-    #: own for that. Never a secret, and never one the host sets (`User-Agent`).
+    #: how a holder asks to be told who is calling, where it has a header of its own
+    #: for that. Only such a header is taken (`_IDENTIFYING`).
     headers: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
@@ -91,11 +91,13 @@ class FetchLocator:
             raise ValueError("Only a TILES locator describes JPEG tiles, and it describes them with JpegTiles.")
         if self.headers and self.kind is not LocatorKind.TILES:
             raise ValueError("Only a TILES locator carries headers.")
+        if self.jpeg is not None and (self.url or "").endswith(("/info.json", "/")):
+            raise ValueError("A locator that describes JPEG tiles gives the image service's base URI, not its info.json.")
         for name, value in self.headers:
-            if not _HEADER_NAME.fullmatch(name) or not _HEADER_VALUE.fullmatch(value):
-                raise ValueError(f"A locator's header is a plain name and one line of printable ASCII: {name!r} is not.")
-            if name.lower() in _HOST_HEADERS:
-                raise ValueError(f"A locator does not carry {name}: the host sets it, or it would carry a secret.")
+            if not _IDENTIFYING.fullmatch(name):
+                raise ValueError(f"A locator carries only headers that say who is calling: {name!r} is not one.")
+            if not _HEADER_VALUE.fullmatch(value):
+                raise ValueError(f"A locator's header is one line of printable ASCII: {name}'s is not.")
 
     @classmethod
     def direct(cls, url: str) -> FetchLocator:

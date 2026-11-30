@@ -58,9 +58,17 @@ Not known: when the museum began refusing PNG, and whether the NAS has failed Ge
 - `[DECISION: the tile requests carry the museum's identification header, and Arrt's User-Agent is unchanged | it is the
   way the museum asks to be told who is calling, and the owner ruled their contact details may be used; rewording the
   User-Agent would be disguising the caller to pass a bot check | owner's ruling 3, coordinator's shape]`
-- `[DECISION: FetchLocator.tiles takes headers, sent with each tile request (1.8) | the identification is the plugin's own
-  configuration; a name or value that could start another header, or that replaces one the host sets, is refused |
-  coordinator's call]`
+- `[DECISION: FetchLocator.tiles takes headers, sent with each tile request (1.8), and takes only ones that say who is
+  calling | the identification is the plugin's own configuration; an allowlist leaves no credential or transport header
+  for a list of refused names to have missed | coordinator's call, after the review]`
+- `[DECISION: what is wrong with one image goes to the tile fetcher, what is wrong with the host is "could not be asked" |
+  the second is asked again every pass and three in a row hold the museum back, so three broken images would have stopped
+  every later work of its | coordinator's call, after the review]`
+- `[DECISION: the header goes with the tiles though a redirect would carry it to another host | the binary has no option
+  that stops it, and the museum answers no other form of identification; recorded in security-model.md and put to the
+  owner, whose details they are | owner's to veto]`
+- `[DECISION: no row for a probe that has never been red on a runner | a row excuses the first red, which is the one the
+  probe is for; each fact that does not depend on the runner being answered has a probe no row lists | the review]`
 - `[DECISION: the known-blocked row gains an optional "intermittent" | the museum's host refuses some GitHub runners and
   not others, so deleting the rows makes most runs red and keeping them makes the rest red; the expiry still ends the
   excuse. It amends the norm's test, not the norm (project-preferences.md): a new red still shows | owner's "correct the

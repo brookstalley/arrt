@@ -29,9 +29,11 @@ be green cannot depend on either.
 
 import shutil
 
+import httpx
 import pytest
 
 from arrt.library.acquisition.dezoomify import JPEG_TILES_NAME, TileOutcome, tile_fetch
+from arrt.library.sources import jpeg_tiles
 from arrt.library.sources.artic import ArticReader
 
 pytestmark = pytest.mark.live_binary
@@ -112,7 +114,22 @@ def test_the_binary_still_asks_for_png_wherever_a_service_lists_it(tmp_path):
     # binary's choice changed, and the description may no longer be needed.
     assert _fetch(tmp_path).outcome is TileOutcome.COMPLETE
 
-    assert all("default.png" in name for name in _cached_tiles(tmp_path))
+    cached = _cached_tiles(tmp_path)
+    assert cached
+    assert all("default.png" in name for name in cached)
+
+
+def test_the_binary_asks_for_jpeg_when_it_is_handed_the_document_arrt_writes(tmp_path):
+    # The same image as the probe above, whose tiles are PNG without the document.
+    # Asked of a host that refuses nobody, so red here is the binary's alone.
+    response = httpx.get(INFO_JSON, headers={"User-Agent": USER_AGENT}, timeout=20.0)
+    response.raise_for_status()
+    result = _fetch(tmp_path, url=INFO_JSON.removesuffix("/info.json"), jpeg=jpeg_tiles(response.json()))
+
+    assert result.outcome is TileOutcome.COMPLETE, result.detail
+    cached = _cached_tiles(tmp_path)
+    assert cached
+    assert all("default.jpg" in name for name in cached)
 
 
 def test_the_art_institutes_tiles_are_fetched_as_jpeg_through_its_reader(tmp_path):
@@ -129,5 +146,8 @@ def test_the_art_institutes_tiles_are_fetched_as_jpeg_through_its_reader(tmp_pat
         user_agent="probe (+https://github.com/example/probe)",
     )
 
+    assert locator.jpeg is not None
     assert result.outcome is TileOutcome.COMPLETE, result.detail
-    assert all("default.jpg" in name for name in _cached_tiles(tmp_path))
+    cached = _cached_tiles(tmp_path)
+    assert cached
+    assert all("default.jpg" in name for name in cached)

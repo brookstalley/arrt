@@ -422,6 +422,10 @@ class AcquisitionService:
                     "recorded_url": scrub(source.url),
                     "fetch_url": scrub(url),
                     "locator": locator.kind.value,
+                    # How the tiles are asked for, which `fetch_url` does not say. Names
+                    # only: a header's value is who is calling.
+                    "jpeg_tiles": locator.jpeg is not None,
+                    "headers": [name for name, _ in locator.headers],
                 },
             )
         if locator.kind is LocatorKind.TILES:

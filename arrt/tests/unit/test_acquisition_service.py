@@ -1139,6 +1139,22 @@ class TestResolvingTheTileTargetBeforeFetching:
 
         assert [call.headers for call in tiles.calls] == [(("AIC-User-Agent", "a name"),)]
 
+    def test_the_journal_names_how_tiles_were_asked_for_and_never_who_asked(self, service, acq_settings, caplog):
+        work, _ = self._artic_work(service)
+        jpeg = JpegTiles(10, 10, tile_width=5, tile_height=5, scale_factors=(1,))
+        locator = FetchLocator.tiles(
+            "https://www.artic.edu/iiif/2/c8", jpeg=jpeg, headers=(("AIC-User-Agent", "who@example.org"),)
+        )
+
+        with caplog.at_level(logging.INFO):
+            _acquisition(
+                service, acq_settings, _serves(b""), route=_artic_reads(locator), fetch_tiles=_Tiles(_whole(200, 150))
+            ).acquire(work.id)
+
+        [read] = [r for r in caplog.records if r.__dict__.get("event") == "acquisition.source_read"]
+        assert (read.__dict__["jpeg_tiles"], read.__dict__["headers"]) == (True, ["AIC-User-Agent"])
+        assert not [r for r in caplog.records if "who@example.org" in str(r.__dict__)]
+
     def test_a_resolved_url_is_checked_before_it_is_fetched(self, service, acq_settings):
         """A URL this deployment did not record is exactly the kind to check."""
         work, _ = self._artic_work(service)

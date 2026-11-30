@@ -516,9 +516,16 @@ properties, and each is weaker than "the tool cannot do this":
    > museum's `info.json` says its address is reaches nothing, so on this path the
    > tiles cannot be moved to another host by that document, where a document the
    > binary reads for itself can move them. A reader's headers are checked too
-   > (`FetchLocator`): one line of printable ASCII, none that the host sets, and
-   > none that carries a secret, since the binary's arguments are readable by any
-   > process on the machine.
+   > (`FetchLocator`): `From` or a name ending in `-User-Agent`, with one line of
+   > printable ASCII. What such a header says is the plugin's, and any process on
+   > the machine can read it in the binary's arguments.
+   >
+   > **What this does not stop: a redirect.** The binary follows redirects itself,
+   > unchecked, and carries the headers with it (observed at 2.18.1: a 302 to another
+   > host was asked with them intact). So if the Art Institute's image host redirected
+   > a tile elsewhere, that host would be sent `ARTIC_USER_AGENT`, contact address and
+   > all. The binary has no option that stops it. The same is true of the plugin's API
+   > requests, which follow redirects with the header; the `info.json` request follows none.
 
 **Redirects are the door a host check normally leaves open, and it is closed.**
 The check runs against whichever URL this path is about to fetch — the recorded

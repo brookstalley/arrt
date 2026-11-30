@@ -200,6 +200,10 @@ answered), some of them naming another site; the header with one tile. **The def
 `ACQUISITION_USER_AGENT` contains `github.com`**, so a deployment that sets no other
 was refused at `info.json`, before any tile, until the tile requests carried the header.
 
+One image the service has no answer for (400, 404, 410, or an `info.json` that
+describes no tiles) is handed to the tile fetcher as it is, whose failure is retried
+on the schedule that gives up. A refusal or a broken host is "could not be asked".
+
 So the reader describes the tiles as JPEG and answers with the header the plugin
 already sends the API. Under a `github.com` User-Agent, two works fetched whole with
 it (247 of 247 tiles each, at the 8,192 px setting) and none without it. Not known:

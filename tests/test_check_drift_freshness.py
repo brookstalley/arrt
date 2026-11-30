@@ -243,7 +243,7 @@ def test_a_tier_whose_only_failures_are_unexpired_known_blocked_probes_counts_fr
     assert guard.main(_healthy_at(WRITTEN), WRITTEN, BLOCKED) == 0
 
     printed = capsys.readouterr().out
-    assert printed.count("known-blocked: tests/live/") == 5
+    assert printed.count("known-blocked: tests/live/") == 3
     assert "(#110) is excused until 2027-01-18" in printed
 
 
