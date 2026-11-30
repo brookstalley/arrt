@@ -35,6 +35,7 @@ from datetime import UTC, datetime
 import pytest
 from fakes import an_image
 
+from arrt import clock as ambient
 from arrt.http import api as http_api
 from arrt.http import models as http_models
 from arrt.library.discovery.phase_two import JudgedImage
@@ -934,7 +935,7 @@ def test_an_unreadable_report_is_named_alike_on_the_walls_answer_mcp_walls_and_t
     services.clients.record_heartbeat(
         player.id,
         {
-            "reported_at": datetime.now(UTC).isoformat(),
+            "reported_at": ambient.now().isoformat(),
             "outputs": [{"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}],
         },
     )
@@ -949,7 +950,7 @@ def test_an_unreadable_report_is_named_alike_on_the_walls_answer_mcp_walls_and_t
     assert health["heartbeat"]["problem"]
     assert tool["report_problem"] == route["report_problem"] == health["heartbeat"]["problem"]
 
-    settings.heartbeat_path(wall.id).write_text(json.dumps({"reported_at": datetime.now(UTC).isoformat()}), encoding="utf-8")
+    settings.heartbeat_path(wall.id).write_text(json.dumps({"reported_at": ambient.now().isoformat()}), encoding="utf-8")
     now = services.health.observe_walls(wall.id)
     [view] = now.views
     assert bindings._wall_view_fields(services, view, now)["report_problem"] is None

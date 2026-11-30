@@ -300,6 +300,7 @@ def test_a_feed_a_hang_wrote_after_the_backup_names_nothing_the_restored_catalog
     assert later.id not in feed_on_disk.read_text(encoding="utf-8")
 
 
+@pytest.mark.uncacheable("runs a child process that is killed inside a transaction, which is what leaves the journal")
 def test_a_restore_that_leaves_the_stale_journal_is_silently_undone(tmp_path):
     """Why step 2 is a step: measured on this interpreter's SQLite, the hot journal is played into the restored file.
 

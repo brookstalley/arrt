@@ -11,7 +11,7 @@ import json
 import logging
 import re
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
@@ -541,7 +541,7 @@ def _refuse(clients, client_id, document=_REFUSED):
 
 
 def _now_report():
-    return {**_REPORT, "reported_at": datetime.now(UTC).isoformat()}
+    return {**_REPORT, "reported_at": ambient.now().isoformat()}
 
 
 def test_a_player_whose_first_report_is_refused_reads_unreadable_with_the_servers_words(services, clients, pi, access):

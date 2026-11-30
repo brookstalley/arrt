@@ -178,6 +178,7 @@ def _the_tests_own_reads() -> object:
     return datetime.now(UTC), _dt.datetime.now(_dt.UTC), uuid.uuid4(), time.time()
 
 
+@pytest.mark.uncacheable("reads the machine's clock and a random id on purpose, to prove the watch sees each way")
 def test_the_watch_sees_a_machine_read_however_it_is_named():
     """The probe above can fail: each way of reading the machine, from code under `arrt/`, is seen."""
     # The reads are the test's own, so none counts, though the call into them is the server's.

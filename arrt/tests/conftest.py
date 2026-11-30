@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import player_e2e_header
 import pytest
+from ambient_langgraph import langgraphs_ambient_reads
 from fakes import FakeEngine, FakeReader, Ticking, counted_ids, open_catalogue, pinned_sources
 from fault_guard import FaultRecords
 from feed_guard import checked as feed_checked
@@ -201,6 +202,13 @@ def _each_test_starts_its_ambient_reads_over(_the_suites_ambient_reads: None) ->
     previous = ambient.install(pinned_sources())
     yield
     ambient.install(previous)
+
+
+@pytest.fixture(autouse=True)
+def _langgraph_answers_from_the_owner(_each_test_starts_its_ambient_reads_over: None) -> Iterator[None]:
+    """Ask's agent runs on langgraph, whose own stamps and ids are then the test's (`ambient_langgraph.py`)."""
+    with langgraphs_ambient_reads():
+        yield
 
 
 @pytest.fixture
