@@ -1,4 +1,4 @@
-"""langgraph's own reads of the clock and of randomness, answered from `arrt.clock` while a test runs.
+"""The reads of the clock and of randomness langgraph makes when Ask's agent runs, answered from `arrt.clock` while a test runs.
 
 Ask's agent runs on langgraph, which stamps each checkpoint by the machine's clock, names it
 with a random id, and names each message with another. Every test that runs the agent would
@@ -10,6 +10,9 @@ Only the wall clock and the random draws are replaced. The monotonic clock and `
 the machine's: they are how long a test waits and say nothing of what it returns. Each patch
 names an attribute of langgraph's and fails, by `mock`'s own refusal, when a release no
 longer carries it, so the harness is told to look again rather than left reading the machine.
+langgraph reads the machine in other places too, which the agent does not reach today; one it
+starts to reach shows as a cause in testament's cache advice. langchain-core draws its run ids
+inside a compiled extension, which nothing here can answer, and no test asserts one.
 """
 
 import itertools
@@ -44,7 +47,7 @@ class _OwnersTime:
 
 
 class _OwnersDatetime(datetime):
-    """`datetime`, whose `now` is the owner's moment."""
+    """`datetime`, whose `now` is the owner's moment. langgraph calls only `now`, and always with a zone."""
 
     @classmethod
     def now(cls, tz: tzinfo | None = None) -> Self | datetime:  # type: ignore[override]

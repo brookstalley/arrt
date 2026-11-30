@@ -48,8 +48,8 @@ actually free more tests". The advisories name 20 causes in the curation suite (
 
 - **Type:** code
 - **What:** `arrt/tests/ambient_langgraph.py` answers the reads langgraph makes of the clock and of randomness from
-  `arrt.clock`, as `servers_ambient_reads` does for uvicorn, and the root conftest applies it to each test that has
-  langgraph loaded. A guard test fails if a langgraph release moves one of the reads.
+  `arrt.clock`, as `servers_ambient_reads` does for uvicorn, and the root conftest applies it to every test. Guard
+  tests ask langgraph itself (a run's own stamps, its ids and messages), so a release that moves one of the reads fails.
 - **Deliverables:** arrt/tests/ambient_langgraph.py, arrt/tests/conftest.py, arrt/tests/unit/test_clock_owner.py
 - **Done when:** the ask tests' results name no langgraph cause on the pool.
 

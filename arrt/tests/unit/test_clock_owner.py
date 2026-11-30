@@ -14,20 +14,24 @@ are held here, because each can break without a test noticing:
 """
 
 import ast
+import asyncio
 import re
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 import uvicorn.server
 from ambient_langgraph import langgraphs_ambient_reads
 from fakes import PINNED_AT, counted_ids, pinned_sources
 from langchain_core.messages import HumanMessage
+from langgraph._internal._constants import CONFIG_KEY_TIMED_ATTEMPT_OBSERVER
 from langgraph.checkpoint.base import id as checkpoint_id
-from langgraph.graph import message
+from langgraph.graph import START, StateGraph, message
 from langgraph.pregel import _checkpoint, _retry
+from langgraph.runtime import Runtime
 from mcp.server import streamable_http_manager
 from serving import servers_ambient_reads
 
@@ -160,9 +164,34 @@ def test_langgraph_stamps_and_names_what_it_makes_through_the_owner():
 
     assert all(datetime.fromisoformat(moment).date() == PINNED_AT.date() for moment in stamped), stamped
     assert [m.id for m in messages] == [pinned.new_id() for pinned in [pinned_sources()] for _ in range(2)]
-    assert checkpoint_id.time.time() == ambient.wall_seconds() == _retry.time.time()
-    assert _retry.time.monotonic is time.monotonic
-    assert _retry.datetime.now(UTC).date() == PINNED_AT.date()
+    assert _retry.time.monotonic is time.monotonic, "how long a test waits is the machine's"
+
+
+async def _a_turn_of_a_graph() -> dict[str, Any]:
+    """What a langgraph run says of itself: when it first tried its node, and when each timed attempt began and ended."""
+    told: dict[str, Any] = {"attempts": []}
+
+    async def node(state: dict[str, Any], runtime: Runtime[None]) -> dict[str, Any]:
+        told["first_attempt"] = runtime.execution_info.node_first_attempt_time
+        return {}
+
+    graph = StateGraph(dict)
+    graph.add_node("node", node, timeout=60)
+    graph.add_edge(START, "node")
+    compiled = graph.compile()
+    config = {"configurable": {CONFIG_KEY_TIMED_ATTEMPT_OBSERVER: told["attempts"].append}}
+    await compiled.ainvoke({}, config)
+    return told
+
+
+def test_langgraphs_runs_are_timed_by_the_owner_not_the_machine():
+    """Asked of a run rather than of the names the harness replaces, so a release that moves the read elsewhere fails here."""
+    told = asyncio.run(_a_turn_of_a_graph())
+
+    assert told["first_attempt"] == ambient.wall_seconds() == PINNED_AT.timestamp()
+    stamps = [a.context.started_at for a in told["attempts"]] + [a.finished_at for a in told["attempts"] if a.finished_at]
+    assert len(stamps) >= 2
+    assert {moment.date() for moment in stamps} == {PINNED_AT.date()}
 
 
 def test_langgraphs_ids_start_over_in_every_test_and_never_repeat_within_one():
@@ -175,12 +204,30 @@ def test_langgraphs_ids_start_over_in_every_test_and_never_repeat_within_one():
     assert first == sorted(set(first)), "two ids of one test tie or run backwards, which loses the order checkpoints were made in"
 
 
-def test_the_harness_puts_langgraphs_reads_back_when_the_test_ends():
-    from langgraph.pregel import _retry as module
+#: Every name the harness replaces, and what it was when this file was collected, before any test's harness was on.
+_LANGGRAPHS_NAMES: list[tuple[Any, str]] = [
+    (checkpoint_id, "time"),
+    (checkpoint_id, "random"),
+    (checkpoint_id, "_last_v6_timestamp"),
+    (_checkpoint, "datetime"),
+    (_retry, "time"),
+    (_retry, "datetime"),
+    (message, "uuid"),
+]
+_AS_COLLECTED = [getattr(module, name) for module, name in _LANGGRAPHS_NAMES]
+
+
+def test_the_harness_puts_langgraphs_reads_back_when_the_test_ends(monkeypatch):
+    for (module, name), machine in zip(_LANGGRAPHS_NAMES, _AS_COLLECTED, strict=True):
+        monkeypatch.setattr(module, name, machine)
 
     with langgraphs_ambient_reads():
-        inside = module.time
-    assert module.time is not inside
+        checkpoint_id.uuid6()
+        replaced = [getattr(module, name) for module, name in _LANGGRAPHS_NAMES]
+
+    assert all(now is not machine for now, machine in zip(replaced, _AS_COLLECTED, strict=True))
+    left = [getattr(module, name) for module, name in _LANGGRAPHS_NAMES]
+    assert all(now is machine for now, machine in zip(left, _AS_COLLECTED, strict=True)), left
 
 
 def test_the_suites_secrets_are_as_long_as_a_real_one_and_never_repeat():

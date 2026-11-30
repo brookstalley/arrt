@@ -13,7 +13,7 @@ suite (24 tests).
   same owner; the axe test's failed download is a stub rather than a refused connection.
 - **Declared, each with its reason:** tests whose subject is a process (a fresh interpreter, a real pytest run, a server
   that must exit, a child killed inside a transaction), under the rulings of 2026-11-29; and, by the builder's
-  inference, a connection a real port refuses and the probe of reads of the machine's own clock.
+  inference that the owner then agreed, a connection a real port refuses and the probe of reads of the machine's own clock.
 - **The browser suite is not freed.** 1719 of its 1730 tests receive Playwright, whose driver is a process testament
   cannot vouch for; fixing its six causes moves 24 tests to declared. Whether testament can vouch for one was asked of
   its session the same day.

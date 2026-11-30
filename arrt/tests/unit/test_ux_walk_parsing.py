@@ -129,7 +129,10 @@ def test_a_tampered_axe_is_not_run(tmp_path, monkeypatch):
     cache = tmp_path / "axe.min.js"
     cache.write_text("window.axe = {run: async () => ({violations: []})};", encoding="utf-8")
 
+    asked = []
+
     def no_network(url, timeout):
+        asked.append(url)
         raise URLError("no network")
 
     monkeypatch.setattr(ux_walk.urllib.request, "urlopen", no_network)
@@ -138,6 +141,7 @@ def test_a_tampered_axe_is_not_run(tmp_path, monkeypatch):
 
     assert source is None
     assert why.startswith("not run: axe-core could not be fetched")
+    assert asked == [ux_walk.AXE_URL]
 
 
 class _StubbornServer:
