@@ -44,3 +44,8 @@ for 78 syncs. Over 2026-11-23 to -30 the fixture that opens one (`catalogue_file
 - **Deliverables:** arrt/src/arrt/persistence/durable.py, arrt/tests/unit/test_durable.py
 - **Done when:** the new tests fail on the code before and pass after, the whole suite passes on the pool, and the setup
   time before and after is measured there.
+- **Measured 2026-11-30, one full pool run each side, nothing served from the cache:** the curation suite's test time
+  fell from 3,448 s (run cf3949d5, 8,424 tests) to 1,505 s (run 9a3331d2, 8,425), and the browser suite's from 3,594 s
+  (dd4a42af) to 2,807 s (9bba2ed3), both 1,730 tests. Wall clock is not claimed: it swings with the pool's load (curation
+  73 to 320 s over the runs before), and the browser suite's was 185 s before and 203 s after. The other two suites
+  do not open a catalogue and did not move.
