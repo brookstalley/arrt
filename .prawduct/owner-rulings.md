@@ -16,6 +16,15 @@ file points to it.
    subject is a connection a real port refuses, and the probe that reads the machine's clock on purpose) and recommended
    to keep both, the owner: "Yes, agreed". They stand as rulings, with the reasons beside them in the tests.
 
+## 2026-11-30: the hold on testament's cache advisories is lifted, and a browser vouch is asked for
+
+Shown the two open cache advisories (suites `curation` and `browser`), which the session had been holding off on, the
+owner: "let's get all of the advisories, and dig deeper into browser to actually free more tests". Then, of testament
+vouching for a Playwright-driven browser as it does for git: "That vouch idea is a good one -- if it's not present, can
+you ask @testament if there's a way to do that". Read as: clear every cause both advisories name, by a fix where the
+cause is not the test's subject and a declaration where it is (the 2026-11-29 rulings below), and ask testament's
+session, which was done the same day. Where it landed: `.prawduct/artifacts/build-plan-cache-advice-2.md`.
+
 ## 2026-11-30: Arrt's first production send to Heresay is approved (#451)
 
 Heresay's session relayed that the owner had told it "Yes approved" to Arrt's first production send, recorded in

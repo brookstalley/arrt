@@ -212,6 +212,18 @@ why = "imports in a fresh interpreter to prove what a process loads, which an in
 site = "arrt/tests/unit/test_ux_walk_isolation.py:_run_probe"
 why = "starts the synthetic server's own launcher and reads the environment that process actually sees; the child's isolation is the subject"
 
+[[suites.curation.uncacheable]]
+site = "arrt/tests/unit/test_config_imports_leaves.py:_arrt_modules_loaded_by"
+why = "imports each leaf in a fresh interpreter to read what Python loaded, which the source walk beside it cannot show"
+
+[[suites.curation.uncacheable]]
+site = "arrt/tests/unit/test_player_e2e_header.py:_pytest"
+why = "asks real pytest runs, with this project's own addopts, what they print about the real-Player test; the process is the subject"
+
+[[suites.curation.uncacheable]]
+site = "arrt/tests/integration/test_ask_needs_no_infrastructure.py:test_a_turn_is_answered_with_no_nats_and_no_postgres_and_no_connection_attempted"
+why = "answers a turn in a fresh interpreter under an audit hook that records every connection attempted, which must cover the whole process"
+
 # The frozen large corpus is read from files; the tests that draw from `random` are the ones that
 # hold each file to the generator that made it, so the generator is their subject.
 [[suites.curation.uncacheable]]

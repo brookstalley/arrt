@@ -19,10 +19,10 @@ for must say the instant before.
 import json
 import threading
 from collections.abc import Callable
-from datetime import UTC, datetime
 
 import pytest
 
+from arrt import clock as ambient
 from arrt import observations
 from arrt.mcp import bindings
 
@@ -107,7 +107,7 @@ def _a_player_reporting(services, name: str):
     services.clients.record_heartbeat(
         client.id,
         {
-            "reported_at": datetime.now(UTC).isoformat(),
+            "reported_at": ambient.now().isoformat(),
             "outputs": [{"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}],
         },
     )
@@ -220,7 +220,7 @@ def captioned(services, wall_id):
     services.clients.assign_wall(wall_id, client_id=hall.id, output="hdmi-a-1")
     panel = services.clients.add_client(name="Door Pi")
     label = services.clients.add_label(wall_id, client_id=panel.id, output="epd-0").label
-    now = datetime.now(UTC).isoformat(timespec="seconds")
+    now = ambient.now().isoformat(timespec="seconds")
     services.display.record_heartbeat(
         wall_id,
         {
