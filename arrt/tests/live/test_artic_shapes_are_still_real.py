@@ -284,7 +284,8 @@ def test_the_image_host_still_serves_a_jpeg_tile_to_a_caller_that_says_who_it_is
     who = {"AIC-User-Agent": "arrt (contract test)"}
 
     with httpx.Client(timeout=20.0) as client:
-        plain = client.get(f"{service}/info.json", headers={"User-Agent": "arrt (contract test)", **who})
+        # Without the header, so a host that refused the header itself is not read as refusing the runner.
+        plain = client.get(f"{service}/info.json", headers={"User-Agent": "arrt (contract test)"})
         if plain.status_code == 403:
             pytest.xfail("the image host refuses this runner outright (#110)")
         tile = client.get(
