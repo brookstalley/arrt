@@ -60,9 +60,9 @@ import tempfile
 import time
 import urllib.request
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Final, Literal
 from urllib.error import URLError
 from urllib.parse import parse_qsl, quote, urlencode
 
@@ -791,10 +791,53 @@ def run_walk(
 # ── A synthetic server ───────────────────────────────────────────────────────
 
 
-def _free_port() -> int:
+#: How many ports a start tries. A port is chosen free and handed to the server,
+#: which binds it a moment later; another process can take it between the two
+#: (the server refuses port 0, so it cannot be asked to choose). A start that
+#: loses that race is started again on another port; three lost in a row is not a
+#: race, and fails naming each port.
+PORT_ATTEMPTS: Final[int] = 3
+
+#: What uvicorn logs once it holds the port, and only then: a start waits for
+#: this line in its own server's output as well as an answer, so an answer from
+#: whatever else took the port is never taken for this server's. Copied from an
+#: observed start (2026-11-20, macOS):
+#: `{"logger": "uvicorn.error", "message": "Uvicorn running on http://127.0.0.1:51418 (Press CTRL+C to quit)"}`.
+LISTENING: Final[str] = "Uvicorn running on http://127.0.0.1:{port} "
+
+#: What uvicorn logs when the port was taken first, before it exits. Copied from
+#: an observed start on a port this test held (2026-11-20, macOS; uvicorn builds
+#: the sentence itself, so only the errno differs on Linux): `{"level": "ERROR",
+#: "logger": "uvicorn.error", "message": "[Errno 48] error while attempting to bind
+#: on address ('127.0.0.1', 51418): [errno 48] address already in use"}`.
+BIND_LOST: Final[str] = "error while attempting to bind on address"
+
+
+def free_port() -> int:
+    """A port nothing holds now. Another process may take it before the server binds it, so whoever starts one tries again."""
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
+
+
+def _messages(log: Path, since: int) -> list[str]:
+    """What the server logged from byte `since` on, in order; a line that is not JSON is left out."""
+    with log.open("rb") as file:
+        file.seek(since)
+        lines = file.read().decode("utf-8", errors="replace").splitlines()
+    found = []
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            found.append(str(event.get("message", "")))
+    return found
+
+
+def _tail(log: Path, lines: int = 20) -> str:
+    return "\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:])
 
 
 #: What the synthetic server may inherit from the process that starts it: what a
@@ -879,8 +922,13 @@ def synthetic_command(module: str = "arrt") -> list[str]:
     return [sys.executable, "-c", SYNTHETIC_LAUNCHER, module]
 
 
-def boot_synthetic(size: int) -> tuple[subprocess.Popen, str, Path]:
-    """Seed a scratch ART_ROOT with the suite's large corpus and start the real entry point on it."""
+def boot_synthetic(size: int, *, ports: Callable[[], int] = free_port) -> tuple[subprocess.Popen, str, Path]:
+    """Seed a scratch ART_ROOT with the suite's large corpus and start the real entry point on it.
+
+    The scratch directory returned holds the library and the server's own output.
+    `ports` chooses the port each start tries; a test of the retry hands it one
+    another process holds.
+    """
     declared = names_to_blank()  # first, so a refusal seeds nothing and leaves no scratch library behind
     sys.path.insert(0, str(_CURATION / "src"))
     sys.path.insert(0, str(_CURATION / "tests"))  # the suite conftest's own imports (`fakes`, `fault_guard`)
@@ -909,25 +957,53 @@ def boot_synthetic(size: int) -> tuple[subprocess.Popen, str, Path]:
         )
 
     root = Path(tempfile.mkdtemp(prefix="ux-walk-"))
-    catalogue_file, _service, _works = _open_seeded_catalogue(root / CATALOGUE_FILENAME, size=size, seed=_LARGE_CORPUS_SEED)
+    library, log = root / "library", root / "server.log"
+    library.mkdir()
+    catalogue_file, _service, _works = _open_seeded_catalogue(library / CATALOGUE_FILENAME, size=size, seed=_LARGE_CORPUS_SEED)
     catalogue_file.close()
-    port = _free_port()
-    environment = synthetic_environment(os.environ, art_root=root, port=port, declared=declared)
-    server = subprocess.Popen(synthetic_command(), cwd=_CURATION, env=environment)  # noqa: S603 -- our own interpreter
-    base_url = f"http://127.0.0.1:{port}"
+    lost: list[int] = []
+    while len(lost) < PORT_ATTEMPTS:
+        port = ports()
+        environment = synthetic_environment(os.environ, art_root=library, port=port, declared=declared)
+        since = log.stat().st_size if log.exists() else 0
+        with log.open("a", encoding="utf-8") as output:
+            server = subprocess.Popen(  # noqa: S603 -- our own interpreter
+                synthetic_command(), cwd=_CURATION, env=environment, stdout=output, stderr=subprocess.STDOUT
+            )
+        if _answers(server, root, log, port, since):
+            return server, f"http://127.0.0.1:{port}", root
+        lost.append(port)
+    said = _tail(log)
+    shutil.rmtree(root, ignore_errors=True)
+    raise RuntimeError(
+        f"the synthetic server lost the race for {PORT_ATTEMPTS} ports in a row ({lost}), so it is not a race:\n{said}"
+    )
+
+
+def _answers(server: subprocess.Popen, root: Path, log: Path, port: int, since: int) -> bool:
+    """Wait until this start's own output says it holds `port` and the port answers. False when it lost the port."""
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
-        if server.poll() is not None:
+        # Read before the output: a server seen to have exited has written everything it will.
+        exited = server.poll() is not None
+        said = _messages(log, since)
+        if exited:
+            if any(BIND_LOST in message for message in said):
+                return False
+            tail = _tail(log)
             shutil.rmtree(root, ignore_errors=True)
-            raise RuntimeError(f"the synthetic server exited with {server.returncode} before it answered")
-        try:
-            urllib.request.urlopen(base_url + "/", timeout=1).close()  # noqa: S310 -- our own loopback http server
-        except URLError, OSError:
-            time.sleep(0.25)
-        else:
-            return server, base_url, root
+            raise RuntimeError(f"the synthetic server exited with {server.returncode} before it answered:\n{tail}")
+        if any(message.startswith(LISTENING.format(port=port)) for message in said):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1).close()
+            except URLError, OSError:
+                pass
+            else:
+                return True
+        time.sleep(0.25)
+    tail = _tail(log)
     stop_synthetic(server, root)
-    raise RuntimeError("the synthetic server did not answer within 60 seconds")
+    raise RuntimeError(f"the synthetic server did not answer within 60 seconds:\n{tail}")
 
 
 def stop_synthetic(server: subprocess.Popen, root: Path) -> None:
