@@ -42,7 +42,7 @@ Asked whether to leave the registry's SPARQL untold until Heresay can keep a req
 the registry GET the queries that fit a URL, the owner: "Yes agree on wait, please make sure heresay has that as a
 backlog item". So the registry's SPARQL POSTs stay untold (`arrt.library.heresay.registry.tells`), and Heresay's backlog
 holds the request (brookstalley/hearsay#124). Where it landed: the 2026-11-29 lines under Goals in
-`.prawduct/artifacts/build-plan-hearsay-tell.md`.
+`.prawduct/artifacts/archive/build-plan-hearsay-tell.md`.
 
 ## 2026-11-29: testament's cache advice, two more rulings
 
@@ -104,7 +104,7 @@ landed: `ArticReader.read` in `arrt/src/arrt/library/sources/artic.py`, and
 ## 2026-11-26: what Hearsay takes from Arrt, and for how long (relayed)
 
 Ruled in Hearsay's session, where the owner said "yes to all the recommendations"
-of Hearsay's contributor proposal (Hearsay's private `docs/decisions/contributors.md`).
+of Hearsay's contributor proposal (Hearsay's private `hearsay:docs/decisions/contributors.md`).
 Hearsay's session relayed the parts that bind Arrt on 2026-11-26. The owner's own
 words are in that file; ask Hearsay's session for a section.
 

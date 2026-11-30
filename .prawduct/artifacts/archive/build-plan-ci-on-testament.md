@@ -17,7 +17,13 @@ governed_by:
       - "delegation policy → inapplicable because this plan delegates nothing"
 
 partition: serial, because it is one change to CI, its guard tests and the records that name the workflows, and each part reads the others.
+lifecycle: completed
+archived: 2026-11-30
+released_in: v0.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build Plan — CI runs on testament's pool
 

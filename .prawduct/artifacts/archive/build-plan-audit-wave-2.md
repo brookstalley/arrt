@@ -70,7 +70,13 @@ dropped:
   - "44: wave 2b, as 30"
   - "45: wave 2b, as 30"
   - "46: wave 2b, as 30"
+lifecycle: completed
+archived: 2026-11-30
+released_in: v0.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build Plan — Audit wave 2: the ground (2a), and the behaviour it carries (2b)
 

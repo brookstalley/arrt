@@ -64,7 +64,13 @@ dropped:
   - "81: moved to the next plan. Q1 (whether to amend the four norm texts: the async scope, the lint selection, the per-device norm and Direction norm 1's home, and to hold the per-device norm in test_catalogue_store.py's forbidden-columns check) was unanswered on 2026-11-29, when 85 ran. The chunk's other question, the delegate-verification count, was ruled on 2026-11-25 ('runs all five' stays, owner-rulings.md ruling 5) and changes nothing, so no part of the chunk is left to build here"
   - "84: moved to the next plan. Q3 (which presentation and household settings the server lets a household set, and where) was unanswered on 2026-11-29, when 85 ran; the chunk was written to wait for that answer and builds nothing without it"
 partition: "delegated, in six dispatch groups on one integration branch, fix/audit-wave-3, every build delegate in its own isolated worktree reset to that branch, never more than six at once. Group A, parallel, six: 67, 68, 69, 70, 71, and 87 (contract/ alone, so it may run beside them; it is the one chunk the contract's tag waits for besides the owner). Group B, parallel: 72 (67, 70), 88 (67, 87). Group C, parallel: 73 (67, 71, 72), 76 (67, 69, 70, 72, 88). Group D, parallel: 74 (68, 69, 73), 75 (67, 73), 77 (72, 76). Group E, parallel: 78 (67, 73, 75), 79 (67, 71, 72, 73, 77). Group F: 80 (every build chunk). Then 81 to 84 as the owner answers each question, 85, and 86 the coordinator's. The order comes from the files: arrt/src/arrt/services/health.py 67 → 72 → 73 → 74; arrt/src/arrt/http/api.py and arrt/src/arrt/mcp/bindings.py 67 → 73 → 75 → 78; arrt/src/arrt/programming/feeds.py 70 → 72 → 76; arrt/src/arrt/services/container.py 72 → 76 → 77; arrt/src/arrt/programming/clients.py 67 → 88 → 76; contract/ and .prawduct/artifacts/player-contract.md 87 → 82; arrt/src/arrt/ask/agent.py 68 → 74; arrt/src/arrt/library/sources/loading.py and arrt/src/arrt/library/services/runner.py 69 → 74; arrt/src/arrt/http/static/app.css 71 → 73; arrt/tests/conftest.py 77 → 79. Opus-class, high: 67, 68, 70, 73, 75. Opus-class, medium: 71, 72, 77, 85, 87, 88. Sonnet-class, high: 69, 74, 76, 78, 79, 80, 81, 82, 83. The coordinator holds the integration branch or names one integrator, and merges each delegate branch with a scoped merge commit."
+lifecycle: completed
+archived: 2026-11-30
+released_in: v0.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build Plan — Audit wave 3: the tail the server's audit still leaves
 

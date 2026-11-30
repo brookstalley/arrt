@@ -50,6 +50,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 from pathlib import Path
 from typing import Final
 
@@ -71,6 +72,7 @@ RELEASES: Final[tuple[str, ...]] = (
     "v0.9.1",
     "v0.10.0",
     "v0.11.0",
+    "v0.12.0",
 )
 
 #: Every instant the seed writes. Before v0.1.0, so no stamp a test compares can
@@ -116,12 +118,15 @@ class _Rows:
         self.connection.execute(statement, tuple(kept.values()))
 
 
-def seed(path: Path) -> None:
+def seed(path: Path, *, release: str) -> None:
     """Run inside the old release's interpreter: open a new catalogue with its code, and seed it.
 
     Imports `arrt` from whatever `PYTHONPATH` puts first, which is the point:
     this function and the ones it calls are the only code here that runs under
-    the old release.
+    the old release. `release` is the version the old code's `arrt/pyproject.toml`
+    names (`version_at`), written into the open record in place of what the old
+    code read: its `this_release()` asks the installed package's metadata, which
+    is the checkout running this tool, not the tree extracted from git.
     """
     from arrt.persistence import discovery_records, records
     from arrt.persistence.file import open_catalogue_file
@@ -147,8 +152,9 @@ def seed(path: Path) -> None:
     for part in (_library, _programming, _players, _discovery, _conversations, _later):
         part(rows)
     if rows.has("catalogue_opened"):
-        # The instant of the open, fixed like every other the seed writes.
-        connection.execute("UPDATE catalogue_opened SET opened_at = ?", (SEEDED_AT,))
+        # The instant of the open, fixed like every other the seed writes, and the
+        # release the extracted code is, never the version this checkout has installed.
+        connection.execute("UPDATE catalogue_opened SET opened_at = ?, release = ?", (SEEDED_AT, release))
     connection.commit()
     problems = connection.execute("PRAGMA foreign_key_check").fetchall()
     if problems:
@@ -460,6 +466,19 @@ def _extract(repository: Path, tag: str, into: Path) -> Path:
     return into / "arrt" / "src"
 
 
+def version_at(repository: Path, ref: str) -> str:
+    """The version `ref`'s own `arrt/pyproject.toml` names: the release that ref's code would report, installed."""
+    shown = subprocess.run(  # noqa: S603 -- git, with a ref from RELEASES or --ref
+        ["git", "show", f"{ref}:arrt/pyproject.toml"],  # noqa: S607 -- a developer's tool, as above
+        cwd=repository,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout
+    version: str = tomllib.loads(shown)["project"]["version"]
+    return version
+
+
 def _tagged(repository: Path, tag: str) -> bool:
     """Whether git has a tag named `tag`."""
     found = subprocess.run(  # noqa: S603 -- git, with a tag from RELEASES
@@ -509,10 +528,11 @@ def make(tag: str, repository: Path, scratch: Path) -> tuple[str, list[str]]:
         "assert pathlib.Path(arrt.__file__).is_relative_to(sys.argv[2]), f'arrt came from {arrt.__file__}'\n"
         "sys.path.insert(0, sys.argv[3])\n"
         "import old_catalogue\n"
-        "old_catalogue.seed(pathlib.Path(sys.argv[1]))\n"
+        "old_catalogue.seed(pathlib.Path(sys.argv[1]), release=sys.argv[4])\n"
     )
+    arguments = [str(path), str(source), str(Path(__file__).parent), version_at(repository, tag)]
     subprocess.run(  # noqa: S603 -- this interpreter, running the fixed script above
-        [sys.executable, "-c", child, str(path), str(source), str(Path(__file__).parent)], env=environment, check=True
+        [sys.executable, "-c", child, *arguments], env=environment, check=True
     )
     return _dump(path), _schema(path)
 

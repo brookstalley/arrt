@@ -32,7 +32,7 @@ _RECORDS = re.compile(
 #: The live records: the artifacts, the project's state, the runbooks, and the
 #: instructions and documentation a reader acts on.
 _LIVE = re.compile(
-    r"^(\.prawduct/artifacts/[^/]+\.md|\.prawduct/project-state\.yaml|\.prawduct/runbooks/.+\.md"
+    r"^(\.prawduct/artifacts/[^/]+\.md|\.prawduct/owner-rulings\.md|\.prawduct/project-state\.yaml|\.prawduct/runbooks/.+\.md"
     r"|CLAUDE\.md|README\.md|docs/.+\.md|deploy/.+|\.env\.example)$"
 )
 
