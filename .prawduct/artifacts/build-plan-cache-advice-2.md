@@ -37,10 +37,10 @@ actually free more tests". The advisories name 20 causes in the curation suite (
   (test_shared_fixture_clock.py) | their subject is the read itself | for the owner to overrule at the boundary]`
   **Ruled 2026-11-30:** shown both and recommended to keep them, the owner: "Yes, agreed" (`.prawduct/owner-rulings.md`,
   "two cache declarations stand", recorded on `perf/catalogue-open-one-transaction`).
-- **Out of scope, recorded:** every new catalogue is opened with its 78 `CREATE` statements committed one at a time
+- **Out of scope, recorded:** every new catalogue is opened with each of its `CREATE` statements committed by itself
   (`arrt/src/arrt/persistence/durable.py`, `SqliteDurableStore.__init__`), which is 63% of the curation suite's test
   time and 22% of the browser suite's over 2026-11-23 to -30. It is a change to production's open, so it is the owner's
-  to order.
+  to order. Ordered 2026-11-30 and built on `perf/catalogue-open-one-transaction`.
 
 ## Chunks
 

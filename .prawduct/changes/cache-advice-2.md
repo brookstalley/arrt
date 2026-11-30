@@ -17,5 +17,9 @@ suite (24 tests).
 - **The browser suite is not freed.** 1719 of its 1730 tests receive Playwright, whose driver is a process testament
   cannot vouch for; fixing its six causes moves 24 tests to declared. Whether testament can vouch for one was asked of
   its session the same day.
-- Found and left: opening a new catalogue commits each of its 78 `CREATE` statements by itself, which is 63% of the
-  curation suite's test time. A change to production's open, so the owner's to order.
+- Found and left: opening a new catalogue commits each of its `CREATE` statements by itself, which is 63% of the
+  curation suite's test time. A change to production's open, so the owner's to order; it was, and is `perf/catalogue-open-one-transaction`.
+
+## Consumer note
+
+none: tests, testament's configuration and records only; nothing that ships changes.
