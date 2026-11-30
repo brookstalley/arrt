@@ -303,6 +303,7 @@ def test_a_start_that_dies_mid_chain_is_finished_by_the_next_and_keeps_the_first
     assert _rows(copy) == as_left
 
 
+@pytest.mark.uncacheable("starts the server as a process that must refuse and exit")
 def test_a_server_refuses_to_start_on_a_file_a_newer_release_opened_and_says_which(tmp_path, load_release, arrt_process):
     """Acceptance 2 through the entry point: the process exits before serving, naming both releases, the file untouched."""
     path = load_release("v0.10.0", tmp_path / "catalogue.sqlite")

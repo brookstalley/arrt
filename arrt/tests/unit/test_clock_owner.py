@@ -22,7 +22,12 @@ from pathlib import Path
 
 import pytest
 import uvicorn.server
+from ambient_langgraph import langgraphs_ambient_reads
 from fakes import PINNED_AT, counted_ids, pinned_sources
+from langchain_core.messages import HumanMessage
+from langgraph.checkpoint.base import id as checkpoint_id
+from langgraph.graph import message
+from langgraph.pregel import _checkpoint, _retry
 from mcp.server import streamable_http_manager
 from serving import servers_ambient_reads
 
@@ -145,6 +150,37 @@ def test_a_served_application_reads_the_wall_clock_and_names_its_mcp_sessions_th
         assert streamable_http_manager.uuid4().hex == pinned_sources().new_id().replace("-", "")
 
     assert uvicorn.server.time is time
+
+
+def test_langgraph_stamps_and_names_what_it_makes_through_the_owner():
+    """The suite's harness answers langgraph's own reads (`ambient_langgraph.py`), so a test that runs Ask's agent has the same
+    stamps and ids on every run. Asked through langgraph's own functions, whose modules hold the names the harness replaces."""
+    stamped = [_checkpoint.empty_checkpoint()["ts"], _checkpoint.create_checkpoint(_checkpoint.empty_checkpoint(), None, 1)["ts"]]
+    messages = message.add_messages([], [HumanMessage("a"), HumanMessage("b")])
+
+    assert all(datetime.fromisoformat(moment).date() == PINNED_AT.date() for moment in stamped), stamped
+    assert [m.id for m in messages] == [pinned.new_id() for pinned in [pinned_sources()] for _ in range(2)]
+    assert checkpoint_id.time.time() == ambient.wall_seconds() == _retry.time.time()
+    assert _retry.time.monotonic is time.monotonic
+    assert _retry.datetime.now(UTC).date() == PINNED_AT.date()
+
+
+def test_langgraphs_ids_start_over_in_every_test_and_never_repeat_within_one():
+    with langgraphs_ambient_reads():
+        first = [str(checkpoint_id.uuid6(clock_seq=-2)) for _ in range(5)]
+    with langgraphs_ambient_reads():
+        again = [str(checkpoint_id.uuid6(clock_seq=-2)) for _ in range(5)]
+
+    assert first == again
+    assert first == sorted(set(first)), "two ids of one test tie or run backwards, which loses the order checkpoints were made in"
+
+
+def test_the_harness_puts_langgraphs_reads_back_when_the_test_ends():
+    from langgraph.pregel import _retry as module
+
+    with langgraphs_ambient_reads():
+        inside = module.time
+    assert module.time is not inside
 
 
 def test_the_suites_secrets_are_as_long_as_a_real_one_and_never_repeat():

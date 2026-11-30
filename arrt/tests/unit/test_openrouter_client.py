@@ -804,6 +804,7 @@ def test_a_real_server_that_takes_the_request_and_hangs_up_is_a_cost_unknown():
         listener.close()
 
 
+@pytest.mark.uncacheable("a connection a real port refuses is what is tested, and the socket is the machine's")
 def test_a_real_port_nobody_listens_on_is_a_plain_error():
     closed = socket.socket()
     closed.bind(("127.0.0.1", 0))

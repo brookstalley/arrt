@@ -64,6 +64,8 @@ The browser suite keeps the machine's moment and wall clock (its page ages what 
 stamps by its own `Date.now()`) and the rest of the pinned owner, and the served application's
 reads inside uvicorn and the MCP session manager are answered from the owner by
 `servers_ambient_reads` in `serving.py`, which a test that starts its own server uses too.
+langgraph, which Ask's agent runs on, stamps and names what it makes from the machine too, and
+`langgraphs_ambient_reads` in `ambient_langgraph.py` answers those reads from the owner for every test.
 **A wall's shuffle goes through the owner as well:** production's is `random.Random(seed)`, the
 suite's is `fakes.pinned_shuffler`, so a test that names a shuffled order names the suite's.
 **The thousands-scale corpus is frozen as data**: `tests/large_corpus.py` generates it (from `random.Random(seed)`, as

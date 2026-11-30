@@ -20,10 +20,10 @@ Nothing sleeps: the writer's wait is seen by the lock it waits on
 """
 
 import threading
-from datetime import UTC, datetime
 
 import pytest
 
+from arrt import clock as ambient
 from arrt import observations
 from arrt.programming import feeds as feeds_module
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
@@ -68,7 +68,7 @@ def household(services, settings):
         services.clients.record_heartbeat(
             player,
             {
-                "reported_at": datetime.now(UTC).isoformat(),
+                "reported_at": ambient.now().isoformat(),
                 "outputs": [
                     {"name": f"hdmi-a-{n}", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}
                     for n in range(1, outputs + 1)
@@ -79,7 +79,7 @@ def household(services, settings):
     services.clients.assign_wall(walls[1], client_id=players[0], output="hdmi-a-2")
     services.clients.assign_wall(walls[2], client_id=players[1], output="hdmi-a-1")
     for wall in walls:
-        settings.heartbeat_path(wall).write_text(f'{{"reported_at": "{datetime.now(UTC).isoformat()}"}}', encoding="utf-8")
+        settings.heartbeat_path(wall).write_text(f'{{"reported_at": "{ambient.now().isoformat()}"}}', encoding="utf-8")
     return {
         "walls": {str(settings.heartbeat_path(wall)) for wall in walls},
         "players": {str(client_heartbeat_path_in(settings.art_root, player)) for player in players},
