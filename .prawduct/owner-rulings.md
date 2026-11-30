@@ -4,6 +4,49 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-30: the Art Institute's downloads are fixed first, and the NAS waits for the fix
+
+1. Shown that every full-size download from the Art Institute fails (its image host refuses PNG tiles, and dezoomify-rs
+   asks for PNG), and asked "Shall I fix the Art Institute downloads now, and correct #109 and the drift rules with
+   them?", with the builder recommending yes, checking the other IIIF hosts first, and a correcting comment on #109, the
+   owner: "Yes please fix and correct". Where it landed: `.prawduct/artifacts/build-plan-artic-jpeg-tiles.md`.
+2. Asked "Deploy v0.12.0 now, or wait for the fix?", with the builder recommending one deploy as v0.12.1 after it, the
+   owner: "Wait for the fix". v0.12.0 is not deployed to the NAS by itself.
+3. Mid-build, as the builder was measuring which User-Agents the museum's image host refuses, the owner: "we can also
+   use my contact info". Read as: the museum may be given the owner's contact details as Arrt's identification. It lands
+   as the deployment's own `ARTIC_USER_AGENT`, sent in the museum's `AIC-User-Agent` header with each tile request, as it
+   already is with each API request. The details themselves stay out of this public repository and out of test requests.
+4. Told that dezoomify-rs carries that header across a redirect, so a redirect off the museum's image host would give
+   another site the contact address, that no tile fetched was redirected, and that a name without a contact is the
+   alternative, the owner: "1 yes accepted". Recorded as a residual in `security-model.md`.
+5. Asked whether to push and open the pull request into `develop`, the owner: "2 yes or and merge". Read as: push, open
+   it, and merge it.
+6. Asked three things after that merge, the owner: "Yes to all". They were: (a) open and merge a small pull request that
+   lists the Art Institute download probe as intermittent under #110, citing drift run 46502326869; (b) prepare the release
+   as v0.12.1, opening its pull request and stopping there; (c) after the release merges, deploy it to the NAS by the
+   homelab runbook, once it is confirmed that the NAS has `ARTIC_USER_AGENT` set with the owner's contact address.
+
+## 2026-11-30: the catalogue's schema is written in one transaction, and two cache declarations stand
+
+1. Told that opening a new catalogue commits its 78 `CREATE` statements one by one (*the figure told was wrong: there
+   are 68, and 78 counted the word in comments; corrected 2026-11-30, the ruling unchanged*), which over the last 7 days was 63%
+   of the curation suite's test time and 22% of the browser suite's, and asked "Wrap the catalogue's schema in one
+   transaction?", with the builder recommending yes on a branch and review of its own because it changes how production
+   opens a catalogue, the owner: "Yes". Where it landed:
+   `.prawduct/artifacts/build-plan-catalogue-open-one-transaction.md`.
+2. Shown the two declarations the builder chose without a ruling in the cache-advice-2 work (the OpenRouter test whose
+   subject is a connection a real port refuses, and the probe that reads the machine's clock on purpose) and recommended
+   to keep both, the owner: "Yes, agreed". They stand as rulings, with the reasons beside them in the tests.
+
+## 2026-11-30: the hold on testament's cache advisories is lifted, and a browser vouch is asked for
+
+Shown the two open cache advisories (suites `curation` and `browser`), which the session had been holding off on, the
+owner: "let's get all of the advisories, and dig deeper into browser to actually free more tests". Then, of testament
+vouching for a Playwright-driven browser as it does for git: "That vouch idea is a good one -- if it's not present, can
+you ask @testament if there's a way to do that". Read as: clear every cause both advisories name, by a fix where the
+cause is not the test's subject and a declaration where it is (the 2026-11-29 rulings below), and ask testament's
+session, which was done the same day. Where it landed: `.prawduct/artifacts/build-plan-cache-advice-2.md`.
+
 ## 2026-11-30: Arrt's first production send to Heresay is approved (#451)
 
 Heresay's session relayed that the owner had told it "Yes approved" to Arrt's first production send, recorded in

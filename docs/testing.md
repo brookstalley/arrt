@@ -64,6 +64,8 @@ The browser suite keeps the machine's moment and wall clock (its page ages what 
 stamps by its own `Date.now()`) and the rest of the pinned owner, and the served application's
 reads inside uvicorn and the MCP session manager are answered from the owner by
 `servers_ambient_reads` in `serving.py`, which a test that starts its own server uses too.
+langgraph, which Ask's agent runs on, stamps and names what it makes from the machine too, and
+`langgraphs_ambient_reads` in `ambient_langgraph.py` answers those reads from the owner for every test.
 **A wall's shuffle goes through the owner as well:** production's is `random.Random(seed)`, the
 suite's is `fakes.pinned_shuffler`, so a test that names a shuffled order names the suite's.
 **The thousands-scale corpus is frozen as data**: `tests/large_corpus.py` generates it (from `random.Random(seed)`, as
@@ -710,7 +712,9 @@ and the reason, which says "not established" where it is not);
 pytest's exit code, decides whether the drift job fails: a red probe that is
 listed is excused and named in the job summary with its expiry; a red probe that
 is not listed fails the job; a listed probe that is green fails it, telling
-whoever reads it to delete the row; an expired or malformed row fails by name.
+whoever reads it to delete the row, unless the row says `intermittent` (red on
+some runs and green on others, as a host that refuses some runners is), when the
+summary says it answered this time; an expired or malformed row fails by name.
 A probe that never ran (skipped for want of a key, no report, nothing collected)
 is never excused: that is `assert_tests_ran.py`'s finding, and no row covers it.
 `drift-freshness.yml` counts a tier fresh when its only red probes are unexpired

@@ -17,7 +17,7 @@
 #   patient      declares the ceiling and takes all of it
 #   overdue      declares more than the ceiling, and is refused at load
 #   gone         1.6: answers that a work's pages are gone (`LinkGone`), finder and reader
-#   newer        needs interface 1.8, and is refused at load
+#   newer        needs interface 1.9, and is refused at load
 [project]
 name = "arrt-misbehaving"
 version = "0.1.0"

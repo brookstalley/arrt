@@ -23,7 +23,7 @@ to a museum to look for a problem that is in this deployment.
 """
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -45,7 +45,7 @@ from arrt.library.services.catalogue import CatalogueService
 from arrt.library.services.imaging import measure
 from arrt.library.sources.loading import PluginFaulted, Route
 from arrt.library.sources.names import museum_name
-from arrt.library.sources.reading import FetchLocator, LocatorKind
+from arrt.library.sources.reading import FetchLocator, JpegTiles, LocatorKind
 from arrt.logs import scrub
 from arrt.persistence.records import AcquisitionMethod, FetchOutcome, FetchStatus, Source
 from arrt.services.errors import ServiceError
@@ -422,13 +422,25 @@ class AcquisitionService:
                     "recorded_url": scrub(source.url),
                     "fetch_url": scrub(url),
                     "locator": locator.kind.value,
+                    # How the tiles are asked for, which `fetch_url` does not say. Names
+                    # only: a header's value is who is calling.
+                    "jpeg_tiles": locator.jpeg is not None,
+                    "headers": [name for name, _ in locator.headers],
                 },
             )
         if locator.kind is LocatorKind.TILES:
-            return self._acquire_tiled(source, url=url, destination=destination)
+            return self._acquire_tiled(source, url=url, destination=destination, jpeg=locator.jpeg, headers=locator.headers)
         return self._acquire_direct(source, url=url, destination=destination)
 
-    def _acquire_tiled(self, source: Source, *, url: str, destination: Path) -> AcquisitionResult:
+    def _acquire_tiled(
+        self,
+        source: Source,
+        *,
+        url: str,
+        destination: Path,
+        jpeg: JpegTiles | None = None,
+        headers: Sequence[tuple[str, str]] = (),
+    ) -> AcquisitionResult:
         # Its own directory per source, which is what makes the reclaim below
         # precise: one shared cache could only ever be emptied wholesale, taking
         # the tiles of a fetch that is still worth resuming.
@@ -446,6 +458,8 @@ class AcquisitionService:
             max_width=self._settings.tile_max_pixels,
             max_height=self._settings.tile_max_pixels,
             timeout_seconds=self._settings.tile_timeout_seconds,
+            jpeg=jpeg,
+            headers=headers,
         )
 
         if not result.usable:

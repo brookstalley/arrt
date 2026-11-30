@@ -111,12 +111,13 @@ configured the plugin.
   also load on an older Arrt, and decline when you need it and it is `None`.
 
 `api_major` is the interface major the plugin was written for. Today that is
-`1` (`API_VERSION` is `(1, 7)`). Arrt refuses a plugin written for another major,
+`1` (`API_VERSION` is `(1, 8)`). Arrt refuses a plugin written for another major,
 by name, and loads one written for an older minor, because a minor only adds
 optional capabilities. 1.1 added `ImageQuery.pages`, 1.2 `SourceContext.data_dir`,
 1.3 the IIIF parsers (§ Reading IIIF), 1.4 `SourcePlugin.museum`, 1.5
 `SourcePlugin.api_minor` and `SourcePlugin.deadlines`, 1.6 `LinkGone`
-(§ Answers), and 1.7 `SourceContext.transport` and `SourcePlugin.tells`: build
+(§ Answers), 1.8 `JpegTiles`, `jpeg_tiles` and a tile locator's `headers` (§ Reading IIIF), and 1.7
+`SourceContext.transport` and `SourcePlugin.tells`: build
 every `httpx.Client` you ask your holder with on `context.transport`, and the
 host tells Heresay what your `tells` label marks (a `TellFetch` for a GET of one
 record, a `TellSearch` for a search, `None` for anything else). A label is asked
@@ -184,7 +185,8 @@ At most one of each, in `SourceParts`:
   plugin's rows to the other's reader. So each records, and claims, its own
   (`source-plugins.md` § One holder, two plugins).
 - `read(url)` returns `FetchLocator.direct(url)` (an image), `.tiles(url)` (a
-  URL `dezoomify-rs` reads, such as a IIIF `info.json`), or `.none(reason)` (the
+  URL `dezoomify-rs` reads, such as a IIIF `info.json`, or a service's base URI
+  with `jpeg`, § Reading IIIF), or `.none(reason)` (the
   page is the expected one and shows no image).
 - A reader says how to fetch and never fetches the image itself.
 - **A plugin with a reader declares `claims`, and one that declares `claims`
@@ -212,8 +214,22 @@ hosts, and check that a service is on a host you trust before you read it.
   is yours because servers fail large requests they never declared a limit for:
   Yale's answered HTTP 500 for a 46,800-pixel original.
 
+- `jpeg_tiles(info)` (1.8) reads an `info.json`'s tile sizes into a `JpegTiles`, for
+  `FetchLocator.tiles(service, jpeg=…)`, where `service` is the service's base URI.
+  Use it only for a holder that refuses the PNG tiles it lists: the tile fetcher asks
+  for PNG wherever it may, and PNG loses nothing. `artic` is the example.
+
 Each raises `ImageSearchFailure` for a body that is not the shape expected. `yale`
 is the example.
+
+`FetchLocator.tiles(url, headers=…)` (1.8) takes headers, as pairs of a name and a
+value, sent with each request for the image. They are for a holder that asks callers to say who they are in
+a header of its own, so only `From` and a name ending in `-User-Agent` are taken, with
+a value of one line of printable ASCII; anything else is a `ValueError`. Never put a
+secret in one: the tile fetcher is handed it as an argument, and sends it on to
+wherever the holder redirects. With `jpeg`, `url` is the service's base URI, and one
+ending in `/info.json` or `/` is a `ValueError`. A plugin that uses either declares
+`api_minor=8`.
 
 ## Answers, and the page that is not the page
 
@@ -625,7 +641,7 @@ nothing else in the module:
 | `Asked` | `outcome, images, pages, failure, faulted` |
 | `Settled` | `instances, refusals, pages, waits` |
 | `JudgedInstance` | `found, confidence, meets_minimum, rationale` |
-| `WouldFetch` | `method, url` |
+| `WouldFetch` | `method, url, jpeg, headers` |
 | `Read` | `plugin, outcome, again, detail, fetch, unavailable` |
 
 `wait_for` is the loader's own seam for how a call is waited for, so a test can

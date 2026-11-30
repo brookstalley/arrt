@@ -78,6 +78,7 @@ from arrt.library.sources.loading import (
 )
 from arrt.library.sources.names import declare_museums
 from arrt.library.sources.plugin import SourceContext, SourcePlugin
+from arrt.library.sources.reading import JpegTiles
 from arrt.persistence.discovery_records import UnresolvedReason
 from arrt.persistence.records import AcquisitionMethod, FetchOutcome, FetchStatus, RightsStatus, Source, SourceClass
 
@@ -186,6 +187,9 @@ class WouldFetch:
     method: str
     #: The address the reader answered, after the host's address check.
     url: str
+    #: The JPEG tiles and the headers the reader answered with (1.8).
+    jpeg: JpegTiles | None = None
+    headers: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,8 +272,10 @@ class _StopsBeforeFetching:
     def open_stream(self, url: str) -> AbstractContextManager[Iterator[bytes]]:
         self._stop(WouldFetch("direct", url))
 
-    def fetch_tiles(self, url: str, **_how: object) -> TileResult:
-        self._stop(WouldFetch("tiles", url))
+    def fetch_tiles(
+        self, url: str, *, jpeg: JpegTiles | None = None, headers: Sequence[tuple[str, str]] = (), **_how: object
+    ) -> TileResult:
+        self._stop(WouldFetch("tiles", url, jpeg=jpeg, headers=tuple(headers)))
 
     def _stop(self, would: WouldFetch) -> NoReturn:
         # Kept before raising, so that a handler that took the stop for a

@@ -243,8 +243,8 @@ def test_a_tier_whose_only_failures_are_unexpired_known_blocked_probes_counts_fr
     assert guard.main(_healthy_at(WRITTEN), WRITTEN, BLOCKED) == 0
 
     printed = capsys.readouterr().out
-    assert printed.count("known-blocked: tests/live/") == 6
-    assert "(#110) is excused until 2027-01-18" in printed and "(#109) is excused until 2027-01-18" in printed
+    assert printed.count("known-blocked: tests/live/") == 4
+    assert "(#110) is excused until 2027-01-18" in printed
 
 
 def test_an_expired_row_fails_the_check_naming_it_though_every_tier_is_fresh(capsys):

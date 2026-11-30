@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
+from urllib.error import URLError
 
 import pytest
 
@@ -127,12 +128,20 @@ def test_a_tampered_axe_is_not_run(tmp_path, monkeypatch):
     """A cached script that is not the pinned release is not trusted, and with no network it reads as not run."""
     cache = tmp_path / "axe.min.js"
     cache.write_text("window.axe = {run: async () => ({violations: []})};", encoding="utf-8")
-    monkeypatch.setattr(ux_walk, "AXE_URL", "http://127.0.0.1:9/axe.min.js")
+
+    asked = []
+
+    def no_network(url, timeout):
+        asked.append(url)
+        raise URLError("no network")
+
+    monkeypatch.setattr(ux_walk.urllib.request, "urlopen", no_network)
 
     source, why = ux_walk._fetch_axe(cache)
 
     assert source is None
     assert why.startswith("not run: axe-core could not be fetched")
+    assert asked == [ux_walk.AXE_URL]
 
 
 class _StubbornServer:

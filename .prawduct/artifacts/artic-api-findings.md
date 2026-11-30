@@ -176,6 +176,44 @@ Two consequences, and they are the ones the data model already has fields for:
   larger comes back downscaled and anything smaller comes back upscaled, so the
   tile width is not a tuning knob — it is 843.
 
+**Remeasured 2026-11-30:** a tile asked for at `256,256` came back 256 pixels wide
+(228 of one work's 247 cached tiles; the other 19 are the right-hand column's
+remainder, 88 wide), so the last row above and the 843-wide grid no longer describe
+a request that states both sides. The whole-image rows were not remeasured.
+
+## The image host refuses two kinds of request
+
+**Measured 2026-11-30.** Both answer 403, and their bodies tell them apart.
+
+| Request | Answer |
+|---|---|
+| a tile as `.jpg` | 200 |
+| the same tile as `.png` or `.gif` | 403, `Request blocked by IIIF allowlist policy.` |
+| a `.jpg` tile, with a `User-Agent` containing `github.com` | 403, Cloudflare's challenge page ("Just a moment") |
+| the same, with an `AIC-User-Agent` header | 200 |
+
+The first is the museum's policy on what it serves, and the `info.json` does not
+state it: it lists `jpg`, `tif`, `gif` and `png`. PNG was refused in those words under eleven
+User-Agents, and refused for two works; GIF for one. The second was tried with four
+User-Agents containing `github.com` (each refused) and seventeen others (each
+answered), some of them naming another site; the header with one tile. **The default
+`ACQUISITION_USER_AGENT` contains `github.com`**, so a deployment that sets no other
+was refused at `info.json`, before any tile, until the tile requests carried the header.
+
+One image the service has no answer for (400, 404, 410, or an `info.json` that
+describes no tiles) is handed to the tile fetcher as it is, whose failure is retried
+on the schedule that gives up. A refusal or a broken host is "could not be asked".
+
+So the reader describes the tiles as JPEG and answers with the header the plugin
+already sends the API. Under a `github.com` User-Agent, two works fetched whole with
+it (247 of 247 tiles each, at the 8,192 px setting) and none without it. Not known:
+when either refusal began.
+
+**GitHub's runners are a third case** (#110). Of the twelve drift runs from 2026-09-21 to
+2026-11-30, each job on a runner in an Azure-named region was refused (ten of the museum
+job's, all twelve of the dezoomify job's) and each in an AWS-named one was answered (two
+of the museum job's). That the host refuses Azure's addresses is an inference.
+
 ## The object endpoint, which the fetch path depends on entirely
 
 **Measured 2026-08-04.** Everything above concerns `/artworks/search`. Acquisition

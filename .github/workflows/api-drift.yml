@@ -15,7 +15,8 @@
 # for a cause nobody has yet established, each with its issue, an expiry no more than
 # 60 days out, and what the record says. The two free jobs end in
 # `judge_drift_probes.py`, which fails the job for a probe that is red and not listed,
-# for a listed probe that has turned green (delete its row), for a row that is
+# for a listed probe that has turned green (delete its row, unless the row says
+# `intermittent`: the script's docstring), for a row that is
 # refused or expired, and for a run in which nothing ran; it does not fail the job
 # for a listed probe that is red, and says in the job's summary which and until when.
 # That is the owner's ruling of 2026-11-19: an alarm that was red for seven weeks on

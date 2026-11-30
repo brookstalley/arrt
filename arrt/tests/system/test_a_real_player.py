@@ -46,7 +46,6 @@ import os
 import re
 import shutil
 import signal
-import socket
 import subprocess
 import threading
 import time
@@ -59,6 +58,7 @@ from typing import Final, Protocol
 
 import httpx
 import pytest
+from server_process import PORT_ATTEMPTS, free_port
 
 from arrt.persistence.records import RenditionKind
 
@@ -280,6 +280,11 @@ class Relay:
             self._server.shutdown()
             self._server.server_close()
 
+    def forget(self) -> None:
+        """Drop every exchange so far: a start that is thrown away leaves nothing for a test to read."""
+        with self._lock:
+            self.exchanges.clear()
+
     def seen(self, method: str, path: str, status: int | None = None) -> list[int]:
         """The statuses `method path` was answered with, in order; with `status`, only those."""
         with self._lock:
@@ -314,9 +319,6 @@ class ArrtContainer:
     _started: bool = False
 
     def start(self) -> str:
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            port = probe.getsockname()[1]
         started = _docker(
             "run",
             "--detach",
@@ -328,13 +330,15 @@ class ArrtContainer:
             "--volume",
             f"{self.art_root}:/art",
             "--publish",
-            f"127.0.0.1:{port}:8770",
+            # Docker chooses the port and holds it from then on: one probed here and handed
+            # over could be taken by another process between the two.
+            "127.0.0.1::8770",
             self.image,
         )
         if started.returncode != 0:
             pytest.fail(f"docker could not start {self.image} ({started.returncode}):\n{started.stderr}")
         self._started = True
-        self.base_url = f"http://127.0.0.1:{port}"
+        self.base_url = f"http://127.0.0.1:{self._published_port()}"
         deadline = time.monotonic() + DEADLINE_SECONDS * 3
         while time.monotonic() < deadline:
             if _docker("inspect", "--format", "{{.State.Running}}", self.name).stdout.strip() != "true":
@@ -346,6 +350,15 @@ class ArrtContainer:
             else:
                 return self.base_url
         pytest.fail(f"the server image did not answer within {DEADLINE_SECONDS * 3:.0f} s:\n{self.tail()}")
+
+    def _published_port(self) -> int:
+        """The port Docker published the server on, as `docker port` prints it: `127.0.0.1:49153`, a line each."""
+        done = _docker("port", self.name, "8770/tcp")
+        for line in done.stdout.splitlines():
+            host, _, port = line.strip().rpartition(":")
+            if host == "127.0.0.1" and port.isdigit():
+                return int(port)
+        pytest.fail(f"docker published no port of {self.image} on 127.0.0.1: {done.stdout!r} {done.stderr!r}\n{self.tail()}")
 
     def stop(self) -> None:
         if self._started:
@@ -403,6 +416,8 @@ class PlayerProcess:
     directory: Path
     server_url: str
     token: str
+    #: Chooses the port its settings page tries; a test of the retry hands it one that is held.
+    ports: Callable[[], int] = free_port
     _process: subprocess.Popen | None = None
 
     @property
@@ -418,9 +433,6 @@ class PlayerProcess:
         return self.directory / "journal.jsonl"
 
     def environment(self) -> dict[str, str]:
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            ui_port = probe.getsockname()[1]
         return {
             "PATH": os.environ.get("PATH", ""),
             "HOME": str(self.directory / "home"),
@@ -434,7 +446,7 @@ class PlayerProcess:
             "FILE_OUTPUT_LABEL": "on",
             "MANIFEST_POLL_SECONDS": "0.2",
             "UI_BIND": "127.0.0.1",
-            "UI_PORT": str(ui_port),
+            "UI_PORT": str(self.ports()),
         }
 
     def start(self) -> None:
@@ -447,6 +459,24 @@ class PlayerProcess:
                 stdout=journal,
                 stderr=journal,
             )
+
+    def lost_its_port(self) -> bool:
+        """Wait until this start has tried to bind its settings page; whether another process had taken the port.
+
+        The Player says so in the journal (`settings_page.unavailable`) and shows its walls
+        regardless, refusing the page alone. It tries before it has heard from the server, so
+        by the first wall it starts (`client.wall_started`, which follows the client document)
+        the page is bound or has been said not to be.
+        """
+        deadline = time.monotonic() + DEADLINE_SECONDS
+        while time.monotonic() < deadline:
+            started = bool(self.events("client.wall_started")) or self.exited() is not None
+            if self.events("settings_page.unavailable"):
+                return True
+            if started:
+                return False
+            time.sleep(0.05)
+        pytest.fail(f"the Player neither showed a wall nor exited within {DEADLINE_SECONDS:g} s:\n{self.tail()}")
 
     def exited(self) -> int | None:
         return None if self._process is None else self._process.poll()
@@ -491,16 +521,37 @@ class PlayerProcess:
             return None
 
 
+def start_holding_its_port(attempt: Callable[[], PlayerProcess], *, forget: Callable[[], None]) -> PlayerProcess:
+    """A started Player that holds its settings page's port.
+
+    One that lost it is reaped and another is started afresh, in a directory of its own
+    and with what the first asked the server forgotten, so nothing a lost start did is
+    read as the Player under test's.
+    """
+    lost: list[PlayerProcess] = []
+    while len(lost) < PORT_ATTEMPTS:
+        player = attempt()
+        player.start()
+        if not player.lost_its_port():
+            return player
+        player.reap()
+        forget()
+        lost.append(player)
+    pytest.fail(f"the Player lost the race for {PORT_ATTEMPTS} ports in a row, so it is not a race:\n{lost[-1].tail()}")
+
+
 @pytest.fixture
-def players(player_python: Path, tmp_path_factory) -> Iterator[Callable[[str, str], PlayerProcess]]:
+def players(player_python: Path, relay: Relay, tmp_path_factory) -> Iterator[Callable[[str, str], PlayerProcess]]:
     """Starts Players, each in a directory of its own outside the art root, and reaps every one."""
     started: list[PlayerProcess] = []
 
     def start(server_url: str, token: str) -> PlayerProcess:
-        player = PlayerProcess(player_python, tmp_path_factory.mktemp("player"), server_url, token)
-        started.append(player)
-        player.start()
-        return player
+        def attempt() -> PlayerProcess:
+            player = PlayerProcess(player_python, tmp_path_factory.mktemp("player"), server_url, token)
+            started.append(player)
+            return player
+
+        return start_holding_its_port(attempt, forget=relay.forget)
 
     yield start
     for player in started:

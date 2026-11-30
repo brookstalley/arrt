@@ -269,4 +269,4 @@ OVERDUE: Final = SourcePlugin(
     api_major=1, api_minor=5, create=_overdue, museum="Overdue Archive", deadlines={"finder": OVERDUE_FINDER_SECONDS}
 )
 GONE: Final = SourcePlugin(api_major=1, api_minor=6, create=_gone, claims=_on(GONE_HOST), museum="Gone Archive")
-NEWER: Final = SourcePlugin(api_major=1, api_minor=8, create=_overdue, museum="Newer Archive")
+NEWER: Final = SourcePlugin(api_major=1, api_minor=9, create=_overdue, museum="Newer Archive")

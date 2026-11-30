@@ -1,7 +1,7 @@
 """`arrt.library.sources.testing`: a plugin tested as the host runs it, shown on the misbehaving fixture plugins.
 
 The fixture distribution of `tests/integration/test_a_misbehaving_plugin.py`
-(`tests/fixtures/plugins/misbehaving/`, six plugins declaring 1.4 to 1.8) is
+(`tests/fixtures/plugins/misbehaving/`, six plugins declaring 1.4 to 1.9) is
 what the helper is shown on: each plugin gets, through the helper alone and with
 no server, the outcome that end-to-end test already proves for it over `/api`.
 The helper's own claim is that it runs the host's code, so the second half of
@@ -31,7 +31,7 @@ from fakes import FakeRegistry
 
 from arrt.library import sources as interface
 from arrt.library.discovery.images import FoundImage, ImageQuery
-from arrt.library.sources import Declined, FetchLocator, ImageSearchFailure, ItemId, SourceParts, SourcePlugin
+from arrt.library.sources import Declined, FetchLocator, ImageSearchFailure, ItemId, JpegTiles, SourceParts, SourcePlugin
 from arrt.library.sources import testing as plugin_testing
 from arrt.library.sources.loading import DEADLINE_CEILING_SECONDS, ENTRY_POINT_GROUP
 from arrt.library.sources.plugin import API_VERSION
@@ -303,10 +303,10 @@ def test_a_deadline_past_the_ceiling_is_refused_at_load_by_name(fixture):
         overdue.ask(asked_for("The Elephants"))
 
 
-def test_a_plugin_needing_interface_1_8_is_refused_at_load_by_name(fixture):
+def test_a_plugin_needing_interface_1_9_is_refused_at_load_by_name(fixture):
     newer = host(fixture.NEWER, name="newer")
 
-    assert (newer.reading.state, newer.reading.reason) == ("failed", "it needs source interface 1.8, and this Arrt is 1.7")
+    assert (newer.reading.state, newer.reading.reason) == ("failed", "it needs source interface 1.9, and this Arrt is 1.8")
 
 
 def test_an_entry_point_is_loaded_the_way_the_host_loads_it_so_a_typo_in_one_fails_here():
@@ -385,6 +385,24 @@ def test_a_reader_answering_either_kind_of_locator_says_what_the_host_would_fetc
 
     assert (read.plugin, read.outcome, read.again, read.fetch) == ("foo", None, None, WouldFetch(method, url))
     assert read.detail == "the reader answered; the host would fetch it next, and this helper does not"
+
+
+def test_a_tiles_answer_says_how_its_tiles_would_be_asked_for():
+    """So that a plugin's test fails when its reader stops describing its tiles, or stops saying who is calling."""
+    tiles, headers = JpegTiles(10, 10, 5, 5, (1,)), (("AIC-User-Agent", "who"),)
+    url = "https://foo.example.org/iiif/2/x"
+
+    class Describes:
+        def read(self, url):
+            return FetchLocator.tiles(url, jpeg=tiles, headers=headers)
+
+    plugin = SourcePlugin(
+        api_major=1,
+        create=lambda context: SourceParts(reader=Describes()),
+        claims=lambda url: url.startswith("https://foo.example.org/"),
+    )
+
+    assert host(plugin, name="foo").read(url).fetch == WouldFetch("tiles", url, jpeg=tiles, headers=headers)
 
 
 @pytest.mark.parametrize(

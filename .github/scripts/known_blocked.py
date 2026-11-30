@@ -21,6 +21,13 @@ A row is the least that ruling can be, and every field of it is there to stop
   known and "not established" where they are not. A cause guessed into this file is
   worse than none.
 
+One field is optional. ``intermittent: true`` says the probe is red on some runs and
+green on others with nothing changed between them (a museum's host that refuses some
+runners' addresses and answers others), so a green run does not make the row stale:
+deleting it would turn the next run red, and the alarm would be red or wrong whichever
+was done. Its expiry ends it like any other row's, so what it costs is bounded: a probe
+that has recovered for good is asked about again within 60 days, not the same week.
+
 This module owns that shape. `judge_drift_probes.py` (the job's verdict) and
 `check_drift_freshness.py` (the check that the schedule is alive) both read the file
 through it, so the two cannot disagree about what a refusable row is.
@@ -45,6 +52,7 @@ BLOCKED_FILE = REPO / ".github" / "known-blocked.json"
 TESTS_ROOT = REPO / "arrt"
 
 _FIELDS = {"test", "issue", "expires", "reason"}
+_OPTIONAL = {"intermittent"}
 
 
 @dataclass(frozen=True)
@@ -53,6 +61,8 @@ class Row:
     issue: int
     expires: date
     reason: str
+    #: Red on some runs and green on others, so a green one does not make the row stale.
+    intermittent: bool = False
 
 
 def _defines(tree: ast.AST, path: list[str]) -> bool:
@@ -113,8 +123,8 @@ def check(path: Path, today: date, tests_root: Path = TESTS_ROOT) -> tuple[list[
         if not isinstance(raw, dict):
             problems.append(f"known-blocked {name}: is not an object")
             continue
-        if extra := sorted(set(raw) - _FIELDS):
-            found.append(f"has unknown field(s) {', '.join(extra)}; the fields are {', '.join(sorted(_FIELDS))}")
+        if extra := sorted(set(raw) - _FIELDS - _OPTIONAL):
+            found.append(f"has unknown field(s) {', '.join(extra)}; the fields are {', '.join(sorted(_FIELDS | _OPTIONAL))}")
         if missing := sorted(_FIELDS - set(raw) - {"test"}):
             found.append(f"has no {', '.join(missing)}")
         issue = raw.get("issue")
@@ -123,6 +133,9 @@ def check(path: Path, today: date, tests_root: Path = TESTS_ROOT) -> tuple[list[
         reason = raw.get("reason")
         if "reason" in raw and not (isinstance(reason, str) and reason.strip()):
             found.append("has an empty reason")
+        intermittent = raw.get("intermittent", False)
+        if not isinstance(intermittent, bool):
+            found.append("has an intermittent that is not true or false")
         expires = None
         if "expires" in raw:
             try:
@@ -149,5 +162,5 @@ def check(path: Path, today: date, tests_root: Path = TESTS_ROOT) -> tuple[list[
         if found:
             problems += [f"known-blocked {name}: {each}" for each in found]
         else:
-            rows.append(Row(raw["test"], issue, expires, reason.strip()))
+            rows.append(Row(raw["test"], issue, expires, reason.strip(), intermittent))
     return rows, problems
