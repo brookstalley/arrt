@@ -14,7 +14,13 @@ governed_by:
       - "a household reader at standing distance can read every label surface → exception: a dated stopgap, expiring 2027-01-17, recorded in the norm's own entry, at the owner's ruling of 2026-11-18"
       - "WCAG 2.1 AA on the curation browser, colour never the sole carrier → inapplicable because this plan changes no screen"
 partition: serial, because every chunk is a few files of prose or one test helper, and a brief for any of them would cost more than the chunk.
+lifecycle: completed
+archived: 2026-11-30
+released_in: v0.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build Plan — How agents build here
 
