@@ -277,16 +277,20 @@ def test_the_image_host_still_serves_a_jpeg_tile_to_a_caller_that_says_who_it_is
 
     A User-Agent naming github.com, as a deployment's default does, is challenged unless
     the museum's own header comes with it. A host that refuses this runner outright is
-    told apart by asking it for `info.json` as a plain caller: that refusal is listed, with
+    told apart by asking it for `info.json` with the header and without: that refusal is listed, with
     its expiry, on the probes that ask only for it, so here it is an expected failure.
     """
     service = json.loads(INFO_JSON.read_text())["@id"]
     who = {"AIC-User-Agent": "arrt (contract test)"}
 
     with httpx.Client(timeout=20.0) as client:
-        # Without the header, so a host that refused the header itself is not read as refusing the runner.
-        plain = client.get(f"{service}/info.json", headers={"User-Agent": "arrt (contract test)"})
-        if plain.status_code == 403:
+        # Both ways, so neither a host that refuses the header nor one that has come to require it
+        # is read as a host that refuses this runner.
+        asked = [
+            client.get(f"{service}/info.json", headers={"User-Agent": "arrt (contract test)", **more}).status_code
+            for more in ({}, who)
+        ]
+        if asked == [403, 403]:
             pytest.xfail("the image host refuses this runner outright (#110)")
         tile = client.get(
             f"{service}/0,0,512,512/256,256/0/default.jpg",

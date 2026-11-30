@@ -14,7 +14,6 @@ import dataclasses
 import json
 import os
 import signal
-import socket
 import subprocess
 import sys
 import time
@@ -68,31 +67,11 @@ _START_SECONDS: Final[float] = 180.0
 #: How long SIGTERM is given: uvicorn runs the app's shutdown, which stops the
 #: backup thread (itself bounded at 30 s) and closes the catalogue.
 _STOP_SECONDS: Final[float] = 45.0
-#: How many ports a start tries. A port is chosen free and handed to the server,
-#: which binds it a moment later; another process can take it between the two
-#: (the server refuses port 0, so it cannot be asked to choose). A start that
-#: loses that race is started again on another port; three lost in a row is not a
-#: race, and fails naming each port.
-_PORT_ATTEMPTS: Final[int] = 3
-#: What uvicorn logs once it holds the port, and only then: the start waits for
-#: this line in its own server's output as well as an answer, so an answer from
-#: whatever else took the port is never taken for this server's. Copied from an
-#: observed start (2026-11-20, macOS):
-#: `{"logger": "uvicorn.error", "message": "Uvicorn running on http://127.0.0.1:51418 (Press CTRL+C to quit)"}`.
-_LISTENING: Final[str] = "Uvicorn running on http://127.0.0.1:{port} "
-#: What uvicorn logs when the port was taken first, before it exits. Copied from
-#: an observed start on a port this test held (2026-11-20, macOS; uvicorn builds
-#: the sentence itself, so only the errno differs on Linux): `{"level": "ERROR",
-#: "logger": "uvicorn.error", "message": "[Errno 48] error while attempting to bind
-#: on address ('127.0.0.1', 51418): [errno 48] address already in use"}`.
-_BIND_LOST: Final[str] = "error while attempting to bind on address"
-
-
-def free_port() -> int:
-    """A port nothing holds now. Another process may take it before the server binds it: `ArrtProcess.start` tries again."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+#: The race for a port, and what uvicorn says of it: `tools/ux_walk.py` owns both, since it starts the same server.
+PORT_ATTEMPTS: Final[int] = ux_walk.PORT_ATTEMPTS
+_LISTENING: Final[str] = ux_walk.LISTENING
+_BIND_LOST: Final[str] = ux_walk.BIND_LOST
+free_port = ux_walk.free_port
 
 
 def contained(environment: Mapping[str, str], *, scratch_root: Path, cwd: Path = SERVER_CWD) -> None:
@@ -154,7 +133,7 @@ class ArrtProcess:
     def start(self) -> str:
         """Start it and wait until it answers as itself; return its URL. A server that exits first fails naming its last lines."""
         lost: list[int] = []
-        while len(lost) < _PORT_ATTEMPTS:
+        while len(lost) < PORT_ATTEMPTS:
             port = self.ports()
             environment = self._environment(port)
             log_path = self._log()
@@ -168,7 +147,7 @@ class ArrtProcess:
                 self.base_url = f"http://127.0.0.1:{port}"
                 return self.base_url
             lost.append(port)
-        pytest.fail(f"the server lost the race for {_PORT_ATTEMPTS} ports in a row ({lost}), so it is not a race:\n{self.tail()}")
+        pytest.fail(f"the server lost the race for {PORT_ATTEMPTS} ports in a row ({lost}), so it is not a race:\n{self.tail()}")
 
     def _listening(self, port: int, offset: int) -> bool:
         """Wait until this start's own output says it holds `port` and the port answers. False when it lost the port."""
@@ -176,8 +155,10 @@ class ArrtProcess:
         listening = _LISTENING.format(port=port)
         deadline = time.monotonic() + _START_SECONDS
         while time.monotonic() < deadline:
+            # Read before the output: a server seen to have exited has written everything it will.
+            exited = self._process.poll() is not None
             said = [event.get("message", "") for event in self.events(since=offset)]
-            if self._process.poll() is not None:
+            if exited:
                 if any(_BIND_LOST in message for message in said):
                     return False
                 pytest.fail(f"the server exited with {self._process.returncode} before it answered:\n{self.tail()}")

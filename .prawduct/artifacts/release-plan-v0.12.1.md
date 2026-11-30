@@ -29,14 +29,18 @@ known-blocked row, a probe and a correction of two records.
 - The root and `arrt` `pyproject.toml` files and their lockfiles go from 0.12.0 to 0.12.1. The contract package is still
   1.3.0, released as `contract-v1.3.0`.
 - `arrt/tools/old_catalogue.py` gains v0.12.1 in `RELEASES` and is run from `HEAD`, so `releases.json` gives it its row.
-- The live JPEG probe's control asks without the identification header (the one observation of #467's review).
-- `plan-backfill` leaves live every plan with an open chunk. Two of them are this release's: the reviews named no chunk of
-  `cache-advice-2` or `catalogue-open-one-transaction`, and named Chunk 01 alone of `artic-jpeg-tiles`. Chunk state is
+- The live JPEG probe's control asks with and without the identification header.
+- `ux_walk.boot_synthetic` tries another port when it loses one, as the system tests' server does. Its race made this
+  release's image test stage red once. The real-Player test had the same race twice, and both are closed: Docker chooses
+  the built image's port, and a Player that lost its settings page's port is started again.
+- `plan-backfill` refused eleven plans, which stay live: the eight `release-plan-v0.12.0.md` names, and this release's
+  `cache-advice-2` and `catalogue-open-one-transaction` (the reviews named no chunk) and `artic-jpeg-tiles` (they named
+  Chunk 01 alone). Chunk state is
   derived from review facts and never hand-edited.
 
 ## Before deploying
 
-Read **`release-plan-v0.12.0.md` § Before deploying** first, every item: the NAS runs v0.11.0, so all six apply. Then:
+Read **`release-plan-v0.12.0.md` § Before deploying** first, every item: the NAS runs v0.11.0, so all six apply. Private source plugins written for an interface up to 1.7 load unchanged on this release. Then:
 
 1. **`ARTIC_USER_AGENT` must be set on the NAS**, naming the deployment and a contact address. It now goes with every
    Art Institute tile, and without it an Art Institute Get is refused by name, as before. The museum's image host refuses
@@ -49,9 +53,16 @@ Read **`release-plan-v0.12.0.md` § Before deploying** first, every item: the NA
 
 ## Rollback
 
-**v0.11.0's image alone is the way back**, for the reasons `release-plan-v0.12.0.md` § Rollback gives: no shape
-generation rises, and nothing is dropped. A private source plugin written for interface 1.7 loads unchanged; one that
-declares 1.8 is refused by name on an older image.
+**The image already built for v0.11.0 is the way back**, the one the NAS ran before, with the plugin commit it was built
+from (the runbook's step 1 writes it down). Don't rebuild it from today's plugins: v0.11.0 provides interface 1.4, and a
+plugin that passes `deadlines`, `api_minor` or `tells` fails at import there and its museum is left out.
+
+The catalogue copy the runbook takes is not needed for it. `deploy/README.md` § Which rollbacks need it says the copy is
+what makes the way back to v0.11.0 safe, after a migration; between v0.11.0 and v0.12.1 none drops anything and no shape
+generation rises (`release-plan-v0.12.0.md` § Rollback).
+
+**Art Institute full-size Gets fail again after a rollback**, under the default settings, and need retrying once this
+release is back. That is expected, and not a second fault.
 
 ## Evidence
 
