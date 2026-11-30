@@ -19,11 +19,13 @@ import pytest
 from arrt import atomic
 from arrt import clock as ambient
 from arrt.library.acquisition.dezoomify import (
+    JPEG_TILES_NAME,
     DezoomifyUnavailable,
     TileOutcome,
     reclaim_tile_cache,
     tile_fetch,
 )
+from arrt.library.sources.reading import JpegTiles
 
 ARGV_DUMP = "argv.json"
 
@@ -188,6 +190,67 @@ class TestSecurityOfTheInvocation:
         script = _fake_binary(tmp_path, SAVES_IMAGE)
         _run(tmp_path, script)
         assert "--image-index" in _passed_argv(tmp_path)
+
+
+#: The sizes of one Art Institute image (its `info.json`, 2026-11-30).
+JPEG = JpegTiles(width=6667, height=8288, tile_width=256, tile_height=128, scale_factors=(1, 2, 4))
+SERVICE = "https://museum.example.com/iiif/2/an-image"
+
+
+@_RUNS_THE_CHILD
+class TestTilesAskedForAsJpeg:
+    """A holder that refuses the PNG tiles it lists: the binary is handed a document, not the holder's URL."""
+
+    def test_the_binary_is_given_a_level_0_document_for_the_checked_address(self, tmp_path):
+        result = _run(tmp_path, _fake_binary(tmp_path, SAVES_IMAGE), url=SERVICE, jpeg=JPEG)
+
+        argv = _passed_argv(tmp_path)
+        handed = Path(argv[argv.index("--") + 1])
+        document = json.loads(handed.read_text())
+        assert document["@id"] == SERVICE
+        assert (document["width"], document["height"]) == (6667, 8288)
+        assert document["tiles"] == [{"width": 256, "height": 128, "scaleFactors": [1, 2, 4]}]
+        # Level 0 and JPEG alone: level 1 and 2 were not chosen because 2 implies PNG whatever `formats` says.
+        assert document["profile"][0] == "http://iiif.io/api/image/2/level0.json"
+        assert document["profile"][1]["formats"] == ["jpg"]
+        assert document["@context"] == "http://iiif.io/api/image/2/context.json"
+        assert result.outcome is TileOutcome.COMPLETE
+
+    def test_the_document_is_in_the_tile_cache_by_absolute_path_so_reclaiming_takes_it(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        _run(tmp_path, _fake_binary(tmp_path, SAVES_IMAGE), url=SERVICE, jpeg=JPEG, tile_cache=Path("tiles"))
+
+        argv = _passed_argv(tmp_path)
+        handed = Path(argv[argv.index("--") + 1])
+        assert handed.is_absolute()
+        assert handed == (tmp_path / "tiles" / JPEG_TILES_NAME).resolve()
+
+    def test_the_holders_url_reaches_the_binary_nowhere_else(self, tmp_path):
+        _run(tmp_path, _fake_binary(tmp_path, SAVES_IMAGE), url=SERVICE, jpeg=JPEG)
+
+        assert not [arg for arg in _passed_argv(tmp_path) if SERVICE in arg]
+
+    def test_a_retry_replaces_what_an_earlier_attempt_wrote(self, tmp_path):
+        script = _fake_binary(tmp_path, ZERO_BYTE_THEN_FAIL)
+        _run(tmp_path, script, url=f"{SERVICE}-old", jpeg=JPEG)
+        _run(tmp_path, script, url=SERVICE, jpeg=JPEG)
+
+        assert json.loads((tmp_path / "tiles" / JPEG_TILES_NAME).read_text())["@id"] == SERVICE
+
+    def test_each_header_is_one_argument_of_its_own_beside_the_user_agent(self, tmp_path):
+        script = _fake_binary(tmp_path, SAVES_IMAGE)
+        _run(tmp_path, script, headers=(("AIC-User-Agent", "a name; $(whoami)"), ("X-Other", "two")))
+
+        argv = _passed_argv(tmp_path)
+        sent = [argv[i + 1] for i, arg in enumerate(argv) if arg == "--header"]
+        assert sent == ["User-Agent: arrt/1.0 (probe)", "AIC-User-Agent: a name; $(whoami)", "X-Other: two"]
+
+    def test_without_a_description_the_binary_reads_the_url_and_no_document_is_written(self, tmp_path):
+        _run(tmp_path, _fake_binary(tmp_path, SAVES_IMAGE), url=SERVICE)
+
+        argv = _passed_argv(tmp_path)
+        assert argv[argv.index("--") + 1] == SERVICE
+        assert not (tmp_path / "tiles" / JPEG_TILES_NAME).exists()
 
 
 @_RUNS_THE_CHILD

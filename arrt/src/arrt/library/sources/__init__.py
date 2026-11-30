@@ -34,7 +34,7 @@ from arrt.library.discovery.images import (
     LinkGone,
 )
 from arrt.library.registry import ItemId, Registry, RegistryUnavailable
-from arrt.library.sources.iiif import CanvasImage, ImageService, manifest_images, manifest_metadata
+from arrt.library.sources.iiif import CanvasImage, ImageService, jpeg_tiles, manifest_images, manifest_metadata
 from arrt.library.sources.plugin import (
     API_VERSION,
     Audience,
@@ -48,7 +48,7 @@ from arrt.library.sources.plugin import (
     TellFetch,
     TellSearch,
 )
-from arrt.library.sources.reading import FetchLocator, LocatorKind, Reader
+from arrt.library.sources.reading import FetchLocator, JpegTiles, LocatorKind, Reader
 from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass
 
 __all__ = [
@@ -70,6 +70,7 @@ __all__ = [
     "ImageSearchFailure",
     "ImageService",
     "ItemId",
+    "JpegTiles",
     "LinkGone",
     "LocatorKind",
     "OfferedGroup",
@@ -86,6 +87,7 @@ __all__ = [
     "SourcePlugin",
     "TellFetch",
     "TellSearch",
+    "jpeg_tiles",
     "manifest_images",
     "manifest_metadata",
 ]

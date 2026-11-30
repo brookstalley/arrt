@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from arrt.library.discovery.images import ImageSearchFailure
-from arrt.library.sources.reading import FetchLocator
+from arrt.library.sources.reading import FetchLocator, JpegTiles
 
 #: The two Image API versions read, which differ in how a service names itself,
 #: where it declares its limits, and how it asks for the largest size.
@@ -140,6 +140,27 @@ class ImageService:
         if self.serves_original and max(self.width, self.height) <= direct_max_side:
             return FetchLocator.direct(self.full_url)
         return FetchLocator.tiles(self.info_url)
+
+
+def jpeg_tiles(info: object) -> JpegTiles:
+    """The tiles an `info.json` body (already parsed from JSON) describes, to be asked for as JPEG (1.8).
+
+    The first tile size the service lists, which is the one `dezoomify-rs` is
+    given. Raises `ImageSearchFailure` when the body is not an Image API 2 or 3
+    `info.json`, or describes no tiles.
+    """
+    service = ImageService.from_info(info)
+    tiles = info.get("tiles") if isinstance(info, Mapping) else None
+    tile = tiles[0] if isinstance(tiles, list) and tiles and isinstance(tiles[0], Mapping) else {}
+    width = _positive(tile.get("width"))
+    # Both versions: a tile that states no height is square.
+    height = width if "height" not in tile else _positive(tile.get("height"))
+    listed = tile.get("scaleFactors")
+    factors = [_positive(factor) for factor in listed] if isinstance(listed, list) else []
+    usable = tuple(factor for factor in factors if factor is not None)
+    if width is None or height is None or not usable or len(usable) != len(factors):
+        raise ImageSearchFailure("The IIIF image service's info.json does not describe its tiles.")
+    return JpegTiles(service.width, service.height, tile_width=width, tile_height=height, scale_factors=usable)
 
 
 def _smallest(declared: Sequence[Mapping[str, object]], key: str) -> int | None:

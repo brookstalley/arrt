@@ -18,7 +18,20 @@ FIXTURES = Path(__file__).parent / "fixtures" / "artic"
 RECORD = (FIXTURES / "object_27992_record.json").read_bytes()
 RECORD_URL = "https://api.artic.edu/api/v1/artworks/27992"
 PAGE_URL = "https://www.artic.edu/artworks/27992/a-sunday-on-la-grande-jatte-1884"
+#: The image service's answer, which the reader asks after the record and which is told of nothing.
+INFO_JSON = (FIXTURES.parent / "iiif" / "info_v2_artic.json").read_bytes()
 INSTANT = datetime(2026, 11, 26, 5, 0, tzinfo=UTC)
+
+
+def with_image_service(handler):
+    """`handler`, with the image host's `info.json` answered as the museum does, so a handler says only what is told."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "www.artic.edu" and request.url.path.endswith("/info.json"):
+            return httpx.Response(200, content=INFO_JSON, headers={"content-type": "application/json"})
+        return handler(request)
+
+    return answer
 
 
 def plugin_on(outbox: Outbox, handler, *, label=artic.tells, monotonic=None):
@@ -27,7 +40,7 @@ def plugin_on(outbox: Outbox, handler, *, label=artic.tells, monotonic=None):
         source="artic",
         label=label,
         outbox=outbox,
-        inner=httpx.MockTransport(handler),
+        inner=httpx.MockTransport(with_image_service(handler)),
         now=lambda: INSTANT,
         **({} if monotonic is None else {"monotonic": monotonic}),
     )

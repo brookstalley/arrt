@@ -13,6 +13,7 @@ a root governance test, which runs from a checkout, not from that image.
 import importlib.util
 import json
 import pathlib
+import re
 import sys
 from datetime import date, timedelta
 
@@ -34,7 +35,7 @@ def test_the_rows_in_the_repository_all_hold_on_the_day_they_were_written():
     rows, problems = known_blocked.check(known_blocked.BLOCKED_FILE, WRITTEN)
 
     assert problems == []
-    assert len(rows) == 6
+    assert len(rows) == 3
 
 
 def test_every_row_names_a_probe_that_exists_in_the_live_suite():
@@ -55,27 +56,37 @@ def test_no_row_is_more_than_sixty_days_past_the_day_it_was_written():
     assert all(row.expires <= WRITTEN + timedelta(days=60) for row in rows)
 
 
-def test_every_row_names_one_of_the_three_issues_the_ruling_covers():
-    """#109 and #110 are the two red jobs. #150 is the OpenRouter job, whose probes skip, and a row excuses only red."""
+def test_every_row_names_the_issue_where_the_museums_refusals_are_worked():
+    """#110. #109's three rows went on 2026-11-30, when its probes were moved to a host that serves what it lists.
+
+    #150 is the OpenRouter job, whose probes skip, and a row excuses only red.
+    """
     rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, WRITTEN)
 
-    assert {row.issue for row in rows} == {109, 110}
+    assert {row.issue for row in rows} == {110}
 
 
-def test_the_dezoomify_and_museum_rows_are_the_probes_the_2026_11_16_run_failed():
-    """What the record shows red: three in each of the two free jobs, by the names in run 43902569784's log."""
+def test_the_rows_are_the_probes_that_ask_the_art_institutes_image_host_and_each_is_intermittent():
+    """The three the 2026-11-16 run failed (run 43902569784) and the 2026-11-23 run passed."""
     rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, WRITTEN)
 
     assert sorted(row.test.split("::")[1] for row in rows) == sorted(
         [
-            "test_a_real_tiled_fetch_produces_a_readable_image",
-            "test_the_staged_name_keeps_an_extension_the_binary_can_encode_to",
-            "test_the_tile_cache_is_populated_when_the_directory_exists",
             "test_the_search_response_still_carries_the_masters_dimensions_not_the_previews",
             "test_every_iiif_response_is_still_843_pixels_wide",
             "test_the_resolved_image_service_is_really_a_iiif_endpoint",
         ]
     )
+    assert all(row.intermittent for row in rows)
+
+
+def test_every_row_cites_the_run_its_probe_was_red_in():
+    """A row written before its probe was ever red excuses the first red, which is the one the probe is for."""
+    rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, WRITTEN)
+
+    assert rows
+    for row in rows:
+        assert re.search(r"\brun \d{8,}\b", row.reason), row.test
 
 
 def test_a_reason_never_states_a_cause_the_record_does_not():
@@ -151,6 +162,28 @@ def test_a_row_with_no_expiry_at_all_is_named(tmp_path, tree):
     row = {k: v for k, v in GOOD.items() if k != "expires"}
 
     assert "has no expires" in known_blocked.check(_file(tmp_path, {"blocked": [row]}), WRITTEN, tree)[1][0]
+
+
+def test_a_row_is_intermittent_only_when_it_says_so(tmp_path, tree):
+    path = tmp_path / "known-blocked.json"
+    row = {"test": "tests/live/test_x.py::test_a", "issue": 5, "expires": "2026-12-01", "reason": "not established"}
+    for said, read in (({}, False), ({"intermittent": True}, True), ({"intermittent": False}, False)):
+        path.write_text(json.dumps({"blocked": [{**row, **said}]}))
+        rows, problems = known_blocked.check(path, WRITTEN, tree)
+        assert problems == []
+        assert [each.intermittent for each in rows] == [read]
+
+
+@pytest.mark.parametrize("wrong", ["true", 1, 0, None, []])
+def test_an_intermittent_that_is_not_true_or_false_refuses_the_row(tmp_path, tree, wrong):
+    path = tmp_path / "known-blocked.json"
+    row = {"test": "tests/live/test_x.py::test_a", "issue": 5, "expires": "2026-12-01", "reason": "r", "intermittent": wrong}
+    path.write_text(json.dumps({"blocked": [row]}))
+
+    rows, problems = known_blocked.check(path, WRITTEN, tree)
+
+    assert rows == []
+    assert len(problems) == 1 and "not true or false" in problems[0]
 
 
 def test_a_probe_listed_twice_is_named(tmp_path, tree):

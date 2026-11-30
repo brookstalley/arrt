@@ -4,6 +4,24 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-30: the Art Institute's downloads are fixed first, and the NAS waits for the fix
+
+1. Shown that every full-size download from the Art Institute fails (its image host refuses PNG tiles, and dezoomify-rs
+   asks for PNG), and asked "Shall I fix the Art Institute downloads now, and correct #109 and the drift rules with
+   them?", with the builder recommending yes, checking the other IIIF hosts first, and a correcting comment on #109, the
+   owner: "Yes please fix and correct". Where it landed: `.prawduct/artifacts/build-plan-artic-jpeg-tiles.md`.
+2. Asked "Deploy v0.12.0 now, or wait for the fix?", with the builder recommending one deploy as v0.12.1 after it, the
+   owner: "Wait for the fix". v0.12.0 is not deployed to the NAS by itself.
+3. Mid-build, as the builder was measuring which User-Agents the museum's image host refuses, the owner: "we can also
+   use my contact info". Read as: the museum may be given the owner's contact details as Arrt's identification. It lands
+   as the deployment's own `ARTIC_USER_AGENT`, sent in the museum's `AIC-User-Agent` header with each tile request, as it
+   already is with each API request. The details themselves stay out of this public repository and out of test requests.
+4. Told that dezoomify-rs carries that header across a redirect, so a redirect off the museum's image host would give
+   another site the contact address, that no tile fetched was redirected, and that a name without a contact is the
+   alternative, the owner: "1 yes accepted". Recorded as a residual in `security-model.md`.
+5. Asked whether to push and open the pull request into `develop`, the owner: "2 yes or and merge". Read as: push, open
+   it, and merge it.
+
 ## 2026-11-30: the catalogue's schema is written in one transaction, and two cache declarations stand
 
 1. Told that opening a new catalogue commits its 78 `CREATE` statements one by one (*the figure told was wrong: there

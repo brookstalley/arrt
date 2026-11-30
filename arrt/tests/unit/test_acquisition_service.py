@@ -32,7 +32,7 @@ from arrt.library.acquisition.space import NotEnoughSpace
 from arrt.library.discovery.images import ImageSearchFailure, LinkGone
 from arrt.library.sources.artic import claims as artic_claims
 from arrt.library.sources.loading import Route, SourceRoster
-from arrt.library.sources.reading import FetchLocator
+from arrt.library.sources.reading import FetchLocator, JpegTiles
 from arrt.persistence import sqlite as sqlite_store
 from arrt.persistence.records import (
     AcquisitionMethod,
@@ -161,8 +161,8 @@ class _Tiles:
         self._endings = list(endings)
         self.calls: list[SimpleNamespace] = []
 
-    def __call__(self, url, *, destination, tile_cache, **_settings) -> TileResult:
-        self.calls.append(SimpleNamespace(url=url, destination=destination, tile_cache=tile_cache))
+    def __call__(self, url, *, destination, tile_cache, jpeg=None, headers=(), **_settings) -> TileResult:
+        self.calls.append(SimpleNamespace(url=url, destination=destination, tile_cache=tile_cache, jpeg=jpeg, headers=headers))
         ending = self._endings.pop(0) if len(self._endings) > 1 else self._endings[0]
         if isinstance(ending, Exception):
             raise ending
@@ -1115,6 +1115,45 @@ class TestResolvingTheTileTargetBeforeFetching:
         assert tiles.calls == []
         refreshed = next(s for s in service.list_sources(work.id) if s.id == source.id)
         assert refreshed.last_fetch_status is FetchStatus.FAILED
+
+    @pytest.mark.parametrize("jpeg", [None, JpegTiles(6667, 8288, tile_width=256, tile_height=256, scale_factors=(1, 2))])
+    def test_the_fetcher_is_given_the_tiles_the_reader_described_and_none_when_it_described_none(
+        self, service, acq_settings, jpeg
+    ):
+        """A holder that refuses PNG tiles is fetched only if what its reader said of them reaches the fetcher."""
+        work, _ = self._artic_work(service)
+        tiles = _Tiles(_whole(200, 150))
+        locator = FetchLocator.tiles("https://www.artic.edu/iiif/2/c8024369", jpeg=jpeg)
+
+        _acquisition(service, acq_settings, _serves(b""), route=_artic_reads(locator), fetch_tiles=tiles).acquire(work.id)
+
+        assert [call.jpeg for call in tiles.calls] == [jpeg]
+
+    def test_the_fetcher_is_given_the_headers_the_reader_answered_with(self, service, acq_settings):
+        """A holder that asks a caller to say who it is, in a header of its own, is told on the tile requests too."""
+        work, _ = self._artic_work(service)
+        tiles = _Tiles(_whole(200, 150))
+        locator = FetchLocator.tiles("https://www.artic.edu/iiif/2/c8024369", headers=(("AIC-User-Agent", "a name"),))
+
+        _acquisition(service, acq_settings, _serves(b""), route=_artic_reads(locator), fetch_tiles=tiles).acquire(work.id)
+
+        assert [call.headers for call in tiles.calls] == [(("AIC-User-Agent", "a name"),)]
+
+    def test_the_journal_names_how_tiles_were_asked_for_and_never_who_asked(self, service, acq_settings, caplog):
+        work, _ = self._artic_work(service)
+        jpeg = JpegTiles(10, 10, tile_width=5, tile_height=5, scale_factors=(1,))
+        locator = FetchLocator.tiles(
+            "https://www.artic.edu/iiif/2/c8", jpeg=jpeg, headers=(("AIC-User-Agent", "who@example.org"),)
+        )
+
+        with caplog.at_level(logging.INFO):
+            _acquisition(
+                service, acq_settings, _serves(b""), route=_artic_reads(locator), fetch_tiles=_Tiles(_whole(200, 150))
+            ).acquire(work.id)
+
+        [read] = [r for r in caplog.records if r.__dict__.get("event") == "acquisition.source_read"]
+        assert (read.__dict__["jpeg_tiles"], read.__dict__["headers"]) == (True, ["AIC-User-Agent"])
+        assert not [r for r in caplog.records if "who@example.org" in str(r.__dict__)]
 
     def test_a_resolved_url_is_checked_before_it_is_fetched(self, service, acq_settings):
         """A URL this deployment did not record is exactly the kind to check."""

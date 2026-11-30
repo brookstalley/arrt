@@ -16,7 +16,9 @@ The four verdicts, each by name, each tested:
 - a probe that is **red and not listed** fails the job. That is a new red, which is
   the thing the alarm exists to show.
 - a probe that is **listed and green** fails the job, telling whoever reads it to
-  delete the row. A stale excuse is how the alarm went quiet the first time.
+  delete the row. A stale excuse is how the alarm went quiet the first time. The
+  exception is a row that says the probe is **intermittent**: its green run passes,
+  and the summary says the probe answered this time, until the row's expiry.
 - a **row that is itself wrong** (no issue, an expiry past or more than 60 days out,
   a probe that does not exist) fails the job, naming the row.
 
@@ -145,7 +147,7 @@ def judge(
             )
         elif verdict == "green":
             passed += 1
-            if row:
+            if row and not row.intermittent:
                 failures.append(
                     f"{name} is listed in .github/known-blocked.json (#{row.issue}) but its probe has turned "
                     "green. Delete the row from .github/known-blocked.json: a stale excuse is how this alarm "
@@ -157,11 +159,31 @@ def judge(
     return failures, excused, passed
 
 
-def summary(contract: str, failures: list[str], excused: list[known_blocked.Row], passed: int) -> str:
+def answered_this_time(
+    report: Path, blocked_file: Path, today: date, tests_root: Path = known_blocked.TESTS_ROOT
+) -> list[known_blocked.Row]:
+    """The intermittent rows whose probe is green in this run, which the summary names so that their passing is seen."""
+    rows, _ = known_blocked.check(blocked_file, today, tests_root)
+    read = outcomes(report)
+    verdicts = {} if isinstance(read, str) else read[0]
+    return [row for row in rows if row.intermittent and verdicts.get(row.test) == "green"]
+
+
+def summary(
+    contract: str,
+    failures: list[str],
+    excused: list[known_blocked.Row],
+    passed: int,
+    answered: list[known_blocked.Row],
+) -> str:
     lines = [f"### Drift probes: {contract}", ""]
     if excused:
         lines.append("Excused as known-blocked (red, listed in `.github/known-blocked.json`):")
         lines += [f"- `{row.test}`: #{row.issue}, until {row.expires.isoformat()}. {row.reason}" for row in excused]
+        lines.append("")
+    if answered:
+        lines.append("Listed as intermittent, and green this time (the row stays until it expires or is deleted):")
+        lines += [f"- `{row.test}`: #{row.issue}, until {row.expires.isoformat()}." for row in answered]
         lines.append("")
     if failures:
         lines.append("Failing this job:")
@@ -193,7 +215,9 @@ def main(argv: list[str]) -> int:
 
     failures, excused, passed = judge(Path(args[0]), known_blocked.BLOCKED_FILE, pytest_exit, today)
 
-    text = summary(contract, failures, excused, passed)
+    answered = answered_this_time(Path(args[0]), known_blocked.BLOCKED_FILE, today)
+
+    text = summary(contract, failures, excused, passed, answered)
     print(text)
     for each in failures:
         print(f"::error::{contract}: {each}")

@@ -122,6 +122,7 @@ GETTY_INFO = "https://media.getty.edu/iiif/image/8c255d80-7382-46db-9fa8-892c0d3
 RIJKS_RECORDS = ("https://id.rijksmuseum.nl/200100873", "https://id.rijksmuseum.nl/202100873")
 RIJKS_DIGITAL = "https://id.rijksmuseum.nl/500658470110110757597"
 RIJKS_INFO = "https://iiif.micr.io/NYkLJ/info.json"
+ARTIC_INFO = "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/info.json"
 NGA_FILES = tuple(f"{nga.DATA_URL}{name}" for name in ("published_images.csv", "objects.csv"))
 
 
@@ -142,7 +143,11 @@ class Scenario:
 
 SCENARIOS: Mapping[str, Scenario] = {
     "artic": Scenario(
-        routes={"https://api.artic.edu/api/v1/artworks/27992": lambda: recorded("artic/object_27992_record.json")},
+        routes={
+            "https://api.artic.edu/api/v1/artworks/27992": lambda: recorded("artic/object_27992_record.json"),
+            # The image service's answer names sizes, not the object, so it is asked and not told.
+            ARTIC_INFO: lambda: recorded("iiif/info_v2_artic.json"),
+        },
         read=lambda parts: parts.reader.read("https://www.artic.edu/artworks/27992/a-sunday-on-la-grande-jatte-1884"),
         told=[("https://api.artic.edu/api/v1/artworks/27992", "world")],
     ),
@@ -595,13 +600,18 @@ def test_the_servers_wiring_tells_the_deployments_queue_what_a_museum_plugin_rea
     from arrt.library.heresay import tap as tap_module
 
     record = (FIXTURES / "artic" / "object_27992_record.json").read_bytes()
+    info = (FIXTURES / "iiif" / "info_v2_artic.json").read_bytes()
     # The network under every tap the wiring builds: the museum, as recorded.
     monkeypatch.setattr(
         tap_module.httpx,
         "HTTPTransport",
         # The tap's own transport beneath, built with the proxy the environment names (none here).
         lambda proxy=None: httpx.MockTransport(
-            lambda request: httpx.Response(200, content=record, headers={"content-type": "application/json"})
+            lambda request: httpx.Response(
+                200,
+                content=info if str(request.url) == ARTIC_INFO else record,
+                headers={"content-type": "application/json"},
+            )
         ),
     )
     monkeypatch.setenv("ARTIC_USER_AGENT", "arrt-test (test@example.org)")

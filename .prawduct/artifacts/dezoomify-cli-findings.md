@@ -206,14 +206,35 @@ it is called, and would have failed every tiled fetch in the deployment. So a
 staged path must keep the real suffix last. Since 2026-11-19 the staging name is
 unique to each attempt, `.<stem>.<token>.partial<suffix>` (`arrt/atomic.py`,
 `staging_path(..., keep_suffix=True)`), so two fetches of one work cannot share a
-file; the suffix is still last, which is the property this page records. **The
-live test below has not been run against that name** (it is the hand-run
-`live_binary` marker), so the binary's acceptance of it is inferred from the
-suffix rule and not yet observed.
+file; the suffix is still last, which is the property this page records. The
+live test below was run against that name on 2026-11-30, at 2.18.1 and 2.20.0, and
+passed.
 
 `tests/live/test_dezoomify_contract_still_holds.py` is the durable form of this
 page. Where a behaviour is the *binary's* rather than the wrapper's, only the
 binary can witness it — a fake that writes wherever it is told cannot.
+
+## PNG is asked for wherever it may be, and no flag says otherwise
+
+**Added 2026-11-30, measured at 2.18.1 and 2.20.0.** For a IIIF image the binary picks
+one format for every tile: the last of `webp, gif, bmp, tif, jpg, jpeg, png`
+(`FORMAT_ORDER` in its `tile_info.rs`) that the `info.json` lists **or its compliance
+level implies**. Level 2 implies PNG, so trimming `formats` to JPEG changes nothing;
+levels 0 and 1, with `formats` naming JPEG alone, get JPEG. A host that refuses PNG
+therefore refuses every tile:
+
+```
+[WARN ] HTTP status client error (403 Forbidden) for url (https://…/0,0,4096,4096/256,256/0/default.png). Retrying tile download in 2s.
+[ERROR] Could not get any tile for the image. See https://dezoomify-rs.ophir.dev/no-tile-error
+```
+
+A source described as JPEG (`JpegTiles`) is handed to the binary as a local level 0
+`info.json` of Arrt's own writing (`arrt-info.json`, in the source's tile cache). Of the
+IIIF hosts the plugins read, one tile each: the NGA, the Getty, Yale, micr.io and SMK
+serve PNG, and the Art Institute alone refuses it (`artic-api-findings.md`).
+
+At 2.20.0 a IIIF *base* (no `/info.json`) is no longer accepted as input; 2.18.1 takes
+it. Nothing hands the binary one since 2026-11-30.
 
 ## Flags this product relies on, confirmed present in 2.18.1
 

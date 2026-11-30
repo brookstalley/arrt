@@ -509,6 +509,24 @@ properties, and each is weaker than "the tool cannot do this":
    list, no shell, `stdin` at `/dev/null`, an explicit `--image-index` so no input
    path can reach an interactive prompt.
 
+   > **Extended 2026-11-30.** For a source whose reader describes its tiles as JPEG,
+   > the argument is a local `info.json` this process writes in the source's tile
+   > cache, at a path nothing remote chooses. It holds whole numbers the reader
+   > parsed and, as its own address, the URL `check_fetchable` passed. What the
+   > museum's `info.json` says its address is reaches nothing, so on this path the
+   > tiles cannot be moved to another host by that document, where a document the
+   > binary reads for itself can move them. A reader's headers are checked too
+   > (`FetchLocator`): `From` or a name ending in `-User-Agent`, with one line of
+   > printable ASCII. What such a header says is the plugin's, and any process on
+   > the machine can read it in the binary's arguments.
+   >
+   > **What this does not stop: a redirect.** The binary follows redirects itself,
+   > unchecked, and carries the headers with it (observed at 2.18.1: a 302 to another
+   > host was asked with them intact). So if the Art Institute's image host redirected
+   > a tile elsewhere, that host would be sent `ARTIC_USER_AGENT`, contact address and
+   > all. The binary has no option that stops it. The same is true of the plugin's API
+   > requests, which follow redirects with the header; the `info.json` request follows none.
+
 **Redirects are the door a host check normally leaves open, and it is closed.**
 The check runs against whichever URL this path is about to fetch — the recorded
 one on the direct-HTTP path this paragraph describes, and the *resolved* one on

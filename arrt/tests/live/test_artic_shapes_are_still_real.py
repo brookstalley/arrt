@@ -31,8 +31,11 @@ failure reads as "the museum moved, and here is what now mis-parses" rather than
 as an unexplained red.
 """
 
+import json
 import struct
+from pathlib import Path
 
+import httpx
 import pytest
 
 from arrt.config import DEFAULT_QUALITY_MINIMUM_PX
@@ -44,6 +47,8 @@ from arrt.library.sources.artic import PROVIDER, ArticReader, build_image_search
 from arrt.persistence.records import AcquisitionMethod, SourceClass
 
 pytestmark = pytest.mark.live_museum
+
+INFO_JSON = Path(__file__).parent.parent / "fixtures" / "iiif" / "info_v2_artic.json"
 
 #: A real identifier, as the API asks for: the project, never a person. The suite identifies itself honestly
 #: rather than borrowing a string, which is the same reason there is no default.
@@ -189,28 +194,54 @@ GOLDEN_BIRD_PAGE = "https://www.artic.edu/artworks/91194/golden-bird"
 GOLDEN_BIRD_API = "https://api.artic.edu/api/v1/artworks/91194"
 
 
-def test_the_object_endpoint_still_answers_with_an_image_id():
+class _ImageHostStoodIn(httpx.BaseTransport):
+    """The network, with the IIIF host's `info.json` answered from the recorded one.
+
+    The reader asks two hosts, and the image host refuses some networks outright.
+    What the collection's own API answers is asked through this, so that a probe
+    of the API is not red for the image host.
+    """
+
+    def __init__(self) -> None:
+        self._network = httpx.HTTPTransport()
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/info.json"):
+            return httpx.Response(200, json=json.loads(INFO_JSON.read_text()))
+        return self._network.handle_request(request)
+
+    def close(self) -> None:
+        self._network.close()
+
+
+@pytest.fixture
+def api_reader():
+    with httpx.Client(transport=_ImageHostStoodIn(), timeout=20.0) as client:
+        yield ArticReader(user_agent=USER_AGENT, client=client)
+
+
+def test_the_object_endpoint_still_answers_with_an_image_id(api_reader):
     """Acquisition cannot fetch an artic work without this call succeeding.
 
     It is a *different* endpoint from the search every other test here uses —
     `/artworks/{id}` rather than `/artworks/search` — and the fetch path depends
     on it entirely. Nothing else in the suite would notice it moving.
     """
-    target = reader().read(GOLDEN_BIRD_API).url
+    target = api_reader.read(GOLDEN_BIRD_API).url
 
     assert target.startswith("https://www.artic.edu/iiif/2/")
     # An image_id after the base, not a bare base with nothing on the end.
     assert len(target.rsplit("/", 1)[1]) > 8
 
 
-def test_both_recorded_url_shapes_still_resolve_to_the_same_image_service():
+def test_both_recorded_url_shapes_still_resolve_to_the_same_image_service(api_reader):
     """The seeded corpus carries page URLs; discovery records api_links.
 
     Both are real shapes held in this product's catalogue right now, and a change
     to the museum's URL scheme that broke either would strand a third of the
     works with no signal until someone tried to fetch one.
     """
-    assert reader().read(GOLDEN_BIRD_PAGE).url == reader().read(GOLDEN_BIRD_API).url
+    assert api_reader.read(GOLDEN_BIRD_PAGE).url == api_reader.read(GOLDEN_BIRD_API).url
 
 
 def test_the_resolved_image_service_is_really_a_iiif_endpoint():
@@ -218,8 +249,6 @@ def test_the_resolved_image_service_is_really_a_iiif_endpoint():
     somewhere well-formed. `info.json` under the base is the contract the tile
     fetcher relies on, and it is checked against the live service rather than
     assumed from the URL's shape."""
-    import httpx
-
     target = reader().read(GOLDEN_BIRD_API).url
 
     response = httpx.get(f"{target}/info.json", timeout=20.0, follow_redirects=True)
@@ -227,6 +256,20 @@ def test_the_resolved_image_service_is_really_a_iiif_endpoint():
     payload = response.json()
     assert int(payload["width"]) > 0
     assert int(payload["height"]) > 0
+
+
+def test_the_image_host_still_refuses_a_png_tile(api_reader):
+    """Why the reader describes its tiles as JPEG: the service lists PNG, and the host answers 403 to it.
+
+    Red means the museum serves what it lists again, and the description can go: PNG
+    loses nothing and JPEG does. Asked without the image host's `info.json`, and
+    asserted alone, so a runner the host refuses outright is green here: it too is
+    answered 403, and only a served PNG is red.
+    """
+    target = api_reader.read(GOLDEN_BIRD_API).url
+
+    with httpx.Client(headers={"User-Agent": "arrt (contract test)"}, timeout=20.0) as client:
+        assert client.get(f"{target}/0,0,512,512/256,256/0/default.png").status_code == 403
 
 
 # -- browsing the collection by artist ---------------------------------------

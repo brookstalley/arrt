@@ -43,20 +43,30 @@ already been through the fetch policy. `stdin` is closed and `--image-index` is
 always supplied, because the binary prompts interactively both when its input is
 missing and when a source offers several images — a prompt a service would either
 block on or answer with EOF, which it reports as a silent success.
+
+**The binary asks for PNG tiles wherever it may, and one museum refuses them.**
+It ranks PNG first among the formats an `info.json` lists or its compliance level
+implies (`FORMAT_ORDER`, at 2.18.1 and 2.20.0), and no option names a format. A
+source that describes its tiles as JPEG (`JpegTiles`) is therefore given to the
+binary as a level 0 `info.json` of this process's own writing, which implies JPEG
+alone. That is the one local path it is handed, and nothing a source says chooses it.
 """
 
 import errno
+import json
 import logging
 import os
 import re
 import shutil
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Final, Protocol
 
 from arrt import atomic
+from arrt.library.sources.reading import JpegTiles
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +90,10 @@ _DISK_FAULT_WORDS: Final[dict[int, str]] = {
 #: Which image to take when a source offers several. Always passed: omitting it is
 #: what sends the binary to an interactive prompt inside a service.
 _IMAGE_INDEX: Final[str] = "0"
+
+#: The document written for a source described as JPEG tiles, in its tile cache. The
+#: binary names a cached tile after its URL, so no tile can take this name.
+JPEG_TILES_NAME: Final[str] = "arrt-info.json"
 
 
 class TileOutcome(Enum):
@@ -122,6 +136,8 @@ class TileFetcher(Protocol):
         max_height: int,
         timeout_seconds: int,
         referer: str | None = None,
+        jpeg: JpegTiles | None = None,
+        headers: Sequence[tuple[str, str]] = (),
     ) -> TileResult: ...
 
 
@@ -145,6 +161,8 @@ def tile_fetch(
     max_height: int,
     timeout_seconds: int,
     referer: str | None = None,
+    jpeg: JpegTiles | None = None,
+    headers: Sequence[tuple[str, str]] = (),
 ) -> TileResult:
     """Fetch a tiled image beside `destination`, reporting what actually arrived.
 
@@ -153,6 +171,10 @@ def tile_fetch(
 
     `url` must already have passed the fetch policy; nothing here re-checks it,
     because a second opinion in a second place is how the two come to disagree.
+
+    With `jpeg`, `url` is an image service's base URI and its tiles are asked for
+    as JPEG; without it, `url` is what the binary reads. `headers` are sent with
+    each of its requests, as `FetchLocator` checked them.
     """
     resolved = shutil.which(binary)
     if resolved is None:
@@ -193,6 +215,8 @@ def tile_fetch(
     ]
     if referer is not None:
         argv += ["--header", f"Referer: {referer}"]
+    for name, value in headers:
+        argv += ["--header", f"{name}: {value}"]
     # Two separate guards, because these are two separate bug classes and only one
     # of them is about a shell. Passing each value as its own element is what makes
     # a URL carrying `;`, `$(...)` or a quote inert — it reaches the binary as data,
@@ -206,7 +230,7 @@ def tile_fetch(
     # another module, one caller away — and this URL is remote-derived, composed from
     # the museum's own `config.iiif_url`. Do not drop it as redundant: it is what
     # holds if `ALLOWED_SCHEMES` widens or a second caller arrives unguarded.
-    argv += ["--", url, str(staged)]
+    argv += ["--", url if jpeg is None else str(_write_jpeg_tiles(url, jpeg, tile_cache)), str(staged)]
 
     try:
         completed = subprocess.run(  # noqa: S603 -- argv list, no shell, resolved binary
@@ -312,6 +336,27 @@ def reclaim_tile_cache(tile_cache: Path) -> None:
     are worth exactly what they cost.
     """
     shutil.rmtree(tile_cache, ignore_errors=True)
+
+
+def _write_jpeg_tiles(url: str, jpeg: JpegTiles, tile_cache: Path) -> Path:
+    """Write the `info.json` that has the binary ask for `url`'s tiles as JPEG, and say where.
+
+    Level 0 implies JPEG and nothing else; level 2 implies PNG whatever `formats`
+    says (`dezoomify-cli-findings.md`). `@id` is the URL the caller
+    checked, so every tile is asked for under that address.
+    """
+    path = (tile_cache / JPEG_TILES_NAME).resolve()
+    document = {
+        "@context": "http://iiif.io/api/image/2/context.json",
+        "@id": url,
+        "protocol": "http://iiif.io/api/image",
+        "width": jpeg.width,
+        "height": jpeg.height,
+        "tiles": [{"width": jpeg.tile_width, "height": jpeg.tile_height, "scaleFactors": list(jpeg.scale_factors)}],
+        "profile": ["http://iiif.io/api/image/2/level0.json", {"formats": ["jpg"], "qualities": ["default"]}],
+    }
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path
 
 
 def _tile_counts(messages: str) -> tuple[int | None, int | None]:

@@ -985,11 +985,11 @@ def test_one_plugin_claiming_a_url_says_nothing_of_overlap(caplog):
 # -- 1.5: a plugin says which minor it needs ------------------------------------------
 
 
-def test_the_interface_is_1_7():
-    assert API_VERSION == (1, 7)
+def test_the_interface_is_1_8():
+    assert API_VERSION == (1, 8)
 
 
-@pytest.mark.parametrize(("minor", "loads"), [(0, True), (4, True), (5, True), (6, True), (7, True), (8, False)])
+@pytest.mark.parametrize(("minor", "loads"), [(0, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, False)])
 def test_a_plugin_needing_a_newer_minor_is_refused_naming_both_versions(minor, loads):
     plugin = SourcePlugin(api_major=1, create=plugin_fakes._good, api_minor=minor)
 
@@ -1000,7 +1000,7 @@ def test_a_plugin_needing_a_newer_minor_is_refused_naming_both_versions(minor, l
         assert (state, reason) == (PluginState.LOADED, None)
     else:
         assert state is PluginState.FAILED
-        assert reason == "it needs source interface 1.8, and this Arrt is 1.7"
+        assert reason == "it needs source interface 1.9, and this Arrt is 1.8"
         assert roster.finders == ()
 
 
@@ -1027,7 +1027,7 @@ def test_a_plugin_passing_a_keyword_this_arrt_does_not_take_is_told_it_may_need_
     assert state is PluginState.FAILED
     assert reason.startswith("it could not be imported: TypeError")
     assert "unexpected keyword argument 'api_wish'" in reason
-    assert reason.endswith("; it may need a newer Arrt than this one, which provides source interface 1.7")
+    assert reason.endswith("; it may need a newer Arrt than this one, which provides source interface 1.8")
 
 
 def test_a_plugin_that_cannot_be_imported_for_another_reason_is_not_told_about_versions():

@@ -16,6 +16,9 @@ from arrt.library.sources import (
     FetchLocator,
     ImageSearchFailure,
     ImageService,
+    JpegTiles,
+    LocatorKind,
+    jpeg_tiles,
     manifest_images,
     manifest_metadata,
 )
@@ -248,3 +251,130 @@ def test_metadata_in_several_languages_and_written_twice_keeps_them_all():
     }
 
     assert manifest_metadata(manifest) == {"Title": ("The Bridge", "Le Pont", "Pont"), "Blank": ()}
+
+
+# -- tiles asked for as JPEG (1.8) ------------------------------------------------------
+
+
+def test_an_info_json_describes_its_tiles():
+    """The Art Institute's, answered 2026-11-30: it lists PNG, and its host refuses every PNG tile."""
+    assert jpeg_tiles(fixture("info_v2_artic.json")) == JpegTiles(
+        width=6667, height=8288, tile_width=256, tile_height=256, scale_factors=(1, 2, 4, 8, 16, 32, 64)
+    )
+
+
+def test_a_tile_that_states_no_height_is_square_and_one_that_states_it_keeps_it():
+    info = fixture("info_v2_artic.json")
+
+    square = jpeg_tiles({**info, "tiles": [{"width": 512, "scaleFactors": [1, 2]}]})
+    oblong = jpeg_tiles({**info, "tiles": [{"width": 512, "height": 128, "scaleFactors": [1, 2]}]})
+
+    assert (square.tile_width, square.tile_height) == (512, 512)
+    assert (oblong.tile_width, oblong.tile_height) == (512, 128)
+
+
+@pytest.mark.parametrize(
+    "tiles",
+    [
+        None,
+        [],
+        ["256"],
+        [{"scaleFactors": [1]}],
+        [{"width": 0, "scaleFactors": [1]}],
+        [{"width": 256, "height": -1, "scaleFactors": [1]}],
+        [{"width": 256}],
+        [{"width": 256, "scaleFactors": []}],
+        [{"width": 256, "scaleFactors": [1, "2"]}],
+        [{"width": 256, "scaleFactors": [1, True]}],
+    ],
+)
+def test_an_info_json_that_does_not_describe_its_tiles_is_not_an_answer(tiles):
+    with pytest.raises(ImageSearchFailure, match="does not describe its tiles"):
+        jpeg_tiles({**fixture("info_v2_artic.json"), "tiles": tiles})
+
+
+@pytest.mark.parametrize("body", [None, [], {}, {"tiles": [{"width": 256, "scaleFactors": [1]}]}])
+def test_jpeg_tiles_of_a_body_that_is_not_an_info_json_is_not_an_answer(body):
+    with pytest.raises(ImageSearchFailure):
+        jpeg_tiles(body)
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [{"width": 0}, {"height": -5}, {"tile_width": 2.5}, {"tile_height": True}, {"scale_factors": ()}, {"scale_factors": ("1",)}],
+)
+def test_jpeg_tiles_are_whole_numbers_above_zero(wrong):
+    right = {"width": 10, "height": 10, "tile_width": 5, "tile_height": 5, "scale_factors": (1, 2)}
+    JpegTiles(**right)
+
+    with pytest.raises(ValueError, match="whole numbers above zero"):
+        JpegTiles(**{**right, **wrong})
+
+
+def test_only_a_tiles_locator_describes_jpeg_tiles():
+    tiles = JpegTiles(10, 10, 5, 5, (1,))
+    assert FetchLocator.tiles(GETTY_IRISES, jpeg=tiles).jpeg == tiles
+    assert FetchLocator.tiles(GETTY_IRISES).jpeg is None
+
+    with pytest.raises(ValueError, match="Only a TILES locator"):
+        FetchLocator(LocatorKind.DIRECT, url=GETTY_IRISES, jpeg=tiles)
+    with pytest.raises(ValueError, match="Only a TILES locator"):
+        FetchLocator(LocatorKind.TILES, url=GETTY_IRISES, jpeg={"width": 10})
+
+
+@pytest.mark.parametrize(
+    ("header", "words"),
+    [
+        (("AIC-User-Agent", "one\r\nCookie: two"), "one line of printable ASCII"),
+        (("AIC-User-Agent", "a\nb"), "one line of printable ASCII"),
+        (("AIC-User-Agent", "a\n"), "one line of printable ASCII"),
+        (("AIC-User-Agent", ""), "one line of printable ASCII"),
+        (("AIC-User-Agent", "caf\u00e9"), "one line of printable ASCII"),
+        *[
+            ((name, "a"), "only headers that say who is calling")
+            for name in (
+                "User-Agent",
+                "-User-Agent",
+                "AIC User-Agent",
+                "X: a\r\nAIC-User-Agent",
+                "AIC-User-Agent\n",
+                "AIC-User-Agent-Key",
+                "From-Key",
+                "Cookie",
+                "Authorization",
+                "Proxy-Authorization",
+                "X-Api-Key",
+                "Host",
+                "Referer",
+                "Range",
+                "Accept-Encoding",
+                "",
+            )
+        ],
+    ],
+)
+def test_a_locators_header_says_who_is_calling_and_cannot_start_another(header, words):
+    with pytest.raises(ValueError, match=words):
+        FetchLocator.tiles(GETTY_IRISES, headers=(header,))
+
+
+@pytest.mark.parametrize("name", ["AIC-User-Agent", "api-user-agent", "X-Some-User-Agent", "From", "from"])
+def test_a_header_that_says_who_is_calling_is_taken(name):
+    assert FetchLocator.tiles(GETTY_IRISES, headers=((name, "who (who@example.org)"),)).headers[0][0] == name
+
+
+@pytest.mark.parametrize("wrong", [f"{GETTY_IRISES}/info.json", f"{GETTY_IRISES}/"])
+def test_jpeg_tiles_are_asked_for_under_the_services_base_and_nothing_else(wrong):
+    """Every other tiles locator gives the `info.json`, and under that address each tile would be a 404 of its own."""
+    FetchLocator.tiles(wrong)
+
+    with pytest.raises(ValueError, match=r"base URI, not its info\.json"):
+        FetchLocator.tiles(wrong, jpeg=JpegTiles(10, 10, 5, 5, (1,)))
+
+
+def test_only_a_tiles_locator_carries_headers():
+    assert FetchLocator.tiles(GETTY_IRISES, headers=(("AIC-User-Agent", "who"),)).headers == (("AIC-User-Agent", "who"),)
+    assert FetchLocator.tiles(GETTY_IRISES).headers == ()
+
+    with pytest.raises(ValueError, match="Only a TILES locator carries headers"):
+        FetchLocator(LocatorKind.DIRECT, url=GETTY_IRISES, headers=(("AIC-User-Agent", "who"),))
