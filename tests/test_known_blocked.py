@@ -26,8 +26,9 @@ spec = importlib.util.spec_from_file_location("known_blocked", SCRIPTS / "known_
 known_blocked = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(known_blocked)
 
-#: The day the rows were written, from the owner's ruling. The real file is checked as of this
-#: day, not today: a row that has since expired is the judge's finding, not a failing test.
+#: The day the first rows were written, from the owner's ruling. The real file is checked as of
+#: this day, not today: a row that has since expired is the judge's finding, not a failing test.
+#: A row written later is held to a limit counted from here, stricter than the rule and never looser.
 WRITTEN = date(2026, 11, 19)
 
 
@@ -57,7 +58,7 @@ def test_no_row_is_more_than_sixty_days_past_the_day_it_was_written():
 
 
 def test_every_row_names_the_issue_where_the_museums_refusals_are_worked():
-    """#110. #109's three rows went on 2026-11-30, when its probes were moved to a host that serves what it lists.
+    """#110, the dezoomify job's Art Institute probe among them: the refusal is the museum's, whichever job meets it.
 
     #150 is the OpenRouter job, whose probes skip, and a row excuses only red.
     """
