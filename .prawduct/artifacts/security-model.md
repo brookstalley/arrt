@@ -203,6 +203,7 @@ parity split MCP exists to prevent.
 | Samsung TV pairing token | display plane | LAN-scoped. Lets a LAN-present attacker drive the TV |
 | Museum API keys, if any | curation plane | Negligible; the ARTIC API is free and public |
 | Client token, one per client *(replaced the per-wall token 2026-10-02, `clients.md`)* | the installed Player (the client) on its host, in its environment file; the server keeps only its SHA-256 (`clients.token_verifier`) | LAN-scoped. Lets someone on the LAN read the manifests and renders of the walls assigned to that client, read which walls those are and on which outputs (`GET /client`), and forge those walls' heartbeats and the client's own. It cannot change what hangs anywhere and it opens no wall assigned to another client. **It can move another client's display, with that display's walls, to itself**: a heartbeat that names a display's identity moves it to the reporting client when the client it belongs to has not reported for three minutes (`programming/clients.py` `_reconcile_display`), which is the feature that lets a Frame move between Players (`clients.md`), kept automatic by the audit plan's decision of 2026-11-19. The move is logged at WARNING naming both Players. Until the owner's Player reports again its requests for those walls are refused (`403`), and it goes on rotating its cache. The reach is art and not a credential, so it is accepted. A client heartbeat's body is capped at 256 KiB, and since audit wave 2b a report naming more than 32 outputs, or 32 label outputs, is refused whole (`MAX_OUTPUTS`, quoting the contract's `MAX_OUTPUTS_PER_REPORT`). Rotated by issuing again (`POST /api/clients/{client_id}/token`), which stops the old one at once; removing the client stops it too |
+| Heresay consumer key *(2026-11-29, #451)* | the server's container, in the file `HERESAY_KEY_FILE` names, outside every repository; read once at start and only when sending is on, handed to `heresay-client`, never held by `Settings` and never logged (`arrt/tests/integration/test_startup.py`) | **Writes to the operator's Heresay as Arrt**: a holder could tell it documents and searches Arrt never read, attributed to Arrt's product, and register readers under it. It reaches no museum, no money and nothing in the Library. Rotated in Heresay, then by replacing the file and restarting |
 | `TESTAMENT_KEY`, a CI secret (GitHub Actions) | the repository's `tests.yml` workflow, given to the steps that fetch the testament wheel from the house's console and send the worktree to the house's test pool | **Runs code on the test pool.** The pool is inferred to sit on the house's LAN, where the whole boundary is "anyone here is the curator" (unverified). Not given to a pull request from a fork. Every action in the workflows is pinned by commit SHA, the tag in a trailing comment (`tests/test_actions_pinned.py` fails on one that is not), so a moved tag cannot put code ahead of it in the same job; the pin proves the reference is fixed, not that it was good when fixed, and a download a `run:` step makes by hand (the dezoomify-rs fetch in `api-drift.yml`, deliberately the latest) is not a `uses:` and is not read by it |
 
 **CI holds the pool's client key and no other secret** *(since audit wave 2b's Chunk 66,
@@ -706,7 +707,12 @@ assume it was overlooked.
 - **No PII.** No accounts, no user records, no analytics, no telemetry leaving the
   device. One operator, no personal data about anyone.
 - **No third-party data sharing.** Data flows outward only to OpenRouter (prompts
-  and, for mat colour, artwork thumbnails) and to museum APIs (ordinary requests).
+  and, for mat colour, artwork thumbnails), to museum APIs (ordinary requests) and,
+  once the owner turns sending on, to Heresay, the operator's own service (since
+  2026-11-29, #451): the museum documents the sources read and the searches they
+  made, each with its query, scope and results as the museum received and answered
+  them. A search's query can carry words that started in the curator's request, so
+  those reach Heresay too; nothing else of the curator's does.
 - **Artwork thumbnails go to a model provider.** Worth noting rather than hiding:
   mat-colour selection sends a downsized artwork image to OpenRouter. The images
   are public museum works, so the disclosure is nil, but the data flow is real and

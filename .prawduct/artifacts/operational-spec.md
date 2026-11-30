@@ -488,6 +488,51 @@ so a misconfiguration is one journal line away rather than a mystery.
 Secrets live in `.env`, never in source, never in a committed file — the
 repository is public (`security-model.md`).
 
+### Telling Heresay (2026-11-29, #451)
+
+**The queue fills whether or not anything is sent.** Every museum document a source
+reads, and every museum search, is copied as it is read into
+`ART_ROOT/heresay/outbox.sqlite` (`source-plugins.md` § Trust). Four variables say
+whether, and where, it is sent, and `.env.example` documents them:
+
+- **`HERESAY_URL`, `HERESAY_KEY_FILE` and `HERESAY_ENVIRONMENT`: all three, or none.**
+  A start with some set and not others is refused, naming each. `HERESAY_URL` is the
+  base Heresay's API is served under (a path prefix is kept as given); which address a
+  deployment uses is the operator's, in the private deployment config, never this
+  repository. `HERESAY_KEY_FILE` names a file holding Heresay's consumer key for this
+  deployment and nothing else, outside every repository. `HERESAY_ENVIRONMENT` is the
+  environment Heresay must say it serves; the handshake refuses one that says another.
+- **`HERESAY_SEND` turns sending on** (`1`, `true`, `yes` or `on`; off when unset). On
+  with the other three unset is refused at start. Off, nothing leaves the machine.
+- **The key is read from its file once, at start, and only when sending is on**; a file
+  that cannot be read, or is empty, refuses the start by name and never by its value.
+  No settings object holds it, and it is never logged (`security-model.md` §
+  Credentials and Secrets). The startup line says whether sending is on and in which
+  environment, never the address or the key.
+
+**Before the first send, the owner reads what would go**: `python -m arrt heresay`
+prints the queue's summary (what waits, by source and kind, and how old the oldest is;
+what Heresay refused; what was sent), and `--show N` the next N items exactly as they
+will be sent. Then they set the four variables in the private deployment config.
+
+**What a send does.** A task drains the queue oldest first, one item at a time, each
+under the idempotency key it was given when queued, so an item sent again after a
+lost answer or a restart is answered as a replay and stored once. An item Heresay
+refuses is kept, with its code, and not tried again on its own. A refusal of the sender
+itself (the key, its role, the contract, an environment that does not match) stops the
+sender until the operator acts, and Status's top bar counts it as a trouble. No answer,
+or one asking to wait, leaves the item waiting, and the sender waits longer each time,
+up to 15 minutes. Status's Heresay panel and `GET /api/health`'s `heresay` say which
+of these holds (`observability-strategy.md` § What Arrt tells Heresay).
+
+**`python -m arrt heresay replay`** marks every sent item waiting again, for after the
+owner says Heresay's production store was reset. The items go again in their original
+order under their original keys; against a Heresay that was not reset, each is
+answered as a replay and nothing is stored twice.
+
+**The queue's waiting items are capped at 512 MiB.** A queue at its cap keeps nothing
+more until items are sent, and says so once (`heresay.queue_full`); the reads go on.
+
 ## Backup and Restore
 
 **What is backed up: the catalogue, and nothing else.** The image tree is
@@ -523,6 +568,16 @@ every judgement they have already made.
 > it by itself when it is damaged or of another format (`kept.replaced` in the
 > journal), so deleting it by hand is never a repair step, only a way to make
 > every registry page ask again.
+
+> **`heresay/` is not backed up either** (2026-11-29, #451). It holds Heresay's queue:
+> what waits to be told, what Heresay refused, and every item sent, kept, bodies and
+> all, for a replay. It is outside the catalogue and every backup generation. Losing it
+> loses what was not yet sent, and the bodies a replay would send again; the museums'
+> documents can be read again, but nothing in Arrt reads them again to tell them (the
+> backfill is #454). A damaged file, or one of another format, is never replaced by
+> the server, since it may hold items not yet sent: every write is refused and counted
+> (`heresay.queue_failed`) until the operator moves it aside and restarts. Its `-wal`
+> and `-shm` companions go with it.
 
 > **`sources/` is not backed up either** (2026-10-06, `build-plan-nga-source.md`).
 > Each source plugin's own directory holds a copy of what it can fetch again; the
