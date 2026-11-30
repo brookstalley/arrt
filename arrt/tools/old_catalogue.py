@@ -71,6 +71,7 @@ RELEASES: Final[tuple[str, ...]] = (
     "v0.9.1",
     "v0.10.0",
     "v0.11.0",
+    "v0.12.0",
 )
 
 #: Every instant the seed writes. Before v0.1.0, so no stamp a test compares can

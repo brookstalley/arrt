@@ -9,7 +9,13 @@ partition: one delegate (Opus-class, in an isolated worktree) builds 01 and 02. 
 depends_on:
   - artifact: architecture
 last_validated: null
+lifecycle: completed
+archived: 2026-11-30
+released_in: v0.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build Plan — More tests reusable from testament's cache
 

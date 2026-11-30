@@ -44,7 +44,13 @@ governed_by:
       - "derived artifacts are regenerated, never transported → inapplicable because what is told is the museum's own document as read, not anything Arrt derived"
       - "a picture fetched from outside is kept forever under ART_ROOT/pictures/ → inapplicable because the tap never copies an image and the picture store is unchanged"
 last_validated: 2026-11-25
+lifecycle: completed
+archived: 2026-11-30
+released_in: v0.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build Plan — Tell Heresay the museum fetches and searches
 

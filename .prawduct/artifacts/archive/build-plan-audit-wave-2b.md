@@ -71,7 +71,13 @@ partition: "delegated, in five dispatch groups on one integration branch, fix/au
 dropped:
   - "38: moved to a third part with the rest of the surface's shape (view models per entity, which reverses the 2026-07-27 Decision Log that each binding formats its own results; api.py by resource router; one mat act with no MCP name changed; the DisplayService facade's removal) - a move judged by nothing changed meaning, mixed here with behaviour judged by acceptance, and colliding with seven chunks' regions of api.py and models.py"
   - "46: moved to a third part with the display-plane and curation-plane words left in comments (a cleanup touching every module, last of everything, judged by nothing changed); its count is corrected there: module docstrings hold 33 dates and 4 issue numbers in 29 files, not 136 and 21"
+lifecycle: completed
+archived: 2026-11-30
+released_in: v0.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build Plan — Audit wave 2b: the behaviour the ground carries
 
