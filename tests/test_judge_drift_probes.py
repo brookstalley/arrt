@@ -125,6 +125,32 @@ def test_a_listed_probe_that_has_turned_green_fails_the_job_telling_the_reader_t
     assert excused == []
 
 
+def test_an_intermittent_probe_that_is_green_passes_and_one_that_is_red_is_excused(tmp_path, tests_root):
+    """A host that refuses some runners and answers others: neither run fails the job, and the row stays."""
+    row = _row(intermittent=True)
+    green = _report(tmp_path, (ARTIC_CLASS, GOOD, "passed"), (ARTIC_CLASS, BAD, "passed"))
+    assert _judge(tmp_path, tests_root, green, [row], exit_code="0") == ([], [], 2)
+
+    red = _report(tmp_path, (ARTIC_CLASS, GOOD, "passed"), (ARTIC_CLASS, BAD, "failed"))
+    failures, excused, _ = _judge(tmp_path, tests_root, red, [row])
+    assert failures == []
+    assert [each.test for each in excused] == [f"{ARTIC}::{BAD}"]
+
+
+def test_an_intermittent_row_excuses_no_other_probe_no_skip_and_nothing_past_its_expiry(tmp_path, tests_root):
+    row = _row(intermittent=True)
+    other_red = _report(tmp_path, (ARTIC_CLASS, BAD, "passed"), (ARTIC_CLASS, OTHER, "failed"))
+    assert f"{ARTIC}::{OTHER} is red and is not" in _judge(tmp_path, tests_root, other_red, [row])[0][0]
+
+    skipped = _report(tmp_path, (ARTIC_CLASS, GOOD, "passed"), (ARTIC_CLASS, BAD, "skipped"))
+    assert "skipped, so it did not run" in _judge(tmp_path, tests_root, skipped, [row], exit_code="0")[0][0]
+
+    for outcome, code in (("passed", "0"), ("failed", "1")):
+        report = _report(tmp_path, (ARTIC_CLASS, GOOD, "passed"), (ARTIC_CLASS, BAD, outcome))
+        failures = _judge(tmp_path, tests_root, report, [_row(intermittent=True, expires="2026-11-18")], exit_code=code)[0]
+        assert any("expired on 2026-11-18" in each for each in failures), outcome
+
+
 def test_a_row_covers_every_case_of_a_parametrised_probe_and_is_stale_only_when_all_are_green(tmp_path, tests_root):
     some_red = _report(tmp_path, (ARTIC_CLASS, f"{BAD}[a]", "passed"), (ARTIC_CLASS, f"{BAD}[b]", "failed"))
     assert _judge(tmp_path, tests_root, some_red, [_row()])[0] == []
@@ -316,13 +342,35 @@ def test_the_recorded_museum_run_passes_with_the_real_rows_and_the_summary_says_
     assert sorted(row["test"].split("::")[1] for row in verdict["excused"]) == sorted(RECORDED_MUSEUM_RED)
 
 
-def test_the_recorded_binary_run_passes_with_the_real_rows(tmp_path, monkeypatch):
+def test_the_recorded_museum_run_whose_art_institute_probes_were_green_fails_for_the_met_alone(tmp_path, monkeypatch):
+    """Run 45238131040 (2026-11-23): 86 passed, the Art Institute's three among them, and one Met probe red.
+
+    With ordinary rows the three greens fail the job too, so it is red whichever way the museum's host answers.
+    """
+    met = "test_a_search_still_finds_by_title_narrowed_to_the_artist"
+    report = _report(
+        tmp_path,
+        *[(ARTIC_CLASS, name, "passed") for name in RECORDED_MUSEUM_RED],
+        ("tests.live.test_met_shapes_are_still_real", met, "failed"),
+    )
+
+    result, summary, verdict = _main(tmp_path, report, "1", "Museum APIs (free)", monkeypatch)
+
+    assert result.returncode == 1
+    assert len(verdict["failures"]) == 1 and met in verdict["failures"][0]
+    assert "Listed as intermittent, and green this time" in summary
+    for name in RECORDED_MUSEUM_RED:
+        assert f"{ARTIC}::{name}`: #110, until 2027-01-18" in summary
+
+
+def test_the_binarys_own_probes_are_excused_by_no_row(tmp_path, monkeypatch):
+    """The three red in run 43902569784 asked the Art Institute's host; they ask another since 2026-11-30 (#109)."""
     report = _report(tmp_path, *[(DEZOOMIFY, name, "failed") for name in RECORDED_DEZOOMIFY])
 
-    result, summary, _ = _main(tmp_path, report, "1", "dezoomify-rs (free)", monkeypatch)
+    result, _, verdict = _main(tmp_path, report, "1", "dezoomify-rs (free)", monkeypatch)
 
-    assert result.returncode == 0, result.stdout
-    assert "#109, until 2027-01-18" in summary
+    assert result.returncode == 1
+    assert len(verdict["failures"]) == len(RECORDED_DEZOOMIFY) == 3
 
 
 def test_a_new_red_beside_the_recorded_ones_fails_and_the_error_annotation_names_it(tmp_path, monkeypatch):

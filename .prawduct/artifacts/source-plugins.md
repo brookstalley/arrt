@@ -518,6 +518,13 @@ label only says which of its reads to copy.
   callable leaves the plugin out at load, by name. A plugin built for 1.6 loads
   unchanged, builds its own clients and tells nothing. How to write one is
   `docs/source-plugins.md`.
+- **1.8 (2026-11-30, #109) added `JpegTiles`, `jpeg_tiles` and two defaulted keywords
+  of `FetchLocator.tiles`.** `jpeg` describes a IIIF image's tiles so that they are
+  asked for as JPEG, for a holder that refuses the PNG it lists, with `url` the
+  service's base URI; it holds sizes and no address. `headers` are sent with each
+  request for the image, for a holder with a header of its own in which a caller
+  says who it is. A plugin built for 1.7 gives neither and its tiles are fetched
+  exactly as before. `artic` uses both (`artic-api-findings.md`).
   *Also in wave 2b, none of it a change to the interface:* a run answers with the
   sources that answered within 30 seconds and records a later answer for the work's
   next pass (`docs/source-plugins.md` § Deadlines); within one pass a plugin that

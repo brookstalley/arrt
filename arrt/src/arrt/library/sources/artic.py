@@ -70,6 +70,7 @@ from arrt.library.sources import (
     SourcePlugin,
     TellFetch,
     TellSearch,
+    jpeg_tiles,
 )
 
 log = logging.getLogger(__name__)
@@ -379,7 +380,8 @@ class ArticReader:
     The recorded URL is the object's identity, either the museum's own page or its
     API link, and neither is something a tile fetcher can read. What it needs is
     `{iiif_base}/{image_id}`, and `image_id` is a fact only the collection holds,
-    so this asks for it rather than deriving it.
+    so this asks for it rather than deriving it. The service's own `info.json` is
+    asked too, for the tiles' sizes, because they are asked for as JPEG.
 
     The base comes from the same response, checked the same way previews' does: a
     service move needs no release here, but the response cannot redirect the
@@ -423,7 +425,20 @@ class ArticReader:
                 f"The Art Institute's record for object {object_id} carries no image_id, so the collection "
                 "publishes no image of it."
             )
-        return FetchLocator.tiles(f"{_iiif_base(payload.get('config')).rstrip('/')}/{image_id}")
+        service = f"{_iiif_base(payload.get('config')).rstrip('/')}/{image_id}"
+        info = _request(
+            self._http,
+            self._headers,
+            "GET",
+            f"{service}/info.json",
+            what=f"read the image service of object {object_id}",
+            failure=ImageSearchFailure,
+        )
+        # The service says it serves PNG, and its host answers 403 to every PNG
+        # tile and 200 to the same tile as JPEG (`artic-api-findings.md`).
+        # The host also challenges some callers (a User-Agent naming github.com, as
+        # Arrt's default does) unless they identify themselves as the museum asks.
+        return FetchLocator.tiles(service, jpeg=jpeg_tiles(info), headers=tuple(self._headers.items()))
 
 
 #: The hosts an Art Institute object URL is recorded under: the museum's own page,

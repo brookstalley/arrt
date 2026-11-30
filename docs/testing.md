@@ -712,7 +712,9 @@ and the reason, which says "not established" where it is not);
 pytest's exit code, decides whether the drift job fails: a red probe that is
 listed is excused and named in the job summary with its expiry; a red probe that
 is not listed fails the job; a listed probe that is green fails it, telling
-whoever reads it to delete the row; an expired or malformed row fails by name.
+whoever reads it to delete the row, unless the row says `intermittent` (red on
+some runs and green on others, as a host that refuses some runners is), when the
+summary says it answered this time; an expired or malformed row fails by name.
 A probe that never ran (skipped for want of a key, no report, nothing collected)
 is never excused: that is `assert_tests_ran.py`'s finding, and no row covers it.
 `drift-freshness.yml` counts a tier fresh when its only red probes are unexpired

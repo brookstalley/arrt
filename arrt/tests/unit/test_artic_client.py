@@ -11,6 +11,7 @@ with its real request-building — only the socket is replaced.
 """
 
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -21,7 +22,7 @@ from arrt.library.discovery.phase_two import PhaseTwoEngine
 from arrt.library.discovery.pool import ImageSourcePool
 from arrt.library.services.quality import QualityProfile
 from arrt.library.sources.artic import PROVIDER, ArticFinder, ArticReader
-from arrt.library.sources.reading import FetchLocator, LocatorKind
+from arrt.library.sources.reading import FetchLocator, JpegTiles, LocatorKind
 from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass
 
 USER_AGENT = "arrt (test@example.org)"
@@ -420,6 +421,28 @@ GOLDEN_BIRD_OBJECT = {
     "config": {"iiif_url": "https://www.artic.edu/iiif/2", "website_url": "http://www.artic.edu"},
 }
 
+#: The image service's own answer for one work (2026-11-30). Its sizes are another
+#: object's, which nothing here depends on.
+INFO_JSON = json.loads((Path(__file__).parent.parent / "fixtures" / "iiif" / "info_v2_artic.json").read_text())
+INFO_TILES = JpegTiles(6667, 8288, tile_width=256, tile_height=256, scale_factors=(1, 2, 4, 8, 16, 32, 64))
+
+
+#: The header the museum asks callers to identify themselves in, which the tile requests carry too.
+IDENTIFIED = (("AIC-User-Agent", USER_AGENT),)
+
+
+def _museum(record=GOLDEN_BIRD_OBJECT, *, info=INFO_JSON, asked: list[httpx.Request] | None = None):
+    """The museum's two answers a read asks for: the object's record, and its image service's `info.json`."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if asked is not None:
+            asked.append(request)
+        if request.url.path.endswith("/info.json"):
+            return info if isinstance(info, httpx.Response) else httpx.Response(200, json=info)
+        return httpx.Response(200, json=record)
+
+    return handler
+
 
 class TestReadingAnObjectsImageService:
     """The step whose absence meant no artic work could ever be fetched, now the plugin's reader.
@@ -431,19 +454,23 @@ class TestReadingAnObjectsImageService:
 
     def test_an_api_link_resolves_to_the_iiif_base_for_its_image(self):
         """The shape discovery records on every instance it accepts."""
-        reader = _reader(lambda request: httpx.Response(200, json=GOLDEN_BIRD_OBJECT))
+        reader = _reader(_museum(GOLDEN_BIRD_OBJECT))
 
         target = reader.read("https://api.artic.edu/api/v1/artworks/91194")
 
-        assert target == FetchLocator.tiles("https://www.artic.edu/iiif/2/c8024369-fa0a-6438-0072-f9b9929a800b")
+        assert target == FetchLocator.tiles(
+            "https://www.artic.edu/iiif/2/c8024369-fa0a-6438-0072-f9b9929a800b", jpeg=INFO_TILES, headers=IDENTIFIED
+        )
 
     def test_a_museum_page_url_resolves_to_the_same_place(self):
         """The shape the 2024 index carries, which seeding wrote onto 32 sources."""
-        reader = _reader(lambda request: httpx.Response(200, json=GOLDEN_BIRD_OBJECT))
+        reader = _reader(_museum(GOLDEN_BIRD_OBJECT))
 
         target = reader.read("https://www.artic.edu/artworks/91194/golden-bird")
 
-        assert target == FetchLocator.tiles("https://www.artic.edu/iiif/2/c8024369-fa0a-6438-0072-f9b9929a800b")
+        assert target == FetchLocator.tiles(
+            "https://www.artic.edu/iiif/2/c8024369-fa0a-6438-0072-f9b9929a800b", jpeg=INFO_TILES, headers=IDENTIFIED
+        )
 
     def test_the_object_is_asked_for_by_id_and_whole(self):
         """Whole, because what this GET returns is what Heresay is told of the object (owner, 2026-11-26).
@@ -453,11 +480,7 @@ class TestReadingAnObjectsImageService:
         """
         captured: list[httpx.Request] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            captured.append(request)
-            return httpx.Response(200, json=GOLDEN_BIRD_OBJECT)
-
-        _reader(handler).read("https://www.artic.edu/artworks/91194/golden-bird")
+        _reader(_museum(asked=captured)).read("https://www.artic.edu/artworks/91194/golden-bird")
 
         assert captured[0].url.path == "/api/v1/artworks/91194"
         assert captured[0].url.query == b""
@@ -466,11 +489,7 @@ class TestReadingAnObjectsImageService:
         """The API asks callers to say who they are; a new call must not forget."""
         captured: list[httpx.Request] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            captured.append(request)
-            return httpx.Response(200, json=GOLDEN_BIRD_OBJECT)
-
-        _reader(handler).read("https://api.artic.edu/api/v1/artworks/91194")
+        _reader(_museum(asked=captured)).read("https://api.artic.edu/api/v1/artworks/91194")
 
         assert captured[0].headers["AIC-User-Agent"] == USER_AGENT
 
@@ -478,15 +497,17 @@ class TestReadingAnObjectsImageService:
         """Reading the base from the response is why a service move needs no release."""
         moved = {**GOLDEN_BIRD_OBJECT, "config": {"iiif_url": "https://www.artic.edu/iiif/3"}}
 
-        target = _reader(lambda request: httpx.Response(200, json=moved)).read("https://api.artic.edu/api/v1/artworks/91194")
+        target = _reader(_museum(moved)).read("https://api.artic.edu/api/v1/artworks/91194")
 
-        assert target == FetchLocator.tiles("https://www.artic.edu/iiif/3/c8024369-fa0a-6438-0072-f9b9929a800b")
+        assert target == FetchLocator.tiles(
+            "https://www.artic.edu/iiif/3/c8024369-fa0a-6438-0072-f9b9929a800b", jpeg=INFO_TILES, headers=IDENTIFIED
+        )
 
     def test_an_advertised_base_on_another_host_is_refused(self):
         """The response builds a URL this process fetches and writes to disk."""
         hijacked = {**GOLDEN_BIRD_OBJECT, "config": {"iiif_url": "https://evil.example.com/iiif/2"}}
 
-        target = _reader(lambda request: httpx.Response(200, json=hijacked)).read("https://api.artic.edu/api/v1/artworks/91194")
+        target = _reader(_museum(hijacked)).read("https://api.artic.edu/api/v1/artworks/91194")
 
         assert target.url.startswith("https://www.artic.edu/iiif/2/")
 
@@ -518,15 +539,13 @@ class TestReadingAnObjectsImageService:
     def test_a_number_outside_the_object_path_is_not_read_as_an_id(self):
         """`/artworks/<id>` is a path segment, not any digits in the URL."""
         with pytest.raises(ImageSearchFailure):
-            _reader(lambda request: httpx.Response(200, json=GOLDEN_BIRD_OBJECT)).read(
-                "https://www.artic.edu/collection?page=91194"
-            )
+            _reader(_museum(GOLDEN_BIRD_OBJECT)).read("https://www.artic.edu/collection?page=91194")
 
     def test_an_object_the_museum_publishes_no_image_of_is_named_as_that(self):
         """Distinct from a failed lookup: the record is real and carries no picture, so it is a page with none."""
         imageless = {**GOLDEN_BIRD_OBJECT, "data": {"id": 91194, "title": "Golden Bird", "image_id": None}}
 
-        answer = _reader(lambda request: httpx.Response(200, json=imageless)).read("https://api.artic.edu/api/v1/artworks/91194")
+        answer = _reader(_museum(imageless)).read("https://api.artic.edu/api/v1/artworks/91194")
 
         assert answer.kind is LocatorKind.NONE
         assert "publishes no image" in answer.reason
@@ -543,11 +562,41 @@ class TestReadingAnObjectsImageService:
     def test_an_answer_that_is_not_the_objects_record_is_could_not_be_asked_never_no_image(self, payload):
         """Gap 5 of the procurement corpus: a page that is not the page expected says nothing about holdings."""
         with pytest.raises(ImageSearchFailure, match="without that object's record"):
-            _reader(lambda request: httpx.Response(200, json=payload)).read("https://api.artic.edu/api/v1/artworks/91194")
+            _reader(_museum(payload)).read("https://api.artic.edu/api/v1/artworks/91194")
 
     def test_a_museum_that_cannot_be_reached_is_a_failure_not_a_guess(self):
         with pytest.raises(ImageSearchFailure):
             _reader(lambda request: httpx.Response(503)).read("https://api.artic.edu/api/v1/artworks/91194")
+
+    def test_the_image_service_is_asked_at_the_checked_base_for_its_tiles(self):
+        """The host refuses PNG tiles, so the tiles are described as JPEG, under the base the host check passed."""
+        captured: list[httpx.Request] = []
+        record = {**GOLDEN_BIRD_OBJECT, "config": {"iiif_url": "https://evil.example.com/iiif/2"}}
+        elsewhere = {**INFO_JSON, "@id": "https://evil.example.com/iiif/2/x"}
+
+        target = _reader(_museum(record, info=elsewhere, asked=captured)).read("https://api.artic.edu/api/v1/artworks/91194")
+
+        service = "https://www.artic.edu/iiif/2/c8024369-fa0a-6438-0072-f9b9929a800b"
+        assert [str(request.url) for request in captured][1:] == [f"{service}/info.json"]
+        assert captured[1].headers["AIC-User-Agent"] == USER_AGENT
+        assert target == FetchLocator.tiles(service, jpeg=INFO_TILES, headers=IDENTIFIED)
+
+    @pytest.mark.parametrize(
+        "info",
+        [httpx.Response(403, text="Forbidden"), httpx.Response(200, text="<html>"), {}, {**INFO_JSON, "tiles": []}],
+        ids=["refused", "not JSON", "not an info.json", "no tiles"],
+    )
+    def test_an_image_service_that_does_not_describe_its_tiles_is_could_not_be_asked(self, info):
+        with pytest.raises(ImageSearchFailure):
+            _reader(_museum(info=info)).read("https://api.artic.edu/api/v1/artworks/91194")
+
+    def test_an_object_with_no_image_is_answered_without_asking_the_image_service(self):
+        captured: list[httpx.Request] = []
+        imageless = {**GOLDEN_BIRD_OBJECT, "data": {"id": 91194, "image_id": None}}
+
+        _reader(_museum(imageless, asked=captured)).read("https://api.artic.edu/api/v1/artworks/91194")
+
+        assert [request.url.path for request in captured] == ["/api/v1/artworks/91194"]
 
     def test_the_client_reports_the_provider_its_instances_are_recorded_under(self):
         """Wiring names the plugin by this rather than repeating the name."""

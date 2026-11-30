@@ -18,7 +18,7 @@ from urllib.parse import quote
 import httpx
 import pytest
 from fakes import a_decodable_jpeg
-from heresay_museum import INSTANT, PAGE_URL, RECORD, RECORD_URL, answering, plugin_on
+from heresay_museum import INSTANT, PAGE_URL, RECORD, RECORD_URL, answering, plugin_on, with_image_service
 
 from arrt.library.discovery.browse import BrowseQuery, OfferedGroup
 from arrt.library.discovery.engine import ProposedWork, WorkList
@@ -412,7 +412,11 @@ def record_or_search(record_status: int = 200):
 
 def test_a_record_read_inside_a_search_call_is_linked_to_it_and_one_read_after_is_not(outbox):
     tap = TellingTransport(
-        source="artic", label=artic.tells, outbox=outbox, inner=httpx.MockTransport(record_or_search()), now=lambda: INSTANT
+        source="artic",
+        label=artic.tells,
+        outbox=outbox,
+        inner=httpx.MockTransport(with_image_service(record_or_search())),
+        now=lambda: INSTANT,
     )
     client = httpx.Client(transport=tap)
     reader = artic.ArticReader(user_agent="arrt-test (test@example.org)", client=client)
@@ -463,7 +467,11 @@ class SearchTwiceThenRead:
 def test_a_record_read_after_a_search_that_was_not_told_is_linked_to_no_search_rather_than_an_earlier_one(outbox):
     """The second search's query is past Heresay's limit, so it is not told; the record was read for it, not the first."""
     tap = TellingTransport(
-        source="artic", label=artic.tells, outbox=outbox, inner=httpx.MockTransport(record_or_search()), now=lambda: INSTANT
+        source="artic",
+        label=artic.tells,
+        outbox=outbox,
+        inner=httpx.MockTransport(with_image_service(record_or_search())),
+        now=lambda: INSTANT,
     )
     roster = SourceRoster.of(finders=[SearchTwiceThenRead(httpx.Client(transport=tap), "x" * (QUERY_CAP_CHARS + 1))])
 
@@ -489,7 +497,11 @@ def test_a_record_read_after_a_search_the_queue_could_not_take_is_linked_to_no_s
 
     box = FullForTheSecondSearch(tmp_path / "outbox.sqlite", now=lambda: INSTANT)
     tap = TellingTransport(
-        source="artic", label=artic.tells, outbox=box, inner=httpx.MockTransport(record_or_search()), now=lambda: INSTANT
+        source="artic",
+        label=artic.tells,
+        outbox=box,
+        inner=httpx.MockTransport(with_image_service(record_or_search())),
+        now=lambda: INSTANT,
     )
     roster = SourceRoster.of(finders=[SearchTwiceThenRead(httpx.Client(transport=tap), "Seurat")])
 
@@ -519,7 +531,11 @@ class BrowseThenRead:
 
 def test_a_record_read_inside_a_browse_is_linked_to_its_search(outbox):
     tap = TellingTransport(
-        source="artic", label=artic.tells, outbox=outbox, inner=httpx.MockTransport(record_or_search()), now=lambda: INSTANT
+        source="artic",
+        label=artic.tells,
+        outbox=outbox,
+        inner=httpx.MockTransport(with_image_service(record_or_search())),
+        now=lambda: INSTANT,
     )
     roster = SourceRoster.of(collection=BrowseThenRead(httpx.Client(transport=tap)))
 
@@ -532,7 +548,11 @@ def test_a_record_read_inside_a_browse_is_linked_to_its_search(outbox):
 def test_a_record_read_by_a_search_called_outside_the_host_is_not_linked(outbox):
     # The link is the host's: only its containment knows where a search call begins and ends.
     tap = TellingTransport(
-        source="artic", label=artic.tells, outbox=outbox, inner=httpx.MockTransport(record_or_search()), now=lambda: INSTANT
+        source="artic",
+        label=artic.tells,
+        outbox=outbox,
+        inner=httpx.MockTransport(with_image_service(record_or_search())),
+        now=lambda: INSTANT,
     )
 
     SearchThenRead(httpx.Client(transport=tap)).find_images(ImageQuery(title=TITLE))

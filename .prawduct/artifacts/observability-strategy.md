@@ -926,7 +926,10 @@ reason (or "not established"), and an expiry no more than 60 days out;
 the job fails. A red probe that is listed is excused and named in the job summary
 with its expiry, so the excuse is visible on every run; a red probe that is not
 listed fails the job and opens or comments on its issue as above; a listed probe
-that is green fails the job ("delete the row"); an expired row fails by name. A
+that is green fails the job ("delete the row"), unless its row says `intermittent`,
+when the summary names it as green this time and the expiry is what ends the
+excuse (2026-11-30: the Art Institute's image host answered two of eight runs, and
+the job was red on both kinds); an expired row fails by name. A
 probe that never ran is never excused. While a probe is excused the weekly run
 no longer comments on its issue (#109 and #110 were being commented on every
 week with nothing new): the issue is where the cause is worked, and the

@@ -48,7 +48,12 @@ from arrt.library.sources.reading import Reader
 #: (`TellFetch`, `TellSearch`, with `SearchHit` for a search's results, read off
 #: `OutgoingRequest`). A plugin written for 1.6 builds its own clients and is told
 #: of nothing, exactly as before.
-API_VERSION: Final[tuple[int, int]] = (1, 7)
+#: 1.8 added `JpegTiles` and `FetchLocator.tiles(url, jpeg=...)`, for a holder whose
+#: image service refuses the PNG tiles it says it serves, with `jpeg_tiles`, which
+#: reads one from an `info.json`; and `headers=...`, for a holder with a header of
+#: its own in which a caller says who it is. A plugin written for 1.7 gives neither,
+#: and its tiles are fetched exactly as before.
+API_VERSION: Final[tuple[int, int]] = (1, 8)
 
 
 @dataclass(frozen=True, slots=True)

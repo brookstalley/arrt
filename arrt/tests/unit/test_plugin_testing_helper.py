@@ -1,7 +1,7 @@
 """`arrt.library.sources.testing`: a plugin tested as the host runs it, shown on the misbehaving fixture plugins.
 
 The fixture distribution of `tests/integration/test_a_misbehaving_plugin.py`
-(`tests/fixtures/plugins/misbehaving/`, six plugins declaring 1.4 to 1.8) is
+(`tests/fixtures/plugins/misbehaving/`, six plugins declaring 1.4 to 1.9) is
 what the helper is shown on: each plugin gets, through the helper alone and with
 no server, the outcome that end-to-end test already proves for it over `/api`.
 The helper's own claim is that it runs the host's code, so the second half of
@@ -303,10 +303,10 @@ def test_a_deadline_past_the_ceiling_is_refused_at_load_by_name(fixture):
         overdue.ask(asked_for("The Elephants"))
 
 
-def test_a_plugin_needing_interface_1_8_is_refused_at_load_by_name(fixture):
+def test_a_plugin_needing_interface_1_9_is_refused_at_load_by_name(fixture):
     newer = host(fixture.NEWER, name="newer")
 
-    assert (newer.reading.state, newer.reading.reason) == ("failed", "it needs source interface 1.8, and this Arrt is 1.7")
+    assert (newer.reading.state, newer.reading.reason) == ("failed", "it needs source interface 1.9, and this Arrt is 1.8")
 
 
 def test_an_entry_point_is_loaded_the_way_the_host_loads_it_so_a_typo_in_one_fails_here():
