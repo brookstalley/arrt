@@ -17,10 +17,12 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from playwright.sync_api import expect
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 import ux_walk  # tools/ is not a package; the path is inserted above
-from conftest import Ui
+from page_ui import Ui
 
 ROUTES = ux_walk.declared_routes(ux_walk.APP_JS.read_text(encoding="utf-8"))
 PAGES = sorted(key for key, route in ROUTES.items() if route.page)
@@ -105,15 +107,27 @@ def test_a_wall_cards_rows_are_a_step_apart(ui):
 
 def test_an_artist_page_spaces_its_wikidata_line_and_reactions_alike(ui, service):
     """The page the owner walked: the Wikidata line, More like this / Not this,
-    each a step below what precedes it rather than flush."""
+    each a step below what precedes it rather than flush.
+
+    The reactions are acts on the artist, so they stand on the
+    left of the page's one toolbar rather than in a row of their own under the
+    Wikidata line. The identity line is
+    still a row; the toolbar holding the reactions is measured as itself."""
     artist = service.add_artist(name="Charles Demuth", born=1883, died=1935)
     service.add_artwork(title="Eggplant and Plums", artist_id=artist.id, date_created="1927")
     ui.open(f"#artist/{artist.id}")
     ui.page.wait_for_selector("#view button:text-is('More like this')")
     ui.page.wait_for_load_state("networkidle")
     gaps, flush = _flush_rows(ui)
-    assert len(gaps) >= 2, f"expected the identity line and the reactions, measured {gaps}"
+    assert any(text.startswith("Wikidata") for text, _ in gaps), f"expected the identity line, measured {gaps}"
     assert not flush, flush
+    step = ui.page.evaluate(MEASURE, "var(--space-4)")
+    reactions = ui.page.locator("#view .page-toolbar:has(button:text-is('More like this'))")
+    expect(reactions.locator("button:text-is('Not this')")).to_have_count(1)
+    gap = reactions.evaluate(
+        "(bar) => bar.getBoundingClientRect().top - bar.previousElementSibling.getBoundingClientRect().bottom"
+    )
+    assert gap >= step - 0.5, f"the reactions' toolbar is {gap}px below what precedes it, under one step ({step}px)"
 
 
 @pytest.mark.parametrize("key", PAGES)
@@ -159,15 +173,17 @@ def test_ask_has_one_filled_act_and_no_other_way_in(ui):
     """
     _settled(ui, "discover")
     filled = ui.page.locator("#view .panel .action.primary")
-    assert filled.count() == 1
-    assert filled.inner_text().strip() == "Ask"
-    assert ui.page.locator("#intent").count() == 0
-    assert ui.page.locator("#view button:text-is('Get')").count() == 0
-    assert ui.page.locator("#view button:text-is('Talk it through first')").count() == 0
+    expect(filled).to_have_count(1)
+    expect(filled).to_have_text("Ask", use_inner_text=True)
+    expect(ui.page.locator("#intent")).to_have_count(0)
+    expect(ui.page.locator("#view button:text-is('Get')")).to_have_count(0)
+    expect(ui.page.locator("#view button:text-is('Talk it through first')")).to_have_count(0)
 
 
 def test_ask_does_not_link_taste(ui):
     """Taste lives under Settings; Ask is for asking (owner, 2026-10-08)."""
     _settled(ui, "discover")
-    assert ui.page.locator("#view a[href='#taste']").count() == 0
-    assert "thinks you like" not in ui.page.inner_text("#view")
+    # Ask's own act is drawn, so the absences below are of a painted screen.
+    expect(ui.page.locator("#view .panel .action.primary")).to_be_visible()
+    expect(ui.page.locator("#view a[href='#taste']")).to_have_count(0)
+    expect(ui.view).not_to_contain_text("thinks you like", use_inner_text=True)

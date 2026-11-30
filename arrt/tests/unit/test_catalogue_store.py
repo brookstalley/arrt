@@ -16,10 +16,10 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
+from fakes import open_catalogue
 
 from arrt.persistence.catalogue import StorageError, StoreMisuseError, WorkQuery
 from arrt.persistence.durable import SqliteDurableStore
-from arrt.persistence.file import open_catalogue_file
 from arrt.persistence.records import (
     AcquisitionMethod,
     Artist,
@@ -37,6 +37,7 @@ from arrt.persistence.records import (
     Wall,
 )
 from arrt.persistence.sqlite import SqliteCatalogue
+from arrt.persistence.sqlite_discovery import DISCOVERY_SCHEMA
 
 _EXPECTED_SCHEMA = {
     # Widened with `family_name` and `given_name` when the e-paper label began
@@ -81,7 +82,7 @@ _EXPECTED_SCHEMA = {
     # Widened 2026-07-31 with the per-theme rotation settings. This was the first
     # change to a table files already on disk carried, so it is also what the
     # store's column-widening step exists for.
-    # `is_active` was here until 2026-08-12, when hanging became an act against a
+    # `is_active` is gone since 2026-08-12, when hanging became an act against a
     # named wall. It is the first column this schema has *removed*, which the
     # widening step cannot do — `migrations.py` does, and the test below watches
     # a legacy file lose it. Widened 2026-10-01 with `is_default`, the theme new
@@ -137,6 +138,8 @@ _EXPECTED_SCHEMA = {
         "selection_rationale",
         "last_fetch_status",
         "last_fetched_at",
+        # Widened with what the last fetch said, beside the coarse status.
+        "last_fetch_outcome",
     },
     "originals": {
         "id",
@@ -182,7 +185,32 @@ _EXPECTED_SCHEMA = {
     # The acquisition queue's memory of the works it owes a fetch or a
     # preparation (2026-10-02). A new table, so it reaches an older file by
     # `CREATE TABLE IF NOT EXISTS` and the legacy-file test below holds it to that.
-    "acquisition_queue": {"artwork_id", "failures", "next_try_at", "detail", "source_id"},
+    # Widened with what the last failed fetch said, its plugin, the item a work
+    # was settled under and when it last failed.
+    "acquisition_queue": {
+        "artwork_id",
+        "failures",
+        "next_try_at",
+        "detail",
+        "source_id",
+        "outcome",
+        "plugin",
+        "settled_qid",
+        "failed_at",
+    },
+    # The tables below were in the file before they were listed here; the check
+    # is exact, not a subset. Each is an addition an
+    # older release ignores.
+    # A work's facets (subject, movement, ...), each with where it came from.
+    "work_facets": {"id", "artwork_id", "kind", "value", "value_qid", "derivation", "source_note", "created_at"},
+    # Each screen size a display's Player reported, and when it last did.
+    "reported_screens": {"display_id", "width_px", "height_px", "last_reported_at"},
+    # Scenes: a work per wall, applied together, and each wall's work in one.
+    "scenes": {"id", "status", "lifetime", "starts_at", "until", "created_at", "ended_at"},
+    "scene_pins": {"scene_id", "wall_id", "work_id"},
+    # The file's record of which release last opened it (`file.OPENED_SCHEMA`),
+    # and the shape generation that release expects.
+    "catalogue_opened": {"id", "release", "opened_at", "migrations_completed", "schema_generation"},
 }
 
 #: Columns no table may grow. `display_fit` was one once, computed at acquisition
@@ -213,11 +241,11 @@ def _seed(catalogue):
 
 def test_a_catalogue_survives_the_process_that_wrote_it(tmp_path):
     path = tmp_path / "catalogue.sqlite"
-    first = SqliteCatalogue(open_catalogue_file(path))
+    first = SqliteCatalogue(open_catalogue(path))
     moment = _seed(first)
     first.close()
 
-    reopened = SqliteCatalogue(open_catalogue_file(path))
+    reopened = SqliteCatalogue(open_catalogue(path))
     try:
         artwork = reopened.get_artwork("w1")
         assert artwork is not None
@@ -247,12 +275,12 @@ def test_an_instant_round_trips_through_the_file_as_utc(tmp_path):
     string would read back as a different moment on a machine in another zone.
     """
     path = tmp_path / "catalogue.sqlite"
-    catalogue = SqliteCatalogue(open_catalogue_file(path))
+    catalogue = SqliteCatalogue(open_catalogue(path))
     stored = datetime(2026, 3, 14, 15, 9, 26, tzinfo=UTC)
     catalogue.add_artwork(Artwork(id="w1", title="Pi", created_at=stored))
     catalogue.close()
 
-    reopened = SqliteCatalogue(open_catalogue_file(path))
+    reopened = SqliteCatalogue(open_catalogue(path))
     try:
         assert reopened.get_artwork("w1").created_at == stored
     finally:
@@ -362,7 +390,7 @@ def test_a_catalogue_written_by_an_earlier_revision_still_reads(tmp_path):
     path = tmp_path / "catalogue.sqlite"
     moment = _write_legacy_catalogue(path)
 
-    catalogue = SqliteCatalogue(open_catalogue_file(path))
+    catalogue = SqliteCatalogue(open_catalogue(path))
     try:
         hopper = catalogue.get_artist("a1")
         assert (hopper.id, hopper.name, hopper.nationality) == ("a1", "Edward Hopper", "American")
@@ -412,17 +440,55 @@ def test_a_catalogue_written_by_an_earlier_revision_still_reads(tmp_path):
         catalogue.close()
 
 
+def _tables_made_by(schema: str) -> set[str]:
+    """The tables a schema the code declares creates, read from SQLite running it rather than from its text."""
+    connection = sqlite3.connect(":memory:")
+    try:
+        connection.executescript(schema)
+        return {name for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    finally:
+        connection.close()
+
+
 def test_the_file_carries_the_schema_the_backup_path_expects(tmp_path):
+    """Every table the file holds is pinned, column for column, and none is pinned that the file lacks.
+
+    **Exact, and keyed on what the code creates.** The tables are read from a
+    file the store opened, so a table any step creates (the schemas, a
+    migration, the record of the open) is seen; the pipeline's tables, those
+    `DISCOVERY_SCHEMA` creates, are pinned by `test_discovery_store.py`, and
+    which tables those are is asked of SQLite running that schema, never listed
+    here. Everything else is this list's. A subset check
+    (`_EXPECTED_SCHEMA.keys() <= tables`) would pass tables nobody had listed,
+    so a table could arrive with no one answering the migration
+    question for it.
+
+    **A change that adds a column or a table** adds it here, in the entry for
+    its table (a new table, a new entry), in the same commit as its DDL: this
+    test names what to add. A column or table in `DISCOVERY_SCHEMA` goes in
+    `test_discovery_store.py` instead.
+    """
     path = tmp_path / "catalogue.sqlite"
-    catalogue = SqliteCatalogue(open_catalogue_file(path))
+    catalogue = SqliteCatalogue(open_catalogue(path))
     catalogue.close()
 
     connection = sqlite3.connect(path)
     try:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        assert _EXPECTED_SCHEMA.keys() <= tables
-        for table, columns in _EXPECTED_SCHEMA.items():
-            assert {row[1] for row in connection.execute(f"PRAGMA table_info({table})")} == columns
+        held = tables - _tables_made_by(DISCOVERY_SCHEMA)
+        unlisted = sorted(held - _EXPECTED_SCHEMA.keys())
+        assert unlisted == [], f"the file holds tables _EXPECTED_SCHEMA does not list; add an entry for each: {unlisted}"
+        missing = sorted(_EXPECTED_SCHEMA.keys() - held)
+        assert missing == [], f"_EXPECTED_SCHEMA lists tables the file does not hold: {missing}"
+        differing = {
+            table: {
+                "unlisted": sorted(found - columns),
+                "missing": sorted(columns - found),
+            }
+            for table, columns in _EXPECTED_SCHEMA.items()
+            if (found := {row[1] for row in connection.execute(f'PRAGMA table_info("{table}")')}) != columns
+        }
+        assert differing == {}, f"columns differ from _EXPECTED_SCHEMA (list the unlisted; explain the missing): {differing}"
     finally:
         connection.close()
 
@@ -431,12 +497,12 @@ def test_no_table_stores_the_resolution_verdict(tmp_path):
     """Constraint 12, checked against the file rather than against the code.
 
     The verdict depends on panel geometry and mat configuration, both deployment
-    values this plane does not own. A column would be a stored judgement about
+    values the server does not own. A column would be a stored judgement about
     one specific television, and it would go silently wrong the day the
     television changed — which is precisely how it went wrong the first time.
     """
     path = tmp_path / "catalogue.sqlite"
-    SqliteCatalogue(open_catalogue_file(path)).close()
+    SqliteCatalogue(open_catalogue(path)).close()
 
     connection = sqlite3.connect(path)
     try:
@@ -454,7 +520,7 @@ def test_a_fresh_catalogue_carries_one_wall(tmp_path):
     with nowhere to hang anything and no operation able to name a wall.
     """
     path = tmp_path / "catalogue.sqlite"
-    catalogue = SqliteCatalogue(open_catalogue_file(path, wall_name="Living room"))
+    catalogue = SqliteCatalogue(open_catalogue(path, wall_name="Living room"))
     try:
         walls = catalogue.list_walls()
         assert [wall.name for wall in walls] == ["Living room"]
@@ -482,12 +548,12 @@ def test_a_walls_rotation_survives_a_reopen(tmp_path, interval, shuffle):
     and a dropped column would turn either into null; each case catches one.
     """
     path = tmp_path / "catalogue.sqlite"
-    first = SqliteCatalogue(open_catalogue_file(path))
+    first = SqliteCatalogue(open_catalogue(path))
     wall = first.list_walls()[0]
     first.update_wall(replace(wall, rotation_interval_seconds=interval, shuffle=shuffle))
     first.close()
 
-    reopened = SqliteCatalogue(open_catalogue_file(path))
+    reopened = SqliteCatalogue(open_catalogue(path))
     try:
         again = reopened.get_wall(wall.id)
         assert (again.rotation_interval_seconds, again.shuffle) == (interval, shuffle)
@@ -503,7 +569,7 @@ def test_a_second_theme_on_a_wall_is_a_row_that_cannot_be_inserted(tmp_path):
     difference from the partial index this replaced.
     """
     path = tmp_path / "catalogue.sqlite"
-    catalogue = SqliteCatalogue(open_catalogue_file(path))
+    catalogue = SqliteCatalogue(open_catalogue(path))
     try:
         moment = datetime(2026, 8, 12, 9, 30, tzinfo=UTC)
         wall = catalogue.list_walls()[0]
@@ -530,7 +596,7 @@ def test_hanging_a_second_theme_replaces_the_first_rather_than_refusing(tmp_path
     A curator hanging something else is not making a mistake to report; there is
     no take-down-then-hang pair a reader could be caught between.
     """
-    catalogue = SqliteCatalogue(open_catalogue_file(tmp_path / "catalogue.sqlite"))
+    catalogue = SqliteCatalogue(open_catalogue(tmp_path / "catalogue.sqlite"))
     try:
         moment = datetime(2026, 8, 12, 9, 30, tzinfo=UTC)
         wall = catalogue.list_walls()[0]
@@ -552,7 +618,7 @@ def test_two_walls_may_hang_the_same_theme_with_nothing_duplicated(tmp_path):
     A column on the theme can say "on the wall" exactly once; a row per wall says
     it once per wall, over the same theme row.
     """
-    catalogue = SqliteCatalogue(open_catalogue_file(tmp_path / "catalogue.sqlite"))
+    catalogue = SqliteCatalogue(open_catalogue(tmp_path / "catalogue.sqlite"))
     try:
         moment = datetime(2026, 8, 12, 9, 30, tzinfo=UTC)
         first = catalogue.list_walls()[0]
@@ -579,7 +645,7 @@ def test_an_earlier_catalogue_gains_the_tables_it_did_not_have(tmp_path):
     path = tmp_path / "catalogue.sqlite"
     _write_legacy_catalogue(path)
 
-    catalogue = SqliteCatalogue(open_catalogue_file(path))
+    catalogue = SqliteCatalogue(open_catalogue(path))
     try:
         # The rows the older revision wrote are untouched.
         assert catalogue.get_artwork("w1").title == "Nighthawks"
@@ -607,7 +673,7 @@ def test_an_earlier_catalogue_gains_columns_added_to_a_table_it_already_had(tmp_
     path = tmp_path / "catalogue.sqlite"
     _write_legacy_catalogue(path)
 
-    catalogue = SqliteCatalogue(open_catalogue_file(path))
+    catalogue = SqliteCatalogue(open_catalogue(path))
     try:
         # The theme the older revision wrote reads back, and is not hidden —
         # the column's default, which is the correct answer for a theme written
@@ -672,7 +738,7 @@ def test_an_original_written_before_fetch_status_reads_back_as_unrecorded(tmp_pa
     finally:
         connection.close()
 
-    catalogue = SqliteCatalogue(open_catalogue_file(path))
+    catalogue = SqliteCatalogue(open_catalogue(path))
     try:
         held = catalogue.get_original("w1")
         assert held.fetch_status is None, "a pre-column row must not acquire a value nobody recorded"
@@ -690,11 +756,11 @@ def test_widening_survives_the_process_that_did_it(tmp_path):
     path = tmp_path / "catalogue.sqlite"
     _write_legacy_catalogue(path)
 
-    first = SqliteCatalogue(open_catalogue_file(path))
+    first = SqliteCatalogue(open_catalogue(path))
     first.update_theme(replace(first.get_theme("t1"), hidden=True))
     first.close()
 
-    reopened = SqliteCatalogue(open_catalogue_file(path))
+    reopened = SqliteCatalogue(open_catalogue(path))
     try:
         assert reopened.get_theme("t1").hidden is True
     finally:
@@ -734,7 +800,7 @@ def test_a_file_predating_a_column_opens_when_the_schema_indexes_that_column(tmp
     schema, not just a column.
 
     Found against the wall's own catalogue, where `spend_records` gained
-    `conversation_turn_id` together with an index over it, and the curation plane
+    `conversation_turn_id` together with an index over it, and the server
     then refused to start on a deployment that had been running for months.
     """
     path = tmp_path / "catalogue.sqlite"
@@ -800,7 +866,7 @@ def test_the_file_itself_refuses_a_second_wall_of_the_same_name(tmp_path):
     The one rule about walls that is a uniqueness constraint rather than a key:
     the id is the identity, and the name is what a curator reads.
     """
-    catalogue = SqliteCatalogue(open_catalogue_file(tmp_path / "catalogue.sqlite", wall_name="Living room"))
+    catalogue = SqliteCatalogue(open_catalogue(tmp_path / "catalogue.sqlite", wall_name="Living room"))
     try:
         moment = datetime(2026, 8, 12, 9, 30, tzinfo=UTC)
 
@@ -812,7 +878,7 @@ def test_the_file_itself_refuses_a_second_wall_of_the_same_name(tmp_path):
 
 def test_the_file_itself_refuses_a_zero_byte_original(tmp_path):
     """A zero-length file is the 2024 pipeline's known download failure."""
-    catalogue = SqliteCatalogue(open_catalogue_file(tmp_path / "catalogue.sqlite"))
+    catalogue = SqliteCatalogue(open_catalogue(tmp_path / "catalogue.sqlite"))
     try:
         moment = datetime(2026, 7, 27, 9, 30, tzinfo=UTC)
         catalogue.add_artwork(Artwork(id="w1", title="Nighthawks", created_at=moment))
@@ -846,7 +912,7 @@ def test_the_file_itself_refuses_a_zero_byte_original(tmp_path):
 
 
 def test_the_file_itself_refuses_a_second_current_mat_colour(tmp_path):
-    catalogue = SqliteCatalogue(open_catalogue_file(tmp_path / "catalogue.sqlite"))
+    catalogue = SqliteCatalogue(open_catalogue(tmp_path / "catalogue.sqlite"))
     try:
         moment = datetime(2026, 7, 27, 9, 30, tzinfo=UTC)
         catalogue.add_artwork(Artwork(id="w1", title="Nighthawks", created_at=moment))

@@ -16,24 +16,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
+from arrt.defaults import MANIFEST_V2_FILENAME_TEMPLATE, manifest_v2_path_in
 from arrt.library.facade import PlayableWork
 from arrt.programming.manifest.builder import media_document
 from arrt.programming.schedule import Schedule, Slot
 
-log = logging.getLogger(__name__)
+#: Re-exported from `arrt.defaults`, where they are declared: importing them from here gives the same object.
+__all__ = ["MANIFEST_V2_FILENAME_TEMPLATE", "manifest_v2_path_in"]
 
-#: One file per wall under `ART_ROOT`, named by the wall's id. Not configurable:
-#: the server and its tools have to agree where it is. One file per wall rather
-#: than one carrying every wall, so a rewrite for one room changes no other
-#: room's bytes, and so no other room's ETag.
-MANIFEST_V2_FILENAME_TEMPLATE: Final[str] = "theme-manifest-{wall_id}.v2.json"
+log = logging.getLogger(__name__)
 
 SCHEMA_MAJOR: Final[int] = 2
 SCHEMA_MINOR: Final[int] = 0
-
-
-def manifest_v2_path_in(art_root: Path, wall_id: str) -> Path:
-    return art_root / MANIFEST_V2_FILENAME_TEMPLATE.format(wall_id=wall_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,10 +79,15 @@ class Feed:
             raise ValueError(f"The feed names works it does not carry: {', '.join(sorted(missing))}.")
 
 
-def as_document(feed: Feed) -> dict[str, Any]:
+def as_document(feed: Feed, *, generated_at: datetime) -> dict[str, Any]:
+    """The feed as the document a Player reads, stamped with the instant its publisher decided it for.
+
+    The instant is the caller's (`FeedPublisher._now`), so one act's feeds carry
+    one `generated_at`, and a clock handed to the publisher is what every feed says.
+    """
     document: dict[str, Any] = {
         "schema": {"major": SCHEMA_MAJOR, "minor": SCHEMA_MINOR},
-        "generated_at": datetime.now(UTC).isoformat(),
+        "generated_at": generated_at.isoformat(),
         "playlist": {"id": feed.playlist_id, "name": feed.playlist_name},
     }
     if feed.settings:
@@ -130,7 +129,7 @@ class Published:
     #: The entry of each work the schedule names, keyed by id. The schedule's
     #: works only: a work the scene or staging alone names is not part of the
     #: wall's cycle, nor a work another wall shares with it, and every writer
-    #: derives the control layer afresh (`DisplayService._control_layer`).
+    #: derives the control layer afresh (`FeedPublisher._control_layer`, `programming/feeds.py`).
     works: Mapping[str, dict[str, Any]]
     #: The feed's presentation defaults as published, so a patch keeps them.
     settings: Mapping[str, Any] = field(default_factory=dict)
@@ -169,6 +168,15 @@ def read_published(path: Path) -> Published | None:
     except (OSError, json.JSONDecodeError) as exc:
         log.warning("The major 2 manifest at %s cannot be read (%s); the next publish replaces it.", path, exc)
         return None
+    return published_from(document, where=path)
+
+
+def published_from(document: dict[str, Any], *, where: Path | str) -> Published | None:
+    """A major 2 document read back, as `read_published` reads one from its file; `where` names it in the log.
+
+    Separate so a feed decided in a transaction that has not yet written it
+    (`FeedPublisher.published`, `programming/feeds.py`) is read exactly as the file it becomes.
+    """
     try:
         schedule = document["schedule"]
         slots = tuple(
@@ -187,7 +195,7 @@ def read_published(path: Path) -> Published | None:
             control_works={work_id: entry for work_id, entry in document["works"].items() if work_id not in scheduled},
         )
     except (KeyError, TypeError, ValueError) as exc:
-        log.warning("The major 2 manifest at %s is not one this server wrote (%s); the next publish replaces it.", path, exc)
+        log.warning("The major 2 manifest at %s is not one this server wrote (%s); the next publish replaces it.", where, exc)
         return None
 
 

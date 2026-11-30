@@ -16,13 +16,13 @@ the published feed, and a hang whose feed cannot be written is not recorded.
 import hashlib
 import json
 import logging
-from datetime import UTC, datetime
 
 import pytest
 
+from arrt import clock as ambient
 from arrt.library.services.catalogue import CatalogueService
 from arrt.persistence.records import FetchStatus, RenditionKind, ThemeMembership
-from arrt.programming import display as display_module
+from arrt.programming import feeds as feeds_module
 from arrt.services.errors import ServiceError
 
 
@@ -341,7 +341,7 @@ def test_a_second_start_finds_nothing_to_do_and_says_so(store, services, ready_w
 
 
 def test_startup_publishes_the_hung_themes_feed_for_a_wall_that_has_none(services, ready_work, hung, wall_id, wall_settings):
-    """A wall with a theme hung and no feed, as the wave 4g upgrade left one: it shows nothing new until it has one."""
+    """A wall with a theme hung and no feed, as an upgrade can leave one: it shows nothing new until it has one."""
     works = [ready_work(title="Nighthawks"), ready_work(title="Automat")]
     hung(wall_id, *works)
     wall_settings.manifest_v2_path(wall_id).unlink()
@@ -432,9 +432,7 @@ def test_a_step_publishes_no_work_the_feed_does_not_carry(store, display, ready_
     theme = hung(wall_id, ready_work(title="Nighthawks"))
     before = _entry_ids(wall_settings, wall_id)
     # Written around the service, as a membership whose follow-up a crash lost.
-    store.add_membership(
-        ThemeMembership(theme_id=theme.id, artwork_id=ready_work(title="Automat").id, added_at=datetime.now(UTC))
-    )
+    store.add_membership(ThemeMembership(theme_id=theme.id, artwork_id=ready_work(title="Automat").id, added_at=ambient.now()))
 
     display.step_display(wall_id)
 
@@ -458,7 +456,7 @@ def test_a_step_that_cannot_reach_the_wall_leaves_the_feed_as_it_was(
     def full_disk(path, document):
         raise OSError("No space left on device")
 
-    monkeypatch.setattr(display_module, "write_atomically", full_disk)
+    monkeypatch.setattr(feeds_module, "write_atomically", full_disk)
     with pytest.raises(OSError, match="No space left on device"):
         display.step_display(wall_id)
 
@@ -469,7 +467,7 @@ def test_a_step_that_cannot_reach_the_wall_leaves_the_feed_as_it_was(
 
 
 def test_a_hang_whose_manifest_cannot_be_written_is_not_recorded(display, ready_work, hung, wall_id, monkeypatch):
-    """The catalogue must not name a theme the wall is not showing (backlog #35)."""
+    """The catalogue must not name a theme the wall is not showing."""
     first = hung(wall_id, ready_work(title="Nighthawks"))
     second = display.add_theme(name="Daylight")
     display.add_to_theme(theme_id=second.id, artwork_id=ready_work(title="Automat").id)
@@ -477,7 +475,7 @@ def test_a_hang_whose_manifest_cannot_be_written_is_not_recorded(display, ready_
     def full_disk(path, document):
         raise OSError("No space left on device")
 
-    monkeypatch.setattr(display_module, "write_atomically", full_disk)
+    monkeypatch.setattr(feeds_module, "write_atomically", full_disk)
     with pytest.raises(OSError, match="No space left on device"):
         display.activate_theme(second.id, wall_id=wall_id)
 
@@ -504,7 +502,7 @@ def test_an_edit_whose_feed_cannot_be_written_is_refused_whole(display, ready_wo
         "remove": lambda: display.remove_from_theme(theme_id=theme.id, artwork_id=work.id),
         "remove_many": lambda: display.remove_works_from_theme(theme_id=theme.id, artwork_ids=[work.id]),
     }[act]
-    monkeypatch.setattr(display_module, "write_atomically", full_disk)
+    monkeypatch.setattr(feeds_module, "write_atomically", full_disk)
     with pytest.raises(OSError, match="No space left on device"):
         edit()
 
@@ -524,7 +522,7 @@ def test_a_hang_that_is_refused_before_writing_changes_nothing(display, wall_id)
 
 
 def test_a_feed_whose_slots_are_malformed_is_left_for_the_next_sync(display, ready_work, hung, wall_id, wall_settings):
-    """Reconciliation runs before the plane serves, so a bad slot must not stop it starting."""
+    """Reconciliation runs before the server serves, so a bad slot must not stop it starting."""
     hung(wall_id, ready_work())
     document = _published(wall_settings, wall_id)
     document["schedule"]["slots"].append("not a slot")
@@ -544,7 +542,7 @@ def test_a_start_that_cannot_rewrite_a_manifest_still_serves(
     def full_disk(path, document):
         raise OSError("No space left on device")
 
-    monkeypatch.setattr(display_module, "write_atomically", full_disk)
+    monkeypatch.setattr(feeds_module, "write_atomically", full_disk)
     with caplog.at_level(logging.ERROR, logger="arrt.services.container"):
         services.reconcile()
 
@@ -591,7 +589,7 @@ def test_a_new_master_points_the_published_feed_at_the_new_bytes(
     theme = hung(wall_id, work)
     before = _published(wall_settings, wall_id)
     waiting = ready_work(title="Automat")
-    store.add_membership(ThemeMembership(theme_id=theme.id, artwork_id=waiting.id, added_at=datetime.now(UTC)))
+    store.add_membership(ThemeMembership(theme_id=theme.id, artwork_id=waiting.id, added_at=ambient.now()))
 
     decodable_jpeg(target, width=400, height=300, color=(200, 40, 40))
     service.record_rendition(

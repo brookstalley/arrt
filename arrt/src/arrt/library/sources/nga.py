@@ -61,6 +61,7 @@ from arrt.library.sources import (
     ImageQueryUnanswerable,
     ImageSearchFailure,
     ItemId,
+    OutgoingRequest,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -68,6 +69,7 @@ from arrt.library.sources import (
     SourceContext,
     SourceParts,
     SourcePlugin,
+    TellFetch,
 )
 
 log = logging.getLogger(__name__)
@@ -102,8 +104,8 @@ _STATE_FILENAME: Final[str] = "state.json"
 
 #: What reading the state file raises when it is missing or not JSON. A named
 #: tuple rather than `except OSError, ValueError:` because the root suite's seam
-#: guards parse this plane's source on Python 3.12, which cannot read the
-#: unparenthesised form this plane's formatter writes (backlog #166).
+#: guards parse the server's source on Python 3.12, which cannot read the
+#: unparenthesised form the server's formatter writes.
 _UNREADABLE_STATE: Final[tuple[type[Exception], ...]] = (OSError, ValueError)
 
 
@@ -433,7 +435,8 @@ class NgaCatalogue:
             for row in _rows(self._path(_OBJECTS)):
                 number = _number(row.get("objectid"))
                 entry = index.get(number) if number is not None else None
-                if entry is not None:
+                # `entry` is None when `number` is, so the second test only tells the checker so.
+                if entry is not None and number is not None:
                     index[number] = entry._replace(title=_text(row.get("title")), attribution=_text(row.get("attribution")))
         except (OSError, EOFError, csv.Error, UnicodeDecodeError) as exc:
             raise ImageSearchFailure(f"NGA's open data on disk could not be read: {exc}") from exc
@@ -454,7 +457,9 @@ def _writer(raw: BinaryIO, *, compress: bool) -> Iterator[Callable[[bytes], obje
     if not compress:
         yield raw.write
         return
-    with gzip.GzipFile(fileobj=raw, mode="wb") as zipped:
+    # A fixed modification time in the header, which nothing reads: left to itself gzip stamps the clock, so
+    # the same download is the same bytes, and a test that writes one reads no clock.
+    with gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as zipped:
         yield zipped.write
 
 
@@ -689,7 +694,9 @@ def _create(context: SourceContext) -> SourceParts | Declined:
             "this Arrt gives plugins no directory of their own (source interface 1.2), "
             "and the NGA is read from a copy of its open data kept there"
         )
-    catalogue = NgaCatalogue(directory=directory, user_agent=context.user_agent)
+    # Every client on the host's transport, so what this plugin reads is told as
+    # its label says (`tells`): today, nothing.
+    catalogue = NgaCatalogue(directory=directory, user_agent=context.user_agent, transport=context.transport)
     reader = NgaReader(catalogue=catalogue)
     if context.registry is None:
         return SourceParts(reader=reader)
@@ -697,11 +704,24 @@ def _create(context: SourceContext) -> SourceParts | Declined:
         catalogue=catalogue,
         registry=context.registry,
         user_agent=context.user_agent,
+        transport=context.transport,
         preview_max_bytes=context.preview_max_bytes,
     )
     return SourceParts(finder=finder, reader=reader)
 
 
+def tells(_request: OutgoingRequest) -> TellFetch | None:
+    """Nothing this plugin reads is told, for now.
+
+    **The open data's two CSV files are not told** until Heresay settles how a
+    CSV is kept (Heresay #47): each is a table of the whole collection, not one
+    record. They are the only text this plugin reads; its previews and images
+    are not text. The label is here, answering nothing, so the decision
+    has one place to change when Heresay can take them.
+    """
+    return None
+
+
 #: What the `nga` entry point names. Written for interface major 1 as a literal,
 #: as a plugin outside this repository would write it.
-PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims)
+PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims, tells=tells)

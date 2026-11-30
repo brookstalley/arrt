@@ -24,6 +24,7 @@ asked; the index catches the case where some path forgets to, and its message
 names only the table.
 """
 
+import statistics
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any, Final
@@ -39,18 +40,23 @@ from arrt.persistence.adapter import (
     to_money,
 )
 from arrt.persistence.discovery_records import (
+    SEARCHES_COUNTED,
     Affinity,
     AffinityDerivation,
     AffinitySentiment,
     CandidateImage,
     CandidateWork,
+    CostStatus,
     DiscoveryRun,
     InitiatedBy,
     ResolutionStatus,
     ResolveRunWork,
     RunKind,
     RunStatus,
+    SearchOutcome,
+    SearchTally,
     Sighting,
+    SourceSearch,
     SourceYield,
     SpendCategory,
     SpendRecord,
@@ -284,7 +290,14 @@ CREATE TABLE IF NOT EXISTS spend_records (
     -- Decimal text rather than a REAL. This column is money, and SQLite's only
     -- numeric types are integers and IEEE doubles.
     cost_usd          TEXT NOT NULL,
-    occurred_at       TEXT NOT NULL
+    occurred_at       TEXT NOT NULL,
+    -- `known` or `unknown` (`CostStatus`): whether cost_usd is the provider's
+    -- figure, or 0 for a call sent that never said what it cost. A column of its
+    -- own because cost_usd is NOT NULL, and a widening cannot make it nullable.
+    -- The default is what reaches a file written before this column: those
+    -- rows are the provider's own figures, and an older release writing a row
+    -- here names no status and gets the same.
+    cost_status       TEXT NOT NULL DEFAULT 'known'
 );
 
 CREATE INDEX IF NOT EXISTS spend_records_by_time ON spend_records(occurred_at);
@@ -352,6 +365,34 @@ CREATE TABLE IF NOT EXISTS run_citations (
     position          INTEGER NOT NULL,
     PRIMARY KEY (discovery_run_id, url)
 );
+
+-- The newest search of each work at each source (`SourceSearch`): when phase 2
+-- asked, what the source said, and whether its answer came after the run stopped
+-- waiting. A new table, so `CREATE TABLE IF NOT EXISTS` reaches a file written
+-- before it, and a release from before it ignores it. Keyed by the work and the
+-- source's name, never by a URL: a second search of the work at that source
+-- replaces the first. Candidate works are never deleted, so nothing cascades.
+CREATE TABLE IF NOT EXISTS source_searches (
+    candidate_work_id  TEXT NOT NULL REFERENCES candidate_works(id),
+    provider           TEXT NOT NULL,
+    asked_at           TEXT NOT NULL,
+    outcome            TEXT NOT NULL,
+    answered_at        TEXT,
+    images             INTEGER NOT NULL,
+    late               INTEGER NOT NULL,
+    PRIMARY KEY (candidate_work_id, provider)
+);
+
+-- Status counts each source's newest searches on every page: an index in the
+-- order it reads them, holding every column it counts, so it reads that many
+-- entries of the index and never the rows, however many works were searched.
+-- It holds `images` for the hit rate, which the index before it,
+-- `source_searches_by_provider`, did not: that one is dropped, as an index
+-- holds nothing the table does not, and a release that still declares it
+-- builds it again on its own open.
+DROP INDEX IF EXISTS source_searches_by_provider;
+CREATE INDEX IF NOT EXISTS source_searches_counted
+    ON source_searches(provider, asked_at, outcome, answered_at, images);
 """
 
 #: The join's own key. A work appears at most once per resolve run.
@@ -362,6 +403,24 @@ _SIGHTING_KEY: Final[tuple[str, ...]] = ("wikidata_qid", "url")
 
 #: One row per page per run: a search that cited a page twice read it once.
 _CITATION_KEY: Final[tuple[str, ...]] = ("discovery_run_id", "url")
+
+#: One row per work per source: the newest search replaces the one before it.
+_SEARCH_KEY: Final[tuple[str, ...]] = ("candidate_work_id", "provider")
+
+#: One source's newest `SEARCHES_COUNTED` searches, what it said to each and
+#: when, for `search_tallies` to count. Bound by the source and a LIMIT, so it
+#: reads that many entries of `source_searches_counted` and no more. Rows rather
+#: than sums because a median is not a sum: one statement still, so the counts
+#: and the latencies are of one reading.
+_SEARCH_TALLIES: Final[str] = """
+SELECT outcome, asked_at, answered_at, images FROM source_searches
+ WHERE provider = ? ORDER BY asked_at DESC LIMIT ?
+"""
+
+#: The outcomes counted as answers: any of the three that are neither "could not be asked" nor "owed".
+_ANSWERS: Final[frozenset[str]] = frozenset(
+    str(outcome) for outcome in (SearchOutcome.ANSWERED, SearchOutcome.DECLINED, SearchOutcome.LINK_GONE)
+)
 
 #: Newest first: a run list is a history, and the run someone is asking about is
 #: almost always the last one.
@@ -415,6 +474,10 @@ class SqliteDiscovery(TableAdapter):
         if kind is not None:
             filters["kind"] = str(kind)
         return self._list("discovery_runs", filters or None, _BY_START, _run)
+
+    def latest_run_of_watch(self, watch_id: str) -> DiscoveryRun | None:
+        rows, _ = self._store.select_page("discovery_runs", order_by=_BY_START, filters={"watch_id": watch_id}, limit=1)
+        return _run(rows[0]) if rows else None
 
     # -- candidate works ------------------------------------------------------
 
@@ -648,6 +711,25 @@ class SqliteDiscovery(TableAdapter):
         )
         return [Sighting(wikidata_qid=row["wikidata_qid"], url=row["url"]) for row in rows]
 
+    # -- searches ---------------------------------------------------------------
+
+    def record_search(self, search: SourceSearch) -> None:
+        self._store.upsert("source_searches", _search_row(search), pk=_SEARCH_KEY, on_conflict="update")
+
+    def searches_of(self, candidate_work_id: str) -> Mapping[str, SourceSearch]:
+        rows = self._store.scan("source_searches", {"candidate_work_id": candidate_work_id})
+        return {row["provider"]: _search(row) for row in rows}
+
+    def search_tallies(self, providers: Sequence[str]) -> Mapping[str, SearchTally]:
+        found: dict[str, SearchTally] = {}
+        # One statement per source, each its own: the sources' counts need not
+        # agree with one another, so no read scope holds the store between them.
+        for provider in dict.fromkeys(providers):
+            rows = self._store.select_rows(_SEARCH_TALLIES, (provider, SEARCHES_COUNTED))
+            if rows:
+                found[provider] = _tally(provider, rows)
+        return found
+
     # -- citations --------------------------------------------------------------
 
     def add_run_citations(self, run_id: str, urls: Sequence[str]) -> None:
@@ -742,6 +824,7 @@ def _spend_row(record: SpendRecord) -> dict[str, Any]:
         "units": record.units,
         "cost_usd": to_money(record.cost_usd),
         "occurred_at": to_iso(record.occurred_at),
+        "cost_status": str(record.cost_status),
     }
 
 
@@ -902,6 +985,7 @@ def _spend(row: Mapping[str, Any]) -> SpendRecord:
         input_tokens=row["input_tokens"],
         output_tokens=row["output_tokens"],
         units=row["units"],
+        cost_status=CostStatus(row["cost_status"]),
     )
 
 
@@ -917,6 +1001,58 @@ def _affinity(row: Mapping[str, Any]) -> Affinity:
         updated_at=require_datetime(row["updated_at"], "updated_at"),
         rationale=row["rationale"],
         artist_id=row["artist_id"],
+    )
+
+
+def _search_row(search: SourceSearch) -> dict[str, Any]:
+    return {
+        "candidate_work_id": search.candidate_work_id,
+        "provider": search.provider,
+        "asked_at": to_iso(search.asked_at),
+        "outcome": str(search.outcome),
+        "answered_at": to_iso(search.answered_at),
+        "images": search.images,
+        "late": int(search.late),
+    }
+
+
+def _tally(provider: str, rows: Sequence[Mapping[str, Any]]) -> SearchTally:
+    """What one source's newest searches came to, from the rows `_SEARCH_TALLIES` reads.
+
+    An answer the record holds no arrival time for is counted as answered and
+    left out of the latency, as `MAX` left it out of the last answer: the
+    record's own type allows one, and Status must not refuse to read over it.
+    """
+    answers = [row for row in rows if row["outcome"] in _ANSWERS]
+    latencies = []
+    arrivals = []
+    for row in answers:
+        arrived = from_iso(row["answered_at"])
+        if arrived is not None:
+            arrivals.append(arrived)
+            latencies.append((arrived - require_datetime(row["asked_at"], "asked_at")).total_seconds())
+    return SearchTally(
+        provider=provider,
+        searched=len(rows),
+        answered=len(answers),
+        unasked=sum(row["outcome"] == SearchOutcome.UNREACHABLE for row in rows),
+        owed=sum(row["outcome"] == SearchOutcome.OWED for row in rows),
+        last_answered_at=max(arrivals, default=None),
+        last_asked_at=max(require_datetime(row["asked_at"], "asked_at") for row in rows),
+        with_images=sum(row["images"] > 0 for row in answers),
+        median_latency_seconds=statistics.median(latencies) if latencies else None,
+    )
+
+
+def _search(row: Mapping[str, Any]) -> SourceSearch:
+    return SourceSearch(
+        candidate_work_id=row["candidate_work_id"],
+        provider=row["provider"],
+        asked_at=require_datetime(row["asked_at"], "asked_at"),
+        outcome=SearchOutcome(row["outcome"]),
+        answered_at=from_iso(row["answered_at"]),
+        images=row["images"],
+        late=bool(row["late"]),
     )
 
 

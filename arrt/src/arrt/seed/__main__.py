@@ -18,7 +18,7 @@ from pathlib import Path
 from arrt import logs
 from arrt.config import Settings
 from arrt.library.services.catalogue import CatalogueService
-from arrt.persistence.file import open_catalogue_file
+from arrt.persistence.file import open_configured_catalogue
 from arrt.persistence.sqlite import SqliteCatalogue
 from arrt.seed.ingest import SeedReport, seed_catalogue
 from arrt.seed.legacy import LegacyIndexError, read_index
@@ -27,7 +27,7 @@ from arrt.seed.legacy import LegacyIndexError, read_index
 def main(argv: list[str] | None = None) -> int:
     """Read the index, seed the catalogue, print what happened."""
     # The same shape the serving entry point installs. Two entry points into one
-    # plane emitting two log formats is a journal that has to be read two ways,
+    # server emitting two log formats is a journal that has to be read two ways,
     # and the one that ingests the whole 2024 corpus is not the one to leave out.
     logs.configure(level=logging.INFO)
     parser = argparse.ArgumentParser(prog="python -m arrt.seed", description=__doc__.splitlines()[0])
@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     settings.art_root.mkdir(parents=True, exist_ok=True)
-    catalogue_file = open_catalogue_file(settings.catalogue_path, wall_name=settings.wall_name)
+    catalogue_file = open_configured_catalogue(settings)
     try:
         # The catalogue service and nothing else: seeding writes works, artists,
         # sources, images and mats, and touches neither discovery state nor any

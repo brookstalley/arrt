@@ -2,7 +2,7 @@
 
 **Membership in a wall's feed IS catalogue readiness.** Readiness is the
 Library's judgement, asked through `arrt.library.facade` at build time, and
-the display plane sees only the works it passed.
+the Player sees only the works it passed.
 
 **The cost of that design is paid here, in full.** A work can sit in a theme and
 never reach the wall. Silence is this product's characteristic failure, so this
@@ -15,15 +15,15 @@ rename is atomic within a filesystem, so a reader never observes a half-written
 one. The feed itself is spelled by `v2.py`.
 """
 
+import io
 import json
-import os
-import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
+from arrt import atomic
 from arrt.counting import agree, agree_partitive, counted
 from arrt.library.facade import Media, PlayableWork, Unplayable, UnplayableReason
 from arrt.persistence.records import Theme, Wall
@@ -153,7 +153,10 @@ class ManifestBuild:
             # were fixed together: taking one and leaving the other makes this
             # method correct when a theme has exclusions and wrong when it does
             # not, which is the harder of the two to notice.
-            return f"All {counted(self.considered, 'work')} in this theme {agree(self.considered, 'is', 'are')} on the wall."
+            if self.considered == 1:
+                # "All 1 work" is no sentence a person says.
+                return "The one work in this theme is on the wall."
+            return f"All {counted(self.considered, 'work')} in this theme are on the wall."
         # A partitive, so the verb agrees with the numerator: "1 of 3 works in
         # this theme **is** on the wall". `considered` is the count printed
         # immediately before the verb, which is why keying `agree` on it read
@@ -189,26 +192,21 @@ def media_document(media: Media) -> dict[str, Any]:
 def write_atomically(path: Path, document: dict[str, Any]) -> None:
     """Replace the manifest in one step, so no reader ever sees a partial one.
 
-    The temp file is created in the destination's own directory because
-    `os.replace` is only atomic within a filesystem, and the obvious temp
-    location is frequently a different one.
+    `atomic.write_with` stages it beside the destination, syncs it and renames
+    it over the old one, so a reader polling this path is handed the previous
+    document whole or the new one whole, never a truncated one that parses as
+    invalid JSON rather than as absent.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            json.dump(document, stream, indent=2, ensure_ascii=False)
-            stream.write("\n")
-            # The rename below publishes whatever is in the file. Without this the
-            # bytes may still be in a buffer, and a reader would be handed a
-            # truncated document that parses as invalid JSON rather than as absent.
-            stream.flush()
-            os.fsync(stream.fileno())
-        Path(temporary).replace(path)
-    except BaseException:  # prawduct:allow prawduct/broad-except -- cleanup-and-reraise; the temp file must go on any exit
-        # Wider than `Exception` deliberately, and it swallows nothing: a
-        # `KeyboardInterrupt` or an early close leaves this body just as surely
-        # as an error does, and each one would strand a `.theme-manifest-….v2.json.*`
-        # file beside the real manifest. The same exception continues.
-        Path(temporary).unlink(missing_ok=True)
-        raise
+
+    def fill(handle: BinaryIO) -> None:
+        text = io.TextIOWrapper(handle, encoding="utf-8")
+        try:
+            json.dump(document, text, indent=2, ensure_ascii=False)
+            text.write("\n")
+        finally:
+            # Handed back rather than closed, on every exit: the writer owns the
+            # handle, syncs it, and removes it after a failure, and a wrapper
+            # left to the collector would close it under the writer.
+            text.detach()
+
+    atomic.write_with(path, fill)

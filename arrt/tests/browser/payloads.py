@@ -11,8 +11,10 @@ threading half a dozen builder fixtures through every signature would say
 nothing the import does not.
 """
 
+from datetime import UTC, datetime
 from decimal import Decimal
 
+from arrt.http import api as http_api
 from arrt.http.models import (
     AffinityListOut,
     AffinityOut,
@@ -34,15 +36,22 @@ from arrt.http.models import (
     RunTallyOut,
     RunViewOut,
     SearchUsageOut,
+    SpendByCategoryOut,
+    SpendHistoryOut,
+    SpendMonthOut,
+    SpendOnGetOut,
     SpendOut,
     ThemeDetailOut,
     ThemeOut,
+    UnknownCostCallOut,
     VerdictOut,
     WorkOut,
     WorkPageOut,
 )
+from arrt.library.services.discovery import SpendTotal
 from arrt.library.services.quality import Fit
 from arrt.library.services.spending import cost_tier
+from arrt.library.sources.loading import PluginIdentity, PluginPart, PluginReading, PluginState
 from arrt.persistence.discovery_records import (
     AffinityDerivation,
     AffinitySentiment,
@@ -51,10 +60,12 @@ from arrt.persistence.discovery_records import (
     ResolutionStatus,
     RunKind,
     RunStatus,
+    SearchTally,
     Verdict,
     WorkProvenance,
 )
 from arrt.persistence.records import ArtworkStatus, VocabularyKind
+from arrt.services.health import SourceHealth
 
 
 def a_catalogue_work(**overrides) -> WorkOut:
@@ -125,8 +136,14 @@ def a_facet_group(kind, options, *, total_values=None, truncated=False) -> Facet
     )
 
 
-def a_run(**overrides) -> RunOut:
-    """A run, defaulting to one stopped at the approval gate."""
+def a_run(*, unknown_cost_calls: int = 0, **overrides) -> RunOut:
+    """A run, defaulting to one stopped at the approval gate.
+
+    Its `summary` is derived as `DiscoveryService.run_summary` derives it, from
+    `actual_cost_usd` and the count of its own calls whose cost is unknown
+    (`unknown_cost_calls`, none by default), so a fixture cannot word a figure
+    the server would not.
+    """
     fields = {
         "run_id": "run-under-test",
         "kind": RunKind.DISCOVERY.value,
@@ -146,7 +163,12 @@ def a_run(**overrides) -> RunOut:
         "end_reason": None,
         "watch_id": None,
     }
-    return RunOut(**(fields | overrides))
+    fields |= overrides
+    actual = fields["actual_cost_usd"]
+    fields.setdefault(
+        "summary", None if actual is None else SpendTotal(cost_usd=Decimal(actual), unknown_calls=unknown_cost_calls).words
+    )
+    return RunOut(**fields)
 
 
 def fields_offered(overrides) -> bool:
@@ -386,8 +408,13 @@ def a_spend(**overrides) -> dict:
         "run_id": "run-under-test",
         "year": None,
         "month": None,
+        "unknown_cost_calls": 0,
     }
-    return SpendOut(**(fields | overrides)).model_dump(mode="json")
+    fields |= overrides
+    # Derived, never passed, as the server derives it: a fixture free to word the
+    # figure could show a sentence no server would say.
+    fields["summary"] = SpendTotal(cost_usd=Decimal(fields["cost_usd"]), unknown_calls=fields["unknown_cost_calls"]).words
+    return SpendOut(**fields).model_dump(mode="json")
 
 
 def an_affinity(value="Agnes Martin", **overrides) -> AffinityOut:
@@ -468,3 +495,118 @@ def a_look(qid, sources=(), pictures=(), *, state=None, note=None, held=()) -> d
         sources=list(sources),
         pictures=list(pictures),
     ).model_dump()
+
+
+def _spent(cost_usd, unknown_cost_calls) -> str:
+    """The server's sentence for a figure, from the service's own function and never typed here."""
+    return SpendTotal(cost_usd=Decimal(cost_usd), unknown_calls=unknown_cost_calls).words
+
+
+def a_category_spend(category="discovery_tokens", *, calls=1, cost_usd="0.0213", unknown_cost_calls=0) -> SpendByCategoryOut:
+    """One row of `GET /api/spend`'s `categories`: what one kind of spending cost in a month."""
+    return SpendByCategoryOut(
+        category=category,
+        calls=calls,
+        cost_usd=cost_usd,
+        unknown_cost_calls=unknown_cost_calls,
+        summary=_spent(cost_usd, unknown_cost_calls),
+    )
+
+
+def a_get_spend(
+    run_id="run-under-test",
+    *,
+    kind="discovery",
+    intent="Something by Dalí",
+    watch_id=None,
+    started_at="2026-11-05T10:00:00+00:00",
+    calls=1,
+    cost_usd="0.0213",
+    unknown_cost_calls=0,
+) -> SpendOnGetOut:
+    """One row of `GET /api/spend`'s `gets`: what one Get spent itself in a month."""
+    return SpendOnGetOut(
+        run_id=run_id,
+        kind=kind,
+        intent=intent,
+        watch_id=watch_id,
+        started_at=started_at,
+        calls=calls,
+        cost_usd=cost_usd,
+        unknown_cost_calls=unknown_cost_calls,
+        summary=_spent(cost_usd, unknown_cost_calls),
+    )
+
+
+def an_unknown_call(
+    spend_id="spend-1", *, category="discovery_tokens", occurred_at="2026-11-05T10:01:00+00:00", model_id="the-model", run_id=None
+) -> UnknownCostCallOut:
+    """One row of `GET /api/spend`'s `unknown_calls`: a call sent that never said what it cost."""
+    return UnknownCostCallOut(spend_id=spend_id, category=category, occurred_at=occurred_at, model_id=model_id, run_id=run_id)
+
+
+def a_spend_month(year=2026, month=11, *, categories=(), gets=(), unknown_calls=()) -> SpendMonthOut:
+    """One month of `GET /api/spend`: its total is its categories', in the server's sentence, as the server sums it.
+
+    The unknown calls listed must be the ones the categories count, so a month
+    that lists two and counts one cannot be built: no server says it.
+    """
+    cost = sum((Decimal(each.cost_usd) for each in categories), Decimal(0))
+    unknown = sum(each.unknown_cost_calls for each in categories)
+    assert len(unknown_calls) == unknown, f"the categories count {unknown} unknown calls and the month lists {len(unknown_calls)}"
+    return SpendMonthOut(
+        year=year,
+        month=month,
+        cost_usd=str(cost),
+        unknown_cost_calls=unknown,
+        summary=_spent(cost, unknown),
+        categories=list(categories),
+        gets=list(gets),
+        unknown_calls=list(unknown_calls),
+    )
+
+
+def a_spend_history(*months, older_months=0) -> dict:
+    """`GET /api/spend`: the months newest first; with none given, the current month with nothing spent in it."""
+    return SpendHistoryOut(months=list(months) or [a_spend_month()], older_months=older_months).model_dump(mode="json")
+
+
+def a_searched_source(
+    name="artic",
+    *,
+    searched,
+    answered,
+    with_images,
+    median_latency_seconds,
+    faults=0,
+    unasked=0,
+    owed=0,
+) -> dict:
+    """One loaded source as `GET /api/health`'s `sources` carries it, with what the search record says of it.
+
+    Through the route's own projection (`_source_plugin`) over a `SearchTally`,
+    so every search field, and the sentence they change, is the server's.
+    """
+    reading = PluginReading(
+        name=name,
+        state=PluginState.LOADED,
+        reason=None,
+        faults=faults,
+        last_fault_at=datetime(2026, 10, 3, 12, 0, tzinfo=UTC) if faults else None,
+        last_fault="KeyError: 'x'" if faults else None,
+        identity=PluginIdentity(
+            distribution="arrt", version="0.3.0", api_major=1, provides=(PluginPart.FINDS_IMAGES, PluginPart.READS)
+        ),
+    )
+    tally = SearchTally(
+        provider=name,
+        searched=searched,
+        answered=answered,
+        unasked=unasked,
+        owed=owed,
+        last_answered_at=datetime(2026, 10, 3, 11, 0, tzinfo=UTC) if answered else None,
+        with_images=with_images,
+        median_latency_seconds=median_latency_seconds,
+    )
+    health = SourceHealth(reading=reading, last_fault_age_seconds=12.0 if faults else None, searches=tally)
+    return http_api._source_plugin(health).model_dump()

@@ -13,26 +13,31 @@ applied, or may never have seen it; every step is guarded by what the file
 actually holds rather than by a version number the file would have to be trusted
 to keep. The order is chosen so that any prefix of it leaves a file the next open
 finishes correctly: rows are carried before anything that held them is dropped.
+
+**A migration that takes something away says so first, without taking it.**
+Each one that drops a column or a table decides whether it will act by asking a
+function of its own what it would drop, and `pending_drops` asks all of them.
+That is what the open asks before it lets any migration run, so a copy of the
+file is taken before anything is lost (`backup.take_pre_migration_snapshot`),
+and only then. The question is each migration's own guard rather than a second
+opinion beside it, so the two cannot disagree about whether it will act.
 """
 
 import logging
 import sqlite3
-import uuid
-from datetime import UTC, datetime
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
+
+from arrt import clock as ambient
+from arrt.defaults import DEFAULT_WALL_NAME
+
+#: Re-exported from `arrt.defaults`, where they are declared: importing them from here gives the same object.
+__all__ = ["DEFAULT_WALL_NAME"]
 
 log = logging.getLogger(__name__)
-
-#: What the deployment's one wall is called when nobody has said. Deliberately
-#: not a place — "Living room" would be a confident lie on every deployment that
-#: is not one — and deliberately not empty, because the name is the noun every
-#: confirmation about that wall is built around.
-#:
-#: Declared here rather than in `config.py` so that this module, which is where
-#: the name is first needed and where the default has to be applied, does not
-#: have to reach up into configuration for it. `config.py` reads it back down.
-DEFAULT_WALL_NAME: Final[str] = "The wall"
 
 #: The oldest SQLite measured to drop a column from this catalogue's tables.
 #: `ALTER TABLE ... DROP COLUMN` arrived in 3.35 (2021), but up to at least 3.50.4
@@ -45,7 +50,24 @@ DEFAULT_WALL_NAME: Final[str] = "The wall"
 _DROP_COLUMN_SINCE: Final[tuple[int, int, int]] = (3, 53, 1)
 
 
-def establish_the_wall(connection: sqlite3.Connection, *, wall_name: str, seed: bool = True) -> None:
+def system_now() -> datetime:
+    """The moment a migration stamps the rows it writes, unless its caller passes one."""
+    return ambient.now()
+
+
+def random_id() -> str:
+    """A new row's id, unless the migration's caller passes a way to name it."""
+    return ambient.new_id()
+
+
+def establish_the_wall(
+    connection: sqlite3.Connection,
+    *,
+    wall_name: str,
+    seed: bool = True,
+    now: Callable[[], datetime] = system_now,
+    new_id: Callable[[], str] = random_id,
+) -> None:
     """Move a single-wall catalogue onto `Wall` and `ThemeAssignment`.
 
     Before 2026-08-12 a theme was hung by a boolean on the theme itself — one
@@ -72,6 +94,9 @@ def establish_the_wall(connection: sqlite3.Connection, *, wall_name: str, seed: 
     carries its hung theme. One edge is accepted: a *new* file interrupted after
     its schema committed and before this ran opens next time with no wall, and
     Walls offers *Add wall…*.
+
+    `now` and `new_id` stamp and name the seeded wall; a caller passes its own
+    so that opening a file need read neither the clock nor randomness.
     """
     # A file from before walls still carries `themes.is_active` until this has
     # run to the end, so it is carried even when an interrupted open left an
@@ -84,14 +109,14 @@ def establish_the_wall(connection: sqlite3.Connection, *, wall_name: str, seed: 
         return
 
     hung_theme_id = _theme_that_was_active(connection)
-    now = datetime.now(UTC).isoformat()
-    wall_id = str(uuid.uuid4())
+    stamped = now().isoformat()
+    wall_id = new_id()
 
-    connection.execute("INSERT INTO walls (id, name, created_at) VALUES (?, ?, ?)", (wall_id, wall_name, now))
+    connection.execute("INSERT INTO walls (id, name, created_at) VALUES (?, ?, ?)", (wall_id, wall_name, stamped))
     if hung_theme_id is not None:
         connection.execute(
             "INSERT INTO theme_assignments (wall_id, theme_id, assigned_at) VALUES (?, ?, ?)",
-            (wall_id, hung_theme_id, now),
+            (wall_id, hung_theme_id, stamped),
         )
     # Committed before the drops below, so that an interrupted open leaves a file
     # holding the carried rows and the columns they came from — which the next
@@ -146,17 +171,26 @@ def _drop_what_the_wall_replaced(connection: sqlite3.Connection) -> None:
     rather than by each other: this runs on every open and does nothing to a file
     that has already had it.
     """
-    if _has_column(connection, "themes", "is_active"):
+    leftovers = _wall_replaced_leftovers(connection)
+    if "themes.is_active" in leftovers:
         _require_drop_column()
         # The index has to go first — SQLite refuses to drop a column an index
         # names, and this one is over exactly that column.
         connection.execute("DROP INDEX IF EXISTS themes_one_active")
         connection.execute("ALTER TABLE themes DROP COLUMN is_active")
         log.info("Dropped themes.is_active and its partial index; hanging is now a row on theme_assignments.")
-    if _has_table(connection, "directive"):
+    if "table directive" in leftovers:
         connection.execute("DROP TABLE directive")
         log.info("Dropped the singleton directive table, which no wall reads.")
     connection.commit()
+
+
+def _wall_replaced_leftovers(connection: sqlite3.Connection) -> tuple[str, ...]:
+    """What `_drop_what_the_wall_replaced` would take from this file: the single-wall column and table."""
+    return (
+        *(("themes.is_active",) if _has_column(connection, "themes", "is_active") else ()),
+        *(("table directive",) if _has_table(connection, "directive") else ()),
+    )
 
 
 def _require_drop_column(*, predates: str = "per-wall hanging") -> None:
@@ -178,7 +212,7 @@ def _require_drop_column(*, predates: str = "per-wall hanging") -> None:
 DEFAULT_THEME_NAME: Final[str] = "All works"
 
 
-def mark_the_default_theme(connection: sqlite3.Connection) -> None:
+def mark_the_default_theme(connection: sqlite3.Connection, *, now: Callable[[], datetime] = system_now) -> None:
     """Bring a file written before the default theme onto it, once.
 
     Two things, guarded together by what the file holds: **works present and no
@@ -214,7 +248,7 @@ def mark_the_default_theme(connection: sqlite3.Connection) -> None:
             log.info("Made the theme %r the default: works accepted from now on join it.", DEFAULT_THEME_NAME)
     connection.execute(
         "INSERT INTO default_theme_offers (artwork_id, offered_at) SELECT id, ? FROM artworks",
-        (datetime.now(UTC).isoformat(),),
+        (now().isoformat(),),
     )
 
 
@@ -250,13 +284,13 @@ def retire_wall_tokens(connection: sqlite3.Connection) -> None:
     nothing. Dropping the verifiers rather than leaving them unread makes that
     true of the file as well as of the code: there is no stored verifier left for
     a later change to start honouring again by mistake. No transition is kept,
-    by the plan's ruling: there is one Player, and it moves to a client token in
+    by ruling: there is one Player, and it moves to a client token in
     the same change.
 
     Guarded by the file: a column already gone is skipped, so a second open, or
     one after an interrupted first, does what is left and nothing more.
     """
-    retired = [column for column in _RETIRED_WALL_TOKEN_COLUMNS if _has_column(connection, "walls", column)]
+    retired = _present(connection, "walls", _RETIRED_WALL_TOKEN_COLUMNS)
     if not retired:
         return
     _require_drop_column(predates="client tokens")
@@ -270,7 +304,12 @@ def retire_wall_tokens(connection: sqlite3.Connection) -> None:
 _WALL_PLACEMENT_COLUMNS: Final[tuple[str, ...]] = ("client_id", "output")
 
 
-def walls_name_displays(connection: sqlite3.Connection) -> None:
+def walls_name_displays(
+    connection: sqlite3.Connection,
+    *,
+    now: Callable[[], datetime] = system_now,
+    new_id: Callable[[], str] = random_id,
+) -> None:
     """Move each wall from a client and an output name onto a display record, keeping it where it hangs.
 
     Before 2026-10-08 a wall named the client that showed it and the name of that
@@ -286,7 +325,7 @@ def walls_name_displays(connection: sqlite3.Connection) -> None:
     open: the rows are carried and committed before the columns that held them
     are dropped, and a wall that already names a display is not carried again.
     """
-    present = [column for column in _WALL_PLACEMENT_COLUMNS if _has_column(connection, "walls", column)]
+    present = _present(connection, "walls", _WALL_PLACEMENT_COLUMNS)
     if not present:
         return
     # Both or neither, except after an open interrupted between the two drops
@@ -298,18 +337,20 @@ def walls_name_displays(connection: sqlite3.Connection) -> None:
         if len(present) == len(_WALL_PLACEMENT_COLUMNS)
         else []
     )
-    now = datetime.now(UTC).isoformat()
+    # Read once there is something to stamp, so an open with nothing to carry
+    # reads no clock.
+    stamped = now().isoformat() if carried else ""
     for wall in carried:
         identity = f"{wall['client_id']}/{wall['output']}"
         found = connection.execute("SELECT id FROM displays WHERE identity = ?", (identity,)).fetchone()
         if found is None:
-            display_id = str(uuid.uuid4())
+            display_id = new_id()
             # Kind is left unknown: the file never held it, and the client's next
             # report states it. Guessed from the output's name, it would be a fact
             # this server made up.
             connection.execute(
                 "INSERT INTO displays (id, identity, client_id, output, kind, first_seen) VALUES (?, ?, ?, ?, NULL, ?)",
-                (display_id, identity, wall["client_id"], wall["output"], now),
+                (display_id, identity, wall["client_id"], wall["output"], stamped),
             )
         else:
             display_id = found["id"]
@@ -348,7 +389,7 @@ def retire_conversations(connection: sqlite3.Connection) -> None:
     open: the citing columns go before the tables they point at, and each step is
     skipped where it is already done.
     """
-    citing = [(table, column, index) for table, column, index in _TURN_CITATIONS if _has_column(connection, table, column)]
+    citing = _turn_citations(connection)
     if citing:
         _require_drop_column(predates="the retirement of stored conversations")
     for table, column, index in citing:
@@ -357,11 +398,28 @@ def retire_conversations(connection: sqlite3.Connection) -> None:
         connection.execute(f'ALTER TABLE "{table}" DROP COLUMN "{column}"')
         log.info("Dropped %s.%s: conversations are no longer stored, so there is no turn to cite.", table, column)
     connection.commit()
-    for table in ("conversation_turns", "conversations"):
-        if _has_table(connection, table):
-            connection.execute(f'DROP TABLE "{table}"')
-            log.info("Dropped table %s: Ask's threads are not stored.", table)
+    for table in _conversation_tables(connection):
+        connection.execute(f'DROP TABLE "{table}"')
+        log.info("Dropped table %s: Ask's threads are not stored.", table)
     connection.commit()
+
+
+def _turn_citations(connection: sqlite3.Connection) -> list[tuple[str, str, str]]:
+    """The turn-citing columns this file still has, each with the index over it."""
+    return [(table, column, index) for table, column, index in _TURN_CITATIONS if _has_column(connection, table, column)]
+
+
+def _conversation_tables(connection: sqlite3.Connection) -> list[str]:
+    """The stored-conversation tables this file still has, the citing one first."""
+    return [table for table in ("conversation_turns", "conversations") if _has_table(connection, table)]
+
+
+def _conversation_leftovers(connection: sqlite3.Connection) -> tuple[str, ...]:
+    """What `retire_conversations` would take from this file."""
+    return (
+        *(f"{table}.{column}" for table, column, _ in _turn_citations(connection)),
+        *(f"table {table}" for table in _conversation_tables(connection)),
+    )
 
 
 def retire_directives(connection: sqlite3.Connection) -> None:
@@ -376,12 +434,17 @@ def retire_directives(connection: sqlite3.Connection) -> None:
 
     Guarded by the file: a file without the table, or a fresh one, is left alone.
     """
-    if not _has_table(connection, "directives"):
+    if not _directive_leftovers(connection):
         return
     # Its index over the pin goes with it: SQLite drops a table's indexes with the table.
     connection.execute("DROP TABLE directives")
     log.info("Dropped table directives: show now and next republish the wall's schedule instead.")
     connection.commit()
+
+
+def _directive_leftovers(connection: sqlite3.Connection) -> tuple[str, ...]:
+    """What `retire_directives` would take from this file."""
+    return ("table directives",) if _has_table(connection, "directives") else ()
 
 
 def retire_television_canvases(connection: sqlite3.Connection) -> None:
@@ -404,8 +467,23 @@ def retire_television_canvases(connection: sqlite3.Connection) -> None:
     and removing a directory of the operator's files is the operator's act;
     `deploy/README.md` names it as safe to delete. The line says how many rows
     went, 0 included, so the operator has one line to look for either way.
+
+    **A file from before `mat_hex` still has canvases** (v0.1.0's: the column
+    arrived in v0.2.0, the `tv_display` rows long before). Opened by today's code
+    without a release between, it has no column to key the pass on, and its
+    canvas rows name a kind `RenditionKind` no longer has, so reading the work's
+    renditions failed (`tests/system/test_migration_chain.py`, found 2026-11-19).
+    Such a file loses its `tv_display` rows, and only those: it never held a
+    `wall_preview`, the kind came later, and a preview on a file without the
+    column is one this code drew from a master. Keyed on the rows, so a second
+    open finds none.
     """
-    if not _has_table(connection, "renditions") or not _has_column(connection, "renditions", "mat_hex"):
+    if not _canvas_leftovers(connection):
+        return
+    if not _has_column(connection, "renditions", "mat_hex"):
+        gone = connection.execute("DELETE FROM renditions WHERE kind = 'tv_display'").rowcount
+        connection.commit()
+        log.info("Forgot %d television canvases from before renditions.mat_hex; ART_ROOT/ready/ can be deleted.", gone)
         return
     gone = connection.execute("DELETE FROM renditions WHERE kind IN ('tv_display', 'wall_preview')").rowcount
     connection.commit()
@@ -417,6 +495,20 @@ def retire_television_canvases(connection: sqlite3.Connection) -> None:
         "ART_ROOT/ready/ can be deleted.",
         gone,
     )
+
+
+def _canvas_leftovers(connection: sqlite3.Connection) -> tuple[str, ...]:
+    """What `retire_television_canvases` would take from this file: the column, and the rows with it.
+
+    Or, on a file from before the column, its canvas rows alone.
+    """
+    if not _has_table(connection, "renditions"):
+        return ()
+    if _has_column(connection, "renditions", "mat_hex"):
+        return ("renditions.mat_hex", "the television canvases and wall previews in renditions")
+    if connection.execute("SELECT 1 FROM renditions WHERE kind = 'tv_display' LIMIT 1").fetchone() is not None:
+        return ("the television canvases in renditions",)
+    return ()
 
 
 #: The theme's two playing settings, which became the wall's: the order is the
@@ -440,7 +532,7 @@ def carry_rotation_to_walls(connection: sqlite3.Connection) -> None:
     dropped, and a wall that already has a value of its own keeps it, so a
     carry repeated after an interrupted drop changes nothing.
     """
-    present = [column for column in _THEME_ROTATION_COLUMNS if _has_column(connection, "themes", column)]
+    present = _present(connection, "themes", _THEME_ROTATION_COLUMNS)
     if not present:
         return
     # Both or neither, except after an open interrupted between the two drops
@@ -482,19 +574,208 @@ def carry_rotation_to_walls(connection: sqlite3.Connection) -> None:
     log.info("Dropped themes.rotation_interval_seconds and themes.shuffle; they are the wall's now.")
 
 
+def _present(connection: sqlite3.Connection, table: str, columns: tuple[str, ...]) -> list[str]:
+    """Which of `columns` this file's `table` still has, in the order given."""
+    return [column for column in columns if _has_column(connection, table, column)]
+
+
+def _columns_left(table: str, columns: tuple[str, ...]) -> Callable[[sqlite3.Connection], tuple[str, ...]]:
+    """What a migration that drops `columns` from `table` would take from a file."""
+
+    def leftovers(connection: sqlite3.Connection) -> tuple[str, ...]:
+        return tuple(f"{table}.{column}" for column in _present(connection, table, columns))
+
+    return leftovers
+
+
+#: Every function here that drops a column or a table, and the question it asks
+#: itself first: what it would drop from this file. Keyed by the function that
+#: runs the `DROP`, which is what `test_pre_migration_snapshot.py` checks every
+#: such function in this module against, so a new drop without a question fails
+#: there by name rather than going unsnapshotted.
+WOULD_DROP: Final[Mapping[Callable[..., None], Callable[[sqlite3.Connection], tuple[str, ...]]]] = {
+    _drop_what_the_wall_replaced: _wall_replaced_leftovers,
+    retire_wall_tokens: _columns_left("walls", _RETIRED_WALL_TOKEN_COLUMNS),
+    walls_name_displays: _columns_left("walls", _WALL_PLACEMENT_COLUMNS),
+    retire_conversations: _conversation_leftovers,
+    retire_directives: _directive_leftovers,
+    retire_television_canvases: _canvas_leftovers,
+    carry_rotation_to_walls: _columns_left("themes", _THEME_ROTATION_COLUMNS),
+}
+
+
+def pending_drops(connection: sqlite3.Connection) -> tuple[str, ...]:
+    """Everything the migrations would take from this file if it were opened now. Takes nothing.
+
+    Empty for a file already on the current shape and for a new one, which is
+    the open that takes no copy.
+    """
+    return tuple(dropped for would_drop in WOULD_DROP.values() for dropped in would_drop(connection))
+
+
 def file_had_table(path: Path | str, table: str) -> bool:
     """Whether the file holds `table` before this open's schema creates it.
 
     Asked before the store opens, because the schema creates every table it
-    names: afterwards a new file and an emptied one look alike. Read-only, so a
-    path that does not exist yet is not created by asking.
+    names: afterwards a new file and an emptied one look alike. A path that does
+    not exist yet is answered without opening it, so asking never creates one.
     """
     if not Path(path).exists():
         return False
-    # Resolved, because `as_uri` refuses a relative path, and `ART_ROOT` may be one.
-    connection = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
+    connection = open_existing(path)
     try:
         found = connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
     finally:
         connection.close()
     return found is not None
+
+
+def open_existing(path: Path | str) -> sqlite3.Connection:
+    """A connection to a catalogue file that exists, for asking it something before the store opens it.
+
+    **Read-write, though nothing here writes, and that is measured.** A process
+    killed inside a transaction leaves a hot rollback journal beside the file,
+    and the next reader has to roll it back before it can read anything. A
+    `mode=ro` connection cannot, and refuses every read with "attempt to write a
+    readonly database" (measured on SQLite 3.53.1 with a journal left by a
+    killed writer): a server asking that way would refuse to start after every
+    such crash, and every restart would ask again. Rolling the journal back
+    returns the file to its last commit, which is what the store's own open
+    would do first anyway.
+    """
+    connection = sqlite3.connect(str(path))
+    connection.row_factory = sqlite3.Row
+    return connection
+
+
+# -- the file's record of which release last opened it ------------------------------
+#
+# The record is `file.py`'s (`OPENED_SCHEMA`, `SCHEMA_GENERATION`, and the guard
+# that reads it before anything else touches the file). Its reads and writes are
+# here, beside `file_had_table` and `open_existing`, because this module is where
+# the open's work on the file as a file reaches the driver: `file.py` asks, and
+# imports no driver of its own (`tests/unit/test_persistence_boundary.py`).
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogueOpened:
+    """What the file's record says of the last open."""
+
+    release: str
+    opened_at: str
+    migrations_completed: bool
+    #: The catalogue shape generation the opening code expects (`file.SCHEMA_GENERATION`).
+    #: None on a row written before the record carried one (a build from before
+    #: 2026-11-19's amendment, which records a release and no shape), and the
+    #: stored text when it is not a whole number, which no release writes.
+    schema_generation: int | str | None
+
+
+def last_opened(connection: sqlite3.Connection) -> CatalogueOpened | None:
+    """The file's record of its last open, or None when it has none (a new file, or one no release carrying it opened).
+
+    Reads a row that predates the generation column too: the guard asks before
+    the store has widened the file, so the column may not be there yet.
+    """
+    if not _has_table(connection, "catalogue_opened"):
+        return None
+    generation = "schema_generation" if _has_column(connection, "catalogue_opened", "schema_generation") else "NULL"
+    row = connection.execute(
+        f"SELECT release, opened_at, migrations_completed, {generation} FROM catalogue_opened WHERE id = 1"  # noqa: S608 -- one of two fixed words
+    ).fetchone()
+    if row is None:
+        return None
+    stored = row[3]
+    return CatalogueOpened(
+        release=str(row[0]),
+        opened_at=str(row[1]),
+        migrations_completed=bool(row[2]),
+        schema_generation=stored if stored is None or type(stored) is int else str(stored),
+    )
+
+
+def record_of_a_copy(path: Path) -> CatalogueOpened | Literal["unreadable"] | None:
+    """What a copy of the catalogue (a pre-migration copy, a backup generation) says of its last open.
+
+    **Read-only, unlike `open_existing`**: a copy is never written by anything
+    but the copy that made it, so it has no journal to roll back, and asking it
+    must not change it. A file that is not a catalogue this code can read (not a
+    database, a journal beside it, a record of another shape) answers
+    "unreadable" rather than raising, because the caller is listing copies for a
+    person and one bad file must not hide the rest.
+    """
+    try:
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return "unreadable"
+    try:
+        connection.row_factory = sqlite3.Row
+        return last_opened(connection)
+    except sqlite3.Error:
+        return "unreadable"
+    finally:
+        connection.close()
+
+
+class ShapeGenerationRise(str):
+    """The item a generation rise adds to what an open replaces: a raise, never a drop.
+
+    `what_an_open_replaces` answers one tuple, the migrations' drops and this
+    beside them, because the pre-migration copy is taken for either. A plain
+    string there read as one more thing dropped ("needs a migration that drops
+    catalogue shape generation 1"), so a rise is told apart by its type and
+    `backup.SnapshotFailed`'s sentence says what it is. Still a `str`, so the
+    copy's log lines carry it in their `drops` list as before.
+    """
+
+    __slots__ = ()
+
+
+def generation_rise(connection: sqlite3.Connection, *, generation: int) -> tuple[str, ...]:
+    """What this open replaces beyond the migrations' drops: the shape generation a release of `generation` moves the file off.
+
+    Empty unless the file records a generation, and a lower one. A file with no
+    record, or a record from before generations, answers empty, so the first
+    release carrying them copies nothing for them (`pending_drops` decides as
+    before); every rise after it is copied first, so the release it leaves
+    behind, which refuses the file from then on, has a copy it opens.
+    """
+    recorded = last_opened(connection)
+    if recorded is None or type(recorded.schema_generation) is not int or recorded.schema_generation >= generation:
+        return ()
+    return (ShapeGenerationRise(f"the catalogue shape generation from {recorded.schema_generation} to {generation}"),)
+
+
+def what_an_open_replaces(connection: sqlite3.Connection, *, generation: int) -> tuple[str, ...]:
+    """The pre-migration copy's question: what the migrations would drop, and a shape generation the open would raise.
+
+    `pending_drops` as before, so every file it copied is still copied and none
+    it did not copy is, until a file recording a generation meets a release of
+    a higher one (`generation_rise`).
+    """
+    return pending_drops(connection) + generation_rise(connection, generation=generation)
+
+
+def begin_the_open(
+    connection: sqlite3.Connection, *, release: str, generation: int, now: Callable[[], datetime] = system_now
+) -> None:
+    """Write this open into the file's record as begun: this release, its shape generation, the instant, not completed.
+
+    The first step of every open, before any migration, so that a start killed
+    in the middle of migrating leaves the file saying so: this release opened
+    it, and did not finish. The next start rewrites the row and finishes.
+    Every column is set, so a row an earlier build left keeps nothing of it.
+    """
+    connection.execute(
+        "INSERT INTO catalogue_opened (id, release, opened_at, migrations_completed, schema_generation) "
+        "VALUES (1, ?, ?, 0, ?) ON CONFLICT (id) DO UPDATE SET release = excluded.release, "
+        "opened_at = excluded.opened_at, migrations_completed = 0, schema_generation = excluded.schema_generation",
+        (release, now().isoformat(), generation),
+    )
+    connection.commit()
+
+
+def complete_the_open(connection: sqlite3.Connection) -> None:
+    """Mark the open `begin_the_open` recorded as completed: the last step of every open, after every migration."""
+    connection.execute("UPDATE catalogue_opened SET migrations_completed = 1 WHERE id = 1")
+    connection.commit()

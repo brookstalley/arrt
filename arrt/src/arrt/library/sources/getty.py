@@ -63,6 +63,7 @@ from arrt.library.sources import (
     ImageSearchFailure,
     ImageService,
     ItemId,
+    OutgoingRequest,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -70,6 +71,7 @@ from arrt.library.sources import (
     SourceContext,
     SourceParts,
     SourcePlugin,
+    TellFetch,
     manifest_images,
 )
 
@@ -195,7 +197,8 @@ class _Getty:
         known: dict[str, str] = {}
         for row in self._select(query, what="map Wikidata's Getty IDs to records"):
             urn, record = row.get("urn"), row.get("object")
-            if not isinstance(urn, str) or not _is(_OBJECT, record):
+            # `_is` is False for a non-str, so the `isinstance` repeats it for the checker.
+            if not isinstance(urn, str) or not isinstance(record, str) or not _is(_OBJECT, record):
                 raise ImageSearchFailure("The Getty's endpoint answered the IDs with something other than its records.")
             known.setdefault(urn.removeprefix(_SLUG_URN), record)
         return known
@@ -262,8 +265,8 @@ class _Getty:
         with self._http.stream("GET", url, headers=self._image_headers) as response:
             yield response
 
-    def _select(self, query: str, *, what: str) -> list[Mapping[str, str]]:
-        """The rows a SELECT answers, each variable to its value."""
+    def _select(self, query: str, *, what: str) -> list[Mapping[str, object]]:
+        """The rows a SELECT answers, each variable to its value, as the endpoint said it: a caller checks the type."""
         response = self._get(_SPARQL_URL, headers=self._sparql_headers, params={"query": query}, what=what)
         results = self._json(response, what=what).get("results")
         rows = results.get("bindings") if isinstance(results, Mapping) else None
@@ -621,12 +624,46 @@ def _create(context: SourceContext) -> SourceParts:
     It never declines: the museum's data needs no key, and it names itself with
     the deployment's own agent (`ACQUISITION_USER_AGENT`).
     """
+    # Both parts on the host's transport, so whatever this plugin reads is told
+    # as its label says (`tells`).
     return SourceParts(
-        finder=GettyFinder(user_agent=context.user_agent, registry=context.registry, preview_max_bytes=context.preview_max_bytes),
-        reader=GettyReader(user_agent=context.user_agent),
+        finder=GettyFinder(
+            user_agent=context.user_agent,
+            registry=context.registry,
+            transport=context.transport,
+            preview_max_bytes=context.preview_max_bytes,
+        ),
+        reader=GettyReader(user_agent=context.user_agent, transport=context.transport),
     )
+
+
+def tells(request: OutgoingRequest) -> TellFetch | None:
+    """Which requests Heresay is told of: the endpoint's answers, and the museum's records and manifests.
+
+    - **A GET of the SPARQL endpoint** is Arrt's own (`product`): its address
+      carries a query this plugin wrote, with a title's words or an artist's
+      name in it. Heresay settled that a SPARQL query URL is told this way, as a
+      document rather than a search, since its answer is rows of addresses, not
+      records with titles.
+    - **A GET of one object's Linked Art record**, or of its IIIF manifest, is the
+      museum's own (`world`): the address is the museum's id for it, and the
+      plugin reads the object's title, maker and rights from the two.
+    - An image service's `info.json` describes an image, not the object, and the
+      images are not text, so neither is told.
+    """
+    if request.method != "GET":
+        return None
+    try:
+        parts = urlsplit(request.url)
+    except ValueError:
+        return None
+    if f"{parts.scheme}://{parts.netloc}{parts.path}" == _SPARQL_URL:
+        return TellFetch(audience="product")
+    if not parts.query and (_is(_OBJECT, request.url) or _is(_MANIFEST, request.url)):
+        return TellFetch(audience="world")
+    return None
 
 
 #: What the `getty` entry point names. Written for interface major 1 as a literal,
 #: as a plugin outside this repository would write it.
-PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims)
+PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims, tells=tells)

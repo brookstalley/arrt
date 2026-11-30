@@ -21,6 +21,8 @@ those facts. Everything about the indicator, search, back and old addresses is
 carried over, with the labels the ruling renamed.
 """
 
+import re
+
 import pytest
 
 # At import time, not in a fixture. A marker deselection still *collects* this
@@ -30,6 +32,8 @@ pytest.importorskip(
     "playwright.sync_api",
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
+
+from playwright.sync_api import expect
 
 #: The sidebar's sections, in order: § The *arr layout's table. Artworks first
 #: because every *arr app puts its library first; Walls second, in Calendar's
@@ -46,7 +50,7 @@ PAGES = {
     "Activity": ["To review", "Queue", "History"],
     "Wanted": [],
     "Settings": ["Players", "Sources", "Watches", "General", "Taste"],
-    "System": ["Status"],
+    "System": ["Status", "Spend"],
 }
 
 #: Every sidebar page: its route, and a heading that proves it painted.
@@ -70,6 +74,7 @@ SIDEBAR_PAGES = [
     ("taste", "Taste"),
     ("wanted", "Wanted"),
     ("health", "Status"),
+    ("spend", "Spend"),
 ]
 
 SECTION_LINKS = "nav.sidebar a.section-link"
@@ -105,7 +110,7 @@ def test_the_sidebar_is_the_arr_sections_and_nothing_else(ui, seeded_service):
     ui.open()
     ui.page.wait_for_selector(SECTION_LINKS)
 
-    assert ui.page.locator(f"{SECTION_LINKS} .label").all_inner_texts() == SECTIONS
+    expect(ui.page.locator(f"{SECTION_LINKS} .label")).to_have_text(SECTIONS, use_inner_text=True)
 
 
 #: The page each section's own link opens: its first page in the route table.
@@ -164,7 +169,7 @@ def test_each_page_is_reachable_by_clicking_and_says_where_it_landed(ui, seeded_
     ui.page.locator(f"nav.sidebar a[data-view='{view}']").last.click()
     ui.page.wait_for_selector(f"#view h1:has-text('{heading}')")
 
-    assert lit(ui, view).count() == 1
+    expect(lit(ui, view)).to_have_count(1)
 
 
 @pytest.mark.parametrize(("view", "heading"), SIDEBAR_PAGES)
@@ -173,7 +178,7 @@ def test_each_page_is_addressable(ui, seeded_service, view, heading):
     ui.open(f"#{view}")
     ui.page.wait_for_selector(f"#view h1:has-text('{heading}')")
 
-    assert lit(ui, view).count() == 1
+    expect(lit(ui, view)).to_have_count(1)
 
 
 def test_only_one_link_is_the_current_page(ui, seeded_service):
@@ -187,8 +192,8 @@ def test_only_one_link_is_the_current_page(ui, seeded_service):
     ui.open("#taste")
     ui.page.wait_for_selector("#view h1")
 
-    assert ui.page.locator("nav.sidebar [aria-current='page']").count() == 1
-    assert lit(ui, "taste").inner_text() == "Taste"
+    expect(lit(ui, "taste")).to_have_text("Taste", use_inner_text=True)
+    expect(ui.page.locator("nav.sidebar [aria-current='page']")).to_have_count(1)
 
 
 def test_the_sidebar_links_are_real_addresses(ui, seeded_service):
@@ -197,7 +202,7 @@ def test_the_sidebar_links_are_real_addresses(ui, seeded_service):
     ui.page.wait_for_selector(SECTION_LINKS)
 
     for view, _heading in SIDEBAR_PAGES:
-        assert ui.page.locator(f"nav.sidebar a[data-view='{view}']").first.get_attribute("href") == f"#{view}"
+        expect(ui.page.locator(f"nav.sidebar a[data-view='{view}']").first).to_have_attribute("href", f"#{view}")
 
 
 def test_the_product_opens_on_artworks(ui, seeded_service):
@@ -207,14 +212,14 @@ def test_the_product_opens_on_artworks(ui, seeded_service):
     ui.open()
     ui.page.wait_for_selector("#view .page-facts")
 
-    assert lit(ui, "collection").count() == 1
+    expect(lit(ui, "collection")).to_have_count(1)
 
 
 def test_an_address_naming_nothing_lands_on_artworks(ui, seeded_service):
     ui.open("#nonsense")
     ui.page.wait_for_selector("#view .page-facts")
 
-    assert lit(ui, "collection").count() == 1
+    expect(lit(ui, "collection")).to_have_count(1)
 
 
 def test_the_skip_link_skips_rather_than_navigating(ui, seeded_service):
@@ -234,7 +239,7 @@ def test_the_skip_link_skips_rather_than_navigating(ui, seeded_service):
 
     assert ui.page.evaluate("() => document.activeElement.id") == "view"
     assert ui.page.evaluate("() => window.location.hash") == "#walls"
-    assert "Walls" in ui.page.inner_text("#view h1")
+    expect(ui.page.locator("#view h1")).to_contain_text("Walls", use_inner_text=True)
 
 
 # -- the drawer, on a phone -----------------------------------------------------
@@ -250,14 +255,14 @@ def test_on_a_phone_the_sidebar_is_behind_the_menu_button(phone, seeded_service)
     phone.open("#collection")
     phone.page.wait_for_selector("#view h1")
 
-    assert not phone.page.locator("nav.sidebar").is_visible()
     menu = phone.page.locator("button.menu-button")
-    assert menu.is_visible()
-    assert menu.get_attribute("aria-expanded") == "false"
+    expect(menu).to_be_visible()
+    expect(phone.page.locator("nav.sidebar")).to_be_hidden()
+    expect(menu).to_have_attribute("aria-expanded", "false")
 
     menu.click()
-    assert phone.page.locator("nav.sidebar").is_visible()
-    assert menu.get_attribute("aria-expanded") == "true"
+    expect(phone.page.locator("nav.sidebar")).to_be_visible()
+    expect(menu).to_have_attribute("aria-expanded", "true")
 
 
 def test_the_drawer_closes_on_escape_and_hands_focus_back(phone, seeded_service):
@@ -267,11 +272,11 @@ def test_the_drawer_closes_on_escape_and_hands_focus_back(phone, seeded_service)
 
     phone.page.focus("button.menu-button")
     phone.page.keyboard.press("Enter")
-    assert phone.page.locator("nav.sidebar").is_visible()
+    expect(phone.page.locator("nav.sidebar")).to_be_visible()
     assert phone.page.evaluate("() => document.activeElement.closest('nav.sidebar') !== null")
 
     phone.page.keyboard.press("Escape")
-    assert not phone.page.locator("nav.sidebar").is_visible()
+    expect(phone.page.locator("nav.sidebar")).to_be_hidden()
     assert phone.page.evaluate("() => document.activeElement.classList.contains('menu-button')")
 
 
@@ -281,12 +286,12 @@ def test_tapping_beside_the_drawer_closes_it(phone, seeded_service):
     phone.page.wait_for_selector("#view h1")
 
     phone.page.click("button.menu-button")
-    assert phone.page.locator("nav.sidebar").is_visible()
+    expect(phone.page.locator("nav.sidebar")).to_be_visible()
     # To the right of the drawer, which is at most 85% of the width.
     phone.page.mouse.click(365, 400)
 
-    assert not phone.page.locator("nav.sidebar").is_visible()
-    assert phone.page.locator("button.menu-button").get_attribute("aria-expanded") == "false"
+    expect(phone.page.locator("nav.sidebar")).to_be_hidden()
+    expect(phone.page.locator("button.menu-button")).to_have_attribute("aria-expanded", "false")
 
 
 def test_picking_a_page_from_the_drawer_closes_it(phone, seeded_service):
@@ -297,7 +302,7 @@ def test_picking_a_page_from_the_drawer_closes_it(phone, seeded_service):
     phone.page.click("nav.sidebar a[data-view='walls']")
     phone.page.wait_for_selector("#view h1:has-text('Walls')")
 
-    assert not phone.page.locator("nav.sidebar").is_visible()
+    expect(phone.page.locator("nav.sidebar")).to_be_hidden()
 
 
 def test_on_a_wide_window_there_is_no_menu_button(ui, seeded_service):
@@ -306,8 +311,8 @@ def test_on_a_wide_window_there_is_no_menu_button(ui, seeded_service):
     ui.open("#collection")
     ui.page.wait_for_selector("#view h1")
 
-    assert ui.page.locator("nav.sidebar").is_visible()
-    assert not ui.page.locator("button.menu-button").is_visible()
+    expect(ui.page.locator("nav.sidebar")).to_be_visible()
+    expect(ui.page.locator("button.menu-button")).to_be_hidden()
 
 
 # -- System › Status -------------------------------------------------------------
@@ -320,8 +325,8 @@ def test_status_is_under_system(ui, seeded_service):
     ui.page.wait_for_selector("#view h1:has-text('Status')")
 
     system = ui.page.locator("nav.sidebar li.section", has=ui.page.locator("a.section-link[data-view='health']"))
-    assert system.locator("a.section-link .label").inner_text() == "System"
-    assert lit(ui, "health").inner_text() == "Status"
+    expect(system.locator("a.section-link .label")).to_have_text("System", use_inner_text=True)
+    expect(lit(ui, "health")).to_have_text("Status", use_inner_text=True)
 
 
 def test_status_is_reached_by_the_top_bar_indicator(ui, seeded_service, a_health_reading):
@@ -334,8 +339,8 @@ def test_status_is_reached_by_the_top_bar_indicator(ui, seeded_service, a_health
     ui.page.wait_for_selector("#view h1:has-text('Status')")
 
     # A panel only Status has, so the page reached is that one's whole body. It
-    # was the geometry panel's heading until the owner removed it (#266).
-    assert "Image sources" in ui.text()
+    # was the geometry panel's heading until the owner removed it.
+    expect(ui.view).to_contain_text("Image sources", use_inner_text=True)
 
 
 def test_status_keeps_the_address_health_had(ui, seeded_service, a_health_reading):
@@ -344,8 +349,8 @@ def test_status_keeps_the_address_health_had(ui, seeded_service, a_health_readin
     ui.open("#health")
     ui.page.wait_for_selector("#view h1:has-text('Status')")
 
-    assert "The living room" in ui.text()
-    assert "The catalogue was last backed up" in ui.text()
+    expect(ui.view).to_contain_text("The living room", use_inner_text=True)
+    expect(ui.view).to_contain_text("The Library was last backed up", use_inner_text=True)
 
 
 def test_health_names_each_wall_rather_than_one_display_plane(ui, a_health_reading, a_wall_reading):
@@ -361,20 +366,32 @@ def test_health_names_each_wall_rather_than_one_display_plane(ui, a_health_readi
             walls=[
                 a_wall_reading(wall_id="wall-1", name="The living room"),
                 a_wall_reading(wall_id="wall-2", name="The study", absent=True),
+                a_wall_reading(wall_id="wall-3", name="The hall", absent=True, shown=False),
             ]
         ),
     )
     ui.open("#health")
     ui.page.wait_for_selector("#view h1:has-text('Status')")
 
-    headings = ui.page.locator("#view .panel h2").all_inner_texts()
-    assert "The living room" in headings
-    assert "The study" in headings
-    # "for this wall", not "here". Both wave-1 chunks reworded this sentence and
-    # pinned their own wording; the per-wall one survives the merge, because with
+    # Each is one of the panels' headings, whole: an `h2` whose words are those and no others.
+    for name in ("The living room", "The study", "The hall"):
+        heading = ui.page.locator("#view .panel h2").filter(has_text=re.compile(rf"^\s*{re.escape(name)}\s*$")).first
+        expect(heading, f"no panel is headed {name!r}").to_be_attached()
+
+    def panel(name):
+        return ui.page.locator(".wall-reading", has=ui.page.locator("h2", has_text=re.compile(rf"^\s*{re.escape(name)}\s*$")))
+
+    # "for this wall", not "here", because with
     # a panel per room "here" has several possible referents and names none of
     # them — the ambiguity that splitting the heartbeat per wall removed.
-    assert "Nothing has ever written a heartbeat for this wall" in ui.text()
+    # The household's screens do not say "heartbeat": a Player reports, and
+    # the wall is still named.
+    # Of a wall a Player shows, which is the study's case (the fixture's default).
+    expect(panel("The study")).to_contain_text("No Player has ever reported for this wall.", use_inner_text=True)
+    # A wall no Player shows is a step, in the contract's word, and the sentence
+    # above is not said of it.
+    expect(panel("The hall").locator(".wall-state")).to_have_text(re.compile(r"No Player yet$"), use_inner_text=True)
+    expect(panel("The hall")).not_to_contain_text("has ever reported", use_inner_text=True)
 
 
 def test_a_health_reading_the_screen_cannot_parse_is_stated_rather_than_thrown(ui):
@@ -394,7 +411,7 @@ def test_a_health_reading_the_screen_cannot_parse_is_stated_rather_than_thrown(u
                 "age_seconds": 22440.0,
                 "absent": False,
                 "problem": None,
-                "description": "The catalogue was last backed up 6 hours ago.",
+                "description": "The Library was last backed up 6 hours ago.",
                 "reported": None,
             },
         },
@@ -402,9 +419,9 @@ def test_a_health_reading_the_screen_cannot_parse_is_stated_rather_than_thrown(u
     ui.open("#health")
     ui.page.wait_for_selector("#view h1:has-text('Status')")
 
-    assert "carries no walls" in ui.text()
-    assert "The catalogue was last backed up" in ui.text()
-    assert ui.page.locator("#error:not([hidden])").count() == 0
+    expect(ui.view).to_contain_text("carries no walls", use_inner_text=True)
+    expect(ui.view).to_contain_text("The Library was last backed up", use_inner_text=True)
+    expect(ui.page.locator("#error:not([hidden])")).to_have_count(0)
 
 
 # -- the status indicator ------------------------------------------------------
@@ -415,7 +432,7 @@ def test_the_indicator_is_on_every_page(ui, seeded_service):
     for view, _heading in SIDEBAR_PAGES:
         ui.open(f"#{view}")
         ui.page.wait_for_selector("#view h1")
-        assert ui.page.locator("#status").is_visible(), view
+        expect(ui.page.locator("#status"), view).to_be_visible()
 
 
 def test_the_indicator_is_on_a_phone_too(ui, seeded_service):
@@ -425,7 +442,7 @@ def test_the_indicator_is_on_a_phone_too(ui, seeded_service):
     ui.open("#collection")
     ui.page.wait_for_selector("#view h1")
 
-    assert ui.page.locator("#status").is_visible()
+    expect(ui.page.locator("#status")).to_be_visible()
 
 
 # -- the System badge ------------------------------------------------------------
@@ -451,9 +468,9 @@ def test_the_system_badge_counts_the_problems(ui, a_health_reading, a_wall_readi
     ui.open("#collection")
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
-    assert system_link(ui).locator(".status-count").inner_text() == "2"
+    expect(system_link(ui).locator(".status-count")).to_have_text("2", use_inner_text=True)
     # A number alone is no word, so the link's name carries one.
-    assert system_link(ui).get_attribute("aria-label") == "System: 2 problems"
+    expect(system_link(ui)).to_have_attribute("aria-label", "System: 2 problems")
 
 
 def test_one_problem_is_not_called_problems(ui, a_health_reading, a_wall_reading):
@@ -461,7 +478,7 @@ def test_one_problem_is_not_called_problems(ui, a_health_reading, a_wall_reading
     ui.open("#collection")
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
-    assert system_link(ui).get_attribute("aria-label") == "System: 1 problem"
+    expect(system_link(ui)).to_have_attribute("aria-label", "System: 1 problem")
 
 
 def test_a_well_system_shows_no_badge_and_says_so(ui, a_health_reading):
@@ -471,8 +488,8 @@ def test_a_well_system_shows_no_badge_and_says_so(ui, a_health_reading):
     ui.open("#collection")
     ui.page.wait_for_selector("#status[data-state='well']")
 
-    assert system_link(ui).locator(".status-count").count() == 0
-    assert system_link(ui).get_attribute("aria-label") == "System: all well"
+    expect(system_link(ui)).to_have_attribute("aria-label", "System: all well")
+    expect(system_link(ui).locator(".status-count")).to_have_count(0)
 
 
 def test_a_reading_that_cannot_be_fetched_is_not_a_well_badge(ui):
@@ -480,8 +497,10 @@ def test_a_reading_that_cannot_be_fetched_is_not_a_well_badge(ui):
     ui.open("#collection")
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
-    assert system_link(ui).get_attribute("aria-label") != "System: all well"
-    assert system_link(ui).locator(".status-count").count() == 1
+    # Not "all well" is the claim; what it says instead is a problem counted, and the badge names that, so
+    # the retried form asserts the value (an inequality would hold for the empty link before the first paint).
+    expect(system_link(ui).locator(".status-count")).to_have_count(1)
+    expect(system_link(ui)).to_have_attribute("aria-label", "System: 1 problem")
 
 
 def test_the_indicator_names_which_wall_went_quiet(ui, a_health_reading, a_wall_reading):
@@ -504,25 +523,26 @@ def test_the_indicator_names_which_wall_went_quiet(ui, a_health_reading, a_wall_
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
     indicator = ui.page.locator("#status")
-    words = indicator.inner_text()
-    assert "The study has not reported" in words
-    assert "The living room" not in words, "the wall that is reporting was named as a problem"
+    expect(indicator).to_contain_text("The study has not reported", use_inner_text=True)
+    expect(indicator, "the wall that is reporting was named as a problem").not_to_contain_text(
+        "The living room", use_inner_text=True
+    )
     # Three carriers, and the glyph is the one a stylesheet cannot supply.
-    assert indicator.locator(".glyph").count() == 1
+    expect(indicator.locator(".glyph")).to_have_count(1)
 
 
 def test_the_indicator_says_well_when_every_observation_is_well(ui, a_health_reading):
     """The paired negative: an indicator that always warns is one nobody reads.
 
-    Stubbed rather than seeded, because "the backup ran and the display plane is
+    Stubbed rather than seeded, because "the backup ran and a Player is
     reporting" is a state a test deployment cannot be asked for — there is no
-    display plane, by design.
+    Player, by design.
     """
     ui.serve("**/api/health", a_health_reading())
     ui.open("#collection")
     ui.page.wait_for_selector("#status[data-state='well']")
 
-    assert ui.page.inner_text("#status").strip().endswith("Well")
+    expect(ui.page.locator("#status")).to_have_text(re.compile(r"Well\s*$"), use_inner_text=True)
 
 
 def test_the_indicator_takes_its_state_from_the_readings_and_not_from_the_summary(ui, a_health_reading, a_wall_reading):
@@ -530,8 +550,8 @@ def test_the_indicator_takes_its_state_from_the_readings_and_not_from_the_summar
 
     It applies no threshold and reaches no verdict, deliberately: whether four
     minutes is late depends on whether that television was switched off on
-    purpose, which the curation plane does not know. A client that read the words
-    would be inventing the judgement the plane declined to make — so a cheerful
+    purpose, which the server does not know. A client that read the words
+    would be inventing the judgement the server declined to make — so a cheerful
     sentence over a silent wall must not turn the indicator green.
     """
     ui.serve(
@@ -544,7 +564,7 @@ def test_the_indicator_takes_its_state_from_the_readings_and_not_from_the_summar
     ui.open("#collection")
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
-    assert "The study has not reported" in ui.page.inner_text("#status")
+    expect(ui.page.locator("#status")).to_contain_text("The study has not reported", use_inner_text=True)
 
 
 def test_the_indicator_names_a_reading_that_could_not_be_read(ui, a_health_reading, a_wall_reading):
@@ -562,9 +582,12 @@ def test_the_indicator_names_a_reading_that_could_not_be_read(ui, a_health_readi
     ui.open("#collection")
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
-    words = ui.page.inner_text("#status")
-    assert "The study's heartbeat cannot be read" in words
-    assert "has not reported" not in words, "an unreadable file was reported as a silent one"
+    words = ui.page.locator("#status")
+    # Not "The study's heartbeat cannot be read": "heartbeat" is not a word of the
+    # household's screens.
+    expect(words).to_contain_text("The study's last report cannot be read", use_inner_text=True)
+    expect(words).not_to_contain_text("heartbeat", use_inner_text=True)
+    expect(words, "an unreadable file was reported as a silent one").not_to_contain_text("has not reported", use_inner_text=True)
 
 
 def test_the_indicator_names_a_backup_that_has_never_run(ui, a_health_reading, a_backup_reading):
@@ -577,14 +600,13 @@ def test_the_indicator_names_a_backup_that_has_never_run(ui, a_health_reading, a
     ui.open("#collection")
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
-    assert "The catalogue has never been backed up" in ui.page.inner_text("#status")
+    expect(ui.page.locator("#status")).to_contain_text("The Library has never been backed up", use_inner_text=True)
 
 
 def test_the_indicator_refuses_to_report_well_from_a_reading_it_did_not_take(ui, a_health_reading):
     """A green dot computed from nothing is this product's characteristic failure in a costume.
 
-    `GET /api/health`'s shape is another chunk's to change — it changed once
-    during this very work — and the indicator has no field name of its own to
+    `GET /api/health`'s shape can change on its own, and the indicator has no field name of its own to
     fall back on. What it must never do is treat an observation it cannot find as
     an observation that was fine.
     """
@@ -594,7 +616,7 @@ def test_the_indicator_refuses_to_report_well_from_a_reading_it_did_not_take(ui,
     ui.open("#collection")
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
-    assert "carries no walls" in ui.page.inner_text("#status")
+    expect(ui.page.locator("#status")).to_contain_text("carries no walls", use_inner_text=True)
 
 
 def test_a_deployment_with_no_wall_at_all_is_not_reported_as_well(ui, a_health_reading):
@@ -602,12 +624,228 @@ def test_a_deployment_with_no_wall_at_all_is_not_reported_as_well(ui, a_health_r
 
     Nothing can be shown at all, and there is no missing heartbeat to say so —
     which is exactly the shape of silence an empty list would sail through.
+
+    **Not well, and not a problem either** (the coordinator's ruling of
+    2026-11-20): adding a wall is a step to take,
+    which the server counts no trouble for, so the badge carries no number and
+    the indicator says the step. The words are the server's: its `setup_steps`
+    carries `no_wall`, and the indicator, the System link and Status
+    each read that one entry, where the client once decided it from an empty
+    `walls` and worded it itself ("No wall is recorded").
     """
-    ui.serve("**/api/health", a_health_reading(walls=[]))
+    reading = a_health_reading(walls=[])
+    assert reading["troubles"] == []
+    assert [step["about"] for step in reading["setup_steps"]] == ["no_wall"]
+    words = reading["setup_steps"][0]["words"]
+    ui.serve("**/api/health", reading)
+    ui.open("#collection")
+    ui.page.wait_for_selector("#status[data-state='setup']")
+
+    indicator = ui.page.locator("#status")
+    expect(indicator.locator(".status-words")).to_have_text(words, use_inner_text=True)
+    expect(indicator).not_to_contain_text("Well", use_inner_text=True)
+    expect(indicator.locator(".glyph")).to_have_text("○", use_inner_text=True)
+    expect(indicator.locator(".status-short")).to_have_text("Setting up", use_inner_text=True)
+    # Neither "all well" nor a number of problems on the System link.
+    expect(system_link(ui)).to_have_attribute("aria-label", "System: 1 step to finish")
+    expect(system_link(ui).locator(".status-count")).to_have_count(0)
+    # Status says the same fact, in the same words, and as a step to take.
+    ui.open("#health")
+    expect(ui.view).to_contain_text(f"{words}, so there is no report to read.", use_inner_text=True)
+    expect(ui.page.locator("#view .setup-steps li .step-words")).to_have_text([words], use_inner_text=True)
+    expect(ui.page.locator("#view .troubles")).to_contain_text("Nothing needs attention.", use_inner_text=True)
+
+
+# -- one health model: the server's troubles, counted once ----------------------------------
+
+
+def test_a_wall_no_player_shows_is_said_as_a_step_and_never_counted(ui, a_health_reading, a_wall_reading):
+    """A wall no Player shows yet is a setup step (`unassigned`), never a fault, so it raises no count; and it is not well either.
+
+    Neither "The study has not reported" with a 1 on the System link (the
+    indicator reading the wall's absent report itself), nor "Well" and "System:
+    all well": a
+    household whose only open item is a step still to take is not well, so the
+    indicator says the server's step, in the setup reading, and the link's name
+    counts it apart from the problems.
+    """
+    reading = a_health_reading(walls=[a_wall_reading(name="The study", absent=True, shown=False)])
+    assert reading["walls"][0]["display_state"]["state"] == "unassigned"
+    assert reading["troubles"] == []
+    words = [step["words"] for step in reading["setup_steps"]]
+    assert words == ["The study has no Player yet"]
+    ui.serve("**/api/health", reading)
+    ui.open("#collection")
+    ui.page.wait_for_selector("#status[data-state='setup']")
+
+    indicator = ui.page.locator("#status")
+    expect(indicator.locator(".status-words")).to_have_text(words, use_inner_text=True)
+    expect(indicator.locator(".glyph")).to_have_text("○", use_inner_text=True)
+    expect(indicator, "a household with a step to take was read as well").not_to_contain_text("Well", use_inner_text=True)
+    expect(indicator).not_to_contain_text("has not reported", use_inner_text=True)
+    expect(system_link(ui)).to_have_attribute("aria-label", "System: 1 step to finish")
+    expect(system_link(ui).locator(".status-count")).to_have_count(0)
+
+
+@pytest.mark.parametrize(
+    ("player", "state"),
+    [({"token_issued": False}, "no_token"), ({"absent": True}, "awaiting_report")],
+    ids=["no-token", "no-report-yet"],
+)
+def test_a_player_not_yet_set_up_is_a_step_in_the_server_s_words(ui, a_health_reading, player, state):
+    """The other two kinds of step: a Player with no token, and one with a token that has not reported.
+
+    Each is the server's entry, worded by the server (`SetupStep`), and each
+    reads as a step: not well, not counted.
+    """
+    reading = a_health_reading(player=player)
+    assert reading["troubles"] == []
+    steps = [step for step in reading["setup_steps"] if step["about"] == "player"]
+    assert [step["state"] for step in steps] == [state]
+    ui.serve("**/api/health", reading)
+    ui.open("#collection")
+    ui.page.wait_for_selector("#status[data-state='setup']")
+
+    expect(ui.page.locator("#status .status-words")).to_have_text(
+        " · ".join(step["words"] for step in reading["setup_steps"]), use_inner_text=True
+    )
+    expect(system_link(ui).locator(".status-count")).to_have_count(0)
+
+
+def test_a_wall_its_player_has_not_reported_for_still_raises_it(ui, a_health_reading, a_wall_reading):
+    """The other branch: the same absent report on a wall a Player shows is `silent`, a trouble the server names."""
+    reading = a_health_reading(walls=[a_wall_reading(name="The study", absent=True)])
+    assert [trouble["about"] for trouble in reading["troubles"]] == ["wall"]
+    ui.serve("**/api/health", reading)
     ui.open("#collection")
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
-    assert "No wall is recorded" in ui.page.inner_text("#status")
+    expect(ui.page.locator("#status")).to_contain_text("The study has not reported", use_inner_text=True)
+    expect(system_link(ui)).to_have_attribute("aria-label", "System: 1 problem")
+
+
+def _failed_works(count):
+    from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState
+
+    return [
+        AcquisitionState(artwork_id=f"work-{n}", phase=AcquisitionPhase.GAVE_UP, failures=4, detail="404") for n in range(count)
+    ]
+
+
+def test_failed_fetches_put_a_count_on_the_badge_and_status_opens_the_queue(ui, a_health_reading):
+    """Two thousand failed fetches once raised nothing: now one trouble, linked to where they are retried.
+
+    Red with the count removed: an indicator that counted walls, the backup,
+    sources and Watches alone said "Well" over a queue of failures.
+    """
+    reading = a_health_reading(failed=_failed_works(3))
+    assert [trouble["about"] for trouble in reading["troubles"]] == ["failed_fetches"]
+    ui.serve("**/api/health", reading)
+    ui.open("#collection")
+    ui.page.wait_for_selector("#status[data-state='unwell']")
+
+    expect(system_link(ui).locator(".status-count")).to_have_text("1", use_inner_text=True)
+    expect(system_link(ui)).to_have_attribute("aria-label", "System: 1 problem")
+    expect(ui.page.locator("#status")).to_contain_text("3 works could not fetch a picture", use_inner_text=True)
+
+    ui.page.click("#status")
+    trouble = ui.page.locator("#view .troubles li[data-about='failed_fetches'] a")
+    expect(trouble).to_have_text("3 works could not fetch a picture", use_inner_text=True)
+    expect(trouble).to_have_attribute("href", "#queue")
+    # The panel of its own carries the server's sentence and the same way on.
+    expect(ui.page.locator(".failed-fetches")).to_contain_text(reading["failed_fetches"]["description"], use_inner_text=True)
+    trouble.click()
+    ui.page.wait_for_selector("#view h1:text-is('Queue')")
+
+
+def test_the_badge_the_top_bar_and_status_say_the_same_troubles(ui, a_health_reading, a_wall_reading, a_backup_reading):
+    """Two fields, three readers: the badge, the top bar and Status say `troubles` and `setup_steps`, each list once.
+
+    Built so the readings hold faults of several kinds and a setup step beside
+    them, so a reader that counted walls alone, or counted the setup step as a
+    fault, or dropped it, disagrees. Nothing here depends on how many troubles
+    one cause makes: the expected values are read off the answer.
+
+    Two lists: the troubles are the number on the badge and
+    the top bar's sentence, the steps the top bar's second phrase, the badge's
+    name ("and 1 step to finish") and Status's own list, never the other's.
+    """
+    reading = a_health_reading(
+        walls=[
+            a_wall_reading(wall_id="wall-1", name="The living room", absent=True),
+            a_wall_reading(wall_id="wall-2", name="The hall", absent=True, shown=False),
+        ],
+        backup=a_backup_reading(absent=True),
+        failed=_failed_works(2),
+    )
+    words = [trouble["words"] for trouble in reading["troubles"]]
+    steps = [step["words"] for step in reading["setup_steps"]]
+    assert len(words) >= 3
+    assert steps == ["The hall has no Player yet"]
+    ui.serve("**/api/health", reading)
+    ui.open("#health")
+    ui.page.wait_for_selector("#status[data-state='unwell']")
+
+    expect(system_link(ui).locator(".status-count")).to_have_text(str(len(words)), use_inner_text=True)
+    expect(system_link(ui)).to_have_attribute("aria-label", f"System: {len(words)} problems, and 1 step to finish")
+    expect(ui.page.locator("#status .status-words")).to_have_text(" · ".join(words), use_inner_text=True)
+    expect(ui.page.locator("#status .status-setup")).to_have_text(" · ".join(steps), use_inner_text=True)
+    expect(ui.page.locator("#view .troubles li .trouble-words")).to_have_text(words, use_inner_text=True)
+    expect(ui.page.locator("#view .setup-steps li .step-words")).to_have_text(steps, use_inner_text=True)
+    # Each list holds its own and nothing of the other's.
+    expect(ui.page.locator("#view .troubles")).not_to_contain_text("The hall", use_inner_text=True)
+    expect(ui.page.locator("#status .status-words")).not_to_contain_text("The hall", use_inner_text=True)
+    expect(ui.page.locator("#view .setup-steps")).not_to_contain_text("The living room", use_inner_text=True)
+
+
+def test_a_step_to_take_is_a_link_to_where_it_is_taken(ui, a_health_reading, a_wall_reading):
+    """Status's list of what is left to set up opens the wall (Walls) or the Player (Players) the server names."""
+    reading = a_health_reading(walls=[a_wall_reading(wall_id="wall-9", name="The hall", absent=True, shown=False)])
+    ui.serve("**/api/health", reading)
+    ui.open("#health")
+    ui.page.wait_for_selector("#status[data-state='setup']")
+
+    step = ui.page.locator("#view .setup-steps li[data-about='wall'] a")
+    expect(step).to_have_text("The hall has no Player yet", use_inner_text=True)
+    expect(step).to_have_attribute("href", re.compile(r"^#walls\b.*wall-9"))
+    expect(ui.page.locator("#view .setup-steps .glyph")).to_have_text(["○"], use_inner_text=True)
+
+
+def test_a_household_with_nothing_left_to_set_up_has_no_setup_panel(ui, a_health_reading):
+    """The paired negative: a panel of steps over a household with none would be noise, and the indicator says Well."""
+    ui.serve("**/api/health", a_health_reading())
+    ui.open("#health")
+    ui.page.wait_for_selector("#status[data-state='well']")
+
+    expect(ui.page.locator("#view .troubles")).to_contain_text("Nothing needs attention.", use_inner_text=True)
+    expect(ui.page.locator("#view .setup-steps")).to_have_count(0)
+    expect(system_link(ui)).to_have_attribute("aria-label", "System: all well")
+
+
+def test_a_reading_with_no_list_of_setup_steps_is_not_read_as_well(ui, a_health_reading):
+    """The part the indicator reads, missing: said, never a green dot. An answer the server would not send, on purpose."""
+    reading = a_health_reading()
+    del reading["setup_steps"]
+    ui.serve("**/api/health", reading)
+    ui.open("#health")
+    ui.page.wait_for_selector("#status[data-state='unwell']")
+
+    expect(ui.page.locator("#status")).to_contain_text("carries no list of what is left to set up", use_inner_text=True)
+    expect(ui.page.locator("#view .setup-steps")).to_contain_text(
+        "carries no list of what is left to set up", use_inner_text=True
+    )
+
+
+def test_a_reading_with_no_list_of_troubles_is_not_read_as_well(ui, a_health_reading):
+    """The part the indicator reads, missing: said, never a green dot. An answer the server would not send, on purpose."""
+    reading = a_health_reading()
+    del reading["troubles"]
+    ui.serve("**/api/health", reading)
+    ui.open("#health")
+    ui.page.wait_for_selector("#status[data-state='unwell']")
+
+    expect(ui.page.locator("#status")).to_contain_text("carries no list of what is wrong", use_inner_text=True)
+    expect(ui.page.locator("#view .troubles")).to_contain_text("carries no list of what is wrong", use_inner_text=True)
 
 
 def test_a_health_reading_that_cannot_be_fetched_does_not_read_as_well(ui):
@@ -620,9 +858,9 @@ def test_a_health_reading_that_cannot_be_fetched_does_not_read_as_well(ui):
     ui.open("#collection")
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
-    assert "could not be fetched" in ui.page.inner_text("#status")
+    expect(ui.page.locator("#status")).to_contain_text("could not be fetched", use_inner_text=True)
     # The grid still painted, and nothing shouted at the curator about it.
-    assert ui.page.locator("#error:not([hidden])").count() == 0
+    expect(ui.page.locator("#error:not([hidden])")).to_have_count(0)
 
 
 # -- a contextual screen returns where it was opened from ---------------------
@@ -647,10 +885,10 @@ def test_a_work_opened_from_artworks_returns_to_artworks(ui, one_work):
     ui.page.wait_for_selector("#view a:has-text('←')")
 
     back = ui.page.locator("#view a", has_text="←").first
-    assert back.inner_text() == "← Artworks"
+    expect(back).to_have_text("← Artworks", use_inner_text=True)
     back.click()
     ui.page.wait_for_selector("ul.grid")
-    assert lit(ui, "collection").count() == 1
+    expect(lit(ui, "collection")).to_have_count(1)
 
 
 def test_the_same_work_opened_from_the_walls_returns_to_the_walls(ui, one_work):
@@ -665,7 +903,7 @@ def test_the_same_work_opened_from_the_walls_returns_to_the_walls(ui, one_work):
     ui.page.wait_for_selector("#view h1")
 
     back = ui.page.locator("#view a", has_text="←").first
-    assert back.inner_text() == "← Walls"
+    expect(back).to_have_text("← Walls", use_inner_text=True)
     back.click()
     ui.page.wait_for_selector("#view h1:has-text('Walls')")
 
@@ -675,7 +913,7 @@ def test_the_page_a_work_was_opened_from_stays_lit(ui, one_work):
     ui.open(f"#work/{one_work.id}?from=walls")
     ui.page.wait_for_selector("#view h1")
 
-    assert lit(ui, "walls").count() == 1
+    expect(lit(ui, "walls")).to_have_count(1)
 
 
 def test_where_a_work_was_opened_from_is_in_the_address(ui, one_work):
@@ -723,7 +961,7 @@ def test_a_work_reached_with_no_opener_still_has_a_way_out(ui, one_work):
     ui.open(f"#work/{one_work.id}")
     ui.page.wait_for_selector("#view h1")
 
-    assert ui.page.locator("#view a", has_text="←").first.inner_text() == "← Artworks"
+    expect(ui.page.locator("#view a", has_text="←").first).to_have_text("← Artworks", use_inner_text=True)
 
 
 @pytest.fixture
@@ -741,8 +979,8 @@ def test_a_theme_reached_with_no_opener_returns_to_themes(ui, a_theme):
     ui.open(f"#theme/{a_theme.id}")
     ui.page.wait_for_selector("#view h1:has-text('Late night')")
 
-    assert ui.page.locator("#view a", has_text="←").first.inner_text() == "← Themes"
-    assert lit(ui, "theme").count() == 1
+    expect(ui.page.locator("#view a", has_text="←").first).to_have_text("← Themes", use_inner_text=True)
+    expect(lit(ui, "theme")).to_have_count(1)
 
 
 def test_a_theme_opened_from_the_themes_page_carries_no_opener(ui, a_theme):
@@ -765,7 +1003,7 @@ def test_the_search_box_is_on_every_page(ui, seeded_service):
     for view, _heading in SIDEBAR_PAGES:
         ui.open(f"#{view}")
         ui.page.wait_for_selector("#view h1")
-        assert ui.page.locator("#search-form input#search").count() == 1, view
+        expect(ui.page.locator("#search-form input#search"), view).to_have_count(1)
 
 
 def test_searching_from_anywhere_opens_the_results_and_returns_there(ui, seeded_service):
@@ -781,7 +1019,7 @@ def test_searching_from_anywhere_opens_the_results_and_returns_there(ui, seeded_
     assert ui.page.evaluate("() => window.location.hash") == "#search?from=walls&q=Nighthawks"
     ui.page.click("#view p a:text-is('← Walls')")
     ui.page.wait_for_selector("#view h1:has-text('Walls')")
-    assert lit(ui, "walls").count() == 1
+    expect(lit(ui, "walls")).to_have_count(1)
 
 
 def test_a_search_is_in_the_address_and_narrows_the_grid(ui, service, seeded_service):
@@ -794,7 +1032,7 @@ def test_a_search_is_in_the_address_and_narrows_the_grid(ui, service, seeded_ser
 
     ui.open("#collection")
     ui.page.wait_for_selector("ul.grid li.card")
-    everything = ui.page.locator("ul.grid li.card").count()
+    everything = ui.page.locator("ul.grid li.card").count()  # one-shot: the unfiltered size, to compare the search's with
 
     # The box opens the results page; its held works lead on to the grid.
     ui.page.fill("#search", "singular study")
@@ -803,17 +1041,16 @@ def test_a_search_is_in_the_address_and_narrows_the_grid(ui, service, seeded_ser
     ui.page.wait_for_selector("#view .page-facts:has-text('filtered by the search')")
 
     assert ui.page.evaluate("() => window.location.hash") == "#collection?q=singular%20study"
-    found = ui.page.locator("ul.grid li.card").count()
-    assert found == 1
-    assert found < everything, "the search matched everything, so it cannot have narrowed anything"
+    expect(ui.page.locator("ul.grid li.card")).to_have_count(1)
+    assert everything > 1, "the search matched everything, so it cannot have narrowed anything"
 
 
 def test_the_search_is_the_catalogue_s_and_not_this_screen_s(ui, service, seeded_service):
     """The query goes to the server, which searches more than the grid holds.
 
     This screen filtered client-side over title and artist for exactly as long as
-    there was no server-side search to send the query to. `GET /api/works` grew
-    `q` in the same wave as this chunk, and it searches six fields — the medium
+    there was no server-side search to send the query to. `GET /api/works` takes
+    `q`, and it searches six fields — the medium
     among them — over the whole catalogue rather than over whatever one screen
     happened to load.
 
@@ -828,13 +1065,15 @@ def test_the_search_is_the_catalogue_s_and_not_this_screen_s(ui, service, seeded
     ui.open("#collection?q=Tempera")
     ui.page.wait_for_selector("#view .page-facts")
 
-    assert ui.page.locator("ul.grid li.card").count() == 1
+    expect(ui.page.locator("ul.grid li.card")).to_have_count(1)
     # "1 work", not "1 works": a theme holding one work made the old wording
     # visible often enough to fix. The count and the search moved from the
     # heading to the facts line under it, which names the search in the empty
     # state's words, when the page took its name as its heading (ruling 1 of
     # 2026-10-27).
-    assert ui.page.inner_text("#view .page-facts") == "1 work \u00b7 filtered by the search \u201cTempera\u201d"
+    expect(ui.page.locator("#view .page-facts")).to_have_text(
+        "1 work \u00b7 filtered by the search \u201cTempera\u201d", use_inner_text=True
+    )
 
 
 def test_a_search_finds_a_work_by_its_artist(ui, seeded_service):
@@ -847,8 +1086,8 @@ def test_a_search_finds_a_work_by_its_artist(ui, seeded_service):
     ui.open("#collection?q=Dal%C3%AD")
     ui.page.wait_for_selector("ul.grid li.card")
 
-    assert ui.page.locator("ul.grid li.card").count() == 1
-    assert "The Persistence of Memory" in ui.text()
+    expect(ui.page.locator("ul.grid li.card")).to_have_count(1)
+    expect(ui.view).to_contain_text("The Persistence of Memory", use_inner_text=True)
 
 
 def test_a_search_that_matches_nothing_says_so_and_offers_the_way_back(ui, seeded_service):
@@ -859,7 +1098,7 @@ def test_a_search_that_matches_nothing_says_so_and_offers_the_way_back(ui, seede
     # the search had answered. Same assertion, sounder wait.
     ui.page.wait_for_selector("#view .empty")
 
-    assert "Nothing held matches" in ui.text()
+    expect(ui.view).to_contain_text("Nothing held matches", use_inner_text=True)
     ui.page.click("#view a:has-text('Show everything')")
     ui.page.wait_for_selector("ul.grid li.card")
 
@@ -870,14 +1109,14 @@ def test_a_bookmarked_search_reopens_with_the_box_filled_in(ui, seeded_service):
     ui.open("#collection?q=study")
     ui.page.wait_for_selector("#view .page-facts:has-text('filtered by the search')")
 
-    assert ui.page.input_value("#search") == "study"
+    expect(ui.page.locator("#search")).to_have_value("study")
 
 
 def test_browser_back_undoes_a_search(ui, seeded_service):
     """A search is a navigation, so the way out of one is the way out of any of them."""
     ui.open("#collection")
     ui.page.wait_for_selector("ul.grid")
-    everything = ui.page.locator("ul.grid li.card").count()
+    everything = ui.page.locator("ul.grid li.card").count()  # one-shot: the size the grid must come back to
 
     ui.page.fill("#search", "study")
     ui.page.press("#search", "Enter")
@@ -887,7 +1126,7 @@ def test_browser_back_undoes_a_search(ui, seeded_service):
     # The results page holds no grid at all, so waiting on one is what
     # distinguishes the repaint from the stale DOM.
     ui.page.wait_for_selector("ul.grid li.card")
-    assert ui.page.locator("ul.grid li.card").count() == everything
+    expect(ui.page.locator("ul.grid li.card")).to_have_count(everything)
 
 
 # -- the addresses the surface used to answer to ------------------------------
@@ -921,7 +1160,7 @@ def test_every_old_address_opens_the_page_that_took_over(ui, seeded_service):
         ui.page.wait_for_selector("#view h1")
         # The address bar is corrected, so what a curator copies is what this
         # surface would produce, and the page that took over is the one lit.
-        assert lit(ui, now).count() == 1, old
+        expect(lit(ui, now), old).to_have_count(1)
 
 
 def test_the_system_badge_counts_a_source_that_failed_or_faulted_and_not_one_that_declined(
@@ -945,8 +1184,11 @@ def test_the_system_badge_counts_a_source_that_failed_or_faulted_and_not_one_tha
     ui.open("#collection")
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
-    assert system_link(ui).get_attribute("aria-label") == "System: 2 problems"
-    words = ui.page.locator("#status").inner_text()
-    assert "The gallery source could not be loaded" in words
-    assert "The artic source has faulted since startup" in words
-    assert "commons" not in words
+    expect(system_link(ui)).to_have_attribute("aria-label", "System: 2 problems")
+    words = ui.page.locator("#status")
+    expect(words).to_contain_text("The gallery source could not be loaded", use_inner_text=True)
+    # By the museum, as the server words its troubles (`services/health.py`),
+    # never "The artic source …": the indicator says the server's words, not its own.
+    expect(words).to_contain_text("The Art Institute of Chicago source has faulted since startup", use_inner_text=True)
+    expect(words).not_to_contain_text("commons", use_inner_text=True)
+    expect(words).not_to_contain_text("Wikimedia Commons", use_inner_text=True)

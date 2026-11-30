@@ -3,7 +3,7 @@
 A scene is a work per wall, applied together over each wall's schedule; while
 it is a draft, each pin stages its work on its wall. The server writes both
 keys into a wall's private feed from the store at every write, through the one
-writer (`DisplayService._publish_feed`), so the tests below drive every path
+writer (`FeedPublisher._publish_feed`, `programming/feeds.py`), so the tests below drive every path
 that writes a feed and assert the control layer survives it. Every feed any
 test here publishes is also checked against the contract as it is built
 (`feed_guard.py`, wrapped round every test by `conftest.py`).
@@ -12,16 +12,19 @@ test here publishes is also checked against the contract as it is built
 import ast
 import json
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 from feed_guard import problems
 
+from arrt import observations
 from arrt.persistence.file import open_catalogue_file
 from arrt.persistence.records import MatMethod, RenditionKind, SceneLifetime, SceneStatus
 from arrt.persistence.sqlite import SqliteCatalogue
 from arrt.programming import display as display_module
+from arrt.programming import feeds as feeds_module
+from arrt.programming.client_heartbeat import client_heartbeat_path_in
 from arrt.programming.display import PREVIEW_MINUTES
 from arrt.programming.manifest.v2 import read_published
 from arrt.services.errors import ServiceError
@@ -75,8 +78,18 @@ def two_walls(display, mastered, wall_id):
     return wall_id, study
 
 
+def _services_clock() -> datetime:
+    raise AssertionError("the services' clock is read only inside a test (`_now_is_the_services`)")
+
+
+@pytest.fixture(autouse=True)
+def _now_is_the_services(shared_clock, monkeypatch):
+    """`_now` reads the services' clock (`shared_clock`), so what a test writes beside them is on their time."""
+    monkeypatch.setitem(globals(), "_services_clock", shared_clock)
+
+
 def _now():
-    return datetime.now(UTC)
+    return _services_clock()
 
 
 # -- a draft stages ---------------------------------------------------------------------
@@ -313,7 +326,7 @@ def test_an_expired_preview_is_not_live_and_the_next_feed_carries_no_scene(store
     assert feed(hall).slots == before
 
 
-def test_a_heartbeat_writes_down_that_a_preview_ran_out(store, display, staged, wall_id, caplog):
+def test_a_heartbeat_writes_down_that_a_preview_ran_out(store, display, staged, wall_id, caplog, a_player_shows_the_wall):
     scene, _ = staged
     display.apply_scene(scene.id, lifetime="preview", minutes=5)
     _expire(store, scene.id)
@@ -349,11 +362,17 @@ def test_applying_while_another_scene_is_live_ends_it(display, mastered, staged,
 # -- every writer carries the control layer --------------------------------------------
 
 
+def _programming_trees() -> list[ast.Module]:
+    """Every module of `programming/`, parsed: the feed's writer is in `feeds.py`, and a second could be anywhere beside it."""
+    modules = sorted(Path(feeds_module.__file__).parent.rglob("*.py"))
+    assert Path(feeds_module.__file__) in modules, "the package read is not the one the feed is built in"
+    return [ast.parse(path.read_text(encoding="utf-8")) for path in modules]
+
+
 def _callers_of(name: str) -> set[str]:
-    """The functions in `programming/display.py` that call `self.<name>`, derived from its source."""
-    tree = ast.parse(Path(display_module.__file__).read_text(encoding="utf-8"))
+    """The functions in `programming/` that call `self.<name>`, derived from its source."""
     found: set[str] = set()
-    for node in ast.walk(tree):
+    for node in (node for tree in _programming_trees() for node in ast.walk(tree)):
         if isinstance(node, ast.FunctionDef):
             for call in ast.walk(node):
                 if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == name:
@@ -361,17 +380,67 @@ def _callers_of(name: str) -> set[str]:
     return found
 
 
+#: The function that spells a feed, where it is defined: every name a module binds it to is a speller.
+_SPELLER: tuple[str, str] = ("arrt.programming.manifest.v2", "as_document")
+
+
+def _feed_spellers(trees: list[ast.Module]) -> set[str]:
+    """The functions in `trees` that spell a feed, however they reach the speller.
+
+    By its own name and by every alias an import binds it to (`feeds.py` imports
+    it as `as_v2_document`), called bare or as a module's attribute
+    (`feeds.as_v2_document(...)`, `v2.as_document(...)`). Matching only a bare call of the alias
+    would leave a second writer reaching the speller any other way invisible.
+    """
+    module, name = _SPELLER
+    names = {name}
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module and module.endswith(node.module.lstrip(".")):
+                names |= {alias.asname or alias.name for alias in node.names if alias.name == name}
+
+    def spells(call: ast.AST) -> bool:
+        if not isinstance(call, ast.Call):
+            return False
+        callee = call.func
+        return (isinstance(callee, ast.Name) and callee.id in names) or (
+            isinstance(callee, ast.Attribute) and callee.attr in names
+        )
+
+    return {
+        node.name
+        for tree in trees
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        for call in ast.walk(node)
+        if spells(call)
+    }
+
+
+def _source_trees() -> list[ast.Module]:
+    """Every module of the server's source: a second writer need not live in `programming/`."""
+    package = Path(feeds_module.__file__).parents[1]
+    return [ast.parse(path.read_text(encoding="utf-8")) for path in sorted(package.rglob("*.py"))]
+
+
 def test_one_function_writes_a_feed():
     """The control layer is added in `_publish_feed`; a second writer would be a path that could drop a live scene."""
-    tree = ast.parse(Path(display_module.__file__).read_text(encoding="utf-8"))
-    spellers = {
-        node.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef)
-        for call in ast.walk(node)
-        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "as_v2_document"
-    }
-    assert spellers == {"_publish_feed"}
+    assert _feed_spellers(_source_trees()) == {"_publish_feed"}
+
+
+@pytest.mark.parametrize(
+    "second_writer",
+    [
+        "from arrt.programming import feeds\ndef second(feed):\n    return feeds.as_v2_document(feed)\n",
+        "from arrt.programming.manifest import v2\ndef second(feed):\n    return v2.as_document(feed)\n",
+        "from arrt.programming.manifest.v2 import as_document as spell\ndef second(feed):\n    return spell(feed)\n",
+        "from .manifest.v2 import as_document\nasync def second(feed):\n    return as_document(feed)\n",
+    ],
+    ids=["feeds-module-attribute", "v2-module-attribute", "another-alias", "relative-import-async"],
+)
+def test_a_second_writer_is_seen_however_it_reaches_the_speller(second_writer):
+    """The check above, held to a writer it must see: each of these is a second path to a feed."""
+    assert "second" in _feed_spellers([*_source_trees(), ast.parse(second_writer)])
 
 
 def _sync(display, hall, study, mastered, wall_settings, services):
@@ -424,7 +493,7 @@ def _mat_colour(display, hall, study, mastered, wall_settings, services):
 #: Each function that hands a schedule to `_publish_feed`, with the acts that reach it.
 WRITERS = {
     "_write_v2": [_sync, _step, _show_now, _pace, _roll, _withdraw, _beside],
-    "_patch_v2_works": [_mat_mode, _mat_colour],
+    "patch_v2_works": [_mat_mode, _mat_colour],
 }
 
 
@@ -434,7 +503,7 @@ def test_the_writers_driven_below_are_every_function_that_publishes_a_feed():
 
 @pytest.mark.parametrize("act", [act for acts in WRITERS.values() for act in acts], ids=lambda act: act.__name__.strip("_"))
 def test_every_publish_path_carries_the_live_scene_and_the_drafts_staging(
-    display, mastered, two_walls, wall_settings, services, document, act
+    display, mastered, two_walls, wall_settings, services, document, act, a_player_shows_the_wall
 ):
     hall, study = two_walls
     live = display.draft_scene().scene
@@ -491,7 +560,7 @@ def test_a_scenes_work_with_a_new_mat_colour_is_republished_with_it(services, di
     assert document(hall)["works"][works[hall].id]["mat_color"] == "#3b2f2a"
 
 
-def test_a_wall_showing_its_scenes_work_keeps_a_showing_of_it(display, staged):
+def test_a_wall_showing_its_scenes_work_keeps_a_showing_of_it(display, staged, a_player_shows_the_wall):
     scene, works = staged
     display.apply_scene(scene.id, lifetime="hold")
     hall = next(iter(works))
@@ -677,7 +746,7 @@ def test_only_the_draft_being_assembled_stages(store, display, mastered, two_wal
 
 
 def test_a_failure_writing_a_previews_end_does_not_cost_the_wall_its_roll(
-    store, display, staged, wall_settings, monkeypatch, caplog
+    store, display, staged, wall_settings, monkeypatch, caplog, a_player_shows_the_wall
 ):
     scene, works = staged
     hall = next(iter(works))
@@ -728,7 +797,7 @@ def test_history_says_a_scene_was_applied_on_each_wall_with_its_work(store, disp
 
 
 @pytest.mark.parametrize("how", ["released", "replaced", "ran_out"])
-def test_history_says_how_a_scene_ended_on_each_wall(store, display, staged, mastered, wall_id, how):
+def test_history_says_how_a_scene_ended_on_each_wall(store, display, staged, mastered, wall_id, how, a_player_shows_the_wall):
     scene, works = staged
     display.apply_scene(scene.id, lifetime="preview", minutes=5)
     if how == "released":
@@ -773,6 +842,8 @@ def test_a_wall_has_reached_a_scene_when_its_heartbeat_names_it(services, displa
     scene, works = staged
     hall, study = works
     client = services.clients.add_client(name="Pi")
+    # A Player reports only with a token, and one with none is `no_token` whatever it reports (`player_state.py`).
+    services.access.issue(client.id)
     services.clients.assign_wall(hall, client_id=client.id, output="hdmi-a-1")
     services.clients.assign_wall(study, client_id=client.id, output="hdmi-a-2")
     applied = display.apply_scene(scene.id, lifetime="hold")
@@ -788,7 +859,7 @@ def test_a_wall_has_reached_a_scene_when_its_heartbeat_names_it(services, displa
     assert (reach[hall].screen, reach[study].screen) == (ScreenState.SHOWING_ART, ScreenState.IN_USE)
 
 
-def test_a_wall_whose_heartbeat_names_another_scene_has_not_reached_this_one(display, staged):
+def test_a_wall_whose_heartbeat_names_another_scene_has_not_reached_this_one(display, staged, a_player_shows_the_wall):
     scene, works = staged
     hall = next(iter(works))
     applied = display.apply_scene(scene.id, lifetime="hold")
@@ -821,7 +892,7 @@ def test_a_refused_release_leaves_no_line_claiming_a_preview_ran_out(store, disp
     assert store.get_scene(scene.id).status is SceneStatus.LIVE
 
 
-def test_history_says_when_a_preview_ran_out_not_when_it_was_noticed(store, display, staged, wall_id):
+def test_history_says_when_a_preview_ran_out_not_when_it_was_noticed(store, display, staged, wall_id, a_player_shows_the_wall):
     scene, _ = staged
     display.apply_scene(scene.id, lifetime="preview", minutes=5)
     _expire(store, scene.id)
@@ -872,3 +943,62 @@ def test_a_staged_work_kept_off_and_allowed_again_is_staged_again(display, stage
     display.allow_work(works[hall].id)
 
     assert document(hall)["staging"] == [works[hall].id]
+
+
+# -- what a scene's walls read ----------------------------------------------------------
+
+
+def test_a_scene_pinning_one_of_ten_walls_reads_that_walls_report_and_every_players_once(
+    services, display, mastered, two_walls, wall_settings, monkeypatch
+):
+    """Its wall's report and each Player's, once each; no other wall's.
+
+    Every Player's, because whether a display is in fault, and so whether a
+    Player shows the wall at all, is said only by what each Player reports now
+    (`Placements.read_walls`). Before, a scene's walls read every wall's report
+    however few it pinned.
+    """
+    hall, study = two_walls
+    others = [display.add_wall(name=f"Room {n}").id for n in range(8)]
+    every_wall = [hall, study, *others]
+    players = [services.clients.add_client(name=name).id for name in ("Hall Pi", "Study Pi")]
+    for player in players:
+        services.access.issue(player)
+    services.clients.assign_wall(hall, client_id=players[0], output="hdmi-a-1")
+    services.clients.assign_wall(study, client_id=players[1], output="hdmi-a-1")
+    scene = display.draft_scene().scene
+    display.pin_scene(scene.id, hall, mastered("Dalí").id)
+    applied = display.apply_scene(scene.id, lifetime="hold")
+    for wall in every_wall:
+        wall_settings.heartbeat_path(wall).write_text(json.dumps(_beat(scene.id)), encoding="utf-8")
+    named = {str(wall_settings.heartbeat_path(wall)): f"wall {wall}'s report" for wall in every_wall} | {
+        str(client_heartbeat_path_in(wall_settings.art_root, player)): f"Player {player}'s report" for player in players
+    }
+    read = observations.observe
+    counted: list[str] = []
+
+    def counting(path, **kwargs):
+        counted.append(str(path))
+        return read(path, **kwargs)
+
+    monkeypatch.setattr(observations, "observe", counting)
+    [seen] = display.scene_walls(applied)
+
+    assert seen.wall_id == hall
+    assert len(every_wall) == 10
+    reads = {named[path]: counted.count(path) for path in set(counted)}
+    assert reads == dict.fromkeys([f"wall {hall}'s report", *(f"Player {player}'s report" for player in players)], 1)
+
+
+def test_a_scenes_walls_keep_the_order_of_its_pins(display, staged):
+    """In the pins' order, which is not the order walls are listed in: the answer a scene's walls gave before."""
+    scene, works = staged
+    by_id = sorted(works)
+    # Named against their ids, so the walls' listing (by name) and the pins' (by wall) disagree.
+    for name, wall in zip(("Zebra room", "Aardvark room"), by_id, strict=True):
+        display.rename_wall(wall, name=name)
+    applied = display.apply_scene(scene.id, lifetime="hold")
+    listed = [view.wall.id for view in display.survey_walls() if view.wall.id in works]
+    assert listed != [pin.wall_id for pin in applied.pins], "the case itself: listing and pins in different orders"
+
+    assert [wall.wall_id for wall in display.scene_walls(applied)] == [pin.wall_id for pin in applied.pins] == by_id

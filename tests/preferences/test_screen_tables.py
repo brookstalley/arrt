@@ -1,31 +1,31 @@
 """`information-architecture.md`'s per-screen tables describe the screens that exist.
 
-The artifact describes the curation surface in three per-screen tables —
+The artifact describes the browser's screens in three per-screen tables —
 § Screen Inventory, § Information Hierarchy and § Screen States — plus a
 one-sentence enumeration of the contextual screens in § Navigation Structure.
 All four are supposed to agree with `app.js`'s route table, which is the surface's
 own list of every screen it can show.
 
 **This file exists because the rule that was supposed to hold them together is a
-rule asking a human to read two lists against each other, and it has now failed
+rule asking a human to read two lists against each other, and it has failed
 three times in the same artifact.** § Information Hierarchy states it outright —
 "One row here per screen in § Screen Inventory, and the agreement is the check" —
-and records that the agreement was last restored a chunk after the screens
-shipped, when Critic review put the two side by side (#123). #148 then found the
-same shape twice more: a Run screen routed and in none of the three tables, and a
-§ Screen States table claiming to assess every screen while carrying seven of ten.
+and the agreement was once restored only after the screens had shipped, when a
+review put the two side by side; later a Run screen was routed and in none of the
+three tables, and a § Screen States table claimed to assess every screen while
+carrying seven of ten.
 
-The drift is invisible per-chunk. A chunk that adds a screen adds it where the
-work is, and the artifact's tables are three scrolls away in a different project's
-directory; nothing about that chunk's diff looks wrong. That is the class of
+The drift is invisible in any one change. A change that adds a screen adds it where
+the work is, and the artifact's tables are three scrolls away in a different
+project's directory; nothing about that change's diff looks wrong. That is the class of
 failure a test catches and a reading does not, which is why the rule keeps its
 sentence — it still says what agreement *means* — and loses its job to this file.
 
 It reads both sources rather than importing either, the technique
 `test_plane_isolation.py` already uses, and it
 lives in the root suite because the two files it compares are in two different
-projects: `.prawduct/artifacts/` is the repository's and `app.js` is the curation
-plane's, and neither plane's suite spans both.
+projects: `.prawduct/artifacts/` is the repository's and `app.js` is the
+server's, and neither project's suite spans both.
 
 The guard is proven able to fail below, in both directions, because a check
 nobody has watched go red is a check nobody knows is wired up — and shipping an
@@ -82,6 +82,7 @@ SCREEN_NAMES = {
     "general": "General",
     "taste": "Taste",
     "health": "Status",
+    "spend": "Spend",
 }
 
 
@@ -235,6 +236,7 @@ def test_the_route_table_parses():
         "general",
         "taste",
         "health",
+        "spend",
     ], (
         f"the sidebar's pages are {pages}. § The *arr layout places each by its *arr precedent, "
         "and the first is the home, which every *arr app makes its library"
@@ -296,6 +298,36 @@ def test_every_row_is_a_screen(heading: str):
     )
 
 
+def system_pages() -> set[str]:
+    """The labels of the route table's pages that sit under System: what the sidebar lists there."""
+    return {
+        match.group(1)
+        for body in routes().values()
+        if 'section: "system"' in body and (match := re.search(r'page:\s*"([^"]+)"', body)) is not None
+    }
+
+
+def system_rows() -> set[str]:
+    """The pages § The *arr layout's table lists under System, as `| System › **Page** |`."""
+    return set(re.findall(r"^\| System › \*\*([^*]+)\*\* \|", ARTIFACT.read_text(encoding="utf-8"), re.MULTILINE))
+
+
+def test_the_layout_table_lists_every_system_page_the_sidebar_lists():
+    """Both directions, over the System section: Status, then Spend.
+
+    The three per-screen tables are checked above by name; § The *arr layout's
+    table is the one place that says where each page sits and what it follows, so
+    a page added to the sidebar and left out of it is a page whose placement was
+    never stated, and a row for a page the sidebar does not list is a placement
+    of nothing.
+    """
+    listed = system_pages()
+    assert listed >= {"Status", "Spend"}, f"System lists {sorted(listed)}: the parser read the wrong thing"
+    assert system_rows() == listed, (
+        f"§ The *arr layout lists {sorted(system_rows())} under System; " f"{_relative(ROUTE_TABLE)} lists {sorted(listed)} there"
+    )
+
+
 def test_the_contextual_enumeration_matches_the_route_table():
     """A contextual screen is one reached from a sidebar page, and returns to it.
 
@@ -337,7 +369,7 @@ class TestTheGuardCanFail:
             test_every_route_has_a_name()
 
     def test_it_catches_a_contextual_enumeration_that_drifted(self, monkeypatch: pytest.MonkeyPatch):
-        """The fourth surface, and the one #148 found drifted with the tables."""
+        """The fourth surface, which has drifted with the tables before."""
         monkeypatch.setattr(
             sys.modules[__name__],
             "routes",
@@ -345,6 +377,24 @@ class TestTheGuardCanFail:
         )
         with pytest.raises(AssertionError, match="enumerates"):
             test_the_contextual_enumeration_matches_the_route_table()
+
+    def test_it_catches_a_system_page_the_layout_table_lacks(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setattr(
+            sys.modules[__name__],
+            "routes",
+            lambda: {
+                "health": '{ section: "system", page: "Status" }',
+                "spend": '{ section: "system", page: "Spend" }',
+                "ledger": '{ section: "system", page: "Ledger" }',
+            },
+        )
+        with pytest.raises(AssertionError, match="lists"):
+            test_the_layout_table_lists_every_system_page_the_sidebar_lists()
+
+    def test_it_catches_a_layout_row_for_a_page_the_sidebar_lacks(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setattr(sys.modules[__name__], "system_rows", lambda: {"Status", "Spend", "Ghost"})
+        with pytest.raises(AssertionError, match="lists"):
+            test_the_layout_table_lists_every_system_page_the_sidebar_lists()
 
     def test_the_comment_stripper_does_not_eat_the_code(self):
         """It runs over every read of the route table, so its own failure is silent."""

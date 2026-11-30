@@ -15,11 +15,19 @@ that refuses.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import itertools
 import threading
-from collections.abc import Sequence
+import uuid
+from collections.abc import Callable, MutableSequence, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
+from typing import Any
 
+from arrt.clock import Sources
 from arrt.library.discovery.browse import BrowseQuery, CollectionBrowseFailure, OfferedGroup
 from arrt.library.discovery.engine import (
     EngineFailure,
@@ -34,7 +42,171 @@ from arrt.library.sources.artic import claims as artic_claims
 from arrt.library.sources.loading import SourceRoster
 from arrt.library.sources.reading import FetchLocator
 from arrt.persistence.discovery_records import RunStatus, SpendCategory
+from arrt.persistence.durable import SqliteDurableStore
+from arrt.persistence.file import open_catalogue_file
 from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass
+
+#: When a catalogue file a test opens is opened: what its migrations stamp the
+#: rows they write with, the seeded wall among them. In the past, so a wall a
+#: test adds later is still the newer one.
+OPENED_AT = datetime(2026, 1, 1, tzinfo=UTC)
+
+#: Where the shared fixtures' clock starts (`Ticking`): after `OPENED_AT`, so
+#: a record a service writes is newer than any row the file was opened with.
+CLOCK_STARTS_AT = datetime(2026, 1, 1, 12, tzinfo=UTC)
+
+#: How far the shared clock moves on each reading: small enough that a test's
+#: few thousand readings pass in seconds of its time (a report stays current
+#: for minutes), and a whole millisecond, so instants written at millisecond
+#: precision still differ.
+CLOCK_STEP = timedelta(milliseconds=1)
+
+
+def _counter() -> Callable[[], int]:
+    """1, 2, 3, … one number per call, safe to call from several threads at once.
+
+    A lock rather than a bare `itertools.count` or a generator: the services draw
+    from these on their worker threads, and a generator entered by two threads at
+    once raises "generator already executing".
+    """
+    numbers = itertools.count(1)
+    lock = threading.Lock()
+
+    def next_number() -> int:
+        with lock:
+            return next(numbers)
+
+    return next_number
+
+
+#: The moment the suite's clock starts at, in every test. After every date a test writes
+#: down as the past, and before any real run of the suite, so a file a test just wrote
+#: is never older than what the clock says is stale.
+PINNED_AT = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
+
+#: The middle bits of every identity the pinned owner mints, so one never equals an id
+#: `counted_ids` counts from one (a migration's wall, say) in the same table. The count
+#: itself is the high bits: code names a record by the first eight characters of its id,
+#: as a selection's name does, and ids that agreed there would collide.
+_PINNED_ID_NAMESPACE = 0x0A11 << 64
+
+#: Where the first eight characters of a wider fixture's ids start counting: the upper half of the
+#: range, which a test's own count never reaches.
+_OUTSIDE_A_TEST_HEADS = 1 << 31
+
+
+def pinned_shuffler(seed: str) -> Callable[[MutableSequence[str]], None]:
+    """The suite's shuffle: a fixed order for each seed and each call, made without `random`.
+
+    Each call puts the list in the order of a hash of the seed, the call's number and
+    each item, so successive cycles of one wall differ from each other as a real shuffle's
+    do, and the same seed always gives the same cycles. **It is not the order a deployed
+    wall plays**, which is `random.Random(seed)`'s (`arrt/clock.py`): a test that names a
+    shuffled order names this one, and says so.
+    """
+    calls = itertools.count(1)
+
+    def shuffle(items: MutableSequence[str]) -> None:
+        call = next(calls)
+        items[:] = sorted(items, key=lambda item: hashlib.sha256(f"{seed}:{call}:{item}".encode()).hexdigest())
+
+    return shuffle
+
+
+def pinned_sources(*, outside_a_test: bool = False) -> Sources:
+    """The clock and the random source a test runs under: `arrt.clock`'s reads, answered without the machine.
+
+    The moment steps one microsecond a call from `PINNED_AT`, as the real one moves
+    between two acts, so two rows written one after the other are ordered by when
+    they were written and never tie. Identities (shaped as a random UUID, version 4, as the code that mints one
+    expects), staging names and secrets are counted, each from its own number, so none repeats within one call of this
+    function. Two tests that make the same calls in the same order get the same
+    values, whichever ran first.
+
+    `outside_a_test` names the owner a fixture wider than one test draws from, which
+    mints identities in a namespace of its own: a row such a fixture wrote and a row
+    a test then writes beside it never share an id, **or the first eight characters of
+    one**, though each owner counts from one. The heads matter because code names a record
+    by them (`Themes.hang_selection`'s name carries `theme_id[:8]`, and theme names are
+    unique), so the two owners count in different halves of that range.
+    """
+    moments, ids, tokens, secrets = _counter(), _counter(), _counter(), _counter()
+    wall = PINNED_AT.timestamp()
+    namespace = _PINNED_ID_NAMESPACE + (1 << 48 if outside_a_test else 0)
+    head_offset = _OUTSIDE_A_TEST_HEADS if outside_a_test else 0
+    return Sources(
+        now=lambda: PINNED_AT + timedelta(microseconds=moments()),
+        wall_seconds=lambda: wall,
+        new_id=lambda: str(uuid.UUID(int=((ids() + head_offset) << 96) + namespace, version=4)),
+        new_token=lambda: f"{tokens():032x}",
+        new_secret=lambda: base64.urlsafe_b64encode(secrets().to_bytes(32, "big")).rstrip(b"=").decode("ascii"),
+        shuffler=pinned_shuffler,
+    )
+
+
+def counted_ids() -> Callable[[], str]:
+    """Ids shaped as UUIDs, counted from one rather than drawn, never repeating within one counter.
+
+    The count leads as well as ends the id, so two ids differ in their first
+    eight characters too: a selection's name carries its theme id's head, and
+    names are unique.
+    """
+    count = _counter()
+
+    def mint() -> str:
+        number = count()
+        return str(uuid.UUID(f"{number:08x}-0000-4000-8000-{number:012x}"))
+
+    return mint
+
+
+class Ticking:
+    """A clock that starts at a fixed instant and moves a fixed step forward on every reading.
+
+    What the machine's clock gave a test and this must still give: an instant
+    later than every one read before it, whichever thread reads it, so records
+    ordered by time keep the order they were written in. What it gives that the
+    machine's does not: the same instants on every run, so a test that reads no
+    other clock can be reused from the test runner's cache. A test that needs
+    time to pass (a report growing stale, a look expiring) moves it with
+    `advance`.
+    """
+
+    def __init__(self, start: datetime = CLOCK_STARTS_AT, step: timedelta = CLOCK_STEP) -> None:
+        if step <= timedelta(0):
+            raise ValueError("a clock that does not move forward cannot order what it stamps")
+        self._next = start
+        self._step = step
+        self._lock = threading.Lock()
+
+    def __call__(self) -> datetime:
+        with self._lock:
+            instant = self._next
+            self._next += self._step
+            return instant
+
+    def advance(self, by: timedelta) -> None:
+        """Let `by` pass before the next reading."""
+        if by < timedelta(0):
+            raise ValueError("the clock does not go back")
+        with self._lock:
+            self._next += by
+
+
+def counted_tokens() -> Callable[[], str]:
+    """Names for a picture store's temporary files, counted rather than drawn, never repeating within one counter."""
+    count = _counter()
+    return lambda: f"{count():08x}"
+
+
+def open_catalogue(path: Path | str, **given: Any) -> SqliteDurableStore:
+    """`open_catalogue_file`, at `OPENED_AT` and with counted ids unless the test passes its own.
+
+    Opening a file then reads neither the clock nor randomness, so a test that
+    reads neither itself can be reused from the test runner's cache.
+    """
+    return open_catalogue_file(path, **{"now": lambda: OPENED_AT, "new_id": counted_ids(), **given})
+
 
 #: Titles that are actually distinct works by one artist, so a run built from
 #: them exercises the dedup key doing nothing rather than the key collapsing a
@@ -97,7 +269,7 @@ def a_work_list(count: int = 3, *, searches: int = 1, artist: str | None = "Salv
 #: How long `FakeEngine` waits at a closed gate before failing the run. A
 #: surface that blocked on phase 1 answers no sooner than this, so a test telling
 #: "answered" from "waited" bounds itself by a fraction of it, never by the
-#: wall-clock speed of a round trip, which is the machine's load (#365).
+#: wall-clock speed of a round trip, which is the machine's load.
 GATE_SECONDS = 20.0
 
 
@@ -276,7 +448,7 @@ def a_museum_holding(
     """
     measured = sizes or {}
     spelled = held_as or {}
-    holdings = {}
+    holdings: dict[str, Sequence[FoundImage]] = {}
     for title in titles:
         width, height = measured.get(title, (6000, 4500))
         slug = title.lower().replace(" ", "-")
@@ -333,7 +505,7 @@ def a_collection_holding(**by_artist: Sequence[str]) -> FakeCollectionBrowse:
     something showable in front of a curator and a fixture that quietly fell
     below the floor would test the exclusion rather than the offer.
     """
-    holdings = {
+    holdings: dict[str, Sequence[FoundImage]] = {
         artist: tuple(
             an_image(title, artist=artist, url=f"https://artic.edu/{title.lower().replace(' ', '-')}", width=6000, height=4500)
             for title in titles

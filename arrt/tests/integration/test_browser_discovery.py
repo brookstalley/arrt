@@ -413,7 +413,7 @@ class TestCommissioningARun:
     def test_an_unknown_run_is_refused_with_something_to_act_on(self, http):
         response = http.get("/api/runs/no-such-run")
 
-        assert response.status_code == 400
+        assert response.status_code == 404
         assert "no-such-run" in response.json()["error"]
 
     def test_the_run_half_runs_over_http(self, http, engine):
@@ -451,7 +451,19 @@ class TestWhatTheRunBroughtBack:
         return a_collection_holding(**{"Salvador Dalí": ("Soft Construction with Boiled Beans",)})
 
     @pytest.fixture
-    def services(self, store, discovery_store, wall_settings, thumbnail_settings, settings, engine, museum, collection):
+    def services(
+        self,
+        store,
+        discovery_store,
+        wall_settings,
+        thumbnail_settings,
+        settings,
+        engine,
+        museum,
+        collection,
+        shared_clock,
+        shared_ids,
+    ):
         engine.result = WorkList(
             works=(
                 a_work("The Elephants"),
@@ -471,6 +483,8 @@ class TestWhatTheRunBroughtBack:
             engine=engine,
             discovery_settings=settings.discovery_settings,
             sources=a_roster(museum, collection=collection),
+            now=shared_clock,
+            mint_id=shared_ids,
         )
 
     def finished(self, http, run_id: str) -> dict:

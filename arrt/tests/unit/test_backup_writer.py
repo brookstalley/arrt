@@ -8,16 +8,35 @@ catalogue; nothing here is mocked except the one fault each failure test needs.
 """
 
 import json
+import os
 import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fakes import counted_tokens
 
+from arrt import clock as ambient
 from arrt.persistence import backup
 from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME, BackupFailed, CatalogueBackup, start_backups
 
 NOON = datetime(2026, 10, 2, 12, 0, tzinfo=UTC)
+
+
+class Clock:
+    """The job's clock, passed in so a test reads none of its own.
+
+    A second later at each reading, so a pass completes after it starts and a
+    schedule's passes are named apart; a test moves it to another day by setting `at`.
+    """
+
+    def __init__(self, at: datetime) -> None:
+        self.at = at
+
+    def __call__(self) -> datetime:
+        moment = self.at
+        self.at += timedelta(seconds=1)
+        return moment
 
 
 @pytest.fixture
@@ -33,12 +52,18 @@ def catalogue(tmp_path):
 
 
 @pytest.fixture
-def job(tmp_path, catalogue):
+def clock():
+    return Clock(NOON)
+
+
+@pytest.fixture
+def job(tmp_path, catalogue, clock):
     return CatalogueBackup(
         catalogue_path=catalogue,
         directory=tmp_path / "backups",
         receipt_path=catalogue.parent / BACKUP_RECEIPT_FILENAME,
         keep=2,
+        clock=clock,
     )
 
 
@@ -50,7 +75,11 @@ def titles(path):
         db.close()
 
 
-def test_a_generation_holds_the_catalogue_and_the_receipt_says_when(job, catalogue):
+def test_a_generation_holds_the_catalogue_and_the_receipt_says_when(job, catalogue, clock):
+    """A pass told when it started is named by that moment, and completes by the job's clock, later."""
+    done = NOON + timedelta(seconds=5)
+    clock.at = done
+
     result = job.run(now=NOON)
 
     assert result.path.name == "catalogue-20261002T120000Z.sqlite"
@@ -59,15 +88,16 @@ def test_a_generation_holds_the_catalogue_and_the_receipt_says_when(job, catalog
     assert receipt["path"] == str(result.path)
     assert receipt["bytes"] == result.path.stat().st_size
     # The panel reads the receipt it writes: both ends of this file are ours.
-    reading = backup.read(catalogue.parent / BACKUP_RECEIPT_FILENAME)
+    assert receipt["started_at"] == NOON.isoformat()
+    reading = backup.read(catalogue.parent / BACKUP_RECEIPT_FILENAME, now=done + timedelta(hours=1))
     assert reading.problem is None
-    assert reading.completed_at is not None
-    assert reading.describe().startswith("The catalogue was last backed up")
+    assert reading.completed_at == done
+    assert reading.describe().startswith("The Library was last backed up")
 
 
-def test_a_failed_pass_leaves_the_last_receipt_and_no_half_copy(job, catalogue, monkeypatch):
+def test_a_failed_pass_leaves_the_last_receipt_and_no_half_copy(job, catalogue, clock, monkeypatch):
     """The failure the receipt exists to expose: a backup that stopped working must not look fresh."""
-    job.run(now=NOON)
+    job.run()
     receipt = catalogue.parent / BACKUP_RECEIPT_FILENAME
     before = receipt.read_text()
 
@@ -76,8 +106,9 @@ def test_a_failed_pass_leaves_the_last_receipt_and_no_half_copy(job, catalogue, 
 
     monkeypatch.setattr(backup, "_require_intact", refuse)
 
+    clock.at = NOON + timedelta(days=1)
     with pytest.raises(BackupFailed):
-        job.run(now=NOON + timedelta(days=1))
+        job.run()
 
     assert receipt.read_text() == before
     names = sorted(path.name for path in (catalogue.parent.parent / "backups").iterdir())
@@ -100,13 +131,14 @@ def test_a_catalogue_that_cannot_be_read_fails_the_pass_without_a_receipt(tmp_pa
     assert list((tmp_path / "backups").iterdir()) == []
 
 
-def test_retention_keeps_the_newest_and_touches_nothing_it_did_not_write(job, tmp_path):
+def test_retention_keeps_the_newest_and_touches_nothing_it_did_not_write(job, tmp_path, clock):
     (tmp_path / "backups").mkdir()
     stranger = tmp_path / "backups" / "notes.txt"
     stranger.write_text("the operator's own file", encoding="utf-8")
 
     for day in range(3):
-        result = job.run(now=NOON + timedelta(days=day))
+        clock.at = NOON + timedelta(days=day)
+        result = job.run()
 
     kept = sorted(path.name for path in (tmp_path / "backups").glob("catalogue-*"))
     assert kept == ["catalogue-20261003T120000Z.sqlite", "catalogue-20261004T120000Z.sqlite"]
@@ -121,7 +153,7 @@ def test_a_backup_reads_a_live_catalogue_without_taking_its_write_lock(job, cata
     writer.execute("BEGIN IMMEDIATE")
     writer.execute("INSERT INTO artworks VALUES ('w3', 'Uncommitted')")
     try:
-        result = job.run(now=NOON)
+        result = job.run()
     finally:
         writer.rollback()
         writer.close()
@@ -136,6 +168,7 @@ def test_the_schedule_backs_up_at_once_and_keeps_going_after_a_failure(tmp_path,
         directory=tmp_path / "backups",
         receipt_path=catalogue.parent / BACKUP_RECEIPT_FILENAME,
         keep=5,
+        clock=Clock(NOON),
     )
     calls = {"n": 0}
     real = job.run
@@ -173,11 +206,11 @@ def test_a_generation_carries_the_catalogue_and_never_the_picture_store(job, cat
     from arrt.library.services.pictures import PictureStore
 
     art_root = catalogue.parent
-    store = PictureStore(art_root / "pictures", art_root=art_root)
+    store = PictureStore(art_root / "pictures", art_root=art_root, now=lambda: NOON, staging_token=counted_tokens())
     store.put("artic", "https://museum.example/kept", _a_jpeg())
     assert store.size().pictures_files > 0, "a store with nothing in it would make this pass vacuously"
 
-    result = job.run(now=NOON)
+    result = job.run()
 
     backed_up = {path for path in (tmp_path / "backups").rglob("*") if path.is_file()}
     assert backed_up == {result.path}
@@ -194,3 +227,192 @@ def _a_jpeg() -> bytes:
     buffer = BytesIO()
     Image.new("RGB", (900, 600), (90, 70, 140)).save(buffer, format="JPEG")
     return buffer.getvalue()
+
+
+def test_a_pass_not_told_when_starts_and_completes_by_the_job_s_clock(tmp_path, catalogue):
+    """What the schedule's passes do: `run()` with no moment, so the job's clock names the generation and stamps the receipt."""
+    receipt = catalogue.parent / BACKUP_RECEIPT_FILENAME
+    job = CatalogueBackup(
+        catalogue_path=catalogue, directory=tmp_path / "backups", receipt_path=receipt, keep=2, clock=Clock(NOON)
+    )
+
+    result = job.run()
+
+    assert result.path.name == "catalogue-20261002T120000Z.sqlite"
+    stamped = json.loads(receipt.read_text())
+    assert (stamped["started_at"], stamped[backup.COMPLETED_AT_KEY]) == (
+        NOON.isoformat(),
+        (NOON + timedelta(seconds=1)).isoformat(),
+    )
+
+
+@pytest.mark.parametrize("seconds", [0.0, 2.5])
+def test_backup_completed_says_how_long_the_copy_took_by_the_injected_monotonic_clock(tmp_path, catalogue, caplog, seconds):
+    """The figure the WAL decision's third trigger reads: the copy alone, from before the generation exists to after.
+
+    The injected clock notes, at each reading, whether the generation is on
+    disk yet, so a timing that began after the copy or ended before it fails
+    here rather than reading as a short copy.
+    """
+    directory = tmp_path / "backups"
+    readings: list[bool] = []
+
+    def monotonic() -> float:
+        readings.append(any(directory.glob("catalogue-*Z.sqlite")))
+        return 1000.0 + (seconds if len(readings) > 1 else 0.0)
+
+    job = CatalogueBackup(
+        catalogue_path=catalogue,
+        directory=directory,
+        receipt_path=catalogue.parent / BACKUP_RECEIPT_FILENAME,
+        keep=2,
+        clock=Clock(NOON),
+        monotonic=monotonic,
+    )
+
+    with caplog.at_level("INFO", logger="arrt.persistence.backup"):
+        result = job.run()
+
+    (completed,) = [record for record in caplog.records if getattr(record, "event", None) == "backup.completed"]
+    assert readings == [False, True]
+    assert completed.copy_seconds == result.copy_seconds == seconds
+    assert isinstance(completed.copy_seconds, float)
+
+
+def test_by_default_the_copy_is_timed_by_the_real_monotonic_clock(job, caplog):
+    with caplog.at_level("INFO", logger="arrt.persistence.backup"):
+        result = job.run()
+
+    assert isinstance(result.copy_seconds, float)
+    assert 0.0 <= result.copy_seconds < 60.0
+
+
+# -- the start-up pass after an upgrade ----------------------------------------------
+
+DAY = 24 * 60 * 60
+
+
+def _upgraded_job(tmp_path, catalogue, *, keep=14, generation_age=timedelta(hours=2)):
+    """A job holding one generation from before the upgrade, `generation_age` old at the first start."""
+    clock = Clock(NOON)
+    job = CatalogueBackup(
+        catalogue_path=catalogue,
+        directory=tmp_path / "backups",
+        receipt_path=catalogue.parent / BACKUP_RECEIPT_FILENAME,
+        keep=keep,
+        clock=clock,
+    )
+    before = job.run(now=NOON - generation_age).path
+    return job, clock, before
+
+
+def _start(job, clock, at, *, interval=DAY):
+    """One start of the server: the backup schedule begins at `at`, and the server stops again.
+
+    `halt` joins the thread, and a pass decided at the start runs before the
+    loop first waits, so by the time this returns a start that backs up has.
+    """
+    clock.at = at
+    halt = start_backups(job, interval_seconds=interval)
+    halt()
+
+
+@pytest.mark.parametrize("starts", [3, 14, 20])
+def test_a_crash_loop_after_an_upgrade_leaves_the_generation_from_before_it(tmp_path, catalogue, starts):
+    """Starts within an hour of a generation younger than the interval write nothing, so none is pruned.
+
+    Twenty is more starts than the fourteen generations kept, the crash loop
+    that replaced every pre-upgrade copy; three is fewer, where only the count
+    of generations written says whether a start backed up.
+    """
+    job, clock, before = _upgraded_job(tmp_path, catalogue)
+
+    for start in range(starts):
+        _start(job, clock, NOON + timedelta(minutes=3 * start))
+
+    generations = sorted((tmp_path / "backups").glob("catalogue-*Z.sqlite"))
+    assert generations == [before]
+    assert titles(before) == ["Nighthawks", "The Persistence of Memory"]
+
+
+def test_a_start_after_the_interval_has_passed_backs_up_at_once(tmp_path, catalogue):
+    job, clock, before = _upgraded_job(tmp_path, catalogue, generation_age=timedelta(hours=25))
+
+    _start(job, clock, NOON)
+
+    generations = sorted((tmp_path / "backups").glob("catalogue-*Z.sqlite"))
+    assert before in generations
+    assert len(generations) == 2
+
+
+def test_a_generation_named_after_now_does_not_stand_in_for_a_backup(tmp_path, catalogue):
+    """A clock set back makes the newest generation look as if it were taken in the future; the pass runs."""
+    job, clock, _ = _upgraded_job(tmp_path, catalogue, generation_age=-timedelta(days=3))
+
+    _start(job, clock, NOON)
+
+    assert len(list((tmp_path / "backups").glob("catalogue-*Z.sqlite"))) == 2
+
+
+def test_a_skipped_start_backs_up_when_the_interval_since_the_generation_ends(tmp_path, catalogue):
+    """What is left of the interval, not a whole one more: a server restarting more often than the interval still backs up."""
+    hour = 60 * 60
+    job, clock, _ = _upgraded_job(tmp_path, catalogue, generation_age=timedelta(seconds=hour - 1))
+    clock.at = NOON
+    passes = threading.Semaphore(0)
+
+    halt = start_backups(job, interval_seconds=hour, after_pass=passes.release)
+    try:
+        assert passes.acquire(timeout=10), "the first pass waited a whole interval, not what was left of it"
+    finally:
+        halt()
+
+    assert len(list((tmp_path / "backups").glob("catalogue-*Z.sqlite"))) == 2
+
+
+def test_a_snapshot_beside_the_generations_is_never_counted_or_pruned_by_them(tmp_path, catalogue):
+    """The pre-migration copy shares BACKUP_DIR and stays out of the generations' retention."""
+    directory = tmp_path / "backups"
+    directory.mkdir()
+    snapshot = directory / "pre-migration-20261001T000000Z.sqlite"
+    snapshot.write_bytes(catalogue.read_bytes())
+    job = CatalogueBackup(
+        catalogue_path=catalogue, directory=directory, receipt_path=tmp_path / "r.json", keep=1, clock=Clock(NOON)
+    )
+
+    for day in range(3):
+        result = job.run(now=NOON + timedelta(days=day))
+
+    assert result.kept == 1
+    assert snapshot.exists()
+
+
+def _left_by_a_killed_copy(directory, name, *, hours_old):
+    """A staged copy as a pass or an open killed mid-`VACUUM INTO` leaves it, `hours_old` by its mtime."""
+    from arrt import atomic
+
+    directory.mkdir(parents=True, exist_ok=True)
+    staged = atomic.staging_path(directory / name)
+    staged.write_bytes(b"half a catalogue")
+    stamp = ambient.wall_seconds() - hours_old * 3600
+    os.utime(staged, (stamp, stamp))
+    return staged
+
+
+@pytest.mark.parametrize("hours_old", [25, 24 * 30], ids=["a day old", "a month old"])
+def test_a_pass_sweeps_what_a_killed_copy_left_staged_and_only_that(job, tmp_path, hours_old):
+    """Each staged copy has a name of its own, so nothing else would ever claim one; a fresh one may be in progress."""
+    backups = tmp_path / "backups"
+    stale_generation = _left_by_a_killed_copy(backups, "catalogue-20261001T120000Z.sqlite", hours_old=hours_old)
+    stale_snapshot = _left_by_a_killed_copy(backups, "pre-migration-20261001T120000Z.sqlite", hours_old=hours_old)
+    in_progress = _left_by_a_killed_copy(backups, "catalogue-20261002T115959Z.sqlite", hours_old=1)
+    someone_elses = backups / ".notes.sqlite.x.tmp"
+    someone_elses.write_bytes(b"not ours")
+    os.utime(someone_elses, (0, 0))
+
+    job.run()
+
+    assert not stale_generation.exists()
+    assert not stale_snapshot.exists()
+    assert in_progress.exists()
+    assert someone_elses.exists()

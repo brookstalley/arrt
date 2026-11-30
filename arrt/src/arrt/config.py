@@ -1,11 +1,11 @@
-"""Deployment configuration for the curation plane.
+"""Deployment configuration for the server.
 
 Every value here differs between the dev Mac and the Pi, so none of them may
 be a literal in source. A fresh checkout runs by copying `.env.example` to
 `.env` and filling it in — never by editing a module.
 
 Resolution is a function rather than module-level constants, unlike the 2024
-plane's `config.py`, and the difference is deliberate: importing this module
+server's `config.py`, and the difference is deliberate: importing this module
 must not require an environment, or the test suite and every tool that merely
 wants to read a docstring would need one. Fail-fast is preserved by resolving
 at process start, which is where a missing value should stop things.
@@ -21,16 +21,20 @@ from typing import Final
 
 from dotenv import load_dotenv
 
-from arrt.library.discovery.images import DEFAULT_PREVIEW_MAX_BYTES
+from arrt.counting import agree
+from arrt.defaults import (
+    DEFAULT_PREVIEW_MAX_BYTES,
+    DEFAULT_SOURCE_ORDER,
+    DEFAULT_WALL_NAME,
+    MANIFEST_V2_FILENAME_TEMPLATE,
+    heartbeat_path_in,
+    manifest_v2_path_in,
+)
+from arrt.library.discovery_settings import DiscoverySettings
 from arrt.library.services.quality import QualityProfile
-from arrt.library.services.runner import DiscoverySettings
-from arrt.library.services.settings import Limits, SettingRefused, from_environment
-from arrt.library.sources.loading import DEFAULT_SOURCE_ORDER
-from arrt.persistence.migrations import DEFAULT_WALL_NAME
-from arrt.programming.manifest.heartbeat import heartbeat_path_in
-from arrt.programming.manifest.v2 import MANIFEST_V2_FILENAME_TEMPLATE, manifest_v2_path_in
+from arrt.library.setting_declarations import Limits, SettingRefused, from_environment
 
-#: The catalogue's filename under `ART_ROOT`. Not configurable: both planes
+#: The catalogue's filename under `ART_ROOT`. Not configurable: the server, a Player
 #: and the backup path need to agree on where the catalogue is, and a setting
 #: is just a way for them to stop agreeing.
 CATALOGUE_FILENAME: Final[str] = "catalogue.sqlite"
@@ -123,7 +127,7 @@ DEFAULT_MAX_IMAGE_BYTES: Final[int] = 512 * 1024 * 1024
 #: with ordinary headroom.
 DEFAULT_MIN_FREE_BYTES: Final[int] = 2 * 1024 * 1024 * 1024
 
-#: Loopback unless a deployment says otherwise. On the Pi the plane was reached
+#: Loopback unless a deployment says otherwise. On the Pi the server was reached
 #: over the operator's network rather than published on it; in the NAS container
 #: the image sets `CURATION_HOST=0.0.0.0` and the house's LAN-only reverse proxy
 #: is the boundary (the owner's ruling of 2026-10-02, `security-model.md`
@@ -137,7 +141,7 @@ DEFAULT_PORT: Final[int] = 8770
 _HOSTNAME: Final[re.Pattern[str]] = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*")
 
 #: What a wall that has chosen no pace of its own plays at. Carried
-#: forward from the 2024 plane, which ran the wall at three minutes on shuffle —
+#: forward from the 2024 server, which ran the wall at three minutes on shuffle —
 #: this is the behaviour on the wall today, and changing it silently at cutover
 #: would be a regression nobody asked for.
 DEFAULT_ROTATION_INTERVAL_SECONDS: Final[int] = 180
@@ -352,9 +356,61 @@ class ConfigError(RuntimeError):
     """A required deployment value is missing or unusable."""
 
 
+#: The three variables that say where Heresay is and how Arrt is known to it:
+#: all of them, or none.
+HERESAY_VARIABLES: Final[tuple[str, ...]] = ("HERESAY_URL", "HERESAY_KEY_FILE", "HERESAY_ENVIRONMENT")
+
+
+@dataclass(frozen=True, slots=True)
+class HeresaySettings:
+    """Where Heresay is, the file its key is in, the environment it must say it serves, and whether to send.
+
+    The key is not held here: it is read from its file when sending starts
+    (`read_key`), so no settings object, `redacted()` included, ever carries it.
+    """
+
+    url: str
+    key_file: Path
+    environment: str
+    send: bool
+
+    def read_key(self) -> str:
+        """The key, from its file, stripped. Refused by name, never by its value, when it cannot be read or is empty."""
+        try:
+            key = self.key_file.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ConfigError(f"HERESAY_KEY_FILE names {self.key_file}, which cannot be read ({type(exc).__name__}).") from exc
+        if not key:
+            raise ConfigError(f"HERESAY_KEY_FILE names {self.key_file}, which holds no key.")
+        return key
+
+
+def _heresay() -> HeresaySettings | None:
+    """Heresay's settings, or None when none of its variables is set; partial configuration is refused by name."""
+    given = {name: os.environ.get(name, "").strip() for name in HERESAY_VARIABLES}
+    send = _flag("HERESAY_SEND", default=False)
+    missing = [name for name, value in given.items() if not value]
+    if len(missing) == len(HERESAY_VARIABLES):
+        if send:
+            raise ConfigError(f"HERESAY_SEND is on, and {', '.join(missing)} are not set. Set all three, or turn sending off.")
+        return None
+    if missing:
+        named = [name for name in HERESAY_VARIABLES if name not in missing]
+        raise ConfigError(
+            f"{', '.join(named)} {agree(len(named), 'is', 'are')} set, and {', '.join(missing)} "
+            f"{agree(len(missing), 'is', 'are')} not: Heresay needs all three, or none. Check .env."
+        )
+    return HeresaySettings(
+        url=given["HERESAY_URL"],
+        key_file=Path(given["HERESAY_KEY_FILE"]),
+        environment=given["HERESAY_ENVIRONMENT"],
+        send=send,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
-    """The resolved deployment values the curation plane runs on."""
+    """The resolved deployment values the server runs on."""
 
     art_root: Path
     catalogue_path: Path
@@ -454,6 +510,9 @@ class Settings:
     #: (`arrt.http.hosts`). Empty unless a deployment reaches the server by name,
     #: which is when it must list the name or be refused by it.
     allowed_hosts: frozenset[str] = frozenset()
+    #: Where Heresay is and whether to send to it, or None while this deployment
+    #: names none. The queue fills either way; nothing is sent unless `send`.
+    heresay: HeresaySettings | None = None
 
     @property
     def discovery_settings(self) -> DiscoverySettings:
@@ -479,8 +538,8 @@ class Settings:
 
         **A method taking a wall rather than a field**, because there is no such
         thing as "the manifest path" any more: the file set is indexed by wall,
-        and a settings object holding one path is what let a second wall's theme
-        overwrite the first wall's file until 2026-08-12.
+        and a settings object holding one path is what would let a second wall's theme
+        overwrite the first wall's file.
 
         **Production reaches these paths through `DisplaySettings`, not here, and
         this pair stays anyway.** A review once flagged both as callerless
@@ -527,8 +586,7 @@ class Settings:
 
         Upstream rather than derived: nothing regenerates these. The backup
         carries the catalogue alone, so these are the storage's own snapshots'
-        to keep; a master whose row survives its file is not re-fetched today
-        (#180).
+        to keep; a master whose row survives its file is not re-fetched today.
         """
         return self.art_root / ORIGINALS_DIRNAME
 
@@ -570,13 +628,12 @@ class Settings:
         write the catalogue somewhere unintended and look like it had worked.
 
         **`.env` supplies defaults and the process environment wins**, which is
-        what `load_dotenv()` without `override` means. The inverse was in place
-        until 2026-08-05 and made `ART_ROOT=/tmp/scratch uv run python -m
-        curation` boot against the real catalogue instead: the exported value
-        was ignored rather than refused. Note that dotenv resolves its file
+        what `load_dotenv()` without `override` means. The inverse would make
+        `ART_ROOT=/tmp/scratch uv run python -m arrt` boot against the real
+        catalogue instead: the exported value would be ignored rather than refused. Note that dotenv resolves its file
         upward from *this module's* directory and never from the cwd, so
         `cd`-ing into a scratch tree isolates nothing either way — the
-        environment is the only lever, and it now works.
+        environment is the only lever, and it works.
         """
         load_dotenv()
         art_root = Path(_require("ART_ROOT"))
@@ -599,7 +656,7 @@ class Settings:
             quality_minimum_px=_positive_int("QUALITY_MINIMUM_PX", DEFAULT_QUALITY_MINIMUM_PX),
             acquisition_user_agent=os.environ.get("ACQUISITION_USER_AGENT") or DEFAULT_ACQUISITION_USER_AGENT,
             # Resolved off `PATH` by name, and configurable because it is the one
-            # dependency this plane does not install: a deployment that built it
+            # dependency the server does not install: a deployment that built it
             # from source or keeps it outside `PATH` sets the path here rather
             # than editing a module.
             tile_binary=os.environ.get("DEZOOMIFY_PATH") or DEFAULT_TILE_BINARY,
@@ -644,6 +701,7 @@ class Settings:
             # Positive: a limit of zero would refuse every reply after charging for nothing.
             ask_step_limit=_positive_int("ASK_STEP_LIMIT", DEFAULT_ASK_STEP_LIMIT),
             searxng_url=os.environ.get("SEARXNG_URL") or None,
+            heresay=_heresay(),
         )
 
     def redacted(self) -> dict[str, object]:

@@ -42,12 +42,11 @@ import os
 import re
 import string
 import threading
-import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final, Protocol
@@ -55,6 +54,8 @@ from urllib.parse import parse_qsl, quote, urlsplit
 
 from PIL import Image
 
+from arrt import atomic
+from arrt import clock as ambient
 from arrt.library.services.imaging import UNDECODABLE, UNREADABLE, encode_downscaled, measure
 from arrt.services.errors import ServiceError
 
@@ -73,7 +74,8 @@ TIERS: Final[tuple[int, ...]] = (480, 2048)
 #: land on a screen a curator is looking at.
 JPEG_QUALITY: Final[int] = 82
 
-#: What a write's temporary file ends with. `clean` removes exactly these.
+#: What a write's temporary file ends with (`atomic.staging_path` names it so).
+#: `clean` removes exactly these.
 _TEMPORARY_SUFFIX: Final[str] = ".tmp"
 
 #: A stored file's name: the key, its tier, and `.jpg`.
@@ -158,7 +160,7 @@ def _normalise(url: str) -> str:
     **Total: a URL that will not parse is its own spelling.** `urlsplit` raises
     `ValueError` for an authority with an unbalanced `[` or `]` (`dedup.py` keeps
     the same guard), and a key that raised would end a run over one instance's
-    address, or stop the plane booting over one stored row. The stripped string is
+    address, or stop the server booting over one stored row. The stripped string is
     stable, so it still keys one picture.
     """
     try:
@@ -230,7 +232,8 @@ class PictureStore:
         *,
         art_root: Path,
         sources: PreviewSource | None = None,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = ambient.now,
+        staging_token: Callable[[], str] = ambient.new_token,
     ) -> None:
         """Refuse a store outside the tree, at wiring time rather than mid-run.
 
@@ -238,7 +241,9 @@ class PictureStore:
         anywhere else has no path a row could record.
 
         `sources` is `None` in a deployment with no image source: it still
-        answers from what is kept, and fetches nothing.
+        answers from what is kept, and fetches nothing. `staging_token` names
+        each write's temporary file and must not repeat; a caller that passes
+        its own keeps writing free of randomness.
         """
         if not directory.is_relative_to(art_root):
             raise ServiceError(f"The picture store at {directory} must sit inside ART_ROOT at {art_root}.")
@@ -251,6 +256,7 @@ class PictureStore:
         #: Removed when the last one leaves, so the map holds only keys in flight.
         self._locks: dict[str, tuple[threading.Lock, int]] = {}
         self._now = now
+        self._staging_token = staging_token
         #: The last walk, reused for `SIZE_REUSED_FOR`.
         self._size: StoreSize | None = None
         self._size_lock = threading.Lock()
@@ -338,7 +344,8 @@ class PictureStore:
             with self._held(key):
                 kept = self._kept_or_fetched(key, provider, preview_url)
         except _NotKept as exc:
-            return self._absent(url, str(exc), event=exc.event)
+            self._absent(url, str(exc), event=exc.event)
+            return None
         return self.relative(kept)
 
     def _kept_or_fetched(self, key: str, provider: str, preview_url: str) -> Path:
@@ -408,21 +415,15 @@ class PictureStore:
         return largest
 
     def _write(self, destination: Path, data: bytes) -> None:
-        """Write `data` at `destination` through a temporary name of its own, then rename it."""
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        # A name per attempt, so two writers can never interleave bytes in one
-        # temporary file; rename is atomic, so a reader sees the old file or the
-        # new one and never a half.
-        staging = destination.with_name(f"{destination.name}.{uuid.uuid4().hex}{_TEMPORARY_SUFFIX}")
-        try:
-            staging.write_bytes(data)
-            staging.replace(destination)
-        finally:
-            # A no-op after a successful rename. After a failed one, the cleanup
-            # may fail for the reason the write did, and the write's failure is
-            # the one worth raising.
-            with suppress(OSError):
-                staging.unlink(missing_ok=True)
+        """Write `data` at `destination` through a temporary name of its own, then rename it.
+
+        The name carries the store's token and ends `.tmp`, which is what
+        `clean` sweeps; a reader sees the old file or the new one, never a half.
+        """
+        # Not synced: a tier that is missing or empty is not kept (`_present`),
+        # so the next ask fetches it again, and that is all a power cut can
+        # leave of an unsynced one.
+        atomic.write_bytes(destination, data, token=self._staging_token(), durable=False)
 
     @contextmanager
     def _held(self, key: str) -> Iterator[None]:
@@ -573,7 +574,7 @@ def import_previews(store: PictureStore, discovery: DiscoveryService, *, legacy:
     imported (a row still naming a file there could only count as missing), so the
     walk over every run's rows is skipped and one line says so.
 
-    **One row never stops the plane booting.** Any failure on a row is counted in
+    **One row never stops the server booting.** Any failure on a row is counted in
     `failed` and logged with its type, and the walk goes on to the next.
     """
     if not legacy.is_dir():
@@ -620,14 +621,18 @@ def _import_row(store: PictureStore, discovery: DiscoveryService, image: Candida
     try:
         kept = store.find_for(image.provider, image.url, max_edge=TIERS[-1])
         if kept is None:
-            source = store.art_root / image.preview_path
+            preview_path = image.preview_path
+            # `import_previews` hands over only rows that name a preview; inside this
+            # `try` a row that did not would count as `failed`, as it always would have.
+            assert preview_path is not None  # noqa: S101 -- narrows for mypy; inside the try a None still counts as failed
+            source = store.art_root / preview_path
             if not source.is_file():
                 return "missing"
             kept = store.put(image.provider, image.url, source.read_bytes())
         discovery.repoint_preview(image.id, store.relative(kept))
     except PictureRefused:
         return "refused"
-    except Exception as exc:  # prawduct:allow prawduct/broad-except -- one row must not stop the plane booting
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- one row must not stop the server booting
         # The ordinary failures are a disk (`OSError`) and the row write
         # (`ServiceError`); anything else is a defect, logged with its
         # traceback, and still costs one row rather than every start until

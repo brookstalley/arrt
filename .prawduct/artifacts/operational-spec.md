@@ -15,18 +15,14 @@ boring, and this document exists mostly to make sure the two things that are *no
 boring — getting Python 3.14 onto a Pi, and having a restore path that actually
 works — are decided rather than discovered.
 
-> **Direction changed 2026-09-30. See `re-architecture.md`.** This specification
-> describes the deployment that is **live today** and stays correct for it until
-> wave 3. At that point the **server** (curation, with its catalogue and art
-> tree) moves to the operator's NAS (TrueNAS SCALE) as a container, and the Pi
-> keeps only the **Player** (today's display plane) with a local media cache.
-> The NAS deployment is recorded in the operator's homelab repository, not here.
->
-> This file will then describe the Player's host, plus whatever the server image
-> needs that is product-side: the container build, its configuration contract
-> and its backup. Sections below carry dated notes where their target moves.
-> Nothing written here about the running Pi should be removed before wave 3
-> lands.
+> **Landed (wave 3, 2026-10-02; `re-architecture.md`).** The **server** (curation, with
+> its catalogue and art tree) runs on the operator's NAS (TrueNAS SCALE) as a
+> container, and the Pi keeps only the **Player** (today's display plane), whose
+> code is in Arrt Player's repository. The NAS deployment is recorded in the
+> operator's homelab repository, not here. This file describes the Player's host
+> as it was while the two planes shared one Pi, plus what the server image needs
+> that is product-side: the container build, its configuration contract and its
+> backup. Sections below carry dated notes where they moved.
 
 ## Deployment Target
 
@@ -52,6 +48,21 @@ works — are decided rather than discovered.
 > gets its own cache root. Choosing that cache root, and deciding whether it lives
 > on the card, is a wave-2 decision. Its writes are bounded by playlist churn,
 > which is the additive profile § Risks already reasons about.
+
+> **The container is hardened, and what it writes is a list** *(audit wave 2b, 2026-11-20,
+> Chunk 42; `deploy/nas/compose.example.yaml`, held by `tests/preferences/test_compose_example.py`)*.
+> Every capability is dropped (`cap_drop: [ALL]`) beside `no-new-privileges`, and the
+> root filesystem is read-only (`read_only: true`), so the server writes only to three
+> places the compose file names: `/art` (the art root), `/backups` (`BACKUP_DIR`), and
+> `/tmp`, a tmpfs of 64 MB (`noexec`, `nosuid`, mode 1777) counted against `mem_limit`.
+> The `/tmp` is a measurement, not a habit: on a read-only root SQLite spills a sort of
+> about twenty thousand rows to a temporary file and failed with "disk I/O error"
+> without one. **Dropping every capability removes root's override of file
+> permissions, so the `user:` the compose file names must own `/art` and `/backups` on
+> the host.** Measured by the chunk on the v0.11.0 image as an unprivileged uid, with
+> nothing built or deployed: writes only under `/art` and `/backups`, the root
+> untouched, `dezoomify-rs` running against a local source. Not measured: a long run, a
+> restore, a source plugin that writes anywhere else, which would fail loudly here.
 
 ## The Service Account — decided
 
@@ -94,7 +105,7 @@ that argument about the art tree without noticing it applied twice.
 
 **The checkout's path was a requirement nobody had written down.** This section
 said the account owns "the checkout the units execute from" and never said where
-it was; both unit files said `/home/tvpi/source/samsung-frame-art-loader`, which
+it was; both unit files said `/home/<user>/source/samsung-frame-art-loader`, which
 is not a location anyone chose so much as the path the 2024 card happened to
 have. It surfaced at the cutover as a hard blocker rather than a preference: the
 only checkout on the machine sat at `/home/<login>/source/…` under a home
@@ -140,13 +151,13 @@ things that carry the other two, and they are version-controlled.
 
 ## The Curation Interpreter — decided
 
-> **Direction changed 2026-09-30. See `re-architecture.md`.** This section solves
-> "3.14 on a Pi", a problem that ends in wave 3, when curation runs from a
-> container image on the NAS. There the interpreter is whatever the image's base
-> provides, and uv-in-the-image is the natural carry-over. It stays authoritative
-> for the running Pi until then. The Player keeps the Pi's system 3.13 for the
-> e-paper driver's reasons (`architecture.md` § Overview & Topology), so the
-> two-interpreter split survives, now across two machines instead of within one.
+> **Landed (wave 3, `re-architecture.md`).** This section solved "3.14 on a Pi",
+> a problem that ended when curation moved to a container image on the NAS. There
+> the image installs exactly the version in `.python-version`, uv-managed only
+> (`tests/test_one_python.py` holds it, 2026-11-08). The Player keeps the Pi's
+> system 3.13 for the e-paper driver's reasons (`architecture.md` § Overview &
+> Topology), so the two-interpreter split survives, across two machines instead of
+> within one.
 
 **Raspberry Pi OS Trixie ships Python 3.13. The curation plane gets its 3.14 from
 a uv-managed standalone build.** Since 2026-11-08 that build is the exact release
@@ -240,11 +251,17 @@ not be able to invoke the OOM killer against the display plane. Capping curation
 converts a shared-fate failure into a contained one, which is most of what the
 process split is for on a single box.
 
-> **Direction changed 2026-09-30.** The `curation` unit and its `MemoryMax`
-> exist because of co-location, and both retire in wave 3, when the server leaves
-> the Pi. Memory containment for a gigapixel acquisition is still needed on the
-> NAS, and becomes the container's memory limit, so a runaway fetch cannot
-> starve the operator's other apps. `display` keeps everything said here and
+> **Landed (wave 3, 2026-10-02).** The `curation` unit and its `MemoryMax` existed
+> because of co-location, and retired when the server left the Pi. Memory
+> containment for a gigapixel acquisition is the container's memory limit, so a
+> runaway fetch cannot starve the operator's other apps. *(The curation unit's file was deleted from `deploy/`
+> on 2026-11-19: nothing had run it since the server moved to the NAS
+> on 2026-10-02, and a file nothing ran was a second place for the paths and the
+> memory bound to be wrong, and the five tests that held its environment file, its
+> retrying, its clean-stop rule and its paths went with it. The container's `mem_limit` is the
+> bound now; the Player's unit, and the rules in the paragraphs below as they
+> apply to it, are `arrt-player`'s to hold.)*
+> `display` keeps everything said here and
 > below. The rate-limit rule applies to any unit the Player ships with.
 
 **No unit may rely on systemd's stock start rate limit** (settled 2026-08-02).
@@ -429,19 +446,14 @@ Panel geometry was briefly listed as a second shared value; it is not, because
   reason: a wrong size gives a label that looks wrong, a refusal gives no label at
   all, and the label may never be a reason the wall stops.)*
 
-> **Direction changed 2026-09-30. See `re-architecture.md` § Compositing moves
-> to the Player.** In wave 4 the **TV panel geometry and the mat settings**
-> (`TV_PANEL_*`, `MAT_WIDTH_INCHES`, `MAT_BOTTOM_WEIGHT`) leave curation's
-> configuration, and they split along "settings flow down, capabilities flow up"
-> (`re-architecture.md` § What is showing, and how it is shown). `TV_PANEL_*`
-> is a physical fact about the device, so it becomes Player configuration next to
-> the `EPD_*` values, and the Player reports it in its heartbeat. `MAT_*` is how
-> the operator wants a wall presented, so it becomes a **wall setting** in
-> Programming, sent in the manifest. The server then holds no screen geometry.
-> The **label mode** (e-ink panel, caption in the mat, or none) is a wall setting
-> too, chosen from what the Player reports. Caption mode arrives in wave 6+. A
-> Player running it is exactly the "device drawing its label into the mat area"
-> the `EPD_MARGIN_PX` note above anticipated.
+> **Landed (wave 4g, 2026-10-10; `re-architecture.md` § Compositing moves to the
+> Player).** `TV_PANEL_*`, `MAT_WIDTH_INCHES` and `MAT_BOTTOM_WEIGHT` left curation's
+> configuration and are the Player's, split along "settings flow down,
+> capabilities flow up" (`re-architecture.md` § What is showing, and how it is
+> shown). The label mode (e-ink panel, caption in the mat, or none) is a wall
+> setting, chosen from what the Player reports. **Still open:** the caption mode,
+> Player work in wave 6+ (#217), which is exactly the "device drawing its label
+> into the mat area" the `EPD_MARGIN_PX` note above anticipated.
 >
 > *(Wave 4g, 2026-10-10: built. The server holds no screen geometry. The Player
 > reads `TV_PANEL_*`, `MAT_WIDTH_INCHES` and `MAT_BOTTOM_WEIGHT`.
@@ -475,6 +487,62 @@ so a misconfiguration is one journal line away rather than a mystery.
 
 Secrets live in `.env`, never in source, never in a committed file — the
 repository is public (`security-model.md`).
+
+### Telling Heresay (2026-11-29, #451)
+
+**The queue fills whether or not anything is sent.** Every museum document a source
+reads, and every museum search, is copied as it is read into
+`ART_ROOT/heresay/outbox.sqlite` (`source-plugins.md` § Trust). Four variables say
+whether, and where, it is sent, and `.env.example` documents them:
+
+- **`HERESAY_URL`, `HERESAY_KEY_FILE` and `HERESAY_ENVIRONMENT`: all three, or none.**
+  A start with some set and not others is refused, naming each. `HERESAY_URL` is the
+  base Heresay's API is served under (a path prefix is kept as given); which address a
+  deployment uses is the operator's, in the private deployment config, never this
+  repository. `HERESAY_KEY_FILE` names a file holding Heresay's consumer key for this
+  deployment and nothing else, outside every repository. `HERESAY_ENVIRONMENT` is the
+  environment Heresay must say it serves; the handshake refuses one that says another.
+- **`HERESAY_SEND` turns sending on** (`1`, `true`, `yes` or `on`; off when unset). On
+  with the other three unset is refused at start. Off, nothing leaves the machine.
+- **The key is read from its file once, at start, and only when sending is on**; a file
+  that cannot be read, or is empty, refuses the start by name and never by its value.
+  No settings object holds it, and it is never logged (`security-model.md` §
+  Credentials and Secrets). The startup line says whether sending is on and in which
+  environment, never the address or the key.
+
+**Before the first send, the owner reads what would go**: `python -m arrt heresay`
+prints the queue's summary (what waits, by source and kind, and how old the oldest is;
+what Heresay refused; what was sent), and `--show N` the next N items exactly as they
+will be sent. Then they set the four variables in the private deployment config.
+
+**What a send does.** A task drains the queue oldest first, one item at a time, each
+under the idempotency key it was given when queued, so an item sent again after a
+lost answer or a restart is answered as a replay and stored once. An item Heresay
+refuses with a code of its `caller` class (a field it will not take, a key reused with
+another body) is kept, with its code, for the record, and never sent again;
+`python -m arrt heresay` lists them by code. A tell naming a reader Heresay no longer
+holds (as after a reset) registers the readers again and is sent once more. A refusal
+of the sender itself (the key, its role, the contract, an environment that does not
+match), or any other code that is not retryable and not the caller's, since it would
+meet every item alike, stops the sender and leaves every item waiting, and Status's top
+bar counts it as a trouble. **A stopped sender sends again only after a restart**, once
+its cause is mended: the key is read and the task started once, at start. No answer, one
+asking to wait, or a queue file another process holds locked for now leaves the item
+waiting, and the sender waits longer each time, up to 15 minutes. Status's Heresay panel
+and `GET /api/health`'s `heresay` say which of these holds, and when a waiting sender
+tries again (`observability-strategy.md` § What Arrt tells Heresay).
+
+**`python -m arrt heresay replay`** marks every sent item waiting again, for after the
+owner says Heresay's production store was reset. The items go again in their original
+order under their original keys; against a Heresay that was not reset, each is
+answered as a replay and nothing is stored twice.
+
+**The queue's waiting items are capped at 512 MiB.** A queue at its cap keeps nothing
+more until items are sent, and says so once (`heresay.queue_full`); the reads go on.
+The sender sums what waits from the file at the start of each pass, so a replay run
+beside the server is counted; with sending off, the server counts it at its next start.
+Sent items are kept, bodies and all, outside the cap and never pruned; Status says how
+many bytes they hold.
 
 ## Backup and Restore
 
@@ -511,6 +579,16 @@ every judgement they have already made.
 > it by itself when it is damaged or of another format (`kept.replaced` in the
 > journal), so deleting it by hand is never a repair step, only a way to make
 > every registry page ask again.
+
+> **`heresay/` is not backed up either** (2026-11-29, #451). It holds Heresay's queue:
+> what waits to be told, what Heresay refused, and every item sent, kept, bodies and
+> all, for a replay. It is outside the catalogue and every backup generation. Losing it
+> loses what was not yet sent, and the bodies a replay would send again; the museums'
+> documents can be read again, but nothing in Arrt reads them again to tell them (the
+> backfill is #454). A damaged file, or one of another format, is never replaced by
+> the server, since it may hold items not yet sent: every write is refused and counted
+> (`heresay.queue_failed`) until the operator moves it aside and restarts. Its `-wal`
+> and `-shm` companions go with it.
 
 > **`sources/` is not backed up either** (2026-10-06, `build-plan-nga-source.md`).
 > Each source plugin's own directory holds a copy of what it can fetch again; the
@@ -556,18 +634,18 @@ The system self-heals **visibly**. Verifying a restore therefore does not requir
 staging gigabytes of imagery — which is exactly what makes the exercise something
 that will actually get run rather than skipped.
 
-> **Direction changed 2026-09-30. See `re-architecture.md`.** The rule is the
-> same: back up the curatorial layer, not the images. Its setting changes:
-> - **The source moves to the NAS in wave 3.** The backup then runs on the NAS,
->   beside the server's storage, and "the destination is awake" stops being the
->   limitation it is from a Pi.
-> - **Wave 3 splits the catalogue**, before it moves, into a Library file and a Programming file,
->   with no foreign keys between them. Both are curatorial and both are backed up,
->   using the same SQLite backup API, taken together. The restore exercise has to
->   cover the pair, including what a restored Programming file does with a work
->   id the restored Library does not hold. It is designed to tolerate such
->   references (`re-architecture.md` § Seam 1), and the restore is where that
->   claim gets tested.
+> **Landed (wave 3, `re-architecture.md`).** The rule is the same: back up the
+> curatorial layer, not the images. The source is the NAS, where the backup runs
+> beside the server's storage, and "the destination is awake" is no longer the
+> limitation it was from a Pi.
+> - **The catalogue is one file**, holding both the Library's and Programming's
+>   tables, so the backup takes one and a restore restores both halves together.
+>   The split into two files, which would have the backup take the pair, is not
+>   built and not a requirement now (the owner, ruling 9 of 2026-11-19). What a
+>   Programming reference to a work the Library does not hold does after a restore
+>   is the restore exercise's to test: Programming holds work ids as opaque
+>   references and tolerates ones that no longer resolve
+>   (`re-architecture.md` § Seam 1).
 > - **The Player backs up nothing.** Its media cache re-pulls, and its TV bindings
 >   are rebuilt by reconciliation against the set, as today.
 > - **`presentation/` holds one master per work from wave 4b (2026-10-08)**,
@@ -590,8 +668,9 @@ that will actually get run rather than skipped.
 
 > **The backup writer is built, and a restore is not self-healing (2026-10-02,
 > `build-plan-nas.md` Chunk 02).** With `BACKUP_DIR` set, the server takes a
-> generation with `VACUUM INTO` at every start and then every
-> `BACKUP_INTERVAL_SECONDS` (default daily), checks it with `PRAGMA
+> generation with `VACUUM INTO` at start (*since 2026-11-19, only when the
+> newest generation is at least `BACKUP_INTERVAL_SECONDS` old; see below*) and
+> then every `BACKUP_INTERVAL_SECONDS` (default daily), checks it with `PRAGMA
 > integrity_check` before naming it, keeps the newest `BACKUP_KEEP` (default
 > 14), and writes `backup-status.json` beside the catalogue only when all of that
 > succeeded, which is what the health panel's age reads. Each pass logs
@@ -624,15 +703,145 @@ that will actually get run rather than skipped.
 > library: the backup at start wrote its generation and receipt (the panel read
 > "last backed up 2 seconds ago"); the restored server answered 404 for the
 > wall's manifest until the theme was re-hung, then served 40 works, all 40 with
-> media.
+> media. *(Superseded 2026-11-19: no re-hang is needed today, and the restore
+> has a step this omitted. See the next note.)*
+
+> **The restore, as `arrt/tests/system/test_restore.py` runs it (2026-11-19,
+> `build-plan-audit-wave-2.md` Chunk 06).** The test starts `python -m arrt` as
+> a process over a seeded art root, lets its start-up pass write a generation,
+> changes the household after it (a theme added, another hung), stops the
+> server, restores, starts it again, and reads the works, the themes, each
+> wall's hang and each wall's feed back over HTTP, as the wall's Player fetches
+> it. It restores to two places: the same art root, over a catalogue a writer
+> killed mid-transaction left with a hot journal; and a new art root given only
+> the image tree. The steps (`restore` in that file is these, as code):
+>
+> 1. **Stop the server.**
+> 2. **Remove what SQLite keeps beside the catalogue:** `catalogue.sqlite-journal`,
+>    and a `-wal` and `-shm` if anything left them. *This step is new, and it is
+>    the one that matters.* A server killed mid-write leaves a hot journal, and
+>    the next open plays it into whatever file is then at the catalogue's path:
+>    measured on SQLite 3.53.1, a generation copied in beside one opens as the
+>    dead server's last commit, with `PRAGMA integrity_check` saying `ok`, so the
+>    restore is silently undone (`test_a_restore_that_leaves_the_stale_journal_is_silently_undone`).
+> 3. **Copy the newest `catalogue-*Z.sqlite` from `BACKUP_DIR` in beside the
+>    catalogue, then rename it over `catalogue.sqlite`**, so the path holds the
+>    old file or the whole generation, never half of one.
+> 4. **On a new machine, restore the image tree** (`raw/`, `presentation/`,
+>    `thumbs/`) from the art root's own snapshot. No feed file is needed.
+> 5. **Start the server. Nothing needs re-hanging:** at every start
+>    `services.reconcile()` publishes each wall's hung theme where the wall has
+>    no feed on disk, and replaces a feed of another theme than the one hung, so
+>    both a new art root and a stale feed left beside the restored catalogue are
+>    answered with the restored hang's feed before the first request. Its
+>    start-up backup is skipped while the newest generation is younger than
+>    `BACKUP_INTERVAL_SECONDS`, so the generation restored from is not pruned.
+>
+> The exercise into a scratch art root is the same steps with `ART_ROOT` the
+> scratch directory and `BACKUP_DIR` emptied, as in the block above. **Not
+> measured:** a feed left beside the restored catalogue that names the theme
+> hung but a work the generation does not hold (a work added after the backup);
+> start-up `reconcile` asks the Library about every work a feed carries, and
+> what it answers for an id it has never held is not exercised here. **A
+> generation is refused by a release that carries the guard** when the release
+> that took it expects a higher catalogue shape generation (below): restore it
+> with that release or a newer one.
+
+> **The catalogue records which release last opened it, and the shape that
+> release expects (2026-11-19, `build-plan-audit-wave-2.md` Chunk 06; the shape
+> generation since the boundary review the same day).** One row in the file's
+> `catalogue_opened` table (`data-model.md` § CatalogueOpened): the release, the
+> instant, the catalogue shape generation its code expects
+> (`persistence/file.py` `SCHEMA_GENERATION`), and whether that open finished its
+> migrations, written false before the first migration and true after the last.
+> So before a rollback the operator can read which release last opened the file,
+> when, and at which generation (`sqlite3 catalogue.sqlite 'SELECT * FROM
+> catalogue_opened'`), and after a failed upgrade whether its migrations
+> finished. **A release meeting a file recorded at a higher shape generation than
+> its own refuses to start**, before it copies, widens or records anything, with a
+> message naming both releases and both generations (journal: ERROR
+> `catalogue.newer_release_refused`). **Release numbers are not compared**: a file
+> recorded at the release's own generation or a lower one opens whatever release
+> wrote it, so a rollback across no change to the shape (a bad patch release to
+> the one before it) is the previous image alone. The generation is raised by
+> hand at every migration and at any table, column or index taken away or
+> redeclared, and `arrt/tests/unit/test_schema_generation.py` fails when the
+> shape or the open's steps move that far without it; an addition alone leaves
+> it. The open that raises it copies the file first (`pre-migration-*Z.sqlite`,
+> as before a drop), so the release left behind has a copy it opens. **The
+> refusal names the ways back that exist**: each `pre-migration-*Z.sqlite` and
+> backup generation `catalogue-*Z.sqlite` in `BACKUP_DIR` and beside the
+> catalogue whose own record that release would open, newest first, to be
+> restored by the numbered steps above, journal step included; or, when there is
+> none, says so, counts the copies it would refuse too, and names the newer
+> release as the way on. A row from before generations (a release, no
+> generation, written by a build of the audit's second wave before the boundary
+> review) opens unless its release is numbered later than this one's, the one
+> refusal the earlier guard made; a recorded release this code cannot read no
+> longer stops a start (WARNING `catalogue.unreadable_release_recorded`). **This
+> code's own release is checked before anything is written**: one that is not a
+> version of three numbers stops the start by name (`UnreadableRelease`), because
+> a build from before generations would refuse the file it was written into.
+> **The guard protects a downgrade only to a release that carries it.** Measured
+> once, 2026-11-19: v0.11.0's own code (`git archive v0.11.0`), opening a v0.1.0
+> catalogue today's code had migrated and recorded as opened by 0.12.0, opened it
+> without a word, read its four works and two walls, and left the row as it was;
+> measured again after the generation was added, with the same result, the
+> `schema_generation` column ignored. The build before the generation
+> (`6e4faae5`) opens a file this code recorded under the same version string,
+> keeping its generation, and refuses one recorded under a later version string,
+> by release number, across no change to the shape. So a rollback to v0.11.0 or
+> older across a migration is still the restore of the copy taken before it
+> (§ Routine Operations, Rollback), never the image alone. **`PRAGMA
+> user_version` is not this record**: it marks a migration in progress, from its
+> copy until its last step.
+
+> **Each generation says how long its copy took (2026-11-19).** `backup.completed`
+> carries `copy_seconds`, the monotonic time `VACUUM INTO` took. The copy holds a
+> SHARED lock the server's commits wait on, so this is the figure that would
+> reopen the decision to stay on the rollback journal rather than WAL
+> (`build-plan-audit-wave-2.md`, Goals): a copy measured long enough that commits
+> wait on it.
+
+> **A crash loop no longer takes the generations with it, and a destructive
+> migration is copied first (2026-11-19,
+> `build-plan-audit-wave-1.md`).** Retention counts generations, not days, so a server restarting every
+> few minutes after an upgrade used to replace every generation from before it
+> with copies of the migrated file within the hour. Two changes:
+>
+> - **The start-up pass is skipped while the newest generation is younger than
+>   `BACKUP_INTERVAL_SECONDS`** (`backup.skipped_recent` in the journal), and
+>   the first pass then comes when the interval since that generation ends. A
+>   generation named later than the clock's now is not trusted, and the pass
+>   runs. Fourteen starts within an hour leave the generation from before them
+>   in place (`arrt/tests/unit/test_backup_writer.py`).
+> - **Before any migration that drops a column or a table acts, the server
+>   copies the catalogue** with `VACUUM INTO`, checked by `PRAGMA
+>   integrity_check`, to `pre-migration-<UTC instant>.sqlite` in `BACKUP_DIR`,
+>   or beside the catalogue when `BACKUP_DIR` is not set. The copy is the file
+>   as the previous release left it, taken before the store widens it. A file
+>   already on the current shape, or a new one, takes no copy. **The three
+>   newest copies are kept, outside the generations' count**, so no number of
+>   starts prunes them. **One copy is taken per migration, however many starts
+>   it takes**: the copy marks the catalogue (`PRAGMA user_version`) until every
+>   migration has run, and a start that finds the mark takes no copy, since the
+>   file is no longer as the previous release left it. A migration failing on
+>   every start therefore leaves the copy from before the upgrade the newest
+>   one. A copy that
+>   cannot be written (a full disk, a read-only directory) **stops the start**
+>   with a message naming the directory and the remedy, and the catalogue is
+>   left exactly as it was; nothing is dropped without its copy. The journal
+>   says `catalogue.snapshot_taken` or `catalogue.snapshot_failed`.
+>   (`arrt/tests/unit/test_pre_migration_snapshot.py`.)
 
 ## Routine Operations
 
 | Operation | Procedure |
 |---|---|
 | Deploy | `git pull`, then `systemctl restart` each unit. No migration spans the planes — the manifest is regenerated, never migrated. **One-off after the 2026-08-12 upgrade: delete `theme-manifest.json` and `display-heartbeat.json` from `ART_ROOT`.** Both files became per-wall (`theme-manifest-{wall_id}.json`), nothing writes or reads the old paths any more, and nothing deletes them either — so they sit there holding whatever they held at the moment of the upgrade. Harmless to the running planes and *not* harmless to a person: a `jq` at the old path answers, with a document that will never change again, and looks exactly like a current one. Delete them and the ambiguity goes with them |
-| Rollback | **No longer `git checkout` plus two restarts, since 2026-08-12** — this row said that for the whole life of the product and stopped being true the first time the schema *dropped* something. The wall migration removes `themes.is_active`, and the previous release reopening that file refuses to start rather than running against a column it requires and cannot find. **That refusal is the good outcome**: it is loud, immediate, and it happens before anything is served, where the alternative — a release silently reading a catalogue it does not understand — is the failure this product exists to refuse. But it means a rollback across a migration is a **restore**, not a checkout: `git checkout` the previous commit, then restore `catalogue.sqlite` from the backup taken before the deploy, then restart both. **The backup is the rollback plan**; without one, rolling back across this migration is not possible. A rollback that crosses no migration is still the old two-step |
+| Rollback | **The previous image alone, when the rollback crosses no change to the catalogue's shape** (2026-11-19): point the server's container at the image it ran before (`arrt:<commit>`, as `deploy/README.md` § The server on the NAS builds it; the compose file that names it is in the operator's homelab repository) and recreate the container. A release that carries the `catalogue_opened` record opens a file recorded at its own catalogue shape generation or a lower one, whatever release last opened it (§ Backup and Restore, the note on that record). **Across a raised generation it is a restore**: the older release refuses the file by name, changing nothing, and names the copies beside it that it opens (the `pre-migration-*Z.sqlite` the newer release's first start wrote, and any backup generation from before that start), or says there are none. Restore one by the numbered steps in § Backup and Restore, which `deploy/README.md` § The way back across such a migration gives too: they remove the journal before the copy goes in, without which the restore is silently undone. Then start the previous image. **A release from before the record (v0.11.0 and older) checks nothing**: it opens a file a newer release migrated without a word, so a rollback to one across a migration restores the copy first, every time. *(Until 2026-11-19 this row said `git checkout` the previous commit, restore, and restart both planes: a checkout is not how a container is rolled back, and its restore had no journal step. Until 2026-08-12 it was `git checkout` plus two restarts, which stopped being true the first time the schema dropped something.)* |
 | Restart one plane | Safe at any time, in either order. The other is unaffected by design |
+| **Cut a release** *(steps added in audit wave 2b, 2026-11-20)* | Two steps the tests hold, beside the release tooling's own: **(1) in the release's own commit**, add its tag to `RELEASES` in `arrt/tools/old_catalogue.py` and run `uv run python tools/old_catalogue.py` from `arrt/` in a checkout with the tags fetched; it makes the newest release from `HEAD`, since its tag does not exist yet, and writes its dump and its row in `arrt/tests/fixtures/catalogues/releases.json` (`tests/preferences/test_catalogue_release_dumps.py` is red until the row is there, Chunk 49). **(2) after a contract tag is cut**, `python3 contract/tools/freeze_release.py <version>` writes its frozen copy, `contract/released/<version>/` (`player-contract.md` § The package, Chunk 59); the next plan's first commit carries it. |
 | Add disk headroom | **`tile-cache/` reclaims itself since 2026-08-03** and is no longer an operator chore: tiles are cached under the id of the source being fetched, and that directory is removed the moment the work holds a complete image. What survives a pass is exactly the tiles of a **partial** fetch, which is the one case they are worth their disk — they are what lets `art_catalogue(action='retry_acquisition')` finish the image without re-downloading what already arrived. So a `tile-cache/` that is large is a report that works are sitting partially fetched, and the remedy is to retry them rather than to delete the directory; deleting it is safe and costs those retries their head start. `temp/` belongs to the 2024 modules and is still pruned by hand until they are retired. **`api-cache/` needs no rule: the curation plane never creates one** — phase 2 asks museums over HTTP with no on-disk cache, and the directory exists only in the 2024 `config.py`. **`pictures/` is never reclaimed, by norm** (`data-model.md` § Direction, 2026-10-06): every picture fetched from outside is kept, two files each, and the store has no ceiling. Its files and bytes are on the health panel, counted at most ten minutes ago, so its growth is a figure to watch rather than a chore. **`previews/` is debris since the same day**: the startup import moves every file a row names into the store, logging `pictures.imported` with its counts; once that line reports `done`, `rm -rf previews/` loses nothing, including files no row ever named (#62). It matters here because § Risks opens with the SD card as the top operational risk |
 | **Verify the spend ceiling** | In the OpenRouter console, confirm the key in `OPENROUTER_API_KEY` still carries a **USD 20 credit limit with a monthly reset**. **This setting is the entire cap** — nothing in this repository enforces one, by ratified decision, because an application-side meter that fails open is indistinguishable from one that works. A key whose limit was cleared, or a key swapped for an uncapped one, looks identical on every surface the product exposes right up to the bill. `cd arrt && uv run pytest -m live_api` asserts it mechanically (`test_the_key_reports_a_monthly_ceiling`) and costs a few cents to run |
 | Bound the journal | On the Pi, install `arrt-player:deploy/journald.conf.d/10-bound-the-journal.conf` and restart `systemd-journald`. **`SystemMaxUse=` alone is not enough** — Raspberry Pi OS ships `Storage=volatile`, so the journal is in RAM and `RuntimeMaxUse=` is the directive that binds; the drop-in sets both. Verify with journald's own `Journal ... max` startup line, not `systemd-analyze cat-config`, which only proves the file parses — see § Risks |
@@ -641,14 +850,13 @@ that will actually get run rather than skipped.
 | Patch curation's CPython | Raise `.python-version` to the fixed release, at the root and in `arrt/` (`tests/test_one_python.py` holds the two equal), and land it. Then rebuild the image and redeploy it on the NAS; a checkout's next `uv sync` moves its venv onto the new pin. **Neither `uv python upgrade` nor `apt upgrade` does this:** the pin names an exact release, so uv reinstalls it, and `apt` patches only a system Python, which uv no longer takes. *(Changed 2026-11-08; until then this row read `uv python upgrade 3.14`, then rebuild the venv.)* |
 | Re-pair the TV | Rotates the pairing token. Nothing to untrack first — `token_file` was untracked 2026-07-27 and the token now resolves under `ART_ROOT`, outside the checkout, so a `git pull` no longer deletes it and re-pairing needs no repo work at all. Just re-pair at the hardware. *(Updated 2026-08-01: this row still ordered an untracking step that is done, and carried a `git pull` hazard `security-model.md` withdrew on 2026-07-27.)* See `security-model.md` |
 
-> **Direction changed 2026-09-30.** After wave 3, "Deploy" and "Rollback" split
-> in two. The server deploys as a new container image on the NAS, following the
-> operator's homelab procedure. The Player deploys as today, with `git pull` and a
-> restart, until the wave-5 repo split gives it its own repo. "No migration spans
-> the planes" stays true, because the manifest document is still regenerated,
-> never migrated. The HTTP contract adds a new skew case: a Player older than the
-> server's manifest major. It is handled the way the file channel handles it
-> today: refuse the unknown major and keep the last manifest.
+> **Landed (waves 3 and 5).** "Deploy" and "Rollback" are two: the server deploys as
+> a new container image on the NAS, following the operator's homelab procedure, and
+> the Player is deployed from its own repository (`arrt-player`), outside this
+> file. "No migration spans the planes" stays true, because the manifest document is
+> regenerated, never migrated. The HTTP contract's skew case, a Player older than
+> the server's manifest major, is handled the way the file channel handled it:
+> refuse the unknown major and keep the last manifest.
 >
 > *(Wave 4g, 2026-10-10: that case is now visible. The server publishes major 2
 > only, and a wall whose Player's heartbeat does not list 2 (or lists no
@@ -670,7 +878,7 @@ Mostly automatic; the table below is what a human would do when it is not.
 | A theme shows fewer works than expected | The manifest build's exclusion report | It names the per-work reason. This is the designed surface, not a diagnostic dead end |
 | Discovery refuses to start | The refusal text itself — it names the cause | *(Corrected 2026-08-02: this row sent the operator to `limit_remaining` on the health panel, a figure no surface exposes and which may not be trusted anyway — it lags by minutes, and was observed reporting credit remaining while live calls were already being refused.)* Two different refusals: **no key configured** says so and names `.env`; a run that started and then **halted_by_budget** means the provider refused the spend, for which the answer is the monthly UTC reset or a raised key limit |
 | `resolve_images` refuses work ids as "already in flight" | The named run's status | It is always a `resolve` run, and a live one is always `resolving_images`. If it is genuinely searching, wait or `cancel` it. If nothing is actually working, startup reconciliation should have moved it to `interrupted`; that it did not is a bug, not an operator action. *(Corrected 2026-07-27: this row previously told the operator to approve or decline an `awaiting_approval` run to free the ids — a state a resolve run can never reach, so the advice named a run that cannot exist.)* |
-| Acquisition fails on every work | Free disk space | The pre-acquisition guard should have caught it; if it did not, that is a bug in the guard. It refuses **before** a fetch begins and names the shortfall in GiB, so the refusal itself says whether disk is the cause. `MIN_FREE_BYTES` (default 2 GiB) is the floor, and it protects `catalogue.sqlite` on the same device rather than the fetch |
+| Acquisition fails on every work | Free disk space | The pre-acquisition guard should have caught it; if it did not, that is a bug in the guard. It refuses **before** a fetch begins and names the shortfall in GiB, so the refusal itself says whether disk is the cause. `MIN_FREE_BYTES` (default 2 GiB) is the floor, and it protects `catalogue.sqlite` on the same device rather than the fetch. A disk that fills, or turns read-only, in the middle of one work, or a database that cannot be written, pauses the queue and counts against no work (Activity › Queue says so, with a remedy), rather than giving every work up in turn |
 | Acquisition fails on one work with a refused URL | `art_catalogue(action='sources')` for that work | The fetch policy refused the URL and the reason is recorded on the source. Schemes other than `http`/`https`, and hosts that resolve to this network rather than the open internet, are refused by design (`security-model.md` § The fetch trigger fired) — a source that needs one of those is a source this product will not fetch |
 | Every tiled acquisition fails at once | `dezoomify-rs` on the unit's `PATH` | Acquisition raises rather than recording a failed fetch when the binary is absent, precisely so this is not mistaken for museums going away. Install it, or set `DEZOOMIFY_PATH` to where it lives |
 | Every **Art Institute** acquisition raises, while other providers fetch fine | `ARTIC_USER_AGENT` in `.env` | An artic source records the museum's page for the object, and the tile fetcher needs the image service — which only the collection can be asked for. Unset, there is no way to reach those tiles, so acquisition raises by name rather than handing the fetcher a URL it cannot read. Set it and the same works fetch unchanged. Raises rather than records for the same reason the row above does: no source is at fault, and a `failed` row here would send its reader to the museum |
@@ -730,22 +938,16 @@ manifest and reads the image tree continuously, and it would rest the manifest a
 heartbeat channels' atomic write-and-rename on semantics a network filesystem
 decides rather than the kernel.
 
-> **Direction changed 2026-09-30. See `re-architecture.md`. Read this against
-> the rejection above, which it does not overturn.** In wave 3 the catalogue
-> moves to the NAS, but not onto a network filesystem. The server process
-> moves with it and opens SQLite on storage **local to its own host**, so
-> locking and WAL behave exactly as they do on the Pi today. What was rejected on
-> 2026-08-04 was the Pi reaching its catalogue over the network, and that stays
-> rejected. The second objection (the wall's uptime behind a second machine)
-> is answered by the Player's local cache, not ignored: the Player renders only
-> from what it has already pulled (`nonfunctional-requirements.md` § Direction,
-> amended 2026-09-30).
->
-> After wave 3 the card carries no irreplaceable asset. It holds the Player's
-> cache and device state, both rebuildable, and its continuous-write path is still
-> the heartbeat, which becomes an HTTP POST and stops writing to the card at all.
-> The SD card stops being the top operational risk. The backup gap (issue #14)
-> moves with the catalogue to the NAS and remains open until it is built.
+> **Landed (wave 3, `re-architecture.md`).** Read this against the rejection above,
+> which it does not overturn. The catalogue is on the NAS, but not on a network
+> filesystem: the server process opens SQLite on storage **local to its own host**,
+> so locking behaves as it did on the Pi. What was rejected on 2026-08-04 was the Pi
+> reaching its catalogue over the network, and that stays rejected. The second
+> objection (the wall's uptime behind a second machine) is answered by the Player's
+> local cache, not ignored: the Player renders only from what it has already pulled
+> (`nonfunctional-requirements.md` § Direction, amended 2026-09-30). The Pi's card
+> holds no irreplaceable asset: the Player's cache and device state are both
+> rebuildable, and the heartbeat is an HTTP POST that writes nothing to the card.
 
 *The trade-off, stated plainly.* Card death costs a rebuild plus whatever curation
 happened since the last backup, at an accepted frequency of once every few years.

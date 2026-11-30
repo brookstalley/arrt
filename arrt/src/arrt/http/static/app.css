@@ -297,6 +297,32 @@ a {
   left: var(--space-4);
 }
 
+/* The way past Artworks' filters (`screens/collection.js` `skipFilters`): off
+   screen like the page's skip link, and in the rail's own flow once focused,
+   where it is the first thing the keyboard meets. The works' container it sends
+   the keyboard to draws no ring, as the view does. */
+.skip-filters {
+  position: absolute;
+  left: -9999px;
+}
+
+.skip-filters:focus {
+  position: static;
+  display: inline-block;
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface-1);
+  color: var(--text-strong);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.collection-main ul.grid:focus,
+.collection-main table:focus,
+.collection-main:focus {
+  outline: none;
+}
+
 /* -- chrome ---------------------------------------------------------------- */
 
 /* The *arr layout: a bar across the top, a sidebar of sections down the left
@@ -527,6 +553,15 @@ header.topbar {
 /* Shown only at a phone's width (below). */
 .status-short {
   display: none;
+}
+
+/* The steps still to take, said beside troubles: in the text colour and not the
+   fault's, because a step to take is no fault, and set off from the sentence
+   before it by a rule's width of space. */
+.status-indicator .status-setup {
+  color: var(--text);
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--border-strong);
 }
 
 .status-indicator:hover {
@@ -822,6 +857,10 @@ h1 {
   border: none;
   padding: 0;
   cursor: pointer;
+  /* A picture that is a link draws "No picture" in its place as plain words,
+     as one that is not a link does: one placeholder, one treatment (Artworks once
+     underlined it and an artist's page did not). */
+  text-decoration: none;
   /* The image is taken out of flow rather than sized at 100%. A replaced child
      at `height: 100%` of a box whose own height comes from `aspect-ratio` is
      circular, and the browser resolves it by letting the content win — which
@@ -1121,8 +1160,31 @@ h1 {
   cursor: not-allowed;
 }
 
-/* The *arr page toolbar (`core/toolbar.js`): actions left, View, Sort and
-   Filter right. It wraps rather than overflowing, actions first. */
+/* A detail page's way back (`backLink`, `core/router.js`): a breadcrumb link
+   above the page's name, never a button (`design-direction.md` § How a page
+   reads; ruling 1 of 2026-10-27). Small and muted, so it reads as where the
+   page sits rather than as an act; underlined on hover as a link is. Its
+   padding gives a finger a target taller than its words (WCAG 2.5.8's 24px). */
+.back-link {
+  display: inline-block;
+  padding-block: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.back-link:hover {
+  color: var(--text-strong);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+p.breadcrumb {
+  margin: 0 0 var(--space-1);
+}
+
+/* The *arr page toolbar (`core/toolbar.js`): acts left; View, Sort, Filters
+   and Select right. It wraps rather than overflowing, acts first. */
 .page-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -1269,9 +1331,10 @@ h1 {
 /* On a phone the acts alone wrap to three rows, and View, Sort and the filters
    took two more, a third of the screen held over the works. They go while
    *Select* is on: each repaints the list, which drops the selection, so none is
-   a thing to press mid-selection. *Stop selecting* brings them back. */
+   a thing to press mid-selection. *Stop selecting*, which stands with them on
+   the right (`core/toolbar.js`), stays, and brings them back. */
 @media (max-width: 40rem) {
-  .page-toolbar.selecting .page-toolbar-controls {
+  .page-toolbar.selecting .page-toolbar-controls > :not([data-control="select"]) {
     display: none;
   }
 }
@@ -1375,8 +1438,8 @@ h1 {
    Scoped to `.collection`, and that is not tidiness: `screens/review.js` builds
    its candidate cards out of the same `.card` class, and giving every card on
    that screen a new containing block would change where any absolutely
-   positioned descendant of one resolves against. This chunk owns the collection
-   grid; it does not own Review's. */
+   positioned descendant of one resolves against. This rule is the collection
+   grid's; it is not Review's. */
 .collection .card,
 .tile {
   position: relative;
@@ -1392,9 +1455,10 @@ h1 {
   cursor: pointer;
 }
 
-/* The contact sheet: image only, uniform tiles, the words behind hover AND
-   focus. A keyboard has no hover, so `:focus-within` is the rule and not a
-   refinement of it. */
+/* The contact sheet (Posters): uniform square pictures, each with its title
+   and artist beneath on the page's ground, as an artist's poster has its name
+   (`design-direction.md` § Tiles). An overlay shown on hover
+   and focus would never show on a phone, which has no hover. */
 
 /* Library › Artists' posters: narrower than a work's card, since a card here
    is a name and a picture rather than a work to judge — two to a row on a
@@ -1410,22 +1474,24 @@ h1 {
   gap: var(--space-3);
 }
 
+/* Not boxed: the picture sits on its `--surface-2` mat, and the label on the
+   page's ground under it. */
 .tile {
-  overflow: hidden;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
 }
 
 .tile .card-image {
   /* Square and uniform, with the work letterboxed inside it: cropping an artwork
      to fill a tile is the one thing an art tool must not do. */
   aspect-ratio: 1 / 1;
+  border-radius: var(--radius-sm);
 }
 
-/* The archived mark does not hide with the caption. A badge is not metadata
-   about the work, it is a mark on an exception — a work out of circulation that
-   looks identical to one on the wall until you point at it is exactly the
-   silence the badge was written to end. */
+/* The archived mark sits over the picture, not in the label: a badge is not
+   metadata about the work, it is a mark on an exception — a work out of
+   circulation that looks identical to one on the wall is exactly the silence
+   the badge was written to end. */
 .tile-status {
   position: absolute;
   top: var(--space-2);
@@ -1433,27 +1499,42 @@ h1 {
   z-index: 1;
 }
 
+/* One line of title and one of artist, clamped, and the label reserves both
+   lines whatever its words, so every row of Posters is one height
+   (`design-direction.md` § Tiles: uniform rows, a label at least its longest
+   shape). */
 .tile-caption {
-  position: absolute;
-  inset: auto 0 0;
+  --tile-caption-line: 1.4;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: var(--space-2);
-  background: var(--scrim);
-  color: var(--scrim-text);
-  font-size: var(--text-xs);
-  opacity: 0;
-  transition: opacity 120ms ease;
+  padding-top: var(--space-2);
+  min-height: calc(var(--space-2) + 2 * var(--tile-caption-line) * var(--text-sm) + 2px);
+  box-sizing: border-box;
+  font-size: var(--text-sm);
+  line-height: var(--tile-caption-line);
 }
 
-.tile:hover .tile-caption,
-.tile:focus-within .tile-caption {
-  opacity: 1;
+.tile-title,
+.tile-artist {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tile-title {
   font-family: var(--font-label);
+  color: var(--text-strong);
+  text-decoration: none;
+}
+
+.tile-title:hover {
+  text-decoration: underline;
+}
+
+.tile-artist {
+  color: var(--text-muted);
 }
 
 /* The loading state's job is to not move: the placeholders are the real tiles
@@ -1545,7 +1626,7 @@ h1 {
 }
 
 /* Two columns of pictures on the narrowest shape. Scoped for the same reason as
-   the rule above: `.grid` is Review's grid too, and this chunk is not the place
+   the rule above: `.grid` is Review's grid too, and this rule is not the place
    a decision about the review grid's breakpoints gets made. */
 @media (max-width: 40rem) {
   .collection .grid,
@@ -2253,7 +2334,6 @@ section.wall > * {
   background: var(--good-quiet);
 }
 
-.wall-badge-unassigned,
 .wall-badge-no_screen,
 .wall-badge-silent {
   color: var(--warn);
@@ -2371,6 +2451,27 @@ section.scene {
   margin: 0 0 var(--space-3);
 }
 
+/* The note about taking down, once under several cards: one step clear of
+   them and no wider than a card, so it reads as a caption to the cards rather
+   than a banner touching the last one. */
+.walls-note {
+  margin-top: var(--space-4);
+  max-width: 48rem;
+}
+
+/* Why *Show it there* cannot work yet, under the row it disables, and the line
+   above *Close* naming what it would leave unset: each one small, muted line. */
+.wall-not-yet,
+.wall-unsaved {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.wall-unsaved {
+  margin-bottom: var(--space-3);
+  text-align: right;
+}
+
 /* -- players ---------------------------------------------------------------- */
 
 /* A row's screens and its label panels: one per line, each its state and then
@@ -2416,6 +2517,22 @@ section.scene {
 .token-once p {
   margin: 0 0 var(--space-3);
   overflow-wrap: anywhere;
+}
+
+/* The token's field with *Copy* beside it, and what copying did after that.
+   The field takes the room left over, so *Copy* stays on its line on a phone. */
+.token-once .token-row {
+  flex-wrap: wrap;
+  align-items: flex-end;
+  margin-bottom: var(--space-3);
+}
+
+.token-once .token-row .field {
+  flex: 1 1 14rem;
+}
+
+.token-copied {
+  font-size: var(--text-sm);
 }
 
 /* One query's offered works, under the sentence that describes that query.
@@ -2683,6 +2800,27 @@ dl.facts dd {
   /* Filesystem paths and content hashes have no spaces to break at, and one of
      them is wide enough to push the whole page sideways. */
   overflow-wrap: anywhere;
+}
+
+/* A dollar sign and its field stay on one line, however narrow the column. */
+.money-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Settings › General is a form, not a list of facts: on a phone a label above
+   its field, so the field keeps the page's width. Beside each other they left
+   a field about 210px wide, and the "$" of a money field above its input. */
+@media (max-width: 40rem) {
+  dl.facts.settings-general {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1) 0;
+  }
+
+  dl.facts.settings-general dd {
+    margin-bottom: var(--space-4);
+  }
 }
 
 .detail-image {
@@ -3334,6 +3472,47 @@ section.offered + section.offered {
   margin: 0;
 }
 
+/* The line is the way to where spending is checked (History of the Gets), so it
+   is a link: set in the sidebar's ink, underlined so it reads as one, and
+   stripped of the padding `nav.sidebar a` gives a page's link, since the budget
+   block already insets it. */
+.sidebar .budget a.budget-line {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border-left: 0;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 0.2em;
+}
+
+.sidebar .budget a.budget-line:hover {
+  color: var(--text-strong);
+}
+
+/* On a touch screen the line is a finger's target, 44px tall as every control
+   is (`accessibility-spec.md` § Touch targets), by its height alone: no box,
+   no fill, still the underlined words, so the sidebar does not gain a button.
+   The block gives back the padding the taller line takes up, so its words sit
+   where they sat and the sidebar grows by as little as it can. */
+@media (pointer: coarse) {
+  .sidebar .budget {
+    padding-block: var(--space-1);
+  }
+
+  .sidebar .budget a.budget-line {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-h);
+  }
+
+  .sidebar .budget .budget-note {
+    margin-top: 0;
+    padding-bottom: var(--space-2);
+  }
+}
+
 .sidebar .budget .budget-note {
   margin-top: var(--space-1);
   font-size: var(--text-xs);
@@ -3391,12 +3570,22 @@ section.offered + section.offered {
   height: 4.5rem;
 }
 
+/* A held work with no picture yet says so in its picture's place, on the
+   picture's own mat, as a tile does (`noPicture`, `core/badges.js`). */
+.results-list .work-pic-absent {
+  background: var(--surface-2);
+}
+
+.results-list .work-pic-absent .card-image-absent {
+  padding: var(--space-1);
+}
+
 /* -- keyboard and phone ------------------------------------------------------
    The focus ring on a card's picture is drawn inside it. The default ring sits
    2px outside the control, and a picture fills its card edge to edge inside two
    boxes that clip (`.card`, `.tile` and `.card-image` all hide overflow, for
    the rounded corners and the caption), so on one Tab stop in three the ring
-   was clipped on three sides (`ux-review-2026-10.md` finding 15). Painted over
+   was clipped on three sides. Painted over
    the picture by a layer above it, in the focus colour with a band of the
    card's ground inside, so it reads against a dark painting and a light one. */
 .card-image:focus-visible {
@@ -3486,11 +3675,14 @@ input[type="checkbox"] {
     margin-left: 0;
   }
 
-  .status-indicator .status-words {
+  .status-indicator .status-words,
+  .status-indicator .status-setup {
     position: absolute;
     width: 1px;
     height: 1px;
     margin: -1px;
+    padding: 0;
+    border: 0;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
@@ -3554,13 +3746,20 @@ input[type="checkbox"] {
    One row per source (`screens/health.js`, `SOURCE_COLUMNS`). Keyed on the
    table's own width rather than the viewport's, since the sidebar and the
    panel's padding decide how much of the screen it gets. As it narrows the
-   columns leave in the owner's order: Median long edge, Last fault, Only here,
-   then Faults since startup, whose count then moves into the State cell so a
-   fault is on screen at every width. Source, State, Offered and Chosen stay,
-   and on a phone each row stacks into a card. Each width leaves the columns
-   still showing room at letter-spacing 0.25em on this Mac, because CI's fonts
-   are wider than this Mac's: 0.16em here reproduced the overflow CI saw at
-   the narrower widths first chosen;
+   columns leave in a fixed order, the owner's for the four ranked on 2026-10-08,
+   with the search record's three placed among them (`SOURCE_COLUMNS` says why):
+   Median long edge, Searches, Last fault, Median latency, Only here, Answers
+   with an image, then Faults since startup, whose count
+   then moves into the State cell so a fault is on screen at every width. What
+   the answers' rate is of goes the same way: a line under the rate while its
+   column shows, then a sentence under the source's name.
+   Source, State, Offered and Chosen stay, and on a phone each row stacks into
+   a card. Each width leaves the columns still showing room at letter-spacing
+   0.25em, because CI's fonts are wider than a Mac's: 0.16em on a Mac
+   reproduced the overflow CI saw at the narrower widths first chosen. The
+   widths were set from the table's narrowest at 0.25em on the pool's
+   Chromium, with every column up to each step (rem): 64.5, 58.8, 51.6, 49.1,
+   42.8, 38.5, 34.3, and 27.9 for the four kept;
    `tests/browser/test_the_status_sources_table.py` holds the order, and that
    the table never needs its sideways scroll. */
 
@@ -3569,8 +3768,14 @@ input[type="checkbox"] {
   container-name: source-table;
 }
 
-.source-table .source-reason {
+.source-table .source-reason,
+.source-table .hit-rate-of {
   display: block;
+  font-size: var(--text-xs);
+}
+
+.source-table .source-hits {
+  display: none;
   font-size: var(--text-xs);
 }
 
@@ -3585,8 +3790,14 @@ input[type="checkbox"] {
   display: none;
 }
 
-@container source-table (max-width: 60rem) {
+@container source-table (max-width: 65rem) {
   .source-table .col-median {
+    display: none;
+  }
+}
+
+@container source-table (max-width: 60rem) {
+  .source-table .col-searches {
     display: none;
   }
 }
@@ -3597,13 +3808,29 @@ input[type="checkbox"] {
   }
 }
 
-@container source-table (max-width: 45rem) {
+@container source-table (max-width: 50rem) {
+  .source-table .col-latency {
+    display: none;
+  }
+}
+
+@container source-table (max-width: 44rem) {
   .source-table .col-only-here {
     display: none;
   }
 }
 
-@container source-table (max-width: 38rem) {
+@container source-table (max-width: 39rem) {
+  .source-table .col-hit-rate {
+    display: none;
+  }
+
+  .source-table .source-hits {
+    display: block;
+  }
+}
+
+@container source-table (max-width: 35rem) {
   .source-table .col-faults {
     display: none;
   }

@@ -19,6 +19,7 @@ nothing else pins which one is being read.
 """
 
 import importlib.util
+import json
 import pathlib
 
 import pytest
@@ -135,6 +136,118 @@ def test_a_real_skip_beside_an_expected_failure_still_fails_the_job(tmp_path, sh
     printed = capsys.readouterr().out
     assert "dezoomify-rs is not installed" in printed
     assert "1 test(s) skipped" in printed, "the count must exclude the xfail, or it misstates what is wrong"
+
+
+#: testament's merged JUnit, which CI reads now that the suites run on the pool,
+#: carries no `type` on a `<skipped>`: an expected failure is told apart only by its
+#: message, `[<phase>] xfail: <reason>`. The case below is that shape exactly, copied
+#: from a pool run of `arrt/tests/unit/test_schedule.py` (2026-11-18).
+TESTAMENT_XFAIL_CASE = (
+    '<testcase classname="arrt.tests.unit.test_schedule" name="test_three_walls">'
+    '<skipped message="[call] xfail: #374\'s limit, #436: the pass builds one wall at a time">'
+    "[call] xfail: #374's limit</skipped>"
+    "</testcase>"
+)
+#: A genuine skip whose reason happens to mention xfail, the input a loose match
+#: (`"xfail" in message`) would wave through.
+SKIP_MENTIONING_XFAIL_CASE = (
+    '<testcase classname="tests.live.test_a" name="test_it_still_holds">'
+    '<skipped message="[setup] skipped: no key, so the xfail check never ran"/>'
+    "</testcase>"
+)
+
+
+@SHAPES
+def test_testaments_expected_failure_is_not_read_as_a_missing_dependency(tmp_path, shape, capsys):
+    guard = _load()
+    report = _report(tmp_path, shape.format(tests=2, skipped=1, cases=PASSING_CASE + TESTAMENT_XFAIL_CASE))
+
+    assert guard.main(report) == 0
+    printed = capsys.readouterr().out
+    assert "xfailed 1" in printed
+    assert "::error::" not in printed
+
+
+@SHAPES
+def test_a_skip_that_only_mentions_xfail_still_fails_the_job(tmp_path, shape, capsys):
+    guard = _load()
+    report = _report(
+        tmp_path, shape.format(tests=3, skipped=2, cases=PASSING_CASE + TESTAMENT_XFAIL_CASE + SKIP_MENTIONING_XFAIL_CASE)
+    )
+
+    assert guard.main(report) == 1
+    printed = capsys.readouterr().out
+    assert "no key, so the xfail check never ran" in printed
+    assert "1 test(s) skipped" in printed
+
+
+#: testament writes an xfail with no reason as `[call] xfail`, no colon, and keeps
+#: only the last line of a multi-line reason in `message`; the element's text keeps
+#: the first. Both read from testament 0.55.0's JUnit writer.
+TESTAMENT_XFAIL_NO_REASON_CASE = (
+    '<testcase classname="arrt.tests.unit.test_a" name="test_b"><skipped message="[call] xfail">[call] xfail</skipped></testcase>'
+)
+TESTAMENT_XFAIL_MULTILINE_CASE = (
+    '<testcase classname="arrt.tests.unit.test_a" name="test_c">'
+    '<skipped message="and its second line">[call] xfail: a reason on two lines\nand its second line</skipped>'
+    "</testcase>"
+)
+
+
+@SHAPES
+@pytest.mark.parametrize(
+    "case", [TESTAMENT_XFAIL_NO_REASON_CASE, TESTAMENT_XFAIL_MULTILINE_CASE], ids=["no-reason", "multi-line"]
+)
+def test_testaments_other_xfail_shapes_are_expected_failures(tmp_path, shape, case, capsys):
+    guard = _load()
+    report = _report(tmp_path, shape.format(tests=2, skipped=1, cases=PASSING_CASE + case))
+
+    assert guard.main(report) == 0
+    assert "xfailed 1" in capsys.readouterr().out
+
+
+def _suites(*named: tuple[str, int, int]) -> str:
+    """A testament-shaped report: one `<testsuite>` per suite, as (name, tests, skipped)."""
+    body = "".join(
+        f'<testsuite name="{name}" tests="{tests}" skipped="{skipped}" failures="0" errors="0">'
+        + PASSING_CASE * (tests - skipped)
+        + SKIPPED_CASE * skipped
+        + "</testsuite>"
+        for name, tests, skipped in named
+    )
+    return f"<testsuites>{body}</testsuites>"
+
+
+def test_every_named_suite_that_ran_passes(tmp_path):
+    guard = _load()
+    report = _report(tmp_path, _suites(("governance", 2, 0), ("browser", 1, 0)))
+
+    assert guard.main(report, required_suites=["governance", "browser"]) == 0
+
+
+def test_a_named_suite_that_collected_nothing_fails_the_job(tmp_path, capsys):
+    """One empty suite in a merged report must not hide behind the others' counts."""
+    guard = _load()
+    report = _report(tmp_path, _suites(("governance", 2, 0), ("browser", 0, 0)))
+
+    assert guard.main(report, required_suites=["governance", "browser"]) == 1
+    assert "browser" in capsys.readouterr().out
+
+
+def test_a_named_suite_missing_from_the_report_fails_the_job(tmp_path, capsys):
+    guard = _load()
+    report = _report(tmp_path, _suites(("governance", 2, 0)))
+
+    assert guard.main(report, required_suites=["governance", "contract"]) == 1
+    assert "contract" in capsys.readouterr().out
+
+
+def test_the_suites_are_read_from_the_manifest(tmp_path):
+    guard = _load()
+    manifest = tmp_path / "m.toml"
+    manifest.write_text('[suites.governance]\nadapter = "pytest"\n[suites.browser]\nadapter = "pytest"\n', encoding="utf-8")
+
+    assert guard.suites_in(manifest) == ["governance", "browser"]
 
 
 def test_suite_level_skips_with_no_case_detail_still_fail_the_job(tmp_path, capsys):
@@ -384,3 +497,334 @@ def test_an_invocation_with_uvs_own_options_is_still_scanned(tmp_path):
 
     assert [line for _, line in collected] == lines
     assert not any(_is_scoped(line) for _, line in collected)
+
+
+# -- the record of where the suites ran (`--decision`) -----------------------------------
+#
+# `tests.yml` hands the guard `pool_or_fallback.py`'s record. A fallback may leave out
+# exactly the suites the manifest says need a labelled runner, and only when the record's
+# attempts earn it; a pool run may leave out nothing. These drive the real guard on real
+# files, with the repository's own manifest.
+
+MANIFEST = GUARD.parents[2] / ".testament.toml"
+_UNREACHABLE = {"step": "install", "curl_exit": 22, "http_status": 503, "detail": "curl: (22) 503"}
+_INSTALLED = {"step": "install", "curl_exit": 0, "http_status": 200}
+_UNAVAILABLE_RUN = {
+    "step": "run",
+    "exit_code": 75,
+    "verdict": "unavailable",
+    "verdict_reason": "coordinator_unreachable",
+    "retryable": True,
+    "has_envelope": True,
+}
+_PASSED_RUN = {"step": "run", "exit_code": 0, "verdict": "passed", "verdict_reason": "passed", "has_envelope": True}
+_FAILED_RUN = {"step": "run", "exit_code": 1, "verdict": "failed", "verdict_reason": "tests_failed", "has_envelope": True}
+_FALLBACK_REPORTS = {s: f"fallback/{s}.xml" for s in ("governance", "curation", "contract")}
+#: A record the driver writes when the console answers 503 for ten minutes: two attempts
+#: whose times and waits account for the budget. The fallback tests below use it, so each
+#: fails for the reason it names, not for a record that never earned its fallback.
+_EARNED = [
+    {**_UNREACHABLE, "started_s": 0, "ended_s": 1, "waited_s": 599},
+    {**_UNREACHABLE, "started_s": 600, "ended_s": 601},
+]
+#: What a fallback leaves out, as `pool_or_fallback.fallback_plan` words it for the manifest:
+#: the browser suite for want of Chrome, the real-Player suite by the owner's ruling of
+#: 2026-11-20. Named `_EXCUSED` before the real-Player suite joined it. The image suite,
+#: which CI never runs in either mode, in the driver's own words (`NOT_CI`).
+_NOT_CI = _load()._decider().NOT_CI
+_EXCUSED = {
+    "browser": "needs a runner labelled chrome, which only the pool has",
+    "player": "is the pool's alone, so GitHub's minutes are not spent on it (the owner's ruling of 2026-11-20)",
+    "image": _NOT_CI["image"],
+}
+
+
+def _decision(tmp_path, mode, attempts, reports=None, not_run=None, verdict=None) -> pathlib.Path:
+    path = tmp_path / "decision.json"
+    record = {
+        "mode": mode,
+        "why": "w",
+        "verdict": verdict,
+        "attempts": attempts,
+        "reports": reports or {},
+        "not_run": not_run or {},
+    }
+    path.write_text(json.dumps(record), encoding="utf-8")
+    return path
+
+
+def _fallback_reports(tmp_path, suites=("governance", "curation", "contract"), tests=2):
+    (tmp_path / "fallback").mkdir(exist_ok=True)
+    for suite in suites:
+        (tmp_path / "fallback" / f"{suite}.xml").write_text(_suites((suite, tests, 0)), encoding="utf-8")
+
+
+def test_an_earned_fallback_without_the_browser_and_real_player_suites_passes(tmp_path, capsys):
+    guard = _load()
+    _fallback_reports(tmp_path)
+    decision = _decision(tmp_path, "fallback", _EARNED, _FALLBACK_REPORTS, _EXCUSED)
+
+    assert guard.main_with_decision(tmp_path / "all.xml", MANIFEST, decision) == 0
+    printed = capsys.readouterr().out
+    assert "without the browser and real-Player suites" in printed
+    assert "::warning::the browser suite did not run" in printed
+    assert "::warning::the player suite did not run: is the pool's alone" in printed
+
+
+def test_a_pool_run_missing_the_browser_suite_still_fails(tmp_path, capsys):
+    """'Browser not run' belongs to an earned fallback; a pool run carrying no browser suite is the old red."""
+    guard = _load()
+    report = _report(tmp_path, _suites(("governance", 2, 0), ("curation", 2, 0), ("contract", 2, 0)))
+    decision = _decision(tmp_path, "pool", [_INSTALLED, _PASSED_RUN], verdict="passed")
+
+    assert guard.main_with_decision(report, MANIFEST, decision) == 1
+    assert "browser (not in the report)" in capsys.readouterr().out
+
+
+def test_a_pool_run_without_the_real_player_suite_fails_by_name(tmp_path, capsys):
+    """A pull request whose pool run held no real-Player test must not read as one that did."""
+    guard = _load()
+    report = _report(tmp_path, _suites(("governance", 2, 0), ("curation", 2, 0), ("browser", 2, 0), ("contract", 2, 0)))
+    decision = _decision(tmp_path, "pool", [_INSTALLED, _PASSED_RUN], verdict="passed")
+
+    assert guard.main_with_decision(report, MANIFEST, decision) == 1
+    assert "these suites ran no test: player (not in the report)" in capsys.readouterr().out
+
+
+def test_a_pool_run_whose_real_player_test_skipped_fails(tmp_path, capsys):
+    guard = _load()
+    report = _report(
+        tmp_path, _suites(("governance", 2, 0), ("curation", 2, 0), ("browser", 2, 0), ("player", 1, 1), ("contract", 2, 0))
+    )
+    decision = _decision(tmp_path, "pool", [_INSTALLED, _PASSED_RUN], verdict="passed")
+
+    assert guard.main_with_decision(report, MANIFEST, decision) == 1
+
+
+def test_a_pool_run_with_every_suite_passes(tmp_path):
+    guard = _load()
+    report = _report(
+        tmp_path, _suites(("governance", 2, 0), ("curation", 2, 0), ("browser", 2, 0), ("player", 1, 0), ("contract", 2, 0))
+    )
+    decision = _decision(tmp_path, "pool", [_INSTALLED, _PASSED_RUN], verdict="passed")
+
+    assert guard.main_with_decision(report, MANIFEST, decision) == 0
+
+
+def test_a_pool_run_without_the_image_suite_passes_and_says_so_by_name(tmp_path, capsys):
+    """CI never asks the pool for the image suite (`NOT_CI`), so a pool run lacks it, by name and with why."""
+    guard = _load()
+    report = _report(
+        tmp_path, _suites(("governance", 2, 0), ("curation", 2, 0), ("browser", 2, 0), ("player", 1, 0), ("contract", 2, 0))
+    )
+    decision = _decision(tmp_path, "pool", [_INSTALLED, _PASSED_RUN], verdict="passed")
+
+    assert guard.main_with_decision(report, MANIFEST, decision) == 0
+    assert f"::warning::the image suite was not asked for: it {_NOT_CI['image']}" in capsys.readouterr().out
+
+
+def test_a_pool_run_may_lack_only_the_suites_ci_never_asks_for(tmp_path, capsys, monkeypatch):
+    """The excuse is `NOT_CI`'s by name: with it empty, the same pool run fails on the image suite."""
+    guard = _load()
+    report = _report(
+        tmp_path, _suites(("governance", 2, 0), ("curation", 2, 0), ("browser", 2, 0), ("player", 1, 0), ("contract", 2, 0))
+    )
+    decision = _decision(tmp_path, "pool", [_INSTALLED, _PASSED_RUN], verdict="passed")
+    decider = guard._decider()
+    monkeypatch.setattr(decider, "NOT_CI", {})
+    monkeypatch.setattr(guard, "_decider", lambda: decider)
+
+    assert guard.main_with_decision(report, MANIFEST, decision) == 1
+    assert "these suites ran no test: image (not in the report)" in capsys.readouterr().out
+
+
+def test_a_pool_record_that_excuses_a_suite_fails(tmp_path, capsys):
+    """Even with every suite in the report: the excuse itself is the defect, so the per-suite check cannot rescue it."""
+    guard = _load()
+    report = _report(
+        tmp_path, _suites(("governance", 2, 0), ("curation", 2, 0), ("browser", 2, 0), ("player", 1, 0), ("contract", 2, 0))
+    )
+    decision = _decision(tmp_path, "pool", [_INSTALLED, _PASSED_RUN], not_run=_EXCUSED, verdict="passed")
+
+    assert guard.main_with_decision(report, MANIFEST, decision) == 1
+    assert "a run on the pool must hold every suite" in capsys.readouterr().out
+
+
+def test_a_fallback_after_a_failed_verdict_fails(tmp_path, capsys):
+    guard = _load()
+    _fallback_reports(tmp_path)
+    decision = _decision(tmp_path, "fallback", [_INSTALLED, _FAILED_RUN, _UNAVAILABLE_RUN], _FALLBACK_REPORTS, _EXCUSED)
+
+    assert guard.main_with_decision(tmp_path / "all.xml", MANIFEST, decision) == 1
+    assert "do not earn" in capsys.readouterr().out
+
+
+def test_a_fallback_after_one_retryable_blip_fails(tmp_path, capsys):
+    """A record whose only trouble is one unavailable run, three seconds in, has not waited out the ten minutes."""
+    guard = _load()
+    _fallback_reports(tmp_path)
+    blip = [{**_INSTALLED, "started_s": 0, "ended_s": 1}, {**_UNAVAILABLE_RUN, "started_s": 1, "ended_s": 4}]
+    decision = _decision(tmp_path, "fallback", blip, _FALLBACK_REPORTS, _EXCUSED)
+
+    assert guard.main_with_decision(tmp_path / "all.xml", MANIFEST, decision) == 1
+    assert "do not earn" in capsys.readouterr().out
+
+
+def test_a_fallback_that_excuses_more_than_the_browser_suite_fails(tmp_path, capsys):
+    guard = _load()
+    _fallback_reports(tmp_path, ("governance", "contract"))
+    reports = {k: v for k, v in _FALLBACK_REPORTS.items() if k != "curation"}
+    decision = _decision(tmp_path, "fallback", _EARNED, reports, {**_EXCUSED, "curation": "slow"})
+
+    assert guard.main_with_decision(tmp_path / "all.xml", MANIFEST, decision) == 1
+    assert "excuses only ['browser', 'image', 'player']" in capsys.readouterr().out
+
+
+def test_a_fallback_whose_suite_collected_nothing_fails(tmp_path, capsys):
+    guard = _load()
+    _fallback_reports(tmp_path, ("governance", "contract"))
+    _fallback_reports(tmp_path, ("curation",), tests=0)
+    decision = _decision(tmp_path, "fallback", _EARNED, _FALLBACK_REPORTS, _EXCUSED)
+
+    assert guard.main_with_decision(tmp_path / "all.xml", MANIFEST, decision) == 1
+    assert "No tests were collected" in capsys.readouterr().out
+
+
+def test_a_fallback_whose_suite_wrote_no_report_fails(tmp_path, capsys):
+    guard = _load()
+    _fallback_reports(tmp_path, ("governance", "curation"))
+    decision = _decision(tmp_path, "fallback", _EARNED, _FALLBACK_REPORTS, _EXCUSED)
+
+    assert guard.main_with_decision(tmp_path / "all.xml", MANIFEST, decision) == 1
+    assert "contract.xml does not exist" in capsys.readouterr().out
+
+
+def test_a_fallback_report_named_for_another_suite_fails(tmp_path, capsys):
+    """A report under the right file name must hold the suite it is named for, or one suite's tests stand in for another's."""
+    guard = _load()
+    _fallback_reports(tmp_path, ("governance", "curation"))
+    (tmp_path / "fallback" / "contract.xml").write_text(_suites(("pytest", 2, 0)), encoding="utf-8")
+    decision = _decision(tmp_path, "fallback", _EARNED, _FALLBACK_REPORTS, _EXCUSED)
+
+    assert guard.main_with_decision(tmp_path / "all.xml", MANIFEST, decision) == 1
+    assert "contract (not in the report)" in capsys.readouterr().out
+
+
+def test_a_record_of_nothing_ran_fails(tmp_path, capsys):
+    guard = _load()
+    decision = _decision(tmp_path, "none", [{**_INSTALLED, "curl_exit": 22, "http_status": 401, "detail": "refused"}])
+
+    assert guard.main_with_decision(tmp_path / "all.xml", MANIFEST, decision) == 1
+    assert "::error::Nothing ran." in capsys.readouterr().out
+
+
+def test_no_record_at_all_fails(tmp_path, capsys):
+    guard = _load()
+
+    assert guard.main_with_decision(tmp_path / "all.xml", MANIFEST, tmp_path / "decision.json") == 1
+    assert "recorded no decision" in capsys.readouterr().out
+
+
+def test_an_unknown_mode_fails(tmp_path, capsys):
+    guard = _load()
+    decision = _decision(tmp_path, "elsewhere", [_UNREACHABLE])
+
+    assert guard.main_with_decision(tmp_path / "all.xml", MANIFEST, decision) == 1
+    assert "none of pool, fallback and none" in capsys.readouterr().out
+
+
+# -- an errored test, and a suite whose collection failed ----------------------------------
+#
+# The pool's guard once printed "collected 4170, ran 4170, skipped 0, failed 0, errored 1"
+# and exited 0 while the whole curation suite was missing: testament reports a suite that
+# could not be collected as that suite with one errored case, so the suite seemed to have
+# run one test. Each shape below is copied from an observed report (2026-11-25), with the
+# host, the instant and the runner's paths left out: COLLECT_FAILED from `testament run
+# --junit-xml` over a curation selection under a conftest that could not be imported;
+# SETUP_ERROR from the same over test_counting.py beside a test whose fixture raised;
+# PYTEST_COLLECTION from pytest's own `--junitxml -o junit_suite_name=curation` (the
+# fallback's command) over a module that could not be imported.
+
+COLLECT_FAILED = (
+    '<testsuite name="curation" errors="1" failures="0" skipped="0" tests="1" time="4.998">'
+    '<testcase classname="curation" name="collection" time="0.000">'
+    "<error message=\"E   ModuleNotFoundError: No module named 'a_module_no_one_has_written'\">"
+    "collection ended without a summary (pytest crashed or the plugin did not load) (pytest exit 4)\n"
+    "ImportError while loading conftest 'arrt/tests/unit/conftest.py'."
+    "</error></testcase></testsuite>"
+)
+SETUP_ERROR = (
+    '<testsuite name="curation" errors="1" failures="0" skipped="0" tests="2" time="7.105">'
+    '<testcase classname="arrt.tests.unit.test_counting.TestTheHelper" name="test_the_noun_agrees[0-works]" time="0.001" />'
+    '<testcase classname="arrt.tests.unit.test_zz_guard_probe" name="test_errors_in_setup" time="0.001">'
+    '<error message="arrt/tests/unit/test_zz_guard_probe.py:6: RuntimeError">[setup] @pytest.fixture\n'
+    "E       RuntimeError: a fixture that cannot be set up</error></testcase></testsuite>"
+)
+PYTEST_COLLECTION = (
+    '<testsuite name="curation" errors="1" failures="0" skipped="0" tests="1" time="0.103">'
+    '<testcase classname="" name="test_broken" time="0.000">'
+    "<error message=\"collection failure\">ImportError while importing test module 'test_broken.py'.\n"
+    "E   ModuleNotFoundError: No module named 'a_module_no_one_has_written'</error></testcase></testsuite>"
+)
+
+
+def _with(*suites: str) -> str:
+    return "<testsuites>" + "".join(suites) + "</testsuites>"
+
+
+def _ran(name: str, tests: int = 2) -> str:
+    return _suites((name, tests, 0))[len("<testsuites>") : -len("</testsuites>")]
+
+
+def test_a_suite_whose_collection_failed_is_refused_by_name_beside_suites_that_ran(tmp_path, capsys):
+    """The pool's shape: the other suites' thousands must not carry a suite that ran nothing."""
+    guard = _load()
+    report = _report(tmp_path, _with(_ran("governance", 4169), COLLECT_FAILED))
+
+    assert guard.main(report, required_suites=["governance", "curation"]) == 1
+    printed = capsys.readouterr().out
+    assert "errored 1" in printed
+    assert "these suites ran no test: curation" in printed
+    assert "::error::errored in CI: curation::collection — E   ModuleNotFoundError" in printed
+
+
+def test_an_errored_test_in_a_suite_that_otherwise_ran_is_refused_by_name(tmp_path, capsys):
+    guard = _load()
+    report = _report(tmp_path, _with(SETUP_ERROR))
+
+    assert guard.main(report, required_suites=["curation"]) == 1
+    printed = capsys.readouterr().out
+    assert "::error::errored in CI: arrt.tests.unit.test_zz_guard_probe::test_errors_in_setup" in printed
+    assert "these suites ran no test" not in printed
+
+
+def test_an_errored_test_is_refused_with_no_suites_named(tmp_path, capsys):
+    """The live probes' call names no suite; an error there is refused all the same."""
+    guard = _load()
+    report = _report(tmp_path, _with(SETUP_ERROR))
+
+    assert guard.main(report) == 1
+    assert "errored in CI" in capsys.readouterr().out
+
+
+def test_a_pool_run_whose_curation_suite_failed_to_collect_fails(tmp_path, capsys):
+    """Through the pool record CI hands the guard, with the repository's own manifest."""
+    guard = _load()
+    report = _report(tmp_path, _with(_ran("governance"), COLLECT_FAILED, _ran("browser"), _ran("player", 1), _ran("contract")))
+    decision = _decision(tmp_path, "pool", [_INSTALLED, _PASSED_RUN], verdict="passed")
+
+    assert guard.main_with_decision(report, MANIFEST, decision) == 1
+    assert "these suites ran no test: curation" in capsys.readouterr().out
+
+
+def test_a_fallback_whose_suite_failed_to_collect_fails(tmp_path, capsys):
+    """The fallback's own pytest report of a module that could not be imported."""
+    guard = _load()
+    _fallback_reports(tmp_path, ("governance", "contract"))
+    (tmp_path / "fallback" / "curation.xml").write_text(_with(PYTEST_COLLECTION), encoding="utf-8")
+    decision = _decision(tmp_path, "fallback", _EARNED, _FALLBACK_REPORTS, _EXCUSED)
+
+    assert guard.main_with_decision(tmp_path / "all.xml", MANIFEST, decision) == 1
+    printed = capsys.readouterr().out
+    assert "errored in CI: test_broken — collection failure" in printed
+    assert "these suites ran no test: curation" in printed

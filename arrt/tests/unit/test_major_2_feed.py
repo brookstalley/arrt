@@ -1,6 +1,6 @@
 """Each path that changes what a wall shows publishes its feed, manifest major 2.
 
-The paths are the comment over `programming/display.py`'s feed methods (derived
+The paths are the comment over `programming/feeds.py`'s feed methods (derived
 from that module and its callers), and each test below names the path it drives
 and what that path must do to the slot on the wall now. Every feed any test
 here publishes is also checked against the contract as it is built
@@ -11,7 +11,7 @@ import json
 import logging
 import sqlite3
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from feed_guard import problems
@@ -22,7 +22,7 @@ from arrt.library.services.catalogue import CatalogueService
 from arrt.persistence.file import open_catalogue_file
 from arrt.persistence.records import MatMethod, RenditionKind, ThemeAssignment, ThemeMembership
 from arrt.persistence.sqlite import SqliteCatalogue
-from arrt.programming import display as display_module
+from arrt.programming import feeds as feeds_module
 from arrt.programming.display import Unjudged
 from arrt.programming.manifest.builder import KeptOff
 from arrt.programming.manifest.v2 import read_published
@@ -71,8 +71,18 @@ def feed(wall_settings):
     return _feed
 
 
+def _services_clock() -> datetime:
+    raise AssertionError("the services' clock is read only inside a test (`_now_is_the_services`)")
+
+
+@pytest.fixture(autouse=True)
+def _now_is_the_services(shared_clock, monkeypatch):
+    monkeypatch.setitem(globals(), "_services_clock", shared_clock)
+
+
 def _now():
-    return datetime.now(UTC)
+    """The services' clock (`shared_clock`), which every instant a test writes or compares beside theirs reads."""
+    return _services_clock()
 
 
 # -- sync: hanging a theme, re-hanging it, hanging a selection --------------------------
@@ -210,7 +220,7 @@ def test_showing_a_work_with_no_master_is_refused_and_leaves_the_feed_alone(
     before = feed(wall_id)
     plain = ready_work("Plain", master=False)
 
-    with pytest.raises(ServiceError, match="no presentation master has been made"):
+    with pytest.raises(ServiceError, match="its copy for the walls has not been made"):
         display.show_work_now(wall_id, plain.id)
 
     assert feed(wall_id).slots == before.slots
@@ -312,7 +322,7 @@ def _age(wall_settings, wall_id, *, by):
 
 
 def test_a_heartbeat_with_under_two_days_left_rolls_the_horizon_forward(
-    display, mastered, theme_of, wall_id, wall_settings, feed
+    display, mastered, theme_of, wall_id, wall_settings, feed, shown_by_a_client
 ):
     display.activate_theme(theme_of(mastered("A"), mastered("B")).id, wall_id=wall_id)
     _age(wall_settings, wall_id, by=timedelta(days=1, hours=1))
@@ -329,7 +339,7 @@ def test_a_heartbeat_with_under_two_days_left_rolls_the_horizon_forward(
 
 
 def test_a_rolled_horizon_goes_on_through_the_theme_past_the_works_the_last_one_named(
-    display, mastered, theme_of, wall_id, wall_settings, feed
+    display, mastered, theme_of, wall_id, wall_settings, feed, shown_by_a_client
 ):
     """A feed names only what its horizon schedules, so a roll that cycled those alone narrowed the theme for good."""
     works = [mastered(title) for title in "ABCDEF"]
@@ -344,7 +354,7 @@ def test_a_rolled_horizon_goes_on_through_the_theme_past_the_works_the_last_one_
 
 
 def test_a_roll_carries_a_work_that_joined_the_hung_theme_unannounced(
-    store, caplog, display, mastered, theme_of, wall_id, wall_settings, feed
+    store, caplog, display, mastered, theme_of, wall_id, wall_settings, feed, shown_by_a_client
 ):
     """An announcement lost to a crash: the next roll builds the hung theme, so the work arrives within a day."""
     theme = theme_of(mastered("A"))
@@ -361,7 +371,7 @@ def test_a_roll_carries_a_work_that_joined_the_hung_theme_unannounced(
 
 
 def test_a_roll_on_a_wall_with_nothing_hung_goes_on_with_what_it_carries(
-    display, mastered, theme_of, wall_id, wall_settings, feed
+    display, mastered, theme_of, wall_id, wall_settings, feed, shown_by_a_client
 ):
     """A wall whose theme was taken down keeps showing what it was showing; a roll does not empty it."""
     works = {mastered("A").id, mastered("B").id}
@@ -378,7 +388,9 @@ def test_a_roll_on_a_wall_with_nothing_hung_goes_on_with_what_it_carries(
     assert feed(wall_id).horizon_until - _now() > timedelta(days=2, hours=23)
 
 
-def test_a_heartbeat_with_more_than_two_days_left_rewrites_nothing(display, mastered, theme_of, wall_id, wall_settings):
+def test_a_heartbeat_with_more_than_two_days_left_rewrites_nothing(
+    display, mastered, theme_of, wall_id, wall_settings, shown_by_a_client
+):
     display.activate_theme(theme_of(mastered("A"), mastered("B")).id, wall_id=wall_id)
     _age(wall_settings, wall_id, by=timedelta(hours=23))
     before = wall_settings.manifest_v2_path(wall_id).read_bytes()
@@ -497,8 +509,8 @@ def test_a_tallest_bound_alone_leaves_off_only_the_taller_work(display, three_sh
 
 
 @pytest.fixture
-def clock(monkeypatch):
-    """The clock the display service publishes by, which a test can move on a whole second.
+def clock(shared_clock):
+    """The clock the display service publishes by (`shared_clock`), which a test can move on a whole second.
 
     A feed's slots start on whole seconds, so two publishes inside one second
     cannot tell a kept slot from one started afresh at *now*. A test about which
@@ -507,20 +519,10 @@ def clock(monkeypatch):
     """
 
     class Clock:
-        offset = timedelta(0)
-
         def advance(self, seconds=1):
-            self.offset += timedelta(seconds=seconds)
+            shared_clock.advance(timedelta(seconds=seconds))
 
-    held = Clock()
-
-    class Moved(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return datetime.now(tz) + held.offset
-
-    monkeypatch.setattr(display_module, "datetime", Moved)
-    return held
+    return Clock()
 
 
 def test_new_shapes_republish_at_once_and_any_puts_the_work_back(display, three_shapes, theme_of, wall_id, feed, clock):
@@ -675,7 +677,7 @@ def test_two_walls_hanging_one_theme_never_show_a_work_at_the_same_moment(displa
 
 
 def test_two_walls_sharing_two_works_each_show_both_and_never_at_once(display, mastered, theme_of, wall_id, wall_settings, feed):
-    """#350: kept off every wall and allowed again, the walls republish one after the other.
+    """Kept off every wall and allowed again, the walls republish one after the other.
 
     Each wall used to be rebuilt against the other's single-work schedule, which
     left one showing `a` and the other `b` for the whole horizon, every roll
@@ -791,7 +793,233 @@ def test_a_neighbour_whose_other_work_a_third_wall_holds_is_not_stepped_onto(dis
     assert _overlaps(feed(study), feed(kitchen))[1:] == []
 
 
-def test_a_roll_puts_right_a_feed_not_of_the_hung_theme(store, display, mastered, theme_of, wall_id, wall_settings, feed):
+def test_a_wall_at_a_quicker_pace_than_its_neighbour_takes_turns_inside_the_neighbours_slots(
+    display, mastered, theme_of, wall_id, wall_settings, feed
+):
+    """Case A: the hall changes every half hour, the study every hour, and they share only `a` and `b`.
+
+    Built first, the hall alternated the two every half hour, and every hour-long
+    slot on the study then spanned one of each. Built after the study, the hall
+    shows each work for two of its slots running while the study shows the
+    other. The study's picture now stays, and lingers under one more hour.
+    """
+    a, b = mastered("A"), mastered("B")
+    study = display.add_wall(name="Study").id
+    display.set_playback(study, rotation_interval_seconds=HOUR, shuffle=False)
+    theme = theme_of(a, b, interval=HOUR // 2)
+    display.activate_theme(theme.id, wall_id=study)
+    _age(wall_settings, study, by=timedelta(seconds=97))
+    on_the_study = feed(study).on_the_wall(_now())
+
+    display.activate_theme(theme.id, wall_id=wall_id)
+
+    hall, other = feed(wall_id), feed(study)
+    assert _overlaps(hall, other) == []
+    assert _overlaps(other, hall) == []
+    for one in (hall, other):
+        assert {slot.work_id for slot in one.slots} == {a.id, b.id}
+    kept = other.on_the_wall(_now())
+    assert (kept.work_id, kept.start) == (on_the_study.work_id, on_the_study.start)
+    assert kept.until - kept.start < 2 * timedelta(seconds=HOUR)
+
+
+def test_two_slower_neighbours_line_up_with_each_other_and_the_quicker_hall_with_both(
+    display, mastered, theme_of, wall_id, wall_settings, feed
+):
+    """The hall changes every quarter hour, the kitchen hourly, the study every two hours; all three share `a` and `b`.
+
+    Both slower walls are built before the hall, the study first. The kitchen
+    lines up with the study, so each of its hours falls inside one of the
+    study's two: lined up with the hall's quarter hours alone, it could start a
+    quarter hour off the study and span both its works.
+    """
+    a, b, c = mastered("A"), mastered("B"), mastered("C")
+    kitchen, study = display.add_wall(name="Kitchen").id, display.add_wall(name="Study").id
+    display.set_playback(kitchen, rotation_interval_seconds=HOUR, shuffle=False)
+    display.set_playback(study, rotation_interval_seconds=2 * HOUR, shuffle=False)
+    shared = theme_of(a, b, name="Shared", interval=HOUR // 4)
+    display.activate_theme(shared.id, wall_id=study)
+    _age(wall_settings, study, by=timedelta(seconds=1597))
+    display.activate_theme(shared.id, wall_id=kitchen)
+    # Aged so that the kitchen's hour, lined up with the hall's quarter hours
+    # alone, would end half an hour off the study's two.
+    _age(wall_settings, kitchen, by=timedelta(seconds=2411))
+
+    display.activate_theme(theme_of(a, b, c, name="Hall's", interval=HOUR // 4).id, wall_id=wall_id)
+
+    now = _now()
+    feeds = {wall: feed(wall) for wall in (wall_id, kitchen, study)}
+    for here, there in ((one, other) for one in feeds for other in feeds if one != other):
+        # Only two pictures both up now may meet: each is kept, whatever the other shows.
+        assert [
+            slot
+            for slot in feeds[here].slots
+            if any(
+                s.work_id == slot.work_id and s.overlaps(slot.start, slot.until) and not (slot.covers(now) and s.covers(now))
+                for s in feeds[there].slots
+            )
+        ] == [], (here, there)
+    # Every boundary of the study's after the kitchen's picture now, which is
+    # kept and may span one, and within the kitchen's horizon, is one of the kitchen's.
+    kitchen_starts = {slot.start for slot in feeds[kitchen].slots}
+    study_starts = {
+        slot.start for slot in feeds[study].slots if feeds[kitchen].slots[0].until <= slot.start < feeds[kitchen].horizon_until
+    }
+    assert study_starts
+    assert study_starts <= kitchen_starts
+
+
+@pytest.mark.parametrize("failing", ["its write", "its second build"])
+def test_a_neighbour_built_before_the_hall_is_not_written_when_the_hall_s_feed_is_not(
+    display, mastered, theme_of, wall_id, wall_settings, feed, monkeypatch, failing
+):
+    """The study, slower, is built before the hall, round the hall's first slot; that slot is only the hall's once written.
+
+    So the study's rebuild is held until the hall's feed is written. When the
+    hall's second build or its write fails, the act fails, and the study keeps
+    the feed it had rather than one fitted round a slot that never went up.
+    Aged, so its rebuild would differ from its feed: its slot now runs on into
+    step with the hall.
+    """
+    a, b = mastered("A"), mastered("B")
+    study = display.add_wall(name="Study").id
+    display.set_playback(study, rotation_interval_seconds=HOUR, shuffle=False)
+    theme = theme_of(a, b, interval=HOUR // 2)
+    display.activate_theme(theme.id, wall_id=study)
+    _age(wall_settings, study, by=timedelta(seconds=97))
+    before = feed(study)
+    hall_builds, writes = [], []
+    build, publish = feeds_module.build_schedule, display._feeds._publish_feed
+
+    def failing_build(**arguments):
+        if arguments["wall_id"] == wall_id:
+            hall_builds.append(arguments)
+            if failing == "its second build" and len(hall_builds) == 2:
+                raise OSError("the hall's second build failed")
+        return build(**arguments)
+
+    def failing_publish(wall, **arguments):
+        writes.append(wall)
+        if wall == wall_id and failing == "its write":
+            raise OSError("the hall's feed could not be written")
+        return publish(wall, **arguments)
+
+    monkeypatch.setattr(feeds_module, "build_schedule", failing_build)
+    monkeypatch.setattr(display._feeds, "_publish_feed", failing_publish)
+
+    with pytest.raises(OSError, match="hall's"):
+        display.activate_theme(theme.id, wall_id=wall_id)
+
+    assert len(hall_builds) == 2
+    assert study not in writes
+    assert feed(study) == before
+    assert feed(wall_id) is None
+
+
+def test_a_slower_neighbour_is_built_against_the_hall_s_first_slot_alone_and_each_wall_is_written_once(
+    display, mastered, theme_of, wall_id, feed, monkeypatch
+):
+    """The pass's order, read from the builds it makes: the hall, the study against the hall's first slot, the hall again.
+
+    The study is built before the hall is written, so the hall's feed on disk
+    is still its last one; what the study is built against is the hall's new
+    first slot, which is all of the hall that is fixed yet.
+    """
+    a, b = mastered("A"), mastered("B")
+    study = display.add_wall(name="Study").id
+    display.set_playback(study, rotation_interval_seconds=HOUR, shuffle=False)
+    theme = theme_of(a, b, interval=HOUR // 2)
+    display.activate_theme(theme.id, wall_id=study)
+    display.activate_theme(theme.id, wall_id=wall_id)
+    builds, writes = [], []
+    build, publish = feeds_module.build_schedule, display._feeds._publish_feed
+
+    def recording_build(**arguments):
+        builds.append((arguments["wall_id"], dict(arguments["published"])))
+        return build(**arguments)
+
+    def recording_publish(wall, **arguments):
+        writes.append(wall)
+        return publish(wall, **arguments)
+
+    monkeypatch.setattr(feeds_module, "build_schedule", recording_build)
+    monkeypatch.setattr(display._feeds, "_publish_feed", recording_publish)
+
+    display.show_work_now(wall_id, a.id)
+
+    assert [wall for wall, _ in builds] == [wall_id, study, wall_id]
+    assert builds[1][1][wall_id] == (feed(wall_id).slots[0],)
+    assert sorted(writes) == sorted([wall_id, study])
+
+
+def test_every_wall_of_one_pass_is_scheduled_from_one_instant(display, mastered, theme_of, wall_id, monkeypatch, shared_clock):
+    """The study, rebuilt beside the hall, is built from the hall's *now*, however slowly the pass runs.
+
+    Read again for the study, *now* could fall past one of its slot boundaries
+    that the hall's first slot was built against, and the two walls would be
+    scheduled for different moments in one act. The clock here moves a second
+    at every reading, as a slow machine's may between two of them.
+    """
+    a, b = mastered("A"), mastered("B")
+    study = display.add_wall(name="Study").id
+    display.set_playback(study, rotation_interval_seconds=HOUR, shuffle=False)
+    theme = theme_of(a, b, interval=HOUR // 2)
+    display.activate_theme(theme.id, wall_id=study)
+    display.activate_theme(theme.id, wall_id=wall_id)
+    readings = []
+
+    def slow():
+        readings.append(None)
+        return shared_clock() + timedelta(seconds=len(readings))
+
+    builds = []
+    build = feeds_module.build_schedule
+
+    def recording_build(**arguments):
+        builds.append((arguments["wall_id"], arguments["now"]))
+        return build(**arguments)
+
+    monkeypatch.setattr(display._feeds, "_clock", slow)
+    monkeypatch.setattr(feeds_module, "build_schedule", recording_build)
+
+    display.show_work_now(wall_id, a.id)
+
+    assert [wall for wall, _ in builds] == [wall_id, study, wall_id]
+    assert len({now for _, now in builds}) == 1, builds
+
+
+@pytest.mark.parametrize("first_by_id", ["the wall with three works", "the wall with two"])
+def test_a_neighbour_with_a_work_to_spare_leaves_the_shared_one_to_the_neighbour_without(
+    display, mastered, theme_of, wall_id, feed, first_by_id
+):
+    """Case B: the hall holds `x` and `y`; one neighbour `x`, `w` and `v`; the other `y` and `w`.
+
+    The neighbours are rebuilt one after the other, in id order. When the one
+    with three works came first, it took `w` while the hall showed `y`, which
+    left the other nothing it could show then. Whichever comes first by id, the
+    neighbour with fewer works is built first, and the one with three keeps to
+    `v` when the other needs `w`.
+    """
+    x, y, w, v = mastered("X"), mastered("Y"), mastered("W"), mastered("V")
+    one, two = sorted(display.add_wall(name=name).id for name in ("Kitchen", "Study"))
+    three_works, two_works = (one, two) if first_by_id == "the wall with three works" else (two, one)
+    for wall in (one, two):
+        display.set_playback(wall, rotation_interval_seconds=HOUR, shuffle=False)
+    display.activate_theme(theme_of(x, w, v, name="Three").id, wall_id=three_works)
+    display.activate_theme(theme_of(y, w, name="Two").id, wall_id=two_works)
+
+    display.activate_theme(theme_of(x, y, name="Hall's").id, wall_id=wall_id)
+
+    now = _now()
+    feeds = {wall: feed(wall) for wall in (wall_id, three_works, two_works)}
+    for here, there in ((a, b) for a in feeds for b in feeds if a != b):
+        # Each neighbour's picture now is kept whatever the others show.
+        assert [slot for slot in _overlaps(feeds[here], feeds[there]) if not slot.covers(now)] == [], (here, there)
+
+
+def test_a_roll_puts_right_a_feed_not_of_the_hung_theme(
+    store, display, mastered, theme_of, wall_id, wall_settings, feed, shown_by_a_client
+):
     """The wall's own roll publishes what the store says hangs there, unlike a pass beside another wall."""
     display.activate_theme(theme_of(mastered("A"), name="Published").id, wall_id=wall_id)
     hung = theme_of(mastered("B"), name="Hung")
@@ -813,12 +1041,17 @@ def test_reconciliation_does_not_write_a_wall_back_over_its_rebuild_beside_anoth
     schedule that no longer exists: `slots != before` is what catches that. The
     overlap check skips the first slot, the study's picture now, which is kept
     whatever the hall shows.
+
+    The study holds a work of its own, `z`, so that it has as many works to go
+    to as the hall: with fewer, the hall's first pass would build it first and
+    fit the hall round it, and its rebuild here would come out as it was,
+    leaving `slots != before` nothing to tell apart.
     """
-    leaving, x, y = mastered("Leaving"), mastered("X"), mastered("Y")
+    leaving, x, y, z = mastered("Leaving"), mastered("X"), mastered("Y"), mastered("Z")
     # Named to come after the hall: walls are reconciled in name order.
     study = display.add_wall(name="Upstairs").id
     display.set_playback(study, rotation_interval_seconds=HOUR, shuffle=False)
-    display.activate_theme(theme_of(x, y, name="Study's").id, wall_id=study)
+    display.activate_theme(theme_of(x, y, z, name="Study's").id, wall_id=study)
     display.activate_theme(theme_of(leaving, x, y, name="Hall's").id, wall_id=wall_id)
     path = wall_settings.manifest_v2_path(study)
     document = json.loads(path.read_text(encoding="utf-8"))
@@ -842,20 +1075,56 @@ def test_a_neighbour_that_cannot_be_rebuilt_leaves_the_act_done_and_says_why(
     display.activate_theme(theme_of(x, y, name="Study's").id, wall_id=study)
     before = feed(study).slots
     hall = theme_of(x, y, name="Hall's")
-    built = display.build_manifest
+    built = display._feeds.build_manifest
 
     def refusing(wall, theme_id=None):
         if wall == study:
             raise ServiceError("the study's theme cannot be read")
         return built(wall, theme_id)
 
-    monkeypatch.setattr(display, "build_manifest", refusing)
+    monkeypatch.setattr(display._feeds, "build_manifest", refusing)
     with caplog.at_level(logging.WARNING, logger="arrt.programming.display"):
         display.activate_theme(hall.id, wall_id=wall_id)
 
     assert feed(wall_id).playlist_id == hall.id
     assert feed(study).slots == before
     assert any("Study" in r.getMessage() and "could not be rebuilt" in r.getMessage() for r in caplog.records)
+
+
+def test_a_slower_neighbour_that_cannot_be_rebuilt_keeps_its_schedule_and_the_hall_steps_aside_from_it(
+    display, mastered, theme_of, wall_id, wall_settings, feed, monkeypatch, caplog
+):
+    """Rebuilt before the hall, as a slower wall is; refused, it goes on as it was, and the hall is built against that.
+
+    The study was hung a while before the hall, as two walls hung by hand
+    always are, so its slots start off the hall's. Hung within one wall-clock
+    second, as the suite once left them, the two lined up by chance and the
+    hall stepped aside without lining up; a second apart, every hall slot
+    spanning one of the study's boundaries met both works, and half the
+    horizon clashed (`schedule.run_household_pass` lines it up now).
+    """
+    x, y = mastered("X"), mastered("Y")
+    study = display.add_wall(name="Study").id
+    display.set_playback(study, rotation_interval_seconds=2 * HOUR, shuffle=False)
+    display.activate_theme(theme_of(x, y, name="Study's").id, wall_id=study)
+    _age(wall_settings, study, by=timedelta(seconds=97))
+    before = feed(study).slots
+    hall = theme_of(x, y, name="Hall's", interval=HOUR)
+    built = display._feeds.build_manifest
+
+    def refusing(wall, theme_id=None):
+        if wall == study:
+            raise ServiceError("the study's theme cannot be read")
+        return built(wall, theme_id)
+
+    monkeypatch.setattr(display._feeds, "build_manifest", refusing)
+    with caplog.at_level(logging.WARNING, logger="arrt.programming.display"):
+        display.activate_theme(hall.id, wall_id=wall_id)
+
+    assert feed(wall_id).playlist_id == hall.id
+    assert feed(study).slots == before
+    assert any("Study" in r.getMessage() and "could not be rebuilt" in r.getMessage() for r in caplog.records)
+    assert [slot for slot in _overlaps(feed(wall_id), feed(study)) if not slot.covers(_now())] == []
 
 
 def test_a_clash_the_rule_cannot_avoid_is_said(display, mastered, theme_of, wall_id, caplog):
@@ -1020,6 +1289,8 @@ def test_a_catalogue_file_from_before_the_mat_mode_gains_it_and_keeps_its_walls(
 def shown_by_a_client(services, wall_id):
     """The wall on a client's HDMI output, so it has a display to remember screens against."""
     client = services.clients.add_client(name="Hall Pi")
+    # A Player reports only with a token, and one with none is `no_token` whatever it reports (`player_state.py`).
+    services.access.issue(client.id)
     services.clients.assign_wall(wall_id, client_id=client.id, output="hdmi-a-1")
     return services.display.get_wall(wall_id)
 
@@ -1075,7 +1346,7 @@ def test_a_later_smaller_report_does_not_clear_the_judgement_within_the_window(
 def test_a_screen_last_reported_beyond_the_window_no_longer_counts_and_is_forgotten(
     store, display, mastered, theme_of, wall_id, shown_by_a_client
 ):
-    store.record_screen(shown_by_a_client.display_id, 3840, 2160, datetime.now(UTC) - timedelta(days=8))
+    store.record_screen(shown_by_a_client.display_id, 3840, 2160, _now() - timedelta(days=8))
 
     display.record_heartbeat(wall_id, _beat_with_screen(1920, 1080))
 
@@ -1095,7 +1366,21 @@ def test_judging_a_work_too_small_takes_nothing_off_the_schedule(display, master
     assert tiny.id in feed(wall_id).works
 
 
-def test_a_wall_with_no_display_remembers_no_screen(display, mastered, theme_of, wall_id, store):
+@pytest.mark.reports_for_a_wall_no_player_shows("the state a report meets after the race it is about: no display")
+def test_a_wall_unassigned_between_the_route_and_the_transaction_keeps_no_screen_and_the_report_still_lands(
+    display, mastered, theme_of, wall_id, store
+):
+    """The guard in `Reports._record_screen` that makes a wall unassigned mid-report harmless.
+
+    The route admits a report only from a Player whose output shows the wall
+    (`_admitted_to_the_wall`), and the screen is written in a later transaction that reads the wall
+    again (`wall.display_id`). A wall unassigned between the two (a race: the curator moves its
+    output, a Player is forgotten) has no display there, and a size written for it would break
+    `reported_screens.display_id`'s NOT NULL.
+    Here the wall is simply on none, which is the state the transaction meets after that race;
+    ordinarily it is unreachable, which is why it is held by name and not by chance. Without the
+    guard the report fails with `NOT NULL constraint failed: reported_screens.display_id`.
+    """
     display.activate_theme(theme_of(mastered("Tiny", width=400, height=300)).id, wall_id=wall_id)
 
     display.record_heartbeat(wall_id, _beat_with_screen(3840, 2160))
@@ -1114,7 +1399,7 @@ def test_the_largest_screen_is_by_area_whatever_order_the_store_returns(display,
 
 
 def test_a_stale_size_does_not_count_even_before_a_heartbeat_forgets_it(store, display, wall_id, shown_by_a_client):
-    store.record_screen(shown_by_a_client.display_id, 3840, 2160, datetime.now(UTC) - timedelta(days=8))
+    store.record_screen(shown_by_a_client.display_id, 3840, 2160, _now() - timedelta(days=8))
 
     assert display.largest_screen(wall_id) is None
 
@@ -1198,7 +1483,7 @@ def test_the_same_size_reported_within_the_hour_writes_nothing(store, display, w
 
 
 def test_the_same_size_reported_after_the_hour_refreshes_its_time(store, display, wall_id, shown_by_a_client):
-    two_hours_ago = datetime.now(UTC) - timedelta(hours=2)
+    two_hours_ago = _now() - timedelta(hours=2)
     store.record_screen(shown_by_a_client.display_id, 3840, 2160, two_hours_ago)
 
     display.record_heartbeat(wall_id, _beat_with_screen(3840, 2160))

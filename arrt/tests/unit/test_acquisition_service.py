@@ -5,28 +5,38 @@ that sits above them — which source is used, when a refusal is data about a so
 rather than a fault, and what the catalogue holds afterwards.
 """
 
+import errno
 import logging
+import re
+import sqlite3
 import stat
 from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
 
-from arrt.library.acquisition.dezoomify import DezoomifyUnavailable
+from arrt import atomic
+from arrt.library.acquisition.dezoomify import DezoomifyUnavailable, TileOutcome, TileResult
+from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState
 from arrt.library.acquisition.service import (
+    DEPLOYMENT_REMEDIES,
     AcquisitionOutcome,
     AcquisitionService,
     AcquisitionSettings,
     SourcePluginUnavailable,
 )
 from arrt.library.acquisition.space import NotEnoughSpace
-from arrt.library.discovery.images import ImageSearchFailure
+from arrt.library.discovery.images import ImageSearchFailure, LinkGone
 from arrt.library.sources.artic import claims as artic_claims
 from arrt.library.sources.loading import Route, SourceRoster
 from arrt.library.sources.reading import FetchLocator
+from arrt.persistence import sqlite as sqlite_store
 from arrt.persistence.records import (
     AcquisitionMethod,
+    FetchOutcome,
     FetchStatus,
     RightsStatus,
     SourceClass,
@@ -88,11 +98,81 @@ def _claims_nothing(_url: str, _provider: str | None = None) -> Route:
     return Route()
 
 
-def _acquisition(service, acq_settings, open_stream, *, resolve=_resolves_publicly, route=_claims_nothing) -> AcquisitionService:
+def _acquisition(
+    service, acq_settings, open_stream, *, resolve=_resolves_publicly, route=_claims_nothing, fetch_tiles=None
+) -> AcquisitionService:
     # No plugin claims anything by default: every provider these tests use
     # records a URL the fetcher can read as it stands, so no reading is wanted.
     # The seam itself is covered in `TestResolvingTheTileTargetBeforeFetching`.
-    return AcquisitionService(service, acq_settings, open_stream=open_stream, resolve=resolve, route=route)
+    # `fetch_tiles` is the service's own seam for the tiled path (`TileFetcher`): a test of
+    # what the service does with a fetch's ending hands in `_Tiles`, and only a test of the
+    # wrapper and the service together starts the child process (`TestTheRealChild`).
+    options = {} if fetch_tiles is None else {"fetch_tiles": fetch_tiles}
+    return AcquisitionService(service, acq_settings, open_stream=open_stream, resolve=resolve, route=route, **options)
+
+
+@dataclass(frozen=True)
+class _Arrives:
+    """How one tile fetch ends, as the wrapper (`tile_fetch`) would report it."""
+
+    outcome: TileOutcome
+    data: bytes = b""
+    fetched: int | None = None
+    expected: int | None = None
+    detail: str = ""
+
+
+def _whole(width: int = 120, height: int = 80) -> _Arrives:
+    """Every tile arrived, and the image is `width` by `height`."""
+    return _Arrives(TileOutcome.COMPLETE, _jpeg_bytes(width, height), detail="every tile arrived")
+
+
+def _gappy(width: int = 120, height: int = 80) -> _Arrives:
+    """A real image with gaps: 120 of 238 tiles."""
+    return _Arrives(
+        TileOutcome.PARTIAL,
+        _jpeg_bytes(width, height),
+        fetched=120,
+        expected=238,
+        detail="120 of 238 tiles arrived; the image has gaps",
+    )
+
+
+def _nothing() -> _Arrives:
+    """No tile arrived: the wrapper's FAILED, which carries no path."""
+    return _Arrives(TileOutcome.FAILED, detail="Could not get any tile for the image.")
+
+
+def _junk() -> _Arrives:
+    """Every tile arrived and the bytes are not an image, which only the service's promotion finds out."""
+    return _Arrives(TileOutcome.COMPLETE, b"not an image at all" * 5, detail="every tile arrived")
+
+
+class _Tiles:
+    """A tile fetcher standing at the service's seam (`TileFetcher`), ending each fetch as it is told to.
+
+    It does what the wrapper does around the child: makes the destination's directory and the
+    tile cache, and stages the bytes beside the destination under the staging name
+    (`atomic.staging_path`), so the service promotes, discards or reclaims exactly what it
+    would after a real fetch. Each call takes the next ending, and the last one repeats.
+    """
+
+    def __init__(self, *endings: _Arrives | Exception) -> None:
+        self._endings = list(endings)
+        self.calls: list[SimpleNamespace] = []
+
+    def __call__(self, url, *, destination, tile_cache, **_settings) -> TileResult:
+        self.calls.append(SimpleNamespace(url=url, destination=destination, tile_cache=tile_cache))
+        ending = self._endings.pop(0) if len(self._endings) > 1 else self._endings[0]
+        if isinstance(ending, Exception):
+            raise ending
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        tile_cache.mkdir(parents=True, exist_ok=True)
+        if ending.outcome is TileOutcome.FAILED:
+            return TileResult(ending.outcome, None, 0, None, None, ending.detail)
+        staged = atomic.staging_path(destination, keep_suffix=True)
+        staged.write_bytes(ending.data)
+        return TileResult(ending.outcome, staged, len(ending.data), ending.fetched, ending.expected, ending.detail)
 
 
 class _Reads:
@@ -117,17 +197,6 @@ def _artic_reads(answer: FetchLocator | Exception):
 def _artic_not_loaded():
     """A route under which the Art Institute's plugin is installed and declined, as on a keyless deployment."""
     return SourceRoster.of(unavailable={"artic": (artic_claims, "ARTIC_USER_AGENT is unset")}).route
-
-
-#: The stand-in binary's output path is its last argument, which is awkward to
-#: build inside an f-string because the shell expansion uses the same braces.
-_LAST_ARG = '"$(eval echo \\${$#})"'
-
-_WRITES_ZERO_BYTES_THEN_FAILS = ": > " + _LAST_ARG + '\necho "[ERROR] Could not get any tile for the image." >&2\nexit 1\n'
-
-
-def _copies_to_last_arg(seed) -> str:
-    return 'cp "' + str(seed) + '" ' + _LAST_ARG + "\nexit 0\n"
 
 
 def _work_with_source(service, *, method=AcquisitionMethod.DIRECT_HTTP, url="https://gallery.example.com/a.jpg", primary=True):
@@ -267,6 +336,29 @@ class TestFailuresAreRecordedNotRaised:
         assert list((acq_settings.originals_path).glob("*")) == []
 
 
+class TestTheDiskFillingMidFetch:
+    def test_a_disk_that_fills_during_a_direct_fetch_reaches_the_caller_and_records_nothing(
+        self, service, acq_settings, monkeypatch
+    ):
+        """The queue pauses on it and counts it against no work, so the work's source must not be marked failed either."""
+        from arrt import atomic
+
+        work, source = _work_with_source(service)
+
+        def full(destination, token):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        monkeypatch.setattr(atomic, "_create_staging", full)
+        acquisition = _acquisition(service, acq_settings, _serves(_jpeg_bytes()))
+
+        with pytest.raises(OSError, match="No space left") as raised:
+            acquisition.acquire(work.id)
+
+        assert raised.value.errno == errno.ENOSPC
+        refreshed = next(s for s in service.list_sources(work.id) if s.id == source.id)
+        assert refreshed.last_fetch_status is not FetchStatus.FAILED
+
+
 class TestTheFreeSpaceGuard:
     def test_a_disk_below_the_floor_refuses_before_anything_is_fetched(self, service, acq_settings):
         from dataclasses import replace
@@ -313,10 +405,10 @@ class TestTheDeploymentFaultsReachTheJournal:
     person who can fix it is the operator, not whoever is holding the result.
 
     **Driven through `acquire()` with no binding anywhere in the picture**,
-    because that is the whole point of where the line lives. It was emitted by
-    the MCP binding until 2026-08-05, so the signal followed the route in rather
+    because that is the whole point of where the line lives. Emitted by
+    the MCP binding, the signal would follow the route in rather
     than the condition, and a test at that layer could not fail for any other
-    caller. The first browser acquisition route would have inherited the refusal
+    caller. A browser acquisition route would inherit the refusal
     and not the line, leaving an operator debugging "nothing acquires" on a full
     disk against silence.
     """
@@ -447,8 +539,10 @@ class TestChoosingTheSource:
 
     def test_a_work_with_no_source_is_refused_by_name(self, service, acq_settings):
         work = service.add_artwork(title="Nighthawks")
-        with pytest.raises(ServiceError, match="no source"):
+        with pytest.raises(ServiceError, match="no source") as refused:
             _acquisition(service, acq_settings, _serves(b"")).acquire(work.id)
+        # Stored as the work's last failure and read on its Work page: no id in it.
+        assert work.id not in str(refused.value)
 
     def test_a_source_belonging_to_another_work_is_refused(self, service, acq_settings):
         work, _ = _work_with_source(service)
@@ -491,7 +585,92 @@ class TestTheApiMethodHasNoProducer:
 
 
 class TestTiledAcquisition:
-    """Driven through a stand-in binary, for the reasons its own tests give."""
+    """What the service records for a tile fetch's ending, with the fetcher at its seam."""
+
+    def _tiled_work(self, service):
+        return _work_with_source(
+            service,
+            method=AcquisitionMethod.DEZOOMIFY,
+            url="https://www.artic.edu/iiif/2/abc/info.json",
+        )
+
+    @pytest.mark.parametrize(
+        ("arrives", "outcome", "status"),
+        [
+            (_whole(200, 150), AcquisitionOutcome.ACQUIRED, FetchStatus.OK),
+            # `partial_tiles` is a normal outcome: the work goes on the wall with
+            # gaps rather than being treated as a failure.
+            (_gappy(200, 150), AcquisitionOutcome.PARTIAL, FetchStatus.PARTIAL_TILES),
+        ],
+        ids=["complete", "partial"],
+    )
+    def test_a_tile_fetch_is_recorded_as_it_ended_and_the_image_is_held(self, service, acq_settings, arrives, outcome, status):
+        work, source = self._tiled_work(service)
+
+        result = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=_Tiles(arrives)).acquire(work.id)
+
+        assert result.outcome is outcome
+        assert result.acquired
+        assert service.get_original(work.id) is not None
+        refreshed = next(s for s in service.list_sources(work.id) if s.id == source.id)
+        assert refreshed.last_fetch_status is status
+
+    @pytest.mark.parametrize(
+        ("arrives", "cache_stays"),
+        [(_whole(), False), (_gappy(), True)],
+        ids=["a complete fetch reclaims its tiles", "a partial one keeps them so a retry is cheap"],
+    )
+    def test_the_tile_cache_is_reclaimed_after_a_complete_fetch_and_kept_after_a_partial_one(
+        self, service, acq_settings, arrives, cache_stays
+    ):
+        work, source = self._tiled_work(service)
+
+        _acquisition(service, acq_settings, _serves(b""), fetch_tiles=_Tiles(arrives)).acquire(work.id)
+
+        assert (acq_settings.tile_cache_path / source.id).is_dir() is cache_stays
+
+    def test_each_source_caches_tiles_under_its_own_id(self, service, acq_settings):
+        # One shared cache could only be emptied wholesale, taking the tiles of a
+        # fetch that is still worth resuming.
+        first, first_source = self._tiled_work(service)
+        second, second_source = self._tiled_work(service)
+        tiles = _Tiles(_gappy())
+        acquisition = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=tiles)
+
+        acquisition.acquire(first.id)
+        acquisition.acquire(second.id)
+
+        assert [call.tile_cache for call in tiles.calls] == [
+            acq_settings.tile_cache_path / first_source.id,
+            acq_settings.tile_cache_path / second_source.id,
+        ]
+        assert (acq_settings.tile_cache_path / first_source.id).is_dir()
+        assert (acq_settings.tile_cache_path / second_source.id).is_dir()
+
+    def test_a_missing_binary_raises_rather_than_blaming_the_source(self, service, acq_settings):
+        from arrt.library.acquisition.dezoomify import DezoomifyUnavailable
+
+        work, source = self._tiled_work(service)
+        absent = replace(acq_settings, tile_binary="/nonexistent/dezoomify-rs")
+
+        with pytest.raises(DezoomifyUnavailable):
+            _acquisition(service, absent, _serves(b"")).acquire(work.id)
+
+        # Nothing recorded against the source: no URL is at fault, and a `failed`
+        # row here would send a reader to a museum rather than to the deployment.
+        refreshed = next(s for s in service.list_sources(work.id) if s.id == source.id)
+        assert refreshed.last_fetch_status is None
+
+
+class TestTheRealChild:
+    """The wrapper and the service together, with a stand-in binary in place of dezoomify-rs.
+
+    Everything the service does with a fetch's ending is held above, with the fetcher at its
+    seam, and everything the wrapper does with a child's ending is held in
+    `test_acquisition_dezoomify.py`. What only these show is that the two agree: what the
+    wrapper reads off a child process is what the service records and the queue acts on.
+    A stand-in binary is why each test here starts a child, and why there are three.
+    """
 
     @staticmethod
     def _binary(tmp_path: Path, body: str) -> str:
@@ -507,101 +686,70 @@ class TestTiledAcquisition:
             url="https://www.artic.edu/iiif/2/abc/info.json",
         )
 
-    def test_a_complete_tiled_fetch_records_an_ok_status(self, service, acq_settings, tmp_path):
-        from dataclasses import replace
-
-        payload = _jpeg_bytes(200, 150)
-        (tmp_path / "seed.jpg").write_bytes(payload)
-        binary = self._binary(tmp_path, f'cp "{tmp_path / "seed.jpg"}" "$(eval echo \\${{$#}})"\nexit 0\n')
+    @pytest.mark.parametrize(
+        ("said", "outcome", "status"),
+        [
+            ("", AcquisitionOutcome.ACQUIRED, FetchStatus.OK),
+            (
+                'echo "[WARN ] Only 120 tiles out of 238 could be downloaded." >&2\nexit 1\n',
+                AcquisitionOutcome.PARTIAL,
+                FetchStatus.PARTIAL_TILES,
+            ),
+        ],
+        ids=["it exits clean", "it says only some tiles arrived"],
+    )
+    def test_what_the_child_ended_with_is_what_the_service_records(self, service, acq_settings, tmp_path, said, outcome, status):
+        (tmp_path / "seed.jpg").write_bytes(_jpeg_bytes(200, 150))
+        body = f'cp "{tmp_path / "seed.jpg"}" "$(eval echo \\${{$#}})"\n' + (said or "exit 0\n")
         work, source = self._tiled_work(service)
 
-        result = _acquisition(service, replace(acq_settings, tile_binary=binary), _serves(b"")).acquire(work.id)
+        result = _acquisition(service, replace(acq_settings, tile_binary=self._binary(tmp_path, body)), _serves(b"")).acquire(
+            work.id
+        )
 
-        assert result.outcome is AcquisitionOutcome.ACQUIRED
+        assert result.outcome is outcome
         refreshed = next(s for s in service.list_sources(work.id) if s.id == source.id)
-        assert refreshed.last_fetch_status is FetchStatus.OK
+        assert refreshed.last_fetch_status is status
+        assert service.get_original(work.id) is not None
 
-    def test_a_partial_tiled_fetch_is_recorded_as_partial_and_still_held(self, service, acq_settings, tmp_path):
-        # `partial_tiles` is a normal outcome: the work goes on the wall with
-        # gaps rather than being treated as a failure.
-        from dataclasses import replace
+    def test_a_tile_fetch_onto_a_full_disk_pauses_the_queue_saying_the_disk_is_full(self, service, store, acq_settings, tmp_path):
+        """Through the queue, as a household meets it: a pause whose detail says the disk is full, no failure counted.
+
+        The stand-in writes the truncated file and the two last lines
+        `dezoomify-rs 2.18.1` wrote on a full disk, copied from an observed run
+        (`test_acquisition_dezoomify.py`'s `FULL_DISK_LINES`). Until this, the
+        file alone decided, and a truncated image was recorded as partial.
+        """
+        from arrt.library.acquisition.queue import AcquisitionQueue, QueuePause
 
         (tmp_path / "seed.jpg").write_bytes(_jpeg_bytes(200, 150))
+        lines = (
+            "[WARN ] Error when finalizing image: No space left on device (os error 28)",
+            "[ERROR] Input/Output error: No space left on device (os error 28)",
+        )
         binary = self._binary(
             tmp_path,
-            f'cp "{tmp_path / "seed.jpg"}" "$(eval echo \\${{$#}})"\n'
-            'echo "[WARN ] Only 120 tiles out of 238 could be downloaded." >&2\nexit 1\n',
+            f'head -c 600 "{tmp_path / "seed.jpg"}" > "$(eval echo \\${{$#}})"\n'
+            + "".join(f"printf '%s\\n' '{line}' >&2\n" for line in lines)
+            + "exit 1\n",
         )
         work, source = self._tiled_work(service)
-
-        result = _acquisition(service, replace(acq_settings, tile_binary=binary), _serves(b"")).acquire(work.id)
-
-        assert result.outcome is AcquisitionOutcome.PARTIAL
-        assert result.acquired
-        assert service.get_original(work.id) is not None
-        refreshed = next(s for s in service.list_sources(work.id) if s.id == source.id)
-        assert refreshed.last_fetch_status is FetchStatus.PARTIAL_TILES
-
-    def test_a_completed_fetch_reclaims_its_tile_cache(self, service, acq_settings, tmp_path):
-        from dataclasses import replace
-
-        (tmp_path / "seed.jpg").write_bytes(_jpeg_bytes())
-        binary = self._binary(tmp_path, f'cp "{tmp_path / "seed.jpg"}" "$(eval echo \\${{$#}})"\nexit 0\n')
-        work, source = self._tiled_work(service)
-
-        _acquisition(service, replace(acq_settings, tile_binary=binary), _serves(b"")).acquire(work.id)
-
-        assert not (acq_settings.tile_cache_path / source.id).exists()
-
-    def test_a_partial_fetch_keeps_its_tile_cache_so_a_retry_is_cheap(self, service, acq_settings, tmp_path):
-        from dataclasses import replace
-
-        (tmp_path / "seed.jpg").write_bytes(_jpeg_bytes())
-        binary = self._binary(
-            tmp_path,
-            f'cp "{tmp_path / "seed.jpg"}" "$(eval echo \\${{$#}})"\n'
-            'echo "[WARN ] Only 3 tiles out of 9 could be downloaded." >&2\nexit 1\n',
-        )
-        work, source = self._tiled_work(service)
-
-        _acquisition(service, replace(acq_settings, tile_binary=binary), _serves(b"")).acquire(work.id)
-
-        assert (acq_settings.tile_cache_path / source.id).is_dir()
-
-    def test_each_source_caches_tiles_under_its_own_id(self, service, acq_settings, tmp_path):
-        # One shared cache could only be emptied wholesale, taking the tiles of a
-        # fetch that is still worth resuming.
-        from dataclasses import replace
-
-        (tmp_path / "seed.jpg").write_bytes(_jpeg_bytes())
-        binary = self._binary(
-            tmp_path,
-            f'cp "{tmp_path / "seed.jpg"}" "$(eval echo \\${{$#}})"\n'
-            'echo "[WARN ] Only 3 tiles out of 9 could be downloaded." >&2\nexit 1\n',
-        )
-        first, first_source = self._tiled_work(service)
-        second, second_source = self._tiled_work(service)
         acquisition = _acquisition(service, replace(acq_settings, tile_binary=binary), _serves(b""))
 
-        acquisition.acquire(first.id)
-        acquisition.acquire(second.id)
+        class _NeverPrepared:
+            def prepare(self, artwork_id, *, force=False):
+                raise AssertionError("nothing was fetched, so nothing is prepared")
 
-        assert (acq_settings.tile_cache_path / first_source.id).is_dir()
-        assert (acq_settings.tile_cache_path / second_source.id).is_dir()
+        queue = AcquisitionQueue(store, service, acquisition, _NeverPrepared())
+        passed = queue.run()
 
-    def test_a_missing_binary_raises_rather_than_blaming_the_source(self, service, acq_settings):
-        from dataclasses import replace
-
-        from arrt.library.acquisition.dezoomify import DezoomifyUnavailable
-
-        work, source = self._tiled_work(service)
-        absent = replace(acq_settings, tile_binary="/nonexistent/dezoomify-rs")
-
-        with pytest.raises(DezoomifyUnavailable):
-            _acquisition(service, absent, _serves(b"")).acquire(work.id)
-
-        # Nothing recorded against the source: no URL is at fault, and a `failed`
-        # row here would send a reader to a museum rather than to the deployment.
+        assert isinstance(passed.paused, QueuePause)
+        assert passed.paused.condition == "ENOSPC"
+        assert "the disk is full" in passed.paused.detail
+        assert passed.paused.remedy is not None
+        assert "is full" in passed.paused.remedy
+        assert (passed.failed, passed.gave_up) == (0, 0), "the disk's fault was counted against the work"
+        assert service.get_original(work.id) is None
         refreshed = next(s for s in service.list_sources(work.id) if s.id == source.id)
         assert refreshed.last_fetch_status is None
 
@@ -645,13 +793,6 @@ class TestAFailedRetryCostsTheWorkNothing:
     accident of where staging happened to live.
     """
 
-    @staticmethod
-    def _binary(tmp_path: Path, body: str) -> str:
-        script = tmp_path / "fake-dezoomify-retry"
-        script.write_text("#!/bin/sh\n" + body)
-        script.chmod(script.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
-        return str(script)
-
     def test_a_failed_direct_retry_keeps_the_held_image_and_its_row(self, service, acq_settings):
         work, _ = _work_with_source(service)
         _acquisition(service, acq_settings, _serves(_jpeg_bytes(300, 200))).acquire(work.id)
@@ -663,29 +804,19 @@ class TestAFailedRetryCostsTheWorkNothing:
         assert held_file.exists(), "the row still names this file, so deleting it strands the record"
         assert service.get_original(work.id).content_hash == held.content_hash
 
-    def test_a_failed_tiled_retry_keeps_the_held_image_and_its_row(self, service, acq_settings, tmp_path):
-        from dataclasses import replace
-
+    def test_a_failed_tiled_retry_keeps_the_held_image_and_its_row(self, service, acq_settings):
         work, source = _work_with_source(
             service,
             method=AcquisitionMethod.DEZOOMIFY,
             url="https://www.artic.edu/iiif/2/abc/info.json",
         )
-        (tmp_path / "seed.jpg").write_bytes(_jpeg_bytes(300, 200))
-        succeeds = replace(
-            acq_settings,
-            tile_binary=self._binary(tmp_path, _copies_to_last_arg(tmp_path / "seed.jpg")),
-        )
-        _acquisition(service, succeeds, _serves(b"")).acquire(work.id)
+        acquisition = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=_Tiles(_whole(300, 200), _nothing()))
+        acquisition.acquire(work.id)
         held = service.get_original(work.id)
         held_file = acq_settings.art_root / held.relative_path
         assert held_file.exists()
 
-        fails = replace(
-            acq_settings,
-            tile_binary=self._binary(tmp_path, _WRITES_ZERO_BYTES_THEN_FAILS),
-        )
-        result = _acquisition(service, fails, _serves(b"")).acquire(work.id, source_id=source.id)
+        result = acquisition.acquire(work.id, source_id=source.id)
 
         assert result.outcome is AcquisitionOutcome.FAILED
         assert held_file.exists(), "the failing retry deleted the image the work was displaying"
@@ -723,21 +854,14 @@ class TestAFailedRetryCostsTheWorkNothing:
         assert "not a readable image" in result.detail
         assert list(acq_settings.originals_path.glob("*")) == [], "the staged file was orphaned"
 
-    def test_a_failing_promotion_keeps_the_tiles_a_retry_would_use(self, service, acq_settings, tmp_path):
-        from dataclasses import replace
-
+    def test_a_failing_promotion_keeps_the_tiles_a_retry_would_use(self, service, acq_settings):
         work, source = _work_with_source(
             service,
             method=AcquisitionMethod.DEZOOMIFY,
             url="https://www.artic.edu/iiif/2/abc/info.json",
         )
-        (tmp_path / "junk").write_bytes(b"not an image at all" * 5)
-        settings = replace(
-            acq_settings,
-            tile_binary=self._binary(tmp_path, _copies_to_last_arg(tmp_path / "junk")),
-        )
 
-        result = _acquisition(service, settings, _serves(b"")).acquire(work.id)
+        result = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=_Tiles(_junk())).acquire(work.id)
 
         assert result.outcome is AcquisitionOutcome.FAILED
         assert (acq_settings.tile_cache_path / source.id).is_dir(), "the retry lost its head start"
@@ -757,13 +881,6 @@ class TestARetryNeverLowersTheQualityOfWhatIsHeld:
     assertion can tell which image survived rather than only that some image did.
     """
 
-    @staticmethod
-    def _binary(tmp_path: Path, body: str) -> str:
-        script = tmp_path / "fake-dezoomify-quality"
-        script.write_text("#!/bin/sh\n" + body)
-        script.chmod(script.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
-        return str(script)
-
     def _tiled_work(self, service):
         return _work_with_source(
             service,
@@ -771,28 +888,14 @@ class TestARetryNeverLowersTheQualityOfWhatIsHeld:
             url="https://www.artic.edu/iiif/2/abc/info.json",
         )
 
-    def _settings(self, acq_settings, tmp_path, seed_name: str, *, width: int, height: int, complete: bool):
-        from dataclasses import replace
-
-        seed = tmp_path / seed_name
-        seed.write_bytes(_jpeg_bytes(width, height))
-        body = _copies_to_last_arg(seed)
-        if not complete:
-            body = body.replace(
-                "exit 0\n",
-                'echo "[WARN ] Only 120 tiles out of 238 could be downloaded." >&2\nexit 1\n',
-            )
-        return replace(acq_settings, tile_binary=self._binary(tmp_path, body))
-
-    def test_a_partial_refetch_does_not_replace_a_complete_master(self, service, acq_settings, tmp_path):
+    def test_a_partial_refetch_does_not_replace_a_complete_master(self, service, acq_settings):
         work, source = self._tiled_work(service)
-        complete = self._settings(acq_settings, tmp_path, "whole.jpg", width=400, height=300, complete=True)
-        _acquisition(service, complete, _serves(b"")).acquire(work.id)
+        acquisition = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=_Tiles(_whole(400, 300), _gappy(120, 90)))
+        acquisition.acquire(work.id)
         held = service.get_original(work.id)
         held_file = acq_settings.art_root / held.relative_path
 
-        gappy = self._settings(acq_settings, tmp_path, "gappy.jpg", width=120, height=90, complete=False)
-        result = _acquisition(service, gappy, _serves(b"")).acquire(work.id, source_id=source.id)
+        result = acquisition.acquire(work.id, source_id=source.id)
 
         assert result.outcome is AcquisitionOutcome.KEPT_HELD
         assert not result.acquired
@@ -803,99 +906,63 @@ class TestARetryNeverLowersTheQualityOfWhatIsHeld:
         reread = service.get_original(work.id)
         assert (reread.content_hash, reread.width) == (held.content_hash, 400)
         assert reread.fetch_status is FetchStatus.OK
-
-    def test_the_refused_attempt_is_recorded_on_the_source_and_not_on_the_original(self, service, acq_settings, tmp_path):
-        """The two columns say different things, which is why splitting them fixed this.
-
-        `Source.last_fetch_status` is the source's *most recent* attempt, so a
-        refused partial belongs on it — otherwise `sources` shows a fetch date
-        older than the retry a curator was just told to make, and this outcome's
-        notice sends them to exactly that read. `Original.fetch_status` is a fact
-        about the held bytes, which this attempt did not change, so it must not
-        move. Before the split these were one field and the guard read the wrong one.
-        """
-        work, source = self._tiled_work(service)
-        complete = self._settings(acq_settings, tmp_path, "whole.jpg", width=400, height=300, complete=True)
-        _acquisition(service, complete, _serves(b"")).acquire(work.id)
-
-        gappy = self._settings(acq_settings, tmp_path, "gappy.jpg", width=120, height=90, complete=False)
-        _acquisition(service, gappy, _serves(b"")).acquire(work.id, source_id=source.id)
-
+        # **The two columns say different things, which is why splitting them fixed this.**
+        # `Source.last_fetch_status` is the source's *most recent* attempt, so a refused
+        # partial belongs on it: otherwise `sources` shows a fetch date older than the retry
+        # a curator was just told to make. `Original.fetch_status` is a fact about the held
+        # bytes, which this attempt did not change, so it must not move (asserted above).
         refreshed = next(s for s in service.list_sources(work.id) if s.id == source.id)
         assert refreshed.last_fetch_status is FetchStatus.PARTIAL_TILES
         assert refreshed.last_fetched_at is not None
-        # And the held image's own provenance is untouched, which is what the
-        # guard reads on the next attempt.
-        assert service.get_original(work.id).fetch_status is FetchStatus.OK
-
-    def test_the_refused_bytes_are_discarded_rather_than_left_beside_the_original(self, service, acq_settings, tmp_path):
-        work, source = self._tiled_work(service)
-        complete = self._settings(acq_settings, tmp_path, "whole.jpg", width=400, height=300, complete=True)
-        _acquisition(service, complete, _serves(b"")).acquire(work.id)
-        held = service.get_original(work.id)
-
-        gappy = self._settings(acq_settings, tmp_path, "gappy.jpg", width=120, height=90, complete=False)
-        _acquisition(service, gappy, _serves(b"")).acquire(work.id, source_id=source.id)
-
+        # The refused bytes are discarded, not left beside the original.
         remaining = sorted(p.name for p in acq_settings.originals_path.glob("*"))
         assert remaining == [Path(held.relative_path).name], "the refused fetch was orphaned on disk"
-
-    def test_the_refused_attempt_keeps_the_tiles_so_asking_again_is_still_cheap(self, service, acq_settings, tmp_path):
-        work, source = self._tiled_work(service)
-        complete = self._settings(acq_settings, tmp_path, "whole.jpg", width=400, height=300, complete=True)
-        _acquisition(service, complete, _serves(b"")).acquire(work.id)
-
-        gappy = self._settings(acq_settings, tmp_path, "gappy.jpg", width=120, height=90, complete=False)
-        _acquisition(service, gappy, _serves(b"")).acquire(work.id, source_id=source.id)
-
+        # And the tiles stay, so asking again is still cheap.
         assert (acq_settings.tile_cache_path / source.id).is_dir()
 
-    def test_a_complete_refetch_does_replace_a_held_partial(self, service, acq_settings, tmp_path):
-        """The guard must not freeze a work at the first gappy image it got."""
+    @pytest.mark.parametrize(
+        ("held", "arrives", "outcome", "width", "status"),
+        [
+            # There is nothing to lower: a gappy image beats no image, which is why
+            # `partial_tiles` is a recorded outcome rather than a refusal.
+            (None, _gappy(120, 90), AcquisitionOutcome.PARTIAL, 120, FetchStatus.PARTIAL_TILES),
+            # The guard must not freeze a work at the first gappy image it got.
+            (_gappy(120, 90), _whole(400, 300), AcquisitionOutcome.ACQUIRED, 400, FetchStatus.OK),
+            # Neither is authoritative and the second may hold more tiles; refusing would
+            # freeze the work at its first partial with no way forward.
+            (_gappy(120, 90), _gappy(360, 240), AcquisitionOutcome.PARTIAL, 360, FetchStatus.PARTIAL_TILES),
+            # Pixel count is deliberately not compared. Moving a work to another
+            # institution's complete file is a choice acceptance already made, and a guard
+            # that second-guessed it would refuse a legitimate re-acquisition.
+            (_whole(400, 300), _whole(160, 120), AcquisitionOutcome.ACQUIRED, 160, FetchStatus.OK),
+        ],
+        ids=[
+            "a first partial is held",
+            "a complete replaces a partial",
+            "a partial replaces a partial",
+            "a smaller complete is allowed",
+        ],
+    )
+    def test_what_a_refetch_does_to_the_image_a_work_holds(self, service, acq_settings, held, arrives, outcome, width, status):
         work, source = self._tiled_work(service)
-        gappy = self._settings(acq_settings, tmp_path, "gappy.jpg", width=120, height=90, complete=False)
-        first = _acquisition(service, gappy, _serves(b"")).acquire(work.id)
-        assert first.outcome is AcquisitionOutcome.PARTIAL
-        assert service.get_original(work.id).fetch_status is FetchStatus.PARTIAL_TILES
+        endings = [arrives] if held is None else [held, arrives]
+        acquisition = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=_Tiles(*endings))
+        if held is not None:
+            acquisition.acquire(work.id)
 
-        complete = self._settings(acq_settings, tmp_path, "whole.jpg", width=400, height=300, complete=True)
-        result = _acquisition(service, complete, _serves(b"")).acquire(work.id, source_id=source.id)
+        result = acquisition.acquire(work.id, source_id=source.id) if held is not None else acquisition.acquire(work.id)
 
-        assert result.outcome is AcquisitionOutcome.ACQUIRED
+        assert result.outcome is outcome
         reread = service.get_original(work.id)
-        assert (reread.width, reread.fetch_status) == (400, FetchStatus.OK)
+        assert (reread.width, reread.fetch_status) == (width, status)
+        assert (acq_settings.art_root / reread.relative_path).is_file()
 
-    def test_a_partial_replaces_a_held_partial(self, service, acq_settings, tmp_path):
-        """Neither is authoritative and the second may hold more tiles; refusing
-        would freeze the work at its first partial with no way forward."""
-        work, source = self._tiled_work(service)
-        first = self._settings(acq_settings, tmp_path, "gappy-one.jpg", width=120, height=90, complete=False)
-        _acquisition(service, first, _serves(b"")).acquire(work.id)
-
-        second = self._settings(acq_settings, tmp_path, "gappy-two.jpg", width=360, height=240, complete=False)
-        result = _acquisition(service, second, _serves(b"")).acquire(work.id, source_id=source.id)
-
-        assert result.outcome is AcquisitionOutcome.PARTIAL
-        reread = service.get_original(work.id)
-        assert (reread.width, reread.fetch_status) == (360, FetchStatus.PARTIAL_TILES)
-
-    def test_a_first_partial_acquisition_is_still_held(self, service, acq_settings, tmp_path):
-        """There is nothing to lower. A gappy image beats no image, which is why
-        `partial_tiles` is a recorded outcome rather than a refusal."""
-        work, _ = self._tiled_work(service)
-        gappy = self._settings(acq_settings, tmp_path, "gappy.jpg", width=120, height=90, complete=False)
-
-        result = _acquisition(service, gappy, _serves(b"")).acquire(work.id)
-
-        assert result.outcome is AcquisitionOutcome.PARTIAL
-        assert service.get_original(work.id) is not None
-
-    def test_a_partial_does_not_replace_an_original_of_unrecorded_completeness(self, service, acq_settings, tmp_path):
+    def test_a_partial_does_not_replace_an_original_of_unrecorded_completeness(self, service, acq_settings):
         """Rows written before `fetch_status` existed — the seeded 2024 corpus —
         cannot be told from complete ones, so they get the protective reading."""
         work, source = self._tiled_work(service)
-        complete = self._settings(acq_settings, tmp_path, "whole.jpg", width=400, height=300, complete=True)
-        _acquisition(service, complete, _serves(b"")).acquire(work.id)
+        acquisition = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=_Tiles(_whole(400, 300), _gappy(120, 90)))
+        acquisition.acquire(work.id)
         held = service.get_original(work.id)
         # Exactly what the seed writes, and what a pre-column row reads back as.
         service.record_original(
@@ -910,14 +977,13 @@ class TestARetryNeverLowersTheQualityOfWhatIsHeld:
         )
         assert service.get_original(work.id).fetch_status is None
 
-        gappy = self._settings(acq_settings, tmp_path, "gappy.jpg", width=120, height=90, complete=False)
-        result = _acquisition(service, gappy, _serves(b"")).acquire(work.id, source_id=source.id)
+        result = acquisition.acquire(work.id, source_id=source.id)
 
         assert result.outcome is AcquisitionOutcome.KEPT_HELD
         assert "unrecorded completeness" in result.detail
         assert service.get_original(work.id).width == 400
 
-    def test_a_partial_is_promoted_when_the_held_row_names_a_file_that_is_gone(self, service, acq_settings, tmp_path):
+    def test_a_partial_is_promoted_when_the_held_row_names_a_file_that_is_gone(self, service, acq_settings):
         """A row outliving its file is the one case where refusing protects nothing.
 
         The guard's premise is that the work already holds a better image. When the
@@ -927,32 +993,17 @@ class TestARetryNeverLowersTheQualityOfWhatIsHeld:
         wanting exactly this re-acquisition.
         """
         work, source = self._tiled_work(service)
-        complete = self._settings(acq_settings, tmp_path, "whole.jpg", width=400, height=300, complete=True)
-        _acquisition(service, complete, _serves(b"")).acquire(work.id)
+        acquisition = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=_Tiles(_whole(400, 300), _gappy(120, 90)))
+        acquisition.acquire(work.id)
         held = service.get_original(work.id)
         (acq_settings.art_root / held.relative_path).unlink()
 
-        gappy = self._settings(acq_settings, tmp_path, "gappy.jpg", width=120, height=90, complete=False)
-        result = _acquisition(service, gappy, _serves(b"")).acquire(work.id, source_id=source.id)
+        result = acquisition.acquire(work.id, source_id=source.id)
 
         assert result.outcome is AcquisitionOutcome.PARTIAL
         reread = service.get_original(work.id)
         assert (reread.width, reread.fetch_status) == (120, FetchStatus.PARTIAL_TILES)
         assert (acq_settings.art_root / reread.relative_path).is_file()
-
-    def test_a_complete_refetch_from_a_smaller_scan_is_allowed(self, service, acq_settings, tmp_path):
-        """Pixel count is deliberately not compared. Moving a work to another
-        institution's complete file is a choice acceptance already made, and a
-        guard that second-guessed it would refuse a legitimate re-acquisition."""
-        work, source = self._tiled_work(service)
-        large = self._settings(acq_settings, tmp_path, "large.jpg", width=400, height=300, complete=True)
-        _acquisition(service, large, _serves(b"")).acquire(work.id)
-
-        smaller = self._settings(acq_settings, tmp_path, "smaller.jpg", width=160, height=120, complete=True)
-        result = _acquisition(service, smaller, _serves(b"")).acquire(work.id, source_id=source.id)
-
-        assert result.outcome is AcquisitionOutcome.ACQUIRED
-        assert service.get_original(work.id).width == 160
 
     def test_a_direct_refetch_is_unaffected_because_it_cannot_come_back_partial(self, service, acq_settings):
         """The direct path records `ok` or nothing at all, so the guard never
@@ -976,18 +1027,6 @@ class TestResolvingTheTileTargetBeforeFetching:
     URL shape the other never produced, and no artic work could be acquired.
     """
 
-    @staticmethod
-    def _binary_recording_argv(tmp_path: Path, seed: Path) -> tuple[str, Path]:
-        """A stand-in fetcher that writes a real image and logs what it was given."""
-        argv_log = tmp_path / "argv.txt"
-        script = tmp_path / "recording-dezoomify"
-        script.write_text(
-            '#!/bin/sh\nprintf "%s\\n" "$@" >> "' + str(argv_log) + '"\n'
-            'cp "' + str(seed) + '" "$(eval echo \\${$#})"\nexit 0\n'
-        )
-        script.chmod(script.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
-        return str(script), argv_log
-
     def _artic_work(self, service):
         """A source exactly as acceptance records one from the museum client."""
         work = service.add_artwork(title="Golden Bird")
@@ -1002,140 +1041,263 @@ class TestResolvingTheTileTargetBeforeFetching:
         )
         return work, source
 
-    def test_the_fetcher_is_given_the_resolved_url_not_the_recorded_one(self, service, acq_settings, tmp_path):
-        """The regression test for the defect itself."""
-        from dataclasses import replace
+    def test_the_fetcher_is_given_the_resolved_url_journalled_with_both_and_the_recorded_one_is_left_alone(
+        self, service, acq_settings, caplog
+    ):
+        """The regression test for the defect itself, and the two records that make it attributable.
 
-        (tmp_path / "seed.jpg").write_bytes(_jpeg_bytes(200, 150))
-        binary, argv_log = self._binary_recording_argv(tmp_path, tmp_path / "seed.jpg")
-        work, _ = self._artic_work(service)
-
-        result = _acquisition(
-            service,
-            replace(acq_settings, tile_binary=binary),
-            _serves(b""),
-            route=_artic_reads(FetchLocator.tiles("https://www.artic.edu/iiif/2/c8024369")),
-        ).acquire(work.id)
-
-        assert result.outcome is AcquisitionOutcome.ACQUIRED
-        given = argv_log.read_text().splitlines()
-        assert "https://www.artic.edu/iiif/2/c8024369" in given
-        assert "https://api.artic.edu/api/v1/artworks/91194" not in given
-
-    def test_the_resolution_is_journalled_with_both_urls(self, service, acq_settings, tmp_path, caplog):
-        """A failed tile fetch is otherwise unattributable.
-
-        The recorded failure names the URL the source carries, which is never the
-        one fetched — so without this record there is no way to tell a bad
-        resolution from a museum that went away.
+        A failed tile fetch is otherwise unattributable: the recorded failure names the URL the
+        source carries, which is never the one fetched, so without the journal there is no way to
+        tell a bad resolution from a museum that went away. And resolution is for this fetch; it
+        must not rewrite what the source says, which is the provenance a curator follows.
         """
-        import logging
-        from dataclasses import replace
-
-        (tmp_path / "seed.jpg").write_bytes(_jpeg_bytes(200, 150))
-        binary, _ = self._binary_recording_argv(tmp_path, tmp_path / "seed.jpg")
-        work, _ = self._artic_work(service)
+        work, source = self._artic_work(service)
+        tiles = _Tiles(_whole(200, 150))
 
         with caplog.at_level(logging.INFO):
-            _acquisition(
+            result = _acquisition(
                 service,
-                replace(acq_settings, tile_binary=binary),
+                acq_settings,
                 _serves(b""),
                 route=_artic_reads(FetchLocator.tiles("https://www.artic.edu/iiif/2/c8024369")),
+                fetch_tiles=tiles,
             ).acquire(work.id)
 
+        assert result.outcome is AcquisitionOutcome.ACQUIRED
+        assert [call.url for call in tiles.calls] == ["https://www.artic.edu/iiif/2/c8024369"]
         resolved = [r for r in caplog.records if r.__dict__.get("event") == "acquisition.source_read"]
         assert len(resolved) == 1
         assert resolved[0].__dict__["recorded_url"] == "https://api.artic.edu/api/v1/artworks/91194"
         assert resolved[0].__dict__["fetch_url"] == "https://www.artic.edu/iiif/2/c8024369"
-
-    def test_a_provider_that_needed_no_resolution_is_not_journalled_as_resolved(self, service, acq_settings, tmp_path, caplog):
-        """Pass-through is not a resolution, and a record saying so would be noise."""
-        import logging
-        from dataclasses import replace
-
-        (tmp_path / "seed.jpg").write_bytes(_jpeg_bytes(200, 150))
-        binary, _ = self._binary_recording_argv(tmp_path, tmp_path / "seed.jpg")
-        work, _ = _work_with_source(service, method=AcquisitionMethod.DEZOOMIFY, url="https://www.artic.edu/iiif/2/abc/info.json")
-
-        with caplog.at_level(logging.INFO):
-            _acquisition(service, replace(acq_settings, tile_binary=binary), _serves(b"")).acquire(work.id)
-
-        assert not [r for r in caplog.records if r.__dict__.get("event") == "acquisition.source_read"]
-
-    def test_the_recorded_url_is_left_alone_for_provenance(self, service, acq_settings, tmp_path):
-        """Resolution is for this fetch; it must not rewrite what the source says."""
-        from dataclasses import replace
-
-        (tmp_path / "seed.jpg").write_bytes(_jpeg_bytes(200, 150))
-        binary, _ = self._binary_recording_argv(tmp_path, tmp_path / "seed.jpg")
-        work, source = self._artic_work(service)
-
-        _acquisition(
-            service,
-            replace(acq_settings, tile_binary=binary),
-            _serves(b""),
-            route=_artic_reads(FetchLocator.tiles("https://www.artic.edu/iiif/2/c8024369")),
-        ).acquire(work.id)
-
         refreshed = next(s for s in service.list_sources(work.id) if s.id == source.id)
         assert refreshed.url == "https://api.artic.edu/api/v1/artworks/91194"
 
-    def test_a_provider_needing_resolution_with_none_wired_never_reaches_the_fetcher(self, service, acq_settings, tmp_path):
+    def test_a_provider_that_needed_no_resolution_is_not_journalled_as_resolved(self, service, acq_settings, caplog):
+        """Pass-through is not a resolution, and a record saying so would be noise."""
+        work, _ = _work_with_source(service, method=AcquisitionMethod.DEZOOMIFY, url="https://www.artic.edu/iiif/2/abc/info.json")
+
+        with caplog.at_level(logging.INFO):
+            _acquisition(service, acq_settings, _serves(b""), fetch_tiles=_Tiles(_whole(200, 150))).acquire(work.id)
+
+        assert not [r for r in caplog.records if r.__dict__.get("event") == "acquisition.source_read"]
+
+    def test_a_provider_needing_resolution_with_none_wired_never_reaches_the_fetcher(self, service, acq_settings):
         """The old behaviour, now refused: an identity URL must not be fetched.
 
         Raised rather than recorded, like a missing tile binary: no source is at
         fault, so a `failed` row against this URL would send its reader to the
         museum instead of to the wiring.
         """
-        from dataclasses import replace
-
-        (tmp_path / "seed.jpg").write_bytes(_jpeg_bytes(200, 150))
-        binary, argv_log = self._binary_recording_argv(tmp_path, tmp_path / "seed.jpg")
         work, source = self._artic_work(service)
+        tiles = _Tiles(_whole(200, 150))
 
         with pytest.raises(SourcePluginUnavailable):
-            _acquisition(service, replace(acq_settings, tile_binary=binary), _serves(b""), route=_artic_not_loaded()).acquire(
-                work.id
-            )
+            _acquisition(service, acq_settings, _serves(b""), route=_artic_not_loaded(), fetch_tiles=tiles).acquire(work.id)
 
-        assert not argv_log.exists(), "the fetcher was run against an unresolved identity URL"
+        assert tiles.calls == [], "the fetcher was run against an unresolved identity URL"
         refreshed = next(s for s in service.list_sources(work.id) if s.id == source.id)
         assert refreshed.last_fetch_status is None, "a wiring fault must not be recorded against the source"
 
-    def test_a_provider_that_cannot_be_asked_records_a_failure_against_the_source(self, service, acq_settings, tmp_path):
-        from dataclasses import replace
-
-        (tmp_path / "seed.jpg").write_bytes(_jpeg_bytes(200, 150))
-        binary, _ = self._binary_recording_argv(tmp_path, tmp_path / "seed.jpg")
+    def test_a_provider_that_cannot_be_asked_records_a_failure_against_the_source(self, service, acq_settings):
         work, source = self._artic_work(service)
+        tiles = _Tiles(_whole(200, 150))
 
         result = _acquisition(
             service,
-            replace(acq_settings, tile_binary=binary),
+            acq_settings,
             _serves(b""),
             route=_artic_reads(ImageSearchFailure("could not reach the collection")),
+            fetch_tiles=tiles,
         ).acquire(work.id)
 
         assert result.outcome is AcquisitionOutcome.FAILED
         assert "could not reach the collection" in result.detail
+        assert tiles.calls == []
         refreshed = next(s for s in service.list_sources(work.id) if s.id == source.id)
         assert refreshed.last_fetch_status is FetchStatus.FAILED
 
-    def test_a_resolved_url_is_checked_before_it_is_fetched(self, service, acq_settings, tmp_path):
+    def test_a_resolved_url_is_checked_before_it_is_fetched(self, service, acq_settings):
         """A URL this deployment did not record is exactly the kind to check."""
-        from dataclasses import replace
-
-        (tmp_path / "seed.jpg").write_bytes(_jpeg_bytes(200, 150))
-        binary, argv_log = self._binary_recording_argv(tmp_path, tmp_path / "seed.jpg")
         work, _ = self._artic_work(service)
+        tiles = _Tiles(_whole(200, 150))
 
         result = _acquisition(
             service,
-            replace(acq_settings, tile_binary=binary),
+            acq_settings,
             _serves(b""),
             route=_artic_reads(FetchLocator.tiles("file:///etc/passwd")),
+            fetch_tiles=tiles,
         ).acquire(work.id)
 
         assert result.outcome is AcquisitionOutcome.FAILED
-        assert not argv_log.exists()
+        assert tiles.calls == []
+
+
+# -- what a fetch said, kept beside the coarse status ----------------------------------
+
+#: v0.11.0's `FetchStatus`, frozen here as that release shipped it: what an older
+#: release reads `last_fetch_status` with (`FetchStatus(value)`, which refuses
+#: any other word). A copy on purpose: the point is that the code here may not
+#: grow it.
+_V0_11_FETCH_STATUS = frozenset({"ok", "partial_tiles", "failed"})
+
+_ARTIC_PAGE = "https://www.artic.edu/artworks/27992"
+
+
+def _artic_work(service):
+    return _work_with_source(service, method=AcquisitionMethod.DEZOOMIFY, url=_ARTIC_PAGE)
+
+
+def _source_of(service, work):
+    (source,) = service.list_sources(work.id)
+    return source
+
+
+class TestWhatTheFetchSaid:
+    @pytest.mark.parametrize(
+        ("answer", "outcome"),
+        [
+            (FetchLocator.none("the page shows no image"), FetchOutcome.NONE_HELD),
+            (LinkGone("the Art Institute answered 410 for the page"), FetchOutcome.LINK_GONE),
+            (ImageSearchFailure("the Art Institute could not be asked"), FetchOutcome.UNASKED),
+            pytest.param(
+                RuntimeError("a field the page no longer has"),
+                FetchOutcome.FAULTED,
+                marks=pytest.mark.plugin_fault_expected,
+                id="a-fault",
+            ),
+        ],
+        ids=["none-held", "link-gone", "unasked", "a-fault"],
+    )
+    def test_each_answer_a_reader_gives_is_recorded_as_itself_beside_failed(self, service, acq_settings, answer, outcome):
+        work, _ = _artic_work(service)
+        acquisition = _acquisition(service, acq_settings, _serves(b""), route=_artic_reads(answer))
+
+        result = acquisition.acquire(work.id)
+
+        assert (result.outcome, result.fetch_outcome, result.plugin) == (AcquisitionOutcome.FAILED, outcome, "artic")
+        source = _source_of(service, work)
+        assert (source.last_fetch_status, source.last_fetch_outcome) == (FetchStatus.FAILED, outcome)
+
+    @pytest.mark.plugin_fault_expected
+    def test_a_fault_is_worded_as_a_fault_and_not_as_could_not_be_asked(self, service, acq_settings, caplog):
+        work, _ = _artic_work(service)
+        acquisition = _acquisition(service, acq_settings, _serves(b""), route=_artic_reads(KeyError("image_id")))
+
+        with caplog.at_level(logging.ERROR):
+            detail = acquisition.acquire(work.id).detail
+
+        assert detail == "the Art Institute of Chicago plugin faulted while reading this source: KeyError"
+
+    def test_a_fetch_that_holds_the_image_records_ok(self, service, acq_settings):
+        work, _ = _work_with_source(service)
+
+        result = _acquisition(service, acq_settings, _serves(_jpeg_bytes())).acquire(work.id)
+
+        assert result.fetch_outcome is FetchOutcome.OK
+        source = _source_of(service, work)
+        assert (source.last_fetch_status, source.last_fetch_outcome) == (FetchStatus.OK, FetchOutcome.OK)
+
+    def test_a_fetch_failing_after_an_unasked_one_replaces_its_outcome(self, service, acq_settings):
+        """The outcome is the last fetch's: a later failure of another kind does not leave the earlier one standing."""
+        work, _ = _artic_work(service)
+        _acquisition(service, acq_settings, _serves(b""), route=_artic_reads(ImageSearchFailure("down"))).acquire(work.id)
+
+        _acquisition(service, acq_settings, _serves(b""), route=_artic_reads(FetchLocator.none("none"))).acquire(work.id)
+
+        assert _source_of(service, work).last_fetch_outcome is FetchOutcome.NONE_HELD
+
+
+@pytest.mark.parametrize("outcome", list(FetchOutcome))
+def test_every_outcome_leaves_a_coarse_status_an_older_release_reads(service, settings, outcome):
+    """A row with an outcome holds one of v0.11.0's three statuses, `failed` for every non-success."""
+    _work, source = _work_with_source(service)
+
+    service.record_fetch(source.id, status=outcome.fetch_status, outcome=outcome)
+
+    connection = sqlite3.connect(settings.catalogue_path)
+    try:
+        ((status, said),) = connection.execute(
+            'SELECT "last_fetch_status", "last_fetch_outcome" FROM sources WHERE "id" = ?', (source.id,)
+        ).fetchall()
+    finally:
+        connection.close()
+    assert said == str(outcome)
+    assert status in _V0_11_FETCH_STATUS
+    assert (status == "failed") == (outcome not in (FetchOutcome.OK, FetchOutcome.PARTIAL_TILES))
+
+
+def test_an_outcome_whose_coarse_status_disagrees_is_refused(service):
+    _work, source = _work_with_source(service)
+
+    with pytest.raises(ValueError, match="has status failed, not ok"):
+        service.record_fetch(source.id, status=FetchStatus.OK, outcome=FetchOutcome.UNASKED)
+
+
+def test_a_fetch_recorded_with_no_outcome_clears_the_last_one(service):
+    _work, source = _work_with_source(service)
+    service.record_fetch(source.id, status=FetchStatus.FAILED, outcome=FetchOutcome.LINK_GONE)
+
+    updated = service.record_fetch(source.id, status=FetchStatus.FAILED)
+
+    assert updated.last_fetch_outcome is None
+
+
+class TestReadingAnOutcomeBack:
+    """The column is built to grow, and an older release writes the coarse one alone: both are read for what they are."""
+
+    @staticmethod
+    def _row(**columns):
+        return {
+            "id": "s1",
+            "artwork_id": "a1",
+            "url": "https://gallery.example.com/a.jpg",
+            "provider": "gallery_site",
+            "source_class": "institutional",
+            "acquisition_method": "direct_http",
+            "rights_status": "unknown",
+            "is_primary": 1,
+            "confidence": None,
+            "selection_rationale": None,
+            "last_fetched_at": None,
+            **columns,
+        }
+
+    def test_an_outcome_beside_a_coarse_status_written_after_it_is_not_read(self):
+        """Rolled back, a release that writes no outcome fetched it ok; rolled forward, `unasked` is an older fetch's."""
+        source = sqlite_store._source(self._row(last_fetch_status="ok", last_fetch_outcome="unasked"))
+
+        assert (source.last_fetch_status, source.last_fetch_outcome) == (FetchStatus.OK, None)
+
+    def test_an_outcome_a_newer_release_wrote_reads_as_unclassified(self):
+        source = sqlite_store._source(self._row(last_fetch_status="failed", last_fetch_outcome="throttled"))
+
+        assert (source.last_fetch_status, source.last_fetch_outcome) == (FetchStatus.FAILED, None)
+
+    def test_a_stored_outcome_that_is_not_text_is_refused(self):
+        with pytest.raises(TypeError, match="is text"):
+            sqlite_store._source(self._row(last_fetch_status="failed", last_fetch_outcome=3))
+
+    def test_a_row_from_before_the_column_reads_as_no_outcome(self):
+        source = sqlite_store._source(self._row(last_fetch_status="failed"))
+
+        assert source.last_fetch_outcome is None
+
+
+# -- the remedies a household page shows --------------------------------------
+
+
+@pytest.mark.parametrize("condition", sorted(DEPLOYMENT_REMEDIES))
+def test_no_remedy_a_household_page_shows_names_a_setting(condition):
+    """The Work page, Activity › Queue and MCP show a paused work's remedy; none of them names a setting.
+
+    Read as those surfaces read it, through a paused work's state, and driven
+    from `DEPLOYMENT_REMEDIES` itself so a remedy added later is held too. A
+    setting is an upper-case word with an underscore, or the `.env` file: the
+    setup notes' and the journal's, not the household's (the owner's ruling of
+    2026-10-11).
+    """
+    remedy = AcquisitionState("w-1", AcquisitionPhase.PAUSED, condition=condition).remedy
+
+    assert remedy is not None
+    assert not re.search(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b|\.env\b", remedy), remedy

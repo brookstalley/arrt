@@ -116,8 +116,8 @@ class GetService:
         wanted = list(dict.fromkeys(checked_qid(qid) for qid in qids))
         if self._registry is None:
             raise ServiceError(
-                "A Get names its works by their Wikidata items, and this deployment has no registry "
-                "(WIKIDATA_USER_AGENT is unset). Nothing was started."
+                "A Get names its works by their Wikidata items, and Wikidata is not configured on this server. "
+                "Nothing was started."
             )
         held = self._store.circulating_ids_by_qid()
         being_got = self._discovery.items_being_got()
@@ -135,7 +135,10 @@ class GetService:
                 work = self._registry.work(qid)
             except RegistryUnavailable as exc:
                 raise ServiceError(f"Wikidata could not be asked about {qid}, so nothing was started. Try again.") from exc
-            reason = SkipReason.NOT_FOUND if work is None else self._already_here(qid, work, twins)
+            if work is None:
+                skipped.append(Skipped(qid, SkipReason.NOT_FOUND))
+                continue
+            reason = self._already_here(qid, work, twins)
             if reason is not None:
                 skipped.append(Skipped(qid, reason))
                 continue

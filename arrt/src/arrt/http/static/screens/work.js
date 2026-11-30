@@ -36,7 +36,7 @@ import { attempt } from "../core/acting.js";
 import { api } from "../core/api.js";
 import { absentImage, facts, fitBadge, noPicture, pixelSize, statusBadge, table } from "../core/badges.js";
 import { confirmAct } from "../core/confirm.js";
-import { counted } from "../core/counting.js";
+import { counted, listed } from "../core/counting.js";
 import { dated } from "../core/dates.js";
 import { GLYPHS } from "../core/glyphs.js";
 import { FETCH_WORDS, museumName, RIGHTS_WORDS } from "../core/providers.js";
@@ -44,11 +44,11 @@ import { enlarge } from "../core/enlarge.js";
 import { getOne } from "../core/getting.js";
 import { identityControl } from "../core/identity.js";
 import { isMatColour, mattedPicture } from "../core/mat.js";
-import { el, emphasised, fill, render } from "../core/render.js";
+import { captioned, el, emphasised, fill, render } from "../core/render.js";
 import { isQid, listHeadings, named, personLink, stateMark, wikidataLink, workCell, workState, year, yearCell } from "../core/registry.js";
 import { wallLinks } from "../core/places.js";
-import { backLink, link, redirect, setTitle } from "../core/router.js";
-import { hangSelection } from "../core/selection.js";
+import { backRow, link, redirect, setTitle } from "../core/router.js";
+import { hangOnAWall } from "../core/selection.js";
 import { openPanel } from "../core/editing.js";
 import { addWorksToTheme, offeredThemes, themeChoice } from "../core/membership.js";
 import { actionMenu, toolbar } from "../core/toolbar.js";
@@ -96,6 +96,10 @@ const DERIVATION_FOOTNOTE =
  * into saying one thing in two wordings. */
 const RESTORE_CONSEQUENCE = "It goes back into the rotation of every wall hanging a theme that holds it.";
 
+/* Under a disabled *Hang…*, on a work with no picture yet: why it cannot be
+ * pressed, in the words the picture's place already says ("No picture"). */
+const NO_PICTURE_TO_HANG = "No picture yet, so there is nothing to show on a wall.";
+
 function workPath(artworkId) {
   return `/api/works/${encodeURIComponent(artworkId)}`;
 }
@@ -121,7 +125,7 @@ async function viewRegistryWork(qid, generation) {
   if (page.state !== "known") {
     render(
       generation,
-      el("p", {}, [backLink()]),
+      backRow(),
       el("h1", { text: page.state === "not_found" ? "Wikidata has no such work" : `Wikidata ${qid}` }),
       el("p", { class: "note", text: page.note }),
     );
@@ -155,7 +159,7 @@ async function viewRegistryWork(qid, generation) {
   const factLine = [made, page.year === null ? null : year(page.year), page.media.join(", ") || null, workSize(page.height_cm, page.width_cm)].filter(Boolean);
   render(
     generation,
-    el("p", {}, [backLink()]),
+    backRow(),
     el("h1", { text: title }),
     factLine.length ? factsLine(factLine) : null,
     toolbar({ actions: [getOne(qid)] }),
@@ -680,9 +684,21 @@ function paint(detail, generation, { where, focus = null }) {
 
   const strip = el("section", { class: "state-strip", "aria-label": "Where it is" });
   const page = { work, generation, where, strip, hang: null, add: null, more: null };
-  page.hang = !archived && work.image.available
-    ? el("button", { class: "action", type: "button", text: "Hang…", "aria-haspopup": "dialog", onclick: (event) => chooseWall(event.currentTarget, page) })
-    : null;
+  // A work with no picture yet has nothing a wall could show, so *Hang…* is
+  // there, disabled, with why under it: an act that vanished said nothing, and
+  // the curator went looking for it. `hangSlot` is what the
+  // toolbar holds, the button or the button with its reason.
+  page.hang = archived
+    ? null
+    : el("button", {
+        class: "action",
+        type: "button",
+        text: "Hang…",
+        "aria-haspopup": "dialog",
+        disabled: !work.image.available,
+        onclick: (event) => chooseWall(event.currentTarget, page),
+      });
+  page.hangSlot = page.hang && page.hang.disabled ? captioned(page.hang, NO_PICTURE_TO_HANG) : page.hang;
   const restoring = archived
     ? el("button", { class: "action", type: "button", text: "Restore", onclick: (event) => restore(event.currentTarget, page) })
     : null;
@@ -704,10 +720,10 @@ function paint(detail, generation, { where, focus = null }) {
 
   render(
     generation,
-    el("p", {}, [backLink()]),
+    backRow(),
     el("h1", { text: work.title }),
     workFacts(work, mat),
-    toolbar({ actions: [page.hang || restoring, page.add, page.more] }),
+    toolbar({ actions: [page.hangSlot || restoring, page.add, page.more] }),
     mat ? mat.panel : null,
     mat ? mat.status : null,
     el("div", { class: "work-head" }, [
@@ -726,6 +742,7 @@ function paint(detail, generation, { where, focus = null }) {
           // `archived` when that is true and says nothing when it is not, which is
           // the same inversion the derivation footnote uses.
           ["Description", work.description ? emphasised(work.description) : null],
+          ...provenance(detail),
         ]),
       ]),
     ]),
@@ -736,9 +753,31 @@ function paint(detail, generation, { where, focus = null }) {
   // the page would move the keyboard onto a detached node.
   // The first act the toolbar shows: *Hang…* is there but hidden while the
   // work is kept off every wall, which an archive and a restore leave as it was.
-  const shown = [page.hang, restoring, page.add].find((control) => control && !control.hidden);
+  const shown = [page.hang, restoring, page.add].find((control) => control && !control.hidden && !control.disabled);
   const target = focus === "primary" ? shown : focus === "more" ? page.more.querySelector("button") : null;
   if (target && document.contains(target)) target.focus();
+}
+
+/* Where the work came from and what has happened to it: the Get it was accepted
+ * from (`WorkDetailOut.get`, null for a work that came another way or before the
+ * log of events was kept) and the work's own History, `GET /api/history?artwork_id=`
+ * (so "when was this hung, and where did it come from" is
+ * answerable from the work). The History row is always there: a held work has
+ * a record of events, and an empty one says so on its own page. */
+function provenance(detail) {
+  const { work, get } = detail;
+  return [
+    [
+      "Came from",
+      get
+        ? el("span", {}, [
+            link({ view: "get", id: get.run_id }, { class: "link", text: "Its Get", "aria-label": `Open the Get ${work.title} came from` }),
+            ` · accepted ${dated(get.accepted_at)}`,
+          ])
+        : null,
+    ],
+    ["History", link({ view: "history", params: { artwork_id: work.artwork_id } }, { class: "link", text: "What has happened to it" })],
+  ];
 }
 
 /* The one line of facts under the title, as a museum label begins: who made it
@@ -770,7 +809,7 @@ function recordPanels(detail, generation, where) {
 
   panels.push(
     el("div", { class: "panel" }, [
-      el("h2", { text: "Master image" }),
+      el("h2", { text: "Picture" }),
       detail.original
         ? facts([
             // Where it lies and what it hashes to are for whoever is debugging
@@ -782,7 +821,7 @@ function recordPanels(detail, generation, where) {
           ])
         : detail.acquisition
           ? null
-          : el("p", { class: "muted", text: "No master image has been acquired for this work yet." }),
+          : el("p", { class: "muted", text: "This work has no picture yet." }),
       // Where the work stands in the acquisition queue, while it owes one: a
       // work held with no image is queued, fetching, failed or paused, and a
       // page that only said "not acquired yet" read the same in every case.
@@ -820,7 +859,7 @@ function recordPanels(detail, generation, where) {
       el("h2", { text: "What has been rendered" }),
       detail.renditions.length
         ? table(
-            "A rendition is stale when the master it was made from is no longer the master this work holds.",
+            "A rendition is stale when the picture it was made from is no longer the picture this work holds.",
             ["Kind", "Target", "File", "State"],
             detail.renditions.map((r) => [
               r.kind,
@@ -989,7 +1028,7 @@ function paintStrip(page, { said = "" } = {}) {
         }),
       ])
     : null;
-  if (page.hang) page.hang.hidden = Boolean(kept);
+  if (page.hangSlot) page.hangSlot.hidden = Boolean(kept);
 
   const status = el("p", { class: "strip-said", role: "status" });
   fill(strip, facts(lines), keptLine, status);
@@ -1008,60 +1047,18 @@ async function refreshStrip(page, said, focus) {
   if (focus && !focus.hidden) focus.focus();
 }
 
-/* *Hang…*: the walls are read when it is pressed, never from an earlier paint,
- * since what hangs on each is part of the question. With one wall the question
- * is asked directly, since a choice of one is not a choice; with several, a
- * dialog offers each, and the one pressed is asked about. */
-async function chooseWall(control, page) {
+/* *Hang…*: the selection's own question (`core/selection.js` `hangOnAWall`: the
+ * walls read when it is pressed, one asked directly, several offered in a
+ * dialog, none said) asked of this one work, which is the same sentence for a
+ * selection of one. What reached the wall is said after it: the build names a
+ * work that was hung and cannot be shown yet, and why, which a curator should
+ * hear now rather than notice at the wall. */
+function chooseWall(control, page) {
   const { work } = page;
-  let walls = null;
-  const read = await attempt(control, `hang ${work.title}`, async () => {
-    walls = (await api("/api/walls")).walls;
-  });
-  if (!read) return;
-  if (walls.length === 1) {
-    await hangOn(control, walls[0], page);
-    return;
-  }
-  if (!walls.length) {
-    openPanel({ title: `Hang ${work.title}`, lead: "There is no wall to hang it on yet." });
-    return;
-  }
-  const panel = openPanel({
-    title: `Hang ${work.title} on…`,
-    body: [
-      el(
-        "div",
-        { class: "stack wall-choices" },
-        walls.map((wall) =>
-          el("button", {
-            class: "action quiet",
-            type: "button",
-            text: wall.name,
-            // The choice closes first, so the question that follows hands the
-            // keyboard back to *Hang…*, not to a dialog that is gone.
-            onclick: () => {
-              panel.close();
-              hangOn(control, wall, page);
-            },
-          }),
-        ),
-      ),
-    ],
-    closeLabel: "Cancel",
-  });
-}
-
-/* Ask, hang, and say what reached the wall: the build names a work that was
- * hung and cannot be shown yet, and why, which a curator should hear now rather
- * than notice at the wall. */
-async function hangOn(control, wall, page) {
-  const { work } = page;
-  await hangSelection({
+  return hangOnAWall({
     control,
     artworkIds: [work.artwork_id],
     title: work.title,
-    wall,
     then: async (build) => {
       const left = build.exclusions.find((exclusion) => exclusion.artwork_id === work.artwork_id);
       const said = left ? `Hung on ${build.wall_name}, but it cannot be shown yet: ${left.detail}` : `Hung on ${build.wall_name}.`;
@@ -1110,7 +1107,7 @@ async function allowAgain(control, page) {
   });
 }
 
-/* Said after the undo, in the words `art_theme(action='allow_again')` uses, so
+/* Said after the undo, in the words `art_display(action='allow_again')` uses, so
  * an agent and a click are told one thing about when the work returns. */
 const ALLOWED_AGAIN = RESTORE_CONSEQUENCE;
 
@@ -1214,7 +1211,7 @@ async function wallsShowing(artworkId) {
  * *different* themes, so it cannot say "that theme". */
 function wallConsequence(names) {
   if (!names.length) return "";
-  const walls = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const walls = listed(names);
   const showing = names.length === 1 ? "is showing" : "are showing";
   const losing = names.length === 1 ? "loses" : "lose";
   // Now, not at the next hang: Programming takes an archived work off every

@@ -62,6 +62,7 @@ from arrt.library.sources import (
     ImageSearchFailure,
     ImageService,
     ItemId,
+    OutgoingRequest,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -69,6 +70,7 @@ from arrt.library.sources import (
     SourceContext,
     SourceParts,
     SourcePlugin,
+    TellFetch,
     manifest_images,
     manifest_metadata,
 )
@@ -361,8 +363,8 @@ class YaleFinder:
             if ref is not None:
                 objects.setdefault(ref, page)
         found: list[FoundImage] = []
-        for ref, page in list(objects.items())[:_RESULT_LIMIT]:
-            image = self._image(ref, page=page)
+        for ref, spelt in list(objects.items())[:_RESULT_LIMIT]:
+            image = self._image(ref, page=spelt)
             if image is not None:
                 found.append(image)
         return found
@@ -428,13 +430,45 @@ def _create(context: SourceContext) -> SourceParts:
     no way to find a work, so it offers its reader alone and is not listed as
     an image source; the rows it found before still read.
     """
-    reader = YaleReader(user_agent=context.user_agent)
+    # Both parts on the host's transport, so whatever this plugin reads is told
+    # as its label says (`tells`).
+    reader = YaleReader(user_agent=context.user_agent, transport=context.transport)
     if context.registry is None:
         return SourceParts(reader=reader)
-    finder = YaleFinder(user_agent=context.user_agent, registry=context.registry, preview_max_bytes=context.preview_max_bytes)
+    finder = YaleFinder(
+        user_agent=context.user_agent,
+        registry=context.registry,
+        transport=context.transport,
+        preview_max_bytes=context.preview_max_bytes,
+    )
     return SourceParts(finder=finder, reader=reader)
+
+
+#: One object's manifest, which is the record this plugin reads: `/<museum>/obj/<number>`.
+_MANIFEST_PATH: Final[re.Pattern[str]] = re.compile(r"/(?:yuag|ycba)/obj/[1-9]\d{0,9}")
+
+
+def tells(request: OutgoingRequest) -> TellFetch | None:
+    """Which requests Heresay is told of: one object's manifest, and nothing else.
+
+    **A GET of one object's IIIF manifest** is the museum's own record of the
+    object (`world`), the document this plugin reads its title, maker and rights
+    from; its address names the museum and the object, and none of the words a
+    curator or a run supplied. An image service's `info.json` describes an
+    image, not the object, and the images are not text, so neither is told. This
+    plugin searches nothing: it finds a work through its Wikidata item.
+    """
+    if request.method != "GET":
+        return None
+    try:
+        parts = urlsplit(request.url)
+    except ValueError:
+        return None
+    if parts.scheme != "https" or parts.hostname != _MANIFEST_HOST or parts.query:
+        return None
+    return TellFetch(audience="world") if _MANIFEST_PATH.fullmatch(parts.path) else None
 
 
 #: What the `yale` entry point names. Written for interface major 1 as a literal,
 #: as a plugin outside this repository would write it.
-PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims)
+PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims, tells=tells)

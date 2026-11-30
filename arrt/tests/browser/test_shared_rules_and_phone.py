@@ -1,7 +1,6 @@
 """The shared rules a page is laid out by, and the pages at a phone's width.
 
-The second UX walk (`ux-review-2026-10.md` findings 36 and 40, 41 and 45; #360
-and #357) found rows, gaps and type drifting in a few shared rules, not page by
+Rows, gaps and type go wrong in a few shared rules, not page by
 page: a row aligning text to its button's bottom edge, a tile's title taking a
 heading's margin inside a panel, its badge floating to the next row's picture,
 three gaps under a page's name, every quiet act gilt in dark, prose running the
@@ -10,12 +9,11 @@ the open drawer covered its own Menu button, Artworks put its toolbar before
 any picture, and Clients' tables overflowed and wrapped identifiers mid-word.
 
 Measured, not looked at: each test reads the geometry or the computed style the
-finding was about.
+rule is about.
 """
 
 import json
 import sys
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -25,10 +23,13 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from playwright.sync_api import expect
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 import ux_walk  # tools/ is not a package; the path is inserted above
 
+from arrt import clock as ambient
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
 
 ROUTES = ux_walk.declared_routes(ux_walk.APP_JS.read_text(encoding="utf-8"))
@@ -277,8 +278,8 @@ def test_on_a_phone_the_open_drawer_leaves_menu_to_close_it(ui):
     menu = ui.page.locator(".menu-button")
     menu.click()
     ui.page.wait_for_selector("nav.sidebar[data-open]")
-    assert menu.is_visible()
-    box = menu.bounding_box()
+    expect(menu).to_be_visible()
+    box = menu.bounding_box()  # one-shot: geometry, measured with the drawer open and the button drawn
     on_top = ui.page.evaluate(
         "([x, y]) => document.elementFromPoint(x, y).closest('.menu-button') !== null",
         [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2],
@@ -300,7 +301,9 @@ def test_on_a_phone_artworks_shows_a_picture_in_the_first_screen(ui, service, se
     ui.page.wait_for_selector(".rails .facet-option")
     first = ui.page.locator("ul.grid li.card .card-image").first
     first.wait_for()
-    assert first.bounding_box()["y"] < PHONE["height"] - 200, "the first picture starts below the fold"
+    expect(first).to_be_visible()
+    top = first.bounding_box()["y"]  # one-shot: geometry, measured once the picture's box is drawn
+    assert top < PHONE["height"] - 200, "the first picture starts below the fold"
 
 
 def test_on_a_phone_the_filter_rail_shows_that_it_scrolls(ui, service):
@@ -326,8 +329,9 @@ def test_on_a_phone_the_players_table_fits_and_keeps_its_names_whole(ui, service
     size never break across lines: *HDMI 1* split from its number reads as two
     things. The ports themselves are no longer shown (§ Vocabulary)."""
     hall = services.clients.add_client(name="Hall Pi")
+    services.access.issue(hall.id)
     reported = {
-        "reported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "reported_at": ambient.now().isoformat(timespec="seconds"),
         "outputs": [
             {"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]},
             {"name": "hdmi-a-2", "kind": "framebuffer", "connected": False, "screen": None},
@@ -445,7 +449,7 @@ def test_a_sub_heading_after_a_list_stands_clear_of_it(ui):
 def test_ask_offers_start_over_only_once_something_has_been_said(ui):
     ui.open("#discover")
     ui.page.wait_for_selector("#ask-words")
-    assert ui.page.locator("#view button:text-is('Start over')").is_hidden()
+    expect(ui.page.locator("#view button:text-is('Start over')")).to_be_hidden()
 
 
 def test_the_sidebars_budget_line_starts_on_the_navs_glyph_line(ui):

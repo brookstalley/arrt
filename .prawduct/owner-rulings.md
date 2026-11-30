@@ -4,6 +4,417 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-30: Arrt's first production send to Heresay is approved (#451)
+
+Heresay's session relayed that the owner had told it "Yes approved" to Arrt's first production send, recorded in
+Heresay's rulings for `pd_35`. Asked here to confirm it, the owner: "Yes confirmed". Read as approval of the first
+send, and nothing more: it does not skip the plan's steps before it (`build-plan-hearsay-tell.md` § Governance
+Checkpoints, "Before the first send"): the branch's review, the PR and merge, a release and a deploy, each asked for,
+and the owner reading a real `python -m arrt heresay --show` on the NAS before setting the four `HERESAY_*` variables
+in the private deployment config.
+
+## 2026-11-29: a stopped Heresay sender is a trouble in the top bar (#451)
+
+Asked "Should a stopped Heresay sender also raise a warning in the top bar? Right now it shows only in the Status
+panel", with the builder recommending leaving it until the first send, the owner: "1 yes". Read as yes to the question:
+a sender that has stopped (nothing more is sent until the operator acts) is a trouble the top bar and the System badge
+count, linking to Status, not only a sentence in its panel. A sender waiting to try again is not one. Where it landed:
+the plan's Goals, 2026-11-29, and `HealthReading.troubles`.
+
+## 2026-11-29: this session lands audit wave 3
+
+Told that wave 3's coordinator session is gone, with Chunk 85 part-done and Chunk 86 not begun, and asked whether this
+session takes over landing it, the owner: "Yes to your recommendations, there is no other arrt session". So this
+session finishes Chunk 85 through a delegate, merges the Chunk 80 follow-up and Chunk 85, merges `develop` in (the
+test-advice work, #456), runs Chunk 86's checks and the cumulative review, and opens and merges the pull request into
+`develop` once CI is green and the review is clean. Chunk 81's Q1 part and Chunk 84 (Q3) move to the next plan, as
+Chunk 85's brief says, since neither question is answered.
+## 2026-11-29: Chunk 04 of the Heresay plan waits for audit Wave 3 (#451)
+
+Asked whether Chunk 04 (the sender, its configuration and the health line) should wait for audit Wave 3 to land in
+`develop`, since it edits `config.py` and the settings service Wave 3 rewrites, the owner: "Yes to your recs". So Wave 3
+lands in `develop` first; then `develop` is merged into `feat/hearsay-tell`, Chunk 03's wiring is finished, and Chunk 04
+is built against Wave 3's settings. Where it landed: the plan's Goals, 2026-11-29.
+
+## 2026-11-29: Wikidata's SPARQL waits for Heresay to keep a request's body (#451)
+
+Asked whether to leave the registry's SPARQL untold until Heresay can keep a request's body with its answer, or to have
+the registry GET the queries that fit a URL, the owner: "Yes agree on wait, please make sure heresay has that as a
+backlog item". So the registry's SPARQL POSTs stay untold (`arrt.library.heresay.registry.tells`), and Heresay's backlog
+holds the request (brookstalley/hearsay#124). Where it landed: the 2026-11-29 lines under Goals in
+`.prawduct/artifacts/archive/build-plan-hearsay-tell.md`.
+
+## 2026-11-29: testament's cache advice, two more rulings
+
+Put to the owner after the second round of the test-advice work left two causes:
+
+1. **`build_large_catalogue`** (`arrt/tests/conftest.py`) draws its corpus from a seeded random stream, which earlier
+   measurements were made on. Asked whether to freeze it as a data file so its tests can be cached without changing the
+   corpus, the owner: "Yes". The corpus is generated once by the current code and committed, and the fixture reads it.
+2. **The hypothesis property tests**, whose clock and random reads are hypothesis's own. Asked whether to declare them
+   expected rather than run them derandomized, the owner: "Yes". They are declared expected in testament's
+   configuration, with the reason beside them, and keep hypothesis's search.
+
+## 2026-11-29: testament's cache advice, four rulings
+
+Put to the owner after the test-advice work (`.prawduct/artifacts/build-plan-test-advice.md`) left four kinds of
+cause unfixed. The owner, in their words:
+
+1. **Shuffled walls:** "Tests should find a way to use a deterministic, cacheable approach here. We can accept a slight
+   risk that a truly random order will perform differently than a fixed test-only frozen set (or whatever the right
+   solution is)." So the suite replaces the shuffle's random source through the owner it already replaces for the
+   clock and ids, and a test's shuffled order may differ from the order a deployed wall plays.
+2. **The tile-fetch tests that start a stand-in child process:** "We should only test unique capabilities of the
+   wrapper and service... if we're testing the same thing 22 times in a row, that's painful. Agree we do need
+   integration tests but let's get crisp on what each test is really testing, and not make them heavier or more
+   repetitive than they need to be." So each of those tests is held to the one capability it alone checks; a
+   capability of the service alone is tested without the child, and the real child stays only where the wrapper and
+   the service together are the subject.
+3. **The guards' read of the checkout's own git index** (`tests/repository.py`): "Yes declare." It is declared
+   expected in testament's configuration.
+4. **Causes whose subject is a process** (Playwright's internals, the image suite's docker build, the wheel builds,
+   the tests that prove a real command line or client process): "Yes, leave as is and declare." Left as they are, and
+   declared expected.
+
+## 2026-11-29: Arrt uses Heresay's current client, and Arrt's names follow the rename (#451)
+
+Hearsay was renamed Heresay on 2026-11-29 as a hard cutover, with no old name kept on
+the wire, so `hearsay-client` 0.2.1 can no longer reach production (relayed by
+Heresay's coordinating session the same day). Three answers from the owner:
+
+1. **Arrt uses the current Heresay client.** The owner: "replace with 'current
+   heresay client'... we can't keep updating rulings for each new version". This
+   replaces 2026-11-26 item 5 below. Arrt pins the client by commit, as Heresay asks of
+   consumers, and moving the pin to Heresay's newest release needs no new ruling. On
+   2026-11-29 that release was `heresay-client` 0.8.0, contract 1.7.
+2. **Arrt's own names follow the rename.** The module, the queue, the command and the
+   queue's directory under `ART_ROOT` are called Heresay. The owner: "Yes rename".
+3. **The move to the current client comes before Chunk 02 (searches).** The owner:
+   "Yes do now".
+
+## 2026-11-26: the Art Institute's reader asks for the whole record (#451)
+
+Building Chunk 01, a live read of object 27992 showed that the reader asked the
+museum for `fields=id,image_id`, so the record told to Hearsay would be two ids
+and a licence block. The advisor recommended asking for the whole record, still
+one GET. The owner: "yes agreed on asking for the whole record". Where it
+landed: `ArticReader.read` in `arrt/src/arrt/library/sources/artic.py`, and
+`build-plan-hearsay-tell.md` § Goals, decisions made mid-build.
+
+## 2026-11-26: what Hearsay takes from Arrt, and for how long (relayed)
+
+Ruled in Hearsay's session, where the owner said "yes to all the recommendations"
+of Hearsay's contributor proposal (Hearsay's private `hearsay:docs/decisions/contributors.md`).
+Hearsay's session relayed the parts that bind Arrt on 2026-11-26. The owner's own
+words are in that file; ask Hearsay's session for a section.
+
+1. **Arrt keeps each body it sends**, and replays them after a production reset of
+   Hearsay, until Hearsay's data is kept for good. `build-plan-hearsay-tell.md`'s
+   queue keeps sent items for this, with a replay command.
+2. **Arrt's judgements wait.** "Record R is, or isn't, work W" waits until a
+   product's own statements resolve through curated schemes (Hearsay #47).
+3. **What goes is museum records and what discovery learns, and nothing else.** The
+   household's intents, rationales, verdicts and taste never go. For searches, the
+   owner confirmed the line in their own words the same day, relayed by Hearsay's
+   session: "agreed -- query and response are fine. your line is exactly right."
+   Arrt tells the query exactly as the museum received it, and the museum's
+   response. Why the search was asked is never told.
+4. **"Keep only until after the demo" means keep-only.** Hearsay keeps what it is
+   told and deletes nothing afterwards.
+5. **The client is `hearsay-client` 0.2.1** (`1cc664d1`): 0.2.0 plus `py.typed`, for
+   contract 1.1. *Replaced 2026-11-29 (above): Arrt uses the current Heresay client.*
+
+On Hearsay's side: each mapping lists the products whose fetches it reads, approved
+with the mapping, and a museum mapping will name `arrt`. Registering a product stays
+an operator step.
+## 2026-11-25: how Arrt tells Hearsay (#451)
+
+Three recommendations put to the owner while #451's requirements were written, after
+Hearsay's session had answered the intake questions (size, Wikidata, readers, the
+Art Institute's search). The owner: "yes to all recommendations". As ruled:
+
+1. **One copy point, in the host, and a label per plugin.** The code that loads and
+   calls source plugins hands each one an HTTP layer that copies the text documents
+   it reads into a queue on disk, and records each search where the host calls the
+   plugin. Each plugin declares which of its requests are records and which carry
+   Arrt's own query; an unlabelled request is never told. Chosen over a tell written
+   into each plugin's fetch code, so a new in-tree plugin is covered by the same
+   mechanism. Cost accepted: a third-party plugin that does not use the host's HTTP
+   layer is not told.
+2. **The queue fills before anything is sent.** Sending stays off until the owner has
+   looked at what is queued and turned it on. This is how "the first send takes the
+   owner's approval" is met.
+3. **No backfill in the first plan.** Arrt kept no museum documents, so Hearsay
+   starts with what Arrt fetches from now on. Refetching the Library's records for
+   Hearsay is a backlog item of its own.
+
+## 2026-11-25: Arrt contributes to Hearsay's knowledge graph
+
+Asked what Arrt should contribute to Hearsay (the owner's attributed claim store),
+the owner: "Yes museum records, as well as any learnings from the agentic discovery
+path". As ruled:
+
+1. **Museum records.** The museum documents Arrt fetches become a source Hearsay
+   keeps, read into world claims by a mapping per museum that the owner approves.
+2. **What discovery learns.** Phase 1's proposed works, phase 2's judgement that a
+   museum record is or is not the requested work, and what each provider's search
+   returned, told to Hearsay as Arrt's own attributed statements.
+
+**Timing, the same day.** Hearsay's session proposed taking Arrt after its music
+demo's current part ships. The owner declined: "we need to start contributing soon,
+but the full stack may not accept or process our data until post-demo". So Arrt
+starts telling Hearsay what it fetches and judges soon, and Hearsay may only keep it
+(no mapping, no art vocabulary) until after the demo. The intake shape is still
+Hearsay's to name, and anything leaving the machine still takes the owner's approval.
+## 2026-11-25: contract-v1.3.0 may be cut during wave 3
+
+Asked once the Player's wave-3 phases 1 to 3 were integrated, because the Player plan's
+Chunks 07 and 08 move its pin to 1.3.0 and wait for the tag, and the plan has the owner approve
+a contract tag (it cites a 2026-11-13 ruling for that, which this file's 2026-11-13 entry does not
+state; asked either way). The advisor recommended cutting `contract-v1.3.0` on the server's
+`fix/audit-wave-3` head once Chunks 72, 88 and 89 are merged, after confirming nothing has
+changed `contract/` since Chunk 87. The owner: "yes please on your recommendations". As ruled:
+the advisor cuts and pushes that tag on that head under that condition, and
+`build-plan-audit-wave-3.md`'s Chunk 82 freezes 1.3.0 from it. The tag sits on a commit of the
+integration branch, which a true merge into `develop` keeps in its history.
+
+## 2026-11-25: five answers while wave 3 was being integrated
+
+Seven questions stood at the end of the reports while `build-plan-audit-wave-3.md` was being
+integrated, five of them with the advisor's recommendation. The owner: "yes to all
+recommendations". The two without one stay open: whether the Player's once-a-minute status
+poll keeps a sleeping television's network awake or shows anything (to be seen at a set), and
+the two wave-2 questions (whether to amend the four norm texts, and which household settings
+are set where; that plan's Chunks 81 and 84). As ruled:
+
+1. **Contract 1.3.0's two narrowings are ratified as bounded exceptions to "a minor
+   version only adds".** A Player's report (the client heartbeat) names at most 32 outputs
+   and at most 32 label outputs, and a feed that lists the same staging entry twice is
+   refused, where 1.2.0 accepted both. *(Corrected 2026-11-29: this first put the cap on a
+   feed; the contract and the code put it on the report, `MAX_OUTPUTS_PER_REPORT`.)*
+   The home is `player-contract.md` § Releases; the tag waits for nothing else from the
+   owner.
+2. **Before any Player deploy, the costs of "remove only what it recorded uploading" are
+   accepted.** Pictures an older Player uploaded without recording them stay on the
+   television until a person deletes them. Rolling back to the Player release before
+   schema 5 brings back that release's sweep, which clears the household's own pictures,
+   so **a Player rollback across that release needs the owner's say-so each time**.
+   Recorded in Arrt Player's `owner-rulings.md` under the same date, which is its home.
+3. **MCP keeps "run" in its names; every sentence a person reads says "Get".** `run_id`,
+   `list_runs` and the action names stay, because changing them would break every MCP
+   client a second time; a sentence the server writes that reaches a screen, or a refusal
+   an agent relays to a person, says "Get".
+4. **The strings that say "your library" stay as they are.** About thirty sentences say
+   "your library" or "In your library" in lower case; they are not capitalised.
+5. **The delegate-verification norm keeps "runs all five".** There are six suites; the
+   sixth, `image`, runs only on a run signed with the owner's secret, which neither CI nor
+   a delegate's run holds. `project-preferences.md` `## Workflow`, `Delegate verification`,
+   is unchanged.
+
+## 2026-11-20: six answers while part 2b was finishing
+
+Six questions stood, each with the advisor's recommendation, at the end of every report
+while part 2b (`build-plan-audit-wave-2b.md`) was being integrated. The owner: "Yes to all
+recommendations, you can do the grant". As ruled:
+
+1. **This project may use the pool's host executor, and the advisor may grant it.** Asked so
+   that the server image's test stage can run on the pool, outside a container, at no cost
+   in GitHub's minutes. Granted the same day: the pool's allowlist now gives this project
+   the container and the host executors. What it permits is this repository's tests
+   running image builds directly on a runner. Built in that plan as Chunk 65; until it
+   lands, the image's test stage is still first met at a pull request into `main`.
+2. **A wall may keep its first picture up to one interval longer when a neighbour is
+   refused.** The schedule fix lines a republished wall up with the wall built just
+   before it; when a same-pace neighbour is refused, the wall acted on is built against
+   that neighbour's published schedule. Accepted as built.
+3. **One scratch pull request, once, at the end of part 2b**, to see the reworked CI
+   fallback run on GitHub's runner. It is closed unmerged. This is the one exception the
+   same day's ruling on CI's minutes allows itself here.
+4. **MCP keeps the new tool `art_spend`.** It adds one entry to every client's tool
+   listing; the Spend history is not discovery, and `art_discovery`'s description was at
+   the client's limit.
+5. **The periodic reconcile of feeds may make an act wait, once per half hour, until its
+   lookups are batched.** Measured in-process on one machine with nothing to fix: about
+   0.4 s at 2,000 works and 1.1 to 2.5 s at 5,000, the store's lock held throughout,
+   and longer on the deployment's slower machine. Batching the lookups is a third part's.
+6. **The delegate-verification policy's count is corrected.** `project-preferences.md`
+   `## Workflow`, `Delegate verification`, said a change to `contract/` "runs all four"
+   suites; there are five since the real-Player suite. The norm's text now says five.
+   This is a count brought up to date, and changes nothing else the policy says.
+
+## 2026-11-20: an agent may post its measurements on the issue it is working
+
+A build delegate working a flaky test (#442) posted what it had measured as a comment on
+that issue, unasked. The advisor asked whether that is wanted, recommending "allowing it
+for measurements on an issue the chunk is working, and nothing else". The owner: "Yes to
+2". As ruled: an agent may comment on a GitHub issue when the issue is the one its own
+work is settling and the comment is what it measured or established (what was run, what
+was seen, what was ruled out). It opens, closes, labels and edits no issue on its own,
+comments on no other issue, and writes nothing there that this public repository's rule
+keeps out of a tracked file (no network address, hostname or username) and no attribution
+line. Closing an issue stays the merge's act.
+
+## 2026-11-20: a hang can be started from Walls; hanging for a duration waits
+
+Asked while part 2b was being built (question 2 of the wave's decisions: hanging for a
+duration, and a wall-side way to hang chosen works). The advisor recommended yes to starting
+a hang from the Walls screen, "it's where you look when deciding what a wall shows", and
+deferring durations "until you've used the rest". The owner: "Yes to your recommendations".
+As ruled:
+
+1. **Walls gains a way to hang chosen works on a wall.** A wall's *Hanging* picker, which
+   today offers only themes, also offers choosing works: it opens Artworks selecting for
+   that wall, and the selection's *Hang…* (built in `build-plan-audit-wave-2b.md`'s Chunk
+   34) hangs them there. Built in this plan as Chunk 57.
+2. **Hanging for a duration is not built now.** A hang still lasts until it is changed. It
+   is a persisted format (what "before" is when two hangs overlap, what a delete does to
+   it), so when it is built it is designed from its consumers' questions in a plan of its
+   own. `user-scenarios.md`'s scenario of a day or two outside the household's taste stays
+   unmet until then, and the records say so.
+
+## 2026-11-20: CI is kept small, tests run on the pool first, and CI makes no paid call
+
+Asked while part 2b was being built (which pool runners may run this repository, and what
+ceiling the CI's model key should have). The owner: "All runners are fine. We should
+minimize CI and prioritize local tests. We are almost out of ci minutes. The pool has six
+runners, not one. Ci should not make paid calls". As ruled:
+
+1. **Every runner of the pool may run this repository's tests.** The advisor's question
+   assumed one runner; the pool has six.
+2. **CI is kept small, and tests run from the machine doing the work come first.** A pull
+   request's evidence is the pool run made before it is opened (`testament run`, `AGENTS.md`
+   § Running tests); CI confirms that run, it is not where a change is first tested.
+   GitHub's runner minutes are nearly spent, so nothing adds work to GitHub's runners, and
+   work that runs there today is moved to the pool or to pull requests into `main` where it
+   can be. This sharpens the 2026-11-18 ruling below (no heavy builds on GitHub's runners);
+   it does not withdraw ruling 4 of 2026-11-19 (an outage must not block a merge): the
+   fallback stays, and costs minutes only while the pool cannot answer.
+3. **CI makes no paid call.** No workflow holds a model key or reaches a paid service;
+   probes and evaluations that cost money are run by hand (`live_api`, `llm_eval`). That
+   answers the standing question on the drift probes that need a key (#150): they are not
+   CI's.
+
+What it changes in `build-plan-audit-wave-2b.md`: the real-Player suite (Chunk 29) runs on
+the pool and the fallback leaves it out by name; a chunk added the same day (56) takes the
+image's test stage off GitHub's runner for ordinary pull requests.
+
+## 2026-11-19: during wave 2 of the audit fixes, two rulings
+
+Asked while part 2a's pull request (#446) was in its checks. The owner: "The testament
+endpoints are public knowledge, not secrets. Other than that, yes to recommendations".
+
+1. **The test pool's endpoints are public, not secrets.** The advisor had recommended
+   turning the workflow's console and coordinator addresses from repository variables
+   into secrets, because they print in the public Actions log of every run. Declined:
+   they are public knowledge. They stay variables, and their appearing in a workflow log
+   is not an exposure. This does not widen the repository's own rule: tracked files still
+   carry no network address, hostname or username (`CLAUDE.md`, the hygiene guard).
+2. **Arrt Player removes from a television only the pictures it recorded uploading**, in
+   a later wave. Today it clears every uploaded picture it cannot account for on a set
+   (`arrt-player`'s `security-model.md` § What it does to the television), so a Frame
+   address that points at another television clears that set's uploads, the household's
+   own included. Now that the Player's store records which set its bindings were made on,
+   it can keep a record of its own uploads per set and leave everything else alone. Not
+   built in wave 2, which ships the recorded behaviour unchanged; it goes in the next
+   Arrt Player plan, with what replaces the orphan sweep's job of cleaning up after a
+   failed upload. Recorded here because the question was asked in this repository's
+   session; the Player's own rulings file takes a pointer when that plan is cut.
+
+## 2026-11-19: after wave 1 of the audit fixes, ten rulings
+
+Asked at the end of wave 1 (`build-plan-audit-wave-1.md`, merged as #445), each with
+the advisor's recommendation. The owner: "Yes to all of your recommendations except
+the root ownership in number 7", and a qualification on number 8. As ruled:
+
+1. **Theme, not playlist, wherever a person reads.** The contract's `playlist`
+   field keeps its name until the contract's next breaking version.
+2. **The household's holdings are the Library; the screen is Artworks.** The other
+   names (collection, catalogue) leave what a person reads.
+3. **The MCP surface may break, once.** `work_id` becomes `artwork_id` in wall
+   outputs and the acts on a wall are gathered into one tool, in one release,
+   announced in the change record.
+4. **CI is required to merge on `develop` and `main`, in all three repositories,
+   once the pool has a fallback.** The fallback comes first: an outage of the pool
+   must not block every merge.
+5. **The API-drift alarm's blocked probes are marked known-blocked**, so a real
+   drift shows again. They are not each investigated by hand.
+6. **Five calls made in wave 1 are confirmed:** "copy for the walls" is the
+   household's word for the presentation master; Select stands last on a list
+   screen's toolbar, on the right; the `.local` name the Player's settings page and
+   its tests use is an example, not a real host; a guesser with
+   two addresses can hold a device that has never signed in out of a Player's
+   settings page for as long as the guessing continues; a "database is locked"
+   error pauses the acquisition queue and is not counted against the work.
+7. **Not now: the Player's code owned by root with `ProtectSystem=strict`.**
+   "That's just too heavy for right now. We may do that eventually, but not yet."
+   mpv goes on running as the service account, able to read its settings; the
+   sandboxing wave 1 added stands as it is.
+8. **One label panel per Player is the recorded limit for now, and nothing may be
+   designed that closes off several.** "I'm fine recording one label panel per
+   player right now, but we shouldn't design anything that precludes having
+   multiple labels, just as we don't prevent having multiple displays per player.
+   In the future, there may be players that only do labels and might have multiple.
+   We don't have to build that right now, but let's make sure we aren't closing off
+   that path." So: a label is an output a Player has zero or more of, as a display
+   is; a Player with labels and no display is a shape the contract, the server's
+   records and the Player's configuration must be able to describe; what is built
+   today may assume one.
+
+9. **A Library/Programming split is not a requirement now.** Asked how media would
+   be authorised after such a split (the contract promises a Player would not
+   change; media is authorised by Programming's client tokens today), the owner:
+   "Let's not worry about library and programming split. Right now, it's not a
+   requirement." So the store split (`re-architecture.md` § Seam 1, rule 3; #216)
+   has no wave and is not built toward; the seam rules already built and guarded
+   (one-way imports through the facade, events after commit, reconciliation at
+   start, the count of foreign keys crossing the seam) stand as they are, because
+   they cost nothing to keep; and a sentence that promises what a split would or
+   would not require of a Player describes a future nobody is building.
+10. **WAL mode for the catalogue is the builder's judgement.** "For WAL, please use
+    your judgment." The judgement, the coordinator's and not the owner's: stay on
+    the rollback journal for now (`build-plan-audit-wave-2.md` records it and what
+    would reopen it).
+
+Earlier the same day, at the audit's close: the provider keys are temporary and
+are not rotated ("don't sweat the keys"); the commits in public history that carry
+private addresses are left alone for now ("leave commits alone, later we can get
+that").
+
+## 2026-11-18: CI runs on testament's pool, and no heavy builds on GitHub's runners
+
+The owner, asked whether CI does too much: "please also check that we're not doing
+too much in ci -- we should be using testament where possible and not doing heavy
+builds. we keep running out of github actions minutes. I can get you a testament ci
+token if we don't have one alread". They then created the CI key `arrt-ci-github`;
+it is the `TESTAMENT_KEY` secret, and its coordinator the `TESTAMENT_COORDINATOR`
+variable. This supersedes the 2026-10-06 ruling that sharded the browser suite
+across four Actions jobs, and `build-plan-server-image.md`'s decision to build the
+image on every pull request. Where it landed: `build-plan-ci-on-testament.md`.
+
+## 2026-11-18: agentic patterns, four recommendations and a stopgap for #217
+
+The advisor proposed four changes to how agents build here and a stopgap for the
+stalled accessibility transition. The owner replied "yes to all recommendations":
+
+1. Record the delegation policy in `project-preferences.md` § Workflow
+   (`Delegation`, `Delegate verification`). It includes the two lessons of the
+   #435/#374 cycle: plan deliverables are full repo-relative paths checked before
+   dispatch, and a delegate returns proof that each new check fails on the unfixed
+   code.
+2. Turn the "a check that cannot fail" lesson into that required evidence, then
+   compact `.claude/rules/learnings/core.md`, where it appears as several rules.
+3. File the unfiled flaky browser tests and fix #432.
+4. Move test-suite detail out of `CLAUDE.md` into `docs/testing.md`.
+5. Record a stopgap, bounded at 60 days, on `accessibility-spec.md`'s
+   in-transition norm, whose tracking item #217 has not moved since 2026-10-05.
+
+Added by the owner the same day, mid-build: "for delegation please also capture
+that subagents must never run heavy integration tests -- they run feature tests, and
+the cooridnating agent or a dedicated integration subagent mainatin an integration
+branch and are smart about testing proportionally". It is in `Delegate verification`.
+
+Where each landed: `build-plan-agentic-patterns.md`.
+
 ## 2026-11-13: heartbeat minor 5, `capabilities.media` (#424, contract-v1.1.0)
 
 The owner confirmed all four decisions

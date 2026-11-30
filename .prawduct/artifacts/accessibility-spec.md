@@ -71,6 +71,13 @@ decision to record rather than something to sync the prose to.
    `re-architecture.md` § Player outputs (wave 6+). Since 2026-10-02 an HDMI wall
    shows no label at all, which conforms but brings the caption surface nearer. **Retroactivity:**
    none needed: the only built surface already conforms.
+
+   **Stopgap:** recorded 2026-11-18, expires 2027-01-17. `[DECISION: the transition
+   stands still while #217 waits on design, and no caption surface is built in the
+   meantime | the norm's why, a reader at standing distance, is not at risk while
+   no surface but the conforming panel exists; the risk is a caption built without
+   the floor, and this bound brings #217 back before anyone is likely to build one |
+   the owner ruled on 2026-11-18 (owner-rulings.md); user can veto/override]`
 2. **WCAG 2.1 AA on the curation browser, and colour is never the sole carrier of
    state.** Ratified; the decision it implements is
    `design_decisions.accessibility_approach`.
@@ -1059,17 +1066,10 @@ retired. Geometry arrives as a parameter; `arrt-player:src/arrt_player/config.py
 is a configuration, not a fault** — which matters here because a household adding a
 display without a panel must not read as a broken one.
 
-> **Direction changed 2026-09-30 — see `re-architecture.md`.** This rule is about
-> to reach further than the label. The television's own geometry leaves the
-> catalogue in wave 4: the mat is composed on the Player for its own screen, and
-> the `tv_display` rendition and `TV_PANEL_*` leave curation. A caption in the mat
-> makes that necessary for accessibility too, because the mat has to be sized
-> for the caption's type, and only the device that knows the reading distance
-> and the screen can size it.
->
-> *(Wave 4g, 2026-10-10: done. The `tv_display` rendition is gone, the server
-> reads no `TV_PANEL_*`, and each Player composes its own mat. A caption in the
-> mat is still #217.)*
+> **Landed (wave 4g, 2026-10-10).** The television's geometry left the catalogue:
+> the `tv_display` rendition is gone, the server reads no `TV_PANEL_*`, and each
+> Player composes its own mat. **Still open:** a caption in the mat, which the
+> mat's sizing has to serve, is #217 (Player work, wave 6+).
 
 ### The panel has no brightness control, and that is why the rest of this matters
 
@@ -1352,23 +1352,26 @@ descriptions of it.
 | Requirement | Why it is not automatic |
 |---|---|
 | Every new live region announces without moving focus, and is not rewritten unchanged | The client has exactly one `role="status"` region today and no `aria-live` anywhere. The IA adds at least three |
-| Contact-sheet metadata is available on **focus**, not only on hover | The IA's default density above a few hundred works puts metadata on hover. Hover-only metadata does not exist for a keyboard |
+| Contact-sheet metadata is available on **focus**, not only on hover | The IA's default density above a few hundred works puts metadata on hover. Hover-only metadata does not exist for a keyboard. *(2026-11-19: Posters now print each tile's title and artist beneath it, so no metadata is hover-only there, or on a phone, which has no hover; the requirement stays for any metadata that is revealed.)* |
 | A zero-count facet option is **disabled and still perceivable**, with its count in the accessible name | Disabled controls are skipped by the tab sequence, so a count that lives only in adjacent text is a count a screen-reader user never hears. The IA's rule is disabled-not-hidden precisely so the vocabulary does not appear to shrink |
 | The masthead compresses without overflowing, and no element loses its word | Five non-wrapping tabs already overflow a 375px viewport, and the prototype reproduced the same failure at tablet width the moment the status label grew |
 | Skeletons occupy the final geometry | A grid that reflows as images arrive is a vestibular and cognitive cost as well as an aesthetic one, and the built client has already shipped that bug |
 | Every screen and consequential state is addressable | Back and escape are then the browser's, natively, rather than reimplemented — which is the accessible behaviour by default |
 
-### Touch targets — stated, and not yet in the stylesheet
+### Touch targets
 
-**Owed, with the same status as the revised palettes.** `design-direction.md`
-requires control heights of 2.75rem (44px) under `@media (pointer: coarse)`, with a
-2.25rem default that clears WCAG 2.2 AA's 24px floor. **`arrt/src/arrt/http/static/app.css` contains no
-`pointer: coarse` block and no control height**, verified 2026-08-11 — so the rule
-is a proposal today and is recorded as one here rather than as a practice.
+`design-direction.md` requires control heights of 2.75rem (44px) under `@media
+(pointer: coarse)`. **`arrt/src/arrt/http/static/app.css` has it**: `--control-h`
+(2.5rem, which clears WCAG 2.2 AA's 24px floor) and `--control-h-compact` (2rem) both
+rise to 2.75rem under a coarse pointer, and the sidebar's budget line, a link and
+not a control drawn as one, is given the same height there by its own block.
+`tests/browser/test_the_controls.py::test_a_touch_screen_gets_44px_controls`
+measures every visible control, the sidebar's links included, on four kinds of page
+with a touch context. *(Until 2026-11-19 this section said the stylesheet had no
+such block, true when it was verified on 2026-08-11 and not since.)*
 
-The keying is the part worth preserving when it lands: **on the pointer, not the
-viewport.** A small window on a desktop still has a mouse, so viewport width is the
-wrong signal.
+The keying is the part worth preserving: **on the pointer, not the viewport.** A
+small window on a desktop still has a mouse, so viewport width is the wrong signal.
 
 ### Reduced motion
 

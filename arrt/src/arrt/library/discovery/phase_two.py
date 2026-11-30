@@ -69,16 +69,15 @@ than an absent row.
 
 import logging
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Final
 
 from arrt.library.discovery.dedup import artist_key, title_key
-from arrt.library.discovery.images import FoundImage, FoundPage, ImageQuery, ImageSearchFailure
-from arrt.library.discovery.pool import ImageSourcePool
+from arrt.library.discovery.images import FoundImage, FoundPage, ImageQuery
+from arrt.library.discovery.pool import ImageSourcePool, SourcesNotAsked
 from arrt.library.registry import Registry, RegistryUnavailable
 from arrt.library.services.quality import PRESENTATION_MASTER_LONG_EDGE_PX, Fit, QualityProfile
-from arrt.library.sources.names import museum_name
 from arrt.persistence.discovery_records import UnresolvedReason
 from arrt.persistence.records import RightsStatus
 
@@ -183,7 +182,11 @@ class PhaseTwoEngine:
         #: no registry, where only the title comparison identifies a work.
         self._registry = registry
 
-    def resolve(self, query: ImageQuery) -> Resolution:
+    def museum(self, provider: str) -> str:
+        """What a sentence calls `provider`: the museum it declares, which only the pool holding its source knows."""
+        return self._sources.museum(provider)
+
+    def resolve(self, query: ImageQuery, *, work_id: str | None = None) -> Resolution:
         """Every credible instance for this work, most confident first, and the refusals.
 
         An empty result is a real answer and the caller must record it as one,
@@ -202,8 +205,16 @@ class PhaseTwoEngine:
         the image the others lack, so the work is reported unreachable, as it is
         when no source answers, and is searched again later. Calling it
         unresolved would record a fact about the work that nobody observed.
+        A source that answered that the work's pages at it are gone (`LinkGone`)
+        did answer, holding nothing, and leaves nothing in doubt. A source still
+        asking when the run stopped waiting at its window (`PoolAnswer.owed`)
+        leaves the work in doubt as one that could not be asked does: the work is
+        settled without it only by an instance that meets the minimum, and is
+        otherwise searched again, when the record makes its next pass wait for it.
+
+        `work_id` is the candidate work's, which the pool records the search under.
         """
-        answer = self._sources.find_images(query)
+        answer = self._sources.find_images(query, work_id=work_id)
         judged: list[JudgedImage] = []
         refusals: set[UnresolvedReason] = set()
         link = self.link(query)
@@ -214,10 +225,13 @@ class PhaseTwoEngine:
             else:
                 judged.append(outcome)
         judged.sort(key=self.rank)
-        if answer.unreachable and all(entry.below_minimum for entry in judged):
-            raise ImageSearchFailure(
-                f"{', '.join(answer.unreachable)} could not be asked, and no other source has an image of "
-                f"{query.title!r} that meets the quality minimum."
+        in_doubt = (*answer.unreachable, *answer.owed)
+        if in_doubt and all(entry.below_minimum for entry in judged):
+            # By the museum, not the plugin id: the sentence reaches a curator.
+            raise SourcesNotAsked(
+                f"{_doubt(answer.unreachable, answer.owed, self.museum)}, and no other source has an image of "
+                f"{query.title!r} that meets the quality minimum.",
+                sources=in_doubt,
             )
         log.info(
             "judged a work's instances",
@@ -228,6 +242,11 @@ class PhaseTwoEngine:
                 "instances_below_floor": sum(1 for entry in judged if entry.below_minimum),
                 "refused_at": sorted(str(reason) for reason in refusals),
                 "unreachable": list(answer.unreachable),
+                # Still asking at the run's window: owed, and recorded when they answer.
+                "owed": list(answer.owed),
+                # Sources that answered their linked pages are gone (1.6): an
+                # answer holding nothing, so they settle the work, named apart.
+                "gone": list(answer.gone),
             },
         )
         return Resolution(instances=judged, refusals=frozenset(refusals), pages=answer.pages)
@@ -342,7 +361,9 @@ class PhaseTwoEngine:
             found=found,
             confidence=confidence,
             quality_score=quality,
-            rationale=_rationale(found, confidence=confidence, fit=fit, linked=linked, renamed=renamed),
+            rationale=_rationale(
+                found, self.museum(found.provider), confidence=confidence, fit=fit, linked=linked, renamed=renamed
+            ),
             fit=fit,
         )
 
@@ -448,6 +469,16 @@ class WikidataLink:
         return "names_unavailable" if unavailable else "not_a_creators_name"
 
 
+def _doubt(unreachable: Sequence[str], owed: Sequence[str], museum: Callable[[str], str]) -> str:
+    """Which sources leave a work in doubt, by museum: those that could not be asked, and those that had not yet answered."""
+    said = []
+    if unreachable:
+        said.append(f"{', '.join(map(museum, unreachable))} could not be asked")
+    if owed:
+        said.append(f"{', '.join(map(museum, owed))} had not answered yet")
+    return "; ".join(said)
+
+
 def _renaming(link: WikidataLink, found: FoundImage, *, asked: str, holds: str) -> str | None:
     """`None` when two differing names are one artist by the work's own item; else why not.
 
@@ -534,7 +565,9 @@ def _within_band(fit: Fit, *, long_edge: int, profile: QualityProfile) -> float:
     return min(1.0, (long_edge - minimum) / headroom)
 
 
-def _rationale(found: FoundImage, *, confidence: float, fit: Fit, linked: bool = False, renamed: bool = False) -> str:
+def _rationale(
+    found: FoundImage, museum: str, *, confidence: float, fit: Fit, linked: bool = False, renamed: bool = False
+) -> str:
     """Why this instance was chosen, in the words a curator asking gets back.
 
     Written for the review card rather than for a log: it names what the museum
@@ -548,7 +581,7 @@ def _rationale(found: FoundImage, *, confidence: float, fit: Fit, linked: bool =
     already stored is a record of what the run said and is left as written;
     this governs runs from now on.
     """
-    holder = f"{museum_name(found.provider)} holds this as {found.title!r}"
+    holder = f"{museum} holds this as {found.title!r}"
     holder += f" by {found.artist}" if found.artist else ", with no artist recorded"
     if renamed:
         # The artist's name differs too, so the sentence says what made it the

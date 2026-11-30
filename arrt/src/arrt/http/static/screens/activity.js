@@ -17,17 +17,19 @@
 
 import { acquisitionBadge, acquisitionSentence, retryButton } from "../core/acquiring.js";
 import { attempt } from "../core/acting.js";
+import { confirmAct } from "../core/confirm.js";
 import { readable, stamp } from "../core/dates.js";
 import { api } from "../core/api.js";
 import { paintWanted } from "../core/awaiting.js";
 import { wallLink } from "../core/places.js";
 import { table } from "../core/badges.js";
-import { counted } from "../core/counting.js";
+import { counted, number } from "../core/counting.js";
 import { destinationOf, destinationWords, readThemes } from "../core/destination.js";
 import { GLYPHS } from "../core/glyphs.js";
 import { hold, heldFor, showHold } from "../core/holding.js";
 import { el, emptyState, fill, guard, render } from "../core/render.js";
 import { wantedPicture, wantedWhy } from "../core/reviewing.js";
+import { OUTCOME_WORDS } from "../core/providers.js";
 import { go, link } from "../core/router.js";
 import { runKind, STATE_WORDS } from "../core/runs.js";
 import { tierMark } from "../core/spend.js";
@@ -70,7 +72,7 @@ function truncation(runs, which) {
   return el("p", {
     class: "note",
     text:
-      `${which} among the ${runs.count} most recent of ${runs.total} Gets. ` +
+      `${which} among the ${number(runs.count)} most recent of ${number(runs.total)} Gets. ` +
       "Older ones are still here and still open at their own address; this list does not page.",
   });
 }
@@ -128,7 +130,7 @@ export async function viewToReview(generation) {
 function acquisitionPanel(listing, causes, opened, generation) {
   const owed = listing.total + listing.failing;
   return el("div", { class: "panel acquisitions" }, [
-    el("h2", { text: `Fetching images (${owed})` }),
+    el("h2", { text: `Fetching images (${number(owed)})` }),
     retryAllSaid ? el("p", { class: "note retry-all-said", role: "status", text: takeRetryAllSaid() }) : null,
     listing.pause
       ? el("p", { class: "note acquisition-pause" }, [
@@ -161,17 +163,50 @@ function retryAllSentence(result) {
   return parts.join(" ");
 }
 
+/* How many works a group's Retry puts back in line without asking. Over this it
+ * names the count and asks first: a retry of thousands is thousands of museum
+ * requests, and nothing about "Retry 2000" says so. */
+const RETRY_ASKS_ABOVE = 5;
+
 /* The works that failed, one row per cause. A cause opens into its works at its
  * own address (`#queue?cause=…`), which is navigation and so a link; its Retry
  * is an act and so a button, retrying the whole group in one request. The
  * button says how many it retries ("Retry 3"), or just "Retry" for one, so it
- * never reads as retrying every failure on the page. */
+ * never reads as retrying every failure on the page. It is the page's filled
+ * act only when there is one group; with several, no group's is (design
+ * direction: if two things are filled, neither is). A group over a handful of
+ * works asks first. */
 function failurePanel(listing, causes, opened, generation) {
   const repaint = () => viewQueue(generation);
   const params = state.params;
+  const only = causes.causes.length === 1;
+  const retryGroup = async (control, group) => {
+    if (group.works > RETRY_ASKS_ABOVE) {
+      const agreed = await confirmAct({
+        title: `Retry ${counted(group.works, "work")}?`,
+        consequence: `They go back in line and are fetched again, one at a time, each asking its museum for the image. They failed because: ${group.cause}`,
+        confirmLabel: `Retry ${number(group.works)}`,
+      });
+      if (!agreed) return;
+    }
+    await attempt(
+      control,
+      `retry the ${counted(group.works, "work")} that failed`,
+      () => api("/api/acquisitions/causes/retry", { method: "POST", body: JSON.stringify({ cause: group.cause }) }),
+      {
+        then: (result) => {
+          retryAllSaid = retryAllSentence(result);
+          return repaint();
+        },
+      },
+    );
+  };
   const rows = causes.causes.map((group) => {
     const isOpen = opened && opened.cause === group.cause;
     const split = group.gave_up && group.failed ? ` (${group.failed} failed, ${group.gave_up} gave up)` : "";
+    // A cause that is what one plugin's fetches said is labelled by it and the
+    // museum, so "could not be asked at Tate" reads at a glance beside its sentence.
+    const said = group.outcome ? `${OUTCOME_WORDS[group.outcome] || group.outcome} · ${group.museum || group.plugin} · ` : "";
     return el("li", { class: "failure-cause" }, [
       el("div", { class: "failure-cause-head" }, [
         el("p", { class: "failure-cause-why" }, [
@@ -179,7 +214,7 @@ function failurePanel(listing, causes, opened, generation) {
           " ",
           el("span", { text: group.cause }),
         ]),
-        el("p", { class: "muted failure-cause-count", text: `${counted(group.works, "work")}${split}` }),
+        el("p", { class: "muted failure-cause-count", text: `${said}${counted(group.works, "work")}${split}` }),
         el("div", { class: "row" }, [
           link(
             { view: "queue", params: { ...params, cause: isOpen ? "" : group.cause, cause_offset: "" } },
@@ -191,30 +226,20 @@ function failurePanel(listing, causes, opened, generation) {
             },
           ),
           el("button", {
-            class: "action",
+            class: only ? "action" : "action quiet",
             type: "button",
-            text: group.works === 1 ? "Retry" : `Retry ${group.works}`,
+            text: group.works === 1 ? "Retry" : `Retry ${number(group.works)}`,
             "aria-label": `Retry the ${counted(group.works, "work")} that failed: ${group.cause}`,
-            onclick: (event) =>
-              attempt(
-                event.currentTarget,
-                `retry the ${counted(group.works, "work")} that failed`,
-                () => api("/api/acquisitions/causes/retry", { method: "POST", body: JSON.stringify({ cause: group.cause }) }),
-                {
-                  then: (result) => {
-                    retryAllSaid = retryAllSentence(result);
-                    return repaint();
-                  },
-                },
-              ),
+            onclick: (event) => retryGroup(event.currentTarget, group),
           }),
         ]),
       ]),
-      isOpen ? causeWorks(opened, repaint) : null,
+      isOpen ? causeWorks(opened) : null,
     ]);
   });
+  // No heading of its own: the section's summary above says how many failed,
+  // and a heading restating it put the count three times on one screen.
   return el("section", { class: "failures", "aria-label": "Failed" }, [
-    el("h3", { text: `Failed (${listing.failing})` }),
     el("p", { class: "muted", text: "Grouped by why the last try failed. Each group's Retry puts its works back in line." }),
     el("ul", { class: "failure-causes" }, rows),
     pager(causes, "causes_offset", causes.causes.length, "causes"),
@@ -222,19 +247,18 @@ function failurePanel(listing, causes, opened, generation) {
 }
 
 /* One cause's works, a page at a time, each named by its title and opening its
- * Work page, with its own Retry. The cause is the group's heading, so each
- * row's sentence leaves it out. */
-function causeWorks(page, repaint) {
+ * Work page, where its own Retry is. No act on a row: the group's Retry is the
+ * act here, and a button on each of a page of rows is what design direction
+ * rules out. The cause is the group's heading, so each row's sentence leaves it
+ * out. */
+function causeWorks(page) {
   if (!page.works.length) {
     return el("p", { class: "muted", text: "None of them is waiting for this reason any more: the queue tried them again." });
   }
   const rows = page.works.map(({ title, acquisition }) => [
     link({ view: "work", id: acquisition.artwork_id }, { class: "link", text: title }),
     acquisitionBadge(acquisition),
-    el("div", { class: "stack-tight" }, [
-      el("span", { text: acquisitionSentence(acquisition, { cause: false }) }),
-      retryButton(acquisition, title, repaint),
-    ]),
+    acquisitionSentence(acquisition, { cause: false }),
   ]);
   return el("div", { class: "failure-cause-works" }, [
     table(`Failed works: ${page.cause}`, ["Work", "State", "What happened"], rows, { stacked: true }),
@@ -254,7 +278,7 @@ function inLinePanel(listing, generation) {
     ]),
   ]);
   return el("section", { class: "in-line", "aria-label": "In line" }, [
-    el("h3", { text: `In line (${listing.total})` }),
+    el("h3", { text: `In line (${number(listing.total)})` }),
     table("Every accepted work still owed its image or its preparation, in the order the queue will try them.", ["Work", "State", "What happened"], rows, { stacked: true }),
     pager(listing, "offset", listing.works.length, "works"),
   ]);
@@ -270,7 +294,7 @@ function pager(page, key, shown, things) {
   return el("div", { class: "row queue-paging" }, [
     earlier ? link(at(Math.max(0, page.offset - page.limit)), { class: "action quiet", text: "Previous", "aria-label": `Previous ${things}` }) : null,
     later ? link(at(page.offset + page.limit), { class: "action quiet", text: "Next", "aria-label": `Next ${things}` }) : null,
-    el("span", { class: "muted", text: `${page.offset + 1}–${page.offset + shown} of ${page.total}` }),
+    el("span", { class: "muted", text: `${number(page.offset + 1)}–${number(page.offset + shown)} of ${number(page.total)}` }),
   ]);
 }
 
@@ -304,17 +328,19 @@ export async function viewQueue(generation) {
     // rather than that nothing is in flight. "No Get", not "nothing": the
     // fetches below may be.
     const nothing = runs.truncated
-      ? `No Get is in flight among the ${runs.count} most recent Gets.`
+      ? `No Get is in flight among the ${number(runs.count)} most recent Gets.`
       : "No Get is in flight.";
     panels.push(
       emptyState(nothing, "A Get you start in Ask, or on works you chose, shows here while it works.", [
-        link({ view: "discover" }, { class: "action", text: "Go to Ask" }),
+        // Quiet: a way on, and the failed fetches below may hold the page's one
+        // filled act.
+        link({ view: "discover" }, { class: "action quiet", text: "Go to Ask" }),
       ]),
     );
   } else {
     panels.push(
       el("div", { class: "panel" }, [
-        el("h2", { text: `In flight (${active.length})` }),
+        el("h2", { text: `In flight (${number(active.length)})` }),
         runTable("Every Get not yet ended, newest first.", active, themes),
       ]),
     );
@@ -330,7 +356,9 @@ export async function viewQueue(generation) {
  * or a restore, and every hang and *Not this one again* — as one sentence with
  * how long ago it was, the readable date a hover away. Filtered by kind with
  * links, so a filtered history is an address a curator can keep; `?wall=` is one
- * wall's history, which its card on Walls opens.
+ * wall's history, which its card on Walls opens, and `?artwork_id=` is one
+ * work's (the Get it was accepted from, its archive and restore, what kept it off
+ * walls), which its own page opens.
  *
  * **Every id in an event may no longer resolve**, so the sentence is built from
  * the words the event carries (`detail`), and only where those are missing from
@@ -344,12 +372,27 @@ export async function viewHistory(generation) {
   const query = new URLSearchParams({ limit: String(HISTORY_PAGE), offset: String(offset) });
   for (const kind of group ? group.kinds : []) query.append("kind", kind);
   if (params.wall) query.set("wall_id", params.wall);
+  if (params.artwork_id) query.set("artwork_id", params.artwork_id);
   const [page, walls] = await Promise.all([api(`/api/history?${query}`), api("/api/walls")]);
   const wallNames = new Map(walls.walls.map((wall) => [wall.wall_id, wall.name]));
-  const titles = await titlesFor(page.events);
+  const titles = await titlesFor(page.events, params.artwork_id);
 
   const wallName = params.wall ? wallNames.get(params.wall) || "a wall no longer recorded" : null;
-  const panels = [el("h1", { text: wallName ? `History of ${wallName}` : "History" })];
+  // One work's history: its title is read the way an event's is (a work the
+  // library no longer answers for is said to be one), and its page is the way back.
+  const workTitle = params.artwork_id ? titles.get(params.artwork_id) || null : null;
+  const aboutAWork = Boolean(params.artwork_id);
+  const subject = aboutAWork ? workTitle || "a work the Library no longer holds" : wallName;
+  const panels = [el("h1", { text: subject ? `History of ${subject}` : "History" })];
+  if (aboutAWork) {
+    panels.push(
+      el("p", { class: "muted" }, [
+        "What happened to it: the Get it came from, and what was done with it since. ",
+        workTitle ? [link({ view: "work", id: params.artwork_id }, { class: "link", text: `${workTitle} on its own page` }), " · "] : null,
+        link({ view: "history", params: { kind: params.kind || "" } }, { text: "All history" }),
+      ].flat()),
+    );
+  }
   if (wallName) {
     panels.push(
       el("p", { class: "muted" }, [
@@ -369,7 +412,7 @@ export async function viewHistory(generation) {
     panels.push(
       offset
         ? emptyState("Nothing older than this.")
-        : group || wallName
+        : group || wallName || aboutAWork
           ? emptyState("Nothing of this kind has happened yet.")
           : emptyState(
               "Nothing has happened yet.",
@@ -408,7 +451,7 @@ const HISTORY_GROUPS = [
 ];
 
 function kindFilter(group, params) {
-  const target = (key) => ({ view: "history", params: { wall: params.wall || "", kind: key } });
+  const target = (key) => ({ view: "history", params: { wall: params.wall || "", artwork_id: params.artwork_id || "", kind: key } });
   const item = (key, label, current) =>
     el("li", {}, [link(target(key), { class: "link", text: label, "aria-current": current ? "page" : null })]);
   return el("ul", { class: "history-kinds", "aria-label": "Show" }, [
@@ -426,7 +469,7 @@ function paging(page, params) {
   return el("div", { class: "row history-paging" }, [
     newer ? link(at(Math.max(0, page.offset - page.limit)), { class: "action quiet", text: "Newer" }) : null,
     older ? link(at(page.offset + page.limit), { class: "action quiet", text: "Older" }) : null,
-    el("span", { class: "muted", text: `${page.offset + 1}–${page.offset + page.events.length} of ${page.total}` }),
+    el("span", { class: "muted", text: `${number(page.offset + 1)}–${number(page.offset + page.events.length)} of ${number(page.total)}` }),
   ]);
 }
 
@@ -439,8 +482,11 @@ function when(iso) {
 /* A title for every event that names a work and carries no title of its own
  * (*Not this one again* and its undo are recorded by the walls, which do not
  * hold works' titles), each work asked for once. */
-async function titlesFor(events) {
-  const wanted = [...new Set(events.filter((event) => event.artwork_id && !event.detail.title).map((event) => event.artwork_id))];
+async function titlesFor(events, subject = null) {
+  // The work a history is about is always asked for, whatever its events carry:
+  // its heading names it, and a history with no events still has a subject.
+  const untitled = events.filter((event) => event.artwork_id && !event.detail.title).map((event) => event.artwork_id);
+  const wanted = [...new Set(subject ? [subject, ...untitled] : untitled)];
   const answers = await Promise.all(
     wanted.map(async (id) => {
       try {
@@ -455,7 +501,7 @@ async function titlesFor(events) {
 
 /* Verdicts from one Get in a row of at least this many are one line: a review
  * of forty works made forty near-identical rows and pushed every other event off
- * the page (`ux-review-2026-10.md` finding E20). Fewer read fine one by one. */
+ * the page. Fewer read fine one by one. */
 const VERDICT_RUN = 3;
 const VERDICT_WORDS = { "work.accepted": "Accepted", "work.rejected": "Turned down" };
 
@@ -496,7 +542,7 @@ function verdictRun(run, wallNames, titles) {
 /* A work in a run of verdicts: a link while the library holds it (an accepted
  * work), else its title, as the event recorded it. */
 function verdictWork(event, titles) {
-  const title = (event.detail && event.detail.title) || titles.get(event.artwork_id) || "a work no longer in the library";
+  const title = (event.detail && event.detail.title) || titles.get(event.artwork_id) || "a work no longer in the Library";
   return event.kind === "work.accepted" && event.artwork_id ? link({ view: "work", id: event.artwork_id }, { class: "link", text: title }) : title;
 }
 
@@ -522,7 +568,7 @@ const ENDINGS = {
 /* One event as a sentence: text, with links to what can still be opened. */
 function sentence(event, wallNames, titles) {
   const detail = event.detail || {};
-  const title = detail.title || titles.get(event.artwork_id) || "a work no longer in the library";
+  const title = detail.title || titles.get(event.artwork_id) || "a work no longer in the Library";
   const work = () => (event.artwork_id ? link({ view: "work", id: event.artwork_id }, { class: "link", text: title }) : title);
   // A wall still recorded is a link to it; one since removed is its name, as
   // the event recorded it.
@@ -586,12 +632,12 @@ function sentence(event, wallNames, titles) {
  *
  * Lidarr's Wanted › Missing, and `ia-proposal.md` § Activity: "Wanted holds works
  * marked Want (no image known, or a Get that found nothing)". One state whether
- * a work never had a scan or had its scan turned down (#168's convergence), so
+ * a work never had a scan or had its scan turned down (Wanted's convergence), so
  * one list, each row saying which.
  *
  * **Getting again is manual and free.** It asks museum and Commons APIs,
  * which cost nothing (`phase2_estimate_usd`), and its tier says so beside the
- * button; a scheduled one waits for the upgrades job (#178), which the
+ * button; a scheduled one waits for the upgrades job, which the
  * scheduler that runs Watches is built to take. Commons is asked only by Wikidata
  * item, so Get again on a work with no item first offers Wikidata's matches to
  * pick from — the curator's pick, never a match by title (`data-model.md`
@@ -611,12 +657,10 @@ export async function viewWanted(generation) {
     panels.push(
       emptyState(
         "Nothing is wanted.",
-        // The two controls that put a work here, by the words they carry: a
-        // review card's Want, offered where a Get found no scan of the work,
-        // and Turn it down on the scan a card offers, under Scans.
-        "A work comes here when a Get finds no scan of it and you press Want on its review " +
-          "card, or when you turn down the scan its card offers (Scans, then Turn it down). It waits here until " +
-          "you get it again.",
+        // What Wanted is, not the clicks that fill it: a work you want and hold
+        // no acceptable scan of, whether a Get found none or you turned one down.
+        "Wanted holds the works you want and have no acceptable scan of: ones a Get found no scan for, " +
+          "and ones whose scan you turned down. Each waits here until you get it again.",
         [link({ view: "to_review" }, { class: "action quiet", text: "Open To review" })],
       ),
     );
@@ -741,7 +785,7 @@ function getAll(control, works, slot) {
       } catch (failure) {
         // A refusal is the server's sentence for the curator; anything else
         // (the network, a fault) is not ours to swallow.
-        if (failure.status !== 400) throw failure;
+        if (failure.status !== 400 && failure.status !== 404) throw failure;
         refused.push(failure.message);
       }
     }

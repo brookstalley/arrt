@@ -1,6 +1,6 @@
 [project]
 name = "arrt"
-version = "0.11.0"
+version = "0.12.0"
 description = "Curation plane — discovery, acquisition, catalogue, and the MCP + HTTP surfaces."
 # Held by the 3tears packages Ask's agent depends on, each of which declares the
 # same floor. What holds it is stated once, in `project-preferences.md` §
@@ -66,6 +66,16 @@ dependencies = [
     # this code imports them, and unpinned because 3tears' own pins decide them.
     "langchain",
     "langchain-core",
+    # What Arrt tells Heresay (`library/heresay/`). The queue builds each payload
+    # with the client's own `wire()`, so what `python -m arrt heresay --show`
+    # prints is what the sender will send. Arrt follows Heresay's current
+    # release, which states the contract minor production serves; a client older
+    # than that is refused at connect. Pinned to one commit, as Heresay asks of
+    # its consumers, and as GitHub's archive of it rather than `git+https`,
+    # because the image's stages install no git and uv fetches an archive over
+    # HTTPS and hashes it in `uv.lock`. Where it comes from is
+    # `[tool.uv.sources]`, since hatchling refuses a URL here.
+    "heresay-client==0.8.0",
 ]
 
 # 3tears core arrives with the pins above (3tears-langgraph depends on it, and it
@@ -164,6 +174,9 @@ dev = [
     "hypothesis>=6",
     "ruff>=0.6",
     "black>=24",
+    # The type checker, a lint-tier step beside ruff and black (`[tool.mypy]`
+    # below). In this group so `uv run mypy` finds it and the lockfile pins it.
+    "mypy>=2.4",
     "httpx",
 ]
 # The `eval` group that pinned 3tears for the paid evaluation is gone: Ask's
@@ -191,6 +204,9 @@ python-preference = "only-managed"
 # An editable path while the contract lives in this repository, so a contract
 # change and the code it changes land in one commit with every suite behind it.
 arrt-contract = { path = "../contract", editable = true }
+# One commit of the client, as GitHub's archive of it (see its entry above).
+# The repository keeps the service's old name.
+heresay-client = { url = "https://github.com/brookstalley/hearsay-client/archive/ed1e3221a590a2ad144dfc66aa479a23fb6f2d7d.tar.gz" }
 
 [build-system]
 requires = ["hatchling"]
@@ -277,6 +293,7 @@ markers = [
     "live_binary: drives the real dezoomify-rs against a live museum, checking the CLI behaviours the wrapper is written against. Costs nothing and needs no key, but needs the binary installed and the network. Deselected by default; run with `-m live_binary`.",
     "plugin_fault_expected: the test makes a source plugin fault on purpose, so the suite-wide guard that fails any test logging `source.plugin_fault` lets it pass.",
     "browser: drives the shipped browser client in a real Chromium against a real booted server. Costs nothing and reaches no foreign API, but needs the `browser` dependency group and a downloaded browser — deselected by default, run with `-m browser`.",
+    "player_e2e: runs a real Arrt Player, installed from GitHub at `tests/system/player-ref.txt`, against the server as a process. Costs nothing and reaches no museum, but needs the network to GitHub, `git` and `uv` — deselected by default, run with `-m player_e2e -n0` (docs/testing.md § The real-Player test).",
 ]
 # All three live suites are off unless asked for, but for two different reasons
 # and they are kept on separate markers because of it. `llm_eval` and `live_api`
@@ -290,6 +307,12 @@ markers = [
 # impose on a default `uv sync`. That makes its deselection a packaging decision
 # rather than a statement about the tests — they gate exactly as hard as the rest
 # of the suite wherever the browser is installed, and CI installs it.
+#
+# `player_e2e` is off for `live_museum`'s reason, the network, but only to install:
+# the test fetches Arrt Player's commit and its git dependency from GitHub, then
+# runs it against a local server and reaches nothing else. Off here, so the
+# image's test stage (no git) and a machine offline stay green on what they can
+# run; `image.yml` runs it against the built image on a pull request into `main`.
 #
 # **Separate markers so that opting into the free one does not opt into the paid
 # ones.** They shared `live_api` briefly, which meant the museum suite's own
@@ -313,4 +336,79 @@ markers = [
 # contract change the probe exists to detect. Run them as
 # `uv run pytest -m live_museum -n0`. `.github/workflows/api-drift.yml` does the
 # same and says so at each call site.
-addopts = "-n auto -m 'not llm_eval and not live_api and not live_museum and not live_binary and not browser'"
+addopts = "-n auto -m 'not llm_eval and not live_api and not live_museum and not live_binary and not browser and not player_e2e'"
+
+[tool.mypy]
+# The type checker: `uv run mypy` here, beside ruff and black (CLAUDE.md's
+# table), and once per change on the pool, by the governance suite's type gate.
+# CI's lint step does not run it: that would install this project's whole runtime
+# on GitHub's runner. The tree runs at mypy's defaults plus five flags; the
+# seam's modules run strict (the first override below). The plan's DECISION is in
+# `.prawduct/artifacts/archive/build-plan-audit-wave-2.md` § Goals, and
+# `tests/preferences/test_type_gate.py` at the repository root holds this block.
+#
+# **The system tests are checked too** (2026-11-20, `build-plan-audit-wave-2b.md`
+# Chunk 50): they drive the server as a process and a real Player against it,
+# and a `None` indexed there fails as a `TypeError` at the end of a long run,
+# naming neither side. What they import from outside `src/` is checked with
+# them, by following it: `tests/` (`feed_guard`, `fakes`) and `tools/`
+# (`ux_walk`, `old_catalogue`), which are not packages, so they are on the path.
+files = ["src/arrt", "tests/system"]
+mypy_path = ["tests", "tools"]
+python_version = "3.14"
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+strict_equality = true
+no_implicit_reexport = true
+
+[[tool.mypy.overrides]]
+module = [
+    "arrt.library.events",
+    "arrt.library.facade",
+    "arrt.library.readiness",
+    "arrt.persistence.catalogue",
+    "arrt.programming.store",
+    "arrt.services.conformance",
+    "arrt.services.container",
+]
+# `--strict`'s flags that the tree above does not already set, named one by one:
+# `strict = true` is a global option, and in an override it turns these on for
+# every module (measured: ten new errors outside this list).
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_decorators = true
+warn_return_any = true
+extra_checks = true
+
+# **The ratchet is empty: every module is checked.** It was one more override
+# here, `ignore_errors = true` over the modules that did not yet check clean.
+# `tests/preferences/test_type_gate.py` still holds the shape: a module with an
+# error that no override excuses fails `uv run mypy`, and fixing it is the only
+# way through. Never add the list back.
+
+[[tool.mypy.overrides]]
+module = ["jsonschema", "jsonschema.*", "playwright", "playwright.*"]
+# Two foreign packages the type check follows into that are not typed where it
+# runs. jsonschema ships no types (its stubs are a separate package this project
+# does not install), and `tests/feed_guard.py` imports it. Playwright is typed but
+# optional: `tools/ux_walk.py` (followed from the system tests through `mypy_path`)
+# imports it under `TYPE_CHECKING` for three annotations. On the pool the manifest's
+# setup installs the `browser` group, where this setting changes nothing. CI's
+# fallback syncs the `dev` group only (`.github/scripts/pool_or_fallback.py`,
+# `FALLBACK_SETUP`; GitHub's minutes are not spent on Playwright, by the owner's
+# ruling of 2026-11-20), and there those three annotations are typed `Any` rather
+# than the type gate going red during an outage.
+#
+# Not an excuse for any module of this project's: it names only third-party
+# packages, and `test_type_gate.py` refuses one naming `arrt`. **The contract
+# package is not here**: it ships its `py.typed` marker (Chunk 59), so what
+# `tests/feed_guard.py` imports from it is typed, and the type check is clean in
+# the pool's environment and in a fresh sync of the fallback's groups alone.
+# `tests/preferences/test_type_gate_in_the_fallback.py` is what stops the next
+# followed import of a package neither environment installs from passing on the pool
+# alone: add a package here only to answer that test, with the reason.
+ignore_missing_imports = true

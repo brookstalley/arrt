@@ -9,7 +9,7 @@
  * **What is true now, and its settings one step away** (`design-direction.md`
  * § Component Patterns, "How a page reads"; ruling 7 of 2026-10-27). A row says
  * whether the Player is reporting, its screens and the wall on each, and its
- * label panel and the wall it captions. Its name, its token and removing it are
+ * label panel and the wall it captions. Its name, its token and forgetting it are
  * its *Edit…*. Which wall a screen or a panel shows is the wall's setting, so it
  * is set in the wall's own *Edit…* on Walls, and this page only says it.
  *
@@ -24,9 +24,9 @@
  * somewhere different.
  *
  * **Every act names its Player**, in the control's accessible name and in any
- * question it asks, for the reason `core/confirm.js` gives. Rotating and removing
+ * question it asks, for the reason `core/confirm.js` gives. Rotating and forgetting
  * ask first, because each can leave a wall dark: a rotated token refuses the
- * Player holding the old one, and a removed Player leaves its walls with nothing
+ * Player holding the old one, and a forgotten Player leaves its walls with nothing
  * showing them.
  *
  * TEXT IS SET WITH textContent, NEVER innerHTML — the rule is at `core/render.js`,
@@ -38,10 +38,11 @@ import { api } from "../core/api.js";
 import { facts } from "../core/badges.js";
 import { GLYPHS } from "../core/glyphs.js";
 import { confirmAct } from "../core/confirm.js";
-import { agree, counted } from "../core/counting.js";
+import { agree, counted, listed } from "../core/counting.js";
 import { dated } from "../core/dates.js";
 import { openPanel } from "../core/editing.js";
-import { isStale, screenCell, screenName } from "../core/outputs.js";
+import { outputCell, screenName } from "../core/outputs.js";
+import { playerStateGlyph, playerStateWord } from "../core/states.js";
 import { el, emptyState, render } from "../core/render.js";
 import { wallLink } from "../core/places.js";
 import { refresh } from "../core/router.js";
@@ -65,6 +66,7 @@ export async function viewClients(generation) {
   // when the page became Players, as every renamed page's has.
   const asked = state.params.client;
   const reporting = players.filter((player) => statusOf(player).reporting).length;
+  const waiting = players.filter((player) => statusOf(player).waiting).length;
   // One sentence per fault, though each Player in it carries it: the server's
   // sentence names them all, so it is said once.
   const faults = [...new Set(players.flatMap((player) => player.faults.map((fault) => fault.description)))];
@@ -74,7 +76,7 @@ export async function viewClients(generation) {
     el("h1", { text: "Players" }),
     el("p", {
       class: "muted page-facts",
-      text: players.length ? `${counted(players.length, "Player")} · ${reporting} reporting` : counted(0, "Player"),
+      text: pageFacts(players.length, reporting, waiting),
     }),
     toolbar({ actions: [addOpener()] }),
     said ? spoken(said) : null,
@@ -89,6 +91,17 @@ export async function viewClients(generation) {
 
   const status = document.querySelector("#view [data-said]");
   if (said && status) status.focus();
+}
+
+/* The one line under the page's name: how many Players, how many report, and
+ * how many the page is waiting on for a first report, which is the step a
+ * household setting one up is on. "1 Player ·
+ * waiting for it to report"; "3 Players · 1 reporting · waiting for 2 to
+ * report". */
+function pageFacts(count, reporting, waiting) {
+  if (!count) return counted(0, "Player");
+  if (count === 1 && waiting === 1) return `${counted(1, "Player")} · waiting for it to report`;
+  return [counted(count, "Player"), `${reporting} reporting`, waiting ? `waiting for ${waiting} to report` : null].filter(Boolean).join(" · ");
 }
 
 /* A sentence an act left behind, announced and focusable. */
@@ -124,7 +137,7 @@ function playersTable(players, asked, wallNames) {
               "data-arrive": asked === player.client_id,
             },
             [
-              cell("Player", [el("span", { class: "player-name", text: player.name })]),
+              cell("Player", [el("span", { class: "player-name", text: player.name }), settingsLink(player)]),
               cell("Status", [statusCell(player)]),
               cell("Screens", [screensCell(player)]),
               cell("Label panel", [labelCell(player, wallNames)]),
@@ -137,86 +150,131 @@ function playersTable(players, asked, wallNames) {
   ]);
 }
 
-/* Whether the Player is reporting, in a glyph and a word, and the age of what
- * it last said. A Player with no token is admitted nowhere, so that is its
- * state whatever an old report says. */
+/* Whether the Player is reporting, in a glyph and a word, and what that means
+ * for it: the Player's state as the server states it (`state`,
+ * `programming/player_state.py`), in the contract's words (`core/states.js`).
+ * Nothing here reads the report's age or its problem to decide a state: the
+ * server has, against the contract's threshold, so Players, Walls and Status
+ * cannot disagree about one Player. A Player with no token, or no report yet,
+ * is a step of setting it up, drawn as one and never as a fault. */
 function statusOf(player) {
-  const beat = player.heartbeat;
-  if (!player.token_issued_at) return { glyph: GLYPHS.none, word: "No token", more: "Admitted nowhere until one is issued, in Edit…" };
-  if (beat.absent) return { glyph: GLYPHS.none, word: "Never reported", more: null };
-  if (beat.problem) return { glyph: GLYPHS.problem, word: "Report unreadable", more: beat.description };
-  if (isStale(beat)) return { glyph: GLYPHS.waiting, word: `Not heard from since ${dated(beat.reported_at)}`, more: null };
-  return { glyph: GLYPHS.good, word: "Reporting", more: beat.description, reporting: true };
+  const state = player.state ? player.state.state : null;
+  const status = { glyph: playerStateGlyph(state), word: playerStateWord(state, player.state ? player.state.since : null), more: null, state };
+  if (state === "no_token") return { ...status, more: "Admitted nowhere until one is issued, in Edit…" };
+  // A token and no report yet: the page is waiting for it, and the words say so
+  // and what it waits on, rather than "Never reported", which read as a fault
+  // on the evening the Player was added.
+  if (state === "awaiting_report") {
+    return { ...status, more: "Once it is running with its token, it reports here within a minute or so.", waiting: true };
+  }
+  if (state === "report_unreadable") return { ...status, more: player.heartbeat.description };
+  if (state === "reporting") return { ...status, more: player.heartbeat.description, reporting: true };
+  return status;
 }
 
 function statusCell(player) {
   const status = statusOf(player);
-  return el("div", { class: "player-status" }, [
+  return el("div", { class: "player-status", "data-state": status.state || "" }, [
     el("span", { text: `${status.glyph} ${status.word}` }),
     status.more ? el("span", { class: "muted", text: status.more }) : null,
   ]);
 }
 
-/* Each screen the Player reported, its state, and the wall on it; and a wall
- * set on a screen the report does not list, which still shows nothing there.
- * Said in a sentence where there is nothing to list. */
-function screensCell(player) {
+/* The address of the Player's own settings page, as a link, only where the
+ * server served one (`settings_url`, which it serves only when it passes
+ * `client-heartbeat.v1`'s check, and null otherwise). Set as the `href` exactly
+ * as given, never assembled or mended here; its words are this page's, set as
+ * text, and it opens no reference back to this page (`rel`). */
+function settingsLink(player) {
+  if (typeof player.settings_url !== "string" || !player.settings_url) return null;
+  return el("a", {
+    class: "link player-settings",
+    href: player.settings_url,
+    rel: "noopener noreferrer",
+    text: "Its settings page",
+    "aria-label": `${player.name}'s settings page`,
+  });
+}
+
+/* A Player's outputs of one kind, as the server states them, in its order. */
+function outputsOf(player, kind) {
+  const outputs = player.state && Array.isArray(player.state.outputs) ? player.state.outputs : [];
+  return outputs.filter((output) => output.kind === kind);
+}
+
+/* What the Player's last readable report said of each output, by name: its
+ * size, and whether it was connected, for an output the server no longer
+ * speaks of as now (`outputCell`'s "was"). Facts of the report, never a state. */
+function reportedOf(player, field) {
   const beat = player.heartbeat;
-  const readable = !beat.absent && !beat.problem;
-  const reported = readable ? beat.outputs : [];
-  const stale = isStale(beat);
+  const readable = beat && !beat.absent && !beat.problem;
+  return new Map((readable ? beat[field] || [] : []).map((each) => [each.name, each]));
+}
+
+/* Where there is no output of a kind to list, why, from the Player's state:
+ * `none` (it reported none), `unreadable`, `stale`, or null (not reported yet). */
+function noneWhy(player) {
+  const state = player.state ? player.state.state : null;
+  if (state === "reporting") return "none";
+  if (state === "report_unreadable") return "unreadable";
+  if (state === "not_heard_from") return "stale";
+  return null;
+}
+
+const NO_SCREEN_WORDS = {
+  none: "It reported no screen.",
+  unreadable: "Not known: its last report could not be read.",
+  stale: "Not known now: it has not been heard from.",
+};
+
+/* Each screen the Player has, its state, and the wall on it; and a wall set on
+ * a screen the report does not list, which still shows nothing there. Said in
+ * a sentence where there is nothing to list. */
+function screensCell(player) {
   const wallsOn = new Map();
   for (const wall of player.walls) wallsOn.set(wall.output, [...(wallsOn.get(wall.output) || []), wall]);
-  const names = [...new Set([...reported.map((each) => each.name), ...wallsOn.keys()])];
-  if (!names.length) {
-    const why = beat.absent
-      ? "Not reported yet."
-      : beat.problem
-        ? "Not known: its last report could not be read."
-        : "It reported no screen.";
-    return el("p", { class: "muted", text: why });
-  }
-  const byName = new Map(reported.map((each) => [each.name, each]));
+  const states = new Map(outputsOf(player, "display").map((output) => [output.name, output]));
+  const names = [...new Set([...states.keys(), ...wallsOn.keys()])];
+  if (!names.length) return el("p", { class: "muted", text: NO_SCREEN_WORDS[noneWhy(player)] || "Not reported yet." });
+  const reported = reportedOf(player, "outputs");
   return el(
     "ul",
     { class: "player-list" },
     names.map((name) => {
-      const output = byName.get(name);
-      const size = output && output.screen ? `, ${output.screen[0]} × ${output.screen[1]}` : "";
-      const state = output ? screenCell(output, stale) : `${GLYPHS.waiting} not in its last report`;
+      const said = reported.get(name);
+      const output = states.get(name) || { kind: "display", name, state: "awaiting_report", connected: null };
+      const size = said && said.screen ? `, ${said.screen[0]} × ${said.screen[1]}` : "";
       const walls = wallsOn.get(name) || [];
       return el("li", {}, [
-        el("span", { text: `${screenName(name, output ? output.kind : null)}${size} · ${state}` }),
+        el("span", { text: `${screenName(name, said ? said.kind : null)}${size} · ${outputCell(output, player, said ? said.connected : null)}` }),
         el("span", {}, walls.length ? ["Shows ", ...joined(walls.map((wall) => wallLink(wall.wall_id, wall.name)))] : ["No wall"]),
       ]);
     }),
   );
 }
 
-/* Each label panel, whether it is answering, and the wall it captions. Named by
- * its port only where the Player has several, as Walls names it. */
+/* Each label panel, its state, and the wall it captions: any number of them,
+ * on a Player with screens or with none (the owner's ruling 8 of 2026-11-19).
+ * Named by its port only where the Player has several, as Walls names it. */
 function labelCell(player, wallNames) {
-  const beat = player.heartbeat;
-  const readable = !beat.absent && !beat.problem;
-  const reported = readable ? beat.label_outputs || [] : [];
-  const stale = isStale(beat);
   const records = new Map(player.label_outputs.map((record) => [record.output, record]));
-  const names = [...new Set([...reported.map((each) => each.name), ...records.keys()])];
+  const states = new Map(outputsOf(player, "label").map((output) => [output.name, output]));
+  const names = [...new Set([...states.keys(), ...records.keys()])];
   if (!names.length) {
-    return el("p", { class: "muted", text: readable ? "None reported." : "Not known until it reports." });
+    return el("p", { class: "muted", text: noneWhy(player) === "none" ? "None reported." : "Not known until it reports." });
   }
-  const byName = new Map(reported.map((each) => [each.name, each]));
+  const reported = reportedOf(player, "label_outputs");
   return el(
     "ul",
     { class: "player-list" },
     names.map((name) => {
-      const each = byName.get(name);
+      const said = reported.get(name);
       const record = records.get(name);
+      const output = states.get(name) || { kind: "label", name, state: "awaiting_report", connected: null };
       const port = names.length > 1 ? `${name} · ` : "";
-      const size = each && each.size ? `, ${each.size[0]} × ${each.size[1]}` : "";
-      const state = each ? panelState(each, stale) : `${GLYPHS.waiting} not in its last report`;
+      const size = said && said.size ? `, ${said.size[0]} × ${said.size[1]}` : "";
       return el("li", {}, [
-        el("span", { text: `${port}${state}${size}` }),
+        el("span", { text: `${port}${outputCell(output, player, said ? said.connected : null)}${size}` }),
         el("span", {}, record && record.wall_id ? ["Captions ", captionedWall(record.wall_id, wallNames)] : ["No wall"]),
       ]);
     }),
@@ -228,13 +286,6 @@ function labelCell(player, wallNames) {
  * as a link with no words in it. */
 function captionedWall(wallId, wallNames) {
   return wallNames.has(wallId) ? wallLink(wallId, wallNames.get(wallId)) : "a wall this page could not name";
-}
-
-/* A panel's state. Not answering is a panel that would not open or whose last
- * draw failed, which is a fault, unlike a television switched off. */
-function panelState(output, stale) {
-  if (stale) return `${GLYPHS.waiting} not known now (was ${output.connected ? "answering" : "not answering"})`;
-  return output.connected ? `${GLYPHS.good} answering` : `${GLYPHS.problem} not answering`;
 }
 
 function joined(nodes) {
@@ -284,8 +335,11 @@ function addOpener() {
   });
 }
 
-/* Issue a token and show it once, in a dialog of its own; the page repaints
- * when that dialog closes. A failure is said above the table instead. */
+/* Issue a token and show it once, in a dialog of its own. The page behind is
+ * repainted first, so the list under the dialog already holds the Player and
+ * says it is waiting for its report (not "0 Players" until the dialog
+ * closes). A failure is said above the table
+ * instead. */
 async function issueInto(player, lead = null) {
   let issued;
   try {
@@ -295,17 +349,56 @@ async function issueInto(player, lead = null) {
     await refresh();
     return;
   }
+  await refresh();
   tokenOnce(player, issued.token, lead);
+}
+
+/* Put `field`'s value on the clipboard. The clipboard API is there only in a
+ * secure context, and a household server is often reached over plain http by
+ * its address on the network, where it is absent: then the field's own text is
+ * selected and copied the older way. Answers whether either worked. */
+async function copyFrom(field) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(field.value);
+      return true;
+    } catch {
+      // Refused (a permission, a page not focused): the older way below.
+    }
+  }
+  field.focus();
+  field.select();
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  }
 }
 
 /* The token, the one time it exists here, and what to do with it.
  *
  * In a read-only field rather than as text, so it is selected whole and copied
- * whole; focused and selected as the dialog opens. The address a Player needs
- * is the one this browser reached the server at, which is said as such: a
- * Player on another network may reach it by another name. */
+ * whole; focused and selected as the dialog opens, with *Copy* beside it. What
+ * to do with it is said in the Player's own words: its settings page has
+ * *Token* and *Server address* (the Player's own names), so those are the names given, not the
+ * environment variables behind them. The address a
+ * Player needs is the one this browser reached the server at, which is said as
+ * such: a Player on another network may reach it by another name. Then what
+ * happens next, so the household knows what this page is waiting for. */
 function tokenOnce(player, token, lead) {
   const field = el("input", { type: "text", id: "player-token", readonly: true, value: token, spellcheck: "false", autocomplete: "off" });
+  const copied = el("span", { class: "muted token-copied", role: "status" });
+  const copy = el("button", {
+    class: "action quiet",
+    type: "button",
+    text: "Copy",
+    "aria-label": `Copy ${player.name}'s token`,
+    onclick: async () => {
+      copied.textContent = (await copyFrom(field))
+        ? "Copied."
+        : "This browser would not copy it. The token is selected: copy it with the keyboard.";
+    },
+  });
   openPanel({
     title: `${player.name}'s token`,
     lead,
@@ -314,22 +407,27 @@ function tokenOnce(player, token, lead) {
         el("p", {
           text: `This is ${player.name}'s new token, and the only time it is shown: only a verifier of it is kept, so copy it now.`,
         }),
-        el("div", { class: "field" }, [el("label", { for: "player-token", text: `Token for ${player.name}` }), field]),
+        el("div", { class: "row token-row" }, [el("div", { class: "field" }, [el("label", { for: "player-token", text: `Token for ${player.name}` }), field]), copy, copied]),
         el("p", {
           text:
-            `In ${player.name}'s settings, set CLIENT_TOKEN to this token, and SERVER_URL to this server's ` +
-            `address as that Player reaches it — from this browser, ${window.location.origin}.`,
+            `On ${player.name}'s own settings page, put this token in Token, and this server's address in ` +
+            `Server address, as that Player reaches it — from this browser, ${window.location.origin}. Then save there.`,
+        }),
+        el("p", {
+          text:
+            !player.heartbeat || player.heartbeat.absent
+              ? `${player.name} is listed under Players, waiting for it to report. Once it is running with this token it reports within a minute or so, and its screens can then be chosen in a wall's Edit…, on Walls.`
+              : `Until its settings carry this token, ${player.name} is refused and the walls it shows stop changing; once they do, it reports again within a minute or so.`,
         }),
       ]),
     ],
     closeLabel: "Done",
-    onClose: () => refresh(),
   });
   field.focus();
   field.select();
 }
 
-/* A Player's settings: its name, its token, and removing it, last. */
+/* A Player's settings: its name, its token, and forgetting it, last. */
 function editOpener(player) {
   return el("button", {
     class: "action quiet",
@@ -382,14 +480,14 @@ function editOpener(player) {
               issueInto(player);
             },
           });
-      const removeAct = el("button", {
+      const forgetAct = el("button", {
         class: "action quiet",
         type: "button",
-        text: "Remove…",
-        "aria-label": `Remove ${player.name}…`,
+        text: "Forget…",
+        "aria-label": `Forget ${player.name}…`,
         onclick: () => {
           panel.close();
-          remove(player);
+          forget(player);
         },
       });
       panel = openPanel({
@@ -409,7 +507,7 @@ function editOpener(player) {
             ]),
             el("div", { class: "row" }, [tokenAct]),
           ]),
-          el("div", { class: "panel" }, [el("h3", { text: "Remove" }), el("div", { class: "row" }, [removeAct])]),
+          el("div", { class: "panel" }, [el("h3", { text: "Forget" }), el("div", { class: "row" }, [forgetAct])]),
         ],
         onClose: () => {
           if (wrote) refresh();
@@ -431,7 +529,7 @@ async function rotate(player) {
   if (agreed) await issueInto(player);
 }
 
-async function remove(player) {
+async function forget(player) {
   const walls = player.walls.map((wall) => wall.name);
   const captioning = player.label_outputs.filter((label) => label.wall_id).length;
   // Its label panels go with it, so any that caption a wall stop: said, since
@@ -440,27 +538,22 @@ async function remove(player) {
   // A Player never issued a token is admitted nowhere, so there is no token to stop.
   const token = player.token_issued_at ? "Its token stops working at once" : "It has no token";
   const agreed = await confirmAct({
-    title: `Remove ${player.name}?`,
+    title: `Forget ${player.name}?`,
     consequence: walls.length
       ? `${token}, and ${listed(walls)} will be left without a Player. ` +
         `${agree(walls.length, "It keeps its theme", "They keep their themes")} until put on another.${labelsGo}`
       : `${token}. It shows no wall, so no wall is affected.${labelsGo}`,
-    confirmLabel: `Remove ${player.name}`,
+    confirmLabel: `Forget ${player.name}`,
   });
   if (!agreed) return;
   try {
     await api(`/api/clients/${encodeURIComponent(player.client_id)}`, { method: "DELETE" });
     outcome = walls.length
-      ? `${player.name} is removed. ${counted(walls.length, "wall")} now ${agree(walls.length, "has", "have")} no Player: ${listed(walls)}.`
-      : `${player.name} is removed. It showed no wall.`;
+      ? `${player.name} is forgotten. ${counted(walls.length, "wall")} now ${agree(walls.length, "has", "have")} no Player: ${listed(walls)}.`
+      : `${player.name} is forgotten. It showed no wall.`;
   } catch (failure) {
-    outcome = failedSentence(`remove ${player.name}`, failure);
+    outcome = failedSentence(`forget ${player.name}`, failure);
   }
   await refresh();
 }
 
-/* "Study", "Study and Hall", "Study, Hall and Landing". */
-function listed(names) {
-  if (names.length < 2) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}

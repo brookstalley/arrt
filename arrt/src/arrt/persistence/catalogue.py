@@ -2,8 +2,7 @@
 
 `StorageError` and `StoreMisuseError` are importable from here and **declared in
 `errors.py`**, which neither domain owns — the distinction the note beside the
-re-export at the foot of this file exists to make. This sentence read "and its
-two errors" until 2026-08-06, which was the claim the move was correcting.
+re-export at the foot of this file exists to make.
 
 The store is a `Protocol` rather than a base class so that the layers above it
 bind to what the catalogue can be asked, not to how one file answers. Persistence
@@ -19,7 +18,7 @@ caller — a store that also enforced would be a second place for those rules to
 live, and the two would disagree.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from typing import Protocol
@@ -67,6 +66,10 @@ class WorkToAcquire:
     holds_original: bool
     #: The queue's row for it, or None for a work it has not yet tried.
     queued: QueuedAcquisition | None
+    #: The work's Wikidata item, read in the same row: what a settled queue row
+    #: is compared against, so a read of every failed work needs no second read
+    #: per work (`AcquisitionQueue.failed_states`).
+    wikidata_qid: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +166,14 @@ class CatalogueStore(Protocol):
         """
         ...
 
+    def in_transaction(self) -> bool:
+        """Whether a `transaction()` block is open on the calling thread.
+
+        What a service keeping state for one act reads to know the act is its
+        own (`services.store.ActState`).
+        """
+        ...
+
     def after_commit(self, callback: Callable[[], None]) -> None:
         """Run `callback` once the writes made so far are committed, and not before.
 
@@ -187,6 +198,10 @@ class CatalogueStore(Protocol):
         """Return the artist, or None if no such id is stored."""
         ...
 
+    def get_artists(self, artist_ids: Collection[str]) -> Mapping[str, Artist]:
+        """The artists of these ids that are stored, by id, in one read; an id not stored is absent."""
+        ...
+
     def update_artist(self, artist: Artist) -> None:
         """Overwrite a stored artist with this one. Raises if the id is absent."""
         ...
@@ -209,6 +224,15 @@ class CatalogueStore(Protocol):
 
     def get_artwork(self, artwork_id: str) -> Artwork | None:
         """Return the work, or None if no such id is stored."""
+        ...
+
+    def get_artworks(self, artwork_ids: Collection[str]) -> Mapping[str, Artwork]:
+        """The works of these ids that are stored, by id, in one read; an id not stored is absent.
+
+        `get_artwork` for a whole theme at once: what answering every work a
+        wall's feed rests on reads, where one statement per work grew a pass
+        with the Library.
+        """
         ...
 
     def update_artwork(self, artwork: Artwork) -> None:
@@ -339,6 +363,10 @@ class CatalogueStore(Protocol):
         """Return the work's master image, or None if none has been acquired."""
         ...
 
+    def get_originals(self, artwork_ids: Collection[str]) -> Mapping[str, Original]:
+        """The master image of each of these works that holds one, by work id, in one read."""
+        ...
+
     def update_original(self, original: Original) -> None:
         """Overwrite a stored master image with this one. Raises if the id is absent."""
         ...
@@ -369,6 +397,13 @@ class CatalogueStore(Protocol):
         """Return a work's renditions in a stable order."""
         ...
 
+    def list_renditions_of(self, artwork_ids: Collection[str]) -> Mapping[str, Sequence[Rendition]]:
+        """Each of these works' renditions, by work id, in one read, each work's in `list_renditions`'s order.
+
+        A work with none is absent.
+        """
+        ...
+
     # -- mat colours ----------------------------------------------------------
 
     def add_mat_color(self, mat_color: MatColor) -> None:
@@ -381,6 +416,15 @@ class CatalogueStore(Protocol):
 
     def list_mat_colors(self, artwork_id: str) -> Sequence[MatColor]:
         """Return a work's mat colours newest first, which is its history."""
+        ...
+
+    def current_mat_colors(self, artwork_ids: Collection[str]) -> Mapping[str, MatColor]:
+        """The mat colour in force for each of these works that has one, by work id, in one read.
+
+        `mat_colors_one_current` lets a work hold at most one; were a file to
+        hold two, the newer is the answer, as it is the first `is_current` row
+        of `list_mat_colors`.
+        """
         ...
 
     # -- the acquisition queue ------------------------------------------------
@@ -419,8 +463,16 @@ class CatalogueStore(Protocol):
         """Record one act. Raises if the id is already stored."""
         ...
 
-    def list_events(self, *, kinds: Sequence[EventKind] = (), wall_id: str | None = None, limit: int, offset: int) -> EventPage:
-        """A page of history, newest first, narrowed to these kinds (any, when none) and to one wall."""
+    def list_events(
+        self,
+        *,
+        kinds: Sequence[EventKind] = (),
+        wall_id: str | None = None,
+        work_id: str | None = None,
+        limit: int,
+        offset: int,
+    ) -> EventPage:
+        """A page of history, newest first, narrowed to these kinds (any, when none), to one wall and to one work."""
         ...
 
 

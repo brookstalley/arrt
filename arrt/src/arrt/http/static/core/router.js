@@ -135,7 +135,11 @@ function defaultReturn(view) {
  *
  * **A sidebar page has no way back, because it is not inside anything** — its
  * way out is the sidebar. The exception is a page showing one of its things,
- * `#theme/<id>`, whose way back is its own index. */
+ * `#theme/<id>`, whose way back is its own index.
+ *
+ * **A breadcrumb link, never a button** (`design-direction.md` § How a page
+ * reads; ruling 1 of 2026-10-27): `back-link`, small and muted above the
+ * page's name, not the act's bordered shape. */
 export function backLink() {
   const from = state.params && state.params.from;
   const opener = returnTarget(from);
@@ -156,7 +160,7 @@ export function backLink() {
  * decided before `link`'s own click handler, which then stands aside. */
 function returning(target, text) {
   const { view, id = null, params = null } = target;
-  const node = link(target, { class: "action quiet", text });
+  const node = link(target, { class: "back-link", text });
   node.addEventListener(
     "click",
     (event) => {
@@ -176,11 +180,12 @@ function returning(target, text) {
   return node;
 }
 
-/* The back link in the paragraph every screen sets it in, or nothing when the
- * screen is a sidebar page with nowhere to go back to. */
+/* The back link in the breadcrumb paragraph above the page's name, or nothing
+ * when the screen is a sidebar page with nowhere to go back to. A screen sets
+ * this first, before its `h1`, rather than wrapping `backLink` itself. */
 export function backRow() {
   const back = backLink();
-  return back ? el("p", {}, [back]) : null;
+  return back ? el("p", { class: "breadcrumb" }, [back]) : null;
 }
 
 /* The state a navigation carries over when the caller did not say.
@@ -409,9 +414,10 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
       // An address that names nothing is a page of its own, not a fault, and
       // the curator is owed what was asked for and a way on rather than the
       // previous page under the new title or a load that never ends. The
-      // server refuses a read of one thing that is not there (400, its one
-      // refusal status), as the Artist and Topic screens have always read it;
-      // a fault is a 5xx and stays the banner's.
+      // server refuses a read of one thing that is not there with 404 (a
+      // thing named that is absent; an older server answered 400, and one
+      // that still does is read the same way), as the Artist and Topic
+      // screens read it; a fault is a 5xx and stays the banner's.
       if ((failure.status === 400 || failure.status === 404) && state.detailId && entry.thing) {
         render(generation, ...notFound());
         return;
@@ -481,7 +487,7 @@ export function notFound(lead = null, why = null) {
     backRow(),
     el("div", { class: "not-found" }, [
       el("h1", { text: lead || `That ${entry.thing} is not here` }),
-      el("p", { class: "note", text: why || "Nothing in the library has this address. It was most likely removed." }),
+      el("p", { class: "note", text: why || "Nothing in the Library has this address. It was most likely removed." }),
       el("div", { class: "row" }, [link({ view: index }, { class: "action", text: table[index].page })]),
     ]),
   ];

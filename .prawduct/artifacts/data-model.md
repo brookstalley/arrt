@@ -8,28 +8,32 @@ last_validated: null
 
 # Data Model
 
-> **Direction changed 2026-09-30. Read `re-architecture.md`.** The entities below
-> are as built. The target assigns each to one of three roles:
-> - **Library:** Artwork, Artist, Source, Original, MatColor, WorkFacet, Affinity,
->   DiscoveryRun, CandidateWork, CandidateImage, SpendRecord and ResolveRunWork.
-> - **Programming:** Theme (now a playlist), ThemeMembership, Wall,
->   ThemeAssignment and Directive.
-> - **Player:** TvBinding (already display-only).
+> **Direction changed 2026-09-30. Read `re-architecture.md`; what it changed here
+> has landed, except two things named below.** Each entity belongs to one of
+> three roles, and `tests/preferences/test_seam_foreign_keys.py` (its `OWNER`
+> table) holds every table of the catalogue file to one of the first two:
+> - **Library:** Artwork, Artist, Source, Original, Rendition, MatColor, WorkFacet,
+>   AcquisitionQueue, HistoryEvent, Affinity, DiscoveryRun, CandidateWork,
+>   CandidateImage, SpendRecord, ResolveRunWork, Watch, Sighting, RunCitation and
+>   StoredSetting.
+> - **Programming:** Theme (a theme is what *playlist* named in the re-architecture,
+>   and the contract's one `playlist` field keeps that name), ThemeMembership,
+>   ThemeAssignment, DefaultThemeOffer, WorkExclusion, Wall, Client, Display,
+>   LabelOutput, Reported screen, Showing and Scene (`scenes`, `scene_pins`).
+> - **Player:** TvBinding, which is Arrt Player's and not in this repository's code
+>   (its section below stays as the record of what the per-device norm keeps out).
 >
-> Library and Programming share one server process but get **separate stores
-> with no cross-seam foreign keys** (`architecture.md` § Direction, the
-> Library/Programming seam norms). Three changes are planned and not built:
-> - The `tv_display` Rendition leaves the catalogue. Compositing moves to the
->   Player (wave 4), and a device-independent presentation master takes its place.
-> - The entities in § Planned entities are added.
-> - The two foreign keys that cross the seam today are dropped:
->   `theme_memberships.artwork_id` and `directives.pinned_work_id`.
->
-> *(Wave 4g, 2026-10-10: the first and the half of the third are built. The
-> `tv_display` Rendition and its `mat_hex` column are gone, and the presentation
-> master is what readiness rests on (§ Rendition). The Directive entity and its
-> table are gone (§ Directive), taking `directives.pinned_work_id` with them;
-> `theme_memberships.artwork_id` is the one cross-seam key left, for #216.)*
+> Built since 2026-09-30: the `tv_display` Rendition and its `mat_hex` column are
+> gone and the presentation master is what readiness rests on (§ Rendition); the
+> Directive entity and its table are gone (§ Directive); the entities in § Entities the
+> re-architecture added are built except ProgrammingTag and the smart theme rule.
+> **Not built:** the two stores. Library and Programming share one catalogue file
+> and one server process, and **one foreign key crosses the seam**,
+> `theme_memberships.artwork_id`. The split into two files and that key's removal
+> (`architecture.md` § Direction, rule 3; #216) are not a requirement now (the
+> owner, ruling 9 of 2026-11-19), so Programming's tables stay in the file and
+> hold the Library's ids as opaque text, as `showings`, `work_exclusions` and
+> `scene_pins` do.
 
 ## Direction
 
@@ -40,7 +44,7 @@ identity independent of where it was found. Source URLs are attributes of a
 > **Why:** The 2024 catalogue keyed identity on the source URL. Two consequences
 > followed: if a museum reorganises its site the artwork's identity breaks, and
 > the same painting sourced from two institutions becomes two unrelated records.
-> Both are silent corruptions — nothing errors, the collection just quietly
+> Both are silent corruptions — nothing errors, the Library just quietly
 > degrades.
 >
 > **Status:** steady-state.
@@ -104,6 +108,39 @@ entities owned by the plane that talks to that device.
 > **Rulings:** the Wall entity, and which client drives it on which named output,
 > conform — a wall is a place and its assignment a curatorial act (§ Wall, ruled
 > 2026-10-02 and amended by `clients.md`).
+
+> **What the catalogue file holds per device today** *(a description, written
+> 2026-11-19 from the code; the norm's wording above awaits the owner, question 1
+> of the wave-2 decisions put to them, and is untouched)*. The Status of 2026-10-10
+> above says the one device fact the server still keeps is a wall's last
+> heartbeat, in a file outside the catalogue. That was the whole of it when
+> written, and it is not now. The file `catalogue.sqlite` holds, each in a table
+> Programming owns:
+> - **`clients`:** a Player's name and the verifier of its one token. Nothing
+>   about the device (`persistence/sqlite.py`).
+> - **`displays`:** one physical screen by the `identity` its Player read from the
+>   device (a Frame's device id, else `{client_id}/{output}`), the Player that last
+>   reported it, the Player's name for the `output`, its `kind` (`frame` or
+>   `framebuffer`) and when first seen.
+> - **`label_outputs`:** a caption surface by Player and output name, and the wall
+>   it captions.
+> - **`walls`:** a place, its `display_id`, and the settings the server sends down
+>   (mat mode, interval, shuffle, the range of shapes).
+> - **`reported_screens`:** each screen size a display's Player reported, and
+>   when it last did, kept a week, so a work is judged against the largest size
+>   reported recently (§ Reported screen).
+> - **`showings`:** what each wall showed, one row per stretch of one work, from
+>   the Players' heartbeats (§ Showing).
+>
+> Still outside the catalogue, one file each under `ART_ROOT`, overwritten at
+> each report: the last heartbeat of each wall (`display-heartbeat-{wall_id}.json`)
+> and of each Player (`client-heartbeat-{client_id}.json`). A Player's network
+> address, a panel's geometry and model, and a television's content ids are in
+> neither; `reported_screens` keeps screen *sizes*, which is geometry, and says
+> so. What `test_catalogue_store.py` holds is the columns of the tables it lists
+> in `_EXPECTED_SCHEMA` (`clients`, `displays`, `label_outputs`, `walls`,
+> `showings` among them; `reported_screens` is not listed) and one forbidden
+> column by name, `display_fit`; it does not hold the norm's sentence.
 
 **Derived artifacts are regenerated, never transported.** Anything rendered for a
 specific output geometry is reproducible from upstream inputs and is never
@@ -219,7 +256,7 @@ to serve, elicited from the Product Brief's core flows:
 | Q12 | Which proposed works could not be resolved to any credible image, and which kind of nothing was it? | 2 |
 | Q13 | What has the curator reacted warmly or coolly to — by artist, movement, era or subject — so a later conversation opens knowing it and discovery can weight what it proposes? | 1, 2 |
 | Q14 | How was each of those judgments arrived at, so it can be revisited, corrected, or rebuilt if the way we derive them changes? | 1 |
-| Q15 | What is this work — its movement, period and subject — so a catalogue of thousands can be filtered down to the handful worth looking at, and so taste can be matched against it? | 5 |
+| Q15 | What is this work — its movement, period and subject — so a Library of thousands can be filtered down to the handful worth looking at, and so taste can be matched against it? | 5 |
 | Q16 | Which theme do new works join, if any, so that what the curator accepts lands somewhere it can be hung? At most one, enforced by the store. | Ruling 8 |
 | Q17 | Has this work already been offered to the default theme, so that neither a restart nor a restore puts back a work the curator took out? | Ruling 8 |
 | Q18 | Is this registry result a work the library holds, so a list of an artist's works can mark the ones held without matching on titles? | Ruling 7 |
@@ -296,7 +333,13 @@ no `Original`, or with a queue row, whose row is absent, or has no
 `next_try_at`, or one that has passed, and whose `failures` is under the limit.
 Q32 is `failures` and `next_try_at`; Q33 is `detail`; Q35 is `source_id`. Q34 is
 `failures` reaching four (the first try and three retries), read rather than
-stored, so a "gave up" flag cannot disagree with the count. What is being fetched
+stored, so a "gave up" flag cannot disagree with the count. *Since wave 2b
+(2026-11-20) both read the row's retry rule first* (`outcome`, below;
+`AcquisitionQueue._standing`, `arrt/src/arrt/library/acquisition/queue.py`): only
+the schedule's rule gives up at four, and `failures` counts the failures in a row
+under one rule, so failures under the rules that never give up do not use up the
+schedule's tries. A settled outcome also waits for a Retry, or for another
+Wikidata item. What is being fetched
 right now, and why the queue is paused, are not stored: both are facts about the
 running process, and a restart finds them out again by trying.
 
@@ -336,11 +379,11 @@ with the presented token's client. The question `clients.Placements` answers onc
 for all three, so `GET /client`, admission and every display state cannot
 disagree.
 
-**Q15 is what makes the collection navigable at the amended scale**
+**Q15 is what makes the Library navigable at the amended scale**
 (`nonfunctional-requirements.md`, thousands of works). At 41 works a curator
 scrolls; at 4,000 an unfiltered grid is a wall of pictures with no way in. It is
 answered by `WorkFacet`, in the same vocabulary `Affinity` uses, because the second
-half of the question — matching taste against the catalogue — is impossible if the
+half of the question — matching taste against the Library — is impossible if the
 two sides name things differently.
 
 **Q13 and Q14 arrived together on 2026-08-10, with conversational intent-forming**
@@ -523,7 +566,8 @@ may exist at several institutions, and a broken source does not break the work.
 | `is_primary` | boolean | default false | Which source was actually used for the held original. |
 | `confidence` | float | nullable | Carried from `CandidateImage.confidence` at acceptance. |
 | `selection_rationale` | text | nullable | Why this source was chosen as primary. Carried from `CandidateImage`. **Q10.** |
-| `last_fetch_status` | enum | nullable | `ok` \| `partial_tiles` \| `failed`. `partial_tiles` is a normal dezoomify outcome, not an error. |
+| `last_fetch_status` | enum | nullable | `ok` \| `partial_tiles` \| `failed`. `partial_tiles` is a normal dezoomify outcome, not an error. **Keeps these three values** (wave 2b): the finer outcome is the column below, and this one is always written from it (`FetchOutcome.fetch_status`), because an older release reads this column as `FetchStatus(value)` and would fail on a new word. |
+| `last_fetch_outcome` | enum | nullable | *Added in wave 2b (2026-11-20, Chunk 32), widened onto an older file on open, shape generation unchanged.* `ok` \| `partial_tiles` \| `none_held` \| `unasked` \| `faulted` \| `link_gone` \| `failed` (`FetchOutcome`, `arrt/src/arrt/persistence/records.py`): what the last fetch said, finer than the status beside it. Null on a row from before it, which reads as `failed` unclassified. One fact in two columns: every outcome but `ok` and `partial_tiles` has status `failed`, and the enum's own mapping is the only rule joining them. A release from before ignores it. |
 | `last_fetched_at` | datetime | nullable | |
 
 > **Q6.** Multiple sources per work is what makes re-acquisition robust when an
@@ -611,22 +655,15 @@ the art tree that rsync carries and git does not.
 > with no producer is the same defect the re-search review flagged, so the value is
 > removed rather than reserved.
 
-> **Direction changed 2026-09-30.** The derived `display_fit` verdict above is
-> computed from panel geometry that the server will no longer hold after wave 4.
-> Target (settled later on 2026-09-30): the Player reports its geometry in its
-> heartbeat as a capability, and **Programming** judges adequacy per wall by
-> comparing it with the work's pixel dimensions ("this work is too small for the
-> living room"). The Player composes and does not judge. Selection and the review
-> card judge against the Library's quality profile, which is stated in pixels
-> and names no device. The Library keeps only `width` and `height`, as this
-> section already requires.
->
-> **Built 2026-10-08 (wave 4b).** The verdict is now judged against the quality
-> profile (§ Quality profile), by `library/services/quality.py`: `meets_minimum`
-> or `below_minimum`, and none when a size is unknown. `native` and
-> `matted_small` are retired with the box they were judged against; the
-> paragraphs above stay as the record of why the verdict is derived, which is
-> unchanged. Programming's per-wall judgement is wave 4e.
+> **Landed (waves 4b and 4e, 2026-10-08 and 2026-10-09; `re-architecture.md`).**
+> The derived `display_fit` verdict above is judged against the Library's quality
+> profile (§ Quality profile), in pixels and naming no device, by
+> `library/services/quality.py`: `meets_minimum` or `below_minimum`, and none when
+> a size is unknown. `native` and `matted_small` are retired with the box they were
+> judged against. Programming judges a work against each wall's reported screen
+> (`programming/adequacy.py`; § Reported screen), and the Player composes and
+> does not judge. The paragraphs above stay as the record of why the verdict is
+> derived.
 
 ### AcquisitionQueue
 
@@ -649,10 +686,14 @@ prepared. So the table holds only the works still owing something:
 | Field | Type | Constraints | Description |
 |---|---|---|---|
 | `artwork_id` | UUID | PK, FK → Artwork | One row per work. |
-| `failures` | integer | required, default 0, ≥ 0 | Attempts that failed in a row since the last success or Retry. The retry schedule and "gave up" (four) are read from it (Q32, Q34). |
+| `failures` | integer | required, default 0, ≥ 0 | Attempts that failed in a row since the last success or Retry, **under the retry rule of the last one** (since wave 2b, 2026-11-20): a failure under a different rule than the one before starts it again at 1 (`AcquisitionQueue._record_failure`). The retry schedule and "gave up" (four) are read from it (Q32, Q34). No migration: a row an older release wrote reads by the `outcome` it carries, and one already given up by a count that other rules raised stays given up until a Retry, since nothing recorded tells it apart. Failures that alternate between could-not-be-asked and a scheduled failure are never given up: each scheduled one is retried after an hour. |
 | `next_try_at` | datetime | nullable | When the work may next be tried (Q32). Null means now, or never once the queue has given up; `failures` says which. |
 | `detail` | string | nullable | Why the last attempt failed, in the words acquisition or preparation gave (Q33). |
 | `source_id` | UUID | FK → Source, nullable | The source the next fetch must use, when a Retry named one (Q35). Cleared once a fetch from it has been made. |
+| `outcome` | enum | nullable | *Added in wave 2b (2026-11-20, Chunk 32), as are the three below; each widened onto an older file, shape generation unchanged.* The last failed fetch's `FetchOutcome`. With `plugin`, it decides when the work is tried again (`RETRY_RULES`, `arrt/src/arrt/library/acquisition/queue.py`: `unasked` on the queue's next pass and never given up; `faulted` once Arrt next loads its plugins; `none_held` and `link_gone` settled until the work's Wikidata item changes; `failed` on the 1 h, 1 d, 3 d schedule, then given up) and the group Activity › Queue lists it under. Null on a row from before, tried on the schedule as before. |
+| `plugin` | string | nullable | Which plugin said `outcome`. |
+| `settled_qid` | string | nullable | The work's Wikidata item when an answer settled it (`none_held`, `link_gone`): the settled rule reads it against the work's item now. |
+| `failed_at` | datetime | nullable | When the last failure was recorded, the give-up included; cleared by a Retry; the row goes with a success. Null on a row written before the column, which the health model reads as "not recorded" and never guesses (`failed_fetches.age_unknown`). |
 
 > **What counts as a failure.** A fetch that records one (`Source.last_fetch_status
 > = failed`), a refusal about the work itself (no source, or several and none
@@ -756,7 +797,7 @@ regenerating it costs money.
 
 ### Theme
 
-> **Programming-owned from 2026-09-30** (`re-architecture.md`). A theme becomes a **playlist**, and can become a **smart playlist**: a rule over Library facets and Programming tags, plus manual additions and exclusions (see § Planned entities). Its store moves to Programming's own file.
+> **Programming-owned from 2026-09-30** (`re-architecture.md`). A theme is Programming's, and can become a **smart theme** (the re-architecture's smart playlist; **not built**): a rule over Library facets and Programming tags, plus manual additions and exclusions (see § Entities the re-architecture added). Its tables stay in the one catalogue file for now, because the store split is not a requirement (the owner, ruling 9 of 2026-11-19). The contract's `playlist` field is where a wall's feed names the theme; the field keeps its name until the contract's next breaking version (ruling 1 of 2026-11-19).
 
 The curator's unit of intention. What "per-user preferences" resolved to — a
 naming and grouping concept, not an accounts concept.
@@ -778,7 +819,7 @@ naming and grouping concept, not an accounts concept.
 > replaces it. **A selection lives only while it hangs**: when a wall stops
 > hanging it (another theme or selection hung there, or the wall taken down) and
 > no other wall hangs it, it and its memberships are deleted
-> (`DisplayService._retire_selection`), in the same transaction as the change. Nothing
+> (`Themes.retire_selection`, `programming/themes.py`), in the same transaction as the change. Nothing
 > can name one afterwards, so it is refused as a Get's destination and as the
 > default theme (`get_listed_theme`). History needs no row: a hang event carries the
 > selection's id and name itself. *(Until 2026-10-08 a selection that hung nowhere
@@ -1071,7 +1112,10 @@ reported with an identity is matched on it, one without on the client and the
 output's name. A display recorded by place takes the identity when its output
 first reports one, with its wall; an identity recorded on another client moves to
 the reporting one with its wall, unless that client still reports it (Q52), which
-is a fault left for the curator. Nothing about the device beyond what it is and
+is a fault left for the curator. A move is automatic and is logged at WARNING
+naming both clients *(since 2026-11-19)*: any client's token can make one by
+reporting an identity another client has stopped reporting, so a move nobody
+made is one an operator can find in the journal. Nothing about the device beyond what it is and
 where it is plugged in: the forbidden list on § Wall holds here too, and the
 Frame's network address stays on the client's host.
 `[DECISION: the Display record carries kind (frame, framebuffer) | Walls and Settings must say what a display is without asking the client, and kind is a category, not a measurement | builder's call, owner can veto]`
@@ -1129,7 +1173,8 @@ What is hanging on one wall. The act `information-architecture.md` flow 6 calls
 > designed rather than defaulted.
 >
 > **A wall is emptied by `clear_wall`**, reached as `DELETE /api/walls/{wall_id}/theme`
-> and `art_theme(action='unhang')`. It exists because generalising the delete refusal
+> and `art_display(action='unhang')` (on `art_theme` until wave 2b's one MCP break,
+> 2026-11-20). It exists because generalising the delete refusal
 > to "hanging on any wall" would otherwise have made a hung theme undeletable with no
 > way out — the deadlock the 2026-08-11 last-theme ruling was written to avoid. Taking
 > a theme down does **not** advance the wall's directive sequence, for the reason
@@ -1225,7 +1270,7 @@ the wall is created so that no caller ever has to make it.
 > writes a facet.
 
 What a work *is*, in the same typed vocabulary the curator's taste is expressed in.
-Answers Q15. Added 2026-08-10 with the collection's retrieval surface
+Answers Q15. Added 2026-08-10 with the Library's retrieval surface
 (`information-architecture.md` § Retrieval).
 
 | Field | Type | Constraints | Description |
@@ -1263,7 +1308,7 @@ Answers Q15. Added 2026-08-10 with the collection's retrieval surface
 > `sourced`, at least for the wired collection. That is a fact about the providers
 > rather than a defect, and it is exactly why every row must say which it is: a
 > facet the museum published and a facet a model guessed carry different authority,
-> and a curator correcting the catalogue needs to know which one they are arguing
+> and a curator correcting the Library needs to know which one they are arguing
 > with.
 >
 > **The operator confirmed this direction on 2026-08-10 — lean on model
@@ -2122,7 +2167,8 @@ nullability is for.
 catalogue file's `settings` table; a setting with no row reads as its default, and
 one the environment gives reads as that and is locked, whatever is stored. Which
 settings exist, their defaults and their spelling as text are declared once, in
-`SETTINGS` (`arrt/src/arrt/library/services/settings.py`), not here.
+`SETTINGS` (`arrt/src/arrt/library/setting_declarations.py`, re-exported by
+`arrt/src/arrt/library/services/settings.py`), not here.
 
 | Field | Type | Constraints | Description |
 |---|---|---|---|
@@ -2148,7 +2194,8 @@ path consults it before spending.
 | `model_id` | string | nullable | |
 | `input_tokens`, `output_tokens` | integer | nullable | Null where the unit is not tokens. |
 | `units` | integer | nullable | e.g. number of web searches. |
-| `cost_usd` | decimal | required | What was actually billed. |
+| `cost_usd` | decimal | required | What was actually billed. **0 on a row whose `cost_status` is `unknown`**, which is not a claim that the call was free: the column stays NOT NULL, because widening cannot make it nullable and a rebuild of the table raises the shape generation and refuses every rollback. |
+| `cost_status` | enum | required, default `known` | *Added in wave 2b (2026-11-20, Chunk 35), widened, shape generation unchanged.* `known` \| `unknown` (`CostStatus`, `arrt/src/arrt/persistence/discovery_records.py`): whether `cost_usd` is the provider's figure, or a call that was sent and ended without saying what it cost (a read timeout, a dropped connection, a 5xx or 408, an unreadable 2xx body, an Ask reply cancelled mid-call). Every sum counts unknown rows apart (`SpendTotal`), so a month reads "at least $X, and N calls whose cost is unknown". The ledger never settles an unknown row: the generation lookup that could was measured answering 404 (`openrouter-api-findings.md`) and was not built. An older release sums such a row as $0 and writes `known` (measured on v0.11.0). |
 | `occurred_at` | datetime | auto, indexed | Indexed for reporting windows. **Not** the basis of any ceiling — see below. |
 
 > **`conversation_tokens` ships with its producer or not at all (2026-08-10).**
@@ -2195,7 +2242,11 @@ path consults it before spending.
 > queue or MCP's `regenerate`) and `choose_mat`. A row is written when the model
 > answered, or billed for an answer it could not use; a call that never reached
 > the model costs nothing and writes nothing. `model_id` names the model asked even
-> when the colour fell back, since that is who billed.
+> when the colour fell back, since that is who billed. *(Since 2026-11-19 the row
+> is written before the colour is, so a colour the store then refuses leaves the
+> billed cost recorded where it used to leave none; and one work is prepared by one
+> caller at a time, a second `prepare` or `regenerate` of it waiting for the first,
+> while different works do not wait for each other.)*
 >
 > **The coupling the earlier deferral named is contained, not removed.**
 > `record_spend` still lives on `DiscoveryService`, and preparation reaches it
@@ -2223,6 +2274,68 @@ path consults it before spending.
 > of the review tool. It costs nothing today, so `image_research` rows are written by
 > nothing yet; they are where a paid image provider's cost would land (corrected
 > 2026-10-02, `build-plan-after-review.md` Chunk 05b). See `api-contract.md`.
+
+### SourceSearch
+
+> **Library-owned, in the catalogue file** (table `source_searches`, added in wave 2b,
+> 2026-11-20, Chunk 33, #313). A new table, so `CREATE TABLE IF NOT EXISTS` reaches a
+> file written before it and a release from before ignores it; the shape generation
+> is unchanged (`arrt/src/arrt/persistence/sqlite_discovery.py`).
+
+The newest search of one candidate work at one image source: when phase 2 asked,
+what the source said, and whether its answer came after the run stopped waiting.
+Designed from four questions (`SourceSearch`, `arrt/src/arrt/persistence/discovery_records.py`):
+**(1)** Status, after a restart: has this plugin answered anything in the searches it
+was asked; **(2)** phase 2: is any source still owed an answer for this work, so its
+next pass waits for that source rather than for the window; **(3)** what each source
+contributed; **(4)** retention: one row per work and source, the newest, so the table
+grows with the works searched and never with the passes.
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `candidate_work_id` | UUID | PK (with `provider`), FK → CandidateWork | The work searched for. Candidate works are never deleted, so nothing cascades. |
+| `provider` | string | PK (with the work) | The source's name, the plugin's own. **Never a URL**: none of the four questions needs an address. |
+| `asked_at` | datetime | required | When the run asked. |
+| `outcome` | enum | required | `answered` \| `declined` \| `unreachable` \| `link_gone` \| `owed` (asked, and not answered within the run's window; its answer replaces it) (`SearchOutcome`). |
+| `answered_at` | datetime | nullable | When its answer arrived; null while owed. |
+| `images` | integer | required | How many images it handed over with that answer. |
+| `late` | boolean | required | Whether the answer arrived after the run stopped waiting (the look's 30 s window), so the run settled the work without it; a late answer is written by the worker that received it, and the work's next pass reads it. |
+
+> **Bounded reads.** Status counts each source's newest 100 searches
+> (`SEARCHES_COUNTED`) through a covering index, `source_searches_counted` on
+> `(provider, asked_at, outcome, answered_at, images)`, so
+> the count reads that many index entries however many works were searched
+> (measured by the chunk: 23 ms unbounded over 87,600 searches, a median of 1.33 ms
+> bounded, for 12 sources, on one machine). A search the pass did not make (a
+> plugin held back for the rest of a pass after three could-not-be-asked answers in
+> a row, `HOLD_BACK_AFTER`, `arrt/src/arrt/library/sources/loading.py`) writes no row.
+>
+> **The index was replaced in audit wave 3** (2026-11-25): `source_searches_by_provider`
+> did not hold `images`, which the hit rate reads, so each open drops it if it is there
+> (`DROP INDEX IF EXISTS`) and creates `source_searches_counted`
+> (`arrt/src/arrt/persistence/sqlite_discovery.py`). An index is not a shape the
+> generation guard counts, so the generation stays where it was; an older release that
+> opens the file creates its own index again beside it. The first open after the
+> upgrade builds the index (measured at integration: 0.11 s at 100,000 rows, 0.58 s at
+> 600,000, one machine). **The generation guard cannot see an index dropped**, only
+> tables and columns; that is left open.
+
+**What Status's sources table reads from it** (`_tally`, the same file; Status's
+columns since audit wave 3, #313). Over each source's newest `SEARCHES_COUNTED` (100)
+searches, one per work:
+
+- **Searches**: how many there are (at most 100).
+- **Answered**: those whose `outcome` is `answered`, `declined` or `link_gone`: the
+  source said something, whether or not it held the work.
+- **Answers with an image** (the hit rate): of those answered, how many handed over
+  at least one image (`images > 0`). The screen says it as "60 of 80 answers".
+- **Median latency**: the median of `answered_at − asked_at` over those answered that
+  record an arrival time; an owed answer that arrived late counts its true latency. A
+  source with no answered search reads "—" for the rate, with "no answers" under it,
+  and "—" for the latency, never "0%" (`arrt/src/arrt/http/static/screens/health.js`).
+
+Because the record keeps each work's newest search only, a rate or a latency is over
+each work's newest answer, never its history, and says how the source does now.
 
 ### ResolveRunWork
 
@@ -2339,6 +2452,54 @@ and by wall (`GET /api/history`, `art_catalogue(action='history')`).
 > `LibraryFacade.record`, which refuses any other kind,
 > **after** its own change commits (after a split there is no shared transaction,
 > and a history line for a hang that rolled back would be false).
+>
+> **Which act writes which, for a work leaving a wall** *(as built in audit wave 2b,
+> 2026-11-20, Chunks 39 and 60; `arrt/src/arrt/programming/themes.py`)*. One writer,
+> `Themes._record_left`, writes `work.left_theme` once for each wall the theme hangs
+> on, for removing one work from a theme (`remove_from_theme`, which `DELETE
+> /api/themes/{id}/works/{artwork_id}` and `art_theme(action='remove')` call), for HTTP's
+> *Not this one again* with `scope=theme` (`leave_theme`), and for removing a selection
+> (`remove_works_from_theme`, works × walls lines). `work.excluded` is *Not this one again* from every wall (HTTP
+> `scope=every_wall`, MCP `art_display(action='not_again')`), and it leaves the work in
+> its theme. Deleting a theme and retiring a selection write neither.
+
+### CatalogueOpened
+
+> **The file's own**, neither the Library's nor Programming's: one row in the
+> catalogue file's `catalogue_opened` table, declared in `persistence/file.py`
+> (`OPENED_SCHEMA`) beside the two adapters' schemas, and read and written only
+> by the open. *Built 2026-11-19, `build-plan-audit-wave-2.md` Chunk 06;
+> `schema_generation` added the same day, after the boundary review (the
+> DECISION's dated amendment).*
+
+Which release last opened the file, when, which catalogue shape that release's
+code expects, and whether that open finished its migrations. It answers three
+questions and holds nothing else: the operator's before a rollback (which
+release last opened this, and when), the server's at start (was this file
+opened by code expecting a shape this code does not know), and support's after
+a failed upgrade (did the last open finish migrating).
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | integer | PK, `CHECK (id = 1)` | One row at most; the store enforces "at most one", and every open through `open_catalogue_file` writes it, so a file any release from 2026-11-19 on has opened has exactly one. |
+| `release` | string | required | The opening release's version as its installed package states it (`importlib.metadata.version("arrt")`, which is `pyproject.toml`'s `version`). **A fact for the operator and the journal, not what the guard compares**: `develop` carries one version string across many schema changes. Checked before it is written: a release that does not start with three numbers stops the open (`UnreadableRelease`). |
+| `opened_at` | datetime | required | When that open began, by the open's clock. |
+| `migrations_completed` | boolean | required | Written false before the first migration and true after the last, so an open killed mid-migration leaves it false. |
+| `schema_generation` | integer | nullable | The catalogue shape generation the opening code expects (`file.SCHEMA_GENERATION`, raised by hand at each migration and at any table, column or index taken away or redeclared; `arrt/tests/unit/test_schema_generation.py` holds it to the shape). Null only on a row a build from before generations wrote, until the next open; widening adds the column to such a row, which is why it is nullable. |
+
+> **Not `PRAGMA user_version`**, which marks a migration in progress from its
+> pre-migration copy until its last step (`backup.MIGRATION_BEGUN`). **A file
+> whose row names a higher `schema_generation` than this code's is refused**
+> before anything touches it (`NewerRelease`, naming both releases and both
+> generations, and the copies beside the file that this code opens), and so is
+> a generation it cannot read; a file at this generation or a lower one opens
+> whatever `release` says, and a file with no row opens. A row with no
+> generation opens unless its `release` is numbered later than this code's (the
+> refusal the guard before generations made). The open that raises a file's
+> generation copies the file first. The guard protects a downgrade only to a
+> release that carries it: v0.11.0 and older ignore the table and start
+> (`operational-spec.md` § Backup and Restore). Additive: no copy is taken for
+> the table or its new column, and a release from before either ignores it.
 
 ### TvBinding *(display plane only)*
 
@@ -2470,7 +2631,7 @@ the catalogue.
 - **WorkFacet** and **Affinity** share the `kind` vocabulary and are joined on
   (`kind`, `value`) rather than by a foreign key. **Deliberately a value join:** an
   affinity may name a movement no work in the catalogue has yet, which is the
-  normal state for taste that runs ahead of the collection — and an FK would make
+  normal state for taste that runs ahead of the Library — and an FK would make
   that judgment unwritable, the same reason `Affinity.value` is not an FK to
   `Artist`.
 - An **Affinity** may resolve to one **Artist** (many-to-one, optional). **The
@@ -2599,8 +2760,9 @@ would leave the work reading `resolving` forever with nothing to correct it" —
 moved the truth to the run row without re-asking that question of the run row. The
 defect moved with it, and got worse: combined with constraint 14, a crash left the
 covered works **permanently un-re-searchable**, silently, on the only tool that
-spends money. The curation unit's `MemoryMax` exists precisely to cause OOM kills,
-and a deploy is `systemctl restart` — so this is routine, not exotic.
+spends money. The curation process's memory bound (the retired unit's `MemoryMax`, the
+container's `mem_limit` since the server moved) exists precisely to cause OOM kills,
+and a deploy is a restart — so this is routine, not exotic.
 
 **Why startup reconciliation rather than timeouts or heartbeats:** a run in a
 process-held state only advances while the curation process that owns it is alive,
@@ -2738,6 +2900,17 @@ suppresses it and leaves the verdict where it was.
 
 ## Constraints
 
+**How the store says a write failed** *(since 2026-11-19)*. A row the file refuses
+(a key or a constraint) is a `StorageError`, worded for whoever asked. A fault of the
+database itself (another process holding its lock, a file that cannot be opened, a
+full, read-only, failing or corrupt disk, read from SQLite's result code) is a
+`StorageFault`, raised in place of the driver's own error, so nothing above the
+persistence layer imports the driver to recognise it. An error of the statement
+itself (a table or a column the file does not have) is neither, and reaches the
+caller as the driver raised it. A commit the file refuses rolls the transaction back, so none of its
+writes is read back afterwards as if kept, and so does a single write outside a
+transaction that fails (`persistence/durable.py`).
+
 1. **At most one Theme hangs on a Wall, enforced by `ThemeAssignment.wall_id`
    being the primary key.** There is nothing here to detect or reconcile: a second
    theme on a wall is a row the store will not accept. A wall with no assignment
@@ -2796,12 +2969,16 @@ suppresses it and leaves the verdict where it was.
    constraint makes it impossible to record one as valid.
 6. **All stored paths are relative to `ART_ROOT`.** No absolute paths in any
    record. This is what makes the catalogue portable between planes and machines,
-   and it is the fix for `/home/tvpi/art` having been hardcoded in `config.py`.
+   and it is the fix for `/home/<user>/art` having been hardcoded in `config.py`.
 7. **Suppression has two scopes and they never share a key.**
    a. A `rejected` **CandidateWork**'s `work_dedup_key` suppresses that *work* from
       future proposals, unless the curator explicitly reconsiders it.
    b. A **CandidateImage** with `rejected_at` set is excluded from re-selection for
-      its work, and this must leave the work itself eligible.
+      its work, and this must leave the work itself eligible. Acceptance honours
+      it too *(since 2026-11-19)*: a turned-down scan stays a candidate and is
+      promoted into no `Source` of the work, which has no field to carry the
+      rejection, so a promoted one would return as an ordinary alternate that a
+      retry or a better-image flow offered beside the real ones.
    Enforcing (b) through (a) is the failure mode: turning down a scan would
    blacklist the painting. **Q11.**
    **(b) is scoped to the URL, not to the row that holds it** *(added 2026-08-03,
@@ -3079,12 +3256,16 @@ single interaction the product exists to make easy.
 > display plane's own store, not in the catalogue — per this artifact's own third
 > Direction norm.
 
-## Planned entities (re-architecture, 2026-09-30, not built)
+## Entities the re-architecture added (2026-09-30)
 
-Proposals from `re-architecture.md`, to be settled in the wave that builds each.
-Field lists are starting points, not contracts. Each is a persisted format, so
-its wave's plan enumerates the questions it must answer before the fields are
-fixed (`methodology/planning.md`).
+Proposed in `re-architecture.md` and settled in the wave that built each. **Built:**
+Watch, Player observation, Wall settings (the mat mode, interval, shuffle and
+shapes; the label settings wait), Schedule entry, Reported screen, Scene (less
+*keep*) and the Quality profile; each says so and where it lives. **Not built:**
+ProgrammingTag and the smart theme rule, which have no wave. Field lists on the
+two not built are starting points, not contracts; each is a persisted format, so
+the plan that builds one enumerates the questions it must answer before the
+fields are fixed (`methodology/planning.md`).
 
 ### ProgrammingTag *(Programming)*
 
@@ -3099,9 +3280,9 @@ Unique on (`work_id`, `tag`). The vocabulary is open, unlike `VocabularyKind`,
 because it is household language rather than a taxonomy that taste has to join
 against.
 
-### Smart playlist rule *(Programming; fields on Theme)*
+### Smart theme rule *(Programming; fields on Theme; not built)*
 
-A theme gains an optional **rule**: boolean AND/OR/NOT over Library facets
+The re-architecture's *smart playlist*. A theme gains an optional **rule**: boolean AND/OR/NOT over Library facets
 (`kind: value`), Programming tags, and perhaps a date range. Explicit
 memberships act as manual additions, and an exclusion list removes works. The
 rule is evaluated in Programming: the Library facade returns the ids matching the
@@ -3149,6 +3330,14 @@ largest (§ Reported screen; built 2026-10-09, wave 4e). The Player sends no
 verdicts. This is device information held by Programming as an **observation**,
 never as configuration, and never in the Library.
 
+*The one health model (wave 2b, 2026-11-20, Chunks 30 and 40) persists nothing.* A
+Player's state (`PlayerState`, `arrt/src/arrt/programming/player_state.py`: `no_token`,
+`awaiting_report`, `reporting`, `not_heard_from`, `report_unreadable`), each output's
+state, a wall's `display_state`, the troubles and the setup steps are derived on every
+read from what is already kept: the client's `token_issued_at`, its last heartbeat file
+and its age, the walls' assignments, and the acquisition queue's rows (`failed_at`
+above). No table or column was added for them.
+
 ### Wall settings *(Programming; fields on Wall)*
 
 Set centrally and sent down in the manifest, so the operator never configures a
@@ -3192,7 +3381,7 @@ and `show_now` and `next` republish the schedule; scenes and staging are 4f.)*
 The manifest also lists works under
 **staging**, so Players fetch and compose a scene's works while it is being
 assembled. Wave 4.
-*(Wave 4f, 2026-10-26: built less keep, which waits for a pin or a playlist to
+*(Wave 4f, 2026-10-26: built less keep, which waits for a pin or a theme to
 keep into (`build-plan-wave-4f-scenes.md`). Two tables: `scenes` (id, status of
 draft, live or ended; lifetime of preview or hold; `starts_at`, `until`,
 `created_at`, `ended_at`) and `scene_pins` (scene, wall, work; one work per wall

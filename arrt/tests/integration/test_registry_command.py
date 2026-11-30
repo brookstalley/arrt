@@ -6,9 +6,12 @@ registry is a fake, installed where the command would build the real one, so
 nothing here reaches Wikidata.
 """
 
+import sqlite3
+
 import pytest
 
 from arrt.identify import __main__ as command
+from arrt.library.heresay.tap import TellingTransport
 from arrt.library.registry import RegistryUnavailable
 from arrt.library.registry.identifiers import IdentifierScheme
 from arrt.library.services.catalogue import CatalogueService
@@ -46,9 +49,10 @@ def catalogue_path(tmp_path):
 
 
 class FakeWikidata:
-    def __init__(self, *, user_agent, fail=False):
+    def __init__(self, *, user_agent, fail=False, transport=None):
         self.user_agent = user_agent
         self.fail = fail
+        self.transport = transport
 
     def works_by_identifier(self, scheme, values):
         if self.fail:
@@ -78,6 +82,8 @@ def test_it_matches_the_catalogue_and_reports_what_it_found(catalogue_path, monk
     assert command.main([]) == 0
 
     assert built[0].user_agent == "arrt-test (+https://example.org)"
+    # What the matcher reads of Commons is queued for Heresay, as the server's reads are.
+    assert isinstance(built[0].transport, TellingTransport)
     out = capsys.readouterr().out
     assert "Works: 1 matched" in out
     assert "Artists: 1 matched" in out
@@ -94,3 +100,21 @@ def test_an_outage_is_reported_as_one_rather_than_as_nothing_found(catalogue_pat
 
     assert command.main([]) == 1
     assert "HTTP 503" in capsys.readouterr().err
+
+
+def test_the_copy_before_a_migration_goes_to_the_backup_directory(catalogue_path, tmp_path, monkeypatch):
+    """Run as the first open after an upgrade, the command copies the file where the server would."""
+    connection = sqlite3.connect(catalogue_path)
+    # A column a migration drops, so this open is one that copies the file first.
+    connection.execute('ALTER TABLE walls ADD COLUMN "token_verifier" TEXT')
+    connection.commit()
+    connection.close()
+    backups = tmp_path / "backups"
+    monkeypatch.setenv("BACKUP_DIR", str(backups))
+    monkeypatch.setenv("WIKIDATA_USER_AGENT", "arrt-test (+https://example.org)")
+    monkeypatch.setattr(command, "WikidataRegistry", FakeWikidata)
+
+    assert command.main([]) == 0
+
+    assert len(list(backups.glob("pre-migration-*Z.sqlite"))) == 1
+    assert list(catalogue_path.parent.glob("pre-migration-*")) == []

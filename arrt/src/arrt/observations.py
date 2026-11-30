@@ -1,6 +1,6 @@
 """Reading a document a job wrote to say it ran, and reporting it as an observation.
 
-Two jobs in this product write one: the display plane writes a heartbeat, and the
+Two jobs in this product write one: the Player writes a heartbeat, and the
 backup writes a receipt. Neither is a health check — nothing here decides whether
 anything is *well*. A file that is absent, a file that will not parse, and a file
 written eight days ago are three observations, and the reader states which one it
@@ -25,6 +25,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from arrt import clock as ambient
+from arrt.counting import counted
 
 log = logging.getLogger(__name__)
 
@@ -58,7 +61,6 @@ def observe(path: Path, *, key: str, now: datetime | None = None) -> Observation
     raises: a surface that showed a stack trace where a heartbeat's age belongs
     would have replaced an observation with an outage of its own.
     """
-    moment = now or datetime.now(UTC)
     if not path.exists():
         return Observation(path=path, at=None, age_seconds=None, contents=None, problem=None)
 
@@ -96,6 +98,10 @@ def observe(path: Path, *, key: str, now: datetime | None = None) -> Observation
             contents=contents,
             problem=f"it carries no readable {key!r} timestamp, so its age is unknown.",
         )
+    # The clock is read only here, where there is an instant to age: a reading
+    # with nothing to age then depends on the file alone, and a test of one can be
+    # reused from the test runner's cache.
+    moment = now or ambient.now()
     return Observation(
         path=path,
         at=at,
@@ -140,14 +146,14 @@ def in_words(seconds: float) -> str:
     days ago", and this is what produces it.
 
     **A negative age is reported as itself rather than folded into zero.** The
-    planes can run on different machines, and two clocks disagreeing is precisely
+    server and a Player can run on different machines, and two clocks disagreeing is precisely
     the quiet fault this surface exists to state out loud — "0 seconds ago" for a
     document stamped tomorrow would state the opposite.
     """
     magnitude = abs(seconds)
     _, divisor, unit = next(entry for entry in _UNITS if magnitude < entry[0])
     count = round(magnitude / divisor)
-    phrase = f"{count} {unit}{'' if count == 1 else 's'}"
+    phrase = counted(count, unit)
     return phrase if seconds >= 0 else f"{phrase} in the future"
 
 

@@ -35,7 +35,7 @@
  * target is a sentence that silently becomes wrong.
  *
  * **Nothing on the wall has four named reasons, and they are four branches.** No
- * theme hung, an empty theme, a display plane that has never spoken, and a plane
+ * theme hung, an empty theme, a Player that has never spoken, and a Player
  * this screen could not reach at all. Each states its own sentence and offers the
  * fix for that reason specifically, because the four lead to four different next
  * moves — one is "choose a theme", one is "put works in the theme you chose", one
@@ -45,7 +45,7 @@
  * The fourth is reached differently from the other three, and that shows in the
  * shape below: the first three are read off responses that *arrived*, and the
  * fourth is a request that did not. That is why it is the one whose sentence
- * names which of the two planes answered.
+ * names whether the server or the Player answered.
  *
  * **A report past `STALE_AFTER_SECONDS` says nothing about now** (`core/outputs.js`),
  * and the server calls that wall `silent` past the same threshold. The work a wall
@@ -70,13 +70,14 @@ import { ago, clockTime, inWords, readable } from "../core/dates.js";
 import { api } from "../core/api.js";
 import { absentImage, facts, table } from "../core/badges.js";
 import { confirmAct } from "../core/confirm.js";
-import { counted } from "../core/counting.js";
+import { counted, listed } from "../core/counting.js";
 import { DEBUG } from "../core/debug.js";
 import { openPanel } from "../core/editing.js";
-import { hangTheme } from "../core/hanging.js";
+import { hangTheme, shownByAPlayer } from "../core/hanging.js";
 import { GLYPHS } from "../core/glyphs.js";
 import { el, emptyState, fill, guard, render } from "../core/render.js";
 import { screenName, screenState, STALE_AFTER_SECONDS, wallScreenParts } from "../core/outputs.js";
+import { DISPLAY_STATES, displayStateGlyph, displayStateWord, isDisplaySetup, playerStateWord } from "../core/states.js";
 import { clientLink } from "../core/places.js";
 import { link, refresh } from "../core/router.js";
 import { state } from "../core/state.js";
@@ -102,15 +103,12 @@ export async function viewWalls(generation) {
     render(
       generation,
       heading(),
-      ...unreachable(
-        `The curation plane did not answer — ${failure.message} — so nothing can be said about any wall. The display plane was not asked.`,
-      ),
+      ...unreachable(`The walls could not be read — ${failure.message} — so nothing can be said about any wall.`),
     );
     return;
   }
 
-  const [beats, shownBy, builds, scenes] = await Promise.all([
-    heartbeats(),
+  const [shownBy, builds, scenes] = await Promise.all([
     clientListing(),
     Promise.all(walls.walls.map(built)),
     // A scene that cannot be read leaves every wall's card standing: the section
@@ -133,7 +131,13 @@ export async function viewWalls(generation) {
   }
 
   const live = scenes ? scenes.live : null;
-  const sections = walls.walls.map((wall, index) => wallSection(wall, builds[index], beats, nows[index], themes.themes, shownBy, live));
+  // The note about taking down sits in the card it explains when one wall
+  // hangs nothing, and once under the cards when several do (said once, for
+  // the reason `takeDownNote` gives).
+  const empty = walls.walls.filter((wall) => !wall.theme);
+  const sections = walls.walls.map((wall, index) =>
+    wallSection(wall, builds[index], nows[index], themes.themes, shownBy, live, empty.length === 1 && !wall.theme),
+  );
   // The live scene, if any, is one line above the cards; assembling one is the
   // Scene… dialog's, which reads the scene again when pressed. Both are painted
   // by `paintScene`.
@@ -146,7 +150,7 @@ export async function viewWalls(generation) {
     toolbar({ actions: [addWallOpener(), sceneOpener(scene)] }),
     scene.node,
     el("div", { class: "walls" }, sections),
-    walls.walls.some((wall) => !wall.theme) ? takeDownNote() : null,
+    empty.length > 1 ? takeDownNote() : null,
   );
 }
 
@@ -201,34 +205,42 @@ function sceneOpener(scene) {
  * for a failed one — the same inference `activate_theme`'s docstring cites when
  * it argues that hanging must publish immediately.
  *
- * Once, under every section, rather than once per wall: it is one fact about how
- * taking down works, not a property of any particular wall, and three empty rooms
- * would otherwise print it three times. `information-architecture.md` states the
- * general form — a qualifier that applies to every row is a footnote under the
- * block rather than a mark on each row. */
-function takeDownNote() {
-  return el("p", { class: "note", text: "A wall goes on showing what it was showing until a theme is hung." });
+ * In the card when one wall hangs nothing, where it is about that wall (outside
+ * the card it sat wider than it and touching it). Once, under the cards, when several do: then it is one fact about how
+ * taking down works, not a property of any particular wall, and three empty
+ * rooms would otherwise print it three times. `information-architecture.md`
+ * states the general form — a qualifier that applies to every row is a
+ * footnote under the block rather than a mark on each row. */
+function takeDownNote(inCard = false) {
+  return el("p", { class: inCard ? "muted wall-take-down" : "note walls-note", text: "A wall goes on showing what it was showing until a theme is hung." });
 }
 
-/* Which Player shows this wall, said only when it is a problem
- * (`design-direction.md` § Component Patterns, "How a page reads": a setting
- * appears on the page only when it is one). A wall nobody shows is an ordinary
- * state (`clients.md` § The model), and the one where everything else on this
- * card happens to no screen at all; a display two Players report is shown by
- * neither, whatever `client_id` still names.
+/* Which Player shows this wall, said only when it is a problem or a step to
+ * take (`design-direction.md` § Component Patterns, "How a page reads": a
+ * setting appears on the page only when it is one).
  *
- * No Player is mended in this wall's own *Edit…*, where its Player and screen
- * are set (ruling 4 of 2026-10-27), so the line opens it. A fault is mended at
- * the Players, in their settings, and Settings › Players names both. */
-function assignmentProblem(wall, edit) {
-  if (wall.display && wall.display.fault) {
-    return el("p", { class: "note wall-problem wall-fault" }, [
-      el("span", { text: `${GLYPHS.problem} ${wall.display.fault.description} ` }),
-      link({ view: "clients" }, { text: "See Settings › Players" }),
-    ]);
-  }
-  if (!wall.client_id) {
-    return el("p", { class: "muted wall-problem" }, [
+ * A display two Players report is shown by neither, whatever `client_id` still
+ * names: a fault, mended at the Players, so the card's notice (`cardNotice`)
+ * links to Settings › Players, which names both. */
+function faultNotice(wall) {
+  return el("p", { class: "note wall-problem wall-fault" }, [
+    el("span", { text: `${GLYPHS.problem} ${wall.display.fault.description} ` }),
+    link({ view: "clients" }, { text: "See Settings › Players" }),
+  ]);
+}
+
+/* A wall no Player shows yet (`unassigned`, whose `setup` flag is true): a step
+ * of setting the wall up, never a fault, so a muted line with the way to take
+ * it rather than a notice, and nothing coloured (`clients.md` § The model). It
+ * is mended in this wall's own *Edit…*, where its Player and screen are set
+ * (ruling 4 of 2026-10-27), so the line opens it. Null for a wall a Player
+ * shows, and for one in fault, whose notice says why neither shows it. */
+function setupLine(wall, edit, shownBy) {
+  if ((wall.display && wall.display.fault) || shownByAPlayer(wall)) return null;
+  const waiting = waitingPlayers(shownBy);
+  const one = waiting.length === 1;
+  return el("div", { class: "wall-setup" }, [
+    el("p", { class: "muted wall-problem" }, [
       el("span", { text: "No Player shows this wall. " }),
       el("button", {
         class: "action quiet",
@@ -238,18 +250,37 @@ function assignmentProblem(wall, edit) {
         "aria-label": `Choose the Player for ${wall.name}…`,
         onclick: edit,
       }),
-    ]);
-  }
-  return null;
+    ]),
+    // A Player added and not yet reporting is the step a household is on
+    // while setting a wall up, so what the page waits for is said where the
+    // next step is, rather than found as a screen picker with nothing in it.
+    waiting.length
+      ? el("p", {
+          class: "muted wall-waiting",
+          text:
+            `${listed(waiting.map((client) => client.name))} ${one ? "has" : "have"} not reported yet. ` +
+            `${one ? "Its screens" : "Their screens"} can be chosen here once ${one ? "it is running with its token and reports" : "they are running with their tokens and report"}.`,
+        })
+      : null,
+  ]);
+}
+
+/* The Players waiting for their first report, as the server states each
+ * Player (`state`): added with a token, and not yet running (or not yet
+ * reaching this server). A Player with no token cannot report at all, and
+ * Settings › Players says so in its row. */
+function waitingPlayers(shownBy) {
+  if (!shownBy || !shownBy.byId) return [];
+  return [...shownBy.byId.values()].filter((client) => client.state && client.state.state === "awaiting_report");
 }
 
 /* Every client by its id, or why they could not be read.
  *
  * A wall carries the id of the client it is assigned to and the output's name;
  * the client's name, and its last report of what is on each output, are in the
- * client listing. Caught here for `heartbeats`' reason:
- * a listing that failed is a fact about what this screen can say of each wall,
- * not a refusal of anything the curator did. */
+ * client listing. Caught here rather than left to `guard`, for
+ * `core/status.js`'s reason: a listing that failed is a fact about what this
+ * screen can say of each wall, not a refusal of anything the curator did. */
 async function clientListing() {
   try {
     const listing = await api("/api/clients");
@@ -279,7 +310,7 @@ function assignmentLine(wall, shownBy) {
     "p",
     { class: "muted wall-client" },
     client
-      ? wallScreenParts(clientLink(client.client_id, client.name), client.name, output, screenState(client.heartbeat, wall.output), client.heartbeat, { offSaid })
+      ? wallScreenParts(clientLink(client.client_id, client.name), client.name, output, screenState(client, wall.output), client.heartbeat, { offSaid })
       : [`Assigned to ${output ? `${output} of ` : ""}a Player whose name and report could not be read${shownBy.failure ? ` — ${shownBy.failure}` : ""}`],
   );
 }
@@ -306,28 +337,10 @@ function listedParts(items) {
   return items.flatMap((parts, at) => [at === 0 ? "" : at === items.length - 1 ? " and " : ", ", ...parts]);
 }
 
-/* Every wall's last observation, or the fact that the reading did not arrive.
- *
- * Caught here rather than left to `guard`, for `core/status.js`'s reason: a
- * health read that failed is not a refusal of anything the curator did, and
- * putting it in the page's error banner would report it as one. It is a fact
- * about what this screen can say, and it belongs in the wall it cannot speak for.
- */
-async function heartbeats() {
-  try {
-    return { byWall: readings(await api("/api/health")) };
-  } catch (failure) {
-    return { failure: failure.message };
-  }
-}
-
-/* `walls` absent or the wrong shape leaves every wall with no reading, which
- * lands in the silent branch rather than in a green one. A wall reported as
- * well because its observation could not be found is precisely the failure this
- * product exists to refuse. */
-function readings(health) {
-  const listed = Array.isArray(health.walls) ? health.walls : [];
-  return new Map(listed.map((reading) => [reading.wall_id, reading.heartbeat]));
+/* The Player this wall waits for while that Player is being set up, as the
+ * walls answer states it (`waiting_for`), or null. */
+function waitOf(wall) {
+  return wall.waiting_for || null;
 }
 
 /* The work a wall's display state names, or null where it names none: the
@@ -397,7 +410,7 @@ async function built(wall) {
  *
  * **Ordered by what the curator would do about it**, which is the whole point of
  * naming them apart. A wall with no theme is told to hang one whatever the
- * display plane is doing; a theme holding no works is told to fill it. Only once
+ * Player is doing; a theme holding no works is told to fill it. Only once
  * a populated theme is published does whether anything is actually on the wall
  * become a question about the appliance.
  *
@@ -405,19 +418,66 @@ async function built(wall) {
  * fifth reason.** That is a theme whose works were all excluded, and the "Not
  * showing" panel below answers it per work and by name — which is a better answer
  * than any single sentence here could give. */
-function reasonFor(wall, build, beats) {
+function reasonFor(wall, build) {
   if (!wall.theme) return "no-theme";
   if (build.failure) return "unreachable";
   if (build.manifest.considered === 0) return "empty-theme";
-  if (beats.failure) return "unreachable";
-  const beat = beats.byWall.get(wall.wall_id);
-  if (!beat || beat.absent || beat.problem) return "silent";
+  // From the wall's display state, as the server states it (`display_state_of`),
+  // never from the raw report: a wall no Player shows is a step of setting it
+  // up, and one whose Player has never readably reported for it is `silent`
+  // with nothing it last said. A wall silent with something last said has
+  // stopped reporting, and its lead says since when.
+  const shown = wall.display_state;
+  if (shown && shown.state === "unassigned") return "unassigned";
+  if (!shown || (shown.state === "silent" && !shown.last)) return "silent";
   return "hanging";
 }
 
-function wallSection(wall, build, beats, now, themes, shownBy, live) {
+/* The card's one notice, chosen by the wall's state (a card of
+ * several notices was a column of them at one weight). Each candidate is a fault
+ * that stops the wall's job, in the order a household would mend them: a
+ * display two Players claim, then a read that did not arrive, then a Player
+ * that cannot read this server's feed, then a Player that has not reported
+ * (which carries the dark summary inside it when the theme puts nothing on the
+ * wall either), then an empty theme, then a theme none of whose works reach the
+ * wall. The first that holds is said and the rest are not: each of them is also
+ * a step after the one said, and the next notice appears once that is mended.
+ *
+ * Not a notice, and never displaced by one: a setup step (a wall no Player
+ * shows, `setupLine`) and a wall with nothing hung, which are muted lines
+ * saying what to do next, not faults. Every notice the card holds carries
+ * `wall-notice` and `data-notice`, its kind, so "at most one" is something a
+ * test can count. */
+function cardNotice(wall, reason, build, shownBy, dark) {
+  const candidates = [
+    ["fault", () => (wall.display && wall.display.fault ? [faultNotice(wall)] : null)],
+    ["unreachable", () => (reason === "unreachable" ? unreachable(cannotReach(wall, build)) : null)],
+    ["feed", () => (wall.feed_notice ? [el("p", { class: "note wall-feed" }, [el("span", { text: `${GLYPHS.problem} ${wall.feed_notice}` })])] : null)],
+    ["silent", () => (reason === "silent" ? notReported(wall, shownBy, dark, waitOf(wall)) : null)],
+    ["empty-theme", () => (reason === "empty-theme" ? emptyTheme(wall, build.manifest) : null)],
+    ["dark", () => (dark ? [summaryLine(dark)] : null)],
+  ];
+  for (const [kind, build_] of candidates) {
+    const parts = build_();
+    if (!parts || !parts.length) continue;
+    for (const part of parts) {
+      if (part.classList.contains("note")) {
+        part.classList.add("wall-notice");
+        part.dataset.notice = kind;
+      }
+    }
+    return parts;
+  }
+  return [];
+}
+
+function wallSection(wall, build, now, themes, shownBy, live, noteInCard = false) {
   const manifest = build.manifest;
-  const reason = reasonFor(wall, build, beats);
+  const reason = reasonFor(wall, build);
+  // None of the theme reaches the wall: said only then, which is when it stops
+  // the wall's job; otherwise the count of works it cannot show is a link at the
+  // card's foot (rule: an exception stays quiet until it blocks).
+  const dark = Boolean(manifest && reason !== "empty-theme" && manifest.entries.length === 0);
   // What the card's acts read the current work from. The lead can be replaced
   // after a Skip without repainting the controls, so they read it here rather
   // than from a value captured when they were drawn.
@@ -428,7 +488,7 @@ function wallSection(wall, build, beats, now, themes, shownBy, live) {
     // work inside it. The badge beside it is the screen's state in one word.
     el("header", { class: "wall-head" }, [
       el("h2", { class: "wall-title", tabindex: "-1", "data-arrive": state.params.wall === wall.wall_id, text: wall.name }),
-      stateBadge(wall, now, live),
+      stateBadge(wall, now, live, waitOf(wall)),
       // The wall's settings, one step away (the page rules of 2026-10-27).
       el("button", {
         class: "action quiet wall-edit",
@@ -440,21 +500,16 @@ function wallSection(wall, build, beats, now, themes, shownBy, live) {
       }),
     ]),
     card.lead,
-    // Which Player shows the wall is its configuration, and is said here only
-    // when it is a problem: no Player, or a screen two Players claim.
-    assignmentProblem(wall, (event) => editWall(event.currentTarget, wall)),
-    // The server's sentence, so Walls and the tool surface say the same thing
-    // about a Player that cannot read this server's feed. Under the lead, which
-    // leads the card whatever else it has to say.
-    wall.feed_notice ? el("p", { class: "note wall-feed" }, [el("span", { text: `${GLYPHS.problem} ${wall.feed_notice}` })]) : null,
+    // A wall no Player shows yet: the step to take, with its way to take it.
+    setupLine(wall, (event) => editWall(event.currentTarget, wall), shownBy),
+    // The one notice, under the lead, which leads the card whatever else it has
+    // to say.
+    ...cardNotice(wall, reason, build, shownBy, dark ? manifest : null),
     sceneLine(wall, live),
     acts(card, reason, manifest),
     card.said,
-    // Said only when none of the theme reaches the wall, which is when it stops
-    // the wall's job; otherwise the count of works it cannot show is a link at
-    // the card's foot (rule: an exception stays quiet until it blocks).
-    manifest && reason !== "empty-theme" && manifest.entries.length === 0 ? summaryLine(manifest) : null,
-    ...emptiness(reason, wall, build, beats, themes),
+    ...(reason === "no-theme" ? noThemeHung(wall, themes) : []),
+    !wall.theme && noteInCard ? takeDownNote(true) : null,
     hangingFacts(wall, themes, manifest),
     card.next,
     footer(wall, manifest),
@@ -463,28 +518,29 @@ function wallSection(wall, build, beats, now, themes, shownBy, live) {
 
 /* The screen's state in one word, at the card's head: glyph, word and colour,
  * as every badge is (`design-direction.md` § Component Patterns, Badges). The
- * words are the ruled ones (`information-architecture.md` § Vocabulary). */
-const BADGES = {
-  showing_art: ["good", "Showing"],
-  dark: ["none", "Screen off"],
-  in_use: ["waiting", "In use"],
-  no_screen: ["problem", "No screen"],
-  unassigned: ["problem", "No Player"],
-  silent: ["problem", "Not reporting"],
-  unreachable: ["unknown", "Not known"],
-};
-
-function stateBadge(wall, now, live) {
+ * word and glyph are `core/states.js`'s, which quotes the contract's
+ * vocabulary; a state with no word there reads "Not known". A setup step (a
+ * wall no Player shows yet) is `wall-badge-setup`, which the stylesheet gives
+ * no fault's colour; every other state is `wall-badge-<state>`. `data-state`
+ * carries the state as the server sent it, so it is legible to a test and to a
+ * reader who cannot see the hue.
+ *
+ * A wall waiting for its Player (`waiting_for`, the server's) is a
+ * setup step too: its badge is the Player's state in the contract's word, with
+ * a setup step's mark, never its `silent`, as Status draws the wall's panel. */
+function stateBadge(wall, now, live, wait = null) {
   const entry = live ? live.walls.find((each) => each.wall_id === wall.wall_id) : null;
-  if (entry && entry.reached) return badge("putForward", "Scene", "wall-badge-scene");
-  const stateName = now && now.shown ? now.shown.state : wall.client_id ? null : "unassigned";
+  if (entry && entry.reached) return badge(GLYPHS.putForward, "Scene", "wall-badge-scene", "scene");
+  if (wait) return badge(GLYPHS.none, playerStateWord(wait.state), "wall-badge-setup", wait.state);
+  const stateName = now && now.shown ? now.shown.state : shownByAPlayer(wall) ? null : "unassigned";
   if (!stateName) return null;
-  const [glyph, word] = BADGES[stateName] || BADGES.unreachable;
-  return badge(glyph, word, `wall-badge-${stateName}`);
+  const known = Object.hasOwn(DISPLAY_STATES, stateName) ? stateName : "unreachable";
+  const kind = isDisplaySetup(stateName) ? "wall-badge-setup" : `wall-badge-${known}`;
+  return badge(displayStateGlyph(stateName), displayStateWord(stateName), kind, stateName);
 }
 
-function badge(glyph, word, kind) {
-  return el("span", { class: `badge wall-badge ${kind}` }, [el("span", { class: "glyph", "aria-hidden": "true", text: GLYPHS[glyph] }), word]);
+function badge(glyph, word, kind, stateName) {
+  return el("span", { class: `badge wall-badge ${kind}`, "data-state": stateName }, [el("span", { class: "glyph", "aria-hidden": "true", text: glyph }), word]);
 }
 
 /* The Scene: a work per wall, shown together over each wall's schedule
@@ -560,7 +616,7 @@ function sceneSpan(live) {
 
 function liveScene(scene, live) {
   const entries = inWallOrder(scene, live.walls);
-  const names = entries.map((entry) => entry.wall_name).join(" and ");
+  const names = listed(entries.map((entry) => entry.wall_name));
   return [
     el("p", { class: "scene-span", text: sceneSpan(live) }),
     el(
@@ -739,9 +795,7 @@ function applyControls(scene, draft) {
     { id: lengthId },
     PREVIEW_MINUTES.map((minutes) => el("option", { value: String(minutes), text: `${minutes} minutes`, selected: minutes === 20 })),
   );
-  const named = inWallOrder(scene, draft.walls)
-    .map((entry) => `${entry.title || "a work"} on ${entry.wall_name}`)
-    .join(", ");
+  const named = listed(inWallOrder(scene, draft.walls).map((entry) => `${entry.title || "a work"} on ${entry.wall_name}`));
   const apply = (control, lifetime) => {
     const minutes = Number(length.value);
     const span = lifetime === "hold" ? "until you release it" : `for ${minutes} minutes, then each wall returns to its schedule`;
@@ -825,26 +879,27 @@ function sceneLine(wall, live) {
  * glyph only draws the eye to it. */
 function summaryLine(manifest) {
   if (manifest.entries.length > 0) return el("p", { class: "note", text: manifest.summary });
-  return el("p", { class: "note wall-feed wall-dark" }, [el("span", { text: `${GLYPHS.problem} ${manifest.summary}` })]);
+  return el("p", { class: "note wall-feed wall-dark" }, [el("span", { class: "wall-dark-summary", text: `${GLYPHS.problem} ${manifest.summary}` })]);
 }
 
-/* A screen not showing art, in the product's voice. `showing_art` and `silent`
- * are worded where the card is built, because they lead with a work or with
- * when the wall was last heard from. */
-const STATE_WORDS = {
+/* The lead's sentence for a screen not showing art, where the product's voice
+ * says more than the badge's word: a screen somebody is watching, a screen
+ * that is off. Every other state leads with its word from `core/states.js`
+ * (the contract's), so a state this table lacks is still worded, and one with
+ * no word anywhere is said to be not known, never read as another.
+ * `showing_art` and `silent` are worded where the card is built, because they
+ * lead with a work or with when the wall was last heard from; `unassigned` is
+ * never a lead (the badge and the setup line say it).
+ * `arrt/tests/unit/test_wall_state_words.py` holds each key here to a state the
+ * contract has. */
+const LEAD_SENTENCES = {
   in_use: "Somebody is using the screen",
   dark: "Its screen is off",
-  no_screen: "No screen",
-  // Not drawn in a lead (the badge and the problem line say it), and held here
-  // because every state the server sends has its words.
-  unassigned: "No Player",
-  unreachable: "Not known",
 };
 
-/* What a state says about the screen, for one the card names in words. A state
- * this client has no words for is said to be not known, never read as another. */
+/* What a state says about the screen, for one the card names in words. */
 function stateWords(state) {
-  return STATE_WORDS[state] || STATE_WORDS.unreachable;
+  return Object.hasOwn(LEAD_SENTENCES, state) ? LEAD_SENTENCES[state] : displayStateWord(state);
 }
 
 /* The lead for a wall that names no work: the state, and since when, then the
@@ -866,8 +921,8 @@ function stateLead(wall, shown, said, silent, last, first) {
             ? el("p", {
                 class: "muted",
                 text: shown.since
-                  ? `${wall.name}'s display is reporting, and cannot say what its screen is showing.`
-                  : `${wall.name}'s display is reporting, and has not said which work it is showing.`,
+                  ? `${wall.name}'s Player is reporting, and cannot say what its screen is showing.`
+                  : `${wall.name}'s Player is reporting, and has not said which work it is showing.`,
               })
             : null,
           shown.since ? el("p", { class: "muted", text: `Since ${readable(shown.since)}` }) : null,
@@ -1021,30 +1076,23 @@ function nextUp(wall, now) {
   ]);
 }
 
-/* The four reasons, dispatched. Each is its own function below, and that is not
- * decoration: they are four branches with four texts and four fixes, and a
- * dispatch that fell through to a shared sentence would be the single "nothing is
- * showing" this screen exists not to say. */
-function emptiness(reason, wall, build, beats, themes) {
-  if (reason === "no-theme") return noThemeHung(wall, themes);
-  if (reason === "empty-theme") return emptyTheme(wall, build.manifest);
-  if (reason === "silent") return planeSilent(wall, beats.byWall.get(wall.wall_id));
-  if (reason === "unreachable") return unreachable(cannotReach(wall, build, beats));
-  return [];
-}
-
 /* Reason one: no theme has been hung here.
  *
- * The fix is the Hanging picker in this wall's own card, a few lines below,
+ * The fix is in the Hanging line of this wall's own card, a few lines below,
  * so the sentence points at it rather than
- * sending the curator to another screen for the one act this screen is named for. */
+ * sending the curator to another screen for the one act this screen is named for.
+ * That line has two ways to hang something, and the sentence says both: a theme
+ * from the picker, or works chosen (*Choose works*, `chooseWorks`). */
 function noThemeHung(wall, themes) {
   // Pointing at the picker only when it is there: with no theme to choose, the
-  // Hanging line below says so and offers to create one.
+  // Hanging line below says so and offers to create one, and the sentence names
+  // that and the works, which are offered either way.
   return [
     el("p", {
       class: "muted",
-      text: themes.length ? `Nothing is hanging on ${wall.name}. Choose a theme under Hanging, below.` : `Nothing is hanging on ${wall.name}.`,
+      text: themes.length
+        ? `Nothing is hanging on ${wall.name}. Choose a theme under Hanging, below, or choose works there.`
+        : `Nothing is hanging on ${wall.name}. Under Hanging, below, create a theme or choose works.`,
     }),
   ];
 }
@@ -1072,36 +1120,59 @@ function emptyTheme(wall, manifest) {
   ];
 }
 
-/* Reason three: this plane published, and no display has said anything back.
+/* Reason three: the wall's feed is written, and its Player has said nothing back.
  *
  * **A reading that arrived**, which is what separates this from reason four: the
- * curation plane answered, and what it answered with is that the display plane
- * has not spoken. Both an absent heartbeat and one that cannot be read land here
- * — a corrupt report is still the display plane failing to speak, the wall is
- * equally dark either way, and the fix is the same: go and read the observation
- * in full. What differs is the sentence, because "nothing has ever been written"
- * and "something was written and cannot be parsed" send an operator to different
- * places on the appliance. */
-function planeSilent(wall, beat) {
+ * server answered, and what it answered with is that no Player has reported for
+ * the wall. Both an absent report and one that cannot be read land here — the
+ * wall is equally dark either way, and the way on is the same: its reading on
+ * Status. What differs is the sentence, because "nothing has reported" and
+ * "something reported and cannot be read" send a person to different places on
+ * the Player. Which of the two is the walls answer's (`report_problem`), from
+ * the reading its state is, so the card asks no second reading for it.
+ *
+ * **One notice, said once.** A wall no Player
+ * shows has its *No Player* line, which already says nothing can show it, so
+ * nothing is added here. When none of the theme reaches the wall either, that
+ * sentence leads this one in the same notice rather than stacking a second.
+ *
+ * **A wall waiting for its Player is no notice** (`waiting_for`): it
+ * is a step of setting that Player up, so it is a muted line in the server's
+ * words linking to the Player, as Status says it, and no fault's notice. */
+function notReported(wall, shownBy, dark, wait = null) {
+  if (!shownByAPlayer(wall)) return dark ? [summaryLine(dark)] : [];
+  if (wait) {
+    // The dark theme's notice, when there is one, is the card's one notice and leads.
+    return [
+      dark ? summaryLine(dark) : null,
+      el("p", { class: "muted wall-waits", "data-state": wait.state }, [
+        link({ view: "clients", params: { client: wait.client_id } }, { class: "link", text: wait.words }),
+        // What happens next, where the step is one the Player takes by itself.
+        wait.state === "awaiting_report" ? ". Once it is running with its token, it reports within a minute or so." : ".",
+      ]),
+    ].filter(Boolean);
+  }
+  const player = shownBy && shownBy.byId ? shownBy.byId.get(wall.client_id) : null;
   return [
-    el("p", { class: "note", text: silence(wall, beat) }),
-    el("div", { class: "row" }, [
-      link({ view: "health" }, { class: "action quiet", text: `Open the reading for ${wall.name}` }),
+    el("p", { class: `note wall-unreported${dark ? " wall-dark" : ""}` }, [
+      dark ? el("span", { class: "wall-dark-summary", text: `${GLYPHS.problem} ${dark.summary}` }) : null,
+      dark ? " " : null,
+      el("span", { text: `${silence(wall, player ? player.name : null)} Its reading is on ` }),
+      link({ view: "health" }, { text: "Status", "aria-label": `Status, for ${wall.name}'s reading` }),
+      ".",
     ]),
   ];
 }
 
-function silence(wall, beat) {
-  if (!beat) {
-    return `The health reading carries no heartbeat for ${wall.name}, so nothing here can say whether a display is serving it.`;
+function silence(wall, playerName) {
+  const player = playerName || "Its Player";
+  if (wall.report_problem) {
+    return `${wall.name}'s last report cannot be read: ${wall.report_problem}. Nothing confirms its Player is showing it.`;
   }
-  if (beat.problem) {
-    return `${wall.name}'s heartbeat cannot be read: ${beat.problem}. What is published is what a display would pick up, and nothing confirms one has.`;
-  }
-  return `No display has ever reported for ${wall.name}. What is published is waiting to be picked up; until something reports, nothing here can say the wall is showing it.`;
+  return `${player} has not reported for ${wall.name} yet, so nothing here can say what is on it. Once ${playerName || "it"} is running with its token, it reports within a minute or so.`;
 }
 
-/* Reason four: a plane could not be reached, and the sentence says which one did
+/* Reason four: a Player could not be reached, and the sentence says which one did
  * answer.
  *
  * The only fix that can be offered is to ask again, and it is offered rather than
@@ -1123,11 +1194,8 @@ function unreachable(words) {
   ];
 }
 
-function cannotReach(wall, build, beats) {
-  if (build.failure) {
-    return `The curation plane answered for the walls and refused ${wall.name}'s build — ${build.failure} — so nothing here can say what is on this wall. The display plane was not asked.`;
-  }
-  return `The curation plane answered for ${wall.name}, and the reading that speaks for the display plane did not — ${beats.failure} — so nothing here can say whether anything is on the wall.`;
+function cannotReach(wall, build) {
+  return `The server could not work out what ${wall.name} should show — ${build.failure} — so nothing here can say what is on it, whatever its Player reports.`;
 }
 
 /* Skip and Remove…: the card's acts, under the work they act on.
@@ -1181,14 +1249,14 @@ function skipButton(card) {
         event.currentTarget,
         `skip the work on ${wall.name}`,
         () => api(`/api/walls/${encodeURIComponent(wall.wall_id)}/next`, { method: "POST" }),
-        { then: () => awaitNext(card, `Skipped. ${wall.name} shows its next work when its display next reports, usually within a minute.`) },
+        { then: () => awaitNext(card, `Skipped. ${wall.name} shows its next work when its Player next reports, usually within a minute.`) },
       ),
   });
 }
 
 /* *Remove…* (it was *Not this one again*: ruling 2 of 2026-10-27), and the one
  * question it asks: from this theme, or from every wall. Two different changes
- * (S8 says "nothing else changed"), so the curator says which; neither is
+ * (`ia-proposal.md`, scenario S8: "nothing else changed"), so the curator says which; neither is
  * Archive, which would take the work out of the library. The question is a
  * dialog whose two answers are the act, so there is nothing further to confirm. */
 function removeButton(card) {
@@ -1245,9 +1313,9 @@ function askWhere(card) {
 function removedSaid(wall, title, scope, from) {
   const done =
     scope === "every_wall"
-      ? `${title} is kept off every wall. It stays in the library and in its themes.`
+      ? `${title} is kept off every wall. It stays in the Library and in its themes.`
       : `${title} is out of ${from}. Nothing else changed.`;
-  return `${done} ${wall.name} shows its next work when its display next reports.`;
+  return `${done} ${wall.name} shows its next work when its Player next reports.`;
 }
 
 /* *Hanging*: what the wall hangs, as the control that hangs another (ruling 3
@@ -1271,6 +1339,7 @@ function hangingFacts(wall, themes, manifest) {
         ? el("p", { text: "Hanging a selection. No theme has been created to hang instead." })
         : el("p", { class: "muted", text: "No theme has been created yet, so there is nothing to hang here." }),
       link({ view: "theme" }, { class: "action", text: "Create a theme" }),
+      chooseWorks(wall),
     ]);
   }
   const pickerId = `hang-${wall.wall_id}`;
@@ -1290,10 +1359,29 @@ function hangingFacts(wall, themes, manifest) {
   return el("dl", { class: "facts wall-hanging wall-controls" }, [
     // The visible term is the word; the field's own label names the wall too.
     el("dt", { "aria-hidden": "true", text: "Hanging" }),
-    el("dd", {}, [el("label", { for: pickerId, class: "visually-hidden", text: `Hanging on ${wall.name}` }), picker]),
+    el("dd", {}, [el("label", { for: pickerId, class: "visually-hidden", text: `Hanging on ${wall.name}` }), picker, " ", chooseWorks(wall)]),
     manifest ? el("dt", { text: "Changes" }) : null,
     manifest ? el("dd", { text: playsWords(manifest) }) : null,
   ]);
+}
+
+/* *Choose works*: the Hanging line's other way to change what the wall hangs,
+ * beside its themes (the owner's ruling of 2026-11-20). It opens Artworks
+ * selecting for this wall (`screens/collection.js`, `hang_on`), whose *Hang…*
+ * hangs the works chosen here without asking which wall.
+ *
+ * **A link beside the picker, not an option in it**: it goes to another page,
+ * and a navigation is a link (`information-architecture.md` § Direction),
+ * which opens in a new tab and is announced as one. An option would also go
+ * there the moment a keyboard's arrow reached it, where a theme's option asks
+ * first. Being a link, the browser's Back from Artworks puts the keyboard back
+ * on it (`core/router.js` `rememberPlace`). Its accessible name carries the
+ * wall's, as every act on this screen does. */
+function chooseWorks(wall) {
+  return link(
+    { view: "collection", params: { hang_on: wall.wall_id } },
+    { class: "action quiet wall-choose-works", text: "Choose works", "aria-label": `Choose works to hang on ${wall.name}` },
+  );
 }
 
 /* How the wall plays what hangs on it, in one line: the interval and the order,
@@ -1389,7 +1477,7 @@ const EXCLUSION_WORDS = {
   no_rendition: "Not prepared yet",
   stale_rendition: "Being prepared again",
   no_mat_color: "No mat colour",
-  not_in_catalogue: "No longer in the library",
+  not_in_catalogue: "No longer in the Library",
   kept_off_every_wall: "Kept off every wall",
   outside_wall_shape: "Outside this wall's shapes",
 };
@@ -1402,7 +1490,24 @@ const EXCLUSION_WORDS = {
  * changed something: the name, the Player and the labels close it at once, since
  * the card is where they show; the rotation, shapes and mat leave it open to go
  * on working in, and the card's *Changes*, next works and what it cannot show
- * catch up on the way out. */
+ * catch up on the way out.
+ *
+ * **One filled act** (`design-direction.md` § Buttons; five filled acts on one card
+ * were five answers to "what next"). Chosen over one *Save* for every section, and
+ * recorded why: each section is its own write on its own route, the server can
+ * refuse one or keep one with a notice the curator has to read where it was made
+ * (`closeUnlessNoticed`), and a single Save would have to report several partial
+ * outcomes at once and decide whether to close over them. So every section keeps
+ * its own commit, quiet, and *Show it there* is the filled default: where a wall
+ * shows is the one setting without which it shows nothing anywhere, and the step
+ * *Choose its Player…* opens this dialog for. While it cannot work (its Player
+ * has reported no screen) it is disabled, and so looks it: then nothing in the
+ * dialog is the thing to do now, and the sentence beside it says what is awaited.
+ *
+ * **Close says what it leaves unset** (`unsavedLine`): each section that tracks
+ * a value names itself above *Close* while its fields differ from what the
+ * server last took, so a curator who changed two sections and set one sees which
+ * one Close would drop. */
 async function editWall(control, painted) {
   // Read when pressed, never from the page's last paint: a write in another
   // dialog, or on another surface, lands before any repaint that follows it, and
@@ -1426,7 +1531,7 @@ async function editWall(control, painted) {
   edit.panel = openPanel({
     title: `Edit ${wall.name}`,
     body: [
-      nameSection(wall, edit.done),
+      nameSection(wall, edit),
       whereSection(wall, shownBy, edit),
       labelsSection(wall, shownBy, edit),
       // The rotation, shapes and mat are set against the wall's feed; when it
@@ -1435,8 +1540,8 @@ async function editWall(control, painted) {
       feed.failure
         ? el("p", { class: "note wall-feed-unread", text: `Its rotation, shapes and mat cannot be set here: the wall's feed could not be read — ${feed.failure}.` })
         : null,
-      ...(manifest ? playbackPanels(wall, manifest, edit.changed) : []),
-      manifest ? matPanel(wall, edit.changed) : null,
+      ...(manifest ? playbackPanels(wall, manifest, edit) : []),
+      manifest ? matPanel(wall, edit) : null,
       el("div", { class: "panel" }, [
         el("h3", { text: "Delete" }),
         el("div", { class: "row" }, [
@@ -1458,6 +1563,28 @@ async function editWall(control, painted) {
     ],
     onClose: edit.closed,
   });
+  unsavedLine(edit);
+}
+
+/* The line above *Close* naming each section whose fields the curator changed
+ * and has not set, read with *Close* by a screen reader. Empty, and hidden,
+ * while nothing is unset. Kept current on every input in the dialog, and after
+ * each section's commit moves its baseline. */
+function unsavedLine(edit) {
+  const { dialog } = edit.panel;
+  const close = dialog.querySelector(".confirm-actions button");
+  const line = el("p", { class: "muted wall-unsaved", id: `unsaved-${Date.now()}`, role: "status", hidden: true });
+  dialog.querySelector(".confirm-actions").before(line);
+  if (close) close.setAttribute("aria-describedby", line.id);
+  edit.settle = () => {
+    const names = edit.tracked.filter((section) => section.dirty()).map((section) => section.name);
+    line.hidden = !names.length;
+    line.textContent = names.length
+      ? `Not set yet: ${listed(names)}. Close leaves ${names.length === 1 ? "it" : "them"} as ${names.length === 1 ? "it was" : "they were"}.`
+      : "";
+  };
+  dialog.addEventListener("input", edit.settle);
+  dialog.addEventListener("change", edit.settle);
 }
 
 /* *Delete…*: forgets the wall for good (the owner's rulings of 2026-10-30,
@@ -1522,7 +1649,10 @@ async function readingOnce(key, control, read) {
  * dialog is closed by its own handle, so this never closes a panel it did not
  * open. */
 function editing() {
-  const edit = { panel: null, wrote: false };
+  // `tracked`: the sections whose unset changes *Close* names (`unsavedLine`),
+  // each `{ name, dirty }`; `settle` repaints that line once it exists.
+  const edit = { panel: null, wrote: false, tracked: [], settle: () => {} };
+  edit.track = (name, dirty) => edit.tracked.push({ name, dirty });
   edit.changed = () => (edit.wrote = true);
   edit.done = () => {
     edit.changed();
@@ -1536,15 +1666,17 @@ function editing() {
 
 /* The wall's name. The server refuses an empty one or one another wall has, in
  * words this dialog shows beside the field. */
-function nameSection(wall, done) {
+function nameSection(wall, edit) {
   const nameId = `wall-name-${wall.wall_id}`;
   const field = el("input", { id: nameId, type: "text", value: wall.name });
+  const done = edit.done;
+  edit.track("Name", () => field.value.trim() !== wall.name);
   return el("div", { class: "panel" }, [
     el("h3", { text: "Name" }),
     el("div", { class: "row" }, [
       el("div", { class: "field" }, [el("label", { for: nameId, text: "Name" }), field]),
       el("button", {
-        class: "action",
+        class: "action quiet",
         type: "button",
         text: "Rename",
         "aria-label": `Rename ${wall.name}`,
@@ -1567,18 +1699,118 @@ function screensOf(client) {
   return outputs.filter((output) => output.kind !== "epd");
 }
 
+/* How often an open *Where it shows* asks again whether the Player it waits on
+ * has reported. Bounded by the dialog: it stops when the dialog closes, or once
+ * the Player reports. */
+const AWAIT_REPORT_MS = 3000;
+
+/* Why *Show it there* cannot work yet for this Player, in words, or null when
+ * it can. A wall goes on a screen the Player reported, so until it has
+ * reported one there is nothing to put it on: the server would refuse the
+ * empty choice ("output cannot be empty"), and the household would meet that
+ * refusal at the step the screens point them to. */
+function notYet(client) {
+  if (!client || screensOf(client).length) return null;
+  // The Player's state as the server states it (`core/states.js` words it on Players).
+  const playerState = client.state ? client.state.state : null;
+  if (playerState === "no_token") {
+    return `${client.name} has no token yet, so it cannot report. Issue one in its Edit…, on Settings › Players; its screens appear here once it reports.`;
+  }
+  if (playerState === "awaiting_report") {
+    return `${client.name} has not reported yet. It must be running with its token, from its own settings page; its screens appear here once it reports, usually within a minute of starting.`;
+  }
+  if (playerState === "report_unreadable") return `${client.name}'s last report could not be read, so its screens are not known. They appear here once it reports again.`;
+  return `${client.name} reported no screen. One appears here once a screen is connected to it and it reports again.`;
+}
+
 /* Which Player shows the wall, and on which screen: the line that says what the
  * Player last reported about it, then the two pickers and *Show it there*. None
- * takes the wall off its Player; its theme stays hung. */
+ * takes the wall off its Player; its theme stays hung.
+ *
+ * *Show it there* is disabled while the chosen Player has reported no screen,
+ * with the reason beside it (`notYet`), and the section asks again until that
+ * Player reports, so a household that has just started it sees its screens
+ * arrive in the dialog they are looking at. */
 function whereSection(wall, shownBy, edit) {
   const clients = shownBy.byId ? [...shownBy.byId.values()] : [];
   const playerId = `wall-player-${wall.wall_id}`;
   const screenId = `wall-screen-${wall.wall_id}`;
+  const whyId = `wall-not-yet-${wall.wall_id}`;
   const player = el("select", { id: playerId }, [
     el("option", { value: "", text: "None", selected: !wall.client_id }),
     ...clients.map((client) => el("option", { value: client.client_id, text: client.name, selected: client.client_id === wall.client_id })),
   ]);
   const screen = el("select", { id: screenId });
+  const why = el("p", { class: "muted wall-not-yet", id: whyId, hidden: true });
+  const said = el("p", { class: "note wall-notice", role: "status", hidden: true });
+  const show = el("button", {
+    class: "action",
+    type: "button",
+    text: "Show it there",
+    "aria-label": `Show ${wall.name} there`,
+    onclick: (event) =>
+      attempt(
+        event.currentTarget,
+        player.value ? `show ${wall.name} on that screen` : `take ${wall.name} off its Player`,
+        () =>
+          player.value
+            ? api(`/api/walls/${encodeURIComponent(wall.wall_id)}/client`, {
+                method: "POST",
+                body: JSON.stringify({ client_id: player.value, output: screen.value }),
+              })
+            : api(`/api/walls/${encodeURIComponent(wall.wall_id)}/client`, { method: "DELETE" }),
+        { then: closeUnlessNoticed(edit, said) },
+      ),
+  });
+  const section = el("div", { class: "panel" });
+  const sayWhy = () => {
+    const words = notYet(shownBy.byId ? shownBy.byId.get(player.value) : null);
+    why.textContent = words || "";
+    why.hidden = !words;
+    show.disabled = Boolean(words);
+    if (words) show.setAttribute("aria-describedby", whyId);
+    else show.removeAttribute("aria-describedby");
+    return Boolean(words);
+  };
+  // Asks again while the chosen Player is one that can still report (it holds
+  // a token) and has not; stops with the dialog, and once it has.
+  let asking = false;
+  const awaitReport = () => {
+    const chosen = shownBy.byId ? shownBy.byId.get(player.value) : null;
+    if (asking || !chosen || !chosen.token_issued_at || !notYet(chosen)) return;
+    asking = true;
+    // The first ask is a tick after the dialog opened, so a section no longer
+    // in the document is one whose dialog has closed.
+    const ask = async () => {
+      if (!section.isConnected) {
+        asking = false;
+        return;
+      }
+      try {
+        const listing = await api("/api/clients");
+        for (const client of listing.clients) shownBy.byId.set(client.client_id, client);
+      } catch {
+        // A listing that did not arrive this time is asked again; the sentence
+        // beside the act already says what is awaited.
+      }
+      if (!section.isConnected) {
+        asking = false;
+        return;
+      }
+      const now = shownBy.byId.get(player.value);
+      if (now && !notYet(now)) {
+        asking = false;
+        fillScreens();
+        return;
+      }
+      if (!now || !now.token_issued_at) {
+        asking = false;
+        return;
+      }
+      setTimeout(ask, AWAIT_REPORT_MS);
+    };
+    setTimeout(ask, AWAIT_REPORT_MS);
+  };
   const fillScreens = () => {
     const client = shownBy.byId ? shownBy.byId.get(player.value) : null;
     const screens = screensOf(client);
@@ -1599,39 +1831,34 @@ function whereSection(wall, shownBy, edit) {
         : [el("option", { value: "", text: client ? "It has not reported its screens" : "—", disabled: true, selected: true })]),
     );
     screen.disabled = !client || !screens.length;
+    if (sayWhy()) awaitReport();
+    edit.settle();
   };
   player.addEventListener("change", fillScreens);
   fillScreens();
-  const said = el("p", { class: "note wall-notice", role: "status", hidden: true });
-  return el("div", { class: "panel" }, [
+  // Unset once the curator has chosen a Player or a screen other than the ones
+  // the wall is on. Only once chosen: a wall on a screen its Player's report
+  // does not list opens with another screen offered, which is not a change.
+  let touched = false;
+  for (const picker of [player, screen]) picker.addEventListener("change", () => (touched = true));
+  edit.track(
+    "Where it shows",
+    () => touched && ((player.value || "") !== (wall.client_id || "") || Boolean(player.value && !screen.disabled && screen.value !== (wall.output || ""))),
+  );
+  fill(
+    section,
     el("h3", { text: "Where it shows" }),
     assignmentLine(wall, shownBy),
     shownBy.failure ? el("p", { class: "note", text: `The Players could not be read — ${shownBy.failure}.` }) : null,
     el("div", { class: "row" }, [
       el("div", { class: "field" }, [el("label", { for: playerId, text: `Player for ${wall.name}` }), player]),
       el("div", { class: "field" }, [el("label", { for: screenId, text: "Screen" }), screen]),
-      el("button", {
-        class: "action",
-        type: "button",
-        text: "Show it there",
-        "aria-label": `Show ${wall.name} there`,
-        onclick: (event) =>
-          attempt(
-            event.currentTarget,
-            player.value ? `show ${wall.name} on that screen` : `take ${wall.name} off its Player`,
-            () =>
-              player.value
-                ? api(`/api/walls/${encodeURIComponent(wall.wall_id)}/client`, {
-                    method: "POST",
-                    body: JSON.stringify({ client_id: player.value, output: screen.value }),
-                  })
-                : api(`/api/walls/${encodeURIComponent(wall.wall_id)}/client`, { method: "DELETE" }),
-            { then: closeUnlessNoticed(edit, said) },
-          ),
-      }),
+      show,
     ]),
+    why,
     said,
-  ]);
+  );
+  return section;
 }
 
 /* What a write that places a wall or a label does next. The server keeps an
@@ -1693,7 +1920,7 @@ function labelsSection(wall, shownBy, edit) {
       ? el("div", { class: "row" }, [
           el("div", { class: "field" }, [el("label", { for: pickId, text: `Caption ${wall.name} with` }), pick]),
           el("button", {
-            class: "action",
+            class: "action quiet",
             type: "button",
             text: "Caption it",
             "aria-label": `Caption ${wall.name} with this label panel`,
@@ -1770,10 +1997,10 @@ function addWallOpener() {
  * server leaves the rest as they are: a body carrying the other panel's
  * settings as this page first drew them would put back whatever was set since,
  * here or on another surface. */
-function playbackPanels(wall, manifest, changed) {
+function playbackPanels(wall, manifest, edit) {
   const send = (changes) =>
     api(`/api/walls/${encodeURIComponent(wall.wall_id)}/playback`, { method: "PUT", body: JSON.stringify(changes) });
-  return [rotationPanel(wall, manifest, send, changed), shapesPanel(wall, send, changed)];
+  return [rotationPanel(wall, manifest, send, edit), shapesPanel(wall, send, edit)];
 }
 
 /* The wall's orders in the curator's words, in the order the picker offers
@@ -1794,7 +2021,7 @@ const ORDER_CHOICES = [
  * default. The facts say what the wall plays at now, the default resolved, and
  * are asked of the server again (`GET /api/manifest`) after Set rather than worked out here,
  * since only the server knows the default. */
-function rotationPanel(wall, manifest, send, changed) {
+function rotationPanel(wall, manifest, send, edit) {
   const intervalId = `interval-${wall.wall_id}`;
   const orderId = `order-${wall.wall_id}`;
   const interval = el("input", {
@@ -1815,6 +2042,9 @@ function rotationPanel(wall, manifest, send, changed) {
   // Said here and the dialog left open, as the mat's is; the card catches up
   // when it closes (`editWall`).
   const said = el("p", { class: "wall-said", role: "status" });
+  // What the server last took, which *Close* compares the fields against.
+  let taken = [interval.value, order.value];
+  edit.track("How it rotates", () => interval.value !== taken[0] || order.value !== taken[1]);
   return el("div", { class: "panel" }, [
     el("h3", { text: "How it rotates" }),
     now,
@@ -1822,7 +2052,7 @@ function rotationPanel(wall, manifest, send, changed) {
       el("div", { class: "field" }, [el("label", { for: intervalId, text: `Minutes each work stays up on ${wall.name}` }), interval]),
       el("div", { class: "field" }, [el("label", { for: orderId, text: `Order on ${wall.name}` }), order]),
       el("button", {
-        class: "action",
+        class: "action quiet",
         type: "button",
         text: "Set the rotation",
         "aria-label": `Set the rotation on ${wall.name}`,
@@ -1851,7 +2081,9 @@ function rotationPanel(wall, manifest, send, changed) {
               }),
             {
               then: async () => {
-                changed();
+                edit.changed();
+                taken = [interval.value, order.value];
+                edit.settle();
                 const fresh = await api(`/api/manifest?wall_id=${encodeURIComponent(wall.wall_id)}`);
                 fill(now, rotationFacts(fresh));
                 said.textContent = `Rotation on ${wall.name}: ${rotationWords(fresh)}.`;
@@ -1875,12 +2107,12 @@ const SHAPE_CHOICES = [
   ["custom", "Custom", undefined, undefined],
 ];
 
-/* Which shapes of work this wall shows (#370): the tallest and the widest, as
+/* Which shapes of work this wall shows: the tallest and the widest, as
  * width:height. Set by hand and off by default. The screen's own shape is shown
  * beside them as a hint and never applied. A range that leaves nothing is
  * honoured and the wall goes dark, so after Set the panel says the server's own
  * summary, which says that. */
-function shapesPanel(wall, send, changed) {
+function shapesPanel(wall, send, edit) {
   const pickerId = `shapes-${wall.wall_id}`;
   const tallestId = `tallest-${wall.wall_id}`;
   const widestId = `widest-${wall.wall_id}`;
@@ -1905,6 +2137,9 @@ function shapesPanel(wall, send, changed) {
   // Said here and the dialog left open, as the mat's is; the card catches up
   // when it closes (`editWall`).
   const said = el("p", { class: "wall-said", role: "status" });
+  // What the server last took, which *Close* compares the fields against.
+  let taken = [tallest.value.trim(), widest.value.trim()];
+  edit.track("Shapes it shows", () => tallest.value.trim() !== taken[0] || widest.value.trim() !== taken[1]);
   return el("div", { class: "panel" }, [
     el("h3", { text: "Shapes it shows" }),
     now,
@@ -1915,7 +2150,7 @@ function shapesPanel(wall, send, changed) {
       el("div", { class: "field" }, [el("label", { for: tallestId, text: `Tallest on ${wall.name}, as width:height` }), tallest]),
       el("div", { class: "field" }, [el("label", { for: widestId, text: `Widest on ${wall.name}, as width:height` }), widest]),
       el("button", {
-        class: "action",
+        class: "action quiet",
         type: "button",
         text: "Set the shapes",
         "aria-label": `Set the shapes on ${wall.name}`,
@@ -1926,10 +2161,12 @@ function shapesPanel(wall, send, changed) {
             () => send({ tallest: tallest.value.trim() || null, widest: widest.value.trim() || null }),
             {
               then: async (answer) => {
-                changed();
+                edit.changed();
                 tallest.value = answer.tallest ?? "";
                 widest.value = answer.widest ?? "";
                 picker.value = chosen();
+                taken = [tallest.value.trim(), widest.value.trim()];
+                edit.settle();
                 fill(now, shapeFacts(answer));
                 const fresh = await api(`/api/manifest?wall_id=${encodeURIComponent(wall.wall_id)}`);
                 said.textContent = `${wall.name} shows ${answer.shapes ?? "every shape"}. ${fresh.summary}`;
@@ -1983,7 +2220,7 @@ const MAT_CHOICES = [
 /* How the wall's Player draws the mat. The colour is always the work's own and
  * the width the Player's, so this chooses only how much of the screen the mat
  * fills. */
-function matPanel(wall, changed) {
+function matPanel(wall, edit) {
   const pickerId = `mat-${wall.wall_id}`;
   const picker = el("select", { id: pickerId });
   // Said here and the dialog left open; the card catches up when it closes
@@ -1992,12 +2229,15 @@ function matPanel(wall, changed) {
   for (const [value, words] of MAT_CHOICES) {
     picker.append(el("option", { value, text: words, selected: (wall.mat_mode || "") === value }));
   }
+  // What the server last took, which *Close* compares the picker against.
+  let taken = wall.mat_mode || "";
+  edit.track("Mat", () => picker.value !== taken);
   return el("div", { class: "panel" }, [
     el("h3", { text: "Mat" }),
     el("div", { class: "row" }, [
       el("div", { class: "field" }, [el("label", { for: pickerId, text: `Mat on ${wall.name}` }), picker]),
       el("button", {
-        class: "action",
+        class: "action quiet",
         type: "button",
         text: "Set the mat",
         "aria-label": `Set the mat on ${wall.name}`,
@@ -2012,7 +2252,9 @@ function matPanel(wall, changed) {
               }),
             {
               then: (answer) => {
-                changed();
+                edit.changed();
+                taken = answer.mat_mode || "";
+                edit.settle();
                 const [, , words] = MAT_CHOICES.find(([value]) => value === (answer.mat_mode || ""));
                 said.textContent = `Mat on ${wall.name}: ${words}.`;
               },

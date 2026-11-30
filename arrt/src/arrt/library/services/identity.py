@@ -23,11 +23,11 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from typing import Final
 
-from arrt.library.registry import QID, Registry, RegistryPerson, RegistryUnavailable
+from arrt.library.registry import QID, ItemId, MuseumIdentifier, Registry, RegistryPerson, RegistryUnavailable
 from arrt.library.registry.identifiers import IdentifierScheme, museum_identifier
 from arrt.persistence.catalogue import CatalogueStore, WorkQuery
 from arrt.persistence.records import Artist, Artwork, IdentitySetBy
-from arrt.services.errors import ServiceError
+from arrt.services.errors import NotFound, ServiceError
 from arrt.services.store import store_write
 
 log = logging.getLogger(__name__)
@@ -90,7 +90,7 @@ class IdentityService:
         """
         artwork = self._store.get_artwork(artwork_id)
         if artwork is None:
-            raise ServiceError(f"No artwork with id {artwork_id!r} is in the catalogue.")
+            raise NotFound(f"No artwork with id {artwork_id!r} is in the Library.")
         checked = self._existing(_require_qid(qid))
         updated = replace(artwork, wikidata_qid=checked, wikidata_qid_set_by=IdentitySetBy.CURATOR)
         store_write(self._store.update_artwork, updated)
@@ -106,7 +106,7 @@ class IdentityService:
         """
         artist = self._store.get_artist(artist_id)
         if artist is None:
-            raise ServiceError(f"No artist with id {artist_id!r} is in the catalogue.")
+            raise NotFound(f"No artist with id {artist_id!r} is in the Library.")
         wanted = _require_qid(qid)
         if wanted is not None:
             other = next((a for a in self._store.list_artists() if a.wikidata_qid == wanted and a.id != artist_id), None)
@@ -141,7 +141,7 @@ class IdentityService:
         """Fill every identity nobody has set that the registry answers unambiguously."""
         registry = self._registry
         if registry is None:
-            raise ServiceError("No registry is configured, so nothing can be matched. Set WIKIDATA_USER_AGENT.")
+            raise ServiceError("Wikidata is not set up on this server, so nothing can be matched.")
         work_report = self._match_works(registry, [work for work in self._all_works() if open_to_match(work)])
         # Read again, so the artists see the works this pass just identified.
         artist_report = self._match_artists(registry, self._all_works())
@@ -180,7 +180,9 @@ class IdentityService:
             for work in works:
                 if work.id not in asked:
                     continue
-                items = set().union(*(answers[scheme].get(value, frozenset()) for scheme, value in asked[work.id]))
+                items = set().union(
+                    *(answers[scheme].get(MuseumIdentifier(value), frozenset()) for scheme, value in asked[work.id])
+                )
                 if len(items) == 1:
                     (qid,) = items
                     store_write(
@@ -216,7 +218,7 @@ class IdentityService:
         # is reported as ambiguous rather than given twice.
         taken = {other.wikidata_qid: other.id for other in self._store.list_artists() if other.wikidata_qid}
         for artist in artists:
-            pinned = set().union(*(creators.get(qid, frozenset()) for qid in identified.get(artist.id, ())))
+            pinned = set().union(*(creators.get(ItemId(qid), frozenset()) for qid in identified.get(artist.id, ())))
             if len(pinned) == 1:
                 (qid,) = pinned
             else:

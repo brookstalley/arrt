@@ -1,6 +1,6 @@
 """Arrt's side of the Player contract: what it writes, and what it reads.
 
-The schemas under `contract/` describe the feed this plane writes and the
+The schemas under `contract/` describe the feed the server writes and the
 heartbeat it reads. They were derived from this code, which is exactly why they
 need testing against it: a schema read off a builder is one mis-read away from
 describing a document the builder never writes, and nothing else would notice
@@ -9,8 +9,8 @@ until a Player in another repository refused a real manifest.
 So the feed is built here by the real service from real records and written by
 the real `sync`, and the document on disk is what is validated, against the
 schema and the contract's semantic rules (`feed_guard.problems`). The heartbeat
-runs the other way: each fixture the contract calls valid must be one this
-plane's reader accepts, and the one the contract names for a misspelled instant
+runs the other way: each fixture the contract calls valid must be one the
+server's reader accepts, and the one the contract names for a misspelled instant
 must be one it refuses.
 """
 
@@ -45,10 +45,10 @@ def theme_of(display):
 
 @pytest.fixture
 def published(display, wall_settings, wall_id):
-    """Hang a theme on the wall, sync it, and return the document written to disk."""
+    """Hang a theme on the wall, which publishes it, and return the document written to disk."""
 
     def _publish(theme) -> dict:
-        display.sync(wall_id, theme.id)
+        display.activate_theme(theme.id, wall_id=wall_id)
         return json.loads(wall_settings.manifest_v2_path(wall_id).read_text(encoding="utf-8"))
 
     return _publish
@@ -132,7 +132,7 @@ def test_a_master_with_no_file_is_left_off_the_feed_and_named(service, display, 
     )
     (wall_settings.art_root / master.relative_path).unlink()
 
-    build = display.sync(wall_id, theme_of(work, kept).id)
+    build = display.activate_theme(theme_of(work, kept).id, wall_id=wall_id)
     document = _read(wall_settings, wall_id)
 
     assert set(document["works"]) == {kept.id}

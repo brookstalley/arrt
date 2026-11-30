@@ -10,6 +10,7 @@ import ast
 import importlib.metadata
 import logging
 import pathlib
+import re
 from datetime import UTC, datetime, timedelta
 
 import plugin_fakes
@@ -18,8 +19,9 @@ from fakes import FakeRegistry
 from plugin_fakes import Answers, StubCollection, StubFinder, StubReader, claims_example
 
 from arrt.http.api import _health
+from arrt.library import sources as sources_interface
 from arrt.library.discovery.browse import CollectionBrowseFailure
-from arrt.library.discovery.images import ImageQuery, ImageQueryUnanswerable, ImageSearchFailure
+from arrt.library.discovery.images import ImageQuery, ImageQueryUnanswerable, ImageSearchFailure, LinkGone
 from arrt.library.discovery.pool import ImageSourcePool
 from arrt.library.services.pictures import PictureStore
 from arrt.library.services.watches import WatchesReading
@@ -27,15 +29,22 @@ from arrt.library.sources import API_VERSION, Declined, SourceContext, SourcePar
 from arrt.library.sources.loading import (
     ENTRY_POINT_GROUP,
     FAULT_LOGGER,
+    PluginFaulted,
     PluginIdentity,
     PluginPart,
     PluginState,
     SourceRoster,
     load_sources,
 )
+from arrt.programming.clients import PlacementSurvey, WallsReading
 from arrt.services.health import HealthReading, HealthService
 
 SOURCES = pathlib.Path(__file__).resolve().parents[2] / "src" / "arrt" / "library" / "sources"
+
+
+#: When a roster below records a fault and the health service reads it, unless a
+#: test says otherwise. Passed in, so no test here reads the clock.
+MOMENT = datetime(2026, 10, 3, 12, 0, tzinfo=UTC)
 
 
 def entry(name: str, target: str) -> importlib.metadata.EntryPoint:
@@ -293,7 +302,7 @@ def test_every_call_a_plugin_answers_is_contained():
         ),
         claims=claims_example,
     )
-    roster = load_sources(context(), entry_points=[_Fixed(entry("wobbly", "GOOD"), plugin)], order=())
+    roster = load_sources(context(), entry_points=[_Fixed(entry("wobbly", "GOOD"), plugin)], order=(), now=lambda: MOMENT)
     finder, collection = roster.finders[0], roster.collection
     reader = roster.route("https://example.org/works/1").reader
 
@@ -316,7 +325,7 @@ def test_every_call_a_plugin_answers_is_contained():
 )
 def test_a_finder_answer_of_the_wrong_shape_is_a_contained_fault(answer, said):
     plugin = SourcePlugin(api_major=1, create=lambda _c: SourceParts(finder=Answers("shapeless", answer)))
-    roster = load_sources(context(), entry_points=[_Fixed(entry("shapeless", "GOOD"), plugin)], order=())
+    roster = load_sources(context(), entry_points=[_Fixed(entry("shapeless", "GOOD"), plugin)], order=(), now=lambda: MOMENT)
 
     with pytest.raises(ImageSearchFailure, match="shapeless plugin faulted"):
         roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
@@ -329,7 +338,7 @@ def test_an_image_recorded_under_another_plugins_name_is_a_contained_fault():
     """It would be stored, and fetched, as the other plugin's."""
     other = StubFinder("artic").find_images(ImageQuery(title="Nighthawks"))
     plugin = SourcePlugin(api_major=1, create=lambda _c: SourceParts(finder=Answers("impostor", other)))
-    roster = load_sources(context(), entry_points=[_Fixed(entry("impostor", "GOOD"), plugin)], order=())
+    roster = load_sources(context(), entry_points=[_Fixed(entry("impostor", "GOOD"), plugin)], order=(), now=lambda: MOMENT)
 
     answer = ImageSourcePool((*roster.finders, StubFinder("good"))).find_images(ImageQuery(title="Nighthawks"))
 
@@ -342,7 +351,9 @@ def test_a_claims_check_that_raises_claims_nothing_and_is_counted():
     def broken(_url: str) -> bool:
         raise ValueError("bad pattern")
 
-    roster = SourceRoster.of(readers={"broken": (broken, StubReader()), "good": (claims_example, StubReader())})
+    roster = SourceRoster.of(
+        readers={"broken": (broken, StubReader()), "good": (claims_example, StubReader())}, now=lambda: MOMENT
+    )
 
     route = roster.route("https://example.org/works/1")
 
@@ -407,7 +418,7 @@ def test_the_built_in_plugins_load_through_the_real_entry_points():
             user_agent="arrt-tests/0",
             preview_max_bytes=1_000_000,
             registry=FakeRegistry(),
-        )
+        ),
     )
 
     # Named by the default order first, then the rest by name.
@@ -533,24 +544,94 @@ def test_the_built_in_plugin_modules_are_read_from_the_entry_points():
     ]
 
 
+#: Every module in the sources package that is not a built-in plugin, by name, with
+#: why the rule below does not bind it. A module added here is a decision; one added
+#: to the package and listed in neither this table nor the entry points fails
+#: `test_every_module_of_the_package_is_a_built_in_or_named_as_not_one`.
+NOT_A_PLUGIN: dict[str, str] = {
+    "__init__.py": "the interface itself: it re-exports from where Arrt keeps each name",
+    "plugin.py": "the interface's types, which import the types they are made of",
+    "reading.py": "the interface's reader types",
+    "iiif.py": "the IIIF parsers a plugin may use (1.3), which import the interface's failure and locator from where they live",
+    "names.py": "the host's museum names, read by every sentence the server writes; gathers the built-ins' own",
+    "loading.py": "the host's loader and containment: Arrt's own, never imported by a plugin",
+    "testing.py": (
+        "the helper plugin authors' tests import (`source-plugins.md` § Testing): it runs the host's own phase "
+        "two, pool, loader and acquisition so that a test of a plugin reaches the host's verdicts, which is "
+        "reaching past the interface by design. No plugin imports it, and the interface does not"
+    ),
+}
+
+#: The modules above that import nothing from `arrt`: the rule has nothing to say of them,
+#: and they are named only so the list is whole.
+IMPORTS_NOTHING: frozenset[str] = frozenset({"reading.py"})
+
+
+def _offences(module: str, source: str) -> list[str]:
+    """How `source`, the text of `module`, imports from `arrt` anything but the interface."""
+    offences = []
+    for node in ast.walk(ast.parse(source)):
+        names = []
+        if isinstance(node, ast.ImportFrom) and node.level > 0:
+            # `from .loading import …` reaches past the interface as surely as
+            # the absolute spelling does, and reads nothing like it.
+            offences.append(f"{module} imports {'.' * node.level}{node.module or ''} relatively")
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names = [node.module]
+        elif isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        offences += [f"{module} imports {n}" for n in names if n.split(".")[0] == "arrt" and n != "arrt.library.sources"]
+    return offences
+
+
 def test_the_built_in_plugins_import_nothing_from_arrt_but_the_interface():
     """They are the examples a plugin author copies, so they may not reach past it."""
     offences = []
     for module in _built_in_modules():
-        tree = ast.parse((SOURCES / module).read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            names = []
-            if isinstance(node, ast.ImportFrom) and node.level > 0:
-                # `from .loading import …` reaches past the interface as surely as
-                # the absolute spelling does, and reads nothing like it.
-                offences.append(f"{module} imports {'.' * node.level}{node.module or ''} relatively")
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                names = [node.module]
-            elif isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            offences += [f"{module} imports {n}" for n in names if n.split(".")[0] == "arrt" and n != "arrt.library.sources"]
+        offences += _offences(module, (SOURCES / module).read_text(encoding="utf-8"))
 
     assert offences == []
+
+
+@pytest.mark.parametrize(
+    "planted",
+    [
+        "from arrt.library.discovery.phase_two import _confidence",
+        "import arrt.library.discovery.phase_two",
+        "from arrt.library.sources.loading import load_sources",
+        "from arrt.library.sources.testing import host",
+        "from .loading import load_sources",
+    ],
+)
+def test_a_built_in_reaching_past_the_interface_is_refused_however_it_spells_it(planted):
+    """The rule above is red with one planted: phase two's internals, the loader, the helper, a relative import."""
+    assert _offences("planted.py", planted) != []
+
+
+def test_the_interface_itself_is_not_an_offence():
+    assert _offences("fine.py", "from arrt.library.sources import FoundImage, ImageQuery\nimport httpx") == []
+
+
+def test_every_module_of_the_package_is_a_built_in_or_named_as_not_one():
+    """The rule's exclusions are by name: a module in neither list is a decision nobody made."""
+    present = {path.name for path in SOURCES.glob("*.py")}
+
+    assert present == set(_built_in_modules()) | set(NOT_A_PLUGIN)
+    assert not set(NOT_A_PLUGIN) & set(_built_in_modules()), "a built-in is never excused from the rule"
+
+
+@pytest.mark.parametrize("module", sorted(IMPORTS_NOTHING))
+def test_a_module_excused_for_importing_nothing_imports_nothing(module):
+    assert _offences(module, (SOURCES / module).read_text(encoding="utf-8")) == []
+
+
+@pytest.mark.parametrize("module", sorted(set(NOT_A_PLUGIN) - IMPORTS_NOTHING))
+def test_a_module_excused_by_reaching_past_the_interface_still_does(module):
+    """An excuse nothing needs is a hole in the rule nobody remembers: the helper is excused because it reaches phase two."""
+    assert len(NOT_A_PLUGIN[module]) > 20
+    assert _offences(
+        module, (SOURCES / module).read_text(encoding="utf-8")
+    ), f"{module} imports nothing past the interface: take it out of NOT_A_PLUGIN so the rule binds it"
 
 
 # -- helpers ------------------------------------------------------------------
@@ -572,23 +653,33 @@ class _Fixed:
 
 
 class _NoWalls:
-    """The one display question the health service asks, answered with no walls."""
+    """The two display questions the health service asks, answered with no walls, no Players and no feed held back."""
 
-    def survey_wall_status(self) -> list:
-        return []
+    def read_wall_reports(self) -> WallsReading:
+        return WallsReading(
+            survey=PlacementSurvey(clients={}, displays={}, walls=[], label_outputs=[], readings={}, faults={}), reports={}
+        )
+
+    def feeds_over_bound(self) -> dict[str, int]:
+        return {}
 
 
-def _health_of(roster, *, now: datetime | None = None) -> HealthReading:
+#: A tree no file is ever written to, inside this one: what the health service
+#: reads there is the absence of a backup and a store, and a read outside the
+#: repository would keep the test from being reused from the runner's cache.
+_ABSENT = pathlib.Path(__file__).parent / "absent"
+
+
+def _health_of(roster, *, now: datetime = MOMENT) -> HealthReading:
     """The reading the real health service takes, so the fault's age is its arithmetic, not this file's."""
-    moment = now or datetime.now(UTC)
     service = HealthService(
         _NoWalls(),
-        backup_receipt_path=pathlib.Path("/nonexistent/backup-receipt.json"),
+        backup_receipt_path=_ABSENT / "backup-receipt.json",
         sources=roster,
         yields=dict,
-        pictures=PictureStore(pathlib.Path("/nonexistent/art/pictures"), art_root=pathlib.Path("/nonexistent/art")),
+        pictures=PictureStore(_ABSENT / "art" / "pictures", art_root=_ABSENT / "art", now=lambda: now),
         watches=WatchesReading,
-        now=lambda: moment,
+        now=lambda: now,
     )
     return service.observe()
 
@@ -633,7 +724,7 @@ class TestAPluginsWordsLoseTheirQueryStringsOnEveryWayOut:
 
     def test_through_a_readers_failure(self):
         roster = SourceRoster.of(
-            readers={"leaky": (claims_example, StubReader(raises=ImageSearchFailure(f"401 for url {LEAKING_URL}")))}
+            readers={"leaky": (claims_example, StubReader(raises=ImageSearchFailure(f"401 for url {LEAKING_URL}")))},
         )
 
         with pytest.raises(ImageSearchFailure) as raised:
@@ -646,7 +737,7 @@ class TestAPluginsWordsLoseTheirQueryStringsOnEveryWayOut:
     @pytest.mark.plugin_fault_expected
     def test_through_a_contained_fault_its_log_line_and_the_panel(self, caplog):
         finder = StubFinder("leaky", raises=KeyError(f"no field in {LEAKING_URL}"))
-        roster = SourceRoster.of(finders=[finder])
+        roster = SourceRoster.of(finders=[finder], now=lambda: MOMENT)
 
         with caplog.at_level(logging.ERROR, logger=FAULT_LOGGER), pytest.raises(ImageSearchFailure):
             roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
@@ -740,3 +831,373 @@ def test_a_plugin_s_reading_carries_the_museum_it_declared():
 
     identities = {reading.name: reading.identity.museum for reading in roster.observe()}
     assert identities == {"good": "Tate", "other": None}
+
+
+# -- what a finder said before it failed reaches the pool ----------------------------
+
+
+class _SaysThenFails(StubFinder):
+    """A finder whose generator yields one image and then raises what it is told to."""
+
+    def __init__(self, provider: str, raises: Exception) -> None:
+        super().__init__(provider)
+        self._then = raises
+
+    def find_images(self, query):
+        yield from super().find_images(query)
+        raise self._then
+
+
+def test_an_image_a_finder_yielded_before_it_could_not_be_asked_reaches_the_pool():
+    """`SourceAnswer` says a finder that yields and then raises has said those; through the containment too."""
+    roster = SourceRoster.of(finders=[_SaysThenFails("halfway", ImageSearchFailure("page two did not load")), StubFinder("good")])
+
+    answer = ImageSourcePool(roster.finders).find_images(ImageQuery(title="Nighthawks"))
+
+    assert answer.unreachable == ("halfway",)
+    assert sorted(image.provider for image in answer.images) == ["good", "halfway"]
+
+
+@pytest.mark.plugin_fault_expected
+def test_what_a_finder_yielded_before_it_faulted_is_not_kept():
+    """A fault is an answer outside the interface, and nothing said beside it is trusted."""
+    roster = SourceRoster.of(finders=[_SaysThenFails("broken", KeyError("gone")), StubFinder("good")])
+
+    answer = ImageSourcePool(roster.finders).find_images(ImageQuery(title="Nighthawks"))
+
+    assert answer.unreachable == ("broken",)
+    assert [image.provider for image in answer.images] == ["good"]
+
+
+# -- answers checked beyond their type -----------------------------------------------
+
+
+def _image(provider: str, **fields) -> object:
+    from arrt.library.sources import AcquisitionMethod, FoundImage, SourceClass
+
+    return FoundImage(
+        **{
+            "url": f"https://{provider}.example/1",
+            "provider": provider,
+            "source_class": SourceClass.INSTITUTIONAL,
+            "acquisition_method": AcquisitionMethod.DIRECT_HTTP,
+            "title": "Nighthawks",
+            **fields,
+        }
+    )
+
+
+@pytest.mark.plugin_fault_expected
+@pytest.mark.parametrize(
+    ("fields", "said"),
+    [
+        ({"estimated_width": "2201"}, "estimated_width is '2201', not a positive int or None"),
+        ({"estimated_height": 0}, "estimated_height is 0, not a positive int or None"),
+        ({"estimated_width": True}, "estimated_width is True, not a positive int or None"),
+        ({"title": "T" * 2001}, "title is 2,001 characters, past 2,000"),
+        ({"artist": "A" * 2001}, "artist is 2,001 characters, past 2,000"),
+        ({"title": None}, "title is a NoneType, not text"),
+    ],
+)
+def test_an_image_whose_size_or_words_break_the_interface_is_a_contained_fault(fields, said):
+    plugin = SourcePlugin(api_major=1, create=lambda _c: SourceParts(finder=Answers("sloppy", [_image("sloppy", **fields)])))
+    roster = load_sources(context(), entry_points=[_Fixed(entry("sloppy", "GOOD"), plugin)], order=(), now=lambda: MOMENT)
+
+    with pytest.raises(ImageSearchFailure, match="sloppy plugin faulted"):
+        roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
+
+    assert said in roster.observe()[0].last_fault
+
+
+def test_an_image_at_the_bounds_passes():
+    """The edges the checks above refuse past: a 1 px side, no size at all, and exactly the longest text."""
+    found = _image("tidy", estimated_width=1, estimated_height=None, title="T" * 2000, artist="A" * 2000)
+    roster = SourceRoster.of(finders=[Answers("tidy", [found])])
+
+    assert list(roster.finders[0].find_images(ImageQuery(title="Nighthawks"))) == [found]
+
+
+@pytest.mark.plugin_fault_expected
+def test_a_preview_past_the_deployments_ceiling_is_a_failed_preview_and_a_fault():
+    """A 20 MB body against the 16 MB default: the finder was told to stop reading at the ceiling."""
+    from arrt.library.discovery.images import DEFAULT_PREVIEW_MAX_BYTES
+
+    class Oversized(StubFinder):
+        def fetch_preview(self, url):
+            return b"x" * (20 * 1024 * 1024)
+
+    plugin = SourcePlugin(api_major=1, create=lambda _c: SourceParts(finder=Oversized("big")))
+    roster = load_sources(
+        SourceContext(environ={}, user_agent="arrt-tests/0", preview_max_bytes=DEFAULT_PREVIEW_MAX_BYTES),
+        entry_points=[_Fixed(entry("big", "GOOD"), plugin)],
+        now=lambda: MOMENT,
+    )
+
+    assert roster.finders[0].fetch_preview("https://big.example/p.jpg") is None
+    assert "past this deployment's preview_max_bytes of 16,777,216" in roster.observe()[0].last_fault
+
+
+def test_a_preview_at_the_ceiling_is_kept():
+    class Exact(StubFinder):
+        def fetch_preview(self, url):
+            return b"x" * 4096
+
+    roster = SourceRoster.of(finders=[Exact("exact")], preview_max_bytes=4096)
+
+    assert roster.finders[0].fetch_preview("https://exact.example/p.jpg") == b"x" * 4096
+
+
+@pytest.mark.plugin_fault_expected
+def test_a_readers_reason_past_the_bound_is_a_contained_fault():
+    from arrt.library.sources import FetchLocator
+
+    roster = SourceRoster.of(
+        readers={"wordy": (claims_example, StubReader(answer=FetchLocator.none("R" * 2001)))}, now=lambda: MOMENT
+    )
+
+    with pytest.raises(ImageSearchFailure, match="wordy plugin faulted"):
+        roster.route("https://example.org/works/1").reader.read("https://example.org/works/1")
+    assert "read answered a reason that is not text of at most 2,000 characters" in roster.observe()[0].last_fault
+
+
+def test_two_plugins_claiming_one_url_are_said_once_per_pair_naming_both(caplog):
+    roster = SourceRoster.of(readers={"met": (claims_example, StubReader()), "met_pages": (claims_example, StubReader())})
+
+    with caplog.at_level(logging.WARNING, logger=FAULT_LOGGER):
+        first = roster.route("https://example.org/works/1")
+        roster.route("https://example.org/works/2")
+
+    assert first.plugin == "met", "the first in order reads it"
+    overlaps = [r for r in caplog.records if getattr(r, "event", None) == "source.claims_overlap"]
+    assert [(r.plugin, r.other) for r in overlaps] == [("met", "met_pages")]
+    assert "met and met_pages both claim https://example.org/works/1" in overlaps[0].getMessage()
+
+
+def test_one_plugin_claiming_a_url_says_nothing_of_overlap(caplog):
+    roster = SourceRoster.of(readers={"met": (claims_example, StubReader()), "other": (lambda _url: False, StubReader())})
+
+    with caplog.at_level(logging.WARNING, logger=FAULT_LOGGER):
+        assert roster.route("https://example.org/works/1").plugin == "met"
+
+    assert not [r for r in caplog.records if getattr(r, "event", None) == "source.claims_overlap"]
+
+
+# -- 1.5: a plugin says which minor it needs ------------------------------------------
+
+
+def test_the_interface_is_1_7():
+    assert API_VERSION == (1, 7)
+
+
+@pytest.mark.parametrize(("minor", "loads"), [(0, True), (4, True), (5, True), (6, True), (7, True), (8, False)])
+def test_a_plugin_needing_a_newer_minor_is_refused_naming_both_versions(minor, loads):
+    plugin = SourcePlugin(api_major=1, create=plugin_fakes._good, api_minor=minor)
+
+    roster = load_sources(context(), entry_points=[_Fixed(entry("good", "GOOD"), plugin)])
+
+    state, reason = states(roster)["good"]
+    if loads:
+        assert (state, reason) == (PluginState.LOADED, None)
+    else:
+        assert state is PluginState.FAILED
+        assert reason == "it needs source interface 1.8, and this Arrt is 1.7"
+        assert roster.finders == ()
+
+
+@pytest.mark.parametrize("minor", ["5", -1, True])
+def test_a_minor_that_is_not_a_whole_number_is_refused_by_name(minor):
+    plugin = SourcePlugin(api_major=1, create=plugin_fakes._good, api_minor=minor)  # type: ignore[arg-type]
+
+    roster = load_sources(context(), entry_points=[_Fixed(entry("good", "GOOD"), plugin)])
+
+    said = f"it declares an interface minor of {minor!r}, which is not a whole number"
+    assert states(roster)["good"] == (PluginState.FAILED, said)
+
+
+def test_a_plugin_passing_a_keyword_this_arrt_does_not_take_is_told_it_may_need_a_newer_arrt():
+    class _Unimportable:
+        name = "newer"
+
+        def load(self):
+            return SourcePlugin(api_major=1, create=plugin_fakes._good, api_wish=7)  # type: ignore[call-arg]
+
+    roster = load_sources(context(), entry_points=[_Unimportable()])
+
+    state, reason = states(roster)["newer"]
+    assert state is PluginState.FAILED
+    assert reason.startswith("it could not be imported: TypeError")
+    assert "unexpected keyword argument 'api_wish'" in reason
+    assert reason.endswith("; it may need a newer Arrt than this one, which provides source interface 1.7")
+
+
+def test_a_plugin_that_cannot_be_imported_for_another_reason_is_not_told_about_versions():
+    broken = importlib.metadata.EntryPoint(name="gone", value="no_such_module:PLUGIN", group=ENTRY_POINT_GROUP)
+
+    (reading,) = load_sources(context(), entry_points=[broken]).observe()
+
+    assert "newer Arrt" not in reading.reason
+
+
+# -- could not be asked, counted and said -------------------------------------------
+
+
+def test_a_plugin_that_has_only_ever_been_could_not_be_asked_says_so_on_status():
+    """A museum's redesign: its parser says "could not be asked" for every work, and none of it is a fault."""
+    failing = StubFinder("moma", raises=ImageSearchFailure("the page had no work record"))
+    roster = SourceRoster.of(finders=[failing], now=lambda: MOMENT)
+    for _ in range(5):
+        with pytest.raises(ImageSearchFailure):
+            roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
+
+    (out,) = _health(_health_of(roster, now=MOMENT + timedelta(seconds=30))).sources
+
+    assert out.faults == 0
+    assert out.description == (
+        "The moma plugin is loaded and has answered nothing since startup but that it could not be asked: "
+        "5 times, the last 30 seconds ago (the page had no work record). Works it would have answered wait "
+        "instead of being settled."
+    )
+
+
+def test_a_plugin_that_answered_and_sometimes_could_not_be_asked_says_both():
+    flaky = StubFinder("flaky")
+    roster = SourceRoster.of(finders=[flaky], now=lambda: MOMENT)
+    list(roster.finders[0].find_images(ImageQuery(title="Nighthawks")))
+    flaky._raises = ImageSearchFailure("timed out")
+    with pytest.raises(ImageSearchFailure):
+        roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
+
+    (out,) = _health(_health_of(roster, now=MOMENT + timedelta(seconds=7))).sources
+
+    assert out.description == (
+        "The flaky plugin is loaded, with no faults since startup; it could not be asked once, "
+        "the last 7 seconds ago (timed out)."
+    )
+
+
+def test_cannot_answer_is_an_answer_and_keeps_a_plugin_from_reading_as_only_could_not_be_asked():
+    finder = StubFinder("byitem", raises=ImageQueryUnanswerable("by item only"))
+    roster = SourceRoster.of(finders=[finder], now=lambda: MOMENT)
+    with pytest.raises(ImageQueryUnanswerable):
+        roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
+
+    (reading,) = roster.observe()
+    assert (reading.answered, reading.unasked) == (1, 0)
+
+
+@pytest.mark.plugin_fault_expected
+def test_a_plugin_with_faults_and_nothing_else_says_it_has_answered_nothing_else():
+    roster = SourceRoster.of(finders=[StubFinder("broken", raises=KeyError("field"))], now=lambda: MOMENT)
+    with pytest.raises(ImageSearchFailure):
+        roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
+
+    (out,) = _health(_health_of(roster, now=MOMENT + timedelta(seconds=3))).sources
+
+    assert out.description.startswith("The broken plugin is loaded, with 1 fault since startup, the last 3 seconds ago")
+    assert out.description.endswith(" It has answered nothing else since startup.")
+
+
+# -- 1.6: the page is gone ------------------------------------------------------------
+
+
+def _reading(roster, name):
+    return next(reading for reading in roster.observe() if reading.name == name)
+
+
+def test_link_gone_is_in_the_interface_and_is_a_failure_to_ask_to_anything_that_knows_no_better():
+    """One word for a plugin to change, and an Arrt that predates it reads the dead link as before."""
+    assert "LinkGone" in sources_interface.__all__
+    assert issubclass(sources_interface.LinkGone, ImageSearchFailure)
+    assert "PluginFaulted" not in sources_interface.__all__, "the host's own word, never a plugin's"
+
+
+def test_a_finder_s_link_gone_passes_the_containment_as_itself_and_counts_as_an_answer():
+    finder = StubFinder("good", raises=LinkGone("every Gallery page for Q1 answered 404"))
+    roster = SourceRoster.of(finders=[finder])
+
+    with pytest.raises(LinkGone, match="answered 404"):
+        roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
+
+    reading = _reading(roster, "good")
+    assert (reading.answered, reading.unasked, reading.faults) == (1, 0, 0)
+
+
+def test_a_finder_s_link_gone_carrying_a_key_is_scrubbed_and_keeps_its_kind():
+    finder = StubFinder("good", raises=LinkGone("https://gallery.example/q?key=SECRET answered 410"))
+    roster = SourceRoster.of(finders=[finder])
+
+    with pytest.raises(LinkGone) as raised:
+        roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
+
+    assert "SECRET" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("raises", "kind", "counted"),
+    [
+        (LinkGone("the page answered 410"), LinkGone, "answered"),
+        (ImageSearchFailure("the museum is down"), ImageSearchFailure, "unasked"),
+        pytest.param(KeyError("image_id"), PluginFaulted, "faults", marks=pytest.mark.plugin_fault_expected),
+    ],
+    ids=["link-gone", "unasked", "fault"],
+)
+def test_a_reader_s_answer_reaches_acquisition_as_its_own_kind(raises, kind, counted):
+    roster = SourceRoster.of(readers={"good": (claims_example, StubReader(raises=raises))})
+    reader = roster.route("https://example.org/works/1").reader
+
+    with pytest.raises(ImageSearchFailure) as raised:
+        reader.read("https://example.org/works/1")
+
+    assert type(raised.value) is kind, "acquisition tells these three apart by kind alone"
+    reading = _reading(roster, "good")
+    assert {name: getattr(reading, name) for name in ("answered", "unasked", "faults")} == {
+        name: int(name == counted) for name in ("answered", "unasked", "faults")
+    }
+
+
+@pytest.mark.plugin_fault_expected
+def test_a_finder_s_fault_is_a_plugin_fault_which_the_pool_reads_as_could_not_be_asked():
+    roster = SourceRoster.of(finders=[StubFinder("good", raises=KeyError("title")), StubFinder("other")])
+
+    with pytest.raises(PluginFaulted):
+        roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
+    answer = ImageSourcePool(roster.finders).find_images(ImageQuery(title="Nighthawks"))
+
+    assert (answer.unreachable, answer.gone) == (("good",), ())
+
+
+# -- the guide's tables, held to the code ---------------------------------------------
+
+#: The plugin author's guide. Outside `arrt/`: the image's test stage must carry it
+#: (`arrt/Dockerfile`), three levels above this file as every root file it carries is.
+GUIDE = pathlib.Path(__file__).resolve().parents[3] / "docs" / "source-plugins.md"
+
+
+def _table_after(text: str, header: str) -> list[list[str]]:
+    """The rows of the Markdown table whose header line is `header`, each cell stripped."""
+    lines = text.splitlines()
+    start = lines.index(header)
+    rows = []
+    for line in lines[start + 2 :]:
+        if not line.startswith("|"):
+            break
+        rows.append([cell.strip() for cell in line.strip("|").split("|")])
+    return rows
+
+
+def test_the_guide_states_the_interface_version_this_arrt_provides():
+    text = GUIDE.read_text(encoding="utf-8")
+
+    stated = re.findall(r"`API_VERSION` is `\((\d+), (\d+)\)`", text)
+
+    assert stated == [tuple(str(part) for part in API_VERSION)], "the guide's version is the code's, said once"
+
+
+def test_the_guide_s_outcomes_table_is_the_queue_s_rules_and_the_coarse_status_beside_each():
+    from arrt.library.acquisition.queue import RETRY_RULES
+    from arrt.persistence.records import FetchOutcome
+
+    rows = _table_after(GUIDE.read_text(encoding="utf-8"), "| Outcome | From | Coarse status | Asked again |")
+
+    tabled = {outcome.strip("`"): (status.strip("`"), rule.strip("`")) for outcome, _from, status, rule in rows}
+    assert tabled == {str(outcome): (str(outcome.fetch_status), str(RETRY_RULES[outcome])) for outcome in FetchOutcome}

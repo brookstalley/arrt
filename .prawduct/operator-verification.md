@@ -10,6 +10,341 @@ each entry, which is the durable form.
 
 ## Pending
 
+### Heresay's line on Status — added 2026-11-29
+
+**`build-plan-hearsay-tell.md`**, Chunk 04. On the NAS once a release carrying it is
+deployed, with sending still off, at a desktop and on a phone (390 px). Status has a
+**Heresay** panel after Kept pictures: a sentence ("N items (… MB) wait to be told to
+Heresay, the oldest queued … ago. Nothing has been told to it yet. Sending is off, so
+nothing leaves the machine."), then Sending, Waiting and Last told. A browser test holds
+the words and that the panel fits 390 px without the page scrolling sideways; produce it
+locally with `cd arrt && uv run pytest -m browser -n0 tests/browser/test_the_heresay_line.py`.
+Say whether the panel reads as an observation rather than as a fault, and whether its
+place among the panels is right. After the first send (Chunk 05), look again: the
+sentence then says when Heresay was last told.
+
+### Audit wave 3, at a browser on the NAS — added 2026-11-29
+
+**`build-plan-audit-wave-3.md`**, the chunks named in each item. On the NAS once the
+release carrying wave 3 is deployed, at a desktop and on a phone (or the browser's
+narrow view, 390 px). Each item says what to look at and what to report; none is a gate.
+
+- **Artworks on a phone (Chunk 71).** No style was changed: at 390 × 844 the first
+  work's title ends at 557 px (Overview) and 574 px (Posters), with 6 to 101 chips in
+  the rails, and a browser test holds that the whole title fits and the page does not
+  arrive scrolled. On a real phone, say whether the toolbar and rails still feel like
+  too much before the first work.
+- **A Get that is gone (Chunk 71).** Open a Get's address after it was deleted (or a
+  made-up id): the not-found page, its second line the server's sentence, with no
+  banner. Say whether the sentence reads as a person's words.
+- **Status's sources table (Chunk 73 and its follow-up).** Three columns after Only
+  here: Searches, Answers with an image ("60 of 80 answers" under the rate) and Median
+  latency. On a phone, the rate's sentence stands under the source's name instead.
+  Say whether "Answers with an image" reads as what it is, a share of the answers and
+  not of the searches.
+- **Two troubles that are hard to make (Chunks 72 and 88).** If either appears, note
+  how it reads: a wall keeping its feed because its next is too large for its Player
+  ("‹wall›'s new feed is too large for its Player, so it keeps the one it has; …"), and
+  a Player whose reports are refused (Players reads *Report unreadable*; Status says
+  for how long and why; the wall's card says its last report cannot be read and why).
+  Neither is expected in the household; this item is closed by seeing nothing wrong.
+
+### Audit wave 2b, at a browser on the NAS — added 2026-11-20
+
+**`build-plan-audit-wave-2b.md`**, the chunks named in each item. On the NAS once the
+release carrying 2b is deployed, at a desktop and on a phone (or the browser's narrow
+view, 390 px). Each item says what to look at and what to report; none is a gate.
+
+- **Walls, one card per wall (Chunk 31).** A wall no Player shows has the badge *No
+  Player yet*, in the setup style, not the problem one; a card carries at most one
+  notice and one filled act. Does a card still read top to bottom as what hangs, what
+  shows, what to do? On Settings › Players, a Player whose heartbeat names its settings
+  page has a link to it, opening in a new tab; one that names none has no link.
+- **Status, the one health model (Chunks 31 and 41).** *Needs attention* lists only
+  faults, *Still to set up* the steps not taken; each wall's state uses the same words
+  as Walls; the Players panel lists every output of every Player; failed fetches show
+  their count and the newest's age and link to Activity › Queue. The top bar's glyph is
+  ▲ with a count for troubles, ○ with no count when only steps remain, ● when well. With
+  the real household, say whether anything reads as a fault that is not one.
+- **One Player being set up, two walls waiting (Chunk 62).** Add a Player and give it
+  two walls without giving it its token (or give it the token and do not start it).
+  What you should see, as the integration saw it on a real server: the top bar ○ with
+  no count, saying the one step ("The living room Pi has no token yet, so The hall and
+  The study wait for it", with your names), and the sidebar's System link with no count
+  beside it (the words "1 step to finish" are not on the screen: they are the link's
+  accessible name, "System: 1 step to finish", which a screen reader announces);
+  Status's *Needs attention* empty and *Still to set up* that one step. That holds once a
+  backup has run: a server that has never backed up also shows the trouble "The Library
+  has never been backed up" (`services/health.py`), so the top bar shows ▲ with 1, the
+  System link shows the count 1, and its accessible name is "System: 1 problem, and 1 step
+  to finish". Each wall's
+  panel on Status "○ The hall waits for The living room Pi, which has no token yet",
+  never "Not reporting"; each Walls card's badge "○ No token yet" in the setup style.
+  Then start the Player with its token: within a report the step and the waits go and
+  each wall reads what it shows. Then stop the Player: once its walls have reported and
+  gone quiet, that is a trouble (▲, counted), as it should be. Say whether any of this
+  reads as a fault while you are still setting up, or as well while something is wrong.
+  Then *Hang…* a theme onto one of the waiting walls, from Walls and from a selection:
+  the question says the server's words for that wall ("The hall waits for The living
+  room Pi, which has no token yet.") and not that everyone will see it change, which it
+  still says of a wall a Player shows (Chunk 66). An agent's `art_display` `walls` and
+  `status` say the same wait (`waiting_for`).
+- **Hang a selection (Chunk 34).** On Artworks, an Artist's works, a search's results
+  and a Topic: *Select*, tick some works, *Hang…*; the dialog asks which wall and says how
+  many were left out (no picture, or not held); *Select all* on an Artist sends only the
+  works it can hang. At phone width, does the selection toolbar keep *Hang…* reachable
+  and *Select* last on the right?
+- **Choose works from a wall (Chunk 57).** On a wall's card, *Choose works* beside the
+  Hanging picker opens Artworks selecting, with the note "Choosing works to hang on
+  {wall}…" taking the keyboard; *Leave {wall} as it is* returns to Walls; *Hang on
+  {wall}…* hangs the ticked works and returns to that wall's card with focus on its
+  heading. Do it twice, once with the mouse and once with the keyboard alone (Tab to
+  *Choose works*, Enter; Space to tick; Tab to *Hang on {wall}…*), and say whether focus
+  is always where you expect it. Try Back, the sidebar and a reload mid-way: each leaves
+  the wall as it was.
+  Back after a hang returns to the choosing page with its note; say whether that reads
+  as a fault.
+- **System › Spend (Chunk 36).** Listed under System in the sidebar, reached also from
+  the sidebar's budget line and from Status's *Spend* panel. Read-only tables: this
+  month and up to eleven earlier months that spent anything, each month's categories,
+  its Gets, and the calls whose cost is unknown; at phone width each row is a card. If a
+  month had a timed-out call, it reads "at least $X, and N calls whose cost is unknown";
+  set that against OpenRouter's activity page for the same month and say whether the
+  provider billed it.
+- **Small client items (Chunk 41).** Every count is written one way (`en-US` grouping,
+  `core/counting.js`); a Player and a Watch are *Forgotten* (*Forget…*), a wall and a
+  theme *Deleted*, a work *Removed* from a theme or a wall; the Work page links *Came from* (its
+  Get) and *History* (that work's history only); Artworks has a second skip link past
+  its filters. Say if a screen still says "catalogue" or "collection" for the Library.
+
+### The compose file on the NAS against the hardened example — added 2026-11-20
+
+**`build-plan-audit-wave-2b.md` Chunk 42; `deploy/nas/compose.example.yaml`.** The
+example now drops every capability, runs on a read-only root and mounts a 64 MB `/tmp`
+tmpfs; the operator's own compose file (in the private homelab repository) is the one
+that runs. Bring it to the example's shape, then:
+
+- **The user owns its two mounts.** With every capability dropped, root's override of
+  file permissions is gone, so the `user:` the file names must own the art root and the
+  backup directory on the host, or the first write fails. `ls -ln` both and compare the
+  uid with the file's `user:`.
+- **It starts and serves.** The container starts, `/healthz` answers, a Get's fetch
+  writes a master under the art root, and the nightly backup lands in the backup
+  directory. `docker diff` on the running container lists nothing outside `/tmp` (a
+  tmpfs is not listed).
+- **What was not measured, which this is the first run of:** a long run, a restore
+  into the read-only container, and a private source plugin that writes anywhere else.
+  If one fails with a read-only error, say which path it wanted.
+
+### Restoring the catalogue from a backup, on the machine that runs the server — added 2026-11-19
+
+**`build-plan-audit-wave-2.md`, Chunk 06; the steps are `operational-spec.md` §
+Backup and Restore, "The restore, as `arrt/tests/system/test_restore.py` runs it".**
+**Nobody has run this on the machine that holds the real library.** The test runs
+it on a seeded art root, as a process, in two places (the same art root, and a new
+one), and found that the old runbook silently undid itself; the real catalogue, its
+real backup directory and the real Players have not met it. Do it first into a
+scratch art root with `BACKUP_DIR` empty (the exercise block in the same section),
+where nothing real is touched; then, when you would trust it, on the real one:
+
+- **Stop the server, then take the journal away.** Remove
+  `catalogue.sqlite-journal` from beside the catalogue (and a `-wal` or `-shm` if
+  any is there). Is there one? On a server that was stopped cleanly there is none;
+  on one that was killed mid-write there is, and a backup copied in beside it
+  opens as that server's last commit with the integrity check saying `ok`.
+- **Copy the newest `catalogue-*Z.sqlite` in beside the catalogue, then rename it
+  over `catalogue.sqlite`.** On a new machine, restore `raw/`, `presentation/` and
+  `thumbs/` first. Start the server.
+- **Nothing is re-hung.** Walls shows each wall's theme as it was at the backup,
+  and a wall's Player fetches its feed (the journal's `pull.adopted` on the Player,
+  or its next poll answering `200` once, then `304`) without anyone pressing *Hang*.
+  The old runbook said to hang each wall's theme again; if a wall answers "nothing
+  has been published for this wall yet", that is a defect to report, not a step.
+- **The generation survives.** If the generation you restored from is younger than
+  `BACKUP_INTERVAL_SECONDS`, the journal says `backup.skipped_recent` at start and
+  nothing is pruned; if it is older, the start-up pass writes a new generation of
+  the restored catalogue and prunes the oldest, as it always has, so look at what
+  the backup directory holds afterwards.
+- **The record of which release opened it.** `sqlite3 catalogue.sqlite 'SELECT *
+  FROM catalogue_opened'` names the release you just started, the instant,
+  `1` for migrations finished, and the catalogue shape generation that release expects.
+- **Your own restore notes** (the operator's private ones, outside this
+  repository) should gain the journal step; this repository cannot hold them.
+
+Not measured by anyone: a feed left beside the restored catalogue that names the
+theme that is hung but a work the backup lacks (a work added after the backup was
+taken). If you restore from a backup older than your last additions, look at the
+walls that hang that theme and say what they showed.
+
+### The built image against a real Arrt Player — added 2026-11-19
+
+**`build-plan-audit-wave-2.md`, Chunk 08.** **The `player` job in
+`.github/workflows/image.yml` has never run, and its docker path is proven only by
+a pull request into `main`** (or a run by hand, `gh workflow run image.yml --ref
+<branch>`). The test it runs, `arrt/tests/system/test_a_real_player.py`, has run:
+against `python -m arrt` from the checkout, locally and on the
+testament pool, with the server and a real Player as two processes; what has not
+run is the same test against the built `app` image (`ARRT_SERVER_IMAGE`), which is
+what the NAS runs. On the release pull request into `main`:
+
+- **The `player` job is green**, and its log shows the Player fetched at the commit
+  `arrt/tests/system/player-ref.txt` names (the pin is a commit of Arrt Player's
+  wave 2 branch, not a tag; move it to the Player's release commit once one is
+  cut), the image started and answering, and the test passing, not skipped. If it
+  is red, the first thing to read is whether the image ran as the NAS runs it
+  (the art root mounted at `/art`) or the Player could not reach the container.
+- **It stays inside the minutes ruling** (2026-11-18): one build a release. How
+  long it took is worth writing here; nobody has measured it on a runner.
+- **The test stage still does not run it** (no git in the image): the Dockerfile
+  says so beside its `pytest` line.
+
+### A pool outage does not stop a merge, seen on GitHub — added 2026-11-19
+
+**`build-plan-audit-wave-2.md`, Chunk 04.** `.github/scripts/pool_or_fallback.py`
+and the fallback steps in `tests.yml` have been run from a machine against a
+console that does not answer, an unreachable coordinator and the real pool, with
+envelopes recorded from real runs, and **never on GitHub**. Before the check
+named *Lint, then every suite* is made required on `develop` and `main`: on a
+scratch branch make the workflow see `TESTAMENT_CONSOLE=https://console.invalid`
+and look for the retries (about ten minutes), the job's summary opening "The pool
+was unavailable; ran here, on GitHub's runner, without the browser and real-Player
+suites" (`.github/scripts/pool_or_fallback.py`, its `HEADLINES`; it said "without the
+browser suite" until audit wave 2b's Chunk 29 added the `player` suite, which the
+fallback also leaves out, by the owner's ruling of 2026-11-20), a "**not run**" row for
+each of those two suites, the three *Fallback* steps passing (each now runs
+`pool_or_fallback.py fallback --suite <name>`, the manifest's own command, Chunk 52),
+the second check, *The browser suite ran on the pool*, red and naming both, and how
+long the fallback takes (curation's time on a runner is unmeasured);
+then one ordinary pool run, and a deliberately red test, which must stay red with
+no fallback steps. A pull request from a fork always ends "Nothing ran" (no key),
+so it can never pass a required check.
+
+### Setting up a wall and its Player, at a real wall — added 2026-11-19
+
+**`build-plan-audit-wave-1.md`.** On the NAS, once the release with this
+branch is deployed, with a Player you have not yet paired (a spare Pi, or the
+real one with its token rotated), and the wall in front of you. Do it in the order
+the screens give it; the question is whether the page ever leaves you stranded.
+
+- **Add the Player.** Settings › Players › *Add Player…*, a name, *Create*. The
+  list behind the dialog already shows the new Player ("waiting for it to
+  report", not "never reported"), and the line under the page's name says the
+  page is waiting. *Copy* puts the token on the clipboard; try it once over the
+  address you really use (plain http by its address on the network is the case
+  that has no clipboard API: the token is selected for the keyboard instead).
+- **Put it on the Player.** On that Player's own settings page the fields are
+  *Token* and *Server address*, the words the dialog uses. Is the instruction
+  enough to do it without opening anything else?
+- **Choose its screen.** Walls › *Edit…* on a wall › *Where it shows*. Before the
+  Player has reported, *Show it there* is disabled and the sentence beside it
+  says why. Start the Player and watch: within a few seconds of its first report
+  the act enables itself and the screen appears in the picker, with no reload.
+  Press it. Does the card now show the wall's work?
+- **Not set yet.** In the same dialog change a wall's name and close it without
+  *Rename*: the line above *Close* names what was left unset.
+- **One filled act.** Is *Show it there* the only filled button in the dialog,
+  and does each other section still say plainly when it has been set?
+- **The words.** Nothing on Walls, Players or Status says "plane", "heartbeat" or
+  "display" for a Player. Say if one still does.
+- **Hang with no Player.** *Hang…* a theme on a wall no Player shows: the
+  question says nothing shows it yet instead of promising that everyone in the
+  house will see it change.
+
+### Lists, toolbars and back links, on a phone and a desktop — added 2026-11-19
+
+**`build-plan-audit-wave-1.md`.** On the NAS, once deployed.
+
+- **Posters.** Artworks in Posters: every tile carries its title and artist
+  beneath it on the page's ground, on a phone with no hover. Does the grid still
+  read as a grid of pictures at your library's size?
+- **One toolbar.** Artworks, Artists, one Artist and a search's results: the acts
+  are on the left; View, Sort, the filters' button and *Select* on the right, in
+  that order, on every page that has them. *Select*, then check the acts on what
+  is ticked appear on the left, and that on a phone View and Sort step aside while
+  *Stop selecting* stays. A Topic's page and a theme's page keep *Select* beside
+  their acts for now; say whether the difference is noticed.
+- **A work with no picture.** *Hang…* is there, disabled, and says why.
+- **Back links.** On a work, an artist, a topic and a theme the way back is a
+  muted link above the name, not a button.
+- **Search.** The top-bar box says *Search*; "Held" is said once per group on the
+  results page, and a held work with no picture says *No picture* where its
+  picture would be.
+
+### Ask without a key, the spend link, the Queue and the words — added 2026-11-19
+
+**`build-plan-audit-wave-1.md`.** On the NAS, once deployed. For the
+first step you need a server with no `OPENROUTER_API_KEY`: a scratch container,
+not the household's.
+
+- **Ask with no key.** Ask's box and *Ask* are disabled with one plain sentence,
+  the search box's dropdown offers no *Ask about…*, and nothing says "the server
+  failed".
+- **Spend.** The budget line in the sidebar is a link, reachable by Tab, to
+  History filtered to Gets. Is that where you would look for what a Get cost?
+- **The Queue.** One heading for failures; no *Retry now* on a row; a *Retry*
+  over more than five works asks first, naming the count (do not confirm it
+  unless you mean to).
+- **Plumbing.** Topics, a work with no source, and a failed match say what is
+  wrong without naming a setting, a UUID or a path; Settings › Sources and Status
+  still name the setting, as the operator's pages.
+- **Phone.** Settings › General: each label stands over its field.
+
+### What the server does at its edges, on the NAS — added 2026-11-19
+
+**`build-plan-audit-wave-1.md`.** After the image is deployed:
+
+- **The published port.** From a machine on another network than the proxy's (a
+  guest or IoT network, or over the VPN), `curl -s -o /dev/null -w '%{http_code}'
+  http://<NAS address>:<host port>/healthz` does not answer. The real compose
+  file's `ports:` names one address, not every interface.
+- **The journal.** A wall polling its manifest every second no longer writes an
+  access line per poll; a refused one still does. The container's log is bounded.
+- **The proxy.** The interface still loads through the reverse proxy, and nothing
+  of yours embeds it in a page of its own (it cannot be framed now).
+- **A migration that drops something.** The next upgrade that drops a column or
+  a table leaves a `pre-migration-<instant>.sqlite` in `BACKUP_DIR`, and the
+  journal says `catalogue.snapshot_taken`. To see the refusal without losing
+  anything, point `BACKUP_DIR` at a read-only directory on a scratch copy of the
+  catalogue and confirm the server will not start and names the directory.
+- **Restarts.** Restart the container twice within the hour: the journal says
+  `backup.skipped_recent`, and the generations on disk are not replaced.
+- **The tile fetcher's new staging name.** `cd arrt && uv run pytest -m live_binary
+  -n0` against the deployed `dezoomify-rs`: the live test has not been run since
+  the staging name changed to `.<stem>.<token>.partial<suffix>`.
+
+### Source plugins under their deadlines — added 2026-11-19
+
+**`build-plan-audit-wave-1.md`, with the private plugins' repository.**
+Not until the image with the private browser plugins has been rebuilt from this
+server (interface 1.5) with each plugin declaring its deadlines; an image built
+without them would answer "could not be asked" at 60 seconds for every browser
+page. Then, on the NAS:
+
+- **Status › Image sources.** Every plugin reads *loaded*, none says it has
+  answered nothing but "could not be asked".
+- **A Get of a work only a browser plugin can read.** It finishes, slowly, and
+  the Work page shows the page read. If a plugin is cut off, the journal says
+  `source.plugin_deadline` naming it and its operation.
+- **A look beside a Get.** A second look at the same work while the first runs
+  is not kept waiting behind it.
+
+### The television is left alone, measured at the set — added 2026-11-19
+
+**`nonfunctional-requirements.md` § The television belongs to whoever is using
+it, and `arrt-player`'s `samsung-tv-state-findings.md`.** With the Frame, and
+somebody at it. The Player now reads the set before every write, not only a
+selection, and holds an upload, a removal, a brightness change and a slideshow
+switch-off while a programme shows. Two things the gate relies on have not been
+measured:
+
+- **Does `PowerState` on port 8002 read `on` while a programme shows?** If it
+  reads `standby`, the gate admits every write but a selection during television.
+  Watch something on the set and ask it.
+- **Would a held write have been visible over a programme?** If an upload, a
+  deletion, the slideshow switch-off or a brightness change does not disturb one,
+  the gate can release that verb.
+- **An upload in flight when the set leaves art mode** still finishes.
+
 ### ✅ Deleting a wall, and Edit… reading what is true — added 2026-10-30, VERIFIED 2026-11-08
 
 **Looked at by the owner on 2026-11-08** on the NAS, image
@@ -489,7 +824,8 @@ are one loop now, and the Player asks for its manifest at `…/manifest/v1`.
 Live integration: the suite drives doubles of the set and the connector. On the
 Pi, after pulling this branch and restarting the unit (SIGTERM, never SIGKILL):
 
-- **The journal** logs `daemon.started` for the Frame wall and `screen.started`
+- **The journal** logs `frame.started` for the Frame wall (`daemon.started` before
+  Arrt Player's audit wave 2, which renamed it) and `screen.started`
   for the HDMI wall, and `pull.adopted` for each, with no `pull.refused`.
 - **The Frame** steps on at its interval, a `next` from Arrt steps it once, and
   switching the set to a programme leaves the wall alone
@@ -1181,7 +1517,7 @@ not on your catalogue, and with no worker running. Regenerate with
 `cd arrt && uv run pytest -m browser -n0 tests/browser/test_acquisition_states.py`
 and a `page.screenshot` of your own.
 
-- **Work page, *The master image*:** a work with no image says
+- **Work page, *Picture*:** a work with no image says
   `◌ queued` and "Waiting its turn to be fetched…", with no button; one the
   queue gave up on says `✗ gave up`, "Gave up after 4 tries: <why>. Nothing tries
   again until you retry.", and **Retry**, which repaints it to queued. A failed
@@ -1568,10 +1904,18 @@ synced. After this reaches the Pi:
 2. Archive a work that is currently in the wall's rotation. It should come out
    of the rotation without a sync. The journal says `took works the Library no
    longer offers off the published manifest`.
-3. Restart `curation.service`. The journal should say `Reconciled … against the
+3. Restart the server (the container on the NAS; `curation.service` on the Pi
+   when this was written). The journal should say `Reconciled … against the
    Library at startup: nothing to change`.
 
-### The Pi's units after the renames to arrt/ and postarr/ — added 2026-09-30, rewritten 2026-10-01
+### ~~The Pi's units after the renames to arrt/ and postarr/~~ — retired 2026-11-19
+
+> **Retired 2026-11-19.** The server has run in a container on the NAS since
+> 2026-10-02, `deploy/curation.service` is deleted, and the Player's unit lives in
+> `brookstalley/arrt-player`, so nothing here can be run: there is no
+> `deploy/curation.service` or `deploy/display.service` to copy. The Player's
+> own runbook is the way to move the Pi to a new revision. Kept below as the
+> record. *(Added 2026-09-30, rewritten 2026-10-01.)*
 
 **Wave 2a and the rename of 2026-10-01, in one step.** The projects moved from
 `curation/` and `display/` to `curatarr/` and `arrt/` (wave 2a), and then to
@@ -2873,7 +3217,7 @@ with the below-floor work pictured and marked `is_on_offer: false`.
 > `tests/test_repo_hygiene.py`, which is the durable form of this check.
 
 **Not visual — this needs the Pi, and it is quick.** The unit now declares
-`EnvironmentFile=/home/tvpi/source/samsung-frame-art-loader/.env` un-prefixed and
+`EnvironmentFile=/home/<user>/source/samsung-frame-art-loader/.env` un-prefixed and
 sets `StartLimitIntervalSec=0` / `RestartSec=10`. Everything about that was
 established by reading systemd's documentation; whether *this* unit on *this*
 machine starts under it has not been observed, and the un-prefixed directive is

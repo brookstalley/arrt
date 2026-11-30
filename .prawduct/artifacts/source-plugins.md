@@ -169,16 +169,29 @@ paintings cites the gallery's artist page, not a page per work
   get (`security-model.md` § Source plugins).
 - **A Get has none.** It searches nothing on the web.
 
-### Three answers, plus a fault
+### Four answers, plus a fault
 
-A plugin's call ends in one of three answers, as the pool keeps them today
-(`library/discovery/pool.py`):
+A plugin's call ends in one of four answers, as the pool keeps them
+(`library/discovery/pool.py`, `AskOutcome`):
 
 | Answer | Means | Raised as |
 |---|---|---|
 | **holds nothing** | asked, and there is nothing | an empty result |
+| **the page is gone** (1.6) | the holder says the page is not there: every page the item links, for a finder; the one page, for a reader | `LinkGone`, a subclass of `ImageSearchFailure` |
 | **could not be asked** | down, refused, or answered with something other than the page expected | `ImageSearchFailure` |
 | **cannot answer this kind of work** | this finder cannot look up a work like this one, or this reader does not recognise the URL | `ImageQueryUnanswerable`; a reader returns *not mine* |
+
+**The page is gone is an answer** (1.6, wave 2b). A run counts the source as
+answering, holding nothing, and names it apart (`PoolAnswer.gone`), so a work
+whose only MoMA or Met page is dead settles instead of being searched again
+for ever (audit-4 finding 4). Acquisition records each fetch's outcome in its
+own column beside the coarse status (`FetchOutcome`, `sources.last_fetch_outcome`:
+`ok`, `partial_tiles`, `none_held`, `unasked`, `faulted`, `link_gone`, `failed`),
+and the acquisition queue retries by it (`queue.RETRY_RULES`); the outcomes and
+their rules are tabled for plugin authors in `docs/source-plugins.md` § Answers,
+which a test holds to the code. A fault reaches acquisition as `PluginFaulted`,
+the host's own subclass of `ImageSearchFailure`, and is recorded `faulted`, apart
+from `unasked`.
 
 **A page that is not the page expected is "could not be asked", never "holds
 nothing"** (the procurement corpus's gap 5: gerhard-richter.com answers HTTP 200
@@ -196,6 +209,41 @@ when every source was Arrt's own code and a fault meant a bug the suite should
 see. With plugins, one faulty package would otherwise stop every run. The suites
 keep the old strictness by failing any test in which `source.plugin_fault` is
 logged.
+
+**A call past its deadline is "could not be asked"** (since 1.5). Arrt waits 60 s
+for a finder or a reader, 30 s for a preview and 120 s for a collection's browse,
+unless the plugin declares longer (`SourcePlugin.deadlines`, at most
+`DEADLINE_CEILING_SECONDS`, 3,600 s). Before deadlines, one hung finder held every
+Get, because the pool waits for every source, and every look at that source
+waited behind it. A call past its deadline is recorded against the plugin beside
+its faults (`source.plugin_deadline`) and is not a fault. Python cannot stop the
+call, so it runs on, on a daemon thread: its answer, when it comes, is discarded
+(`source.plugin_late`), and at most four such calls per plugin run at once,
+after which a new call is "could not be asked" without being made. Since wave 2b a
+run answers at its window and a call still inside its deadline is owed; while a plugin
+owes one, no run or pass starts another there (`OWED_CALLS_PER_PLUGIN`,
+`docs/source-plugins.md` § Deadlines). The pool has
+a backstop of its own, a source's deadline and five seconds, for a finder handed
+to it unwrapped. *The defaults are a plan decision (audit wave 1, 2026-11-19, vetoable by the
+owner). A plugin that reads through a browser cannot keep them: its pages
+measured 77-100 s each, and its measured worst cases are 1,012 s for one page and
+2,044 s for a reader of Stedelijk's, so it declares its own. The ceiling is a
+sanity bound on code the operator has already chosen to run in this process, not
+a security boundary, which is why it is high; it was 900 s until those worst
+cases were measured, and a plugin that needed more was refused at load.*
+
+**Answers are checked beyond their type** (1.5): an image's dimensions are
+positive whole numbers or `None`, its title text, its title and artist and a
+locator's reason at most 2,000 characters, and a preview at most the
+deployment's `preview_max_bytes`; anything else is a fault. What a finder
+yielded before it raised `ImageSearchFailure` or `ImageQueryUnanswerable` is
+kept, as the pool always kept it for an unwrapped finder; what it yielded before
+a fault is not.
+
+**The health panel counts "could not be asked" beside faults.** A parser that
+no longer recognises a redesigned museum page answers "could not be asked" for
+every work, which is no fault, so a plugin that has answered nothing else since
+startup is said to have, with how many times.
 
 ## The Wikidata finder
 
@@ -253,6 +301,16 @@ formatter as Wikibase encodes it, and the result is kept only if it is an
 `http(s)` URL with a host, with no whitespace or control character and at most
 2048 characters. A formatter with no `$1` names no page. That is all the checking
 it gets, because it never reaches the browser.
+
+**The registry the plugins are handed remembers that answer** (interface 1.5,
+`library/registry/remembering.py`). One Get asks every finder at once and most begin
+with `pages_about` for the same item, which was one identical query to the query
+service per finder, and the service limits how many one client may run at once. The
+answer is kept per item for ten minutes, which outlasts a run's phase 2 and is short
+enough that an edit on Wikidata is seen in the same session, and finders asking for
+one item at the same moment share one request. A failure is shared with those
+waiting and never remembered, since an outage is not an answer about the item.
+Every other registry question passes straight through.
 
 **Pages no reader claims are recorded, not dropped** (§ Sightings).
 
@@ -315,15 +373,20 @@ pages are lost with it; a later search of the work records them.
   (`ACQUISITION_USER_AGENT`); the
   preview size ceiling; the registry, when one is configured (the Commons and
   Wikidata finders need it); the environment, read-only, for
-  the plugin's own settings; and, since 1.2, a directory of its own (§ A plugin's
-  own directory). A plugin documents its own environment variables,
+  the plugin's own settings; since 1.2, a directory of its own (§ A plugin's
+  own directory); and, since 1.7, the host's HTTP transport (`transport`), which a
+  plugin with a `tells` label builds every client it asks its holder with on, so
+  the host can tell Heresay what it reads (§ Trust). A plugin documents its own
+  environment variables,
   and the built-ins keep the names deployments already set (`ARTIC_USER_AGENT`,
   `WIKIDATA_USER_AGENT`).
 - **Order.** Every finder is asked at once, and order only breaks ties, as the
   pool does today. The built-in order stands (Commons, then the Art Institute,
   the owner's ruling of 2026-10-01). *Mine:* `SOURCE_ORDER`, a comma-separated
   list of plugin names, sets it; plugins it does not name follow, by name.
-- **Two readers claiming one URL:** the one first in that order reads it.
+- **Two readers claiming one URL:** the one first in that order reads it, and
+  the overlap is logged once per pair, naming both (`source.claims_overlap`),
+  because the second would never read a URL the first claims.
 - **A plugin that fails to load does not stop Arrt.** *Mine:* an import error, a
   factory that raises, or an incompatible version is logged at error with the
   plugin's name, and Arrt starts without it. A wall that goes dark because a
@@ -382,6 +445,26 @@ read. A plugin that walks a collection (a collection browse, a
 copy of a catalogue) is the case this ruling does not cover; a holder's published
 open data, which the NGA's is, is offered for exactly that.
 
+**A plugin's reads are told to Heresay** (1.7, #451; the owner's rulings "how Arrt
+tells Hearsay" in `owner-rulings.md`). Heresay is the operator's own claim store, and
+Arrt is one of its readers. A plugin that declares a `tells` label and builds its
+clients on `SourceContext.transport` has its requests pass through the host's tap
+(`arrt.library.heresay.tap`), which sends each one unchanged and answers with the
+holder's response unchanged, and copies what the label marks into a queue on disk
+(`ART_ROOT/heresay/outbox.sqlite`): a record read as a fetch, a search as a search,
+with its query and scope read off the request and its results off the holder's
+answer. Only a text response is told, never an image, a tile or a preview, and a
+request's address is told whole, so a label answers `None` for one that carries a key.
+A tell never slows or fails the read: a label that raises, a response that cannot be
+copied, or a queue that cannot be written leaves that request untold and the read goes
+on (`observability-strategy.md` § What Arrt tells Heresay). Nothing leaves the machine
+until the owner turns sending on (`operational-spec.md` § Configuration). Every
+built-in plugin is labelled, and the Wikidata registry has a label of its own; the
+NGA's open-data CSVs and the registry's SPARQL queries are not told. A plugin written
+for 1.6 builds its own clients and is told of nothing. The tap is host code, so the
+trust a plugin is given is unchanged: it could always reach anything Arrt can, and the
+label only says which of its reads to copy.
+
 ## Versioning and errors
 
 - **`arrt.library.sources.API_VERSION`** is `major.minor`, starting at `1.0`. A plugin
@@ -409,14 +492,51 @@ open data, which the NGA's is, is offered for exactly that.
   its id, as one that declares nothing is. A built-in keeps its module's `MUSEUM`.
   *The owner's ruling 1 of 2026-10-11 (`ia-proposal.md`): a plugin id is shown only
   in debug, which needs every source to have a name (#355).*
+- **1.5 (2026-11-19) added `SourcePlugin.api_minor` and `SourcePlugin.deadlines`.**
+  `api_minor` is the newest minor a plugin reads; one needing a newer minor than
+  this Arrt is refused at load naming both ("it needs source interface 1.7, and
+  this Arrt is 1.6") rather than loaded to fault on its first call, and an import
+  failing on a keyword `SourcePlugin` does not take says the plugin may need a
+  newer Arrt. `deadlines` maps `finder`, `reader`, `preview` or `browse` to the
+  seconds the host waits for that kind of call, above zero and at most 3,600; a
+  value outside that, or another key, is refused at load by name (§ Four
+  answers, plus a fault). A plugin built for 1.4 loads unchanged and gets the
+  defaults.
+- **1.6 (wave 2b) added `LinkGone`**, a finder's or reader's answer that the
+  holder says the page is gone (§ Four answers, plus a fault). A subclass of
+  `ImageSearchFailure`, so a plugin raising it on an older Arrt that knows no
+  such name (taking `getattr(arrt.library.sources, "LinkGone",
+  ImageSearchFailure)`) reads there as "could not be asked", as before. A plugin
+  built for 1.5 never raises it, loads unchanged, and is treated exactly as
+  before.
+- **1.7 (2026-11-29, #451) added `SourceContext.transport` and `SourcePlugin.tells`**,
+  with `TellFetch`, `TellSearch`, `SearchHit` and `OutgoingRequest`, for the tap § Trust
+  describes. `tells` is static, like `claims`, and asked of every request the plugin
+  sends on the host's transport: a `TellFetch` for a GET of one record, a `TellSearch`
+  (naming the parameter that carries the query, and reading the holder's results off
+  its parsed answer) for a search, `None` for anything else. A label that is not
+  callable leaves the plugin out at load, by name. A plugin built for 1.6 loads
+  unchanged, builds its own clients and tells nothing. How to write one is
+  `docs/source-plugins.md`.
+  *Also in wave 2b, none of it a change to the interface:* a run answers with the
+  sources that answered within 30 seconds and records a later answer for the work's
+  next pass (`docs/source-plugins.md` § Deadlines); within one pass a plugin that
+  could not be asked three times in a row is not asked again that pass; and
+  **`arrt.library.sources.testing`** is a supported helper for a plugin's own tests
+  (`host(...)`, driving the real host code with no network, `docs/source-plugins.md`
+  § A plugin tested as the host runs it). It is not exported from
+  `arrt.library.sources`, so a plugin's import of the interface never loads the host.
+  Its own version rule is the interface's: a minor may add names, fields or defaulted
+  keywords to it, and a removal or a changed meaning is a new major.
 - **`arrt.library.sources` is the only import path a plugin may use.** It lives
   under `arrt.library` rather than at the top level because the Library/Programming
-  import guard (`tests/preferences/test_seam_imports.py`) walks only `arrt.library`,
-  and a plugin importing Programming must be inside what it walks. It re-exports the
+  import guard (`tests/preferences/test_seam_imports.py`) walks `arrt.library` (and
+  the Library's five storage modules, since 2026-11-19), and a plugin importing
+  Programming must be inside what it walks. It re-exports the
   types above. Anything a plugin imports from elsewhere in `arrt` is not part of
   the interface and may break in any release. A test holds the built-in plugins to
   this, because they are what authors copy.
-- **The error model** is the three answers and the fault above.
+- **The error model** is the four answers and the fault above.
 
 ## Deploying a private plugin
 

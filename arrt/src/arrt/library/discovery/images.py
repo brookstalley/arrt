@@ -30,39 +30,16 @@ need spend to travel back across this seam, and that is a change to make when on
 arrives rather than scaffolding for one that has not.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Final, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
+from arrt.defaults import DEFAULT_PREVIEW_MAX_BYTES
 from arrt.library.registry import ItemId
 from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass
 
-#: The largest preview body a museum may serve before it is refused. Enforced
-#: while streaming, for the same reason `config.DEFAULT_MAX_IMAGE_BYTES` is: the ceiling
-#: exists to protect memory, and `Content-Length` is the source's claim about
-#: itself.
-#:
-#: **This one bounds RAM rather than the disk**, which is why it is three orders
-#: of magnitude smaller. A preview is read whole into memory before anything
-#: touches the filesystem, and the URL comes out of a museum's JSON with
-#: redirects followed, so the final host need not even be the one that was asked.
-#: `architecture.md` § Scaling Model ranks memory during acquisition as the one
-#: input that could exhaust the Pi; the unit's `MemoryMax` contains the blast to
-#: "curation dies" rather than "the wall goes dark", which is the cap working and
-#: not the absence of a problem — a run lost to a thumbnail is still the tail
-#: wagging the dog.
-#:
-#: Sized against measurement, not intuition: five Art Institute previews sampled
-#: 2026-08-05 ran 89-193 KiB, the service serves exactly one derivative width
-#: (843 px, every other request redirects to it), and this ceiling is some eighty
-#: times the largest of those. It is not a prediction of the biggest legitimate
-#: preview — it is the point past which a body has stopped being one.
-#:
-#: **It lives here rather than in `config.py`**, which only reads the environment
-#: override. The museum client that enforces it is Library code, and `config.py`
-#: imports Programming's manifest, so a Library module reading its own default
-#: through the configuration module would cross the seam one hop away.
-DEFAULT_PREVIEW_MAX_BYTES: Final[int] = 16 * 1024 * 1024
+#: Re-exported from `arrt.defaults`, where they are declared: importing them from here gives the same object.
+__all__ = ["DEFAULT_PREVIEW_MAX_BYTES"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,6 +131,27 @@ class ImageSearchFailure(Exception):
     """
 
 
+class LinkGone(ImageSearchFailure):
+    """The holder said the page is not there (source interface 1.6): an answer, not a failure to ask.
+
+    **A finder raises it when every page the work's registry item links at this
+    holder is gone** (a 404 or 410 from each, or the holder's own "no such
+    object"), and only then: one gone page beside another that answered is the
+    other's answer. **A reader raises it when the page it was given is gone.**
+    The holder answered, and what it said is that it no longer has the page, so
+    Arrt treats the work as settled for this source until the work's Wikidata
+    item changes, where "could not be asked" would have it asked again for ever
+    (`source-plugins.md` § Answers).
+
+    **A subclass of `ImageSearchFailure`, so it costs a plugin one word.** Where
+    a plugin raised `ImageSearchFailure` for a dead link it raises this, and its
+    own `except ImageSearchFailure` still catches it. An Arrt older than 1.6 has
+    no such class: a plugin that must load on one takes
+    `getattr(arrt.library.sources, "LinkGone", ImageSearchFailure)`, and there
+    the dead link reads as "could not be asked", as it always did.
+    """
+
+
 class ImageQueryUnanswerable(Exception):
     """This source cannot look this kind of work up at all.
 
@@ -197,10 +195,11 @@ class Finder(Protocol):
         copy nobody would think to check.
         """
 
-    def find_images(self, query: ImageQuery) -> Sequence[FoundImage | FoundPage]:
+    def find_images(self, query: ImageQuery) -> Iterable[FoundImage | FoundPage]:
         """Every instance this provider holds for the work, unjudged and unranked, and any page it found and cannot read.
 
-        Raises `ImageSearchFailure` when the provider could not be asked, and
+        Raises `ImageSearchFailure` when the provider could not be asked,
+        `LinkGone` when every page the work's item links at it is gone (1.6), and
         `ImageQueryUnanswerable` when it cannot look a work like this one up.
         An empty answer means it looked and holds nothing, and only that.
         """

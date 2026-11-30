@@ -7,12 +7,17 @@ A fake that returned tidy exit codes would test a binary this product does not
 have.
 """
 
+import errno
 import json
+import os
 import stat
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
+from arrt import atomic
+from arrt import clock as ambient
 from arrt.library.acquisition.dezoomify import (
     DezoomifyUnavailable,
     TileOutcome,
@@ -66,7 +71,48 @@ PARTIAL = (
 )
 WRITES_NOTHING = 'echo "[WARN ] Reached end of input. Exiting..." >&2\nexit 0\n'
 
+#: The last two lines `dezoomify-rs 2.18.1` wrote on a full disk, copied from an
+#: observed run (2026-11-20: the generic dezoomer over sixteen 512 px tiles
+#: served locally, writing to a 1 MiB HFS+ volume on macOS). It exited 1 and
+#: left a truncated, non-empty file of 860,160 bytes.
+FULL_DISK_LINES = (
+    "[WARN ] Error when finalizing image: No space left on device (os error 28)\n"
+    "[ERROR] Input/Output error: No space left on device (os error 28)\n"
+)
+#: The same run with the tile cache on that volume too: a line per tile it could
+#: not cache, before the same two lines. One of them, copied from that run.
+CACHE_FULL_LINE = (
+    "[WARN ] Unable to write http://127.0.0.1:18765/tile_3_3.jpg to the tile cache mnt/cache: "
+    "No space left on device (os error 28)\n"
+)
 
+
+def _emits(lines: str) -> str:
+    """Shell that writes `lines` to stderr verbatim."""
+    return "".join(f"printf '%s\\n' '{line}' >&2\n" for line in lines.splitlines())
+
+
+FULL_DISK = 'printf "x%.0s" $(seq 1 500) > "$(eval echo \\${$#})"\n' + _emits(FULL_DISK_LINES) + "exit 1\n"
+#: The observed run's last line with another `errno` in it (5, `EIO`), the
+#: number and the system's words swapped and the rest as the binary wrote it: a
+#: fault `atomic.DISK_FAULT_ERRNOS` does not hold today, for a test that adds it.
+A_DISK_FAULT_WITH_NO_WORDS = (
+    'printf "x%.0s" $(seq 1 500) > "$(eval echo \\${$#})"\n'
+    + _emits(f"[ERROR] Input/Output error: {os.strerror(errno.EIO)} (os error {errno.EIO})\n")
+    + "exit 1\n"
+)
+#: A finished image whose tiles could not be cached: the fetch worked.
+CACHE_FULL_ONLY = SAVES_IMAGE.replace("exit 0\n", _emits(CACHE_FULL_LINE) + "exit 0\n")
+
+
+#: The tests that run the wrapper's child process, which is what they test.
+_RUNS_THE_CHILD = pytest.mark.uncacheable(
+    "runs the wrapper's real child process against a stand-in binary: "
+    "what the child is handed and how its exit is read are what is tested"
+)
+
+
+@_RUNS_THE_CHILD
 class TestSecurityOfTheInvocation:
     """The plan's bar: assert on the argv passed, not on the absence of a crash."""
 
@@ -144,6 +190,7 @@ class TestSecurityOfTheInvocation:
         assert "--image-index" in _passed_argv(tmp_path)
 
 
+@_RUNS_THE_CHILD
 class TestClassification:
     def test_a_saved_image_is_complete(self, tmp_path):
         script = _fake_binary(tmp_path, SAVES_IMAGE)
@@ -199,8 +246,8 @@ class TestClassification:
 
         def refuses(self, *args, **kwargs):
             # The staged name, not the destination: the binary writes to
-            # `<stem>.partial<suffix>` and it is the staged file that is discarded.
-            if self.name == "work.partial.jpg":
+            # `.<stem>.<token>.partial<suffix>` and it is the staged file that is discarded.
+            if self.name.startswith(".work.") and self.name.endswith(".partial.jpg"):
                 raise PermissionError("read-only file system")
             return real_unlink(self, *args, **kwargs)
 
@@ -243,6 +290,38 @@ class TestClassification:
         assert (result.tiles_fetched, result.tiles_expected) == (None, None)
         assert "does not recognise" in result.detail
 
+    def test_a_full_disk_is_raised_as_the_disk_saying_it_is_full(self, tmp_path):
+        """Not a partial image from what the binary left, nor a failure counted against the work: the disk's fault."""
+        script = _fake_binary(tmp_path, FULL_DISK)
+
+        with pytest.raises(OSError, match="the disk is full") as raised:
+            _run(tmp_path, script)
+
+        assert raised.value.errno == errno.ENOSPC
+        assert raised.value.errno in atomic.DISK_FAULT_ERRNOS, "the queue pauses only on these"
+        assert "No space left on device" in str(raised.value)
+        assert not list((tmp_path / "out").iterdir()), "the truncated file was left to be found"
+
+    def test_a_disk_fault_with_no_words_of_its_own_is_raised_with_the_systems(self, tmp_path, monkeypatch):
+        """A member added to the set before its words: the disk's `OSError` in the system's words, never a `KeyError`."""
+        monkeypatch.setattr(atomic, "DISK_FAULT_ERRNOS", atomic.DISK_FAULT_ERRNOS | {errno.EIO})
+        script = _fake_binary(tmp_path, A_DISK_FAULT_WITH_NO_WORDS)
+
+        with pytest.raises(OSError, match="the tile fetch could not write the image") as raised:
+            _run(tmp_path, script)
+
+        assert raised.value.errno == errno.EIO
+        assert type(raised.value) is OSError
+        assert str(raised.value.strerror).startswith(f"the disk refused the write ({os.strerror(errno.EIO)})")
+        assert not list((tmp_path / "out").iterdir()), "the truncated file was left to be found"
+
+    def test_a_tile_cache_that_could_not_be_written_is_no_fault_when_the_image_was(self, tmp_path):
+        script = _fake_binary(tmp_path, CACHE_FULL_ONLY)
+
+        result = _run(tmp_path, script)
+
+        assert result.outcome is TileOutcome.COMPLETE
+
     def test_a_timeout_is_a_failure_and_says_so(self, tmp_path):
         script = _fake_binary(tmp_path, "sleep 5\nexit 0\n")
         result = _run(tmp_path, script, timeout_seconds=1)
@@ -251,6 +330,7 @@ class TestClassification:
 
 
 class TestTheTileCache:
+    @_RUNS_THE_CHILD
     def test_the_cache_directory_is_created_before_invoking(self, tmp_path):
         # Observed: given a missing directory the binary warns per tile and
         # caches nothing, losing the retry this directory exists for.
@@ -259,6 +339,7 @@ class TestTheTileCache:
         _run(tmp_path, script, tile_cache=cache)
         assert cache.is_dir()
 
+    @_RUNS_THE_CHILD
     def test_the_cache_path_is_passed_to_the_binary(self, tmp_path):
         cache = tmp_path / "tiles"
         script = _fake_binary(tmp_path, SAVES_IMAGE)
@@ -277,6 +358,7 @@ class TestTheTileCache:
         reclaim_tile_cache(tmp_path / "never-existed")
 
 
+@_RUNS_THE_CHILD
 class TestDestination:
     def test_the_staged_name_keeps_the_real_suffix_last(self, tmp_path):
         # The binary picks its output encoder from the extension, so a staged path
@@ -287,8 +369,29 @@ class TestDestination:
         destination = tmp_path / "out" / "work.jpg"
         result = _run(tmp_path, _fake_binary(tmp_path, SAVES_IMAGE), destination=destination)
 
-        assert result.path.name == "work.partial.jpg"
+        assert result.path.parent == destination.parent
+        assert result.path.name.startswith(".work.")
+        assert result.path.name.endswith(".partial.jpg")
         assert result.path.suffix == destination.suffix
+
+    def test_two_fetches_of_one_work_never_stage_at_one_name(self, tmp_path):
+        """Two attempts at the same work at once must not hand the binary one path.
+
+        The binary refuses a path that exists, so a shared name would fail the
+        second attempt; and the first attempt's promotion would move whatever the
+        second had written. Each attempt's name is its own, and neither run
+        leaves the other's file in question.
+        """
+        destination = tmp_path / "out" / "work.jpg"
+        script = _fake_binary(tmp_path, SAVES_IMAGE)
+
+        first = _run(tmp_path, script, destination=destination)
+        second = _run(tmp_path, script, destination=destination)
+
+        assert first.outcome is second.outcome is TileOutcome.COMPLETE
+        assert first.path != second.path
+        assert first.path.exists()
+        assert second.path.exists()
 
     def test_the_destination_is_never_touched(self, tmp_path):
         # A held image stands at the destination. Nothing here may remove it or
@@ -338,6 +441,26 @@ class TestDestination:
         assert result.outcome is TileOutcome.COMPLETE
         assert result.byte_size == 100
         assert result.path.read_bytes() != b"debris from an interrupted attempt"
+
+    @pytest.mark.parametrize("age", [timedelta(hours=1), timedelta(days=3)])
+    def test_debris_from_a_killed_attempt_is_swept_once_stale_and_never_sooner(self, tmp_path, age):
+        """Each attempt stages under a fresh name, so nothing would ever claim a killed one's file.
+
+        The next attempt removes it once it is older than any attempt runs, and
+        leaves a younger one, which may be another attempt still at work. Two
+        ages, either side of the line, so neither half passes by the other's
+        accident.
+        """
+        destination = tmp_path / "out" / "work.jpg"
+        script = _fake_binary(tmp_path, SAVES_IMAGE)
+        debris = _run(tmp_path, script, destination=destination).path
+        aged = ambient.wall_seconds() - age.total_seconds()
+        os.utime(debris, (aged, aged))
+
+        result = _run(tmp_path, script, destination=destination)
+
+        assert result.outcome is TileOutcome.COMPLETE
+        assert debris.exists() is (age < atomic.STALE_STAGING_AFTER)
 
 
 class TestDeploymentFailures:

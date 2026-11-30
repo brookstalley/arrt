@@ -69,10 +69,11 @@ class UnplayableReason(StrEnum):
 
 
 #: Where the Library serves a master, by the hash of its bytes. The Library's,
-#: because the manifest names Library-served media: after a split this is
-#: rewritten to name the Library's host and no Player changes, since each one
-#: resolves the URL against the manifest's own. `contract/routes.json` holds the
-#: same template, and the HTTP route is mounted from it.
+#: because the manifest names Library-served media. Today this server serves
+#: it, and admits any client's token to it (`http/player.py`,
+#: `_admitted_to_media`); a Player resolves the URL against the manifest's own.
+#: `contract/routes.json` holds the same template, and the HTTP route is
+#: mounted from it.
 MEDIA_PATH_TEMPLATE: Final[str] = "/media/sha256-{sha256}"
 
 #: The content types the contract allows, by file suffix. A master in any other
@@ -172,7 +173,7 @@ def not_in_catalogue(work_id: str) -> Unplayable:
         work_id=work_id,
         title=None,
         reason=UnplayableReason.NOT_IN_CATALOGUE,
-        detail=f"No artwork with id {work_id!r} is in the catalogue.",
+        detail=f"No artwork with id {work_id!r} is in the Library.",
     )
 
 
@@ -193,7 +194,7 @@ def assess(inputs: WorkInputs) -> Unplayable | None:
         return _unplayable(
             artwork,
             UnplayableReason.NO_ORIGINAL,
-            "No master image has been acquired for it yet.",
+            "It has no picture yet, so there is nothing to show on a wall.",
         )
     if inputs.mat_color is None:
         return _unplayable(
@@ -212,7 +213,7 @@ def _master_refusal(inputs: WorkInputs) -> Unplayable | None:
         return _unplayable(
             artwork,
             UnplayableReason.NO_RENDITION,
-            "It has an image, but no presentation master has been made from it yet.",
+            "It has a picture, but its copy for the walls has not been made yet.",
         )
     # Through the shared predicate, because it already owns what "current"
     # means, so the review grid and the wall cannot judge one master two ways.
@@ -220,13 +221,13 @@ def _master_refusal(inputs: WorkInputs) -> Unplayable | None:
         return _unplayable(
             artwork,
             UnplayableReason.STALE_RENDITION,
-            "Its presentation master was made from an earlier acquisition and needs making again.",
+            "Its copy for the walls was made from an earlier acquisition and needs making again.",
         )
     if media_of(master) is None or inputs.master_size is None:
         return _unplayable(
             artwork,
             UnplayableReason.NO_RENDITION,
-            "Its presentation master's file cannot be read, so it cannot be sent to a wall.",
+            "Its copy for the walls cannot be read, so it cannot be sent to a wall.",
         )
     return None
 
@@ -234,13 +235,13 @@ def _master_refusal(inputs: WorkInputs) -> Unplayable | None:
 def playable_from(inputs: WorkInputs, *, units: Units) -> PlayableWork:
     """Turn a ready work into what the wall is told about it.
 
-    Label *text* crosses to the display plane; label *rendering* does not. The
-    e-paper panel's geometry belongs to the plane that owns that panel, so what
+    Label *text* crosses to the Player; label *rendering* does not. The
+    e-paper panel's geometry belongs to the Player that owns that panel, so what
     goes here is the words and nothing about how they are set.
 
     **The artist's name crosses three times over, and that is not redundancy.**
     `artist` is what the source called them, `artist_family_name` and
-    `artist_given_name` are which part is which. A display plane setting the
+    `artist_given_name` are which part is which. A Player setting the
     family name apart needs the parts; one drawing a plain line needs
     the whole; and a work whose artist has no recorded parts has only the whole.
     Sending the parts alone would make the third case unlabelable, and sending
@@ -290,7 +291,7 @@ def label_of(artwork: Artwork, artist: Artist | None, *, units: Units) -> Mappin
             "artist_family_name": None if artist is None else artist.family_name,
             "artist_given_name": None if artist is None else artist.given_name,
             # **The short form wins, and the fallback resolves here rather than at
-            # the panel.** The manifest is what the display plane parses, not a
+            # the panel.** The manifest is what the Player parses, not a
             # catalogue export, so it carries the string the label should set;
             # which of two recorded strings that is, is a question about content,
             # and content is the Library's. A display told to choose would be

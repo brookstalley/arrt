@@ -41,7 +41,12 @@ fixtures (`arrt/tests/contract/test_client_surface.py`). Arrt Player's suite run
 fixtures and validates the heartbeat it writes. The conformance vectors in
 `contract/vectors/` (the label rule, the mat's geometry, what a feed shows at
 an instant) are held to reference statements in the package's suite, and each
-Player's suite runs them against its own code. The label corpus
+Player's suite runs them against its own code. What each route answers, and what
+each answer means to a Player, is `contract/transport.json`; Arrt's suite drives a
+real server through every row of it (`arrt/tests/contract/test_transport_table.py`).
+Each released version's fixtures and routes are kept frozen in
+`contract/released/<version>/`, and the package's suite holds HEAD to them
+(`contract/tests/test_released.py`). The label corpus
 (`vectors/label-corpus.json`, real records chosen for the ways they break a
 label engine) is held by Arrt's suite to the name splits and nationalities it
 seeds, and each renderer's suite holds its own copy of the records to it. Every suite reads the files
@@ -60,7 +65,15 @@ it. The heartbeat gains it in wave 2, and a heartbeat without one is 1.0.
   already has**. For the Player that means the last good manifest, so the wall
   goes on showing yesterday's theme rather than a misreading of today's.
 - **A new minor is additive** and free. A reader ignores a minor it does not know,
-  and ignores keys it does not recognise.
+  and ignores keys it does not recognise. **Two bounded exceptions, both in 1.3.0,
+  ratified by the owner on 2026-11-25** (`.prawduct/owner-rulings.md`), each a
+  narrowing kept to the one case named: **a report names at most 32 outputs and at
+  most 32 label outputs** (`MAX_OUTPUTS_PER_REPORT`), where 1.2.0's schema bounded
+  neither; and **a manifest that lists the same `staging` entry twice is one a Player
+  refuses** (`manifest.v2/invalid/staging-repeated.json`, `player_must_refuse` true),
+  where 1.2.0 obliged a writer to avoid it and a reader to nothing. What each costs a
+  Player pinned to 1.2.0 is under § Releases. A third narrowing is not covered: it
+  waits for a major, or is put to the owner again.
 - **The schemas allow unknown keys** for that reason, and `unknown-minor-and-key`
   is a valid fixture.
 - **A reader may be more tolerant than a schema.** The schema says what a writer
@@ -97,11 +110,194 @@ field asks for it as a change to the package.
   A released tag is not moved. Nothing on GitHub prevents moving one, so what
   holds a Player to the bytes it was tested against is its `uv.lock`, which
   records the commit the tag resolved to.
+- **A release is copied into `contract/released/<version>/` when it is cut**:
+  its `fixtures/` (index included) and `routes.json` as they are at the tag,
+  from 1.2.0 on its `transport.json` and `vocabulary.json` too (1.2.0 introduced
+  them, so 1.0.0's and 1.1.0's copies have neither), and a `sha256.json` of each
+  file's hash, written then and never again. The package's suite holds HEAD to
+  every copy (`contract/tests/test_released.py`): every valid fixture of a
+  release of this major still validates, every invalid one is still refused
+  unless the loosening is recorded with its reason, and no route or fixture of
+  it is gone; every route and case of a release's table is still in HEAD's, with
+  the same status and body, unless HEAD's row carries a `corrected` record naming
+  a later version and what the release answered (the table owns the list of
+  corrections; `contract/tests/test_transport.py` states it again and holds the
+  two equal); and every state, word and pairing field of a release's vocabulary
+  is still there unchanged, though one may be added. The prose of a row or a
+  state (`means`, `player`) may be clarified without a record. That is the
+  mechanical form of "a minor is additive". The releases before 1.2.0 were
+  copied from their tags when 1.2.0 was built, and 1.2.0's table and
+  vocabulary were added to its copy, from the tag, before 1.3.0 was cut.
+- **How a copy is made:** `python3 contract/tools/freeze_release.py <version>`,
+  in a checkout that has fetched the tag (`git fetch origin --tags`). It reads the
+  tag through `git archive`, never the working tree, writes `contract/released/<version>/`
+  and its `sha256.json` (the tag, the commit it names, each file's hash sorted by
+  path), and refuses a directory that already exists, so a copy is written once.
+  `contract/tests/test_freeze_release.py` runs it on a repository made for the test
+  on every run. **After a freeze, in the same checkout, run
+  `cd contract && uv run pytest -m release_tags`**: it writes each committed copy again
+  from its real tag and compares every byte, `sha256.json` included. That comparison is
+  run by hand and by nothing else, because the pool and CI's checkout have no tags: the
+  marker is deselected by default, and selected where a tag is not fetched it fails
+  naming the tag. Every run holds each copy to its own `sha256.json`
+  (`contract/tests/test_released.py`), which needs no tag.
+- **The package ships `py.typed`** (PEP 561), so a consumer's type checker reads its
+  annotations (`contract/tests/test_typed.py`); a consumer needs no allowance to import it.
 - **Read the data through the package:** `root()` is the directory holding
   `schemas/`, `fixtures/`, `vectors/` and `routes.json`, and it refuses by name
   a build without them. `validator(path)` registers every schema, so a
   reference between schemas resolves. `specification()` is this file as
-  released.
+  released. `transport()` is what each route answers (§ Transport),
+  `vocabulary()` the household's words both sides say alike, and `released()`
+  the frozen copies, by version.
+
+### Releases
+
+- **1.0.0** (2026-10-26): the first tag; heartbeat minor 4.
+- **1.1.0** (2026-11-13): heartbeat minor 5, `capabilities.media`.
+- **1.2.0** (audit wave 2, 2026-11-19): every change additive, nothing removed,
+  no document's meaning changed.
+  - `contract/transport.json`, `transport()`: each route's answers as data, with
+    the ETag rule and its conditional-GET cases, a size bound per document, and
+    what no answer means (§ Transport).
+  - `contract/vocabulary.json`, `vocabulary()`: the word for each display state,
+    and the pairing fields' names.
+  - `client-heartbeat.v1`: optional `settings_url`, with two valid and five
+    invalid fixtures, and `server_must_refuse` on every invalid client
+    heartbeat's index row (§ Transport).
+  - `heartbeat.v1`: `television_reachable`, `television_showing_art`,
+    `has_label_surface` and `label_surface_working` described as superseded,
+    still required (§ The heartbeat).
+  - `client.v1`: a fixture of a Player with several labels and no walls, and its
+    twin.
+  - `manifest.v2`: a fixture whose `url` names another host, and its twin, an
+    empty `url`, which a Player must refuse. Its title and description no longer
+    call it a draft nothing reads.
+  - `vectors/mat-geometry.json`: `defaults.bottom_weight`, and its `_about`
+    corrected to name what holds the vectors today.
+  - `contract/released/1.0.0/` and `1.1.0/`, `released()`, and the check above.
+  - The package's source checks clean under `mypy --strict`.
+  - This file: § Transport points at the table, says what a `404` on a master
+    and the client document's tag mean, and no longer promises what a
+    Library/Programming split would require (§ Transport, media).
+- **1.3.0** (audit wave 2b, 2026-11-20; tagged `contract-v1.3.0`, annotated, on
+  2026-11-25): its frozen copy is `contract/released/1.3.0/`, written from the tag
+  with `contract/tools/freeze_release.py`. Additive but for three answers. **Two are
+  narrowings, bounded exceptions ratified by the owner on 2026-11-25**
+  (`.prawduct/owner-rulings.md`, "five answers while wave 3 was being integrated";
+  § Versioning): the cap of 32 outputs and 32 label outputs, and `staging-repeated`
+  as a row a Player refuses, each below with its cost. **One is a corrected answer**,
+  recorded in `build-plan-audit-wave-2b.md` § Decisions made mid-build: the wall
+  heartbeat's `not_an_object`, below.
+  - `contract/vocabulary.json`, `vocabulary()`: `player_states`, a Player's five
+    states as the server reads them, each with its `word`, `setup` and `means`:
+    `no_token` "No token yet" and `awaiting_report` "Waiting for its first report"
+    (`setup` true: a step of setting up, never a fault), `reporting` "Reporting",
+    `not_heard_from` "Not heard from since {date}", `report_unreadable` "Report
+    unreadable". `display_states` is unchanged.
+  - `contract/transport.json`: **the one corrected answer.** The wall heartbeat's
+    `not_an_object` case answers `400` in the error shape, as the client
+    heartbeat's does, where 1.2.0's row recorded `422` in the framework's body; the
+    row carries `corrected` (`in` 1.3.0, `was`, `why`), and no row answers
+    `framework` since. The server reads the raw body now
+    (`arrt/src/arrt/http/player.py`), so a JSON object sent with another
+    `Content-Type` is read, as the client heartbeat's route already read it.
+  - The must-refuse fixtures: **170 invalid fixtures added** (counted against
+    `contract-v1.2.0`'s `fixtures/index.json`): `client-heartbeat.v1` 21,
+    `client.v1` 20, `heartbeat.v1` 47, `label.v1` 14, `manifest.v2` 68 (25 of them
+    `player_must_refuse`, 43 not: a setting, the playlist, the schema minor, a
+    label's text, a mat colour, a master's bytes and dimensions, `generated_at`,
+    and a master's `content_type`). Each is a valid fixture with one change, and
+    every invalid row in the index now carries `constraint` (the schema keyword it
+    breaks, or the rule) and `refused_because`.
+  - **Three of those were marked must-refuse in the draft and are not**, by the
+    index's own rule, unchanged since 1.2.0's `_about` ("a Player refuses what it
+    acts on"): `generated-at-malformed` and `generated-at-not-text`, because no rule
+    of § Major 2 reads `generated_at` (it is not a slot's instant), and
+    `work-media-content-type-unknown`, because a Player decodes the bytes and checks
+    their `sha256`, and an enum a later minor may widen (moving media, #424) must be
+    tolerated by a reader or that minor is not additive for it. Arrt Player's reader
+    accepts all three. The server's writer is still held to the schema, which
+    refuses all three (`arrt/tests/contract/test_feed_writer_obligations.py`), and
+    `contract/tests/test_schemas_and_fixtures.py` holds every must-refuse row to a
+    field a rule of this file reads. A Player that comes to act on `generated_at`
+    needs a reader rule in a later minor, which would be a narrowing to record.
+  - **`staging-repeated` is must-refuse: the second bounded exception, ratified.**
+    1.2.0 did not oblige a reader to refuse it: its schema's `uniqueItems` on
+    `staging` was a writer's obligation, its index had no such fixture, and neither
+    § Staging nor § Rules a schema cannot state says a repeated item is refused. So
+    marking it narrows what a reader accepts, and its cost is that a Player which
+    accepted a manifest listing one staging entry twice is, at 1.3.0, one the index
+    calls non-conforming on that row. The server's writer never sends one
+    (`arrt/tests/contract/test_feed_writer_obligations.py`), so no manifest a wall
+    receives changes. Arrt Player's reader accepted it when it was measured; moving
+    its pin is where its suite comes to give the row a reason, or to refuse it.
+  - `contract/transport.json`: the client heartbeat's two `400` rows say what a
+    changed report is: everything in it but `reported_at`, which every report
+    carries anew (§ Transport). The answer a Player meets does not change.
+  - Two semantic rules of the client heartbeat, in `semantic_errors(document,
+    schema=…)` (the default schema is unchanged): no two outputs share a name, nor
+    two label outputs; and a report carries at most `MAX_OUTPUTS_PER_REPORT` (32)
+    of each (§ Transport). Four fixtures break them; each passes the schema.
+    **The cap is the first bounded exception, ratified**: 1.2.0's schema bounds no list of outputs,
+    and a report of 33 outputs and 33 label outputs (5,533 bytes, inside the
+    routes' 256 KiB body) was valid under it; the server has refused one since
+    2026-11-19. A Player pinned to 1.2.0 that sent more would be refused whole by
+    a server it believes it conforms to. None does: a real Player drives two
+    screens and a handful of panels. The cap bounds the rows one report can make
+    the server keep (`arrt/src/arrt/programming/clients.py`).
+  - `contract/released/1.2.0/` holds that release's `transport.json` and
+    `vocabulary.json` as they are at the tag, and the package's suite holds HEAD
+    to them (§ The package). `freeze_release.py`, `py.typed`, and `released()`'s
+    docstring corrected to say what a copy holds.
+
+### What a Player does at 1.2.0
+
+**Nothing a Player reads, writes or requests must change.** Every document a
+1.1.0 Player writes is still valid, every document a 1.1.0 server sends still
+is, and no route moved (`contract/tests/test_released.py`). One thing a Player's
+suite must do, if it holds every must-refuse fixture to a stated reason as Arrt
+Player's does: give one to the new must-refuse fixture,
+`manifest.v2/invalid/media-url-empty.json`, which Arrt Player's reader already
+refuses ("carries no media with a sha256 and a url"). A Player moving its pin to
+`contract-v1.2.0` may:
+
+- answer its server double from `transport()` rather than its own reading of
+  this section, and replay `conditional_get.cases` against it;
+- cap a document's read at its route's `max_bytes`, keeping what it has past it;
+- send `settings_url` in its client heartbeat, from the address its settings page
+  is bound to, and leave it out when the page is bound to loopback;
+- quote `vocabulary()` for its settings page's state words and its two pairing
+  fields' labels, with a test against the package;
+- read its default bottom weight from `vectors/mat-geometry.json`'s `defaults`;
+- stop reading the four superseded wall-heartbeat fields, which it keeps writing
+  until heartbeat major 2;
+- run its parsers and its writers over the new fixtures, and over
+  `released()`'s, to hold itself to what an older server sent.
+
+### What a Player does at 1.3.0
+
+**Nothing a Player reads, writes or requests must change**, but for the two
+narrowings the owner ratified on 2026-11-25 (the cap of 32, and `staging-repeated`
+as a row a Player refuses, both under § Releases): a Player moves its pin to
+`contract-v1.3.0`, which is cut. What its suite must do
+then, if it holds every must-refuse fixture to a stated reason as Arrt Player's
+does: **give a reason to each new invalid fixture its table reads** (the 170 above;
+of the 68 of `manifest.v2`, the 25 with `player_must_refuse` true are the ones a
+reader enforces, a split Arrt drew and the Player's coordinator is asked to
+confirm), and to the four client-heartbeat fixtures that pass the schema and break
+a semantic rule. Its writer should send no more than 32 outputs or label outputs and
+no two of one name, which a Player with one display and one label already does, and
+should send a refused client heartbeat again only when the report changes in
+something other than `reported_at` (§ Transport). A Player moving its pin may:
+
+- quote `vocabulary()`'s `player_states` for its own settings page, which speaks of
+  the Player as the server's Players page does, with a test against the package;
+- read each invalid row's `constraint` and `refused_because` rather than its own
+  note of why a fixture is refused;
+- replay the corrected `not_an_object` row (`400`, the error shape) in its server
+  double; a double answering from 1.2.0's row answers `422`, and both rows say a
+  Player reacts as for `400`, so nothing it does changes.
 
 ## Major 1
 
@@ -110,7 +306,9 @@ field asks for it as a change to the package.
 > cutover). Its schema and fixtures left `contract/`, and a major 1 document is
 > kept as a refusal fixture for a major 2 reader
 > (`contract/fixtures/manifest.v2/invalid/major-1.json`). What follows is the
-> record of what the walls ran on until then.
+> record of what the walls ran on until then, **except § Transport below, which is
+> the live transport of every major** (its routes and their answers, stated as data
+> in `contract/transport.json`) and stands under this heading only because it was written here.
 
 ### The manifest
 
@@ -149,8 +347,20 @@ written it since wave 2b Chunk 03, omitting `media` for a render whose file it c
   spelling is fixed for that reason: it is the schema's one required `date-time`
   property (`instant_key` in the package), and each side's suite holds its own
   constant to it.
-- **`has_label_surface` is never null.** It separates a Player with no panel from
-  a Player whose panel has not drawn yet, a distinction `null` used to blur.
+- **`has_label_surface` is never null.** It separates a wall controller with no
+  label surface from one whose surface has not drawn yet, a distinction `null`
+  used to blur.
+- **Four fields are superseded, and still required (contract 1.2.0).**
+  `television_reachable` and `television_showing_art` by `display_state`
+  (minor 3), which says what any display is doing; `has_label_surface` and
+  `label_surface_working` by the client heartbeat's `label_outputs`, which
+  reports every label output a Player holds, with `connected` for each. A wall
+  heartbeat speaks for one wall's controller, so its two label fields can never
+  say how many labels a Player has: a Player may hold several label outputs, or
+  labels and no display at all (`labels-and-surfaces.md` § The recorded limit).
+  A reader may stop reading the four; a writer keeps writing them, because a
+  required key made optional is a writer change an older reader refuses. They go
+  at heartbeat major 2, which nothing needs yet.
 - **Written every 60 seconds.** On the file channel that is an SD-card wear
   budget. Over HTTP it stays, because it sits under the shortest rotation
   interval with margin. The number, and the three intervals after which a report
@@ -164,6 +374,17 @@ always pulls, and refuses a configuration that asks otherwise. Over HTTP, a Play
 **client** (`clients.md`): an installed Player with one token, driving any number
 of walls, each on one of its outputs. It learns its walls from the server.
 
+**`contract/transport.json` is this section's statement as data** (`transport()`
+in the package, since 1.2.0): for every route in `routes.json`, each answer a
+Player may meet, with its status, its body, what the server means by it and what
+a Player does on meeting it; the ETag rule and its conditional-GET cases; a size
+bound for each document; and what no answer, or any `5xx`, means. Arrt's suite
+drives a real server through every row (`arrt/tests/contract/test_transport_table.py`),
+so where the table below and the file differ, the file is what the server
+answers, and the difference is a fault in this text. A status a route answers
+that no row names is read by its class: a `5xx` as no answer, any other `4xx` on
+a `GET` as a configuration error, and on a `POST` as that route's `400`.
+
 | Route | Body | Answers |
 |---|---|---|
 | `GET /client` | none | `200` with the client document (`contract/schemas/client.v1.schema.json`): `{client_id, name, walls: [{wall_id, name, output, display}], labels: [{label_id, output, wall_id}]}`, only the walls assigned to this client and only its label outputs that caption a wall, and an `ETag`; `304` when `If-None-Match` matches. Polled about every 30 seconds |
@@ -171,13 +392,27 @@ of walls, each on one of its outputs. It learns its walls from the server.
 | `GET /labels/{label_id}` | none | `200` with the label document (`contract/schemas/label.v1.schema.json`): `{schema, wall_id, wall_name, display_state: {state, work_id, since}, label}`, and an `ETag`; `304` when `If-None-Match` matches. Polled about once a second by the label's renderer. `403` for a label output this client does not hold, or one the server does not; `404` for its own label output that captions no wall. Named in `contract/routes.json` (`label`) |
 | `GET /walls/{wall_id}/manifest/v{major}` | none | `200` with the wall's manifest at that major (decimal, no leading zero) and an `ETag`; `304` when `If-None-Match` matches. Polled about once a second. `404` for a major the server does not publish for this wall, which since wave 4g is every major but 2, and for a wall with nothing hung (§ The cutover). Named in `contract/routes.json` (`manifest_major`). *(Wave 4g: the unversioned `GET /walls/{wall_id}/manifest`, major 1's original spelling, is retired and answers `404`.)* |
 | `GET /media/sha256-{hex}` | none | `200` with the image, `Cache-Control: public, max-age=31536000, immutable`. A hash never serves different bytes |
-| `POST /walls/{wall_id}/heartbeat` | the heartbeat | `204` |
+| `POST /walls/{wall_id}/heartbeat` | the heartbeat | `204`; `400` naming the problem for a JSON object that is not a heartbeat this server can read; `400` in the error shape, as the client heartbeat answers it, for a body that is not JSON or not an object (`transport.json`, `not_an_object`; since 1.3.0, which corrected the `422` in the web framework's own body that 1.2.0 recorded) |
 
 - **Every request carries the client's token** as `Authorization: Bearer <token>`.
   Arrt issues one per client, shows it once and keeps only a verifier. A
   missing or unknown token is `401`. A valid token on a per-wall route for a wall
   not assigned to that client, or one the server does not hold, is `403`.
   `/media/...` accepts any client's valid token, whatever walls it drives.
+- **A request body over 256 KiB is refused with `413`**, on every Player route that
+  takes one, before it is parsed, and nothing is recorded (2026-11-19).
+  A heartbeat is a few kilobytes, so the limit is ten times anything valid. It is a
+  limit of this server's, `http/player.py` `BODY_LIMIT_BYTES`, and not a rule of
+  any schema: a Player is never asked to know it, `contract/` carries no such number,
+  and so changing it cuts no `contract-v` tag.
+- **A refused client heartbeat is sent again when the report changes, and a report
+  whose only change is its `reported_at` has not changed** (since 1.3.0, the
+  `not_json` and `not_a_client_heartbeat` rows). The server writes nothing of a
+  refused report and answers the same report the same way whatever its
+  `reported_at`, so resending it each cycle tells the server nothing new; a
+  report's age is already what says the Player is alive. The cost: a server
+  upgraded to accept a report it refused hears from that Player when its report
+  next changes or it restarts, not within one interval.
 - **Wall tokens are retired, and this is a breaking change** for a Player
   configured with a wall token (`WALL_TOKEN`): every request it makes is `401`
   from the change on, and its operator moves it to a client token. No
@@ -187,12 +422,35 @@ of walls, each on one of its outputs. It learns its walls from the server.
 - **A client learns its walls; the host is not told them.** Assigning a wall to
   a client, or taking one away, changes `GET /client`'s document and so its
   `ETag`; the client starts or stops showing that wall on its next poll.
+- **An `ETag` is a function of the body's bytes alone, and a document's bytes
+  change if and only if its content does** (since 1.2.0, `transport.json`
+  `conditional_get`). The server writes each document the same way every time,
+  so an unchanged client document, feed or label keeps its tag, and `304` is
+  answered only when `If-None-Match` names the tag of the very document that
+  would be sent: a changed document always answers `200` with a new tag. A
+  Player never computes a tag; it sends back the last one it was given.
+- **A `404` for a master the feed names means the server does not hold those
+  bytes, and it is final for that feed** (since 1.2.0). A Player skips the work
+  and need not ask for that hash again until it adopts a changed feed; a home
+  wall's feed changes at least once a day, when its horizon rolls.
+- **A client may say where its settings page is** (since 1.2.0): the client
+  heartbeat's optional `settings_url`, an absolute `http` or `https` URL with no
+  user information, query or fragment, as the Player can be reached on the
+  network it reaches the server from, and absent when the page is bound to
+  loopback. The schema's pattern is the check. The server shows it only as a
+  link, only after that check, and never as markup; a value that fails it is
+  shown as no link and the rest of the report is kept, which the fixture index
+  records as `server_must_refuse: false` on each of its invalid fixtures.
 - **The output is a name the client chose and reported.** A wall is placed on
   `hdmi-a-1` or `frame` by that name. The server keeps only the name; the
   output's kind, whether it is connected and its size stay on the client, which
   reports them in the client heartbeat. **No two outputs in one report share a
-  name**, which a schema cannot state and the server refuses. An output of one
-  client shows at most one wall.
+  name**, which a schema cannot state and the server refuses. **A report carries
+  at most 32 outputs and at most 32 label outputs** (since 1.3.0; the package's
+  `MAX_OUTPUTS_PER_REPORT`), because the server keeps a row for each one a report
+  names; a schema does not state it either, and the server refuses a report past
+  it whole. Both rules are the package's `semantic_errors(document, schema="schemas/client-heartbeat.v1.schema.json")`, with
+  a fixture breaking each. An output of one client shows at most one wall.
 - **A display is a record, and its identity is what the client reads from the
   device.** A display output that can say who it is reports `identity`: a Frame
   gives its device id from its REST device description (`/api/v2/`,
@@ -225,7 +483,9 @@ of walls, each on one of its outputs. It learns its walls from the server.
   on it is still identified; it is asked again on each report until it answers
   and then kept, and a failure is said once per episode. A configured panel is
   the label output `epd-0`, `connected: false` when it would not open or its
-  last draw failed. While the server cannot be reached (no answer, a timeout, a
+  last draw failed; one panel per Player is the limit Arrt Player is built to
+  today, recorded by the owner's ruling of 2026-11-19, and nothing in this
+  contract assumes it (`labels-and-surfaces.md` § The recorded limit). While the server cannot be reached (no answer, a timeout, a
   `5xx`), the renderer reads its last document as `unreachable` from the last
   instant the server answered, holding a caption and nothing else; a refusal or
   an unreadable document keeps the last one as it is. It redraws only when the
@@ -234,18 +494,26 @@ of walls, each on one of its outputs. It learns its walls from the server.
   panel as it was.
 - **Media is identified by the SHA-256 of its bytes and located by its `url`.**
   The manifest gives `url`, `sha256`, `bytes` and `content_type`. The `url` is
-  a URI reference resolved against the manifest's own URL. Today it is
-  `/media/sha256-<hex>` on the same server; after a Library/Programming split it
-  may name the Library's host, and no Player changes. The Player verifies the
+  a URI reference resolved against the manifest's own URL. Arrt writes
+  `/media/sha256-<hex>`: media is served by this server, on the route above, and
+  admitted by any client's valid token. A `url` may still be absolute and name
+  another host, and a Player must read one; what it sends there is its own
+  choice (Arrt Player sends its token only to the server's own origin). Nothing
+  here promises how media would be served or admitted if the server were ever
+  split: no such split is planned (the owner, 2026-11-19,
+  `.prawduct/owner-rulings.md`). The Player verifies the
   bytes against `sha256` and discards a mismatch. So a corrupted transfer, or a
   `url` that disagrees with its hash, is never shown.
 - **`url` is an RFC 3986 URI reference, relative or absolute, and that is the
   writer's obligation.** The schemas mark it `format: uri-reference`, which no
   validator installed here checks, so a malformed `url` passes the schema. A
   pattern would either reject real references or check nothing, so the rule is
-  stated here instead. The fixture `minor-2-media-on-another-host` carries an
-  absolute `url`, which is what a manifest looks like once the Library serves
-  media from its own host.
+  stated here instead. The valid fixture `manifest.v2/valid/media-on-another-host`
+  carries an absolute `url` on another host, so every Player's reader is held to
+  reading one, and its twin `media-url-empty` an empty one, which a Player must
+  refuse. *(Since 1.2.0. Until then this named `minor-2-media-on-another-host`, a
+  major 1 fixture that retired with major 1 in wave 4g and left no major 2
+  fixture in its place.)*
 - **Every failure keeps the cache.** Transport errors, timeouts and `5xx` mean
   the server is unreachable: the Player backs off and keeps showing what it
   has. `401`, `403` and a `404` on the wall are configuration errors, stated
@@ -371,7 +639,9 @@ holds them to a reference statement of these rules
 What a Player draws for one work on one screen, as numbers. The vectors are
 `contract/vectors/mat-geometry.json`; the reference statement is in
 `contract/tests/test_vectors.py`, and Arrt Player's compositor is
-held to them in `arrt-player:tests/test_compose.py`. *(Wave 4g: Arrt's own
+held to them in `arrt-player:tests/test_compose.py`. In Arrt, the box a work is
+judged too small against (`programming/adequacy.py`) and the browser's drawing of
+a wall (`http/static/core/mat.js`) are held to them too. *(Wave 4g: Arrt's own
 compositor, which drew the `proportional` vectors with a density on the Frame
 from wave 2, retired with major 1, and its check with it.)*
 
@@ -380,7 +650,9 @@ from wave 2, retired with major 1, and its check with it.)*
   takes **6% of the screen's shorter side** (the owner, 2026-10-08), which on a
   50" Frame is within a few pixels of 1.5 inches. That is the side and top
   margin, rounded half up to whole pixels; the bottom is that rounded margin
-  times the Player's bottom weight, rounded half up again.
+  times the Player's bottom weight, **1.15 by default** (`defaults.bottom_weight`
+  in the vectors, since 1.2.0, which is also the weight the server judges a
+  work's size with), rounded half up again.
 - **The box** is the screen less the side margins, the top margin and the
   bottom margin, at least a pixel each way. The work is scaled to fit it,
   **never up**, rounded half up, and centred in the box, an odd pixel left over
@@ -418,7 +690,9 @@ from wave 2, retired with major 1, and its check with it.)*
 composes them ahead, so applying the scene is only a switch. On a Frame, that is
 selecting an image already uploaded. Nothing is shown because a work is staged,
 and a Player may evict staged work that no slot or scene names once staging
-drops it.
+drops it. **A manifest that lists one item twice is refused** (since 1.3.0, the
+second bounded exception of § Versioning; the schema's `uniqueItems`,
+`manifest.v2/invalid/staging-repeated.json`).
 
 ### What happens to `show_now` and `next`
 

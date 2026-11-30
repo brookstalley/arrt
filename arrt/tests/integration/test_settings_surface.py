@@ -7,6 +7,7 @@ from decimal import Decimal
 import httpx
 import pytest
 
+from arrt import clock as ambient
 from arrt.library.discovery.openrouter import KeyStatus
 from arrt.library.services.settings import SETTINGS
 
@@ -61,7 +62,7 @@ def test_a_value_the_setting_cannot_take_is_refused_in_the_services_words(server
 def test_an_unknown_setting_is_refused_naming_the_ones_there_are(server_url):
     response = httpx.post(f"{server_url}/api/settings/units", json={"value": "metric"}, timeout=30)
 
-    assert response.status_code == 400
+    assert response.status_code == 404
     assert "The settings are label_units" in response.json()["error"]
 
 
@@ -101,6 +102,7 @@ def test_unattended_work_reads_as_off_until_chosen_and_the_route_says_why(server
         "may_start": False,
         "refusal": "off",
         "sentence": "Unattended work is off, so nothing runs with nobody watching.",
+        "summary": "$0.00",
     }
 
 
@@ -150,12 +152,11 @@ class TestUnderAMonthlyBudget:
         )
 
     async def test_an_allowance_stored_above_it_is_set_aside_on_the_route_and_the_tool_alike(self, server_url, discovery_store):
-        """An allowance chosen under a higher budget, read after `MONTHLY_BUDGET_USD` was lowered to 20 (#417)."""
-        from datetime import UTC, datetime
+        """An allowance chosen under a higher budget, read after `MONTHLY_BUDGET_USD` was lowered to 20."""
 
         from arrt.persistence.discovery_records import InitiatedBy, StoredSetting
 
-        discovery_store.put_setting(StoredSetting("unattended_allowance_usd", "25.00", datetime.now(UTC), InitiatedBy.WEB_UI))
+        discovery_store.put_setting(StoredSetting("unattended_allowance_usd", "25.00", ambient.now(), InitiatedBy.WEB_UI))
 
         allowance = listed(server_url)["unattended_allowance_usd"]
         assert (allowance["source"], allowance["value"]) == ("set_aside", "0.00")

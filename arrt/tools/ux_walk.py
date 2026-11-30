@@ -29,6 +29,13 @@ it, and stops it with SIGTERM and removes that `ART_ROOT` when done. That corpus
 has no pictures, so every thumbnail is answered with a flat placeholder and the
 sheet says so.
 
+**The synthetic server is a throwaway in what it knows too.** It starts with an
+environment built from an allowlist (`SYNTHETIC_INHERITS`), every setting
+`.env.example` declares blank, and the server's `.env` loading stubbed out
+(`SYNTHETIC_LAUNCHER`), so the operator's OpenRouter key, museum user agents and
+budget never reach it. Before this, it inherited them all and showed the real
+monthly balance in every capture.
+
 Needs the `browser` dependency group and a downloaded Chromium, as the browser
 suite does (`docs/testing.md`). The accessibility scan is axe-core, fetched from
 cdnjs once and cached under the output directory; offline, the scan is reported
@@ -53,9 +60,9 @@ import tempfile
 import time
 import urllib.request
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from urllib.error import URLError
 from urllib.parse import parse_qsl, quote, urlencode
 
@@ -69,7 +76,9 @@ ROUTE_JS = _CURATION / "src" / "arrt" / "http" / "static" / "core" / "route.js"
 #: Phone is an iPhone 14's CSS viewport; desktop is a common laptop. The pair is
 #: the two layouts `design-direction.md` § Spacing & Layout designs for.
 VIEWPORTS = {"phone": (390, 844), "desktop": (1440, 900)}
-SCHEMES = ("light", "dark")
+#: The colour schemes a page is photographed in, as Playwright spells them.
+type Scheme = Literal["light", "dark"]
+SCHEMES: tuple[Scheme, ...] = ("light", "dark")
 
 #: Pinned so two walks scan by the same rules; a new axe release adds rules and
 #: would read as the surface getting worse.
@@ -94,6 +103,41 @@ SETTLE_MS = 6000
 _IGNORED_PARAMS = {"from"}
 
 _WRITE_SAFE_METHODS = {"GET", "HEAD"}
+
+
+@dataclasses.dataclass(frozen=True)
+class NamedState:
+    """A state of a screen the walk visits whatever `per_screen` says: a screen's *other* page.
+
+    `per_screen` keeps a few instances of one route, and the first ones are the
+    plain page and the first record: so an Artworks with a search, History for
+    one work, or Walls at one wall (each its own screen to a person, with its own
+    sentences and its own controls) was walked only when the cap allowed a
+    second instance, and a cap of one dropped them without saying. A state named
+    here is admitted past the cap, once, and the summary lists any a walk did not
+    reach (`named_states_not_visited`) so a missing one is a finding, never silence.
+    """
+
+    name: str
+    route: str
+    #: The query parameter that makes the route this state: its mere presence.
+    param: str
+    #: Where to go when no link reached the state. Only a state that needs no id has one;
+    #: a state about one work or one wall is reached by the link that names it.
+    by_address: tuple[tuple[str, str], ...] | None = None
+
+    def matches(self, address: Address) -> bool:
+        return address.route == self.route and any(key == self.param for key, _ in address.query)
+
+
+#: The states a walk must visit. A search is typed, so nothing links to "Artworks searched":
+#: the walk asks for it by address, with a word that is the same on every library.
+NAMED_STATES = (
+    NamedState("History for one work", route="history", param="artwork_id"),
+    NamedState("Walls at one wall", route="walls", param="wall"),
+    NamedState("Artworks searched", route="collection", param="q", by_address=(("q", "night"),)),
+    NamedState("Artworks choosing works for a wall", route="collection", param="hang_on"),
+)
 
 
 # ── The declared screens ─────────────────────────────────────────────────────
@@ -323,7 +367,7 @@ def guard_writes(context: BrowserContext, refused: list[dict], *, placeholder: b
 
 
 def _placeholder_jpeg() -> bytes:
-    from PIL import Image  # the plane's own dependency; imported here so `--help` needs nothing
+    from PIL import Image  # the server's own dependency; imported here so `--help` needs nothing
 
     buffer = io.BytesIO()
     Image.new("RGB", (400, 300), (150, 140, 128)).save(buffer, format="JPEG")
@@ -385,14 +429,18 @@ class _Crawler:
         self.per_screen, self.clicks_per_page, self.refused = per_screen, clicks_per_page, refused
         self.visits: dict[Address, Visit] = {}
         self.kept: dict[str, int] = {}
+        self.named_kept: set[str] = set()
         self.queue: deque[tuple[Address, str, int | None]] = deque()
 
     def _admit(self, address: Address, how: str) -> bool:
         if address in self.visits:
             return False
-        if how != "requested" and self.kept.get(address.route, 0) >= self.per_screen:
+        # A named state is kept once past the cap, and counts when the cap kept it anyway.
+        named = [state.name for state in NAMED_STATES if state.matches(address) and state.name not in self.named_kept]
+        if how != "requested" and self.kept.get(address.route, 0) >= self.per_screen and not named:
             return False
         self.kept[address.route] = self.kept.get(address.route, 0) + 1
+        self.named_kept.update(named)
         return True
 
     def _home(self) -> Address:
@@ -482,6 +530,11 @@ class _Crawler:
             if address is not None:
                 self.queue.append((address, "requested", None))
         self._drain()
+        # A named state no link reached and that needs no id is asked for, as `--visit` would.
+        for state in NAMED_STATES:
+            if state.name not in self.named_kept and state.by_address is not None:
+                self.queue.append((Address(route=state.route, query=state.by_address), "address", None))
+        self._drain()
         return self.visits
 
 
@@ -551,7 +604,7 @@ def photograph(
     *,
     placeholder: bytes | None,
     axe: tuple[str | None, str],
-    variants: Iterable[tuple[str, str]] = ALL_VARIANTS,
+    variants: Iterable[tuple[str, Scheme]] = ALL_VARIANTS,
 ) -> None:
     shots = out / "shots"
     shots.mkdir(parents=True, exist_ok=True)
@@ -586,6 +639,9 @@ def summarise(walk: Walk) -> dict:
             if target != visit.address.route:
                 inbound[target] = inbound.get(target, 0) + 1
     return {
+        "named_states_not_visited": [
+            state.name for state in NAMED_STATES if not any(state.matches(address) for address in walk.visits)
+        ],
         "declared_not_reached_by_link": sorted(set(walk.declared) - reached_by_link),
         "reached_only_by_button": sorted(reached_by_button - reached_by_link),
         "declared_never_visited": sorted(set(walk.declared) - visited),
@@ -613,7 +669,10 @@ def _jsonable(value: object) -> object:
 
 
 def write_inventory(walk: Walk, out: Path) -> dict:
-    inventory = {"summary": summarise(walk), **_jsonable(walk)}
+    walked = _jsonable(walk)
+    if not isinstance(walked, dict):  # a dataclass always comes back as a dict; this says so to the type checker
+        raise TypeError(f"the walk did not serialise to an object: {type(walked).__name__}")
+    inventory = {"summary": summarise(walk), **walked}
     (out / "inventory.json").write_text(json.dumps(inventory, indent=2, ensure_ascii=False), encoding="utf-8")
     return inventory
 
@@ -653,6 +712,7 @@ def write_sheet(walk: Walk, inventory: dict, out: Path) -> None:
     findings = "".join(
         f"<li><b>{e(label)}</b>: {e(', '.join(summary[key]) or 'none')}</li>"
         for label, key in [
+            ("Named states not visited", "named_states_not_visited"),
             ("Declared, not reached by any link", "declared_not_reached_by_link"),
             ("Reached only by a button, never a link", "reached_only_by_button"),
             ("Declared, never visited (needs an id no link supplied)", "declared_never_visited"),
@@ -697,7 +757,7 @@ def run_walk(
     requested: Iterable[str] = (),
     synthetic: int | None = None,
     scan_accessibility: bool = True,
-    variants: Iterable[tuple[str, str]] = ALL_VARIANTS,
+    variants: Iterable[tuple[str, Scheme]] = ALL_VARIANTS,
     clicks_per_page: int = 30,
 ) -> dict:
     """The whole of Pass 1 against one running server. Returns the inventory it wrote."""
@@ -737,8 +797,91 @@ def _free_port() -> int:
         return probe.getsockname()[1]
 
 
+#: What the synthetic server may inherit from the process that starts it: what a
+#: Python process needs to start, find its temporary directory and print text, and
+#: nothing the operator put there for another purpose. **An allowlist, not the
+#: parent's environment less some names**, because the names a deny-list forgets
+#: are the keys of whatever was installed last.
+SYNTHETIC_INHERITS: tuple[str, ...] = ("PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TEMP", "TMP", "TZ", "SYSTEMROOT")
+
+ENV_EXAMPLE = _CURATION.parent / ".env.example"
+
+_DECLARED = re.compile(r"^#*[ \t]*([A-Z][A-Z0-9_]*)=", re.MULTILINE)
+
+
+def declared_names(text: str) -> set[str]:
+    """Every setting `.env.example` declares, the commented-out optional ones included."""
+    return set(_DECLARED.findall(text))
+
+
+#: What a list of names to blank must hold to be `.env.example` at all: the paid key
+#: this isolation exists for, and the three settings the walk sets itself.
+MUST_DECLARE: frozenset[str] = frozenset({"OPENROUTER_API_KEY", "ART_ROOT", "CURATION_HOST", "CURATION_PORT"})
+
+
+def names_to_blank(example: Path | None = None) -> set[str]:
+    """The names a synthetic server starts with blank, read from `example`; refused by name when it cannot be.
+
+    **No quiet "nothing to blank".** The file is the repository root's, outside this
+    project, so a copy of `arrt/` alone (an image, a packaging) does not carry it. A
+    missing, unreadable or unrecognisable file would otherwise start the server with
+    nothing blanked and the `.env` stub as its only lock, so each refuses, naming the
+    file and what it lacked.
+    """
+    example = ENV_EXAMPLE if example is None else example
+    try:
+        text = example.read_text(encoding="utf-8")
+    except OSError as e:
+        raise RuntimeError(
+            f"the synthetic server's isolation reads the names to blank from {example}, which could not be read ({e}); "
+            "run from a whole checkout of the repository, or copy its root .env.example there"
+        ) from e
+    names = declared_names(text)
+    missing = sorted(MUST_DECLARE - names)
+    if missing:
+        raise RuntimeError(
+            f"{example} does not declare {missing}, so it is not the list of names the synthetic server must start blank"
+        )
+    return names
+
+
+def synthetic_environment(parent: Mapping[str, str], *, art_root: Path, port: int, declared: Iterable[str]) -> dict[str, str]:
+    """What a synthetic server starts with: the allowlist, the walk's own three settings, every other declared name blank.
+
+    **Blank, not absent.** The server calls `load_dotenv()` without `override`, so a
+    name that is unset takes its value from the operator's `.env`, which is how this
+    walk once read the paid OpenRouter key and showed the real balance in every
+    capture; a name that is set, even to the empty string, is left as it is. The
+    launcher (`SYNTHETIC_LAUNCHER`) stops `.env` being read at all, and this is the
+    second lock, for the names `.env.example` declares.
+    """
+    environment = {name: parent[name] for name in SYNTHETIC_INHERITS if name in parent}
+    environment.update(dict.fromkeys(declared, ""))
+    environment.update({"ART_ROOT": str(art_root), "CURATION_HOST": "127.0.0.1", "CURATION_PORT": str(port)})
+    return environment
+
+
+#: Starts the server's entry point with `.env` loading stubbed out, so the file the
+#: server finds above its own directory (the operator's, in a checkout) is never
+#: read. The stub is installed before the server imports its configuration, which
+#: takes `load_dotenv` by name. `sys.argv` is cleared so the module sees none.
+SYNTHETIC_LAUNCHER = (
+    "import runpy, sys, dotenv\n"
+    "dotenv.load_dotenv = lambda *args, **kwargs: False\n"
+    "module = sys.argv[1]\n"
+    "del sys.argv[1:]\n"
+    "runpy.run_module(module, run_name='__main__', alter_sys=True)\n"
+)
+
+
+def synthetic_command(module: str = "arrt") -> list[str]:
+    """The command that runs `module` as `python -m` would, under `SYNTHETIC_LAUNCHER`."""
+    return [sys.executable, "-c", SYNTHETIC_LAUNCHER, module]
+
+
 def boot_synthetic(size: int) -> tuple[subprocess.Popen, str, Path]:
     """Seed a scratch ART_ROOT with the suite's large corpus and start the real entry point on it."""
+    declared = names_to_blank()  # first, so a refusal seeds nothing and leaves no scratch library behind
     sys.path.insert(0, str(_CURATION / "src"))
     sys.path.insert(0, str(_CURATION / "tests"))  # the suite conftest's own imports (`fakes`, `fault_guard`)
     from arrt.config import CATALOGUE_FILENAME
@@ -748,16 +891,29 @@ def boot_synthetic(size: int) -> tuple[subprocess.Popen, str, Path]:
     # whichever conftest was imported last (tests/browser's, in a full run), so
     # the bare import finds the wrong file depending on what else was collected.
     spec = importlib.util.spec_from_file_location("arrt_suite_conftest", _CURATION / "tests" / "conftest.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError("the suite's conftest could not be loaded from tests/conftest.py")
     suite = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(suite)
     _open_seeded_catalogue = suite._open_seeded_catalogue  # noqa: SLF001 -- the suite helper search_latency.py also uses
 
+    # The corpus is frozen as data, one file per size, so a size nobody has
+    # written is refused here, before a scratch library is made, with the
+    # command that writes it (as `search_latency.py` does).
+    from large_corpus import _LARGE_CORPUS_SEED, path_for
+
+    if not path_for(size, _LARGE_CORPUS_SEED).is_file():
+        raise RuntimeError(
+            f"no frozen corpus of {size} works at seed {_LARGE_CORPUS_SEED}: write it with "
+            f"`cd arrt && uv run python tests/large_corpus.py {size}`, then run this again"
+        )
+
     root = Path(tempfile.mkdtemp(prefix="ux-walk-"))
-    catalogue_file, _service, _works = _open_seeded_catalogue(root / CATALOGUE_FILENAME, size=size, seed=20260812)
+    catalogue_file, _service, _works = _open_seeded_catalogue(root / CATALOGUE_FILENAME, size=size, seed=_LARGE_CORPUS_SEED)
     catalogue_file.close()
     port = _free_port()
-    environment = {**os.environ, "ART_ROOT": str(root), "CURATION_HOST": "127.0.0.1", "CURATION_PORT": str(port)}
-    server = subprocess.Popen([sys.executable, "-m", "arrt"], cwd=_CURATION, env=environment)
+    environment = synthetic_environment(os.environ, art_root=root, port=port, declared=declared)
+    server = subprocess.Popen(synthetic_command(), cwd=_CURATION, env=environment)  # noqa: S603 -- our own interpreter
     base_url = f"http://127.0.0.1:{port}"
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
@@ -775,7 +931,7 @@ def boot_synthetic(size: int) -> tuple[subprocess.Popen, str, Path]:
 
 
 def stop_synthetic(server: subprocess.Popen, root: Path) -> None:
-    """SIGTERM, never SIGKILL (CLAUDE.md, for the same server), then remove the scratch library."""
+    """SIGTERM, so uvicorn runs the app's shutdown rather than dying mid-write, then remove the scratch library."""
     try:
         server.send_signal(signal.SIGTERM)
         server.wait(timeout=30)
@@ -791,7 +947,12 @@ def main() -> int:
     target.add_argument("--base-url", help="A running Arrt to walk, e.g. http://localhost:8765")
     target.add_argument("--synthetic", type=int, metavar="N", help="Boot a throwaway Arrt over N synthetic works and walk it")
     parser.add_argument("--out", type=Path, required=True, help="Where the photographs, inventory.json and index.html go")
-    parser.add_argument("--per-screen", type=int, default=2, help="How many instances of one route to keep. Default 2.")
+    parser.add_argument(
+        "--per-screen",
+        type=int,
+        default=2,
+        help="How many instances of one route to keep. Default 2. The named states are kept whatever this says.",
+    )
     parser.add_argument("--visit", action="append", default=[], help="An extra address to photograph, e.g. '#search?q=monet'")
     parser.add_argument(
         "--clicks-per-page", type=int, default=30, help="Buttons to try per page for script navigation; 0 follows links only"
@@ -825,6 +986,7 @@ def main() -> int:
     summary = inventory["summary"]
     print(f"{len(inventory['visits'])} pages → {arguments.out / 'index.html'}")
     for key in (
+        "named_states_not_visited",
         "declared_not_reached_by_link",
         "reached_only_by_button",
         "declared_never_visited",

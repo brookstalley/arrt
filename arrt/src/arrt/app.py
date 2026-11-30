@@ -1,11 +1,11 @@
-"""The curation plane's ASGI application: the UI and the MCP server, one process.
+"""The server's ASGI application: the UI and the MCP server, one process.
 
 Both surfaces bind the same in-memory service layer, which is what makes the
 thin-binding norm structurally easy rather than a rule someone has to remember.
 A separate MCP process would need its own path to the catalogue and would
 reintroduce exactly the divergence that norm exists to prevent. The cost
 accepted is that the MCP surface goes down when the UI process does — tolerable
-because both live on the curation plane, whose downtime is invisible to the
+because both live on the server, whose downtime is invisible to the
 household.
 
 **The lifespan wiring below is load-bearing and its failure mode is total.**
@@ -18,9 +18,11 @@ it. Driving the session manager from this application's own lifespan is what
 makes the mount work.
 """
 
+import asyncio
 import logging
-from collections.abc import AsyncIterator, Collection, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Sequence
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from functools import partial
 from typing import Final
 
@@ -36,13 +38,14 @@ from arrt.config import DEFAULT_ASK_STEP_LIMIT, DEFAULT_BACKUP_INTERVAL_SECONDS
 from arrt.http import api, ask, pages, player
 from arrt.http.hosts import HostGuard
 from arrt.library.acquisition.queue import start_acquisition_queue
+from arrt.library.heresay.sender import Sender
 from arrt.library.services.scheduler import start_scheduler
 from arrt.library.services.topic_sweep import start_topic_sweep
 from arrt.mcp.server import build_server, dispatch
 from arrt.persistence.backup import CatalogueBackup, start_backups
-from arrt.persistence.discovery_records import SpendCategory
+from arrt.persistence.discovery_records import CostStatus, SpendCategory
 from arrt.services.container import Services
-from arrt.services.errors import ServiceError
+from arrt.services.errors import NotFound, ServiceError
 
 log = logging.getLogger(__name__)
 
@@ -54,7 +57,7 @@ MCP_PATH: Final[str] = "/mcp"
 #:
 #: Without a value here sessions never expire, and each one holds an instance and
 #: a live task for the life of the process. That is a growing collection with no
-#: lifecycle on an always-on plane whose systemd unit sets `MemoryMax`, so the
+#: lifecycle on an always-on server whose systemd unit sets `MemoryMax`, so the
 #: failure is an OOM-killed unit rather than a gradual slowdown — and the unit
 #: restarting is exactly the event startup reconciliation exists to clean up
 #: after. Half an hour is generous for a human-paced review session (the longest
@@ -64,6 +67,38 @@ MCP_SESSION_IDLE_TIMEOUT_SECONDS: Final[float] = 1800.0
 
 #: Where the client's stylesheet and script are served from.
 STATIC_PATH: Final[str] = "/static"
+
+
+async def _ended(task: asyncio.Task[None]) -> None:
+    """Wait for a cancelled task; what it raised on its way out is logged, never let past the shutdown it is part of."""
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    except Exception:  # prawduct:allow prawduct/broad-except -- a shutdown step; the jobs after it must still stop
+        log.exception("Heresay's sender raised as it ended", extra={"event": "heresay.sender_raised"})
+
+
+def _start_jobs(
+    services: Services,
+    *,
+    sweep_topics: bool,
+    acquire_queue: bool,
+    schedule: bool,
+    backup: CatalogueBackup | None,
+    backup_interval_seconds: int,
+) -> list[Callable[[], None]]:
+    """Start each background job asked for, in this order; each one's halt, in the same order."""
+    halts: list[Callable[[], None]] = []
+    if sweep_topics:
+        halts.append(start_topic_sweep(services.topic_sweep))
+    if acquire_queue:
+        halts.append(start_acquisition_queue(services.acquisition_queue))
+    if schedule:
+        halts.append(start_scheduler(services.scheduler))
+    if backup is not None:
+        halts.append(start_backups(backup, interval_seconds=backup_interval_seconds))
+    return halts
 
 
 def create_app(
@@ -78,6 +113,7 @@ def create_app(
     ask_step_limit: int = DEFAULT_ASK_STEP_LIMIT,
     ask_tools: Sequence[BaseTool] = (),
     allowed_hosts: Collection[str] = frozenset(),
+    heresay_sender: Sender | None = None,
 ) -> FastAPI:
     """Build the application around already-constructed services.
 
@@ -101,6 +137,11 @@ def create_app(
     all**: its passes start discovery runs that spend with nobody watching. A
     suite drives a pass itself (`services.scheduler.run_pass()`).
 
+    **Nothing is sent to Heresay without `heresay_sender`**, which `main` gives
+    only when the owner has turned sending on. It runs as a task of this
+    lifespan, beside the server's own work on the event loop, and is cancelled
+    when the server stops; what it has not sent stays queued.
+
     **Ask answers nothing without `ask_model`**, the keyless deployment. Its
     agent is built here, over the same `dispatch` the MCP surface calls, so its
     tools cannot be wired to anything but these services. `ask_tools` are tools
@@ -121,31 +162,38 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         # Stopped in the reverse of the order started, each one only if asked for.
-        halts = [
-            start()
-            for asked, start in (
-                (sweep_topics, lambda: start_topic_sweep(services.topic_sweep)),
-                (acquire_queue, lambda: start_acquisition_queue(services.acquisition_queue)),
-                (schedule, lambda: start_scheduler(services.scheduler)),
-                (backup is not None, lambda: start_backups(backup, interval_seconds=backup_interval_seconds)),
-            )
-            if asked
-        ]
+        halts = _start_jobs(
+            services,
+            sweep_topics=sweep_topics,
+            acquire_queue=acquire_queue,
+            schedule=schedule,
+            backup=backup,
+            backup_interval_seconds=backup_interval_seconds,
+        )
         if backup is None:
             log.info("the catalogue will not be backed up; BACKUP_DIR is not set")
         else:
             log.info("backing up the catalogue every %ds", backup_interval_seconds)
+        sending = None if heresay_sender is None else asyncio.create_task(heresay_sender.run(), name="heresay-sender")
         try:
             async with session_manager.run():
-                log.info("curation plane ready; MCP server mounted at %s", MCP_PATH)
+                log.info("server ready; MCP server mounted at %s", MCP_PATH)
                 yield
         finally:
-            for halt in reversed(halts):
-                halt()
+            try:
+                if sending is not None:
+                    sending.cancel()
+                    await _ended(sending)
+            finally:
+                # The jobs stop whatever the sender's task ended with.
+                for halt in reversed(halts):
+                    halt()
 
     app = FastAPI(
         title="Curation",
-        description="Curation plane for the Samsung Frame art loader.",
+        description=(
+            "Arrt, the household's art server: the Library and Programming, the browser interface, MCP and the Player's routes."
+        ),
         lifespan=lifespan,
     )
     # Read by the HTTP handlers off application state. The services are built
@@ -167,17 +215,25 @@ def create_app(
     app.mount(MCP_PATH, handle_mcp)
 
     @app.exception_handler(ServiceError)
-    async def refused(_: Request, error: ServiceError) -> JSONResponse:
+    async def refused(request: Request, error: ServiceError) -> JSONResponse:
         """Turn a refused operation into the one error shape this surface returns.
 
         Registered here rather than caught per handler, which is what keeps every
-        handler to unpack-call-format. The service layer raises a single type by
-        design, so a per-error status table would be this surface inventing a
-        taxonomy the layer below it does not have — and the message is already
+        handler to unpack-call-format. The service layer draws one distinction,
+        `NotFound`, and a per-error status table would be this surface inventing
+        a taxonomy the layer below it does not have — and the message is already
         written to be shown to whoever asked.
+
+        **`404` is `/api`'s alone.** The handler is the application's, so it also
+        catches a refusal a Player's route meets (a client or wall forgotten
+        between its admission and its write): those routes answer as the
+        contract records (`player-contract.md`, `contract/transport.json`), and
+        a refusal there stays `400` whatever its kind, as it was before
+        `NotFound` existed.
         """
         log.info("refused: %s", error)
-        return api.service_error_response(str(error))
+        on_api = request.url.path.startswith(f"{api.router.prefix}/")
+        return api.service_error_response(str(error), not_found=on_api and isinstance(error, NotFound))
 
     @app.exception_handler(player.Refused)
     async def not_admitted(_: Request, error: player.Refused) -> JSONResponse:
@@ -211,11 +267,27 @@ def create_app(
 
 
 def _record_ask_cost(services: Services, cost: ReplyCost) -> None:
-    """Write one Ask reply's cost to the spend ledger, beside discovery's and the mat's."""
-    services.discovery.record_spend(
-        category=SpendCategory.ASK_TOKENS,
-        cost_usd=cost.cost_usd,
-        model_id=cost.model_id,
-        input_tokens=cost.input_tokens,
-        output_tokens=cost.output_tokens,
-    )
+    """Write one Ask reply's cost to the spend ledger, beside discovery's and the mat's.
+
+    What its calls were billed is one row, when that is more than nothing. Each
+    call whose cost is not known is a row of its own at $0 marked unknown
+    (`CostStatus.UNKNOWN`), never a known $0: a call the provider answered without
+    saying what it cost, and a call sent and never answered (the reply was
+    cancelled or failed while it ran). Either may have been billed
+    (`ReplyCost.unknown_calls`).
+    """
+    if cost.cost_usd > 0:
+        services.discovery.record_spend(
+            category=SpendCategory.ASK_TOKENS,
+            cost_usd=cost.cost_usd,
+            model_id=cost.model_id,
+            input_tokens=cost.input_tokens,
+            output_tokens=cost.output_tokens,
+        )
+    for _ in range(cost.unknown_calls):
+        services.discovery.record_spend(
+            category=SpendCategory.ASK_TOKENS,
+            cost_usd=Decimal(0),
+            model_id=cost.unknown_model_id,
+            cost_status=CostStatus.UNKNOWN,
+        )

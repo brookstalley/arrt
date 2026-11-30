@@ -403,7 +403,7 @@ def test_works_with_an_image_lead_the_page(services, run, propose, add_image, di
 def test_within_each_group_a_work_no_source_confirms_sorts_after_the_ones_a_source_does(
     services, run, propose, add_image, discovery
 ):
-    """#276: the card that may be an invented title is never the first one judged.
+    """The card that may be an invented title is never the first one judged.
 
     Titled against the order wanted, so the title order alone would fail it; the
     unresolved work is confirmed, so an order by confirmation alone would fail it too.

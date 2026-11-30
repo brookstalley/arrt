@@ -1,8 +1,7 @@
 """Acting on a selection: by its ids, or on every work a filter matches.
 
 *Select all* on a list means every work its filter matches, including the ones
-the screen has not loaded (`build-plan-lists-settings-and-scale.md` Chunk 05,
-#285). So the routes that act on a selection take the filter itself, and the
+the screen has not loaded. So the routes that act on a selection take the filter itself, and the
 server resolves it exactly as `GET /api/works` would: a test here that a filter
 reaches past one page uses more works than the listing's default page holds.
 
@@ -125,7 +124,7 @@ def test_an_unknown_id_refuses_the_whole_addition(http, services, studies):
 
     answer = http.post(f"/api/themes/{theme.id}/works/bulk", json={"artwork_ids": [studies[0], "no-such-work"]})
 
-    assert answer.status_code == 400
+    assert answer.status_code == 404
     assert services.display.theme_work_ids(theme.id) == []
 
 
@@ -161,7 +160,7 @@ def test_archiving_by_filter_archives_every_match_and_passes_over_the_archived(h
 def test_an_unknown_id_refuses_the_whole_archive(http, seeded_service, studies):
     answer = http.post("/api/works/archive", json={"artwork_ids": [studies[0], "no-such-work"]})
 
-    assert answer.status_code == 400
+    assert answer.status_code == 404
     assert seeded_service.get_artwork(studies[0]).artwork.status is ArtworkStatus.ACCEPTED
 
 

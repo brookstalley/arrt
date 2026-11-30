@@ -76,6 +76,31 @@ change (no transition is kept — backwards compatibility was not asked for and
 there is one Player). This is a breaking change to the Player contract's
 transport, recorded in `player-contract.md`.
 
+**Limits the server holds, added 2026-11-19.** A request body over 256 KiB to any
+route a Player calls is refused with `413` before it is parsed, and nothing is
+recorded: a heartbeat is a few kilobytes, so the cap is ten times anything
+valid. It is the server's own limit (`player-contract.md` § Transport), not a
+schema rule, so a Player is not asked to know it. And a display that a client
+reports on another Player's output follows its report, with its walls, which is
+automatic by design (a Frame moved to a different Pi should not need a
+curator): since 2026-11-19 the move is logged at WARNING, naming both Players,
+because a Player's token is all that is needed to claim a display its holder
+has stopped reporting, and an operator can then find a move nobody made.
+
+**A client heartbeat the server refuses, added 2026-11-25 (audit wave 3).** A
+report refused with `400` (it does not parse, or breaks a rule of the contract) is
+recorded nowhere, as `player-contract.md` 1.3.0 § Transport says, but the server
+remembers in memory that this Player's reports are being refused, with the problem
+and the first refusal since one was accepted (`ClientService.refused`,
+`arrt/src/arrt/programming/clients.py`). The Player then reads `report_unreadable`
+on Players, MCP's `clients` and Status until a report is accepted or the Player is
+removed, and the journal says `client.report_refused` once per run of one problem.
+A restart forgets it, so the Player reads as its last accepted report says until
+its next report is refused, which a Player at 1.3.0 sends only when its report
+changes or it restarts, so possibly never; accepted for the contract's sentence
+(`RefusedReports`). A body refused with `413` is not remembered, and neither is a refused wall
+heartbeat.
+
 ## The Player
 
 One process per **client**, supervising one worker per assigned wall and one

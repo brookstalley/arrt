@@ -576,18 +576,28 @@ def test_people_are_asked_for_most_renowned_first():
     assert "SELECT ?item ?itemLabel ?links " in asked[0]
 
 
-def test_the_servers_registry_gives_up_sooner_than_the_matchers():
+def test_the_servers_registry_gives_up_sooner_than_the_matchers(tmp_path):
     """A curator waits on the pages; the hand-run matcher has nobody waiting."""
     from types import SimpleNamespace
 
     from arrt.__main__ import _registry
+    from arrt.library.registry.remembering import RememberingRegistry
     from arrt.library.registry.wikidata import INTERACTIVE_TIMEOUT_SECONDS, TIMEOUT_SECONDS
 
     # `_registry` reads one setting; the rest of `Settings` is the server's.
-    server = _registry(SimpleNamespace(wikidata_user_agent=UA))
+    # It wraps Wikidata in `RememberingRegistry`; the timeout is the wrapped
+    # client's.
+    from arrt.persistence.heresay_outbox import Outbox
+
+    outbox = Outbox(tmp_path / "outbox.sqlite")
+    server = _registry(SimpleNamespace(wikidata_user_agent=UA), outbox)
     matcher = WikidataRegistry(user_agent=UA)
 
-    assert server._http.timeout.read == INTERACTIVE_TIMEOUT_SECONDS < TIMEOUT_SECONDS == matcher._http.timeout.read
+    assert isinstance(server, RememberingRegistry)
+    wikidata = server._inner
+    assert isinstance(wikidata, WikidataRegistry)
+    assert wikidata._http.timeout.read == INTERACTIVE_TIMEOUT_SECONDS < TIMEOUT_SECONDS == matcher._http.timeout.read
+    outbox.close()
 
 
 COMMONS_FILE = "https://commons.wikimedia.org/wiki/Special:FilePath/Robert%20Delaunay%2C%20Rythmes%2C%201934.jpg"

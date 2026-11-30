@@ -9,7 +9,7 @@ a theme and never reach the wall with nothing saying so.
 
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import datetime
 
 import pytest
 
@@ -26,6 +26,20 @@ from arrt.programming.manifest import builder
 from arrt.programming.manifest.builder import write_atomically
 from arrt.programming.manifest.v2 import SCHEMA_MAJOR, read_published
 from arrt.services.errors import ServiceError
+
+
+def _services_clock() -> datetime:
+    raise AssertionError("the services' clock is read only inside a test (`_now_is_the_services`)")
+
+
+@pytest.fixture(autouse=True)
+def _now_is_the_services(shared_clock, monkeypatch):
+    """`_now` reads the services' clock (`shared_clock`), so what a test writes beside them is on their time."""
+    monkeypatch.setitem(globals(), "_services_clock", shared_clock)
+
+
+def _now() -> datetime:
+    return _services_clock()
 
 
 @pytest.fixture
@@ -85,7 +99,8 @@ def test_a_work_with_no_acquired_original_is_excluded_and_named(display, ready_w
 
     assert build.entries == []
     assert [exclusion.reason for exclusion in build.exclusions] == [UnplayableReason.NO_ORIGINAL]
-    assert "acquired" in build.exclusions[0].detail
+    # "picture", not "master image" or "acquired": the words a person reads.
+    assert "no picture yet" in build.exclusions[0].detail
 
 
 class _ForgetsOneWork:
@@ -125,7 +140,7 @@ def test_a_work_the_catalogue_no_longer_holds_is_excluded_and_named_by_its_id(
     assert [(exclusion.work_id, exclusion.title, exclusion.reason) for exclusion in build.exclusions] == [
         (gone.id, gone.id, UnplayableReason.NOT_IN_CATALOGUE)
     ]
-    assert build.exclusions[0].detail == f"No artwork with id {gone.id!r} is in the catalogue."
+    assert build.exclusions[0].detail == f"No artwork with id {gone.id!r} is in the Library."
     assert build.summarise().startswith("1 of 2 works")
 
 
@@ -242,7 +257,7 @@ def test_an_exclusion_names_the_work_a_curator_would_look_for(display, ready_wor
 
 
 def test_the_manifest_carries_the_label_text_but_no_label_geometry(service, display, ready_work, theme_of, wall_id):
-    """Label text crosses to the display plane; how it is set does not."""
+    """Label text crosses to the Player; how it is set does not."""
     hopper = service.add_artist(
         name="Edward Hopper", nationality="American", born=1882, died=1967, family_name="Hopper", given_name="Edward"
     )
@@ -267,9 +282,9 @@ def test_the_manifest_carries_the_label_text_but_no_label_geometry(service, disp
 
 def test_the_manifest_carries_the_short_nationality_when_a_curator_has_set_one(service, display, ready_work, theme_of, wall_id):
     """**The resolution happens here, not at the panel.** The manifest is what the
-    display plane parses rather than a catalogue export, so it carries the string
+    Player parses rather than a catalogue export, so it carries the string
     the label should set; choosing between two recorded strings is a question
-    about content, and content is this plane's. A display told to choose would be
+    about content, and content is the Library's. A Player told to choose would be
     re-deciding curation policy from the far side of the seam.
     """
     kandinsky = service.add_artist(
@@ -315,7 +330,7 @@ def test_the_written_feed_is_json_a_player_can_parse(display, ready_work, theme_
     work = ready_work()
     theme = theme_of(work)
 
-    display.sync(wall_id, theme.id)
+    display.activate_theme(theme.id, wall_id=wall_id)
 
     document = json.loads(wall_settings.manifest_v2_path(wall_id).read_text())
     assert document["schema"]["major"] == SCHEMA_MAJOR
@@ -323,12 +338,36 @@ def test_the_written_feed_is_json_a_player_can_parse(display, ready_work, theme_
     assert list(document["works"]) == [work.id]
 
 
+def test_sync_publishes_what_is_hung_and_cannot_be_handed_another_theme(
+    display, store, ready_work, theme_of, wall_settings, wall_id
+):
+    """A feed of a theme the catalogue does not record as hung would show the wall something it says is not there.
+
+    So the service takes no theme to publish, whatever surface calls it, and a
+    republish puts up the hung theme again.
+    """
+    hung = theme_of(ready_work("Nighthawks"), name="Hung")
+    other = theme_of(ready_work("Chop Suey"), name="Not hung")
+    display.activate_theme(hung.id, wall_id=wall_id)
+    path = wall_settings.manifest_v2_path(wall_id)
+    before = path.read_bytes()
+
+    with pytest.raises(TypeError):
+        display.sync(wall_id, other.id)
+
+    assert path.read_bytes() == before
+    assert store.get_assignment(wall_id).theme_id == hung.id
+    build = display.sync(wall_id)
+    assert build.theme.id == hung.id
+    assert json.loads(path.read_text())["playlist"]["name"] == "Hung"
+
+
 def test_the_feed_does_not_carry_the_exclusions(display, ready_work, theme_of, wall_settings, wall_id):
     """They are curation's report about its own catalogue, not something a Player can use."""
     shown = ready_work("Nighthawks")
     theme = theme_of(shown, ready_work("Chop Suey", original=False))
 
-    build = display.sync(wall_id, theme.id)
+    build = display.activate_theme(theme.id, wall_id=wall_id)
 
     assert len(build.exclusions) == 1
     document = json.loads(wall_settings.manifest_v2_path(wall_id).read_text())
@@ -384,7 +423,7 @@ def test_one_walls_pace_is_not_another_walls(display, ready_work, theme_of, wall
 
 
 def test_no_reader_ever_observes_a_partial_manifest(tmp_path, monkeypatch):
-    """Atomicity is the whole concurrency-control story between the planes.
+    """Atomicity is the whole concurrency-control story between the server and a Player.
 
     Observed *during* the write rather than between writes, which is the only
     version of this that can fail: reading before and after would pass just as
@@ -392,7 +431,7 @@ def test_no_reader_ever_observes_a_partial_manifest(tmp_path, monkeypatch):
     the new document is being serialised, and at that moment the destination must
     still hold the previous one whole — a reader polling this path can never be
     handed a truncated file, which would parse as invalid JSON rather than as
-    absent and leave the display plane with no good answer.
+    absent and leave the Player with no good answer.
     """
     path = tmp_path / "theme-manifest.json"
     write_atomically(path, {"entries": [{"work_id": "first"}]})
@@ -415,7 +454,7 @@ def test_no_reader_ever_observes_a_partial_manifest(tmp_path, monkeypatch):
 
 
 def test_writing_leaves_no_temporary_files_behind(tmp_path):
-    """A temp file per sync in ART_ROOT would accumulate where the display plane polls."""
+    """A temp file per sync in ART_ROOT would accumulate where a Player polls."""
     path = tmp_path / "theme-manifest.json"
 
     for _ in range(5):
@@ -465,7 +504,7 @@ def test_showing_a_work_that_cannot_reach_the_wall_is_refused_with_its_reason(
     published = wall_settings.manifest_v2_path(wall_id).read_bytes()
     work = ready_work(master=False)
 
-    with pytest.raises(ServiceError, match="no presentation master has been made"):
+    with pytest.raises(ServiceError, match="its copy for the walls has not been made"):
         display.show_work_now(wall_id, work.id)
 
     # And nothing was published: a refused show-now leaves the wall's feed as it was.
@@ -582,13 +621,13 @@ class TestOneFeedPerWall:
         theme = theme_of(first, second)
         display.activate_theme(theme.id, wall_id=living_room)
         display.activate_theme(theme.id, wall_id=study)
-        on_the_study = feed(study).on_the_wall(datetime.now(UTC))
+        on_the_study = feed(study).on_the_wall(_now())
 
         with caplog.at_level(logging.INFO, logger="arrt.programming.display"):
             display.show_work_now(living_room, second.id)
 
         assert feed(living_room).slots[0].work_id == second.id
-        kept = feed(study).on_the_wall(datetime.now(UTC))
+        kept = feed(study).on_the_wall(_now())
         assert (kept.work_id, kept.start) == (on_the_study.work_id, on_the_study.start)
         assert any("The study" in r.getMessage() and "rebuilt beside" in r.getMessage() for r in caplog.records)
 
@@ -599,7 +638,7 @@ class TestOneFeedPerWall:
         display.activate_theme(theme.id, wall_id=living_room)
         display.activate_theme(theme.id, wall_id=study)
         # Not the study's work now: showing that would be a clash nothing could avoid, and is named.
-        on_the_study = feed(study).on_the_wall(datetime.now(UTC)).work_id
+        on_the_study = feed(study).on_the_wall(_now()).work_id
         shown = next(work.id for work in (first, second, third) if work.id != on_the_study)
 
         display.show_work_now(living_room, shown)

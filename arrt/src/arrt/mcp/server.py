@@ -8,7 +8,6 @@ schema, the validation, `help`, and the error messages all come from one
 record.
 """
 
-import asyncio
 import logging
 from collections.abc import Mapping
 from importlib.metadata import PackageNotFoundError, version
@@ -24,6 +23,7 @@ from arrt.mcp.registry import HELP_ACTION, ArgumentError
 from arrt.mcp.tools import TOOLS, TOOLS_BY_NAME
 from arrt.services.container import Services
 from arrt.services.errors import ServiceError
+from arrt.services.threads import mcp_pool
 
 log = logging.getLogger(__name__)
 
@@ -54,12 +54,13 @@ def _server_version() -> str:
 #: that survives is narrower and is the one to state: a work is accepted only on a
 #: verdict against an image a person was actually shown.
 INSTRUCTIONS: Final[str] = (
-    "Curate a Samsung Frame TV's art collection. Each tool is a noun taking a required "
+    "Curate the Library, the household's art, and what each wall's Player shows. Each tool is a noun taking a required "
     "'action' string. Every tool answers action='help' with its full action menu, parameters, "
     "a worked example, and tips — start there. art_discovery is the only tool that spends money in "
     "amounts worth authorising; art_catalogue's mat choice spends fractions of a cent. "
-    "Some actions change the wall as soon as they return — activating a theme, and art_display's "
-    "sync, show_now and next — so report those as done, not as staged. Entering the catalogue is "
+    "Every act on a wall is art_display's; art_players keeps the Players that show them. Some actions "
+    "change the wall as soon as they return — art_display's activate, hang_selection, sync, show_now, "
+    "next and apply_scene — so report those as done, not as staged. Entering the Library is "
     "the separate thing: a work is accepted only by a verdict on an image a person was shown."
 )
 
@@ -154,6 +155,7 @@ def dispatch(  # noqa: PLR0911 -- one return per refusal the tool boundary disti
 def build_server(services: Services) -> Server:
     """Wire the registry and the services onto an MCP server."""
     server: Server = Server(SERVER_NAME, version=_server_version(), instructions=INSTRUCTIONS)
+    threads = mcp_pool()
 
     @server.list_tools()
     async def _list_tools() -> list[types.Tool]:
@@ -165,14 +167,15 @@ def build_server(services: Services) -> Server:
     # does not teach.
     @server.call_tool(validate_input=False)
     async def _call_tool(name: str, arguments: dict[str, Any]) -> types.CallToolResult:
-        # Dispatched on a worker thread, never on the event loop. The service
-        # layer is synchronous by design, and one of its calls deliberately
-        # holds for up to 45 seconds waiting for a run to change — on the loop
-        # that would stop every other request in the process, the browser
-        # surface included, for the length of the hold. The browser surface
-        # already reaches the same services this way, because Starlette runs a
-        # synchronous endpoint in a worker thread; the catalogue is built for
-        # it, holding one connection behind a reentrant lock.
-        return to_call_tool_result(await asyncio.to_thread(dispatch, services, name, arguments))
+        # Dispatched on a thread of MCP's own pool, never on the event loop. The
+        # service layer is synchronous by design, and one of its calls
+        # deliberately holds for up to 45 seconds waiting for a run to change —
+        # on the loop that would stop every other request in the process, the
+        # browser surface included, for the length of the hold. The pool is
+        # MCP's alone (`services/threads.py`), so holds here never take Ask's
+        # threads. The browser surface reaches the same services from anyio's
+        # threads, because Starlette runs a synchronous endpoint on one; the
+        # catalogue is built for it, holding one connection behind a reentrant lock.
+        return to_call_tool_result(await threads.run(dispatch, services, name, arguments))
 
     return server

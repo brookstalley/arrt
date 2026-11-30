@@ -3,11 +3,11 @@
 Startup called `mkdir(exist_ok=True)` and then opened the catalogue, which runs
 `CREATE TABLE IF NOT EXISTS`. Both steps are individually reasonable. Composed,
 `ART_ROOT=/srv/atr` against a real `/srv/art` created a fresh directory, created
-a fresh empty catalogue, and started cleanly — the operator got a working plane
+a fresh empty catalogue, and started cleanly — the operator got a working server
 with an empty collection and every screen agreed nothing had ever been accepted.
 
 That is the product's own recorded "failure is silent by construction"
-characteristic, in the plane written to correct it, which is why the refusal is
+characteristic, in the server written to correct it, which is why the refusal is
 worth a module and a suite rather than a conditional.
 
 The three states a directory can be in are each a test below, and so is the one
@@ -77,6 +77,17 @@ def test_init_creates_the_root_and_marks_it(root):
     prepare(art_root, catalogue, initialise=True)
 
     assert (art_root / MARKER_NAME).is_file()
+
+
+def test_the_marker_names_the_product_and_not_a_plane(root):
+    """What a person reads in the art root: "the curation plane" named an architecture this server no longer has."""
+    art_root, catalogue = root
+
+    prepare(art_root, catalogue, initialise=True)
+
+    written = (art_root / MARKER_NAME).read_text(encoding="utf-8")
+    assert "Arrt refuses to start" in written
+    assert "plane" not in written
 
 
 def test_a_marked_root_starts_without_being_asked_again(root):

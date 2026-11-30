@@ -13,12 +13,12 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fakes import open_catalogue
 
 from arrt.library.dimensions import Units
 from arrt.library.facade import LibraryFacade
 from arrt.library.services.catalogue import CatalogueService
 from arrt.library.services.discovery import DiscoveryService
-from arrt.persistence.file import open_catalogue_file
 from arrt.persistence.records import (
     ArtworkStatus,
     MatMethod,
@@ -134,7 +134,7 @@ def test_showing_an_unknown_work_now_is_refused(display, wall_id):
     with pytest.raises(ServiceError) as refused:
         display.show_work_now(wall_id, "nope")
 
-    assert str(refused.value) == "No artwork with id 'nope' is in the catalogue."
+    assert str(refused.value) == "No artwork with id 'nope' is in the Library."
 
 
 def test_adding_an_unknown_work_to_a_theme_is_refused_in_the_catalogues_words(display):
@@ -148,24 +148,22 @@ def test_adding_an_unknown_work_to_a_theme_is_refused_in_the_catalogues_words(di
     with pytest.raises(ServiceError) as refused:
         display.add_to_theme(theme_id=theme.id, artwork_id="nope")
 
-    assert str(refused.value) == "No artwork with id 'nope' is in the catalogue."
+    assert str(refused.value) == "No artwork with id 'nope' is in the Library."
     assert display.theme_work_ids(theme.id) == []
 
 
 # -- nothing is ever hung by anything but a curator -----------------------------
 #
-# This section asserted the opposite until 2026-08-12, and the reversal is a
-# ruling rather than a relaxation. `reconcile` promoted the oldest theme when
-# none was active, and `add_theme` promoted a new one for the same reason: a
-# catalogue with themes and none active left the display plane no sync target.
-# With more than one wall that rule hangs the same theme in every room unbidden,
-# and "a wall with nothing on it" is now a designed state rather than a broken
-# one — so the promotion is dropped and these are what is left to hold.
+# The operator ruled on 2026-08-12 that nothing is promoted unbidden, so these
+# hold what is left: `reconcile` does not promote the oldest theme when none is
+# hung, and `add_theme` does not promote a new one. With more than one wall a
+# promotion would hang the same theme in every room unbidden, and "a wall with
+# nothing on it" is a designed state rather than a broken one.
 
 
 def _catalogue_with_unhung_themes(path):
     """Two themes, neither hanging anywhere. The ordinary state of a fresh catalogue."""
-    catalogue = SqliteCatalogue(open_catalogue_file(path))
+    catalogue = SqliteCatalogue(open_catalogue(path))
     moment = datetime(2026, 7, 20, 9, 30, tzinfo=UTC)
     catalogue.add_theme(Theme(id="t-late", name="Late night", created_at=moment + timedelta(days=1)))
     catalogue.add_theme(Theme(id="t-early", name="Daylight", created_at=moment))
@@ -194,12 +192,12 @@ def test_a_catalogue_of_unhung_themes_stays_that_way_across_a_restart(tmp_path, 
     caplog.clear()
 
     with caplog.at_level(logging.WARNING, logger="arrt"):
-        catalogue = SqliteCatalogue(open_catalogue_file(path))
+        catalogue = SqliteCatalogue(open_catalogue(path))
     try:
         display = _display(catalogue, tmp_path)
         assert display.hanging_on(catalogue.list_walls()[0].id) is None
         assert [theme.id for theme in display.list_themes()] == ["t-early", "t-late"]
-        # Scoped to this plane's own loggers rather than to everything the
+        # Scoped to the server's own loggers rather than to everything the
         # process said: the claim is that *curation* reported no repair, and a
         # bare emptiness check makes any library's warning fail this test for a
         # reason that has nothing to do with hanging.
@@ -235,7 +233,7 @@ def test_what_a_curator_hung_reaches_the_file_and_survives_a_reopen(tmp_path):
     _display(catalogue, tmp_path).activate_theme("t-early", wall_id=wall_id)
     catalogue.close()
 
-    reopened = SqliteCatalogue(open_catalogue_file(path))
+    reopened = SqliteCatalogue(open_catalogue(path))
     try:
         assert _display(reopened, tmp_path).hanging_on(wall_id).id == "t-early"
     finally:

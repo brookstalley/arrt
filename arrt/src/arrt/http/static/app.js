@@ -39,6 +39,7 @@ import { RUN_POLL_MAX_FAILURES, viewRun } from "./screens/run.js";
 import { viewSearch } from "./screens/search.js";
 import { viewSettings } from "./screens/settings.js";
 import { viewSources } from "./screens/sources.js";
+import { viewSpend } from "./screens/spend.js";
 import { viewGeneral } from "./screens/general.js";
 import { viewWatches } from "./screens/watches.js";
 import { viewTaste } from "./screens/taste.js";
@@ -58,7 +59,7 @@ import { api } from "./core/api.js";
  * its amendment. A subsystem that gains a UI gets a page in an existing section.
  * Wanted is a section of its own, as in Sonarr, Radarr and Lidarr (the owner's
  * ruling of 2026-10-05): the works the curator wants and holds no acceptable
- * scan of (#168). **Always shown, with its count when non-zero**, as every *arr
+ * scan of. **Always shown, with its count when non-zero**, as every *arr
  * app keeps it (ruling 5 of 2026-10-07); `paintWanted` writes the count. */
 const SECTIONS = [
   { key: "artworks", label: "Artworks", glyph: "▣" },
@@ -151,6 +152,9 @@ const ROUTES = {
   // what the server works with, since it is what the server has come to believe.
   taste: { render: viewTaste, section: "settings", page: "Taste" },
   health: { render: viewHealth, section: "system", page: "Status" },
+  // What was spent, by month, and the calls nobody could price: listed under
+  // System beside Status, and reached from the sidebar's budget line and from Status.
+  spend: { render: viewSpend, section: "system", page: "Spend" },
   work: { render: viewWork, detail: true, opensFrom: "collection", title: "Work", thing: "work", returnLabel: "Work", returnFor: ["artist", "theme", "topic", "search"] },
   // Everything a few words find, the library's and Wikidata's (ruling 2), as
   // Sonarr's search results are a page of their own. Reached by Enter in the
@@ -159,8 +163,10 @@ const ROUTES = {
   search: { render: viewSearch, opensFrom: "collection", title: "Search results", returnLabel: "Search results", returnParam: "q", returnFor: ["work", "artist", "topic", "theme"] },
   // One topic, browsed like a genre, reached from Library › Topics, the top
   // bar's dropdown, or a search on the Topics page, and returned to Topics by a
-  // bookmark. Its own route rather than an id on `topics`, as the plan
-  // addresses it (`#topic/<qid>`).
+  // bookmark. Its own route rather than an id on `topics`: it is a
+  // detail screen, which needs `detail`, `opensFrom` and `returnFor` and a title
+  // of its own, and `topics` is the list page it opens from. It is addressed
+  // `#topic/<qid>`.
   topic: { render: viewTopic, detail: true, opensFrom: "topics", title: "Topic", thing: "topic", returnLabel: "Topic", returnFor: ["work", "artist", "topic", "search"] },
   // A Get is listed under Activity, so a bookmark to one returns to Queue. A
   // Get and its Review share that default because they are one Get's two

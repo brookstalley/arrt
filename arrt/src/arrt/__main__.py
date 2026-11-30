@@ -1,4 +1,4 @@
-"""Run the curation plane: `uv run python -m arrt`."""
+"""Run the server: `uv run python -m arrt`."""
 
 import argparse
 import logging
@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable, Sequence
 
 import uvicorn
+from heresay_client import HeresayClient
 from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
 
@@ -22,13 +23,19 @@ from arrt.library.discovery.engine import DiscoveryEngine, unavailable_engine
 from arrt.library.discovery.images import offers_images
 from arrt.library.discovery.openrouter import KeyStatus, OpenRouterClient
 from arrt.library.discovery.phase_one import build_engine
+from arrt.library.heresay import command as heresay_command
+from arrt.library.heresay.sender import OFF as HERESAY_OFF
+from arrt.library.heresay.sender import Sender
+from arrt.library.heresay.wiring import registry_transport, tap_over
 from arrt.library.registry import Registry
+from arrt.library.registry.remembering import RememberingRegistry
 from arrt.library.registry.wikidata import INTERACTIVE_TIMEOUT_SECONDS, WikidataRegistry
 from arrt.library.services.thumbnails import ThumbnailSettings
 from arrt.library.sources import SourceContext
 from arrt.library.sources.loading import SourceRoster, environment_of, load_sources
 from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME, CatalogueBackup
-from arrt.persistence.file import open_catalogue_file
+from arrt.persistence.file import open_configured_catalogue
+from arrt.persistence.heresay_outbox import Outbox
 from arrt.persistence.kept import KeptAnswers
 from arrt.persistence.sqlite import SqliteCatalogue
 from arrt.persistence.sqlite_discovery import SqliteDiscovery
@@ -119,7 +126,7 @@ def _ask_tools(settings: Settings) -> list[BaseTool]:
     return [create_web_search_tool({"base_url": settings.searxng_url}, "Search the web. Returns titles, addresses and snippets.")]
 
 
-def _sources(settings: Settings, registry: Registry | None) -> SourceRoster:
+def _sources(settings: Settings, registry: Registry | None, outbox: Outbox) -> SourceRoster:
     """Every installed source plugin, loaded against this deployment, in its order of preference.
 
     Nothing here names a plugin: the Art Institute and Commons register as entry
@@ -141,6 +148,9 @@ def _sources(settings: Settings, registry: Registry | None) -> SourceRoster:
         ),
         order=settings.source_order,
         data_root=settings.source_data_path,
+        # Each plugin with a label reads through a tap of its own over the one
+        # queue, so what it reads is queued for Heresay; nothing is sent from here.
+        tap=tap_over(outbox),
     )
 
 
@@ -155,12 +165,63 @@ def _no_finder(sources: SourceRoster) -> str:
     return f"none ({'; '.join(reasons)})" if reasons else "none (no source plugin is installed)"
 
 
-def _registry(settings: Settings) -> WikidataRegistry | None:
-    """Wikidata, or nothing while this deployment has not named itself to it."""
+def _registry(settings: Settings, outbox: Outbox) -> Registry | None:
+    """Wikidata, or nothing while this deployment has not named itself to it.
+
+    Remembering each work's pages (`RememberingRegistry`), because every finder
+    asks them at once for every work, and this one registry is what the plugins
+    and phase 2 are both handed.
+    """
     if not settings.wikidata_user_agent:
         return None
     # The pages' timeout, not the matcher's: see INTERACTIVE_TIMEOUT_SECONDS.
-    return WikidataRegistry(user_agent=settings.wikidata_user_agent, timeout=INTERACTIVE_TIMEOUT_SECONDS)
+    return RememberingRegistry(
+        WikidataRegistry(
+            user_agent=settings.wikidata_user_agent,
+            timeout=INTERACTIVE_TIMEOUT_SECONDS,
+            transport=registry_transport(outbox),
+        )
+    )
+
+
+#: The one command beside the server: what is queued for Heresay (`arrt.library.heresay.command`).
+HERESAY_COMMAND = "heresay"
+
+
+def _heresay_sender(settings: Settings, outbox: Outbox) -> Sender | None:
+    """The sender, when the owner has turned sending on; otherwise none, and nothing leaves the machine.
+
+    The key is read from its file here, at start, so a key that cannot be read
+    refuses the start by name; it is handed to the client and never logged.
+    """
+    heresay = settings.heresay
+    if heresay is None or not heresay.send:
+        return None
+    key = heresay.read_key()
+    return Sender(
+        outbox,
+        client=lambda: HeresayClient(heresay.url, key, environment=heresay.environment),
+    )
+
+
+def _heresay_line(settings: Settings) -> str:
+    """Whether anything is sent to Heresay, for the startup line: never its address or its key."""
+    heresay = settings.heresay
+    if heresay is None:
+        return "heresay sending=off (HERESAY_URL, HERESAY_KEY_FILE and HERESAY_ENVIRONMENT are unset); the queue still fills"
+    if not heresay.send:
+        return f"heresay sending=off (HERESAY_SEND is not on) environment={heresay.environment}; the queue still fills"
+    return f"heresay sending=on environment={heresay.environment}"
+
+
+def _heresay(arguments: Sequence[str]) -> int:
+    """`python -m arrt heresay`: the deployment's queue, read through the command's own binding."""
+    settings = Settings.from_env()
+    outbox = Outbox.under(settings.art_root)
+    try:
+        return heresay_command.run(arguments, outbox=outbox, out=sys.stdout)
+    finally:
+        outbox.close()
 
 
 def main(argv: Sequence[str] = ()) -> None:
@@ -172,9 +233,15 @@ def main(argv: Sequence[str] = ()) -> None:
     it turned seven startup tests into `SystemExit: 2`. The process entry point
     below supplies the real ones.
     """
+    if list(argv[:1]) == [HERESAY_COMMAND]:
+        raise SystemExit(_heresay(argv[1:]))
     parser = argparse.ArgumentParser(
         prog="python -m arrt",
-        description="Run the curation plane.",
+        description="Run the Arrt server.",
+        epilog=(
+            f"python -m arrt {HERESAY_COMMAND} [replay] [--show N]: what is queued for Heresay, what a send would make, "
+            "and, after Heresay's store was reset, every sent item marked to go again."
+        ),
     )
     parser.add_argument(
         "--init",
@@ -245,11 +312,17 @@ def main(argv: Sequence[str] = ()) -> None:
         settings.redacted()["openrouter_api_key"],
     )
 
+    # The one queue of what Heresay is told, shared by every tap; opened on first use.
+    outbox = Outbox.under(settings.art_root)
+    # Whether anything leaves the machine for Heresay, on one line: the queue
+    # fills either way, and with sending off this is where the operator learns so.
+    heresay_sender = _heresay_sender(settings, outbox)
+    log.info(_heresay_line(settings))
+    registry = _registry(settings, outbox)
+    sources = _sources(settings, registry, outbox)
     # Which museum phase 2 asks, and whether it can be asked at all. Logged for
     # the same reason the key's presence is: "is it even configured" is the first
     # question a run stuck at `resolving_images` raises.
-    registry = _registry(settings)
-    sources = _sources(settings, registry)
     log.info(
         "phase2 image_sources=%s pictures=%s fetching=%s",
         ",".join(source.provider for source in sources.finders if offers_images(source)) or _no_finder(sources),
@@ -262,7 +335,7 @@ def main(argv: Sequence[str] = ()) -> None:
 
     # Whether tiled acquisition can run at all, and where the master images go.
     # Logged for the same reason the key's presence and the image provider are: the
-    # binary is the one dependency this plane does not install, it is resolved off
+    # binary is the one dependency the server does not install, it is resolved off
     # PATH at call time, and a deployment missing it fails every tiled fetch at
     # once — a state worth reading at startup rather than discovering per work.
     tile_binary = shutil.which(settings.tile_binary)
@@ -308,7 +381,10 @@ def main(argv: Sequence[str] = ()) -> None:
     # One connection behind both halves of the model: acceptance promotes a
     # candidate's image instances into a work's sources, and that has to commit
     # once or not at all.
-    catalogue_file = open_catalogue_file(settings.catalogue_path, wall_name=settings.wall_name)
+    # A migration that would drop anything copies the file first, into the
+    # backup directory when there is one, so the copy sits beside the
+    # generations a restore is taken from (beside the catalogue otherwise).
+    catalogue_file = open_configured_catalogue(settings)
     # After `prepare`, so a mistyped root refuses before anything is written to it.
     kept = KeptAnswers(settings.kept_answers_path)
     try:
@@ -347,6 +423,8 @@ def main(argv: Sequence[str] = ()) -> None:
             mat_engine=_mat_engine(settings),
             registry=registry,
             kept=kept,
+            heresay=outbox,
+            heresay_sending=(lambda: HERESAY_OFF) if heresay_sender is None else heresay_sender.status,
         )
         # The catalogue file outlives any single version of this code, so rules
         # added since it was written are brought to it here rather than assumed
@@ -357,7 +435,7 @@ def main(argv: Sequence[str] = ()) -> None:
         # config attaches plain-text handlers to `uvicorn` and `uvicorn.access`
         # with `propagate: False`, which would put the startup banner, every
         # access line and every unhandled ASGI traceback into the journal as
-        # multi-line text — beside this plane's JSON. One non-JSON line aborts
+        # multi-line text — beside the server's JSON. One non-JSON line aborts
         # `journalctl | jq 'select(.run_id == …)'`, which is the whole reason the
         # log shape exists, so the failure would be the documented way of
         # reconstructing a run quietly not working. With no config of its own,
@@ -383,6 +461,7 @@ def main(argv: Sequence[str] = ()) -> None:
                 ask_model=_ask_model(settings),
                 ask_step_limit=settings.ask_step_limit,
                 ask_tools=_ask_tools(settings),
+                heresay_sender=heresay_sender,
             ),
             host=settings.host,
             port=settings.port,
@@ -391,6 +470,7 @@ def main(argv: Sequence[str] = ()) -> None:
     finally:
         kept.close()
         catalogue_file.close()
+        outbox.close()
 
 
 if __name__ == "__main__":

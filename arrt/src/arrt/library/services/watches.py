@@ -21,14 +21,15 @@ to be traceable to whoever made it.
 """
 
 import logging
-import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Final
 
+from arrt import clock as ambient
+from arrt.library.services.discovery import SpendTotal
 from arrt.library.services.settings import (
     UNATTENDED_ALLOWANCE,
     UNATTENDED_CADENCE,
@@ -40,7 +41,7 @@ from arrt.library.services.settings import (
 from arrt.library.services.unattended import Refusal, UnattendedAllowance
 from arrt.persistence.discovery import DiscoveryStore
 from arrt.persistence.discovery_records import DiscoveryRun, InitiatedBy, RunStatus, Watch
-from arrt.services.errors import ServiceError
+from arrt.services.errors import NotFound, ServiceError
 from arrt.services.fields import require_member, require_text
 from arrt.services.store import store_write
 
@@ -110,6 +111,14 @@ class WatchStanding:
     in_flight: bool
     #: One sentence for the screen and the tool.
     sentence: str
+    #: Calls of its runs this month that were sent and never said what they
+    #: cost; `spent_usd` sums the rest, so with any it is a floor.
+    unknown_cost_calls: int = 0
+
+    @property
+    def summary(self) -> str:
+        """What its runs spent this month, in words (`SpendTotal.words`): "at least" when a call's cost is unknown."""
+        return SpendTotal(cost_usd=self.spent_usd, unknown_calls=self.unknown_cost_calls).words
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,10 +153,12 @@ class WatchService:
         unattended: UnattendedAllowance,
         *,
         working_on: Callable[[str], bool],
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = ambient.now,
+        mint_id: Callable[[], str] = ambient.new_id,
     ) -> None:
         self._store = store
         self._settings = settings
+        self._mint_id = mint_id
         self._unattended = unattended
         #: Whether this process is working on a run (`DiscoveryRunner.is_working_on`).
         #: What "in flight" means for a Watch, because a run's status can name a
@@ -164,7 +175,7 @@ class WatchService:
     def get(self, watch_id: str) -> Watch:
         found = self._store.get_watch(watch_id)
         if found is None:
-            raise ServiceError(f"No Watch with id {watch_id!r}.")
+            raise NotFound(f"No Watch with id {watch_id!r}.")
         return found
 
     def cadence_of(self, watch: Watch) -> Cadence:
@@ -172,10 +183,10 @@ class WatchService:
         # Read by its value, never constructed from it: a cadence a later release
         # stored must not make this Watch, the pass or the health reading
         # unreadable. Such a Watch follows the household's default meanwhile.
-        own = Cadence._value2member_map_.get(watch.cadence) if watch.cadence is not None else None
+        own = next((cadence for cadence in Cadence if cadence.value == watch.cadence), None)
         if own is None:
             return self._settings.value(UNATTENDED_CADENCE)
-        return Cadence(own)
+        return own
 
     def effective_cap(self, watch: Watch) -> Decimal:
         """What this Watch may spend this month: its cap, never more than the allowance, or the allowance."""
@@ -188,7 +199,13 @@ class WatchService:
         """Where `watch` stands now. The scheduler and the screen both read it, so they agree on "due"."""
         now = self._now()
         cadence = self.cadence_of(watch)
-        run = None if watch.last_run_id is None else self._store.get_run(watch.last_run_id)
+        # The newest run carrying this Watch's id, not the one the Watch's own note
+        # names: the run row is written when the run starts, and the note is a
+        # second write that can fail (`watch.unrecorded_start`), after which the
+        # note names an older run and the Watch would be due again at once.
+        run = self._store.latest_run_of_watch(watch.id)
+        if run is None and watch.last_run_id is not None:
+            run = self._store.get_run(watch.last_run_id)
         last_status = None if run is None else run.status
         in_flight = run is not None and not run.status.is_terminal and self._working_on(run.id)
         due_at = None if not watch.enabled or in_flight else _next_due(watch, cadence, run)
@@ -198,16 +215,18 @@ class WatchService:
         overdue = (
             due_at is not None and now - max(due_at, watch.updated_at) > OVERDUE_AFTER and self._unattended.standing().switched_on
         )
+        spend = self._unattended.spend_by_watch_this_month(watch.id)
         return WatchStanding(
             watch=watch,
             cadence=cadence,
             last_run_status=last_status,
             next_due_at=due_at,
             overdue=overdue,
-            spent_usd=self._unattended.spent_by_watch_this_month(watch.id),
+            spent_usd=spend.cost_usd,
             cap_usd=self.effective_cap(watch),
             in_flight=in_flight,
             sentence=_sentence(watch, last_status, in_flight=in_flight, overdue=overdue),
+            unknown_cost_calls=spend.unknown_calls,
         )
 
     def reading(self) -> WatchesReading:
@@ -231,13 +250,15 @@ class WatchService:
 
     def record_started(self, watch_id: str, run_id: str) -> None:
         """A pass started a run of this Watch. Not a household edit, so `updated_*` stay."""
-        self._record(watch_id, last_run_id=run_id, last_refusal=None)
+        self._record(watch_id, lambda watch: replace(watch, last_run_id=run_id, last_refusal=None))
 
     def record_refused(self, watch_id: str, refusal: WatchRefusal) -> None:
         """A pass found this Watch due and did not start it, for `refusal`."""
-        self._record(watch_id, last_refusal=str(refusal))
+        self._record(watch_id, lambda watch: replace(watch, last_refusal=str(refusal)))
 
-    def _record(self, watch_id: str, **fields: str | None) -> None:
+    def _record(self, watch_id: str, change: Callable[[Watch], Watch]) -> None:
+        # `change` names the fields it sets, so each is checked against `Watch`'s
+        # own type; a `**fields: str | None` let any name and any text through.
         # Read and written in one transaction, so a household's edit landing in
         # the same moment is neither lost nor overwritten by stale fields.
         with self._store.transaction():
@@ -247,7 +268,7 @@ class WatchService:
                 # nothing to record against, and a run already started keeps its
                 # `watch_id` as history.
                 return
-            store_write(self._store.update_watch, replace(current, last_attempt_at=self._now(), **fields))
+            store_write(self._store.update_watch, replace(change(current), last_attempt_at=self._now()))
 
     # -- writes ---------------------------------------------------------------
 
@@ -264,7 +285,7 @@ class WatchService:
         by = require_member(surface, enum=InitiatedBy, field="surface")
         now = self._now()
         watch = Watch(
-            id=str(uuid.uuid4()),
+            id=self._mint_id(),
             intent_text=_intent(intent_text),
             enabled=bool(enabled),
             created_at=now,
@@ -377,12 +398,24 @@ def _cadence(raw: str) -> str | None:
 
 
 def _next_due(watch: Watch, cadence: Cadence, last_run: DiscoveryRun | None) -> datetime:
-    """When `watch` is next due: at once if never tried, soon after a refusal or an unfinished run, else a cadence on."""
-    if watch.last_attempt_at is None:
+    """When `watch` is next due: at once if never tried, soon after a refusal or an unfinished run, else a cadence on.
+
+    A run the Watch's own note does not name is a start the Watch failed to
+    record: it counts as an attempt when it began, and it supersedes a refusal
+    the note still holds, because the Watch has been tried since. Keyed on the
+    note naming another run, not on the run being newer than the last attempt,
+    so a Watch whose notes are all in order reads as it always did.
+    """
+    attempted = watch.last_attempt_at
+    refused = watch.last_refusal is not None
+    if last_run is not None and last_run.id != watch.last_run_id and (attempted is None or last_run.started_at > attempted):
+        attempted = last_run.started_at
+        refused = False
+    if attempted is None:
         return watch.created_at
-    again_soon = watch.last_refusal is not None or (last_run is not None and last_run.status in _DID_NOT_FINISH)
+    again_soon = refused or (last_run is not None and last_run.status in _DID_NOT_FINISH)
     wait = min(INTERVAL[cadence], RETRY_AFTER) if again_soon else INTERVAL[cadence]
-    return watch.last_attempt_at + wait
+    return attempted + wait
 
 
 def _sentence(watch: Watch, last_status: RunStatus | None, *, in_flight: bool, overdue: bool) -> str:

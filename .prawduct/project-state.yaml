@@ -3194,6 +3194,10 @@ artifact_manifest:
       file_path: .prawduct/artifacts/release-plan-v0.11.0.md
       version: 1
       depends_on: []
+    - name: release-plan-v0.12.0
+      file_path: .prawduct/artifacts/release-plan-v0.12.0.md
+      version: 1
+      depends_on: []
   # Research findings — inputs to the artifacts above, not artifacts themselves.
   #
   # depends_on ADDED 2026-07-20 after Critic review found these entries had no
@@ -3384,18 +3388,18 @@ coverage_required: false
 #   `tests`). One verifier run unions discovery across all of them.
 
 # Three independent projects (the root's governance suite, the server and the
-# contract package), three suites — all three must pass, and the hook must run
-# the real invocations rather than its `sys.executable -m pytest` default, which
-# resolves none of them. Each project is uv-managed on its own pinned
-# interpreter, so the two under a subdirectory are reached with `--directory`
-# (shell operators are unsupported here, and `cd` is a shell operator). Arrt
-# Player's suite is declared in its own repository.
+# contract package), with four testament suites between them: the server's
+# browser suite runs apart from its other tests. All must pass. Testament runs
+# every suite `.testament.toml` declares, on the pool or, where no runner
+# answers, on this machine, and writes one merged JUnit report. Run the suite
+# AS the recorder (`prawduct-hook test-evidence record`) and that one run is
+# both the verification and the evidence; a separate `testament run` first is
+# a second run, and ingesting its report (`--from-junit`) avoids it. Which
+# projects the evidence covers is the manifest's: `tests/test_default_suite_ci_scope.py`
+# holds every `tests_dirs` root to a suite. Arrt Player's suite is declared in
+# its own repository.
 test_commands:
-  - uv run pytest tests --junit-xml={junit_xml} -q
-  - uv run --directory arrt pytest --junit-xml={junit_xml} -q
-  # The contract package, which Arrt Player pins by version from its own
-  # repository, so its own suite gates a change to it as the server's does.
-  - uv run --directory contract pytest --junit-xml={junit_xml} -q
+  - testament run --junit-xml {junit_xml}
 
 tests_dirs: tests arrt/tests contract/tests
 
@@ -3452,18 +3456,18 @@ api_versioning_decided: "none — no version negotiation. MCP tool names frozen,
 # backlog_prefixes: []
 # backlog_external_imports: []
 
-backlog_last_groomed_at: 2026-10-29
+backlog_last_groomed_at: 2026-11-25
 
 # -----------------------------------------------------------------------------
 # BACKLOG SERVICE CUTOVER (API §2.4)
 # -----------------------------------------------------------------------------
 # The live backlog is GitHub Issues, reached through `prawduct-hook backlog`.
-# `.prawduct/backlog.md` is FROZEN HISTORY from this point — do not edit it, and
+# `.prawduct/artifacts/archive/backlog-2026.md` is FROZEN HISTORY from this point — do not edit it, and
 # do not read it as current state. Setting this key repoints the session briefing
 # to the GV2 snapshot and retires every markdown-premise advisory probe.
 #
 # Cut over 2026-07-19 per skills/backlog/migration-scrub.md:
-#   0. backup      — backlog.md is git-tracked; full-fidelity dump in
+#   0. backup      — .prawduct/artifacts/archive/backlog-2026.md is git-tracked; full-fidelity dump in
 #                    .prawduct/backlog-export/ (export-manifest.json + item-N.json)
 #   1-2. disposition — 2 items, both `keep`; no stale, no duplicates, empty archive
 #                    (so open/all archive scope was moot)
@@ -3488,7 +3492,7 @@ backlog_last_groomed_at: 2026-10-29
 # provision ran first. So the practical GV5/GV6 gap is a missing explicit
 # taxonomy step, not a broken backlog.
 #
-# Rollback is total and cheap: unset this key. backlog.md is unmodified in git.
+# Rollback is total and cheap: unset this key. .prawduct/artifacts/archive/backlog-2026.md is unmodified in git.
 
 # Renamed 2026-09-30 from brookstalley/samsung-frame-art-loader. GitHub redirects
 # the old name, and issue numbers are unchanged.
@@ -3563,7 +3567,7 @@ norm_health:
       async-io-boundary: "4 root modules departed, unchanged (21 async defs). arrt 0; postarr async only in TV/HTTP adapters and their loops (judgement)."
       hardware-behind-interface: "Measurable for the first time: postarr 4 surfaces, 4 interfaces (TvClient, Epd, Device, ClientLink), drivers imported only in __main__ and lazily in epaper.py. Root legacy imports drivers directly, with no departure row."
       no-secret-in-log: "Declared secrets: root 2, arrt 1 + client tokens, postarr client_token. Plane guards exist (arrt test_startup.py:338, postarr test_config.py:275) but the row names only root tests; arrt's is hardcoded to openrouter_api_key rather than iterating _SECRET_FIELDS."
-      browser-client-executed: "580 tests in 31 files; browser.yml on PRs and main with assert_tests_ran.py; last 6 runs green."
+      browser-client-executed: "the browser suite runs on testament's pool on every PR (tests.yml, 2026-11-18), with assert_tests_ran.py on the merged report."
       service-layer-only: "31 of 141 bindings depart from the literal 'call one service method' (api.py 20/76, player.py 5/5, mcp/bindings.py 6/60). 5 (player.py token gates) break the 2026-09-30 ruling's own wording. 4 compositions written once per surface. Up from 6 of 12 + 1."
       surface-imports-persistence: "Issue #24: 8 import statements, 36 names, 4 modules (incl. the store module persistence.catalogue), up from 5/15/2 at 0570394."
       manifest-only-channel: "0 violations; HTTP client only in pull.py; file channel retired 2026-10-02. Statement still says 'exactly three kinds of request' while contract/routes.json names 5."

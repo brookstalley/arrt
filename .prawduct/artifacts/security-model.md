@@ -23,18 +23,13 @@ genuinely live:
 4. **The trust boundary**, because it is carried entirely by the network layer,
    which is a real decision with real consequences if it ever changes.
 
-> **Direction changed 2026-09-30 — see `re-architecture.md`.** The product is
-> becoming a **server** (Library + Programming) on the operator's NAS and a
-> **player** at each wall. In this file, that affects:
-> - **the trust boundary:** a new LAN listener whose clients are devices, a
->   heartbeat POST that is the first write route a non-curator holds, and an
->   open question on player authentication;
-> - **credential placement:** the OpenRouter key moves with the server to the NAS;
-> - **prompt injection:** Watches fire the "unattended discovery" trigger below;
-> - **supply chain:** the server's interpreter comes from a container image.
->
-> The four live concerns listed above do not change. The notes below sit at each
-> affected section. None of them is built yet.
+> **Landed (waves 2 to 4, `re-architecture.md`).** The product is a **server**
+> (Library and Programming) on the operator's NAS and a **Player** at each wall.
+> The notes at each section it touched say what is built: the trust boundary's new
+> inbound surface and the client token (§ Trust Boundary, § Credentials and
+> Secrets), the OpenRouter key's move with the server, the unattended trigger
+> (§ The unattended trigger fired) and the server's image (§ Supply Chain). The
+> four live concerns listed above did not change.
 
 ## Direction
 
@@ -144,44 +139,16 @@ That is not a gradual degradation; it is a cliff. Any change that exposes the
 curation plane publicly is a structural characteristic flip and triggers the full
 re-derivation protocol, not a patch.
 
-> **Direction changed 2026-09-30 — see `re-architecture.md` § Seam 2 and
-> § Deployment target.** Three things change at this boundary. The first comes in
-> wave 3, and the other two in wave 2, when the HTTP routes first appear on the
-> server that already listens on the Pi. None of them is the public-exposure cliff above, and that paragraph
-> binds as it stands.
->
-> 1. **The server moves from the Pi to the operator's NAS.** The surfaces stay
->    LAN-only and are reached remotely the same way. The host changes, and the
->    boundary does not.
-> 2. **A new inbound surface appears, and its clients are devices, not the
->    curator.** `GET /walls/{id}/manifest` and `GET /media/{hash}` are
->    read-only, and they expose nothing the curation UI does not already show.
->    `POST /walls/{id}/heartbeat` is a **write**: anything on the LAN that can
->    reach it can make a wall's health read green while its screen is dark, or
->    red while it works. That is the product's defining silent-failure shape,
->    manufactured on purpose. It is an integrity exposure, not a
->    confidentiality one, and it cannot reach the catalogue. It is still the
->    first write route held by something that is not the curator.
-> 3. **"Anyone on the network is the curator" needs a narrower statement for
->    that route.** Before wave 2 ships the POST, decide one of. *(Moved
->    later on 2026-09-30 from "before wave 3": the curation server on the Pi is
->    already reachable on the LAN, so the route exists from wave 2.)*
->    - (a) the LAN stays the whole boundary, and the heartbeat is accepted from
->      any LAN host, recorded as an accepted risk; or
->    - (b) each Player holds a per-wall token that the server checks on the
->      POST, and optionally on the GETs.
->
->    (b) adds the product's first credential held by something other than the
->    curator's own processes, and a row in the Inventory below.
->
->    **Decided 2026-09-30: (b).** The operator ruled "each wall gets a token".
->    The token is checked on every wall route and on media, not only on the
->    POST. That extension is the advisor's, and it is vetoable. The full
->    record, including issue, storage and rotation, is in `re-architecture.md`
->    § Seam 2.
->
-> The Player's reverse path (the TV websocket, SPI) is unchanged, and it stays
-> the only thing that talks to a television.
+> **Landed (waves 2 and 3, `re-architecture.md` § Seam 2 and § Deployment
+> target).** The server runs on the operator's NAS, and the boundary did not
+> change with the host: the surfaces stay LAN-only. The Player's routes (a wall's
+> manifest and media, read-only; heartbeats, a **write** held by something that is
+> not the curator, an integrity exposure that cannot reach the catalogue) are
+> guarded by the client token the owner chose on 2026-09-30 and made per client on
+> 2026-10-02 (`clients.md`): checked on every Player route and on media, with its
+> row in § Credentials and Secrets. The public-exposure cliff above binds as it
+> stands. The Player's reverse path (the television's websocket, SPI) is unchanged
+> and is the only thing that talks to a television.
 
 **Being on the LAN means being on it, not having a browser there.** Since
 2026-11-08 (the owner's ruling on #53) every surface but the
@@ -191,6 +158,35 @@ nor the request's own address. That stops a web page in a LAN browser from drivi
 server by DNS rebinding (`api-contract.md` § Security has the decision). It
 is not authentication: anything on the LAN that calls the server by an allowed
 name or an address is still the curator.
+
+**Two holes in that guard were found by the audit of 2026-11-19 and are closed.**
+- **A cross-site `GET` carries no `Origin`**. A page elsewhere could start a
+  look (`GET /api/registry/works/{qid}/look`), which asks every image source and
+  keeps what it fetches under `ART_ROOT/pictures/`, a directory with no ceiling by
+  norm. It could not read the answer; it could cost museum traffic from the house
+  and slow disk growth, with no spend. `/api` and `/mcp` now refuse a request
+  whose `Sec-Fetch-Site` is `cross-site` (`403`). Every current browser sends
+  that header; an MCP client, `curl` and a Player send none and are not refused
+  for it, which is the reason the absent header passes. A request from a browser
+  too old to send it is still unguarded for a `GET`, and that residue is
+  accepted. `same-site`, another port on the same host, is not refused by this
+  rule: where it sends an `Origin` the one above judges it, and a no-cors `GET`
+  from there, which sends none, is the same residue.
+- **The interface could be framed**. A hostile page could show it inside its
+  own and aim a disguised click at a paid or wall-changing button, each of which
+  is a same-origin request once framed. Every HTML response now carries
+  `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`.
+  A reverse proxy that serves the interface inside another page would need to
+  say otherwise at the proxy.
+
+**What "the LAN" is, as deployed.** The house's reverse proxy is the way in,
+not the boundary: the server answers any IP address as its own name, so the
+boundary is **every network that can route to the port it is published on**. A
+compose file that publishes the port on every interface of the NAS makes the
+guest and IoT networks, and any VPN that reaches the NAS, the curator. The
+compose example now publishes it to one address (the proxy's, or loopback)
+(`deploy/README.md`), and the operator's real file is the place that holds. What
+this repository can check is the example; it cannot check the house's file.
 
 **`initiated_by` is provenance, not authorisation.** Every surface has identical
 authority. An agent-initiated run and a UI-initiated run are subject to the same
@@ -206,40 +202,61 @@ parity split MCP exists to prevent.
 | OpenRouter API key | curation plane | **Real money.** Bounded by the per-key credit limit, which is the same control that bounds a runaway agent |
 | Samsung TV pairing token | display plane | LAN-scoped. Lets a LAN-present attacker drive the TV |
 | Museum API keys, if any | curation plane | Negligible; the ARTIC API is free and public |
-| Client token, one per client *(replaced the per-wall token 2026-10-02, `clients.md`)* | the installed Player (the client) on its host, in its environment file; the server keeps only its SHA-256 (`clients.token_verifier`) | LAN-scoped. Lets someone on the LAN read the manifests and renders of the walls assigned to that client, read which walls those are and on which outputs (`GET /client`), and forge those walls' heartbeats and the client's own. It cannot change what hangs anywhere or which client shows which wall, and it opens no wall assigned to another client. Rotated by issuing again (`POST /api/clients/{client_id}/token`), which stops the old one at once; removing the client stops it too |
+| Client token, one per client *(replaced the per-wall token 2026-10-02, `clients.md`)* | the installed Player (the client) on its host, in its environment file; the server keeps only its SHA-256 (`clients.token_verifier`) | LAN-scoped. Lets someone on the LAN read the manifests and renders of the walls assigned to that client, read which walls those are and on which outputs (`GET /client`), and forge those walls' heartbeats and the client's own. It cannot change what hangs anywhere and it opens no wall assigned to another client. **It can move another client's display, with that display's walls, to itself**: a heartbeat that names a display's identity moves it to the reporting client when the client it belongs to has not reported for three minutes (`programming/clients.py` `_reconcile_display`), which is the feature that lets a Frame move between Players (`clients.md`), kept automatic by the audit plan's decision of 2026-11-19. The move is logged at WARNING naming both Players. Until the owner's Player reports again its requests for those walls are refused (`403`), and it goes on rotating its cache. The reach is art and not a credential, so it is accepted. A client heartbeat's body is capped at 256 KiB, and since audit wave 2b a report naming more than 32 outputs, or 32 label outputs, is refused whole (`MAX_OUTPUTS`, quoting the contract's `MAX_OUTPUTS_PER_REPORT`). Rotated by issuing again (`POST /api/clients/{client_id}/token`), which stops the old one at once; removing the client stops it too |
+| Heresay consumer key *(2026-11-29, #451)* | the server's container, in the file `HERESAY_KEY_FILE` names, outside every repository; read once at start and only when sending is on, handed to `heresay-client`, never held by `Settings` and never logged (`arrt/tests/integration/test_startup.py`) | **Writes to the operator's Heresay as Arrt**: a holder could tell it documents and searches Arrt never read, attributed to Arrt's product, and register readers under it. It reaches no museum, no money and nothing in the Library. Rotated in Heresay, then by replacing the file and restarting |
+| `TESTAMENT_KEY`, a CI secret (GitHub Actions) | the repository's `tests.yml` workflow, given to the steps that fetch the testament wheel from the house's console and send the worktree to the house's test pool | **Runs code on the test pool.** The pool is inferred to sit on the house's LAN, where the whole boundary is "anyone here is the curator" (unverified). Not given to a pull request from a fork. Every action in the workflows is pinned by commit SHA, the tag in a trailing comment (`tests/test_actions_pinned.py` fails on one that is not), so a moved tag cannot put code ahead of it in the same job; the pin proves the reference is fixed, not that it was good when fixed, and a download a `run:` step makes by hand (the dezoomify-rs fetch in `api-drift.yml`, deliberately the latest) is not a `uses:` and is not read by it |
+
+**CI holds the pool's client key and no other secret** *(since audit wave 2b's Chunk 66,
+2026-11-20, by the owner's ruling that CI makes no paid call)*. Until then a row above
+listed `OPENROUTER_API_KEY` as a CI secret of `api-drift.yml`'s paid probe; that job is
+gone, the probe is run by hand on a person's machine, and
+`tests/test_ci_makes_no_paid_call.py` fails by name for any secret a workflow reads
+that `SECRETS_CI_MAY_HOLD` does not name with its reason. What it cannot see, as it
+says: a key that never passes through a `secrets` expression (a repository variable, a
+key a script fetches, a key a runner holds in its own environment).
+
+**Every runner of the pool may run this repository's tests** (the owner's ruling of
+2026-11-20, "All runners are fine"; the pool had six that day). Which machines those
+are is the pool operator's record, not this public repository's. What a runner sees
+and does, from `AGENTS.md` § Running tests and `.testament.toml`:
+
+- **It sees the worktree sent to it**: tracked files, and uncommitted and untracked
+  ones too, so work not yet pushed is read there before it is public. Files git
+  ignores, `.env` among them, never leave the submitting machine.
+- **It holds none of this repository's secrets.** The suites that reach a museum or
+  spend money (`live_*`, `llm_eval`) are not on the pool and run by hand on a person's
+  machine, so no model or museum key is given to a run. CI's run reads one secret,
+  the pool's client key (`TESTAMENT_KEY`), which sends the worktree and buys nothing
+  (`SECRETS_CI_MAY_HOLD`, `tests/test_ci_makes_no_paid_call.py`).
+- **It runs this repository's code**: every suite in the project's container image
+  (`executor = "container"`); the real-Player test fetches Arrt Player from GitHub;
+  and a run signed with its submitter's owner secret builds the server image's test
+  stage on the runner's host, outside a container (`docs/testing.md` § The image's
+  test stage on the pool; the host executor, ruled the same day).
+- **What a runner that misbehaved could do**: read the sent worktree, and report a
+  verdict that is not true. Neither reaches the household's Library or any paid
+  service, because no run carries a credential for them. A false green is not caught
+  by anything in this repository: CI's required check runs on the same pool, and only
+  its fallback, on GitHub's runner, runs elsewhere. The ruling did not weigh that case
+  by name; it is written here so that it can be.
 
 The display plane holds no credential except the TV pairing token and, once it
 pulls over HTTP, its own client token, and the curation plane holds no
 device credentials. That falls out of the topology rather
 than being separately enforced.
 
-> **Direction changed 2026-09-30 — see `re-architecture.md`.** The separation
-> above survives the move, and becomes a separation of *machines* rather than of
-> processes on one Pi. That is stronger.
-> - **The OpenRouter key and any museum keys move with the server to the NAS**,
->   configured as secrets of the server's container, not in its image and not in
->   this public repository.
-> - **The TV pairing token stays with the Player** on the Pi at the wall. The
->   server never holds it, and after wave 4 the server does not even know a
->   television exists.
-> - **Each Player holds a per-wall token** (§ Trust Boundary, option b, decided
->   2026-09-30), and the server holds only the matching verifier. **Built
->   2026-09-30 (wave 2b Chunk 03)**, and its row is in the Inventory above. It is
->   32 random bytes, shown once, compared in constant time, and never logged: a
->   refusal is logged by wall and status, once per wall per ten minutes. Media
->   answers to any wall's token, because a render is shared by every wall that
->   shows it.
-> - **Amended 2026-10-02 by the owner's ruling that clients are first-class
->   (`clients.md`): the token is per client, not per wall.** One installed Player
->   drives several walls with one credential, admitted to the walls assigned to
->   it (`401` for no valid token, `403` for a wall not its client's); media
->   answers to any client's token. Kind unchanged: 32 random bytes, shown once,
->   SHA-256 verifier, constant-time compare, never logged. A refusal is logged
->   by client name, or as "an unknown client", once per that subject per ten
->   minutes. **Wall tokens are retired**: nothing admits one, and the server
->   drops the stored wall verifiers on opening a catalogue that holds them
->   (`migrations.retire_wall_tokens`). The credential is still the product's
->   only one held by something other than the curator's processes.
+> **Landed (waves 2 to 4, 2026-09-30 to 2026-10-10).** The separation above is now
+> one of *machines*: the OpenRouter key and any museum keys are secrets of the
+> server's container on the NAS, not in its image and not in this public
+> repository; the television's pairing token stays with the Player, and the server
+> holds none and knows no television. The Player holds one **client token**, per
+> client since 2026-10-02 (`clients.md`; its row is in the Inventory above, and
+> wall tokens are retired, the server dropping any stored wall verifier on opening
+> a catalogue that holds one, `migrations.retire_wall_tokens`). It is 32 random
+> bytes, shown once, compared in constant time and never logged: a refusal is
+> logged by client name, or as "an unknown client", once per subject per ten
+> minutes. It is still the only credential held by something other than the
+> curator's processes.
 
 ### The repository is public
 
@@ -314,6 +331,46 @@ prose, which this section already carries. It is not worth a second exposure.
 cloned. Only rotation invalidates it. Untracking is hygiene for the *next* token,
 never remediation for this one.
 
+### Private network details in public history are accepted residue — 2026-11-19
+
+**Status: accepted by the owner, nothing in use changed.** The audit of 2026-11-19
+found that this public repository's history still carries real details of the
+household's network, which the tree no longer does:
+
+- **A television's private (RFC 1918) LAN address**, in the 2024 modules
+  (`config.py`, `art.py` and `remote_test.py`), in the commits `56677f4d` and
+  `5244a83e`. Both are reachable from `origin/main`. The address left the tree in
+  `ba007cdc`.
+- **The Pi's mDNS hostname with its login name**, in a findings artifact, in the
+  commit `a7dd24bd`, scrubbed from the tree in `530b3c14`.
+
+The details themselves are not repeated here: this is the public tree, and the
+commit ids are how to find them. **The owner ruled on 2026-11-19: "leave commits
+alone, later we can get that"**, and on the provider keys, "don't sweat the keys"
+(`owner-rulings.md`). So:
+
+- **History is not rewritten.** Rewriting a public history that is cloned changes
+  every commit id downstream of it, for details whose exposure is LAN-scoped (an
+  address that routes nowhere outside the house, a hostname that resolves only on
+  it). Honest severity: low as an exploit,
+  and a breach of `project-preferences.md`'s deployment-values rule as policy, which
+  is why it is recorded and not quietly dropped.
+- **Nothing in use is changed**: no address was renumbered, no host renamed, no
+  login retired, and no key rotated, because of this record. The provider keys
+  are temporary and are not rotated on the owner's word. If the owner reopens it,
+  the work is a history rewrite plus a renumbering at home, and the private
+  specifics belong in the operator's own repository either way.
+- **CI holds no OpenRouter key, so there is no CI key's ceiling to record**: the
+  pool's client key is the one secret a workflow reads (`TESTAMENT_KEY`, § Inventory),
+  held to that by `tests/test_ci_makes_no_paid_call.py`'s `SECRETS_CI_MAY_HOLD`. The
+  key the server holds is bounded at the provider, as § Inventory says.
+
+**The guard that exists does not see history.** `tests/preferences/test_deployment_values.py`
+reads the tree as it is: one check refuses a private-range address or a home path in
+a source module, and another refuses this checkout's own deployment values in any
+tracked file. A hostname written into a document is not a shape the first looks
+for, and neither reads a commit that is already made.
+
 ## Prompt Injection
 
 This is the product's most interesting exposure and the one most easily
@@ -347,7 +404,8 @@ ones labelled as weak**:
 honest summary: the realistic worst case is a poisoned page steering candidate
 selection, burning budget, or getting an unwanted image onto the wall until
 someone looks. **Annoying and visible, not a breach.** There is no tenancy to
-cross, no payment surface to abuse, and no credential the agent can reach — and
+cross, no payment surface to abuse, and no credential the agent can reach that
+opens more than a wall's art (§ The credential trigger fired, below) — and
 **nothing an injected page can reach reads the curator's words back out to
 anyone else** (§ The curator's own words, below). It said "no PII to exfiltrate"
 until 2026-08-12; the conclusion is unchanged and the premise is narrower.
@@ -362,24 +420,43 @@ must be re-derived rather than extended:
   around.
 - Any credential becoming reachable from a tool.
 
-> **Direction changed 2026-09-30 — the second trigger is now scheduled to fire.**
-> `re-architecture.md` § Procurement adds **Watches**: standing searches that
-> re-run discovery on a cadence with no curator in the session. Their result
-> policy is notify, queue for review, or **auto-accept**.
-> - A Watch set to **queue for review** removes bound 6 and leaves bound 4.
->   Nothing reaches the wall until a human sees it.
-> - A Watch set to **auto-accept** removes both, and bound 4 turns into
->   detection after the fact.
->
-> The per-Watch spending cap is a new instance of bound 1's control, and is
-> welcome. It bounds cost, not content. **This section must be re-derived, not
-> extended, in the plan that builds Watches, before any Watch runs.** That
-> plan owes an answer to whether auto-accept is offered at all, and if so what
-> replaces the human in `set_verdict`'s visible-ids bound. It is not re-derived
-> here, because Watches have no design beyond the anchor doc yet.
->
 > **Fired and re-derived 2026-11-09:** § The unattended trigger fired, below.
-> Auto-accept is not offered (the owner, 2026-11-09).
+> `re-architecture.md` § Procurement's **Watches** (standing searches re-run on a
+> cadence with no curator in the session) are built, remove bounds 4 and 6, and
+> carry a per-Watch spending cap, which is bound 1's control and bounds cost, not
+> content. Auto-accept is not offered (the owner, 2026-11-09): what a Watch finds
+> waits in To review.
+
+### The credential trigger fired — re-derived 2026-11-19
+
+The third trigger above, "any credential becoming reachable from a tool", fired
+without this section being re-derived. `art_display(action='issue_client_token')`
+(on `art_players` since audit wave 2b's one MCP break, 2026-11-20, unrenamed)
+is on MCP (`mcp/bindings.py`): it mints a Player's token and returns it, once, into
+the agent's context and so into its provider's transcript. The audit of
+2026-11-19 found it. **Decided 2026-11-19 in the audit's plan (`build-plan-audit-wave-1.md`, vetoable by the owner):
+the action stays on MCP**, because taking it off would remove the only agent path
+to re-pair a Player, for a credential whose reach is a wall's art.
+
+- **Who has it.** A full MCP client. Not Ask: `ASK_SCOPE` names no `art_display` action
+  (`ask/prompt.py`), so a page an Ask reads cannot ask for it. An agent that
+  reads a poisoned page and also holds the full MCP surface can.
+- **What it opens.** A client token reads the manifests and renders of the walls
+  assigned to that client, the client document, and forges those walls' and the
+  client's heartbeats (§ Credentials and Secrets › Inventory). It opens no
+  catalogue, no spend, no setting, no other credential, and no television: the
+  TV's token never leaves the Player.
+- **What minting costs the house.** Minting a client's token revokes the one the
+  real Player holds, so that Player is refused (`401`) until it is given the new
+  one. It keeps rotating its cache. An injected agent can therefore take a wall
+  off its feed, and cannot repoint or blank it.
+- **What the token is worth to whoever reads the transcript.** What the household's
+  provider already holds of the household's art, and a read of the walls' feed
+  from the LAN, which any LAN client has by the model above. It is weak as
+  prevention and is labelled as such.
+- **What would change this.** A token that opens anything beyond the walls assigned
+  to its client, or a tool that reads a token back after it was issued (the server
+  keeps only a verifier, and a test holds that, `test_the_token_is_stored_only_as_a_verifier`).
 
 ### The fetch trigger fired — re-derived 2026-08-03
 
@@ -571,6 +648,16 @@ can write a verdict, which includes auto-accept and also an agent run unattended
 with catalogue tools; any prompt that is told unreviewed finds; or an allowance
 that is no longer bounded by the monthly budget.
 
+**A path this section's table did not name, found by the audit of 2026-11-19.** An Ask can write taste: `art_taste` `set` is in `ASK_SCOPE`, and
+`TasteService.brief` is quoted into every phase-1 prompt, a Watch's included. A web
+page an Ask reads can therefore plant a standing instruction, up to 160 characters
+per judgment and 200 judgments, that the next unattended run reads. It is known
+and accepted (§ The curator's own words) and bounded, since phase 1 holds no
+tools, results go only to review, and the write is visible in the thread and
+countable. It contradicts the claim that a Watch's prompt is told only what the
+household said, which is why it is named here: **what would change this includes
+anything Ask can write that a later unattended prompt quotes.**
+
 ## Content Appropriateness
 
 **This is a safety concern, not a security one, and it is the one with a real
@@ -620,7 +707,12 @@ assume it was overlooked.
 - **No PII.** No accounts, no user records, no analytics, no telemetry leaving the
   device. One operator, no personal data about anyone.
 - **No third-party data sharing.** Data flows outward only to OpenRouter (prompts
-  and, for mat colour, artwork thumbnails) and to museum APIs (ordinary requests).
+  and, for mat colour, artwork thumbnails), to museum APIs (ordinary requests) and,
+  once the owner turns sending on, to Heresay, the operator's own service (since
+  2026-11-29, #451): the museum documents the sources read and the searches they
+  made, each with its query, scope and results as the museum received and answered
+  them. A search's query can carry words that started in the curator's request, so
+  those reach Heresay too; nothing else of the curator's does.
 - **Artwork thumbnails go to a model provider.** Worth noting rather than hiding:
   mat-colour selection sends a downsized artwork image to OpenRouter. The images
   are public museum works, so the disclosure is nil, but the data flow is real and
@@ -681,12 +773,11 @@ limit. The only "abuse" vector is an unbounded agent loop spending money, which 
 handled as a cost control (`nonfunctional-requirements.md` § Direction), not as an
 abuse control.
 
-> **Direction changed 2026-09-30 — see `re-architecture.md`.** Two footnotes
-> apply once the Player surface exists, and neither reverses "not applicable".
-> - **Players poll**, at about 1 s per wall. That is a handful of requests per
->   second across a household, from known devices: load, not abuse.
-> - **A Watch is a new way to spend without a person.** Its per-period spending
->   cap is a cost control under the same norm, not a rate limit.
+> **Landed (Player surface and Watches).** Two footnotes, neither reversing "not
+> applicable": **Players poll**, about once a second per wall, which is a handful
+> of requests per second from known devices, load and not abuse; and **a Watch
+> is a way to spend without a person**, whose per-period cap is a cost control
+> under the same norm, not a rate limit.
 
 ## Supply Chain
 
@@ -702,21 +793,19 @@ CPython CVE is now a two-plane action where an operator would reasonably assume 
 The display plane is unaffected — it runs the system 3.13 and is patched by `apt`
 like anything else.
 
-> **Direction changed 2026-09-30 — see `re-architecture.md` § Deployment
-> target.** From wave 3 the server runs as a container on the operator's NAS.
-> - Its CPython and its wheels come from the **image**, built from this
->   repository and pushed to a LAN registry. Patching it therefore means
->   **rebuilding and redeploying the image**, not `uv python upgrade` on the Pi.
->   The two-step caveat above stays true for as long as curation runs on the Pi.
->   *(2026-11-08: the image installs exactly the version in `.python-version`,
->   uv-managed only, and `tests/test_one_python.py` holds it. A CPython fix is a
->   change to that pin first; rebuilding alone reinstalls the same patch.)*
-> - The image's base and its build are a new link in the supply chain. They are
->   the same trust class as the PyPI wheels accepted above, and like them, no
->   provenance policy has been decided. *(Pinning, 2026-11-08: the uv image and
->   the Debian base are pinned by digest, Python by exact version, uv by
->   version in CI and the image.)*
-> - The Player stays on the Pi's system interpreter and `apt`, unchanged.
+> **Landed (wave 3).** The server runs as a container on the operator's NAS. Its
+> CPython and its wheels come from the **image**, built from this repository and
+> pushed to a LAN registry, so patching it means **rebuilding and redeploying the
+> image**, not `uv python upgrade`. The image installs exactly the version in
+> `.python-version`, uv-managed only, and `tests/test_one_python.py` holds it: a
+> CPython fix is a change to that pin first, because rebuilding alone reinstalls
+> the same patch. The image's base and build are a link in the supply chain of the
+> same trust class as the PyPI wheels accepted above, and like them have no
+> provenance policy; the uv image and the Debian base are pinned by digest, Python
+> by exact version, uv by version in CI and the image *(2026-11-08)*. The Player
+> stays on the Pi's system interpreter and `apt`, unchanged; the two-step caveat
+> above (`apt upgrade` does not patch curation's interpreter) is the Pi's, and
+> the server no longer runs there.
 
 This is a narrowing of an already-accepted surface rather than a new one. Both
 planes install PyPI wheels into venvs, which is a far larger volume of third-party
@@ -812,6 +901,18 @@ one, which has the access above, they are not:
   plugin's checks. The IIIF parsers
   (interface 1.3) fetch nothing, so they add no request a plugin did not make. A
   third-party reader's locator gets bound 2 only: any public address.
+- **A plugin's call ends at a deadline, and an answer is checked beyond its
+  type** (interface 1.5, 2026-11-19). A finder, reader, preview or browse that has
+  not answered in its deadline (60, 60, 30 and 120 seconds, or what the plugin
+  declares, at most 3,600) is recorded as "could not be asked" and the run goes
+  on. Python cannot stop it, so it runs on a daemon thread, at most four per
+  plugin at once, after which new calls to that plugin are refused without being
+  made: what a hung plugin costs is a few threads, no longer every Get. An image's
+  dimensions must be positive whole numbers, its text at most 2,000 characters
+  and a preview within `preview_max_bytes`, or the answer is a fault. Against a
+  well-behaved or merely slow plugin this is the boundary; against a malicious one
+  it is not, since it can start threads of its own in the same process, which is
+  the reason the ceiling is a sanity bound and not a security one.
 - **Arrt decides** a work's identity, its rights record, duplicates, review,
   quality, spending and storage. A plugin answers "what images exist, and where".
   Since interface 1.2 a plugin is handed a directory of its own under

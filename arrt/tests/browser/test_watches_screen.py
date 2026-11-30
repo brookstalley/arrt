@@ -6,18 +6,22 @@ as the app's lifespan does on its thread. What a Watch finds is said to be a
 Watch's on its Get, and an overdue Watch reaches the status indicator and Status.
 """
 
+import re
 from decimal import Decimal
 
-import httpx
 import pytest
 
+from arrt import clock as ambient
 from arrt.library.discovery.openrouter import KeyStatus
-from arrt.persistence.discovery_records import InitiatedBy
+from arrt.library.services.discovery import SpendTotal
+from arrt.persistence.discovery_records import CostStatus, InitiatedBy, SpendCategory
 
 pytest.importorskip(
     "playwright.sync_api",
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
+
+from playwright.sync_api import expect
 
 WORDS = "new abstract expressionist paintings in museum collections"
 
@@ -29,7 +33,7 @@ def panel_of(ui, watch_id: str):
 def test_a_watch_written_here_is_listed_with_its_sentence_and_its_controls(ui, services):
     ui.open("#watches")
     ui.page.wait_for_selector(".new-watch")
-    assert ui.page.locator(".page-facts").inner_text() == "No Watches yet."
+    expect(ui.page.locator(".page-facts")).to_have_text("No Watches yet.", use_inner_text=True)
 
     ui.page.locator("#new-watch-words").fill(WORDS)
     ui.page.locator("#new-watch-cadence").select_option("weekly")
@@ -39,10 +43,19 @@ def test_a_watch_written_here_is_listed_with_its_sentence_and_its_controls(ui, s
     [watch] = services.watches.list()
     assert (watch.intent_text, watch.cadence, watch.created_by) == (WORDS, "weekly", InitiatedBy.WEB_UI)
     panel = panel_of(ui, watch.id)
-    assert panel.locator("h2").inner_text() == WORDS
-    assert panel.locator(".watch-standing").inner_text() == "Not run yet: it runs at the next pass."
-    assert panel.locator(f"#watch-{watch.id}-cadence").input_value() == "weekly"
-    assert ui.page.locator(".page-facts").inner_text() == "1 Watch, 1 on."
+    expect(panel.locator("h2")).to_have_text(WORDS, use_inner_text=True)
+    expect(panel.locator(".watch-standing")).to_have_text("Not run yet: it runs at the next pass.", use_inner_text=True)
+    expect(panel.locator(f"#watch-{watch.id}-cadence")).to_have_value("weekly")
+    expect(ui.page.locator(".page-facts")).to_have_text("1 Watch, 1 on.", use_inner_text=True)
+
+
+def test_a_watch_s_words_are_described_as_asked_of_ask_and_never_of_discover(ui):
+    """The page Ask was called Discover until 2026-10-02; its help must not say so any more."""
+    ui.open("#watches")
+    ui.page.wait_for_selector(".new-watch")
+
+    expect(ui.view).to_contain_text("as you would put it to Ask", use_inner_text=True)
+    expect(ui.view).not_to_contain_text("Discover", use_inner_text=True)
 
 
 def test_a_watch_refused_while_unattended_work_is_off_says_so_and_points_to_general(ui, services):
@@ -52,10 +65,12 @@ def test_a_watch_refused_while_unattended_work_is_off_says_so_and_points_to_gene
     ui.open("#watches")
     ui.page.wait_for_selector("section.watch")
 
-    assert panel_of(ui, watch.id).locator(".watch-standing").inner_text() == (
-        "Not run: unattended work is off in Settings › General."
+    expect(panel_of(ui, watch.id).locator(".watch-standing")).to_have_text(
+        "Not run: unattended work is off in Settings › General.", use_inner_text=True
     )
-    assert ui.page.locator(".unattended-standing").inner_text() == "Unattended work is off, so nothing runs with nobody watching."
+    expect(ui.page.locator(".unattended-standing")).to_have_text(
+        "Unattended work is off, so nothing runs with nobody watching.", use_inner_text=True
+    )
     ui.page.locator(".watches-standing a").click()
     ui.page.wait_for_selector("#setting-unattended_work")
 
@@ -76,23 +91,29 @@ def test_switching_a_watch_off_applies_at_once_and_a_refused_cap_returns_to_what
     cap.press("Enter")
     said = ui.said_beside(cap)
     assert "cannot be more than it; got $3.00" in said, "the allowance is $0.00, so any cap is refused, in the server's words"
-    assert cap.input_value() == ""
+    expect(cap).to_have_value("")
     assert services.watches.get(watch.id).monthly_cap_usd is None
 
 
-def test_removing_a_watch_asks_first_and_a_no_keeps_it(ui, services):
+def test_forgetting_a_watch_asks_first_and_a_no_keeps_it(ui, services):
     watch = services.watches.create(intent_text=WORDS, surface=InitiatedBy.WEB_UI)
     ui.open("#watches")
     ui.page.wait_for_selector("section.watch")
 
-    panel_of(ui, watch.id).locator("button", has_text="Remove…").click()
+    panel_of(ui, watch.id).locator("button", has_text="Forget…").click()
     dialog = ui.page.locator("dialog.confirm")
-    assert f"Remove the Watch “{WORDS}”?" in dialog.inner_text()
+    expect(dialog).to_contain_text(f"Forget the Watch “{WORDS}”?", use_inner_text=True)
     dialog.locator("button", has_text="Cancel").click()
+    # The No was received. A removal that went ahead anyway is a request in
+    # flight, which the page's own refresh follows: once the page has been
+    # quiet, the Watch's still being there is a Watch kept and not a removal
+    # yet to come.
+    expect(dialog).to_be_hidden()
+    ui.page.wait_for_load_state("networkidle")
     assert [kept.id for kept in services.watches.list()] == [watch.id]
 
-    panel_of(ui, watch.id).locator("button", has_text="Remove…").click()
-    ui.page.locator("dialog.confirm button", has_text="Remove").click()
+    panel_of(ui, watch.id).locator("button", has_text="Forget…").click()
+    ui.page.locator("dialog.confirm button", has_text="Forget").click()
     ui.page.wait_for_selector(".empty")
     assert services.watches.list() == []
 
@@ -115,28 +136,31 @@ class TestWithAModelKey:
         ui.page.wait_for_selector("section.watch")
         panel_of(ui, watch.id).locator(".watch-last-run a").click()
         ui.page.wait_for_selector(".found-by-watch")
-        assert ui.page.locator("h1").inner_text() == WORDS
-        assert ui.page.locator(".found-by-watch").inner_text().startswith("Found by one of your Watches, with nobody watching.")
+        expect(ui.page.locator("h1")).to_have_text(WORDS, use_inner_text=True)
+        expect(ui.page.locator(".found-by-watch")).to_have_text(
+            re.compile("^" + re.escape("Found by one of your Watches, with nobody watching.")), use_inner_text=True
+        )
 
         ui.open(f"#review/{run_id}")
         ui.page.wait_for_selector(".found-by-watch")
 
         ui.open("#queue")
         ui.page.wait_for_selector("h1")
-        assert "Get from a Watch" in ui.page.locator("#view").inner_text()
+        expect(ui.view).to_contain_text("Get from a Watch", use_inner_text=True)
 
         ui.open(f"#get/{asked.id}")
         ui.page.wait_for_selector("h1")
-        assert ui.page.locator("h1").inner_text() == "something a person asked"
-        assert ui.page.locator(".found-by-watch").count() == 0
+        expect(ui.page.locator("h1")).to_have_text("something a person asked", use_inner_text=True)
+        expect(ui.page.locator(".found-by-watch")).to_have_count(0)
 
 
-def an_overdue_reading(health: dict) -> dict:
-    return health | {"watches": {"overdue": [WORDS], "allowance_spent": False}}
-
-
-def test_an_overdue_watch_is_named_on_the_status_indicator_and_on_status(ui, server_url):
-    ui.serve("**/api/health", [an_overdue_reading(httpx.get(f"{server_url}/api/health", timeout=30).json())])
+def test_an_overdue_watch_is_named_on_the_status_indicator_and_on_status(ui, a_health_reading):
+    # Built with the Watch overdue, so the answer's `troubles` (what the
+    # indicator says) carry it as the server's would. It was the real server's
+    # answer with `watches` swapped in, whose troubles still said nothing of it.
+    reading = a_health_reading(watches={"overdue": [WORDS], "allowance_spent": False})
+    assert [trouble["about"] for trouble in reading["troubles"]] == ["watch"]
+    ui.serve("**/api/health", [reading])
     ui.open("#watches")
 
     indicator = ui.page.locator("#status")
@@ -145,7 +169,9 @@ def test_an_overdue_watch_is_named_on_the_status_indicator_and_on_status(ui, ser
 
     ui.open("#health")
     ui.page.wait_for_selector(".watches-reading")
-    assert ui.page.locator(".watches-reading .fault").inner_text().startswith(f"“{WORDS}” is overdue")
+    expect(ui.page.locator(".watches-reading .fault")).to_have_text(
+        re.compile("^" + re.escape(f"“{WORDS}” is overdue")), use_inner_text=True
+    )
 
 
 def test_with_nothing_overdue_the_indicator_says_nothing_of_watches(ui, services):
@@ -154,3 +180,49 @@ def test_with_nothing_overdue_the_indicator_says_nothing_of_watches(ui, services
     ui.page.wait_for_function("document.querySelector('#status').dataset.state !== undefined")
 
     assert "Watch" not in ui.page.locator("#status").evaluate("(n) => n.textContent")
+
+
+def _spent_with_one_unknown(services, *, initiated_by, watch_id=None):
+    """A run that was billed $0.0213 and made one call whose cost is unknown, as the ledger records them."""
+    run = services.discovery.start_discovery_run(intent_text=WORDS, initiated_by=initiated_by, watch_id=watch_id)
+    now = ambient.now()
+    services.discovery.record_spend(
+        category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("0.0213"), discovery_run_id=run.id, model_id="m", at=now
+    )
+    services.discovery.record_spend(
+        category=SpendCategory.DISCOVERY_TOKENS,
+        cost_usd=Decimal(0),
+        discovery_run_id=run.id,
+        model_id="m",
+        at=now,
+        cost_status=CostStatus.UNKNOWN,
+    )
+    return SpendTotal(cost_usd=Decimal("0.0213"), unknown_calls=1).words
+
+
+def test_what_a_watch_spent_is_the_servers_words_and_says_at_least_for_a_cost_unknown(ui, services):
+    """The Watch's line shows its `summary` (`SpendTotal.words`), never `$${spent_usd}` formatted here.
+
+    Red before: the line read "$0.02 spent of $0.00." for a month with a call
+    whose cost is unknown, a figure the server says is only a floor.
+    """
+    watch = services.watches.create(intent_text=WORDS, surface=InitiatedBy.WEB_UI)
+    said = _spent_with_one_unknown(services, initiated_by=InitiatedBy.UNATTENDED, watch_id=watch.id)
+
+    ui.open("#watches")
+    ui.page.wait_for_selector("section.watch")
+
+    assert said == "at least $0.0213, and 1 call whose cost is unknown"
+    expect(panel_of(ui, watch.id).locator(".watch-spend")).to_have_text(f"Spent {said}, of $0.00.", use_inner_text=True)
+
+
+def test_what_unattended_work_spent_on_general_is_the_servers_words_and_says_at_least(ui, services):
+    """General's spend line shows the allowance's `summary`, never `$${spent_usd}` formatted there."""
+    said = _spent_with_one_unknown(services, initiated_by=InitiatedBy.UNATTENDED)
+
+    ui.open("#general")
+    ui.page.wait_for_selector(".unattended-spend")
+
+    expect(ui.page.locator(".unattended-spend")).to_have_text(
+        f"Spent this month: {said}, of a $0.00 allowance; $0.00 left.", use_inner_text=True
+    )

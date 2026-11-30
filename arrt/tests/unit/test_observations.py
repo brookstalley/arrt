@@ -64,7 +64,7 @@ def test_the_singular_is_only_ever_reachable_in_seconds():
 
 
 def test_a_document_stamped_ahead_of_this_clock_says_so():
-    """Two planes whose clocks disagree is the quiet fault this surface states.
+    """A server and a Player whose clocks disagree is the quiet fault this surface states.
 
     Folded into zero it reads as "just now" — the most reassuring possible
     rendering of a machine that does not agree with this one about what time it
@@ -98,7 +98,7 @@ class TestWhatObserveFinds:
         """Nothing has ever run is normal; a file that will not parse is a fault.
 
         Collapsing them hides the second behind the first, which on this surface
-        means an operator reads a corrupt heartbeat as a plane that has not
+        means an operator reads a corrupt heartbeat as a Player that has not
         started yet.
         """
         path = tmp_path / "broken.json"
@@ -155,10 +155,28 @@ class TestWhatObserveFinds:
 
         assert observations.observe(path, key="reported_at").at is None
 
+    @pytest.mark.parametrize(
+        "document",
+        [None, b"{not json at all", b"[1, 2, 3]", b'{"reported_at": 1754400000}'],
+        ids=["absent", "unreadable", "not-an-object", "no-timestamp"],
+    )
+    def test_a_reading_with_nothing_to_age_never_reads_the_clock(self, tmp_path, the_moment_is, document):
+        """Its answer depends on the file alone, which is what lets a test of one be reused from the runner's cache."""
+
+        def no_clock() -> datetime:
+            raise AssertionError("the clock was read for a reading with nothing to age")
+
+        the_moment_is(no_clock)
+        path = tmp_path / "doc.json"
+        if document is not None:
+            path.write_bytes(document)
+
+        assert observations.observe(path, key="reported_at").age_seconds is None
+
     def test_a_naive_timestamp_is_read_as_utc(self, tmp_path):
         """The alternative makes the reported age wrong by the machine's offset.
 
-        Wrong quietly: a plane that last reported an hour ago reads as current on
+        Wrong quietly: a Player that last reported an hour ago reads as current on
         a machine seven zones over, which is the panel confidently saying the one
         thing it exists to disprove.
         """
@@ -171,6 +189,11 @@ class TestWhatObserveFinds:
         assert seen.age_seconds == 0
 
 
+#: The moment the readings below are taken at, passed in rather than read from
+#: the clock, so each test depends on its files alone.
+NOW = datetime(2026, 8, 5, 12, 0, tzinfo=UTC)
+
+
 class TestTheTwoReadings:
     """Both callers share the parse and differ only in filename, key and sentence."""
 
@@ -178,14 +201,14 @@ class TestTheTwoReadings:
         """A receipt spelling the other one's key is a reading that never ages.
 
         Both ends of the backup's contract are ours, unlike the heartbeat's, so
-        this cannot drift across planes — but it can drift across chunks, and the
-        reader shipped a chunk before the writer.
+        this cannot drift between the server and a Player — but reader and writer can
+        drift apart if one ships without the other.
         """
-        stamped = json.dumps({"reported_at": datetime.now(UTC).isoformat()})
+        stamped = json.dumps({"reported_at": NOW.isoformat()})
         path = tmp_path / backup.BACKUP_RECEIPT_FILENAME
         path.write_text(stamped, encoding="utf-8")
 
-        reading = backup.read(path)
+        reading = backup.read(path, now=NOW)
 
         assert reading.completed_at is None
         assert backup.COMPLETED_AT_KEY in reading.problem
@@ -193,20 +216,33 @@ class TestTheTwoReadings:
     def test_a_stale_backup_is_stated_in_days(self, tmp_path):
         path = tmp_path / backup.BACKUP_RECEIPT_FILENAME
         path.write_text(
-            json.dumps({"completed_at": (datetime.now(UTC) - timedelta(days=6)).isoformat()}),
+            json.dumps({"completed_at": (NOW - timedelta(days=6)).isoformat()}),
             encoding="utf-8",
         )
 
-        assert "6 days ago" in backup.read(path).describe()
+        assert "6 days ago" in backup.read(path, now=NOW).describe()
 
     def test_a_stale_heartbeat_is_stated_in_days_too(self, tmp_path):
         path = heartbeat.heartbeat_path_in(tmp_path, "a-wall")
         path.write_text(
-            json.dumps({"reported_at": (datetime.now(UTC) - timedelta(days=4)).isoformat()}),
+            json.dumps({"reported_at": (NOW - timedelta(days=4)).isoformat()}),
             encoding="utf-8",
         )
 
-        assert "4 days ago" in heartbeat.read(path).describe()
+        assert "4 days ago" in heartbeat.read(path, now=NOW).describe()
+
+    def test_a_heartbeat_is_said_to_come_from_the_walls_player(self, tmp_path):
+        """What reports is a Player; "the display plane" named an architecture this server no longer has."""
+        path = heartbeat.heartbeat_path_in(tmp_path, "a-wall")
+        absent = heartbeat.read(path, now=NOW).describe()
+        path.write_text(json.dumps({"reported_at": (NOW - timedelta(minutes=3)).isoformat()}), encoding="utf-8")
+        present = heartbeat.read(path, now=NOW).describe()
+
+        # Absent, it names no Player as "this wall's": the file cannot say the
+        # wall has one, and a wall no Player shows has none to have not reported.
+        assert absent == f"No heartbeat file exists at {path}; no Player has reported for this wall yet."
+        assert present == "This wall's Player last reported 3 minutes ago."
+        assert not any("plane" in sentence for sentence in (absent, present))
 
     @pytest.mark.parametrize("reading", [heartbeat, backup])
     def test_neither_reading_ever_states_a_verdict(self, reading, tmp_path):
@@ -217,12 +253,12 @@ class TestTheTwoReadings:
         may simply be young is how a health surface starts lying.
         """
         path = tmp_path / "doc.json"
-        sentences = [reading.read(path).describe()]
+        sentences = [reading.read(path, now=NOW).describe()]
         path.write_text("{broken", encoding="utf-8")
-        sentences.append(reading.read(path).describe())
+        sentences.append(reading.read(path, now=NOW).describe())
         key = heartbeat.REPORTED_AT_KEY if reading is heartbeat else backup.COMPLETED_AT_KEY
-        path.write_text(json.dumps({key: datetime.now(UTC).isoformat()}), encoding="utf-8")
-        sentences.append(reading.read(path).describe())
+        path.write_text(json.dumps({key: NOW.isoformat()}), encoding="utf-8")
+        sentences.append(reading.read(path, now=NOW).describe())
 
         for sentence in sentences:
             lowered = sentence.lower()

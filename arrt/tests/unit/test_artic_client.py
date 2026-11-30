@@ -209,9 +209,8 @@ def test_the_public_domain_flag_becomes_a_rights_status_that_distinguishes_false
 def test_a_zero_scored_result_is_dropped_because_it_matched_no_term():
     """The behaviour is unchanged; the reason it was worth having is not.
 
-    Named for a garbage query until 2026-08-04, when the live API stopped
-    returning zero scores for one — so this no longer guards that case and the
-    identity comparison is what does. It is kept because the claim still holds
+    Named for a garbage query, which the live API no longer scores zero — so this
+    no longer guards that case and the identity comparison is what does. It is kept because the claim still holds
     on its own terms: a record matching no term cannot be the work.
     """
     found = _client(_serving(ZERO_SCORED, AMERICAN_GOTHIC)).find_images(ImageQuery(title="American Gothic"))
@@ -411,8 +410,8 @@ def test_the_response_the_findings_recorded_parses_field_for_field():
     ]
 
 
-#: The single-object response, as `GET /artworks/91194?fields=id,image_id` really
-#: returns it — `data` is one object rather than a list, and `config` carries the
+#: The single-object response, as `GET /artworks/91194` really returns it (cut to
+#: the fields this reads) — `data` is one object rather than a list, and `config` carries the
 #: IIIF base the same way the search envelope does. Measured 2026-08-04 against
 #: the live API for Brancusi's *Golden Bird*.
 GOLDEN_BIRD_OBJECT = {
@@ -446,7 +445,12 @@ class TestReadingAnObjectsImageService:
 
         assert target == FetchLocator.tiles("https://www.artic.edu/iiif/2/c8024369-fa0a-6438-0072-f9b9929a800b")
 
-    def test_the_object_is_asked_for_by_id_and_only_for_what_is_needed(self):
+    def test_the_object_is_asked_for_by_id_and_whole(self):
+        """Whole, because what this GET returns is what Heresay is told of the object (owner, 2026-11-26).
+
+        This asserted `fields=id,image_id` until then; the projection made the
+        told record two ids and a licence block.
+        """
         captured: list[httpx.Request] = []
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -456,7 +460,7 @@ class TestReadingAnObjectsImageService:
         _reader(handler).read("https://www.artic.edu/artworks/91194/golden-bird")
 
         assert captured[0].url.path == "/api/v1/artworks/91194"
-        assert captured[0].url.params["fields"] == "id,image_id"
+        assert captured[0].url.query == b""
 
     def test_the_museum_identifies_the_caller_on_this_call_too(self):
         """The API asks callers to say who they are; a new call must not forget."""

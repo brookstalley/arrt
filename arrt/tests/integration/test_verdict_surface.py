@@ -55,7 +55,9 @@ def museum() -> FakeFinder:
 
 
 @pytest.fixture
-def services(store, discovery_store, wall_settings, thumbnail_settings, settings, engine, museum) -> Services:
+def services(
+    store, discovery_store, wall_settings, thumbnail_settings, settings, engine, museum, shared_clock, shared_ids
+) -> Services:
     engine.result = WorkList(works=(a_work("The Elephants"),))
     return Services.bind(
         catalogue=store,
@@ -66,6 +68,8 @@ def services(store, discovery_store, wall_settings, thumbnail_settings, settings
         engine=engine,
         discovery_settings=settings.discovery_settings,
         sources=a_roster(museum),
+        now=shared_clock,
+        mint_id=shared_ids,
     )
 
 
@@ -128,7 +132,7 @@ async def test_acceptance_promotes_every_scan_into_a_source_with_the_chosen_one_
 
     Read through the service for the sources themselves, because no action on
     the catalogue tool returns them — acquisition is their only consumer so far,
-    and inventing a reader here would be this chunk widening a different tool's
+    and inventing a reader here would widen a different tool's
     contract. What the surface is asked for is the fact it does publish: the
     artwork exists and is the one this candidate became.
     """

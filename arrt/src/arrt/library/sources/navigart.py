@@ -49,6 +49,7 @@ from arrt.library.sources import (
     ImageQueryUnanswerable,
     ImageSearchFailure,
     ItemId,
+    OutgoingRequest,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -56,6 +57,7 @@ from arrt.library.sources import (
     SourceContext,
     SourceParts,
     SourcePlugin,
+    TellFetch,
 )
 
 log = logging.getLogger(__name__)
@@ -514,12 +516,14 @@ class NavigartFinder:
         try:
             image = _image(ua)
         except _NotTheShape:
-            return _unexpected(where)
+            _unexpected(where)
+            return None
         if image is None:
             return None
         title = _title(record)
         if title is None:
-            return _unexpected(where)
+            _unexpected(where)
+            return None
         return FoundImage(
             url=url,
             provider=PROVIDER,
@@ -575,13 +579,33 @@ def _create(context: SourceContext) -> SourceParts:
     no way to find a work, so it offers its reader alone and is not listed as
     an image source; the rows it found before still read.
     """
-    reader = NavigartReader(user_agent=context.user_agent)
+    # Both parts on the host's transport, so whatever this plugin reads is told
+    # as its label says (`tells`).
+    reader = NavigartReader(user_agent=context.user_agent, transport=context.transport)
     if context.registry is None:
         return SourceParts(reader=reader)
-    finder = NavigartFinder(user_agent=context.user_agent, registry=context.registry, preview_max_bytes=context.preview_max_bytes)
+    finder = NavigartFinder(
+        user_agent=context.user_agent,
+        registry=context.registry,
+        transport=context.transport,
+        preview_max_bytes=context.preview_max_bytes,
+    )
     return SourceParts(finder=finder, reader=reader)
+
+
+def tells(request: OutgoingRequest) -> TellFetch | None:
+    """Which requests Heresay is told of: one artwork's record, and nothing else.
+
+    **A GET of the API's record of one artwork** is the vault's own (`world`):
+    its address names the vault and the artwork, and none of the words a
+    curator or a run supplied. This plugin searches nothing (it finds a work
+    through its Wikidata item), and its images are not text.
+    """
+    if request.method != "GET" or not request.url.startswith(f"https://{_API_HOST}/"):
+        return None
+    return TellFetch(audience="world") if artwork(request.url) is not None else None
 
 
 #: What the `navigart` entry point names. Written for interface major 1 as a
 #: literal, as a plugin outside this repository would write it.
-PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims)
+PLUGIN: Final[SourcePlugin] = SourcePlugin(api_major=1, create=_create, claims=claims, tells=tells)

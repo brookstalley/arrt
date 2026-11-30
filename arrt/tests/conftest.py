@@ -8,21 +8,27 @@ application that fails every request in production.
 """
 
 import logging
-import random
 import struct
 import threading
 import time
-import uuid
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
+from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Final
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
 
+import player_e2e_header
 import pytest
-from fakes import FakeEngine, FakeReader
+from fakes import FakeEngine, FakeReader, Ticking, counted_ids, open_catalogue, pinned_sources
 from fault_guard import FaultRecords
 from feed_guard import checked as feed_checked
+from fixed_instant import AT_A_FIXED_INSTANT_MARKER, fixed_instant
 from langchain_core.language_models import BaseChatModel
+from large_corpus import _LARGE_CORPUS_SEED, _LARGE_CORPUS_SIZE
+from large_corpus import read as read_corpus
 from PIL import Image
+from report_guard import NO_PLAYER_REPORTS_MARKER, ReportsForNoPlayer
 from serving import bound_the_suites_requests, serve
 
 from arrt.app import create_app
@@ -61,7 +67,7 @@ from arrt.library.discovery.dedup import work_dedup_key
 from arrt.library.discovery.openrouter import KeyStatus
 from arrt.library.facade import LibraryFacade
 from arrt.library.registry import Registry
-from arrt.library.services.catalogue import CatalogueService
+from arrt.library.services.catalogue import CatalogueService, machine_now
 from arrt.library.services.discovery import DiscoveryService
 from arrt.library.services.look import LOOK_THREAD_NAME
 from arrt.library.services.runner import RUN_THREAD_NAME, DiscoveryRunner
@@ -75,7 +81,6 @@ from arrt.persistence.kept import KeptAnswers
 from arrt.persistence.migrations import DEFAULT_WALL_NAME
 from arrt.persistence.records import (
     AcquisitionMethod,
-    Artist,
     Artwork,
     FacetDerivation,
     FetchStatus,
@@ -84,11 +89,20 @@ from arrt.persistence.records import (
     RightsStatus,
     SourceClass,
     VocabularyKind,
+    WorkFacet,
 )
 from arrt.persistence.sqlite import SqliteCatalogue
 from arrt.persistence.sqlite_discovery import SqliteDiscovery
-from arrt.programming import display as display_module
+from arrt.programming import feeds as feeds_module
 from arrt.programming.display import DisplayService, DisplaySettings
+
+if TYPE_CHECKING:
+    # Named only for the fixtures' types; the fixtures import what they run, so
+    # a test that never asks for them does not depend on Heresay's modules.
+    from arrt.library.heresay.sender import SenderStatus
+    from arrt.persistence.heresay_outbox import Outbox
+# prawduct:allow prawduct/test-scope -- every test runs the autouse report guard, which wraps these writers
+from arrt.programming.reports import Reports
 from arrt.services.container import Services
 
 _SEEDED_TITLES = ("I Saw the Figure 5 in Gold", "Nighthawks", "The Persistence of Memory")
@@ -99,8 +113,129 @@ def pytest_configure(config: pytest.Config) -> None:
 
     A hook rather than a fixture, so it holds in every xdist worker from the
     first test, including a module-scoped server's first request.
+
+    Also names `uncacheable`, testament's marker for a test whose result is
+    never reused from its cache: a runner registers it itself, and a run here
+    does not.
     """
     bound_the_suites_requests()
+    config.addinivalue_line("markers", "uncacheable(why): never reuse this test's result from testament's cache")
+    config.addinivalue_line(
+        "markers",
+        f"{AT_A_FIXED_INSTANT_MARKER}(instant): a browser test whose assertion reads a date or an age: the services' clock "
+        "starts at the instant and the page's Date is fixed at it (`fixed_instant.py`)",
+    )
+    config.addinivalue_line(
+        "markers",
+        f"{NO_PLAYER_REPORTS_MARKER}(why): the test keeps a wall's report while no Player shows the wall, on purpose "
+        "(`reports_only_where_a_player_shows`)",
+    )
+
+
+# -- the real-Player test, said by name on every run (`player_e2e_header.py`) --------------
+#
+# Under `-n auto` pytest prints no deselected count, so without these the default suite's
+# leaving the test out would be silent. Public hooks only: the header says where the test
+# runs; what this run did with it is read from what was collected and deselected, and, under
+# xdist, handed from each worker to the controller in `workeroutput`.
+
+_PLAYER_E2E_SEEN = pytest.StashKey[list[dict[str, bool]]]()
+_PLAYER_E2E_DESELECTED = pytest.StashKey[list[str]]()
+
+
+def pytest_report_header(config: pytest.Config) -> str:
+    """Where the real-Player test runs, and how to run it by hand: true of every run."""
+    return player_e2e_header.WHERE
+
+
+def pytest_deselected(items: Sequence[pytest.Item]) -> None:
+    for item in items:
+        item.config.stash.setdefault(_PLAYER_E2E_DESELECTED, []).append(str(item.path))
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    config = session.config
+    seen = player_e2e_header.seen((item.path for item in session.items), config.stash.get(_PLAYER_E2E_DESELECTED, []))
+    config.stash.setdefault(_PLAYER_E2E_SEEN, []).append(seen)
+    workeroutput = getattr(config, "workeroutput", None)  # set on an xdist worker, and only there
+    if isinstance(workeroutput, dict):
+        workeroutput[player_e2e_header.KEY] = seen
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node: object, error: object) -> None:
+    """An xdist worker's view of the collection, received by the controller."""
+    config = getattr(node, "config", None)
+    seen = getattr(node, "workeroutput", {}).get(player_e2e_header.KEY)
+    if isinstance(config, pytest.Config) and isinstance(seen, dict):
+        config.stash.setdefault(_PLAYER_E2E_SEEN, []).append(seen)
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, config: pytest.Config) -> None:
+    """What this run did with the real-Player test, in one line of its own wording for each case."""
+    seen = config.stash.get(_PLAYER_E2E_SEEN, [])
+    terminalreporter.write_line(player_e2e_header.after_collection(player_e2e_header.merged(seen) if seen else None))
+
+
+# A suite's reads of the clock and the random source go to one owner (`arrt/clock.py`),
+# and the owner answers from `fakes.pinned_sources` for every test. Production code then
+# makes no ambient read under test, so what a test returns is a function of what the test
+# does, and testament can reuse a result it has already seen.
+# prawduct:allow prawduct/test-scope -- arrt.clock imports only the standard library, so no dependency is added
+@pytest.fixture(scope="session", autouse=True)
+def _the_suites_ambient_reads() -> Iterator[None]:
+    """Install the pinned owner before any module-scoped fixture builds a service, and lift it at the end."""
+    from arrt import clock as ambient
+
+    previous = ambient.install(pinned_sources(outside_a_test=True))
+    yield
+    ambient.install(previous)
+
+
+# prawduct:allow prawduct/test-scope -- arrt.clock imports only the standard library, so no dependency is added
+@pytest.fixture(autouse=True)
+def _each_test_starts_its_ambient_reads_over(_the_suites_ambient_reads: None) -> Iterator[None]:
+    """Count the moments and the identities from the start in every test, so a test never depends on the one before it."""
+    from arrt import clock as ambient
+
+    previous = ambient.install(pinned_sources())
+    yield
+    ambient.install(previous)
+
+
+@pytest.fixture
+def the_sources_are() -> Iterator[Callable[..., None]]:
+    """Replace some of the owner's answers for the rest of the test (`the_sources_are(shuffler=f)`); the rest stay."""
+    from arrt import clock as ambient
+
+    original = ambient.current()
+
+    def replace_answers(**answers: Any) -> None:
+        ambient.install(replace(ambient.current(), **answers))
+
+    yield replace_answers
+    ambient.install(original)
+
+
+@pytest.fixture
+def the_moment_is() -> Iterator[Callable[[Callable[[], datetime]], None]]:
+    """Answer the moment from a function the test gives, for the rest of the test; the identities and the rest stay as they were.
+
+    For a test of how a service reads the clock: that it reads it once for one act, or
+    that two acts a second apart are told apart. The function it passes is called for
+    every reading, so it can count them or move on at each.
+    """
+    from arrt import clock as ambient
+
+    original = ambient.current()
+
+    def move(now: Callable[[], datetime]) -> None:
+        # From what answers now, not from what answered when this test began, so a
+        # replacement made earlier through `the_sources_are` holds.
+        ambient.install(replace(ambient.current(), now=now))
+
+    yield move
+    ambient.install(original)
 
 
 @pytest.fixture(autouse=True)
@@ -154,10 +289,58 @@ def seeded_titles() -> tuple[str, ...]:
     return _SEEDED_TITLES
 
 
+#: The browser suite's tests, which keep the machine's clock (`shared_clock`).
+_BROWSER_TESTS: Final = Path(__file__).parent / "browser"
+
+
 @pytest.fixture
-def catalogue_file(tmp_path) -> Iterator[SqliteDurableStore]:
+def shared_clock(
+    request: pytest.FixtureRequest, the_moment_is: Callable[[Callable[[], datetime]], None]
+) -> Callable[[], datetime]:
+    """The one clock every service the shared fixtures build reads: `fakes.Ticking`, from a fixed instant.
+
+    A test that reads no other clock then reads the same instants on every run,
+    and the test runner can reuse its result. A test that writes what a service
+    compares with its own clock (a report's `reported_at`, a moment something
+    happened) takes this fixture and reads it, never `datetime.now()`; one that
+    needs time to pass calls `advance` on it.
+
+    **The browser suite keeps the machine's clock** unless the test says otherwise.
+    Its page reads the browser's own (`Date.now`) against the server's instants, so
+    a clock fixed on the server alone would put every age a screen shows months
+    out. A test whose assertion reads a date or an age carries
+    `@pytest.mark.at_a_fixed_instant(instant)`: this is then a `Ticking` from that
+    instant, and the `ui` fixture fixes the page's `Date` at it (`fixed_instant.py`).
+
+    **It is also the moment `arrt.clock` answers** for the rest of the test, so a
+    service handed this clock and code that reads the owner read one clock, and a
+    report a test writes is on the same time as the service that ages it. The one
+    exception is a browser test on the machine's clock, where the owner already
+    reads the machine (`arrt/tests/browser/conftest.py`).
+    """
+    if request.path.is_relative_to(_BROWSER_TESTS) and fixed_instant(request) is None:
+        return machine_now
+    instant = fixed_instant(request) if request.path.is_relative_to(_BROWSER_TESTS) else None
+    clock = Ticking() if instant is None else Ticking(start=instant)
+    the_moment_is(clock)
+    return clock
+
+
+@pytest.fixture
+def shared_ids() -> Callable[[], str]:
+    """The one source of every id a test's catalogue file and services mint: counted, so no two of them repeat.
+
+    One source rather than one each: a wall the file is opened with, a theme, a
+    Player and a staging file named for an id all draw from it, so no two records,
+    and no two files named after one, can be given the same id.
+    """
+    return counted_ids()
+
+
+@pytest.fixture
+def catalogue_file(tmp_path, shared_ids: Callable[[], str]) -> Iterator[SqliteDurableStore]:
     """An empty catalogue file, with every table both adapters read."""
-    opened = open_catalogue_file(tmp_path / "catalogue.sqlite")
+    opened = open_catalogue(tmp_path / "catalogue.sqlite", new_id=shared_ids)
     yield opened
     opened.close()
 
@@ -231,11 +414,35 @@ def wall_id(store: SqliteCatalogue) -> str:
     catalogue with no wall has nowhere to hang anything and every operation that
     changes a wall names one. Read back rather than remembered: the id is a UUID
     minted at open, and a test that invented one would be asserting against a
-    wall the plane does not have.
+    wall the server does not have.
     """
     walls = store.list_walls()
     assert len(walls) == 1, f"a freshly opened catalogue should have exactly one wall, found {len(walls)}"
     return walls[0].id
+
+
+@pytest.fixture
+def a_player_shows_the_wall(services: Services, wall_id: str, shared_clock: Callable[[], datetime]):
+    """A Player, with a token, on the catalogue's wall: what a test needs before it writes a report for that wall.
+
+    A report for a wall is what the wall's Player sends, and a Player reports only with a token
+    (one with none is `no_token` whatever it reports: `player_state.py`), so a wall nobody shows
+    has nothing to report. A test that writes reports through `display.record_heartbeat` asks
+    for this first; one about a wall with no Player, or a Player in setup, builds that itself.
+    The Player is set up all the way: token issued, wall placed on its output, and it has
+    reported that output.
+    """
+    client = services.clients.add_client(name="Hall Pi")
+    services.access.issue(client.id)
+    services.clients.assign_wall(wall_id, client_id=client.id, output="hdmi-a-1")
+    services.clients.record_heartbeat(
+        client.id,
+        {
+            "reported_at": shared_clock().isoformat(),
+            "outputs": [{"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}],
+        },
+    )
+    return client
 
 
 @pytest.fixture
@@ -326,16 +533,29 @@ def engine() -> FakeEngine:
     return FakeEngine()
 
 
+#: The moment every kept answer is written and read at, in a test that moves no
+#: clock of its own. An answer is kept for minutes or hours and a test lasts
+#: seconds, so a fixed moment answers as the real clock would, and a test that
+#: reads no clock can be reused from the test runner's cache.
+KEPT_AT: Final[float] = datetime(2026, 1, 1, tzinfo=UTC).timestamp()
+
+
 @pytest.fixture
-def kept(settings: Settings) -> Iterator[KeptAnswers]:
+def kept_clock() -> Callable[[], float]:
+    """The clock the kept answers file ages by, for a test that opens the file again as a restart would."""
+    return lambda: KEPT_AT
+
+
+@pytest.fixture
+def kept(settings: Settings, kept_clock: Callable[[], float]) -> Iterator[KeptAnswers]:
     """The kept answers file, where the entry point opens it: under this test's own art root."""
-    answers = KeptAnswers(settings.kept_answers_path)
+    answers = KeptAnswers(settings.kept_answers_path, clock=kept_clock)
     yield answers
     answers.close()
 
 
 @pytest.fixture
-def sources() -> SourceRoster:
+def sources(shared_clock: Callable[[], datetime]) -> SourceRoster:
     """The plugins the services are built over: the Art Institute's reader, with its real claims.
 
     A museum source records the object's page; the tile fetcher needs the image
@@ -345,7 +565,7 @@ def sources() -> SourceRoster:
     and without it every such fetch is a deployment fault before it reaches the
     code the test is about. A test that needs other plugins overrides this fixture.
     """
-    return SourceRoster.of(readers={"artic": (artic_claims, FakeReader())})
+    return SourceRoster.of(readers={"artic": (artic_claims, FakeReader())}, now=shared_clock)
 
 
 @pytest.fixture
@@ -361,8 +581,12 @@ def services(
     open_stream: StreamOpener | None,
     sources: SourceRoster,
     key_status: Callable[[], KeyStatus] | None,
+    shared_clock: Callable[[], datetime],
+    shared_ids: Callable[[], str],
+    heresay_outbox: Outbox | None,
+    heresay_sending: Callable[[], SenderStatus],
 ) -> Services:
-    """Every service, wired the way the entry point wires them."""
+    """Every service, wired the way the entry point wires them, over the one clock and id source (`shared_clock`)."""
     return Services.bind(
         catalogue=store,
         discovery=discovery_store,
@@ -381,7 +605,7 @@ def services(
         # about wiring, and one with hostile DNS could pass them for the wrong reason.
         #
         # Passed through the container rather than assigned onto the built service.
-        # It was `bound.acquisition._resolve = …` until 2026-08-04, and a private
+        # Not `bound.acquisition._resolve = …`: a private
         # attribute written from outside is a guard that disarms in silence: rename
         # it and every acquisition test starts resolving real hostnames again with
         # nothing failing to say so.
@@ -392,7 +616,29 @@ def services(
         sources=sources,
         key_status=key_status,
         monthly_budget_usd=settings.monthly_budget_usd,
+        heresay=heresay_outbox,
+        heresay_sending=heresay_sending,
+        now=shared_clock,
+        mint_id=shared_ids,
     )
+
+
+@pytest.fixture
+def heresay_outbox() -> Outbox | None:
+    """No queue of what Heresay is told, as most tests have: the health panel then states none.
+
+    A module about the health line overrides this with a scratch queue, and
+    `heresay_sending` with its sender's `status`.
+    """
+    return None
+
+
+@pytest.fixture
+def heresay_sending() -> Callable[[], SenderStatus]:
+    """Sending off, which is what a deployment is until the owner turns it on."""
+    from arrt.library.heresay.sender import OFF
+
+    return lambda: OFF
 
 
 @pytest.fixture
@@ -643,7 +889,7 @@ def propose(discovery: DiscoveryService, run: DiscoveryRun):
             proposed_title=title,
             rationale="The intent asked for Surrealism and this is its best-known example.",
             # The key every writer derives from the title and artist it stores,
-            # so a test that restarts the plane does not watch its rows re-keyed.
+            # so a test that restarts the server does not watch its rows re-keyed.
             work_dedup_key=dedup_key or work_dedup_key(title=title, artist=fields.get("proposed_artist")),
             **fields,
         )
@@ -652,13 +898,14 @@ def propose(discovery: DiscoveryService, run: DiscoveryRun):
 
 
 @pytest.fixture
-def add_image(discovery: DiscoveryService):
+def add_image(discovery: DiscoveryService, shared_ids: Callable[[], str]):
     """Record one image instance for a work, defaulting everything the test does not name."""
 
     def _add(work, *, url=None, confidence=0.9, **fields):
+
         return discovery.record_image(
             candidate_work_id=work.id,
-            url=url or f"https://museum.example/{uuid.uuid4()}",
+            url=url or f"https://museum.example/{shared_ids()}",
             provider="artic",
             source_class=SourceClass.INSTITUTIONAL,
             acquisition_method=AcquisitionMethod.DEZOOMIFY,
@@ -687,249 +934,108 @@ def resolved_work(discovery: DiscoveryService, propose, add_image):
 # empirical question, and the real collection cannot answer it: it holds tens of
 # works, where the two strategies are indistinguishable, and thousands is where
 # they diverge. This is a corpus at that scale, so the measurement has something
-# to run against.
-
-#: Fixed so a latency number measured today is comparable to one measured
-#: later against the same fixture. Arbitrary otherwise — the date it was written.
-_LARGE_CORPUS_SEED: Final = 20260812
-
-#: Thousands rather than hundreds, for the reason in the section comment above:
-#: this is the scale at which a full scan and an index stop looking alike.
-_LARGE_CORPUS_SIZE: Final = 4000
-
-# Given names and surnames drawn independently and recombined, the way the
-# interface prototype's own mock corpus builds its cast — broad enough that a
-# name never reads as a placeholder, narrow enough that the same surname
-# recurs, which is what makes an artist facet worth testing.
-_GIVEN_NAMES: Final = (
-    "Ada", "Bruno", "Celeste", "Dmitri", "Elin", "Fabien", "Greta", "Hugo",
-    "Ines", "Jasper", "Karin", "Lucien", "Mira", "Nils", "Odile", "Piet",
-    "Quilla", "Rune", "Sanne", "Tobias", "Ulla", "Viggo", "Wren", "Yusuf",
-    "Zofia", "Amara", "Emil", "Noor",
-)  # fmt: skip
-_SURNAMES: Final = (
-    "Aldery", "Bhatt", "Corvino", "Dessane", "Elmqvist", "Faron", "Grieve",
-    "Halloran", "Iversen", "Jannot", "Kestrel", "Lindqvist", "Marchetti",
-    "Novak", "Oyelaran", "Pemberton", "Quintana", "Rasmussen", "Sablon",
-    "Thorne", "Ueda", "Vasquez", "Whitlock", "Ximenes", "Yarrow", "Zeller",
-    "Ferreira", "Okonkwo", "Delacroix-Mbeki", "Sandoval", "Ravensworth",
-    "Ito", "Lindgren", "Achebe", "Bergstrom", "Cortez", "Dumitrescu", "Eriksen",
-)  # fmt: skip
-_NATIONALITIES: Final = (
-    "American", "French", "Dutch", "Italian", "Spanish", "German",
-    "Japanese", "British", "Mexican", "Brazilian", "Nigerian", "Danish",
-    "Polish", "Russian", "Indian", "Korean",
-)  # fmt: skip
-
-# Title fragments, recombined the same way — an opener drawn from `_OPENERS`
-# and a closer from `_CLOSERS`, with the closer parenthesised when the opener
-# ends in an open paren. Deliberately uneven lengths, so a corpus of these
-# is not a corpus of "Work 0001": some titles are one word, some run a clause.
-_OPENERS: Final = (
-    "Study for", "Interior with", "Nocturne in", "Approach to", "Field of",
-    "Notes on", "The Weight of", "Passage,", "Untitled (", "Variations on",
-    "Evening at", "Composition with", "Ground and", "After the", "Small",
-    "Late", "The Second", "Toward",
-)  # fmt: skip
-_CLOSERS: Final = (
-    "Red Ground", "Still Water", "Four Windows", "the Quarry", "Cold Light",
-    "a Folded Map", "Salt", "Blue Hour", "Two Figures", "the Harbour",
-    "Green Shade", "Dry Grass", "the Long Room", "Snow", "Iron", "Paper",
-    "the North Wall", "Amber",
-)  # fmt: skip
-
-# Movement -> (year range it was painted in, subjects it covers). A movement
-# implies an era and a set of plausible subjects, so generating them together
-# is what keeps a synthetic description from reading as "Colour Field, 1700s"
-# — a combination the real world does not offer either.
-_MOVEMENTS: Final = (
-    ("Baroque", (1600, 1750), ("Portrait", "Interior", "Figure", "Architecture", "Still life")),
-    ("Rococo", (1700, 1780), ("Portrait", "Interior", "Figure")),
-    ("Romanticism", (1800, 1850), ("Landscape", "Seascape", "Figure")),
-    ("Realism", (1840, 1880), ("Figure", "Interior", "Landscape")),
-    ("Impressionism", (1870, 1900), ("Landscape", "Seascape", "Interior", "Figure")),
-    ("Post-Impressionism", (1885, 1910), ("Landscape", "Still life", "Portrait")),
-    ("Art Nouveau", (1890, 1910), ("Portrait", "Architecture", "Figure")),
-    ("Expressionism", (1905, 1935), ("Figure", "Portrait", "Urban")),
-    ("Cubism", (1907, 1930), ("Still life", "Figure", "Portrait")),
-    ("Constructivism", (1913, 1935), ("Non-objective", "Architecture")),
-    ("Surrealism", (1924, 1965), ("Figure", "Landscape", "Interior")),
-    ("Abstract Expressionism", (1943, 1965), ("Non-objective",)),
-    ("Colour Field", (1950, 1970), ("Non-objective",)),
-    ("Pop Art", (1955, 1975), ("Urban", "Still life", "Portrait")),
-    ("Minimalism", (1960, 1975), ("Non-objective", "Architecture")),
-    ("Photorealism", (1968, 1985), ("Urban", "Portrait", "Interior")),
-    ("Street Art", (1980, 2010), ("Urban", "Figure")),
-)  # fmt: skip
-
-_MEDIA: Final = (
-    "Oil on canvas", "Oil on panel", "Gouache on paper", "Watercolor on paper",
-    "Tempera on panel", "Etching on paper", "Lithograph", "Acrylic on canvas",
-    "Ink and wash on paper", "Woodblock print", "Charcoal on paper",
-    "Mixed media on canvas",
-)  # fmt: skip
-
-# Places and clauses exist to make titles and descriptions DISTINCT, which is
-# the property the measurement this corpus serves actually turns on. An opener
-# crossed with a closer alone gives 324 combinations, so 4,000 works carried
-# 324 titles and every one of them was shared with about a dozen others. A full
-# scan pays for every row whatever it is asked and an index pays in proportion
-# to what matches, so the two only diverge where something selective can be
-# asked for — and that corpus offered nothing selective at all. It would have
-# looked like evidence and been none.
-#
-# Crossing in a place or a variant number takes distinct titles from 8.1% of
-# the corpus to 63.6%, and distinct descriptions to 90.5% (measured at the
-# defaults, 2026-08-12; the test module pins the property so this comment
-# cannot quietly stop being true). That is also the shape of a real catalogue:
-# mostly distinct titles, with families of variants sharing one.
-#
-# Individual words stay common on purpose — "Ground" is in a tenth of these
-# titles, and "Untitled" is in a comparable share of any real collection.
-_PLACES: Final = (
-    "Ostend", "Vallauris", "Skagen", "Arles", "Deia", "Hakone", "Cadaques",
-    "Anghiari", "Sintra", "Dungeness", "Marfa", "Roussillon", "Giverny",
-    "Zaanse", "Cassis", "Orta", "Kinsale", "Trieste", "Bruges", "Aalborg",
-    "Uzes", "Hydra", "Pienza", "Rye", "Whitby", "Nida", "Setubal", "Kotor",
-)  # fmt: skip
-
-_DESCRIPTION_CLAUSES: Final = (
-    "Acquired from the artist's estate.", "One of a set of four.",
-    "Exhibited once, then privately held.", "Painted from a preparatory drawing.",
-    "The artist's own frame survives.", "Signed on the reverse.",
-    "A second version hangs elsewhere.", "Left unvarnished.",
-    "Reworked some years after the first sitting.", "Never publicly shown.",
-    "Held in the same family since acquisition.", "Restored twice.",
-    "The only work of its size in the group.", "Titled by a later hand.",
-    "Companion to a lost pendant.", "Bears an unread collector's mark.",
-)  # fmt: skip
-
-#: Roman numerals for the variant-numbered titles, the way a real catalogue
-#: distinguishes works an artist gave the same name to.
-_NUMERALS: Final = ("II", "III", "IV", "V", "VI", "VII", "VIII", "IX")
+# to run against. It is frozen as data (`large_corpus.py`).
 
 
 def build_large_catalogue(
     service: CatalogueService, *, size: int = _LARGE_CORPUS_SIZE, seed: int = _LARGE_CORPUS_SEED
 ) -> Sequence[Artwork]:
-    """Seed `service` with `size` synthetic works over a Zipf-skewed artist pool.
+    """Seed `service` with the frozen corpus of `size` works over a Zipf-skewed artist pool.
 
-    Deterministic: every draw comes from `random.Random(seed)`, so the same
-    `seed` reproduces the same titles, artists and facet-ish text every time —
-    which is what makes a latency number measured against this corpus
-    comparable across runs. `seed` and `size` default to this module's
-    `_LARGE_CORPUS_SEED` (20260812) and `_LARGE_CORPUS_SIZE` (4000); the
-    session fixtures below use the defaults, and a test that wants a smaller,
-    faster corpus for its own purposes can pass a different `size` with the
-    same `seed`.
+    **Read from a file, with nothing drawn**: `tests/large_corpus.py` holds the generator and the
+    tables, and `tests/fixtures/large_corpus/<seed>-<size>.jsonl` the corpus it made, so the same
+    `seed` and `size` give the same titles, artists and facet-ish text every time, which is what
+    makes a latency number measured against it comparable across runs, and a test that reads it
+    reusable from testament's cache. **To rebuild it, or to have a size that has no file**, see that
+    module's docstring (`cd arrt && uv run python tests/large_corpus.py [size]`). The defaults are
+    `_LARGE_CORPUS_SEED` (20260812) and `_LARGE_CORPUS_SIZE` (4000); a test that wants a smaller,
+    faster corpus asks for one of the sizes that has a file.
 
-    Artists are drawn with `rng.random() ** 2` over a pool of `size // 8`
-    rather than uniformly, which clusters a couple of dozen artists at twenty
-    or more works apiece and leaves a long tail attributed once or twice —
-    "some shared artists, some rare ones", not the flat distribution a
-    uniform draw would give every one of them equal weight towards. (Checked
-    at the defaults on 2026-08-12: the busiest artist holds 168 of 3,917
-    attributed works, 28 artists hold 20 or more, and 10 hold exactly one.
-    These are illustrations of the shape, not a contract — the test below
-    pins the shape with loose bars, and any change to the draws made before
-    the artist draw shifts the random stream and moves every one of these
-    figures without changing what they illustrate.)
-    About one work in fifty is left unattributed, matching the real corpus's
-    own one-unattributed-among-few shape (see `seeded_service` above).
+    Artists are drawn with `rng.random() ** 2` over a pool of `size // 8` rather than uniformly,
+    which clusters a couple of dozen artists at twenty or more works apiece and leaves a long tail
+    attributed once or twice: "some shared artists, some rare ones", not the flat distribution a
+    uniform draw would give every one of them equal weight towards. (Checked at the defaults on
+    2026-08-12: the busiest artist holds 168 of 3,917 attributed works, 28 artists hold 20 or more,
+    and 10 hold exactly one. These are illustrations of the shape, not a contract: the tests pin
+    the shape with loose bars.) About one work in fifty is left unattributed, matching the real
+    corpus's own one-unattributed-among-few shape (see `seeded_service` above).
 
-    Facet-ish values a curator would filter on — movement, subject, medium,
-    date — go into `medium`, `date_created` and `description`, the columns that
-    already exist, **and since `WorkFacet` was built they are also written as
-    facets**, from the very same draws. Both, not one: `date_created` stays the
-    free-text evidence and the `era` facet is the lossy index beside it, which is
-    the arrangement `data-model.md` requires and the thing a test asserting
-    "selecting a movement narrows era" has to have real data behind.
+    Facet-ish values a curator would filter on (movement, subject, medium, date) go into `medium`,
+    `date_created` and `description`, the columns that already exist, **and they are also written
+    as facets**, from the very same values. Both, not one: `date_created` stays the free-text
+    evidence and the `era` facet is the lossy index beside it, which is the arrangement
+    `data-model.md` requires and the thing a test asserting "selecting a movement narrows era" has
+    to have real data behind.
 
-    **The draws are unchanged and in the same order**, so the seed still
-    reproduces the corpus the earlier measurements were taken against: the facet
-    rows are written from values already drawn rather than from new ones.
-
-    **`palette` is deliberately left with no values at all.** A kind the catalogue
-    holds nothing of is a real state — nothing infers palettes yet — and a fixture
-    where every kind is populated cannot tell a control that handles an empty
-    vocabulary from one that has never met it.
+    **`palette` is deliberately left with no values at all.** A kind the catalogue holds nothing of
+    is a real state, since nothing infers palettes yet, and a fixture where every kind is populated
+    cannot tell a control that handles an empty vocabulary from one that has never met it.
     """
-    rng = random.Random(seed)
-
-    num_artists = max(1, size // 8)
-    artists: list[Artist] = []
-    for _ in range(num_artists):
-        born = rng.randint(1780, 1975)
-        died = None if rng.random() < 0.3 else born + rng.randint(40, 90)
-        artists.append(
-            service.add_artist(
-                name=f"{rng.choice(_GIVEN_NAMES)} {rng.choice(_SURNAMES)}",
-                nationality=rng.choice(_NATIONALITIES),
-                born=born,
-                died=died,
-            )
-        )
-
+    corpus = read_corpus(size, seed)
+    artists = [
+        service.add_artist(name=each.name, nationality=each.nationality, born=each.born, died=each.died)
+        for each in corpus.artists
+    ]
     works: list[Artwork] = []
-    for _ in range(size):
-        opener = rng.choice(_OPENERS)
-        closer = rng.choice(_CLOSERS)
-        stem = f"{opener}{closer})" if opener.endswith("(") else f"{opener} {closer}"
-
-        # A third plain, a third placed, a third numbered — see `_PLACES` for
-        # why the stem alone is not enough to measure anything against.
-        distinguisher = rng.random()
-        if distinguisher < 0.34:
-            title = stem
-        elif distinguisher < 0.67:
-            title = f"{stem}, {rng.choice(_PLACES)}"
-        else:
-            title = f"{stem}, No. {rng.choice(_NUMERALS)}"
-
-        artist = None if rng.random() < 0.02 else artists[int(len(artists) * (rng.random() ** 2))]
-        movement, era, subjects = rng.choice(_MOVEMENTS)
-
-        # Drawn into locals in exactly the order the `add_artwork` call used to
-        # evaluate them — year, medium, the two dimensions, subject, place,
-        # clause. The facets below need three of these values a second time, and
-        # re-drawing any of them would move the random stream and change every
-        # work after it, which is the one property this corpus exists to have.
-        year = rng.randint(*era)
-        medium = rng.choice(_MEDIA)
-        dimensions = f"{rng.randint(30, 200)} x {rng.randint(30, 200)} cm"
-        subject = rng.choice(subjects)
-        place = rng.choice(_PLACES)
-        clause = rng.choice(_DESCRIPTION_CLAUSES)
-
+    for each in corpus.works:
+        artist = None if each.artist is None else artists[each.artist]
         work = service.add_artwork(
-            title=title,
+            title=each.title,
             artist_id=artist.id if artist else None,
-            date_created=str(year),
-            medium=medium,
-            dimensions=dimensions,
-            description=f"{subject} in the {movement} tradition, {place}. {clause}",
+            date_created=str(each.year),
+            medium=each.medium,
+            dimensions=each.dimensions,
+            description=each.description,
         )
-        # `sourced` for the two a holding institution actually publishes — who
-        # made it and what it is made of — and `inferred` for the three no
-        # collection reliably carries. That split is the corpus's job here: a
-        # fixture where every row said `inferred` could not tell a surface that
-        # marks the rare sourced value from one that marks nothing.
-        for kind, value, derivation in (
-            (VocabularyKind.MOVEMENT, movement, FacetDerivation.INFERRED),
-            (VocabularyKind.ERA, _century(year), FacetDerivation.INFERRED),
-            (VocabularyKind.SUBJECT, subject, FacetDerivation.INFERRED),
-            (VocabularyKind.MEDIUM, medium, FacetDerivation.SOURCED),
-        ):
-            service.record_facet(artwork_id=work.id, kind=kind, value=value, derivation=derivation)
+        # `sourced` for the two a holding institution actually publishes (who made it and what it
+        # is made of) and `inferred` for the three no collection reliably carries. That split is
+        # the corpus's job here: a fixture where every row said `inferred` could not tell a surface
+        # that marks the rare sourced value from one that marks nothing.
+        claims = [
+            (VocabularyKind.MOVEMENT, each.movement, FacetDerivation.INFERRED),
+            (VocabularyKind.ERA, _century(each.year), FacetDerivation.INFERRED),
+            (VocabularyKind.SUBJECT, each.subject, FacetDerivation.INFERRED),
+            (VocabularyKind.MEDIUM, each.medium, FacetDerivation.SOURCED),
+        ]
         if artist is not None:
-            service.record_facet(
-                artwork_id=work.id,
-                kind=VocabularyKind.ARTIST,
-                value=artist.name,
-                derivation=FacetDerivation.SOURCED,
-            )
+            claims.append((VocabularyKind.ARTIST, artist.name, FacetDerivation.SOURCED))
+        for kind, value, derivation in claims:
+            _record_facet_of_a_new_work(service, work.id, kind, value, derivation)
         works.append(work)
     return works
+
+
+def _record_facet_of_a_new_work(
+    service: CatalogueService, artwork_id: str, kind: VocabularyKind, value: str, derivation: FacetDerivation
+) -> None:
+    """`service.record_facet` for a work this fixture just added, without the two reads that make it safe for any work.
+
+    `record_facet` reads the work, to refuse one that is not there, and its facets,
+    to make a claim made twice a no-op: 40,000 reads here, more than half of what
+    the 4,000-work build cost. Neither can find anything for a work added a line
+    before, with one value of each kind. **What it keeps is what the service
+    writes**: the value stripped and non-empty, the service's own clock read once
+    and its id source drawn once per row, in `record_facet`'s order, so the
+    instants and ids a test's shared clock and id counter hand out are the same
+    as they were. `test_large_corpus.py` holds the rows' shape.
+    """
+    from arrt.services.fields import require_text
+
+    # Private names of the service: a rename fails here, loudly, as an AttributeError.
+    store = service._store
+    at = service._now()
+    store.add_facet(
+        WorkFacet(
+            id=service._mint_id(),
+            artwork_id=artwork_id,
+            kind=kind,
+            value=require_text(value, field="value"),
+            derivation=derivation,
+            created_at=at,
+            source_note=None,
+            value_qid=None,
+        )
+    )
 
 
 def _century(year: int) -> str:
@@ -1077,9 +1183,71 @@ def build_catalogue(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
-def every_feed_keeps_the_contract(monkeypatch):
-    """Every major 2 feed any test publishes is checked against the contract as it is built (`feed_guard.py`)."""
-    monkeypatch.setattr(display_module, "as_v2_document", feed_checked(display_module.as_v2_document))
+def every_feed_keeps_the_contract() -> Iterator[None]:
+    """Every major 2 feed any test publishes is checked against the contract as it is built (`feed_guard.py`).
+
+    **Patched where the publisher looks the builder up**, `feeds.py`'s namespace.
+    A patch on a name the publisher no longer calls applies cleanly and checks
+    nothing, and every test stays green. So the guard also refuses to be
+    vacuous: a test in which a feed was renamed into place (the last step of
+    every publish, `atomic.promote`, which is looked up on the module and so
+    reaches every caller) while the guard checked no feed fails at teardown,
+    naming the feeds it never saw.
+
+    **Its patches are its own, not the test's `monkeypatch`.** Made through the
+    test's `monkeypatch`, a test calling
+    `monkeypatch.undo()` to lift its own patch mid-test would lift the guard's too, and
+    every feed it published afterwards would go unchecked. A test that replaces
+    either guarded name itself fails at teardown by name, rather than leaving a
+    patch the guard's own undo cannot order against.
+
+    A server run as a process is out of this patch's reach: `tests/system/conftest.py`
+    checks the feeds it leaves on disk, in addition to this, never instead.
+    """
+    from fnmatch import fnmatch
+    from pathlib import Path
+
+    from arrt import atomic
+    from arrt.programming.manifest.v2 import MANIFEST_V2_FILENAME_TEMPLATE
+
+    checked: list[dict] = []
+    promoted: list[str] = []
+    guarded = feed_checked(feeds_module.as_v2_document)
+    real_promote = atomic.promote
+    a_feed = MANIFEST_V2_FILENAME_TEMPLATE.format(wall_id="*")
+
+    def counted(*args, **kwargs):
+        document = guarded(*args, **kwargs)
+        checked.append(document)
+        return document
+
+    def promote(staged, destination, **kwargs):
+        real_promote(staged, destination, **kwargs)
+        if fnmatch(Path(destination).name, a_feed):
+            promoted.append(Path(destination).name)
+
+    patches = pytest.MonkeyPatch()
+    patches.setattr(feeds_module, "as_v2_document", counted)
+    patches.setattr(atomic, "promote", promote)
+    try:
+        yield
+        replaced = [
+            name
+            for name, held, ours in (
+                ("feeds.as_v2_document", feeds_module.as_v2_document, counted),
+                ("atomic.promote", atomic.promote, promote),
+            )
+            if held is not ours
+        ]
+    finally:
+        patches.undo()
+    if replaced:
+        pytest.fail(f"the test replaced {', '.join(replaced)}, which the feed guard patches; patch what it calls instead")
+    if promoted and not checked:
+        pytest.fail(
+            f"The feed guard checked no feed, yet {len(promoted)} feed(s) were published ({', '.join(sorted(set(promoted)))}): "
+            "it patches a name the feed publisher no longer calls."
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -1095,3 +1263,34 @@ def _museum_names_reset():
     names.declare_museums({})
     yield
     names.declare_museums({})
+
+
+# -- reports only for walls a Player shows ------------------------------------------------
+
+#: The writers of a wall's report: a heartbeat kept, and a report kept as a showing.
+_REPORT_WRITERS: Final = ("record_heartbeat", "keep_showing")
+
+
+@pytest.fixture(autouse=True)
+def reports_only_where_a_player_shows(request: pytest.FixtureRequest) -> Iterator[ReportsForNoPlayer]:
+    """Fail a test that keeps a wall's report for a wall no Player shows, unless it is marked as meaning to.
+
+    Wraps both writers of a wall's report on `Reports`, so a report kept through
+    the facade, a route, a tool or the server in its thread is seen alike. **Its
+    patches are its own**, as the feed guard's are, and a writer renamed fails
+    here, at the patch, rather than leaving a guard that watches nothing.
+
+    The browser suite is under it too: its server runs in this process, so a report
+    its page or a seed keeps goes through the same writers.
+    """
+    found = ReportsForNoPlayer()
+    patches = pytest.MonkeyPatch()
+    for writer in _REPORT_WRITERS:
+        patches.setattr(Reports, writer, found.watching(writer, getattr(Reports, writer)))
+    try:
+        yield found
+    finally:
+        patches.undo()
+    complaint = found.complaint()
+    if complaint is not None and request.node.get_closest_marker(NO_PLAYER_REPORTS_MARKER) is None:
+        pytest.fail(complaint, pytrace=False)

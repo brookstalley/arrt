@@ -17,7 +17,7 @@
  * theme…* (`build-plan-topics-and-destinations.md`, the owner's rulings of
  * 2026-10-02). A caller's name that is no theme yet, such as a Topic page's
  * topic, is offered just before *New theme…*, as "<name> (new theme)", and
- * chosen (the owner's review of the screens, Chunk 06). The default sends no
+ * chosen. The default sends no
  * `theme_id`, so a run's destination is null
  * exactly when its works go to the default. A new theme is created by the
  * client's own `POST /api/themes` before the Get starts, never by the Get: the
@@ -29,7 +29,7 @@
  * the sentence a Get leaves. */
 
 import { api } from "./api.js";
-import { agree, counted } from "./counting.js";
+import { agree, counted, number } from "./counting.js";
 import { attempt } from "./acting.js";
 import { openPanel } from "./editing.js";
 import { el, fill } from "./render.js";
@@ -181,7 +181,7 @@ export function getSentence(asked, outcome, into) {
   const reasons = Object.keys(SKIP_WORDS)
     .map((reason) => [reason, skipped.filter((entry) => entry.reason === reason).length])
     .filter(([, count]) => count > 0)
-    .map(([reason, count]) => `${count} ${agree(count, ...SKIP_WORDS[reason])}`);
+    .map(([reason, count]) => `${number(count)} ${agree(count, ...SKIP_WORDS[reason])}`);
   return reasons.length ? `${lead} Left out: ${reasons.join("; ")}.` : lead;
 }
 

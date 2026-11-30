@@ -3,8 +3,10 @@
 `player-contract.md` is the specification. This package is what both sides are
 tested against: the JSON Schemas, the fixtures that pin each schema's rules, the
 conformance vectors every Player runs, the routes a Player may request, and
-`semantic_errors`, the reference statement of the manifest rules a schema cannot
-state. They travel together because the schemas alone do not carry those rules,
+`semantic_errors`, the reference statement of the manifest's and the client heartbeat's rules a schema cannot
+state, what each route answers (`transport`), the household's words both sides
+say (`vocabulary`), and frozen copies of each released minor (`released`). They
+travel together because the schemas alone do not carry those rules,
 and a Player pinned to schemas without them would pass documents Arrt refuses.
 
 Arrt owns the source. A Player depends on a released version and reads the
@@ -14,29 +16,37 @@ the contract it is tested against.
 
 import itertools
 import json
+import re
 from datetime import datetime, timedelta
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
 __all__ = [
+    "MAX_OUTPUTS_PER_REPORT",
     "ContractNotFoundError",
     "fixtures",
     "instant_key",
     "registry",
+    "released",
     "root",
     "routes",
     "schema",
     "semantic_errors",
     "specification",
     "timing",
+    "transport",
     "validator",
+    "vocabulary",
 ]
 
 _HERE = Path(__file__).resolve().parent
+
+#: A frozen release's directory name: three whole numbers, none with a leading zero.
+_VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 
 class ContractNotFoundError(RuntimeError):
@@ -71,9 +81,10 @@ def _load(relative: str) -> Any:  # noqa: ANN401 -- a JSON document is any JSON 
     return json.loads((root() / relative).read_text(encoding="utf-8"))
 
 
-def schema(relative: str) -> dict:
+def schema(relative: str) -> dict[str, Any]:
     """One schema, by its path under `root()`, such as `schemas/manifest.v2.schema.json`."""
-    return _load(relative)
+    document: dict[str, Any] = _load(relative)
+    return document
 
 
 @cache
@@ -108,17 +119,20 @@ def instant_key(relative: str) -> str:
     keys = [key for key in document.get("required", []) if properties.get(key, {}).get("format") == "date-time"]
     if len(keys) != 1:
         raise ValueError(f"{relative} has {len(keys)} required date-time properties, not one: {keys}")
-    return keys[0]
+    key: str = keys[0]
+    return key
 
 
-def fixtures() -> list[dict]:
+def fixtures() -> list[dict[str, Any]]:
     """The fixture index's rows: each fixture's path, its schema, whether it is valid, and what an invalid one breaks."""
-    return _load("fixtures/index.json")["fixtures"]
+    rows: list[dict[str, Any]] = _load("fixtures/index.json")["fixtures"]
+    return rows
 
 
-def routes() -> dict[str, dict]:
+def routes() -> dict[str, dict[str, str]]:
     """The routes a Player may request, and nothing else, by name: each a `method` and a `path`."""
-    return _load("routes.json")["routes"]
+    named: dict[str, dict[str, str]] = _load("routes.json")["routes"]
+    return named
 
 
 def timing() -> dict[str, int]:
@@ -126,11 +140,123 @@ def timing() -> dict[str, int]:
     return {key: value for key, value in _load("timing.json").items() if not key.startswith("_")}
 
 
+def transport() -> dict[str, Any]:
+    """What each route answers and what each answer means to a Player: `transport.json`.
+
+    `routes` holds, for each route `routes()` names, its `answers` (one row per
+    status a Player may meet: `case`, `status`, `body`, `means`, `player`), the
+    schema of the document it serves or takes, and for a document its
+    `max_bytes`. Beside them: `conditional_get` (the ETag rule and its cases),
+    `unanswered` (what any 5xx or no answer means), `error_body` and
+    `size_bounds`. `player-contract.md` § Transport is the prose of it.
+    """
+    table: dict[str, Any] = _load("transport.json")
+    return table
+
+
+def vocabulary() -> dict[str, Any]:
+    """The household's words both sides say alike: `vocabulary.json`.
+
+    `display_states` maps each display state to its `word`, who reports it
+    (`reported_by`), whether it is a setup step (`setup`) and what it `means`;
+    `player_states` (since 1.3.0) maps each state a Player can be in to its
+    `word`, `setup` and `means`, a `{date}` in a word being the date of the
+    report it names; `pairing` names the settings page's two pairing fields.
+    """
+    words: dict[str, Any] = _load("vocabulary.json")
+    return words
+
+
+def released() -> dict[str, Path]:
+    """Each released version's frozen copy, by version: a directory holding what that release held.
+
+    Every copy holds its `fixtures/` (the index included), `routes.json` and
+    `sha256.json`; from 1.2.0 on, which introduced them, it holds the release's
+    `transport.json` and `vocabulary.json` too, so 1.0.0's and 1.1.0's copies
+    have neither. Copied from the release's tag when it was cut
+    (`contract/tools/freeze_release.py`), with `sha256.json` recording each
+    file's hash then. A consumer can hold itself to what an older Player or
+    server was tested against: every valid fixture of a release this major
+    still validates at this version, every answer and word of one from 1.2.0 on
+    still holds (`contract/tests/test_released.py`).
+
+    Oldest first by version, compared as three whole numbers, so `1.9.0` comes
+    before `1.10.0`; the last entry is the latest. A directory under `released/`
+    whose name is not a version is refused by name (`ValueError`), because one
+    ordered by its spelling would sit in the order wherever the letters put it.
+    """
+    frozen = [path for path in (root() / "released").iterdir() if path.is_dir()]
+    return {path.name: path for path in sorted(frozen, key=_version_of)}
+
+
+def _version_of(path: Path) -> tuple[int, int, int]:
+    """The `(major, minor, patch)` a frozen release's directory name spells; refuses a name that is not one."""
+    found = _VERSION.fullmatch(path.name)
+    if found is None:
+        raise ValueError(f"{path} is under released/ and is not named for a version (major.minor.patch)")
+    major, minor, patch = found.groups()
+    return int(major), int(minor), int(patch)
+
+
 def _instant(text: str) -> datetime:
     return datetime.fromisoformat(text)
 
 
-def semantic_errors(document: dict) -> list[str]:
+#: How many outputs, and how many label outputs, one client heartbeat may carry
+#: (since 1.3.0): a rule of the client heartbeat's that its schema does not
+#: state, so a report over it breaks `semantic_errors`. Far above any Player (a
+#: Pi drives two screens and a handful of panels); the server keeps a row for
+#: each output a report names, so without it a token holder could have it keep
+#: as many as a request body holds. The server quotes this value.
+MAX_OUTPUTS_PER_REPORT: Final[int] = 32
+
+#: The schemas with rules no schema can state, by path under `root()`.
+_MANIFEST = "schemas/manifest.v2.schema.json"
+_CLIENT_HEARTBEAT = "schemas/client-heartbeat.v1.schema.json"
+
+
+def semantic_errors(document: dict[str, Any], schema: str = _MANIFEST) -> list[str]:
+    """The rules a schema cannot state, for the document's schema, each broken rule reported once.
+
+    `schema` is the document's schema by its path under `root()`, as the fixture
+    index names it, and is the manifest's when not given. Two have such rules:
+    the manifest (major 2, below) and, since 1.3.0, the client heartbeat, where no
+    two outputs and no two label outputs share a name, and a report carries at
+    most `MAX_OUTPUTS_PER_REPORT` of each (`player-contract.md` § Transport).
+    Any other schema has none, which is `[]`; a path that names no schema is
+    refused (`ValueError`), because reading it as one with no rules
+    would pass every document.
+    """
+    if schema == _CLIENT_HEARTBEAT:
+        return _client_heartbeat_errors(document)
+    if schema == _MANIFEST:
+        return _manifest_errors(document)
+    if not schema.startswith("schemas/") or not (root() / schema).is_file():
+        raise ValueError(f"{schema} is not a schema of this contract")
+    return []
+
+
+def _client_heartbeat_errors(document: dict[str, Any]) -> list[str]:
+    """No two outputs share a name, nor two label outputs; a report carries at most `MAX_OUTPUTS_PER_REPORT` of each.
+
+    A name is how a wall or a label is placed on one. For a document the schema
+    accepts, as for the manifest's rules.
+    """
+    errors = []
+    names = [output["name"] for output in document["outputs"]]
+    if len(names) > MAX_OUTPUTS_PER_REPORT:
+        errors.append(f"more than {MAX_OUTPUTS_PER_REPORT} outputs")
+    if len(names) != len(set(names)):
+        errors.append("two outputs share a name")
+    label_names = [label_output["name"] for label_output in document.get("label_outputs", [])]
+    if len(label_names) > MAX_OUTPUTS_PER_REPORT:
+        errors.append(f"more than {MAX_OUTPUTS_PER_REPORT} label outputs")
+    if len(label_names) != len(set(label_names)):
+        errors.append("two label outputs share a name")
+    return errors
+
+
+def _manifest_errors(document: dict[str, Any]) -> list[str]:
     """The major 2 rules a schema cannot state, each broken rule reported once.
 
     Every work the schedule, a scene or staging names is in `works`; slots run

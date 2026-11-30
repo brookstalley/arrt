@@ -2,7 +2,7 @@
 
 `player-contract.md` § Transport is the specification, and `contract/routes.json`
 holds these routes' spelling, so the server and a Player in another repository
-agree on them the way both planes already agree on the heartbeat's filename. They
+agree on them the way the server and a Player already agree on the heartbeat's filename. They
 sit at the root, beside `/api` rather than under it: `/api` is the curator's
 surface, and this one is the Player's.
 
@@ -17,21 +17,24 @@ application turns into the `401` or `403` (`app.py`), so no handler branches on
 the answer. A handler then makes its service call and turns the answer into a
 response. The token check is the access service's, and the refusal log with it.
 
-**Synchronous `def`**, for the reason `api.py` gives: the work is real file and
+**Synchronous `def`**, for the reason `http/api.py` gives: the work is real file and
 database I/O, and Starlette runs a sync handler in a worker thread. The client
-heartbeat is the one `async def`, because it reads the raw body so that a body
-that is not JSON is refused with the same `400` as one that is the wrong JSON;
-its token check and its write still run in a worker thread.
+heartbeat and the wall heartbeat are the two `async def`s, because each reads
+the raw body so that a body that is not a JSON object is refused with the same
+`400` as one that is the wrong JSON; the token check and the write still run in
+a worker thread.
 """
 
 import hashlib
 import json
 import re
+from collections.abc import Callable, Coroutine
 from pathlib import PurePosixPath
 from typing import Annotated, Any, Final
 
-from fastapi import APIRouter, Body, Depends, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
 
 from arrt.library.readiness import CONTENT_TYPES, MEDIA_PATH_TEMPLATE
@@ -40,7 +43,67 @@ from arrt.programming.access import Admission
 from arrt.programming.manifest.v2 import SCHEMA_MAJOR as MANIFEST_MAJOR
 from arrt.services.container import Services
 
-router = APIRouter()
+#: The most a Player's request may carry: 256 KiB. A heartbeat is a few kilobytes,
+#: so this is ten times anything valid. It is a limit of this server's, not a rule
+#: of the contract's schema (`player-contract.md` § Transport), which is why
+#: raising it cuts no contract tag. Without it the body was read whole and parsed
+#: before anything judged it, by any holder of a client token.
+BODY_LIMIT_BYTES: Final[int] = 256 * 1024
+
+#: Why a client heartbeat whose body is not JSON was refused, in the words its
+#: Player's reading carries (`ClientService.refused`).
+NOT_JSON: Final[str] = "its body is not JSON."
+
+_BodyHandler = Callable[[Request], Coroutine[Any, Any, Response]]
+
+
+def too_large() -> JSONResponse:
+    """`413` in the contract's error shape."""
+    return JSONResponse(
+        status_code=413,
+        content={"error": f"A request to this server may carry at most {BODY_LIMIT_BYTES // 1024} KiB."},
+    )
+
+
+class BoundedRoute(APIRoute):
+    """A route that refuses a body over `BODY_LIMIT_BYTES` with `413`, before anything parses it.
+
+    On the router rather than in each handler because FastAPI parses a declared
+    body before a handler or its dependencies run, so a check inside a handler is
+    a check after the cost. A `Content-Length` over the limit is refused unread; a
+    body with none (chunked) is read only until it passes the limit. What was read
+    within the limit is handed on as the body, so the handler sees what was sent.
+    """
+
+    def get_route_handler(self) -> _BodyHandler:
+        handler = super().get_route_handler()
+
+        async def bounded(request: Request) -> Response:
+            if request.method not in {"POST", "PUT", "PATCH"}:
+                return await handler(request)
+            declared = request.headers.get("content-length", "")
+            if declared.isdigit() and int(declared) > BODY_LIMIT_BYTES:
+                return too_large()
+            body = bytearray()
+            async for chunk in request.stream():
+                body += chunk
+                if len(body) > BODY_LIMIT_BYTES:
+                    return too_large()
+            replayed = False
+
+            async def replay() -> dict[str, Any]:
+                nonlocal replayed
+                if replayed:
+                    return {"type": "http.disconnect"}
+                replayed = True
+                return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+            return await handler(Request(request.scope, replay))
+
+        return bounded
+
+
+router = APIRouter(route_class=BoundedRoute)
 
 #: The routes, as `contract/routes.json` spells them. The media route is the
 #: Library's own template, so the URL a manifest names and the route that answers
@@ -143,6 +206,9 @@ async def client_heartbeat(request: Request, presenting: Annotated[Client, Depen
     try:
         document = json.loads(await request.body())
     except ValueError:
+        # Remembered and journalled as any refused report is, so the Player
+        # reads as one whose reports are refused, not one never heard from.
+        await run_in_threadpool(services.clients.refused, presenting.id, NOT_JSON)
         return JSONResponse(status_code=400, content={"error": "A client heartbeat is a JSON object, and this body is not JSON."})
     await run_in_threadpool(services.clients.record_heartbeat, presenting.id, document)
     return Response(status_code=204)
@@ -188,9 +254,20 @@ def media(request: Request, sha256: str) -> Response:
 
 
 @router.post(HEARTBEAT_ROUTE, status_code=204, include_in_schema=False, dependencies=[Depends(_admitted_to_the_wall)])
-def heartbeat(request: Request, wall_id: str, document: Annotated[dict[str, Any], Body()]) -> Response:
-    """What a Player says about one wall, kept where the health panel reads it."""
-    _services(request).display.record_heartbeat(wall_id, document)
+async def heartbeat(request: Request, wall_id: str) -> Response:
+    """What a Player says about one wall, kept where the health panel reads it.
+
+    The raw body is read, as the client heartbeat's is, so a body that is not a
+    JSON object is refused with `400` in the error shape. Until contract 1.3.0
+    the framework refused it first, with `422` in its own body.
+    """
+    try:
+        document = json.loads(await request.body())
+    except ValueError:
+        document = None
+    if not isinstance(document, dict):
+        return JSONResponse(status_code=400, content={"error": "A wall heartbeat is a JSON object, and this body is not one."})
+    await run_in_threadpool(_services(request).display.record_heartbeat, wall_id, document)
     return Response(status_code=204)
 
 

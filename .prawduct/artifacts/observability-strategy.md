@@ -21,20 +21,14 @@ surface, and no backends.** No metrics store, no tracing collector, no dashboard
 Naming what is deliberately absent matters as much as what is present — a future
 reader should not conclude these were forgotten.
 
-> **Direction changed 2026-09-30. See `re-architecture.md`.** The defining
-> constraint is unchanged, and so is the single panel in the curation UI. What
-> moves:
-> - **The heartbeat becomes an HTTP POST** from each Player to the server (waves
->   2–3). It stops being a file in a shared directory.
-> - **Logs live on two machines.** The server's are in the NAS container's log,
->   and each Player's are in its Pi's journal.
-> - **The server gains scheduled work** (Watches and upgrade re-searches, wave
->   6). Its failures happen with no curator in the session, which fires the
->   push-notification revisit trigger recorded under § Accepted detection
->   latency. *(Revisited 2026-11-09: panel-only holds, see there.)*
->
-> The dated notes below mark each place. As-built content is unchanged, because
-> it describes the running Pi.
+> **Landed (waves 2, 3 and 6).** The defining constraint is unchanged, and so is
+> the single panel in the curation UI. The heartbeat is an HTTP POST from each
+> Player to the server and no longer a file in a shared directory; logs live on two
+> machines (the server's in the NAS container's log, each Player's in its Pi's
+> journal); and the server has scheduled work (Watches, built 2026-11-09), whose
+> failures happen with no curator in the session and fire the push-notification
+> revisit trigger recorded under § Accepted detection latency (*revisited
+> 2026-11-09: panel-only holds, see there*).
 
 ## Signals
 
@@ -325,7 +319,7 @@ between planes.
 > then says the store could not be read in full rather than "no pictures yet": an
 > unreadable store must never read as an empty one.
 
-> **What each wall has shown, added 2026-10-15** (`programming/display.py`,
+> **What each wall has shown, added 2026-10-15** (now `programming/reports.py`, behind the `programming/display.py` facade,
 > `build-plan-shown-record.md`). Written on each heartbeat; neither refuses the
 > heartbeat, which is the Player's.
 >
@@ -364,6 +358,7 @@ between planes.
 > | `acquisition.queue_failed` | INFO | one work's attempt failed; it names the try and when the next is due |
 > | `acquisition.queue_gave_up` | WARNING | a work failed its last try and waits for Retry |
 > | `acquisition.queue_paused` | WARNING | a deployment fault (`DEPLOYMENT_FAULTS`) paused every fetch, naming the condition; Activity › Queue and the Work page show it with its remedy |
+> | `acquisition.queue_host_fault` | ERROR | a fault of the host's, met in the middle of one work (a full or read-only disk, `ENOSPC` or `EROFS`; or a `StorageFault`, which the store raises for a fault of the database itself, a lock another process holds included), with its traceback and the `condition` the pause is named by. The queue pauses and the work's failure count is left as it was, since the same fault would meet every work behind it. A locked database pauses it too, and the queue tries again after fifteen minutes or on the next wake |
 > | `acquisition.queue_unexpected` | ERROR | an error nothing anticipated, from one work's attempt, with its traceback; it counts as that work's failure |
 > | `acquisition.queue_error` | ERROR | a whole pass, or the wait for the next work, raised, with its traceback; the queue pauses and the loop continues |
 > | `acquisition.queue_retry` | INFO | a curator or an agent asked for a work again |
@@ -407,18 +402,14 @@ there is no budget signal to log and none is invented.
 
 ## The Health Surface
 
-> **Direction changed 2026-09-30. See `re-architecture.md` § Seam 2.** The
-> heartbeat's *transport* changes and its *contract* does not. In wave 2 each
-> Player sends the same document as `POST /walls/{wall_id}/heartbeat`, and the
-> file channel retires in wave 3. The one named key, `reported_at`, stays the
-> contract for the same reason it is one today. The wall id moves from the
-> filename into the path. Both copies of the name are still checked against each
-> other, because the Player and server must agree on the route exactly as they
-> agree on the filename today. Wave 1's contract pins the key: both planes are
-> tested against `contract/schemas/heartbeat.v1.schema.json`. The route's
-> spelling is pinned when wave 2 builds it, by a `contract/routes.json` that the
-> server's route tests and the Player's client tests both assert against. After
-> the repo split, `contract/` is the only thing both repos share.
+> **Landed (waves 2 and 3, `re-architecture.md` § Seam 2).** The heartbeat's
+> *transport* changed and its *contract* did not: each Player sends the same document
+> as `POST /walls/{wall_id}/heartbeat`, the file channel is retired, and the one named
+> key, `reported_at`, stays the contract. The wall id is in the path, and both
+> copies of the name are checked against each other. Both sides are tested against
+> `contract/schemas/heartbeat.v1.schema.json` and the spelling of the route against
+> `contract/routes.json`, and `contract/` is the only thing the two repositories
+> share.
 >
 > What changes with the transport:
 > - **The 60-second interval stops being a wear budget.** It remains bounded by
@@ -431,8 +422,8 @@ there is no budget signal to log and none is invented.
 > - **The Player may add its screen geometry** as an observation, so the panel
 >   can say a work is below the floor *on that wall*. The Library never reads it.
 > - **The Player's cache state becomes worth reporting**: how many of the
->   playlist's media it holds, and whether any are missing. That is the new way
->   "down looks like up": a newly hung playlist whose media never arrived.
+>   theme's media it holds, and whether any are missing. That is the new way
+>   "down looks like up": a newly hung theme whose media never arrived.
 
 **Display writes a heartbeat; curation reads and displays it.**
 
@@ -549,6 +540,11 @@ The Player's journal events for a client and an HDMI wall:
 | `screen.draw_failed` / `screen.draw_recovered` | WARNING / INFO | The output refused a picture, said once per episode. The commonest cause is a service user outside group `video` |
 | `screen.refresh_failed` / `screen.refresh_recovered` | WARNING / INFO | The same, for the redraw tried on every poll |
 
+On the server, a display that one Player reports while another held it
+moves to the reporter with its walls, and the server logs `client.display_moved`
+at WARNING, naming the display, both Players and the output, so a move nobody
+made can be found by its event as well as its words.
+
 **A Player that has stopped leaves the text console on an HDMI screen**: the
 kernel gives the screen back when the process lets go of the display card. On
 the wall, that is how an outage looks, and Settings › Players shows the Player
@@ -574,6 +570,44 @@ is the job's to shape and reaches the panel the same way the heartbeat's does.
 > an age older than the file it came from. A file beside it is stamped by the run
 > that succeeded and restores as whatever the destination actually holds |
 > user can veto/override]`
+
+**The start-up pass and the copy before a migration say what they did.** A start
+that finds the newest generation younger than `BACKUP_INTERVAL_SECONDS` takes no
+generation and says so at INFO (`backup.skipped_recent`, with the generation's age
+and when the next pass falls due); a backup directory that cannot be listed cannot
+vouch for a recent one, so the pass runs and says why at WARNING
+(`backup.unlisted`). Before a migration that drops a column or a table, the server
+copies the catalogue (`operational-spec.md` § Backup and Restore): INFO
+`catalogue.snapshot_taken` names the copy, what the migration would drop and the
+copies pruned (its `drops` list carries a rise of the shape generation as one more
+item, worded "the catalogue shape generation from 1 to 2", and `SnapshotFailed` says
+it as a rise, never as something dropped: wave 2b, Chunk 49, `persistence/migrations.py`
+`ShapeGenerationRise`); INFO `catalogue.snapshot_kept` that an earlier copy stands, taken in
+the same second or before the migrations a failed start left unfinished; WARNING
+`catalogue.snapshot_prune_failed` that an older copy could not be removed, which
+stops nothing; and ERROR `catalogue.snapshot_failed` that the copy could
+not be written, which stops the start with the catalogue as it was. Every open
+of the catalogue records which release opened it (`catalogue_opened`,
+`data-model.md`): ERROR `catalogue.newer_release_refused` says the file expects a
+catalogue shape generation this release does not know (`recorded_generation` against
+this release's `generation`; a newer release number alone refuses nothing), names both
+releases, the path and the instant, and stops the start before anything is copied or
+changed, at every entry point; WARNING `catalogue.unreadable_release_recorded` says the
+recorded release is one this code cannot read (`recorded_release`), which no longer
+stops a start; WARNING
+`catalogue.migrations_unfinished` says the last open began its migrations and did
+not finish them, and this open finishes them. The refusal protects only a
+downgrade to a release that itself carries the record (`operational-spec.md`
+§ Backup and Restore): v0.11.0's code, measured, opens a file a newer release
+migrated without a word. Each pass
+that succeeds logs INFO `backup.completed` with the generation's `path`, its
+`bytes`, the generations `kept` and how many were `removed`, and, since
+2026-11-19, `copy_seconds`: the monotonic time its `VACUUM INTO` took, which is
+how long the server's commits could have waited on the copy's lock, and the
+figure that would reopen the rollback-journal-over-WAL decision
+(`build-plan-audit-wave-2.md`, Goals). The receipt
+and the panel's age are the generations' alone: a copy before a migration is not a
+backup and does not move the age.
 
 Both ends of this one are ours, unlike the heartbeat's, so the key cannot drift
 across planes. It can still drift in time — the reader is built and the writing
@@ -604,6 +638,25 @@ the panel names every installed plugin and what became of it.
   because the count is about the code running now. A fault includes answering in
   a shape the interface forbids: an image under another plugin's name, or a
   `None` where a list belongs.
+- **A plugin's call past its deadline, and one that has only ever not answered.**
+  A finder or reader that has not answered in time (60 s, 30 s for a preview and
+  120 s for a browse, unless the plugin declares more, at most 3,600 s) is "could
+  not be asked", logged at WARNING as `source.plugin_deadline` naming the plugin
+  and the operation, and counted against the plugin beside its faults: it is not a
+  fault. The call goes on running on a daemon thread, and its answer, when it
+  comes, is dropped with `source.plugin_late` (WARNING); a plugin with four such
+  calls still running is answered "could not be asked" at once, without a call.
+  The pool does the same for a source it stops waiting for (`image_pool.late`,
+  WARNING). A call the run stopped waiting for while still inside its deadline is
+  *owed*, and while a plugin owes one no other is started there by a pass going from
+  work to work (a look, a preview or Ask makes its one call and is never refused for it;
+  `image_pool.still_asking`, `source.plugin_still_asking`, in the table below;
+  `docs/source-plugins.md` § Deadlines). The panel's sentence for a plugin that has answered "could not be
+  asked" and nothing else since startup says so and how many times, where it used
+  to read "loaded, 0 faults": a museum page the parser no longer recognises is no
+  fault, and without that sentence it was invisible. Two loaded plugins claiming
+  one URL are logged once per pair, naming both (`source.claims_overlap`,
+  WARNING).
 - **Every URL's query string is cut from every journal line**, by the formatter
   (`logs.JsonFormatter`): message, fields and traceback alike. An HTTP client's
   error names the URL it asked, a reader may answer a URL with a key in it, and a
@@ -613,6 +666,16 @@ the panel names every installed plugin and what became of it.
   failures and decline reason at the containment (they reach the health panel),
   and a recorded acquisition failure in `_record_failure` (it reaches the Work
   page and MCP).
+- **A Player's successful request writes no access line** (2026-11-19).
+  uvicorn writes one `uvicorn.access` line per request, and a wall's Player asks for
+  its manifest and its label every second, so one wall wrote about 170,000 lines a
+  day (an estimate from the intervals, not a measurement) and buried the `run_id`
+  lines this shape exists for. `logs.QuietPlayerPolls`, attached to that logger by
+  `logs.configure`, drops a `2xx` or `304` answer to a Player route; a refusal, a
+  missing feed and every other route keep their line, because those are what the
+  log is read for. A Player's liveness is its heartbeat on the Walls and Status
+  pages, never its access lines. The container's own log is bounded as well
+  (`deploy/nas/compose.example.yaml`).
 - **The System badge counts a failed plugin and a faulting one**, never a
   declined one, which is a choice and not a problem.
 - **Pages a search found are journalled by what became of them** (2026-10-03,
@@ -623,6 +686,130 @@ the panel names every installed plugin and what became of it.
   Wikidata item, which have no key to be kept under). The count by host is a
   query (`GET /api/sightings/hosts`), not a panel signal: it chooses the next
   reader, and is read when that choice is being made.
+
+### The one health model, and what wave 2b adds to the journal (2026-11-20)
+
+**One story about the walls and the Players** (`build-plan-audit-wave-2b.md` Chunks 30,
+31, 40 and 60; `arrt/src/arrt/services/health.py`). `GET /api/health` and
+`art_display(action='status')` answer, beside the readings above, `troubles` (each a
+fault the household should hear of, `about` one of `wall`, `player`, `display_fault`,
+`backup`, `source`, `watch` and `failed_fetches`: `TroubleKind`) and `setup_steps` (each a step not yet taken: no wall
+recorded, a wall no Player shows, a Player with no token or no first report). The top
+bar and the System badge count troubles and never setup steps; the words of a wall's
+and a Player's states are the contract's `vocabulary.json` (`display_states`,
+`player_states`), quoted by the server with a test against the package. A Player not
+heard from and the walls it shows are one trouble, stated on the Player and naming the
+walls. **Works the queue holds as failed are a health observation** (`failed_fetches`:
+how many, how many will be retried and how many were given up on, and the age of the
+newest failure from `acquisition_queue.failed_at`; `age_unknown` counts failures written
+before that column, whose time is not guessed), linking to Activity › Queue. Nothing of
+it is persisted (`data-model.md` § Player observation). **One step for one cause**
+(Chunk 62, `walls_waiting` and `HealthReading.setup_steps`): a Player with no token, or
+with one and no first report, is one setup step naming the walls that wait for it ("The
+living room Pi has no token yet, so The hall and The study wait for it"), and a wall
+waiting for it is neither a step nor a trouble of its own. Such a wall's `display_state`
+stays `silent`, the state a Player's label already carries (a new state would change the
+contract), and `GET /api/health` says beside it whom it waits for, `waiting_for`
+(`{client_id, name, state, words}`), which Status's panel reads; the Walls card reads the
+same `waiting_for` from the walls answer (`GET /api/walls`), which carries it since audit
+wave 3, so Walls asks `/api/health` for nothing of a wall. A wall
+waits only while its Player is being set up and nothing was ever written for it, or its
+Player has no token; a wall whose reports came and stopped is a trouble, as it always
+was.
+
+**What the journal gains**, each line JSON with its `event` (`arrt/src/arrt/logs.py`):
+
+| Event | Level | Says |
+|---|---|---|
+| `acquisition.failed` | INFO | a fetch failed with a classified outcome, naming `outcome` and `plugin` (`library/acquisition/service.py`) |
+| `acquisition.queue_failed`, `acquisition.queue_gave_up` | as above | now carry `outcome` and `rule`, the retry rule the outcome chose (`RETRY_RULES`, `library/acquisition/queue.py`) |
+| `image_pool.link_gone` | INFO | a source answered that every page the work's Wikidata item links at it is gone (interface 1.6), named apart from could-not-be-asked |
+| `image_pool.owed` | INFO | phase 2 stopped waiting for a source at the look's 30 s window; its answer is owed to the work's search record |
+| `phase_two.judged` | as before | gains `owed`, the sources still owed an answer when the run settled the work, and `gone`, those that answered every linked page is gone (`library/discovery/phase_two.py`) |
+| `image_pool.late` | WARNING | gains `recorded`: whether the late answer was written to the search record for the work's next pass, or discarded |
+| `image_pool.search_unrecorded` | WARNING | a search's record could not be written; dropped by name, never raised on the run (`library/discovery/pool.py`) |
+| `image_pool.still_asking` | INFO | a run, inside its pass over its works, did not ask a source about a work because the source still owes another work an answer (`OWED_CALLS_PER_PLUGIN`, one), whether the pool's own check or the plugin's wrapper refused it: the one line for a run's refusal; the work is not asked there, no search is written, with `provider`, `work_title` and `owed` (`library/discovery/pool.py`) |
+| `source.plugin_still_asking` | INFO | within the acquisition queue's pass (a caller that waits for every call it makes), a search or a read was not started at a plugin that owes a call already; a run's refusals are `image_pool.still_asking` and do not write this line; with `plugin`, `operation`, `owed` and `under_way`; the work is left as it was, nothing counted against the plugin (`library/sources/loading.py`) |
+| `source.plugin_held_back` | WARNING | once per pass per plugin: after three could-not-be-asked answers in a row (`HOLD_BACK_AFTER`) the rest of the pass did not ask it, with `not_asked` and `after`; the works not asked are left exactly as they were (`library/sources/loading.py`) |
+| `spend.cost_unknown` | WARNING | a paid call was sent and never said what it cost; its spend row is recorded with cost unknown (`spend_id`, `category`, `model_id`, `run_id`) |
+| `feeds.reconciled` | INFO | the periodic reconciliation corrected a feed: `walls`, `republished`, `refused`, `cause`, `startup` (`programming/feeds.py`) |
+| `feed.over_bound` | WARNING | a feed would exceed the contract's `max_bytes` and was not published; the wall keeps its old feed; said once per wall |
+| `scheduler.pass` | INFO | now also once per pass for the job `feeds`, which reconciles at the first pass and every sixth (`RECONCILE_EVERY_PASSES`, thirty minutes); its counts are walls looked at, walls rewritten and works refused |
+| `client.request_refused`, `client.token_issued` | WARNING, INFO | gain the `event` field they lacked (`programming/access.py`) |
+
+Ask's reply line (`arrt.ask`, § Signals) gains `unanswered=`: the model calls that
+may have run and been billed with nobody told (no status, a 5xx or a 408), apart from
+an answered refusal (`arrt/src/arrt/ask/agent.py`). Since Chunk 62 each such call, and
+each call the provider answered without saying what it cost, is a spend row of its own
+marked unknown, never a known $0 (`app._record_ask_cost`, `arrt/src/arrt/app.py`).
+
+### What audit wave 3 adds to Status and the journal (2026-11-25)
+
+**Two troubles, and a Player's refused report** (`build-plan-audit-wave-3.md`;
+`arrt/src/arrt/services/health.py`, `TroubleKind`). A wall whose next feed would be larger
+than a Player reads, held back by an act no person asked for (a heartbeat's roll, a
+reconcile, a neighbour rebuilt), is a trouble, `about: feed`, its subject the wall
+("‹wall›'s new feed is too large for its Player, so it keeps the one it has; a longer time
+for each work on it makes the feed smaller"); a person's own act refused for size is said
+to them in its dialog and is not a trouble. It is read from
+`FeedPublisher.feeds_over_bound`, which is **kept in memory**: a start begins with none,
+and a wall is found again only when a roll or a reconcile next tries its feed and is
+refused, not by the start itself. A Player whose client heartbeat the server refused reads
+`report_unreadable` (the contract's `player_states`) on Players, MCP's `clients` and
+Status, where it read as waiting for its first report or not heard from; Status's trouble
+says for how long and why ("‹name›'s reports have been refused for ‹age›. Its last report
+could not be read: ‹problem›"), and the walls answer carries the same problem as
+`report_problem`, which the Walls card states. The refusal too is kept in memory only,
+because 1.3.0 § Transport says the server writes nothing of a refused report: a restart
+forgets it, and the Player reads as its last accepted report says until its next report
+is refused, which a Player at 1.3.0 sends only when its report changes or it restarts, so
+possibly never (`RefusedReports`, `arrt/src/arrt/programming/clients.py`). Status's
+sources table gains Searches, Answers with an image and Median latency, read from the
+search record (`data-model.md` § SourceSearch).
+
+**What the journal gains**, each line JSON with its `event`:
+
+| Event | Level | Says |
+|---|---|---|
+| `tool_call.queued` | WARNING | an MCP or Ask call waits for a thread because every thread of its pool is busy (`pool`: `mcp`, 16 threads, or `ask`, 8; `threads`; `waiting`, how many wait), once per call that waits (`arrt/src/arrt/services/threads.py`) |
+| `look.pictures_wait` | WARNING | a look's preview fetches wait for a place among the process-wide `PREVIEW_FETCHES_AT_ONCE` (48), once per look that waited, with `pictures`, `fetches_running`, `fetches_waiting` and `fetches_bound`: where a person diagnosing the server's memory sees how many previews were in flight (`arrt/src/arrt/library/services/look.py`) |
+| `client.report_refused` | WARNING | a Player's client heartbeat was refused, with `client_id` and `problem`; once per run of one problem, so a Player sending the same refused report every cycle writes one line (`arrt/src/arrt/programming/clients.py`). uvicorn's access line for each `400` is kept as before |
+| `feed.over_bound` | WARNING | unchanged, and now beside the trouble above: said once per wall until a feed of the wall is written again |
+
+### What Arrt tells Heresay (2026-11-29, #451)
+
+**Status's Heresay panel, and `heresay` on `GET /api/health` and `art_display(action='status')`**
+(`HeresayReading`, `arrt/src/arrt/services/health.py`): what waits to be told, its bytes and
+the age of the oldest; what Heresay refused, kept with its codes for the record (`python -m
+arrt heresay` lists them by code); what was sent, when last, and the bytes kept of it for a
+replay (`sent_bytes`), which no cap bounds; and whether sending is `off`, `starting`, `sending`
+(from the handshake on, and again once an item goes after a wait), `waiting` (with why, and
+when it tries again: `retry_at`, `retry_in_seconds`) or `stopped` (with why, and that a
+restart is what sends again). With sending off it
+is the one place a person sees how much waits, since the queue fills regardless. An
+observation with its ages, never a verdict, except one: **a stopped sender is a trouble**
+(`about: heresay`, no subject, "Sending to Heresay has stopped"), which the top bar counts,
+because nothing more is told until its cause is mended and the server restarted (the owner's ruling of 2026-11-29). It
+is mended on Status itself, as the backup is, so the trouble links nowhere else. A sender
+that waits is not a trouble: it tries again by itself. A queue file that cannot be read
+reads as `unreadable`, every count unknown rather than zero.
+
+**What the journal gains**, each line JSON with its `event`. The tap's and the queue's lines
+never fail a read; the sender's say what it did with the queue:
+
+| Event | Level | Says |
+|---|---|---|
+| `heresay.label_failed` | WARNING | a plugin's `tells` label, or its search's results reader, raised or answered something it may not (a `TellFetch` for a request that is not a GET); that request is not told and the read goes on, with `source` and `error` (`library/heresay/tap.py`) |
+| `heresay.not_copied` | INFO | a labelled response could not be copied; not told, the read goes on |
+| `heresay.search_not_told` | INFO | a labelled search cannot be told as the museum received it or as it answered (a streamed body, a body beside parameters, an answer that is not a document, not JSON, or past the size the tap copies), with `reason`; the search goes on |
+| `heresay.results_left_out` | INFO | some results a search returned are not told, counted as `unreadable`, `untitled` and `past_limit`: Heresay takes none without a URL and a title, and at most a fixed number |
+| `heresay.queue_failed` / `heresay.queue_full` / `heresay.queued` | WARNING / WARNING / INFO | the queue cannot be written, or is at its cap, so what the sources read is not kept for Heresay; then written again, with the counts missed so far. Said once per change of state, not per read (`persistence/heresay_outbox.py`) |
+| `heresay.connected` | INFO | the handshake passed, naming Heresay's `environment` and `product` (the product a deployment's key belongs to, checked at the first send) |
+| `heresay.sent` | INFO | once per pass over the queue that sent anything, with `count` |
+| `heresay.refused` | WARNING | Heresay refused one item with a code of its `caller` class, kept with its `code` for the record and never sent again, with `key` and `source` |
+| `heresay.unreachable` | WARNING | Heresay cannot take what waits for now, or the queue file is locked by another process; said once when a wait starts (again after an item has gone since), and the items stay queued |
+| `heresay.stopped` | ERROR | the sender has stopped, with `problem`: Heresay refused the sender (the key, its role, its readers, the contract, the environment) or answered a code that is not retryable and not the caller's; nothing more goes until that is mended and the server restarted |
+| `heresay.sender_raised` | ERROR | the sender raised, with its traceback, and has stopped; Status says so as for `heresay.stopped` |
 
 ### The panel shows staleness in absolute terms
 
@@ -731,6 +918,20 @@ the probe goes green**, and that is deliberate: a green run proves the probe
 passed, not that anyone reconciled the findings document against what the API now
 returns. The operator closes it, having done that work.
 
+**A probe red for a cause nobody has established is known-blocked, so that a new
+red still shows (owner's ruling of 2026-11-19, `.prawduct/owner-rulings.md` item
+5).** `.github/known-blocked.json` lists each such probe with its issue, the
+reason (or "not established"), and an expiry no more than 60 days out;
+`.github/scripts/judge_drift_probes.py`, not pytest's exit code, decides whether
+the job fails. A red probe that is listed is excused and named in the job summary
+with its expiry, so the excuse is visible on every run; a red probe that is not
+listed fails the job and opens or comments on its issue as above; a listed probe
+that is green fails the job ("delete the row"); an expired row fails by name. A
+probe that never ran is never excused. While a probe is excused the weekly run
+no longer comments on its issue (#109 and #110 were being commented on every
+week with nothing new): the issue is where the cause is worked, and the
+expiry is what brings the question back.
+
 *Why an issue rather than email.* GitHub's default Actions email for a scheduled
 run goes to whoever last edited the cron file, is silently absent for anyone whose
 Actions notifications are off, and breaks the moment somebody else touches the
@@ -742,11 +943,16 @@ already has somebody watching it.
 **The schedule stopped firing.** Nothing above can fire, because no job runs.
 This is the same shape as the topic sweep's `topics.swept`: the positive
 signal is a successful run, and its *absence* over an interval is the fault.
-`suites.yml`'s `drift-freshness` job measures how long since each tier last
-succeeded — **free after 21 days, paid after 75** — reading the tiers apart,
-because a healthy monthly run would otherwise vouch for three missed Mondays.
+`drift-freshness.yml` measures how long since the free tier last
+succeeded — **past 21 days fails** (`STALE_AFTER`). *(Until audit wave 2b's Chunk 66,
+2026-11-20, it read a paid tier apart too, past 75 days; the paid probe left CI by
+the owner's ruling that CI makes no paid call, and is run by hand, so there is no
+paid tier to watch.)*
 Both known routes land here: a workflow not on the default branch has never run,
-and a schedule GitHub disabled for repository inactivity stops refreshing.
+and a schedule GitHub disabled for repository inactivity stops refreshing. A tier whose only red probes are unexpired known-blocked rows counts fresh, by the
+job's own conclusion; what this check owns of the file is its age, since a row that
+expired fails nothing on a day no probe job runs, so on every push to `main` each
+row is checked and an expired one fails by name.
 
 *Its limit, stated rather than implied.* That job runs only on a push to `main`,
 so absence is detected at the next push, not continuously. A pull request cannot
@@ -796,7 +1002,9 @@ rather than retry.
 **No secret may ever reach a log line.** This has unusual force here because the
 repository is **public** and log excerpts are exactly what gets pasted into a
 GitHub issue. Concretely: no OpenRouter API key, no TV pairing token, no
-client token, no full `Authorization` header, no `.env` dump on startup. A refused
+client token, no Heresay key, no full `Authorization` header, no `.env` dump on
+startup. The startup line says whether Heresay sending is on and in which
+environment, and never its address or its key (`arrt/tests/integration/test_startup.py`). A refused
 Player request is logged by the client it came from, or as "an unknown client",
 with the reason (`Refused a Player request from …`), once per that subject per
 ten minutes, and never with the token it presented or the wall id it asked for;
@@ -854,21 +1062,22 @@ signal exists:
 | **The panel captions the wrong work, or stops captioning** | `label.drawn` at INFO per draw, carrying `work_id` and `tv_content_id`. **The only positive label signal, and it exists because every other one is an exception** — `label.failed`, `label.truncated` and `label.recovered` all fire on something going wrong, so before 2026-08-13 a panel captioning correctly all day emitted nothing whatsoever and was indistinguishable in the journal from one that stopped at boot. Its *absence* over a rotation is what says the label stopped following the wall. **A picture no manifest can name is `label.blanked`, not a success and not a failure**: somebody choosing an art-store image with the remote gets a deliberately blank panel, and a success event there would answer *why is the label empty* by naming a work that is not on the wall. It carries the content id because there is no `work_id` on that path to carry |
 | Backup silently stopped succeeding | **`backup-status.json` stops advancing; the panel shows its age.** The receipt is written only on success, so a failing job goes stale rather than reporting fresh. Nothing has ever written one is itself an observation the panel states plainly |
 | Manifest references a missing file | WARNING per work, and the work is skipped — the run continues |
+| A transaction's rollback fails after its body failed | `store.rollback_failed` at ERROR, with the rollback's traceback and its `detail`. The caller still receives the body's own error (a refusal stays a refusal, and a fault stays that fault), so this line is the only trace of the second failure (`persistence/durable.py`) |
 | **The TV takes selections and displays none of them** | `rotation.wall_unchanged` at WARNING **once**, carrying the id that was accepted and the set's own `art_mode` — then `rotation.wall_recovered` at INFO when the wall starts changing again. **The pairing is the design**, because the condition lasts as long as somebody leaves the panel off: a line per rotation would be a hundred a night saying the one thing that has not changed, and journald rate-limits by dropping the ERRORs this plane's only failure channel carries. The art-mode flag is read on this path for the operator's sake — it is the answer to *why is the wall not changing*, and it costs one call on a rotation that has already failed. It is read **separately, before every selection**, for a different purpose: the plane may not touch a television somebody is watching, and that gate asks whether it may act at all rather than why it did not. **The absence of `rotation.selected` is not itself the signal**: nothing distinguishes a wall that stopped changing from a daemon that stopped running, which is what this line exists to say |
 | Manifest major version unrecognised | ERROR, previous manifest retained. *(2026-09-30: the same over HTTP, from wave 2. Wave 4's major-2 bump, when compositing moves to the Player, is the planned occasion for it, so the ERROR is how an un-upgraded Player announces itself. See `re-architecture.md`.)* |
 | *Planned, 2026-09-30:* the server is unreachable from a Player | The Player keeps rendering from its cache (`nonfunctional-requirements.md` § Direction, amended). It logs the failed poll once per episode rather than per poll, the same pairing `rotation.wall_unchanged` uses. The panel shows the heartbeat's age, which grows only if the POST also fails. It becomes a real fault when the manifest names media the cache does not hold, and the heartbeat's cache report exists to say that. Built in wave 2 |
 | *Built 2026-11-09 (`build-plan-watches.md`):* a scheduled Library job (Watch; later the upgrade re-search) stopped running | `scheduler.pass` at INFO once per job per pass (every five minutes, `PASS_SECONDS`), including empty ones, as with the topic sweep, carrying `due`, `started` and `refused`. Absence over an interval is the fault in the log; `scheduler.started` says the thread began, and `scheduler.wedged` that it would not stop. **In the browser, a Watch is *overdue* when it is on, unattended work is on, and it has been due for over an hour (`OVERDUE_AFTER`) with nothing tried**, whatever its cadence, because a live scheduler tries a due Watch within one pass. Reckoned when the Watch is read, not by the scheduler, so a scheduler that died is still seen: Settings › Watches says so and the status indicator flags it. No push channel (the owner, 2026-11-09, § Accepted detection latency) |
 | *Built 2026-11-09:* a scheduled job's pass raised | `scheduler.pass_failed` at ERROR with the job's name and the trace; the other jobs' passes still run, and the next pass tries again |
 | *Built 2026-11-09:* a due Watch did not start | `watch.refused` at INFO with its `refusal` (`off`, `no_key`, `allowance_spent`, `cap_spent`, `could_not_start`), and the refusal stored on the Watch, which Settings › Watches shows in a sentence. Not a fault: the household's budget holding. `watch.could_not_start` at ERROR with the trace is the one refusal that is a fault |
-| *Built 2026-11-09:* a Watch's run started but its record did not | `watch.unrecorded_start` at ERROR, naming the run. The next pass, not seeing it, starts the Watch again, so a run of these lines is a paid run each |
+| *Built 2026-11-09:* a Watch's run started but its record did not | `watch.unrecorded_start` at ERROR, naming the run. The Watch is not started again: since 2026-11-19 "due" reads the newest run carrying the Watch's id (`WatchService.standing`), so the run is the record of the attempt and the Watch next falls due a cadence after it. Before then the next pass, not seeing the note, started the Watch again, a paid run each time |
 | Budget exhausted | `halted_by_budget` outcome on the run, and the refusal text names the cause. *(Corrected 2026-08-02: this also promised "`limit_remaining` at zero in the UI" — a figure no surface exposes, and one that lags badly enough to read non-zero while calls are already being refused. See the note under the signals table.)* |
-| Acquisition queue stopped running | `acquisition.queue_pass` at INFO on every pass, including empty ones; its absence for more than a day, or after an acceptance, is the fault, and Activity › Queue keeps showing *queued* works that never move. A run of `acquisition.queue_paused` is the deployment refusing (disk, binary, provider), not the worker dying |
+| Acquisition queue stopped running | `acquisition.queue_pass` at INFO on every pass, including empty ones; its absence for more than a day, or after an acceptance, is the fault, and Activity › Queue keeps showing *queued* works that never move. A run of `acquisition.queue_paused` or `acquisition.queue_host_fault` is the deployment refusing (disk, binary, provider, database), not the worker dying |
 | Topic sweep stopped running | `topics.swept` at INFO on every pass, including empty ones; its absence for more than a day, or after an acceptance, is the fault. A run of `topics.sweep_unavailable` is Wikidata refusing, not the sweep dying. With no `WIKIDATA_USER_AGENT` the one `topics.off` line at start says why there is nothing |
 | The picture store grows without bound | **By design** (owner, 2026-10-06: no ceiling). Its files and bytes are on the health panel and `art_display(action='status')`, counted at most ten minutes ago; the operator watches the figure. *(Replaced 2026-10-06 the row for the preview sweep stopping, which retired.)* |
 | Disk nearly full | Guarded *before* acquisition starts, not discovered as an exception during it |
 | A work silently absent from a theme | **The manifest build reports exclusions** with a per-work reason — see `architecture.md`. Not a log line: a first-class UI surface |
 | Mat colour degraded to the dominant-colour fallback | Recorded on the record itself (`MatColor.method`), not merely logged. The 2024 code degrades invisibly |
 | Curation killed mid-run (OOM, deploy restart, crash) | **Startup reconciliation logs one line per run it moves to `interrupted`**, at WARNING, with the run id and its prior status. This is the only signal that a run died — the dying process cannot report its own death, and the operator's next clue would otherwise be `resolve_images` refusing work ids. Silence here means reconciliation did not run, which is itself the bug (`data-model.md` → State Machines) |
-| A foreign API moved under a recorded measurement | **An issue in this repo's backlog, one per contract**, opened by the failing `api-drift.yml` job; repeat failures comment on it rather than opening another. Not the panel — this failure happens on GitHub's runners, possibly while nothing of ours is running. It stays open until a human reconciles the `*-api-findings.md` document, because a green re-run proves the probe passed and nothing about whether anyone did the work. See § The one surface the panel does not cover |
-| The API-drift schedule stopped firing | **The only signal is a positive one, exactly as with the topic sweep**: a successful run per tier, whose *absence* is the fault. `suites.yml`'s `drift-freshness` job fails past 21 days (free) or 75 days (paid), reading the tiers apart so a healthy monthly run cannot vouch for three missed Mondays. Covers both routes — never on the default branch, and disabled for repository inactivity. Detected at the next push to `main`, not continuously |
-| A default-suite regression reaches `main` | `suites.yml` runs all three default suites — the 2024 modules, curation, and display since 2026-08-06 — on every pull request and every push to `main`. Until 2026-08-06 there was no such signal at all: the repo had two workflows, and neither ran the suites that gate correctness, so a reviewer reading two green checks was reading the browser suite and a schedule |
+| A foreign API moved under a recorded measurement | **An issue in this repo's backlog, one per contract**, opened by the failing `api-drift.yml` job; repeat failures comment on it rather than opening another. Not the panel — this failure happens on GitHub's runners, possibly while nothing of ours is running. It stays open until a human reconciles the `*-api-findings.md` document, because a green re-run proves the probe passed and nothing about whether anyone did the work. A probe listed in `.github/known-blocked.json` (cause not established, expiry within 60 days) is excused and named in the summary instead, and only a probe that is red and not listed opens one. See § The one surface the panel does not cover |
+| The API-drift schedule stopped firing | **The only signal is a positive one, exactly as with the topic sweep**: a successful run per tier, whose *absence* is the fault. `drift-freshness.yml` fails past 21 days for the free tier, the only one CI runs since wave 2b's Chunk 66 (the paid probe is run by hand). Covers both routes — never on the default branch, and disabled for repository inactivity. Detected at the next push to `main`, not continuously |
+| A default-suite regression reaches `main` | `tests.yml` runs every suite `.testament.toml` declares but `image` (governance, curation, browser, contract, and since wave 2b's Chunk 29 `player`, the real-Player test) on testament's pool on every pull request (`image`, the server image's test stage, needs a run signed with an owner secret CI's key does not hold, and is run from a machine doing the work: Chunk 65, `NOT_CI` in `pool_or_fallback.py`), after a lint step of ruff and black (the type check runs on the pool, in the governance suite's type gate); when the pool cannot answer for ten minutes it runs lint and the governance, curation and contract suites on the GitHub runner instead, each from the manifest's own command (`pool_or_fallback.py fallback --suite`, Chunk 52), never the browser or real-Player suite (`LEFT_OUT`, by the owner's ruling of 2026-11-20), and the job summary opens with one line saying where it ran (`.github/scripts/pool_or_fallback.py`), so a green check is "every suite" only when it says it ran on the pool. Since 2026-11-18 a push to `main` runs nothing: the release pull request already ran the tree it merges. The image's own test target is built by `image.yml` on a pull request into `main`, which is a release, and when run by hand, and on no other pull request (since wave 2b's Chunk 56; it had built on any pull request that changed the image's environment, a step now gone). What that costs before `develop`: a Dockerfile, lockfile or interpreter change that no longer builds, or a test that passes only as the files' owner, is met at the pull request into `main`; `tests/test_the_image_carries_what_tests_read.py` holds what the image's test stage copies against what the tests open. Until 2026-08-06 there was no such signal at all: the repo had two workflows, and neither ran the suites that gate correctness, so a reviewer reading two green checks was reading the browser suite and a schedule |

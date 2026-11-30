@@ -8,14 +8,18 @@ answered with one picture, a small source refused a large ask, a bomb written to
 disk, a half-written file served, and anything deleted.
 """
 
+import errno
 import logging
 import pathlib
 import threading
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 
 import pytest
+from fakes import counted_tokens
 from PIL import Image
 
+from arrt import atomic
 from arrt.library.services.pictures import (
     TIERS,
     PictureRefused,
@@ -57,8 +61,15 @@ def art_root(tmp_path):
     return tmp_path / "art"
 
 
+#: When the stores below are asked the time. Passed in, with `counted_tokens`
+#: naming each write's temporary file, so a test reads neither the clock nor randomness.
+MOMENT = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
+
+
 def a_store(art_root, source=None) -> PictureStore:
-    return PictureStore(art_root / "pictures", art_root=art_root, sources=source)
+    return PictureStore(
+        art_root / "pictures", art_root=art_root, sources=source, now=lambda: MOMENT, staging_token=counted_tokens()
+    )
 
 
 def long_edge(path) -> int:
@@ -86,7 +97,7 @@ def test_two_spellings_of_one_url_are_one_key():
 def test_two_smk_collection_pages_are_two_keys_because_the_object_is_in_the_fragment():
     """`collection.smk.dk` names its object only after the `#` (`smk.py`).
 
-    Dropping the fragment, as the plan first said, gives every such work one key,
+    Dropping the fragment gives every such work one key,
     and the second work's card would be answered with the first work's painting.
     """
     first = picture_key("smk", "https://collection.smk.dk/#/en/detail/KMS8010")
@@ -283,11 +294,48 @@ def test_two_concurrent_asks_for_one_key_make_one_fetch(art_root):
     assert answers[0] == answers[1] is not None
 
 
+def test_a_kept_picture_is_written_without_syncing_and_an_empty_tier_is_fetched_again(art_root, monkeypatch):
+    """A tier is made again when it is missing or empty, which is all a power cut can leave of an unsynced write."""
+    from arrt import atomic
+
+    synced: list[int] = []
+    real = atomic.os.fsync
+    monkeypatch.setattr(atomic.os, "fsync", lambda descriptor: synced.append(descriptor) or real(descriptor))
+    source = CountingSource()
+    store = a_store(art_root, source)
+
+    largest = art_root / store.keep("artic", URL, PREVIEW_URL)
+    assert synced == []
+    largest.write_bytes(b"")
+    store.keep("artic", URL, PREVIEW_URL)
+
+    assert largest.stat().st_size > 0
+    assert len(source.asked) == 2
+
+
 def test_nothing_temporary_is_left_after_a_write(art_root):
     a_store(art_root, CountingSource()).keep("artic", URL, PREVIEW_URL)
 
     assert [path for path in every_file(art_root) if path.name.endswith(".tmp")] == []
     assert len(every_file(art_root)) == len(TIERS)
+
+
+def test_each_write_goes_through_a_temporary_file_named_by_the_store_s_token(art_root, monkeypatch):
+    staged = []
+    rename = pathlib.Path.replace
+
+    def record(self, target):
+        staged.append(self.name)
+        return rename(self, target)
+
+    monkeypatch.setattr("pathlib.Path.replace", record)
+    store = PictureStore(art_root / "pictures", art_root=art_root, staging_token=iter(["a", "b", "c", "d"]).__next__)
+
+    store.put("artic", URL, a_picture())
+
+    assert len(staged) == len(TIERS)
+    assert [name.split(".")[-2] for name in staged] == ["a", "b", "c", "d"][: len(TIERS)]
+    assert all(name.endswith(".tmp") for name in staged)
 
 
 def test_a_rename_that_fails_leaves_no_temporary_file_and_no_picture(art_root, monkeypatch):
@@ -359,13 +407,33 @@ def test_an_unreadable_store_degrades_the_card_rather_than_failing_the_run(art_r
 
 
 def test_bytes_that_cannot_be_written_degrade_the_card_rather_than_failing_the_run(art_root, monkeypatch, caplog):
-    def explode(self, _data):
-        raise OSError("no space left on device")
+    # Where the shared writer meets the disk: the staging file is created and
+    # the write into it is refused, as a full disk refuses it. (A kept picture
+    # is written unsynced, so no sync is there to refuse it.)
+    create = atomic._create_staging
 
-    monkeypatch.setattr("pathlib.Path.write_bytes", explode)
+    class Full:
+        def __init__(self, handle):
+            self._handle = handle
+
+        def write(self, _data):
+            raise OSError(errno.ENOSPC, "no space left on device")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            self._handle.close()
+
+    def refusing(destination, token):
+        path, handle = create(destination, token)
+        return path, Full(handle)
+
+    monkeypatch.setattr(atomic, "_create_staging", refusing)
 
     with caplog.at_level(logging.INFO):
         assert a_store(art_root, CountingSource()).keep("artic", URL, PREVIEW_URL) is None
+    assert every_file(art_root) == set(), "a refused write left its staging file behind"
 
     (line,) = [record for record in caplog.records if getattr(record, "event", "").startswith("picture.")]
     assert (line.event, line.levelno) == ("picture.unwritable", logging.WARNING)
@@ -487,7 +555,7 @@ def legacy(settings):
 
 @pytest.fixture
 def picture_store(settings) -> PictureStore:
-    return PictureStore(settings.pictures_path, art_root=settings.art_root)
+    return PictureStore(settings.pictures_path, art_root=settings.art_root, now=lambda: MOMENT, staging_token=counted_tokens())
 
 
 def test_the_import_moves_named_files_in_leaves_unnamed_ones_and_reports_counts(
@@ -598,10 +666,8 @@ def test_an_empty_or_absent_store_counts_nothing(art_root):
 
 def test_one_walk_answers_for_ten_minutes_and_then_the_store_is_walked_again(art_root):
     """The store has no ceiling, so the walk is reused; the reading's time is the walk's, not the ask's."""
-    from datetime import UTC, datetime, timedelta
-
     clock = [datetime(2026, 10, 6, 12, 0, tzinfo=UTC)]
-    store = PictureStore(art_root / "pictures", art_root=art_root, now=lambda: clock[0])
+    store = PictureStore(art_root / "pictures", art_root=art_root, now=lambda: clock[0], staging_token=counted_tokens())
     store.put("artic", URL, a_picture())
     first = store.size()
 

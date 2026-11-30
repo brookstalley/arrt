@@ -26,15 +26,23 @@ _MAY_IMPORT_SQLITE = {
     # The kept answers file, which is not the catalogue and holds nothing a
     # record names. Every way it fails is a miss rather than an error, so it
     # has to catch the driver's own errors (a file that is not a database, a
-    # disk that refuses a write), which the durable store lets through. Inside
+    # disk that refuses a write) on the connection it opens itself, where the
+    # durable store's translation into `StorageFault` never reaches. Inside
     # the persistence package, the line this guard draws.
     "arrt.persistence.kept",
     # The catalogue's backup: `VACUUM INTO` a generation, then `PRAGMA
-    # integrity_check` on the copy before it is named. Both are operations on the
-    # file as a file, which the record contract exists not to know about, on a
-    # connection of its own that never writes the catalogue. Inside the
+    # integrity_check` on the copy before it is named, and the mark a copy before
+    # a migration leaves in the catalogue's `user_version`. All are operations on
+    # the file as a file, which the record contract exists not to know about, on
+    # connections of its own that write the catalogue only that mark. Inside the
     # persistence package, the line this guard draws.
     "arrt.persistence.backup",
+    # Heresay's queue, which is not the catalogue and holds no record: a file of
+    # its own, outside every backup generation. A failed write must be counted and
+    # never reach the museum fetch that made it, so it catches the driver's own
+    # errors on the connection it opens itself, as the kept answers file does.
+    # Inside the persistence package, the line this guard draws.
+    "arrt.persistence.heresay_outbox",
 }
 
 _DRIVER = "sqlite3"
@@ -76,7 +84,7 @@ def test_only_the_durable_store_imports_the_storage_driver():
 #: The persistence modules a surface (`arrt.http`, `arrt.mcp`) may import from:
 #: the record types and enums its answers are shaped from. A store, the backup
 #: writer or the driver is reached through a service, by the boundary the owner
-#: drew on 2026-10-05 (issue #24): records yes, stores no.
+#: drew on 2026-10-05: records yes, stores no.
 _SURFACES_MAY_IMPORT = {"arrt.persistence.records", "arrt.persistence.discovery_records"}
 _SURFACES = ("arrt.http", "arrt.mcp")
 
@@ -184,6 +192,19 @@ _MAY_REACH_THE_NETWORK = {
     # `urllib.parse` only, to read the host a sighting's page is on: the count by
     # host is the whole answer, and the page itself is never fetched here.
     "arrt.library.services.sightings",
+    # The host's transport a source plugin's client is built on, the far side of
+    # the image seam with the museum clients above. It sends each request it is
+    # handed through the transport beneath it, unchanged, and makes none of its
+    # own; what it adds is a copy of what the plugin reads, for Heresay's queue.
+    "arrt.library.heresay.tap",
+    # The Wikidata registry's label for that tap. `urllib.parse` only, to read the
+    # address and parameters of a request the registry is about to send; it sends
+    # none of its own.
+    "arrt.library.heresay.registry",
+    # The plugin interface, for the type of the transport it hands a plugin
+    # (`SourceContext.transport`): `httpx.BaseTransport` names it, and nothing in
+    # the module makes a request or builds a client.
+    "arrt.library.sources.plugin",
 }
 
 _REACHES_THE_NETWORK = {"httpx", "requests", "urllib", "urllib3", "http", "socket", "aiohttp", "openai", "anthropic"}
@@ -210,9 +231,9 @@ def test_only_the_client_beyond_the_engine_seam_can_reach_the_network():
     or worse, spending money.
 
     **Stated as an allowlist over the whole package, not as a list of guarded
-    files.** It was the latter until 2026-08-02, naming three modules chosen when
-    those three were the whole of discovery; a phase-2 engine added above the seam
-    would have been unguarded, and the guard would have gone on passing with no
+    files.** A list of guarded files would name modules chosen when
+    they were the whole of discovery; a phase-2 engine added above the seam
+    would be unguarded, and the guard would have gone on passing with no
     sign that its scope no longer matched the tree. A guard's effective scope has
     to be visible in its result, and the only formulation with that property is
     the one that covers everything by default. Its sibling above already worked

@@ -11,13 +11,15 @@ scattering its tests into a file that disclaims it is how that boundary stops
 being legible.
 """
 
+import errno
+import re
 from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 
 from arrt.library.acquisition.dezoomify import DezoomifyUnavailable
-from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState
+from arrt.library.acquisition.queue import _HOST_ERRNOS, AcquisitionPhase, AcquisitionState
 from arrt.library.acquisition.service import DEPLOYMENT_FAULTS, DEPLOYMENT_REMEDIES, SourcePluginUnavailable, remedy_for
 from arrt.library.acquisition.space import NotEnoughSpace
 from arrt.library.services.catalogue import MAX_LIST_LIMIT
@@ -42,6 +44,7 @@ from arrt.persistence.discovery_records import (
     RunStatus,
     WorkProvenance,
 )
+from arrt.persistence.errors import StorageFault
 
 
 def test_a_complete_page_gets_no_notice(seeded_service):
@@ -247,7 +250,7 @@ def _resolving(kind: RunKind) -> RunView:
     )
 
 
-def test_a_long_work_list_is_capped_and_says_how_much_it_left_out():
+def test_a_long_work_list_is_capped_and_says_how_much_it_left_out(discovery):
     """The contract's rule where it bites hardest: truncation is never silent.
 
     Phase 1 is deliberately uncapped and the approval gate is computed after the
@@ -259,20 +262,20 @@ def test_a_long_work_list_is_capped_and_says_how_much_it_left_out():
     """
     view = replace(_resolving(RunKind.DISCOVERY), works=_works(pending=MAX_WORKS_LISTED + 12))
 
-    payload = _run_view(view)
+    payload = _run_view(view, discovery)
 
     works = payload["works"]
     assert works["total"] == MAX_WORKS_LISTED + 12
     assert len(works["each"]) == works["listed"] == MAX_WORKS_LISTED
     assert works["truncated"] is True
-    assert f"first {MAX_WORKS_LISTED} of this run's {MAX_WORKS_LISTED + 12} works" in payload["notice"]
+    assert f"first {MAX_WORKS_LISTED} of this Get's {MAX_WORKS_LISTED + 12} works" in payload["notice"]
     # The state guidance survives alongside it rather than being replaced.
     assert "Call status again" in payload["notice"]
 
 
-def test_a_list_that_fits_says_nothing_about_truncation():
+def test_a_list_that_fits_says_nothing_about_truncation(discovery):
     """Saying nothing is the honest answer when nothing was left behind."""
-    payload = _run_view(_resolving(RunKind.DISCOVERY))
+    payload = _run_view(_resolving(RunKind.DISCOVERY), discovery)
 
     assert payload["works"]["truncated"] is False
     assert payload["works"]["listed"] == payload["works"]["total"] == 2
@@ -376,15 +379,23 @@ def test_a_retry_into_a_queue_paused_by_a_surprise_points_at_the_journal():
 # (`test_acquisition_service.py`) by driving `acquire()` with no surface in the
 # picture.
 
-#: The environment variable each condition's remedy must name, keyed by the
-#: condition. A table rather than three literals in the parametrisation, so the
+#: What each condition's remedy must say is changed, keyed by the condition, in
+#: the household's words: freeing the disk, or who sets the server up and where
+#: to look. No remedy names a setting (`test_acquisition_service.py` holds that
+#: for every one). A table rather than three literals in the parametrisation, so the
 #: test below can be driven from `DEPLOYMENT_FAULTS` itself while still
 #: asserting the one thing that differs per condition — what an operator changes.
 _REMEDY_FOR = {
-    NotEnoughSpace: "MIN_FREE_BYTES",
-    DezoomifyUnavailable: "DEZOOMIFY_PATH",
-    SourcePluginUnavailable: "ARTIC_USER_AGENT",
+    # Not a variable: the disk is freed by whoever reads the Work page, in their words.
+    NotEnoughSpace: "Free some space on it",
+    DezoomifyUnavailable: "Whoever looks after the server installs it",
+    SourcePluginUnavailable: "System › Status lists the plugin and what it is missing",
 }
+
+#: The names the queue's pauses on a fault of the host carry, derived from the
+#: queue's own set of host `errno`s, so a disk fault added there without a
+#: remedy fails the test below. A database fault is the store's `StorageFault`.
+_HOST_CONDITIONS = (*sorted(errno.errorcode[number] for number in _HOST_ERRNOS), StorageFault.__name__)
 
 
 def test_every_raise_rather_than_record_condition_has_a_remedy_of_its_own():
@@ -395,7 +406,20 @@ def test_every_raise_rather_than_record_condition_has_a_remedy_of_its_own():
     show a detail with no remedy beside it.
     """
     assert set(_REMEDY_FOR) == set(DEPLOYMENT_FAULTS), "a condition was added or removed without its operator remedy"
-    assert set(DEPLOYMENT_REMEDIES) == {condition.__name__ for condition in DEPLOYMENT_FAULTS}
+    assert set(DEPLOYMENT_REMEDIES) == {condition.__name__ for condition in DEPLOYMENT_FAULTS} | set(_HOST_CONDITIONS)
+
+
+@pytest.mark.parametrize("condition", [NotEnoughSpace.__name__, *_HOST_CONDITIONS])
+def test_each_pause_on_the_hosts_fault_has_a_remedy_in_the_households_words(condition):
+    """The queue pauses on a short, full or read-only disk and on a database fault; each says what to do, naming no setting.
+
+    Whoever reads these looks after the disk, not the configuration, so no
+    environment variable is named (an upper-case word with an underscore).
+    """
+    remedy = remedy_for(condition)
+
+    assert remedy is not None, "the pause would be shown with nothing to say about what ends it"
+    assert not re.search(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b", remedy), remedy
 
 
 @pytest.mark.parametrize("condition", DEPLOYMENT_FAULTS, ids=lambda c: c.__name__)
@@ -453,7 +477,7 @@ def test_the_run_listing_is_capped_and_says_how_much_history_it_left_out():
     notice = _runs_truncation_notice(listing)
 
     assert notice is not None
-    assert f"{MAX_RUNS_LISTED} most recent of {MAX_RUNS_LISTED + 12} runs" in notice
+    assert f"{MAX_RUNS_LISTED} most recent of {MAX_RUNS_LISTED + 12} Gets" in notice
 
 
 def test_a_complete_run_listing_says_nothing_about_truncation():
@@ -488,7 +512,7 @@ def test_the_capped_rows_are_the_newest_ones():
     assert [run.id for run in listing.runs] == [f"r{index}" for index in range(MAX_RUNS_LISTED)]
 
 
-def test_a_listing_row_drops_the_engine_s_prose_and_keeps_the_operator_s():
+def test_a_listing_row_drops_the_engine_s_prose_and_keeps_the_operator_s(discovery):
     """`api-contract.md § Summary then detail`, applied to the two unbounded fields.
 
     `strategy` is the engine's reading of the intent in its own words, on every
@@ -498,13 +522,13 @@ def test_a_listing_row_drops_the_engine_s_prose_and_keeps_the_operator_s():
     tell one run from another, so trimming it would save bytes by making the
     listing stop answering the question it exists for.
     """
-    row = _run_summary(_runs(1)[0])
+    row = _run_summary(_runs(1)[0], discovery)
 
     assert "strategy" not in row
     assert row["intent"] == "Find me something restful for the hallway, request 0"
 
 
-def test_a_field_added_to_a_run_reaches_the_listing_without_being_added_twice():
+def test_a_field_added_to_a_run_reaches_the_listing_without_being_added_twice(discovery):
     """The summary is the full shape minus a named set, not a second literal shape.
 
     Written as two literal shapes, a new field would land in one and not the
@@ -514,4 +538,4 @@ def test_a_field_added_to_a_run_reaches_the_listing_without_being_added_twice():
     """
     run = _runs(1)[0]
 
-    assert set(_run_fields(run)) - set(_run_summary(run)) == _RUN_DETAIL_ONLY
+    assert set(_run_fields(run, discovery)) - set(_run_summary(run, discovery)) == _RUN_DETAIL_ONLY

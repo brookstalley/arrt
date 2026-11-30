@@ -3,7 +3,7 @@
 The owner's rulings of 2026-10-30: the delete is permanent and the wall's history
 stays; a wall in the live scene leaves it and the scene goes on; a theme hanging
 on it does not stop the delete; the last wall may go. Each test below holds one
-row of the plan's table, with a second wall that keeps its own of the same thing,
+row of the rulings' table, with a second wall that keeps its own of the same thing,
 so a delete that took both walls' rows would fail.
 """
 
@@ -11,8 +11,8 @@ import json
 from datetime import UTC, datetime
 
 import pytest
+from fakes import open_catalogue
 
-from arrt.persistence.file import open_catalogue_file
 from arrt.persistence.records import EventKind, RenditionKind, Showing
 from arrt.persistence.sqlite import SqliteCatalogue
 from arrt.services.errors import ServiceError
@@ -65,6 +65,8 @@ def two_walls(display, mastered, wall_id):
 def pi(services):
     """A Player with two screens and two label panels, showing nothing yet."""
     client = services.clients.add_client(name="The Pi in the hall")
+    # A Player reports only with a token, and one with none is `no_token` whatever it reports (`player_state.py`).
+    services.access.issue(client.id)
     services.clients.record_heartbeat(client.id, _REPORT)
     return client
 
@@ -107,7 +109,7 @@ def test_what_it_hangs_comes_down_and_the_theme_stays(display, two_walls):
     assert display.hanging_on(hall) is not None, "the other wall still hangs its own"
 
 
-def test_a_selection_only_it_hung_is_retired_and_one_another_wall_hangs_is_kept(display, mastered, two_walls):
+def test_a_selection_only_it_hung_is_retired_and_one_another_wall_hangs_is_kept(display, store, mastered, two_walls):
     hall, study = two_walls
     landing = display.add_wall(name="Landing").id
     selection = display.hang_selection([mastered("Shared").id], wall_id=study).theme
@@ -118,8 +120,8 @@ def test_a_selection_only_it_hung_is_retired_and_one_another_wall_hangs_is_kept(
     display.delete_wall(study)
     display.delete_wall(hall)
 
-    assert display._store.get_theme(alone.id) is None, "a selection nothing hangs any more is retired"
-    assert display._store.get_theme(selection.id) is not None, "a selection another wall still hangs is kept"
+    assert store.get_theme(alone.id) is None, "a selection nothing hangs any more is retired"
+    assert store.get_theme(selection.id) is not None, "a selection another wall still hangs is kept"
     assert display.hanging_on(landing).id == selection.id
 
 
@@ -249,11 +251,11 @@ def test_its_showings_stay(display, store, two_walls):
     assert set(store.last_shown_by_work()) == {f"work-on-{hall}", f"work-on-{study}"}
 
 
-def test_its_history_stays_and_names_it(services, display, mastered, two_walls):
+def test_its_history_stays_and_names_it(services, display, store, mastered, two_walls):
     _, study = two_walls
     name = display.get_wall(study).name
     theme = display.hanging_on(study)
-    member = display._store.list_memberships(theme.id)[0].artwork_id
+    member = store.list_memberships(theme.id)[0].artwork_id
     display.leave_theme(member, wall_id=study)
     display.exclude_work(mastered("Kept off").id, wall_id=study)
 
@@ -272,13 +274,13 @@ def test_its_history_stays_and_names_it(services, display, mastered, two_walls):
 
 def test_the_last_wall_can_be_deleted_and_stays_deleted_when_the_file_is_opened_again(tmp_path):
     path = tmp_path / "catalogue.sqlite"
-    first = open_catalogue_file(path, wall_name="Living room")
+    first = open_catalogue(path, wall_name="Living room")
     catalogue = SqliteCatalogue(first)
     (wall,) = catalogue.list_walls()
     catalogue.remove_wall(wall.id)
     first.close()
 
-    again = open_catalogue_file(path, wall_name="Living room")
+    again = open_catalogue(path, wall_name="Living room")
     try:
         assert SqliteCatalogue(again).list_walls() == []
     finally:
@@ -286,7 +288,7 @@ def test_the_last_wall_can_be_deleted_and_stays_deleted_when_the_file_is_opened_
 
 
 def test_a_new_file_still_gets_its_wall(tmp_path):
-    opened = open_catalogue_file(tmp_path / "new.sqlite", wall_name="Living room")
+    opened = open_catalogue(tmp_path / "new.sqlite", wall_name="Living room")
     try:
         assert [wall.name for wall in SqliteCatalogue(opened).list_walls()] == ["Living room"]
     finally:

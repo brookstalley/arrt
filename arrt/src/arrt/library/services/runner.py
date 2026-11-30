@@ -40,7 +40,6 @@ import threading
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from time import monotonic
@@ -68,12 +67,18 @@ from arrt.library.discovery.engine import (
 )
 from arrt.library.discovery.images import FoundImage, ImageQuery, ImageSearchFailure
 from arrt.library.discovery.phase_two import JudgedImage, PhaseTwoEngine
-from arrt.library.discovery.pool import NoSourceCanAnswer
+from arrt.library.discovery.pool import NoSourceCanAnswer, SourcesNotAsked
+from arrt.library.discovery_settings import DiscoverySettings
 from arrt.library.registry import ItemId
-from arrt.library.services.discovery import ChosenWork, DiscoveryService
+
+#: Re-exported from `arrt.library.discovery_settings`, where they are declared: importing them from here gives the same object.
+__all__ = ["DiscoverySettings"]
+from arrt.library.services.discovery import ChosenWork, DiscoveryService, SpendTotal
 from arrt.library.services.previews import PreviewCache
 from arrt.library.services.sightings import SightingService
 from arrt.library.services.spending import CostTier, cost_tier
+from arrt.library.sources.loading import one_pass
+from arrt.library.sources.names import museum_name
 from arrt.logs import run_context
 from arrt.persistence.discovery_records import (
     CandidateWork,
@@ -107,7 +112,7 @@ _UNEXPECTED: Final[str] = "{phase} failed unexpectedly. The server log has the d
 
 #: What a run records when the error that ended it carried no message. Says so
 #: rather than pointing at the log, which holds the same empty message.
-_NO_REASON: Final[str] = "The run stopped without saying why: the error that ended it carried no message."
+_NO_REASON: Final[str] = "The Get stopped without saying why: the error that ended it carried no message."
 
 #: How many runs one listing may carry. **Nothing else bounds this list**, and it
 #: is the only listing in the product that grows with what people *typed*: a run
@@ -171,77 +176,6 @@ class WorkOutcome(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class DiscoverySettings:
-    """What discovery is allowed to do, and what a provider charges for doing it.
-
-    **Costs are `Decimal`, never `float`.** A tenth of a cent that cannot be
-    represented exactly is a rounding error in the figure a curator is asked to
-    authorise against, and then in a total nobody will reconcile against the
-    provider's own.
-
-    The two allowances are one cap in two parts, and the split is forced by what
-    is knowable when: phase 1 has no work count to derive an allowance from,
-    because producing the work count is what phase 1 is *for*. The estimate
-    decomposes the same way, which is what lets a caller be told what asking will
-    cost before anything has run.
-    """
-
-    phase1_search_allowance: int
-    phase2_searches_per_work: int
-    #: How many works a run may offer from a wired collection on top of what it
-    #: proposed. Not a cost bound — browsing a museum API is free — but a bound on
-    #: a curator's attention and on how far a supplement may outweigh the list
-    #: they asked for. Zero switches the supplement off without unwiring it.
-    offered_works_per_run: int
-    search_cost_usd: Decimal
-    input_cost_usd_per_mtok: Decimal
-    output_cost_usd_per_mtok: Decimal
-    #: What one phase-1 run may consume, as bounds rather than typical figures.
-    #: The two are arrived at differently: input is a measurement with headroom,
-    #: output is the provider's own reservation, which a run physically cannot
-    #: exceed. So they are close in size even though real consumption is
-    #: input-heavy — and a model with cheap input and expensive output is priced
-    #: accordingly rather than getting the pass an input-dominated basis gave it.
-    phase1_input_tokens: int
-    phase1_output_tokens: int
-
-    @property
-    def phase1_estimate_usd(self) -> Decimal:
-        """What asking a question costs, at the allowance's ceiling.
-
-        **Bounded rather than typical.** A figure a run may freely exceed is not
-        an estimate, and this is the number a curator or an agent decides on
-        before anything has been spent — so it prices the whole search allowance
-        whether or not a given run uses it.
-        """
-        return self._model_call_usd + self.phase1_search_allowance * self.search_cost_usd
-
-    def phase2_estimate_usd(self, work_count: int) -> Decimal:  # noqa: ARG002 -- free at any count; callers say how many
-        """What resolving a known work list costs. Nothing, on museum APIs.
-
-        **Zero is measured, not assumed** (2026-08-02). Phase 2 asks museum APIs,
-        which are open and unmetered, and establishes whether a result is the
-        requested work by comparing titles and artists locally — so it makes no
-        model call and no paid web search. Bandwidth is the only cost and nobody
-        bills for it.
-
-        This figure priced `phase2_searches_per_work` paid web searches until the
-        providers were chosen. That allowance still bounds a run's fan-out and is
-        still reported beside a run's usage, but nothing it bounds is billed
-        today, and pricing it would show a curator a charge that will not appear.
-        **A paid provider added later reinstates the arithmetic here**, which is
-        the one place it has to change.
-        """
-        return Decimal(0)
-
-    @property
-    def _model_call_usd(self) -> Decimal:
-        return (
-            self.phase1_input_tokens * self.input_cost_usd_per_mtok + self.phase1_output_tokens * self.output_cost_usd_per_mtok
-        ) / 1_000_000
-
-
-@dataclass(frozen=True, slots=True)
 class Estimate:
     """What something is expected to cost, and which question was answered.
 
@@ -276,6 +210,10 @@ class SpendReport:
     narrower one is carried alongside rather than replaced: a run billed little
     itself whose re-searches cost ten times more is a fact worth being able to
     see.
+
+    `cost_usd` sums what the provider said; `unknown_cost_calls` counts the
+    calls in the same scope that were sent and never said what they cost, so
+    with any the figure is a floor, and `summary` says so in words.
     """
 
     scope: str
@@ -284,6 +222,12 @@ class SpendReport:
     run_direct_usd: Decimal | None = None
     year: int | None = None
     month: int | None = None
+    unknown_cost_calls: int = 0
+
+    @property
+    def summary(self) -> str:
+        """The figure in words, "at least" when any call's cost is unknown (`SpendTotal.words`)."""
+        return SpendTotal(cost_usd=self.cost_usd, unknown_calls=self.unknown_cost_calls).words
 
 
 @dataclass(frozen=True, slots=True)
@@ -439,7 +383,7 @@ def _round_robin(groups: Sequence[OfferedGroup]) -> Iterator[tuple[FoundImage, O
 #: **The facet and its match count are stored as fields now, not written into
 #: here.** They describe the *query*, not this work, and the surface says them
 #: once where that query's works are — `product-brief.md`'s offered-works bullet,
-#: as amended for issue #95. Composing them per work is what produced the defect:
+#: as amended. Composing them per work is what produced the defect:
 #: a 19-work run printed the same thirty-word sentence twelve times, and because
 #: the sentence was built before the per-run bound was applied, it advertised a
 #: holdings total that no view on the page could reconcile with the cards shown.
@@ -467,6 +411,17 @@ def image_query(title: str, artist: str | None, qid: str | None, *, pages: tuple
 #: The name every thread carrying a run's work is started under, so something
 #: outside the runner (a test closing the store it writes to) can find them.
 RUN_THREAD_NAME: Final = "discovery-run"
+
+
+def _not_asked(unasked: Counter[str] | None, museum: Callable[[str], str]) -> str:
+    """Which museums could not be asked, and about how many works, as a sentence ending in a space; empty when none is known.
+
+    By the museum, never the plugin id: a curator reads it on the run.
+    """
+    if not unasked:
+        return ""
+    named = ", ".join(f"{museum(name)} ({counted(count, 'work')})" for name, count in unasked.most_common())
+    return f"Could not ask {named}. "
 
 
 def _daemon_thread(work: Callable[[], None]) -> None:
@@ -585,9 +540,9 @@ class DiscoveryRunner:
         run = self._discovery.get_run(run_id)
         if run.estimated_cost_usd is None:
             raise ServiceError(
-                f"Run {run_id!r} has no phase-2 estimate yet: it is {run.status}, and the figure is computed "
+                f"Get {run_id!r} has no phase-2 estimate yet: it is {run.status}, and the figure is computed "
                 "when phase 1 finishes and the work count is known. Call estimate with no run_id for the "
-                "phase-1 figure, or status to see where this run has got to."
+                "phase-1 figure, or status to see where this Get has got to."
             )
         return Estimate(phase="phase_2", cost_usd=run.estimated_cost_usd, basis=self._phase_two_basis(run), run_id=run_id)
 
@@ -600,7 +555,7 @@ class DiscoveryRunner:
         held = self._discovery.run_results(run.id).works
         free = "Finding the images asks museum APIs, which are free, and identifies works locally"
         if run.kind is RunKind.RESOLVE:
-            return f"Re-searching the {counted(len(held), 'work')} this run covers. {free}, so this re-search costs nothing."
+            return f"Re-searching the {counted(len(held), 'work')} this Get covers. {free}, so this re-search costs nothing."
         if run.kind is RunKind.GET:
             return f"Getting the {counted(len(held), 'work')} you chose. {free}, so this Get costs nothing."
         # Proposed only: this sentence says what phase 2 will resolve, and a work
@@ -608,7 +563,7 @@ class DiscoveryRunner:
         # resolve. Counting it here described twelve works as proposed that the
         # model never named.
         proposed = sum(1 for work in held if work.provenance is WorkProvenance.PROPOSED)
-        return f"Resolving the {counted(proposed, 'work')} this run proposed. {free}, so this costs nothing further."
+        return f"Resolving the {counted(proposed, 'work')} this Get proposed. {free}, so this costs nothing further."
 
     def spend_report(self, *, run_id: str | None = None, year: int | None = None, month: int | None = None) -> SpendReport:
         """What a run cost, or what a calendar month cost.
@@ -620,26 +575,36 @@ class DiscoveryRunner:
         if run_id is not None:
             if year is not None or month is not None:
                 raise ServiceError(
-                    "spend answers about one run or about one month, not both. Pass run_id on its own for a "
-                    "run's cost, or year and month on their own for a month's."
+                    "spend answers about one Get or about one month, not both. Pass run_id on its own for a "
+                    "Get's cost, or year and month on their own for a month's."
                 )
             cost = self._discovery.run_cost(run_id)
-            return SpendReport(scope="run", cost_usd=cost.total, run_id=run_id, run_direct_usd=cost.direct)
+            return SpendReport(
+                scope="run",
+                cost_usd=cost.total,
+                run_id=run_id,
+                run_direct_usd=cost.direct,
+                unknown_cost_calls=cost.total_unknown,
+            )
         if (year is None) != (month is None):
             raise ServiceError("A month needs both year and month, or neither — omitting both reports the current month.")
-        now = datetime.now(UTC)
+        now = self._discovery.now()
         # The **UTC** month, matching the boundary the provider's own credit
         # limit resets on. A report on the operator's local month would disagree
         # with the only figure that can actually stop spending.
         year, month = (year, month) if year is not None and month is not None else (now.year, now.month)
+        spent = self._discovery.month_spend(year=year, month=month)
         return SpendReport(
             scope="month",
-            cost_usd=self._discovery.spend_in_month(year=year, month=month),
+            cost_usd=spent.cost_usd,
             year=year,
             month=month,
+            unknown_cost_calls=spent.unknown_calls,
         )
 
-    def list_runs(self, *, status: RunStatus | None = None, kind: RunKind | None = None, awaiting: bool = False) -> RunListing:
+    def list_runs(
+        self, *, status: RunStatus | str | None = None, kind: RunKind | str | None = None, awaiting: bool = False
+    ) -> RunListing:
         """The newest runs, optionally narrowed, capped at `MAX_RUNS_LISTED`.
 
         **`status` and `kind` are filters, not bounds.** Omitting both is the
@@ -648,8 +613,7 @@ class DiscoveryRunner:
         surfaces. Filtering narrows *which* runs; only the cap bounds how many.
 
         The cap is applied here rather than in either binding so the two surfaces
-        cannot come to disagree about how much history there is. `http/api.py`'s
-        own note said as much before this existed: fixing one alone is how they
+        cannot come to disagree about how much history there is: fixing one alone is how they
         drift apart.
         """
         waiting = self._discovery.awaiting_verdict()
@@ -928,7 +892,7 @@ class DiscoveryRunner:
                 self._discovery.fail_run,
                 "run.failed",
                 f"Phase 1 used {produced.searches_used} web searches against an allowance of {allowance}. "
-                "The run's results are not accepted: the search cap is what makes the pre-run estimate a bound.",
+                "The Get's results are not accepted: the search cap is what makes the estimate made before it started a bound.",
             )
             return
         try:
@@ -1112,9 +1076,23 @@ class DiscoveryRunner:
         ]
 
     def _resolve_pending(self, run_id: str, images: PhaseTwoEngine, previews: PreviewCache) -> None:
-        """Ask the provider about each work this run is responsible for."""
+        """Ask the provider about each work this run is responsible for, as one pass.
+
+        **One pass** (`one_pass`): a plugin that answers "could not be asked"
+        three times in a row is not asked about the rest of this run's works,
+        which stay as they are for their next search; every other plugin is
+        asked as before.
+        """
+        with one_pass():
+            self._resolve_each(run_id, images, previews)
+
+    def _resolve_each(self, run_id: str, images: PhaseTwoEngine, previews: PreviewCache) -> None:
         works = self._works_to_resolve(run_id)
         tally: Counter[WorkOutcome] = Counter()
+        #: For each source, how many of the run's works it could not be asked
+        #: about (or had not answered in time) where no source answered: what a
+        #: run none of whose works could be asked about names as the reason.
+        unasked: Counter[str] = Counter()
         #: The proposing run's pages, checked once for this pass and shared by its
         #: works. Keyed by the proposing run because a re-search is a run of its
         #: own, with no search: its works' pages are the run that proposed them
@@ -1133,9 +1111,9 @@ class DiscoveryRunner:
                 return
             if work.discovery_run_id not in pages:
                 pages[work.discovery_run_id] = self._fetchable_citations(work.discovery_run_id)
-            tally[self._resolve_work(work, images, previews, pages=pages[work.discovery_run_id])] += 1
+            tally[self._resolve_work(work, images, previews, pages=pages[work.discovery_run_id], unasked=unasked)] += 1
         self._supplement(run_id, previews)
-        self._close_phase_two(run_id, tally=tally, works=len(works))
+        self._close_phase_two(run_id, tally=tally, works=len(works), unasked=unasked, museum=images.museum)
 
     def _supplement(self, run_id: str, previews: PreviewCache) -> None:
         """Offer works the collection holds by the artists this run could not confirm.
@@ -1306,7 +1284,13 @@ class DiscoveryRunner:
         return tuple(kept)
 
     def _resolve_work(
-        self, work: CandidateWork, images: PhaseTwoEngine, previews: PreviewCache, *, pages: tuple[str, ...] = ()
+        self,
+        work: CandidateWork,
+        images: PhaseTwoEngine,
+        previews: PreviewCache,
+        *,
+        pages: tuple[str, ...] = (),
+        unasked: Counter[str] | None = None,
     ) -> WorkOutcome:
         """Find and record one work's instances.
 
@@ -1345,8 +1329,12 @@ class DiscoveryRunner:
             )
             return WorkOutcome.VERDICT_STOOD
         try:
-            resolution = images.resolve(image_query(work.proposed_title, work.proposed_artist, work.wikidata_qid, pages=pages))
+            resolution = images.resolve(
+                image_query(work.proposed_title, work.proposed_artist, work.wikidata_qid, pages=pages), work_id=work.id
+            )
         except ImageSearchFailure as exc:
+            if unasked is not None and isinstance(exc, SourcesNotAsked):
+                unasked.update(exc.sources)
             # Two reasons a work goes unasked, logged apart: a source that was
             # down, and no wired source able to look a work like this up at all.
             unanswerable = isinstance(exc, NoSourceCanAnswer)
@@ -1407,7 +1395,15 @@ class DiscoveryRunner:
             selection_rationale=entry.rationale,
         )
 
-    def _close_phase_two(self, run_id: str, *, tally: Counter[WorkOutcome], works: int) -> None:
+    def _close_phase_two(
+        self,
+        run_id: str,
+        *,
+        tally: Counter[WorkOutcome],
+        works: int,
+        unasked: Counter[str] | None = None,
+        museum: Callable[[str], str] = museum_name,
+    ) -> None:
         """End the run on what phase 2 actually managed.
 
         **A run whose every work was unreachable failed**, and saying otherwise
@@ -1425,10 +1421,11 @@ class DiscoveryRunner:
                 "run.failed",
                 # Three agreements over one count, and a one-work run against an
                 # unreachable provider is the ordinary way here — the seventh
-                # site of #113, in a module the fix had already edited and had
-                # already imported `counted` into. Nothing announces a sentence
+                # site of the count's agreement, in a module that already imports
+                # `counted`. Nothing announces a sentence
                 # that only a failure path prints.
-                f"Phase 2 could not reach an image provider for any of this run's {counted(works, 'work')}. "
+                f"Phase 2 could not reach an image provider for any of this Get's {counted(works, 'work')}. "
+                f"{_not_asked(unasked, museum)}"
                 f"Nothing is known about whether {agree(works, 'it exists', 'they exist')}; "
                 f"the {noun(works, 'work')} {agree(works, 'is', 'are')} unchanged and can be re-searched.",
             )
@@ -1500,6 +1497,7 @@ class DiscoveryRunner:
                 input_tokens=entry.input_tokens,
                 output_tokens=entry.output_tokens,
                 units=entry.units,
+                cost_status=entry.cost_status,
             )
 
     def _end(self, run_id: str, ending: Callable[..., DiscoveryRun], event: str, reason: str) -> None:

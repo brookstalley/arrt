@@ -22,7 +22,7 @@ import re
 import subprocess
 
 import pytest
-from repository import ROOT
+from repository import ROOT, git_in, tracked_files
 
 #: Files whose prose is a record of its day rather than a description of now.
 _RECORDS = re.compile(
@@ -32,7 +32,7 @@ _RECORDS = re.compile(
 #: The live records: the artifacts, the project's state, the runbooks, and the
 #: instructions and documentation a reader acts on.
 _LIVE = re.compile(
-    r"^(\.prawduct/artifacts/[^/]+\.md|\.prawduct/project-state\.yaml|\.prawduct/runbooks/.+\.md"
+    r"^(\.prawduct/artifacts/[^/]+\.md|\.prawduct/owner-rulings\.md|\.prawduct/project-state\.yaml|\.prawduct/runbooks/.+\.md"
     r"|CLAUDE\.md|README\.md|docs/.+\.md|deploy/.+|\.env\.example)$"
 )
 
@@ -76,8 +76,7 @@ _NOT_FILES_HERE = {
 
 
 def _tracked() -> list[str]:
-    listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True, text=True).stdout
-    return [name for name in listed.split("\0") if name]
+    return list(tracked_files())
 
 
 def _live_records(tracked: list[str]) -> list[str]:
@@ -111,7 +110,28 @@ def dangling(text: str, tracked: list[str]) -> list[str]:
     return found
 
 
-_TRACKED = _tracked()
+#: Where `_LIVE` can match: the root's own files and the directories it names.
+_LIVE_HOMES = (".prawduct", "docs", "deploy")
+
+
+def _live_records_present() -> list[str]:
+    """The live records in the tree, read from the files alone.
+
+    For parametrising at collection, where a git call would run outside any test
+    and count against every test in the process. A file here that git does not
+    track is skipped by its case, and `test_the_scan_has_records_to_read` checks
+    that every tracked record has a case.
+    """
+    present = [path for path in ROOT.iterdir() if path.is_file()]
+    for home in _LIVE_HOMES:
+        present.extend(path for path in (ROOT / home).rglob("*") if path.is_file())
+    names = (path.relative_to(ROOT).as_posix() for path in present)
+    return sorted(name for name in names if _LIVE.match(name) and not _RECORDS.match(name))
+
+
+@pytest.fixture(scope="module")
+def tracked() -> list[str]:
+    return _tracked()
 
 
 def _gitignored(fault: str, root: pathlib.Path = ROOT) -> bool:
@@ -127,27 +147,36 @@ def _gitignored(fault: str, root: pathlib.Path = ROOT) -> bool:
         return False
     # One path per call: `-q` refuses more than one, and its refusal exits non-zero
     # exactly as "not ignored" does.
-    return any(
-        subprocess.run(["git", "check-ignore", "-q", form], cwd=root, check=False).returncode == 0
-        for form in (cited, cited + "/")
-    )
+    return any(_check_ignore(root, form) for form in (cited, cited + "/"))
 
 
-def test_the_scan_has_records_to_read():
-    """A parametrised guard over no files passes by checking nothing."""
-    assert len(_live_records(_TRACKED)) > 20, _live_records(_TRACKED)
+def _check_ignore(root: pathlib.Path, form: str) -> bool:
+    """Whether git ignores `form` in `root`: this checkout as the machine configures git, any other repository isolated."""
+    if root == ROOT:
+        return subprocess.run(["git", "check-ignore", "-q", form], cwd=root, check=False).returncode == 0
+    return git_in(root, "check-ignore", "-q", form, check=False).returncode == 0
 
 
-@pytest.mark.parametrize("record", _live_records(_TRACKED))
-def test_every_file_a_live_record_cites_is_in_this_tree(record: str):
-    faults = [fault for fault in dangling((ROOT / record).read_text(encoding="utf-8"), _TRACKED) if not _gitignored(fault)]
+def test_the_scan_has_records_to_read(tracked: list[str]):
+    """A parametrised guard over no files passes by checking nothing, and one over the wrong files misses the rest."""
+    records = _live_records(tracked)
+    assert len(records) > 20, records
+    uncovered = sorted(set(records) - set(_live_records_present()))
+    assert not uncovered, f"tracked live records with no case below: {uncovered}"
+
+
+@pytest.mark.parametrize("record", _live_records_present())
+def test_every_file_a_live_record_cites_is_in_this_tree(record: str, tracked: list[str]):
+    if record not in tracked:
+        pytest.skip(f"{record} is not tracked, so no clone carries it")
+    faults = [fault for fault in dangling((ROOT / record).read_text(encoding="utf-8"), tracked) if not _gitignored(fault)]
     assert not faults, (
         f"{record} cites files that are not in this tree: {faults}. If the file moved to another "
         "repository, cite it as `<repository>:<path>` or by URL; if it was deleted, say what replaced it."
     )
 
 
-TRACKED_FIXTURE = [".prawduct/artifacts/kept-findings.md", "deploy/curation.service", "docs/testing.md"]
+TRACKED_FIXTURE = [".prawduct/artifacts/kept-findings.md", "deploy/nas/compose.example.yaml", "docs/testing.md"]
 
 
 @pytest.mark.parametrize(
@@ -162,7 +191,7 @@ TRACKED_FIXTURE = [".prawduct/artifacts/kept-findings.md", "deploy/curation.serv
         ("[x](gone-findings.md)", ["1: gone-findings.md"]),
         ("`arrt-player:deploy/display.service` and `arrt-player:.prawduct/artifacts/gone-findings.md`", []),
         ("https://github.com/o/arrt-player/blob/develop/deploy/README.md", []),
-        ("`kept-findings.md`, `.prawduct/artifacts/kept-findings.md`, `deploy/curation.service`", []),
+        ("`kept-findings.md`, `.prawduct/artifacts/kept-findings.md`, `deploy/nas/compose.example.yaml`", []),
         ("the `*-api-findings.md` documents", []),
         ("  - artifact: kept-findings", []),
         ("`docs/` and `deploy/`", []),
@@ -176,7 +205,7 @@ def test_the_scan_tells_a_dangling_citation_from_a_resolved_one(line: str, expec
 
 def test_a_directory_only_ignore_matches_a_directory_no_clone_carries(tmp_path: pathlib.Path):
     """The rule names a directory that is absent, as it is on every fresh checkout."""
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    git_in(tmp_path, "init", "-q")
     (tmp_path / ".gitignore").write_text("state/export/\n", encoding="utf-8")
     assert not (tmp_path / "state" / "export").exists()
 
