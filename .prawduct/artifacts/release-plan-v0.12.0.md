@@ -87,8 +87,9 @@ the 2026-11 archive.
    need that step.
 4. **The first start widens the catalogue and adds nothing to drop**: it adds the
    `catalogue_opened` and `source_searches` tables, nullable columns on the acquisition
-   queue, the sources and the spend records, and one index on the search record. The shape
-   generation stays at 1, so no pre-migration copy is taken.
+   queue and the sources, `cost_status` on the spend records (`NOT NULL DEFAULT 'known'`), and
+   one index on the search record. The shape generation stays at 1, so no pre-migration copy
+   is taken.
 5. **Heresay sends nothing until it is set up** (#451). The server writes
    `ART_ROOT/heresay/outbox.sqlite` (not backed up, capped at 512 MiB of waiting items).
    Nothing leaves the machine until `HERESAY_URL`, `HERESAY_KEY_FILE` and
@@ -109,7 +110,8 @@ migration added in this release drops a column or a table: the drops in
 a catalogue v0.11.0 left is already past. v0.11.0 does not carry the
 `catalogue_opened` record and opens the file without a word (audit wave 2's change record).
 Audit wave 2b measured that the previous code opens a file with its new columns and table and
-ignores them, and that v0.11.0 sums an unknown-cost row as $0. `ART_ROOT/heresay/` is a
+ignores them, and that v0.11.0 sums an unknown-cost row as $0. A spend record v0.11.0
+writes after a rollback takes `cost_status`'s default, `'known'`, which is what it was. `ART_ROOT/heresay/` is a
 file v0.11.0 never reads.
 
 ## Evidence

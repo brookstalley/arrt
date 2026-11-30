@@ -116,6 +116,29 @@ def test_a_release_shares_a_dump_only_with_the_release_before_it_of_the_same_sch
     }
 
 
+def test_the_seed_records_the_release_it_is_given_not_the_installed_one(tmp_path):
+    """A dump says which release opened it, so a run over the same tags after a version bump writes the same bytes.
+
+    The old code's own open records `this_release()`, the installed package's
+    version, which is this checkout's and not the extracted tag's; the seed
+    overwrites it with the version it is handed, as it does the instant.
+    """
+    import old_catalogue
+
+    from arrt.persistence.file import this_release
+
+    path = tmp_path / "catalogue.sqlite"
+    old_catalogue.seed(path, release="0.0.1")
+
+    connection = sqlite3.connect(path)
+    try:
+        recorded = connection.execute("SELECT release, opened_at FROM catalogue_opened").fetchall()
+    finally:
+        connection.close()
+    assert this_release() != "0.0.1"
+    assert recorded == [("0.0.1", old_catalogue.SEEDED_AT)]
+
+
 def test_the_dumps_hold_everything_the_chain_takes_away(catalogue_dumps):
     """So each retired column and table is exercised by some dump; a seed that lost one would pass the rest unread."""
     seen: set[str] = set()
