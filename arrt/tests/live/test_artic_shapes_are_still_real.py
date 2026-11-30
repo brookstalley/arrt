@@ -261,10 +261,11 @@ def test_the_resolved_image_service_is_really_a_iiif_endpoint():
 def test_the_image_host_still_refuses_a_png_tile(api_reader):
     """Why the reader describes its tiles as JPEG: the service lists PNG, and the host answers 403 to it.
 
-    Red means the museum serves what it lists again, and the description can go: PNG
-    loses nothing and JPEG does. Asked without the image host's `info.json`, and
+    Red with a 200 means the museum serves what it lists again, and the description can
+    go: PNG loses nothing and JPEG does. A 429 or a 5xx is red too and says nothing of
+    PNG, so read the status first. Asked without the image host's `info.json`, and
     asserted alone, so a runner the host refuses outright is green here: it too is
-    answered 403, and only a served PNG is red.
+    answered 403.
     """
     target = api_reader.read(GOLDEN_BIRD_API).url
 

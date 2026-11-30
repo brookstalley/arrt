@@ -20,6 +20,13 @@
       "expires": "2027-01-18",
       "reason": "Red on 2026-09-28 (per the triage on its issue) and in run 43902569784, 2026-11-16: `object of type 'NoneType' has no len()`. Intermittent on GitHub's runners: of the eight scheduled or dispatched runs to 2026-11-23, red in six and green in two (2026-11-01, 2026-11-23); green from another network on 2026-11-30. That the host refuses some runners' addresses is an inference; the cause is not established.",
       "intermittent": true
+    },
+    {
+      "test": "tests/live/test_dezoomify_contract_still_holds.py::test_the_art_institutes_tiles_are_fetched_as_jpeg_through_its_reader",
+      "issue": 110,
+      "expires": "2027-01-18",
+      "reason": "Red in run 46502326869, 2026-11-30: the Art Institute's IIIF host answered 403 Forbidden to info.json on a southcentralus runner. The museum job of the same run read that host's info.json, in us-west-2, and this probe was green from another network the same day. The two jobs' requests differ as well as their regions, so the cause is not established.",
+      "intermittent": true
     }
   ]
 }
