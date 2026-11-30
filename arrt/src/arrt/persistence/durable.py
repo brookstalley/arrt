@@ -300,8 +300,14 @@ class SqliteDurableStore:
             # all. Running it first costs nothing on a new file, where there is no
             # existing table to widen.
             self._widen_existing_tables(schema)
-            self._connection.executescript(schema)
-            self._connection.commit()
+            # One transaction, because a statement outside one commits by itself
+            # and each commit waits for the disk: a new file would wait once for
+            # every table and index. It is also all or nothing: a schema that
+            # fails leaves none of itself in the file. Immediate, because a lock
+            # first wanted half way through is refused at once when another
+            # writer holds it, where one asked for at the start is waited for.
+            with self._connection:
+                self._connection.executescript(f"BEGIN IMMEDIATE;\n{schema}")
             # After the schema, because a migration carries rows into tables the
             # schema has just created; before `_read_schema`, because one may
             # take a column away and this store validates every identifier

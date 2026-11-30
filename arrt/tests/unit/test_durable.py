@@ -502,6 +502,72 @@ def test_an_unknown_order_column_is_refused_before_it_reaches_sql(store):
         store.select_page("things", order_by=(OrderBy("weight"),))
 
 
+def _commits(path) -> int:
+    """How many transactions have changed this file: SQLite's own count, in the file's header."""
+    return int.from_bytes(path.read_bytes()[24:28], "big")
+
+
+def _tables(path) -> list[str]:
+    connection = sqlite3.connect(path)
+    try:
+        return sorted(name for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'"))
+    finally:
+        connection.close()
+
+
+def test_a_new_files_schema_is_committed_once(tmp_path):
+    """Each commit waits for the disk, so a statement committed by itself makes opening a file cost its schema's length."""
+    path = tmp_path / "store.sqlite"
+
+    SqliteDurableStore(path, _SCHEMA).close()
+
+    assert len(_tables(path)) == 5
+    assert _commits(path) == 1
+
+
+def test_a_file_that_has_the_schema_already_is_not_changed_by_an_open(tmp_path):
+    path = tmp_path / "store.sqlite"
+    SqliteDurableStore(path, _SCHEMA).close()
+    before = path.read_bytes()
+
+    SqliteDurableStore(path, _SCHEMA).close()
+
+    assert path.read_bytes() == before
+
+
+def test_a_schema_that_fails_part_way_leaves_none_of_itself_and_the_file_still_opens(tmp_path):
+    """The store's own columns are learned from the same script, so the failure is one only the file can make: a name taken."""
+    path = tmp_path / "store.sqlite"
+    connection = sqlite3.connect(path)
+    connection.execute("CREATE VIEW makers_by_name AS SELECT 1")
+    connection.commit()
+    connection.close()
+
+    with pytest.raises(sqlite3.OperationalError, match="makers_by_name"):
+        SqliteDurableStore(path, _SCHEMA + "CREATE TABLE makers_by_name (id TEXT PRIMARY KEY);")
+
+    assert _tables(path) == []
+    SqliteDurableStore(path, _SCHEMA).close()
+    assert len(_tables(path)) == 5
+
+
+def test_an_open_that_adds_a_table_waits_for_another_writer_rather_than_failing(tmp_path):
+    """A lock taken only at the first missing table is refused at once, without the wait every other write gets."""
+    path = tmp_path / "store.sqlite"
+    SqliteDurableStore(path, _SCHEMA).close()
+    writer = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+    writer.execute("BEGIN IMMEDIATE")
+    release = threading.Timer(0.3, lambda: writer.execute("ROLLBACK"))
+    release.start()
+    try:
+        SqliteDurableStore(path, _SCHEMA + "CREATE TABLE IF NOT EXISTS later (id TEXT PRIMARY KEY);").close()
+    finally:
+        release.join()
+        writer.close()
+
+    assert "later" in _tables(path)
+
+
 def test_the_known_schema_is_read_from_the_file_not_from_the_ddl_just_run(tmp_path):
     """Reopening a file must validate against the columns that file really has.
 

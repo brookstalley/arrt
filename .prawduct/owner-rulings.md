@@ -4,6 +4,17 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-30: the catalogue's schema is written in one transaction, and two cache declarations stand
+
+1. Told that opening a new catalogue commits its 78 `CREATE` statements one by one, which over the last 7 days was 63%
+   of the curation suite's test time and 22% of the browser suite's, and asked "Wrap the catalogue's schema in one
+   transaction?", with the builder recommending yes on a branch and review of its own because it changes how production
+   opens a catalogue, the owner: "Yes". Where it landed:
+   `.prawduct/artifacts/build-plan-catalogue-open-one-transaction.md`.
+2. Shown the two declarations the builder chose without a ruling in the cache-advice-2 work (the OpenRouter test whose
+   subject is a connection a real port refuses, and the probe that reads the machine's clock on purpose) and recommended
+   to keep both, the owner: "Yes, agreed". They stand as rulings, with the reasons beside them in the tests.
+
 ## 2026-11-30: Arrt's first production send to Heresay is approved (#451)
 
 Heresay's session relayed that the owner had told it "Yes approved" to Arrt's first production send, recorded in
