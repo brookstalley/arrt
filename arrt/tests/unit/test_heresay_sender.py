@@ -6,7 +6,9 @@ shape shows here rather than passing through both sides of a comparison.
 """
 
 import asyncio
+import json
 import logging
+import threading
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -14,7 +16,7 @@ from heresay_museum import INSTANT, RECORD_URL
 from heresay_service import KEY, Heresay
 
 from arrt.library.heresay.sender import Drained, Sender, SenderStatus, Sending
-from arrt.persistence.heresay_outbox import Kind, Outbox, Unusable
+from arrt.persistence.heresay_outbox import Busy, Kind, Outbox, Put, Unusable
 
 RELEASE = "0.11.0"
 QUEUED_AT = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
@@ -483,3 +485,144 @@ def test_a_search_result_without_a_title_stops_the_sender_by_name(outbox, heresa
 
     assert drain(target) is Drained.STOPPED
     assert target.status().problem.startswith("item item-untitled cannot be read as a search (ValueError")
+
+
+# -- codes it does not know, a queue held for now, and what Status reads mid-drain --------
+
+
+@pytest.mark.parametrize("code", ["audience_not_allowed", "product_suspended"])
+def test_a_refusal_that_is_not_the_callers_stops_the_sender_rather_than_refusing_the_queue(outbox, heresay, code):
+    """Only a caller-class code is about the item; any other would meet every item alike, so none is marked refused."""
+    queue_search_then_fetch(outbox)
+    outbox.put(Kind.FETCH, source="met", payload=GONE, key="item-gone")
+    heresay.failing["/tell/search"] = [code]
+    target = sender(outbox, heresay)
+
+    assert drain(target) is Drained.STOPPED
+
+    assert set(states(outbox).values()) == {("waiting", None)}
+    assert outbox.summary().refused == 0
+    assert heresay.asked.count(("POST", "/tell/search")) == 1
+    assert ("POST", "/tell/fetch") not in heresay.asked
+    status = target.status()
+    assert status.sending is Sending.STOPPED
+    assert f"{code}, class refusal" in status.problem
+
+
+def test_a_queue_another_process_holds_locked_waits_and_tries_again(outbox, heresay, monkeypatch):
+    queue_search_then_fetch(outbox)
+    real_sent = outbox.sent
+    held = [True]
+
+    def locked_once(*args, **kwargs):
+        if held.pop() if held else False:
+            raise Busy("database is locked")
+        return real_sent(*args, **kwargs)
+
+    monkeypatch.setattr(outbox, "sent", locked_once)
+    target = sender(outbox, heresay)
+
+    assert drain(target) is Drained.WAITING
+    status = target.status()
+    assert status.sending is Sending.WAITING
+    assert status.problem == "Heresay's queue is locked by another process for now: database is locked"
+    assert states(outbox)["item-search"] == ("waiting", None)
+
+    # Heresay kept the search before the lock; sent again under its key, it is a replay and stored once.
+    assert drain(target) is Drained.EMPTY
+    assert [each.key for each in heresay.told] == ["item-search", "item-fetch"]
+    assert set(states(outbox).values()) == {("sent", None)}
+
+
+class Watched(Heresay):
+    """A Heresay that reads the sender's status as each tell arrives."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.target: Sender | None = None
+        self.seen: list[tuple[str, Sending]] = []
+
+    def handle(self, request):
+        if request.url.path.startswith("/tell/") and self.target is not None:
+            self.seen.append((request.url.path, self.target.status().sending))
+        return super().handle(request)
+
+
+def test_status_says_sending_once_the_handshake_passes_not_only_once_the_queue_is_empty(outbox):
+    watched = Watched()
+    queue_search_then_fetch(outbox)
+    target = watched.target = sender(outbox, watched)
+
+    assert drain(target) is Drained.EMPTY
+
+    assert watched.seen == [("/tell/search", Sending.SENDING), ("/tell/fetch", Sending.SENDING)]
+
+
+def test_status_leaves_waiting_when_an_item_goes_and_a_second_outage_is_logged_again(outbox, caplog):
+    watched = Watched()
+    queue_search_then_fetch(outbox)
+    outbox.put(Kind.FETCH, source="met", payload=GONE, key="item-gone")
+    target = watched.target = sender(outbox, watched)
+    caplog.set_level(logging.WARNING)
+
+    watched.failing["/tell/search"] = ["unreachable"]
+    assert drain(target) is Drained.WAITING
+    # The next pass: the search goes, then the fetch meets a new outage.
+    watched.failing["/tell/fetch"] = ["unreachable"]
+    assert drain(target) is Drained.WAITING
+
+    assert watched.seen == [
+        ("/tell/search", Sending.SENDING),
+        ("/tell/search", Sending.WAITING),
+        ("/tell/fetch", Sending.SENDING),
+    ]
+    assert [record.event for record in caplog.records if getattr(record, "event", None) == "heresay.unreachable"] == [
+        "heresay.unreachable",
+        "heresay.unreachable",
+    ]
+
+
+def test_each_pass_counts_what_waits_from_the_file_so_a_replay_elsewhere_cannot_carry_the_queue_past_its_cap(tmp_path, heresay):
+    """`heresay replay` runs in another process: the server's own count does not see the items it marks waiting."""
+    path = tmp_path / "heresay" / "outbox.sqlite"
+    size = len(json.dumps(SEARCH, ensure_ascii=False, separators=(",", ":")).encode())
+    server = Outbox(path, now=lambda: QUEUED_AT, release=RELEASE, waiting_cap_bytes=size + size // 2)
+    server.put(Kind.SEARCH, source="artic", payload=SEARCH, key="item-first")
+    target = sender(server, heresay)
+    assert drain(target) is Drained.EMPTY
+
+    elsewhere = Outbox(path, now=lambda: QUEUED_AT, release=RELEASE)
+    assert elsewhere.replay() == 1
+    elsewhere.close()
+    heresay.failing["/tell/search"] = ["unreachable"]
+    assert drain(target) is Drained.WAITING
+
+    assert server.put(Kind.SEARCH, source="artic", payload=SEARCH, key="item-second") is Put.FULL
+    server.close()
+
+
+class EndsRaising(Sender):
+    """A sender whose task has already ended with an error by the time the server stops, as a failing close would."""
+
+    async def run(self) -> None:
+        raise RuntimeError("the client raised while it closed")
+
+
+async def test_the_server_stops_its_jobs_even_when_the_senders_task_ended_raising(services, outbox, heresay, caplog):
+    from arrt.app import create_app
+    from arrt.library.services.scheduler import SCHEDULER_THREAD_NAME
+
+    def scheduler_threads():
+        return [thread for thread in threading.enumerate() if thread.name == SCHEDULER_THREAD_NAME]
+
+    app = create_app(services, schedule=True, heresay_sender=EndsRaising(outbox, client=heresay.client))
+    async with app.router.lifespan_context(app):
+        await asyncio.sleep(0)
+        assert scheduler_threads()
+
+    for thread in scheduler_threads():
+        thread.join(timeout=5)
+    assert not scheduler_threads()
+    assert [record.event for record in caplog.records if getattr(record, "event", None) == "heresay.sender_raised"] == [
+        "heresay.sender_raised"
+    ]

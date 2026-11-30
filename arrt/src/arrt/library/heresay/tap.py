@@ -83,6 +83,9 @@ from typing import Any, Final, Protocol
 import httpx
 from heresay_client import Document, Fetch, Search, SearchResult
 
+# httpx's own NO_PROXY patterns, so a request the tap carries goes where httpx's client would send it.
+from httpx._utils import URLPattern, is_ipv4_hostname, is_ipv6_hostname
+
 from arrt import clock as ambient
 from arrt.library.heresay import calls
 from arrt.library.sources.plugin import OutgoingRequest, SearchHit, TellFetch, TellSearch
@@ -376,7 +379,7 @@ class EnvironmentProxies(httpx.BaseTransport):
     def proxy_for(self, url: httpx.URL) -> str | None:
         """The proxy a request to `url` goes through, or `None` for direct."""
         proxy = self._proxies.get(url.scheme) or self._proxies.get("all")
-        if not proxy or _bypassed(url.host, self._proxies.get("no", "")):
+        if not proxy or _bypassed(url, self._proxies.get("no", "")):
             return None
         return proxy if "://" in proxy else f"http://{proxy}"
 
@@ -395,21 +398,31 @@ class EnvironmentProxies(httpx.BaseTransport):
             transport.close()
 
 
-def _bypassed(host: str, no_proxy: str) -> bool:
-    """Whether `NO_PROXY` sends `host` direct, by httpx's rules for it: `*` is every host, `.example.org` its
-    subdomains, and `example.org` the name and its subdomains."""
-    host = host.lower().rstrip(".")
-    for entry in (part.strip().lower() for part in no_proxy.split(",")):
+def _bypassed(url: httpx.URL, no_proxy: str) -> bool:
+    """Whether `NO_PROXY` sends `url` direct, by httpx's own patterns for it, so the tap goes where a plain client would.
+
+    Each entry becomes the pattern `httpx._utils.get_environment_proxies` makes of
+    it, matched with httpx's `URLPattern`: `*` is every host; `.example.org` its
+    subdomains; `example.org` the name and its subdomains; an IPv4 or IPv6 address,
+    or `localhost`, that host alone; an entry with a scheme as written; and any
+    of them with a `:port`, that port alone.
+    """
+    for entry in (part.strip() for part in no_proxy.split(",")):
         if entry == "*":
             return True
-        if not entry:
-            continue
-        if entry.startswith("."):
-            if host.endswith(entry):
-                return True
-        elif host == entry or host.endswith(f".{entry}"):
+        if entry and _no_proxy_pattern(entry).matches(url):
             return True
     return False
+
+
+def _no_proxy_pattern(entry: str) -> URLPattern:
+    if "://" in entry:
+        return URLPattern(entry)
+    if is_ipv4_hostname(entry) or entry.lower() == "localhost":
+        return URLPattern(f"all://{entry}")
+    if is_ipv6_hostname(entry):
+        return URLPattern(f"all://[{entry}]")
+    return URLPattern(f"all://*{entry}")
 
 
 def _transport_through(proxy: str | None) -> httpx.BaseTransport:

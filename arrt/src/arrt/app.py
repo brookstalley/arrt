@@ -19,7 +19,6 @@ makes the mount work.
 """
 
 import asyncio
-import contextlib
 import logging
 from collections.abc import AsyncIterator, Callable, Collection, Sequence
 from contextlib import asynccontextmanager
@@ -68,6 +67,16 @@ MCP_SESSION_IDLE_TIMEOUT_SECONDS: Final[float] = 1800.0
 
 #: Where the client's stylesheet and script are served from.
 STATIC_PATH: Final[str] = "/static"
+
+
+async def _ended(task: asyncio.Task[None]) -> None:
+    """Wait for a cancelled task; what it raised on its way out is logged, never let past the shutdown it is part of."""
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    except Exception:  # prawduct:allow prawduct/broad-except -- a shutdown step; the jobs after it must still stop
+        log.exception("Heresay's sender raised as it ended", extra={"event": "heresay.sender_raised"})
 
 
 def _start_jobs(
@@ -171,12 +180,14 @@ def create_app(
                 log.info("server ready; MCP server mounted at %s", MCP_PATH)
                 yield
         finally:
-            if sending is not None:
-                sending.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await sending
-            for halt in reversed(halts):
-                halt()
+            try:
+                if sending is not None:
+                    sending.cancel()
+                    await _ended(sending)
+            finally:
+                # The jobs stop whatever the sender's task ended with.
+                for halt in reversed(halts):
+                    halt()
 
     app = FastAPI(
         title="Curation",

@@ -633,7 +633,7 @@ function heresayPanel(health) {
     starting: "On, and Heresay has not answered yet",
     sending: "On",
     waiting: "On, waiting to try again",
-    stopped: "Stopped until the operator acts",
+    stopped: "Stopped until mended and restarted",
   };
   return el("div", { class: "panel heresay-reading" }, [
     el("h2", { text: "Heresay" }),

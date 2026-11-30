@@ -1523,7 +1523,7 @@ class HeresayOut(BaseModel):
 
     #: `off` (nothing leaves the machine), `starting`, `sending`, `waiting`
     #: (Heresay could not take more for now; tried again later) or `stopped`
-    #: (nothing more goes until the operator acts).
+    #: (nothing more goes until the cause is mended and the server restarted).
     sending: str
     #: Why the sender waits or stopped; null otherwise.
     problem: str | None
@@ -1532,12 +1532,17 @@ class HeresayOut(BaseModel):
     waiting_bytes: int
     #: Seconds since the oldest waiting item was queued; null when none waits.
     oldest_age_seconds: float | None
-    #: Items Heresay refused, kept with their codes until the operator acts.
+    #: Items Heresay refused, kept with their codes for the record.
     refused: int
     #: Items Heresay kept, kept here too for a replay.
     sent: int
     last_sent_at: str | None
     last_sent_age_seconds: float | None
+    #: Bytes kept for the sent items, outside the waiting cap.
+    sent_bytes: int
+    #: When a waiting sender tries again, and in how many seconds; null otherwise.
+    retry_at: str | None
+    retry_in_seconds: float | None
     #: Why the queue file cannot be read; not null means every count is unknown, not zero.
     unreadable: str | None
     description: str

@@ -1675,6 +1675,9 @@ def _heresay_fields(reading: HeresayReading) -> dict[str, Any]:
         "sent": reading.sent,
         "last_sent_at": _moment(reading.last_sent_at),
         "last_sent_age_seconds": reading.last_sent_age_seconds,
+        "sent_bytes": reading.sent_bytes,
+        "retry_at": _moment(reading.retry_at),
+        "retry_in_seconds": reading.retry_in_seconds,
         "unreadable": reading.unreadable,
         "description": reading.describe(),
     }

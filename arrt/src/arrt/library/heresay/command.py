@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import TextIO
 
+from arrt.counting import in_bytes
 from arrt.persistence.heresay_outbox import Item, Outbox, Summary, Unusable
 
 
@@ -50,10 +51,14 @@ def run(arguments: Sequence[str], *, outbox: Outbox, out: TextIO) -> int:
     if not outbox.path.exists():
         print(f"Heresay's queue at {outbox.path} does not exist yet: nothing has been queued.", file=out)
         return 0
-    try:
-        if asked.action == "replay":
+    if asked.action == "replay":
+        try:
             replayed = outbox.replay()
-            print(f"Marked {replayed} sent item(s) waiting again, to be sent in their original order.", file=out)
+        except Unusable as exc:
+            print(f"Heresay's queue cannot be written, so no item was marked to go again: {exc}", file=out)
+            return 1
+        print(f"Marked {replayed} sent item(s) waiting again, to be sent in their original order.", file=out)
+    try:
         summary = outbox.summary()
         items = outbox.next_waiting(asked.show) if asked.show else ()
     except Unusable as exc:
@@ -71,17 +76,18 @@ def describe(summary: Summary, *, path: str) -> str:
     lines = [f"Heresay's queue at {path}"]
     if waiting:
         size = sum(group.size for group in summary.waiting)
-        lines.append(f"Waiting: {waiting} ({_bytes(size)}), the oldest queued {_when(summary.oldest_waiting)}")
+        lines.append(f"Waiting: {waiting} ({in_bytes(size)}), the oldest queued {_when(summary.oldest_waiting)}")
         lines.extend(
-            f"  {group.source:<12} {group.kind.value:<7} {group.count:>7}  {_bytes(group.size):>10}  "
+            f"  {group.source:<12} {group.kind.value:<7} {group.count:>7}  {in_bytes(group.size):>10}  "
             f"oldest {_when(group.oldest)}"
             for group in summary.waiting
         )
     else:
         lines.append("Waiting: nothing")
     lines.append(f"Refused by Heresay: {summary.refused}")
+    lines.extend(f"  {code or '(no code)':<24} {count:>7}" for code, count in summary.refused_by_code)
     lines.append(
-        f"Sent: {summary.sent} ({_bytes(summary.sent_size)} kept for a replay), "
+        f"Sent: {summary.sent} ({in_bytes(summary.sent_size)} kept for a replay), "
         f"the last {_when(summary.last_sent) if summary.last_sent else 'never'}"
     )
     return "\n".join(lines)
@@ -98,10 +104,3 @@ def shown(item: Item, *, number: int, of: int) -> str:
 
 def _when(moment: datetime | None) -> str:
     return "never" if moment is None else moment.strftime("%Y-%m-%d %H:%M:%S %Z")
-
-
-def _bytes(size: int) -> str:
-    for unit, scale in (("MiB", 1 << 20), ("KiB", 1 << 10)):
-        if size >= scale:
-            return f"{size / scale:.1f} {unit}"
-    return f"{size} B"

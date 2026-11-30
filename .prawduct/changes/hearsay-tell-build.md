@@ -29,9 +29,11 @@ on. The backfill is split out as #454.
   each labelled reader a tap over the one queue.
 - **The sender (Chunk 04).** Once the owner turns sending on, a task drains the queue
   strictly oldest first under each item's idempotency key, naming each tell's reader by
-  the id Heresay gave it at the release that queued it. An item Heresay refuses is kept
-  with its code; a refusal of the sender stops it; no answer waits and tries again, up
-  to 15 minutes apart. `python -m arrt heresay [--show N]` prints what is queued and the
+  the id Heresay gave it at the release that queued it. An item Heresay refuses as the
+  caller's is kept with its code; a tell naming a reader Heresay no longer holds
+  registers the readers again; a refusal of the sender, or any other code that is not
+  retryable, stops it until a restart; no answer, or a queue locked by another process,
+  waits and tries again, up to 15 minutes apart. `python -m arrt heresay [--show N]` prints what is queued and the
   next N exactly as they will be sent; `heresay replay` sends every sent item again
   after a Heresay reset. Status's Heresay panel and `heresay` on `GET /api/health` and
   `art_display(action='status')` say what waits and whether sending is on, and a

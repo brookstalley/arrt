@@ -43,11 +43,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Final
 
 from arrt import clock as ambient
 from arrt import observations
-from arrt.counting import agree, counted, figure, times
+from arrt.counting import agree, counted, figure, in_bytes, times
 from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState, failure_instant
 from arrt.library.heresay.sender import OFF, SenderStatus, Sending
 from arrt.library.services.pictures import PictureStore
@@ -203,8 +202,8 @@ class HeresayReading:
 
     Here because the queue fills whether or not anything is sent, and with
     sending off it is the one place a person sees how much waits. An
-    observation with its ages, never a verdict: a refused item is kept until the
-    operator acts, and is stated, not judged.
+    observation with its ages, never a verdict: a refused item is kept for the
+    record, and is stated, not judged.
     """
 
     #: The sender's state (`Sending`): `off`, `starting`, `sending`, `waiting` or `stopped`.
@@ -216,12 +215,18 @@ class HeresayReading:
     waiting_bytes: int
     #: Seconds since the oldest waiting item was queued; None when none waits.
     oldest_age_seconds: float | None
-    #: Items Heresay refused, kept with their codes until the operator acts.
+    #: Items Heresay refused, kept with their codes for the record.
     refused: int
     #: Items Heresay kept, which are kept here too for a replay.
     sent: int
     last_sent_at: datetime | None
     last_sent_age_seconds: float | None
+    #: Bytes of payload kept for the sent items. Not under the waiting cap, and
+    #: never pruned, so this is where a person sees that half of the file grow.
+    sent_bytes: int = 0
+    #: When a waiting sender tries again, and in how many seconds; None otherwise.
+    retry_at: datetime | None = None
+    retry_in_seconds: float | None = None
     #: Why the queue file could not be read, or None. Not None means every
     #: count above is unknown rather than zero.
     unreadable: str | None = None
@@ -235,32 +240,27 @@ class HeresayReading:
         else:
             aged = "" if self.oldest_age_seconds is None else f", the oldest queued {observations.ago(self.oldest_age_seconds)}"
             said = (
-                f"{counted(self.waiting, 'item')} ({_size(self.waiting_bytes)}) "
+                f"{counted(self.waiting, 'item')} ({in_bytes(self.waiting_bytes)}) "
                 f"{agree(self.waiting, 'waits', 'wait')} to be told to Heresay{aged}."
             )
         if self.refused:
             codes = agree(self.refused, "its code", "their codes")
-            said += f" Heresay refused {counted(self.refused, 'item')}, kept with {codes} until the operator acts."
+            said += (
+                f" Heresay refused {counted(self.refused, 'item')}, kept with {codes} for the record; "
+                "python -m arrt heresay lists them."
+            )
         if self.last_sent_age_seconds is None:
             said += " Nothing has been told to it yet."
         else:
-            said += f" It was last told {observations.ago(self.last_sent_age_seconds)}."
-        return f"{said} {_sending_words(self.sending, self.problem)}"
+            said += (
+                f" It was last told {observations.ago(self.last_sent_age_seconds)}, and the "
+                f"{counted(self.sent, 'item')} told ({in_bytes(self.sent_bytes)}) "
+                f"{agree(self.sent, 'is', 'are')} kept here for a replay."
+            )
+        return f"{said} {_sending_words(self.sending, self.problem, self.retry_in_seconds)}"
 
 
-#: Decimal units, as the picture store's sentence counts its bytes.
-_UNITS: Final[tuple[tuple[str, int], ...]] = (("MB", 1_000_000), ("kB", 1_000))
-
-
-def _size(size: int) -> str:
-    """Bytes in the unit that keeps a small queue from reading as 0.0 MB."""
-    for unit, scale in _UNITS:
-        if size >= scale:
-            return f"{size / scale:,.1f} {unit}"
-    return counted(size, "byte")
-
-
-def _sending_words(sending: str, problem: str | None) -> str:
+def _sending_words(sending: str, problem: str | None, retry_in_seconds: float | None) -> str:
     match sending:
         case Sending.OFF:
             return "Sending is off, so nothing leaves the machine."
@@ -269,20 +269,27 @@ def _sending_words(sending: str, problem: str | None) -> str:
         case Sending.SENDING:
             return "Sending is on."
         case Sending.WAITING:
-            return f"Sending is on, and waits to try again: {problem}."
+            when = "" if retry_in_seconds is None else f" in {observations.in_words(retry_in_seconds)}"
+            return f"Sending is on, and waits to try again{when}: {problem}."
         case _:
-            return f"Sending has stopped, and nothing more goes until the operator acts: {problem}."
+            # The sender is started once, with the key read at start, so only a
+            # restart sends again: the sentence names it, as the act to take.
+            return f"Sending has stopped: {problem}. Nothing more goes until that is mended and the server is restarted."
 
 
 def heresay_reading(outbox: Outbox, status: SenderStatus, *, now: datetime) -> HeresayReading:
     """The queue's summary and the sender's state, now. A queue not yet made reads as empty and is not made."""
     sending, problem = str(status.sending), status.problem
+    retry_at = status.retry_at
+    retry_in = None if retry_at is None else max(0.0, (retry_at - now).total_seconds())
     if not outbox.path.exists():
-        return HeresayReading(sending, problem, 0, 0, None, 0, 0, None, None)
+        return HeresayReading(sending, problem, 0, 0, None, 0, 0, None, None, retry_at=retry_at, retry_in_seconds=retry_in)
     try:
         summary = outbox.summary()
     except Unusable as exc:
-        return HeresayReading(sending, problem, 0, 0, None, 0, 0, None, None, unreadable=str(exc))
+        return HeresayReading(
+            sending, problem, 0, 0, None, 0, 0, None, None, retry_at=retry_at, retry_in_seconds=retry_in, unreadable=str(exc)
+        )
     oldest = summary.oldest_waiting
     return HeresayReading(
         sending=sending,
@@ -294,6 +301,9 @@ def heresay_reading(outbox: Outbox, status: SenderStatus, *, now: datetime) -> H
         sent=summary.sent,
         last_sent_at=summary.last_sent,
         last_sent_age_seconds=None if summary.last_sent is None else max(0.0, (now - summary.last_sent).total_seconds()),
+        sent_bytes=summary.sent_size,
+        retry_at=retry_at,
+        retry_in_seconds=retry_in,
     )
 
 
@@ -369,7 +379,7 @@ class TroubleKind(StrEnum):
     #: (`FeedPublisher.feeds_over_bound`); its subject is the wall.
     FEED = "feed"
     #: The Heresay sender has stopped, so nothing more is sent until the
-    #: operator acts (owner, 2026-11-29); a sender waiting to try again is not one.
+    #: cause is mended and the server restarted (owner, 2026-11-29); a sender waiting to try again is not one.
     #: Mended from Status's own Heresay panel, which says why.
     HERESAY = "heresay"
 

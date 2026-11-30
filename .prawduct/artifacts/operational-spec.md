@@ -518,12 +518,19 @@ will be sent. Then they set the four variables in the private deployment config.
 **What a send does.** A task drains the queue oldest first, one item at a time, each
 under the idempotency key it was given when queued, so an item sent again after a
 lost answer or a restart is answered as a replay and stored once. An item Heresay
-refuses is kept, with its code, and not tried again on its own. A refusal of the sender
-itself (the key, its role, the contract, an environment that does not match) stops the
-sender until the operator acts, and Status's top bar counts it as a trouble. No answer,
-or one asking to wait, leaves the item waiting, and the sender waits longer each time,
-up to 15 minutes. Status's Heresay panel and `GET /api/health`'s `heresay` say which
-of these holds (`observability-strategy.md` § What Arrt tells Heresay).
+refuses with a code of its `caller` class (a field it will not take, a key reused with
+another body) is kept, with its code, for the record, and never sent again;
+`python -m arrt heresay` lists them by code. A tell naming a reader Heresay no longer
+holds (as after a reset) registers the readers again and is sent once more. A refusal
+of the sender itself (the key, its role, the contract, an environment that does not
+match), or any other code that is not retryable and not the caller's, since it would
+meet every item alike, stops the sender and leaves every item waiting, and Status's top
+bar counts it as a trouble. **A stopped sender sends again only after a restart**, once
+its cause is mended: the key is read and the task started once, at start. No answer, one
+asking to wait, or a queue file another process holds locked for now leaves the item
+waiting, and the sender waits longer each time, up to 15 minutes. Status's Heresay panel
+and `GET /api/health`'s `heresay` say which of these holds, and when a waiting sender
+tries again (`observability-strategy.md` § What Arrt tells Heresay).
 
 **`python -m arrt heresay replay`** marks every sent item waiting again, for after the
 owner says Heresay's production store was reset. The items go again in their original
@@ -532,6 +539,10 @@ answered as a replay and nothing is stored twice.
 
 **The queue's waiting items are capped at 512 MiB.** A queue at its cap keeps nothing
 more until items are sent, and says so once (`heresay.queue_full`); the reads go on.
+The sender sums what waits from the file at the start of each pass, so a replay run
+beside the server is counted; with sending off, the server counts it at its next start.
+Sent items are kept, bodies and all, outside the cap and never pruned; Status says how
+many bytes they hold.
 
 ## Backup and Restore
 

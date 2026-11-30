@@ -31,12 +31,18 @@ everything:
 
 - kept: recorded as sent, with Heresay's ids and store state, and kept for a
   replay (`heresay replay`);
-- a refusal of the item (a field Heresay will not take, a key reused with
-  another body): kept as refused, with its code, never tried again on its own;
-- a refusal of the sender (the key, its role, its readers, the contract): the
-  sender stops, every item stays waiting, and the health line says why;
-- no answer, or one that asks to be tried again: the item stays waiting, and
-  the sender waits longer each time, up to a cap, before trying again.
+- a refusal of the item, which Heresay classes as the caller's (a field it
+  will not take, a key reused with another body): kept as refused, with its
+  code, never tried again on its own;
+- a tell naming a reader Heresay no longer holds (`not_found` at `reader`, as
+  after a reset): the readers are registered again and the item sent once more;
+- a refusal of the sender (the key, its role, its readers, the contract), or
+  any other code that is not retryable and not the caller's, since it would
+  meet every item alike: the sender stops, every item stays waiting, and the
+  health line says why; a restart sends again once the cause is mended;
+- no answer, one that asks to be tried again, or a queue another process holds
+  locked for now: the item stays waiting, and the sender waits longer each
+  time, up to a cap, before trying again.
 
 Strictly oldest first: an item that cannot go yet holds back the ones behind it,
 since a fetch must never go before the search it was made for.
@@ -61,7 +67,7 @@ from heresay_client import (
 )
 
 from arrt import clock as ambient
-from arrt.persistence.heresay_outbox import Item, Kind, Outbox, SearchState, Unusable
+from arrt.persistence.heresay_outbox import Busy, Item, Kind, Outbox, SearchState, Unusable
 
 log = logging.getLogger(__name__)
 
@@ -70,7 +76,7 @@ READER_KIND: Final[str] = "consumer"
 
 #: Codes that refuse the sender rather than the item: the key, what it may do, its
 #: readers, or the contract. Every item would meet the same refusal, so none is
-#: marked refused for it; the sender stops until the operator acts.
+#: marked refused for it; the sender stops until the cause is mended and the server restarted.
 SENDER_REFUSED: Final[frozenset[str]] = frozenset(
     {
         "unauthenticated",
@@ -83,6 +89,13 @@ SENDER_REFUSED: Final[frozenset[str]] = frozenset(
         "operation_not_allowed",
     }
 )
+
+#: The one class of Heresay's error codes that is about the item itself: a field,
+#: a size, a key reused with another body. A code of any other class that is not
+#: retryable (a refusal of the product, an internal fault, a code this Arrt does
+#: not know) would meet every item alike, so it stops the sender rather than
+#: refusing the queue item by item.
+ITEM_CLASS: Final[str] = "caller"
 
 #: Codes that leave the item waiting though Heresay does not call them retryable:
 #: no answer at all (`unreachable`), one that does not match the contract, which
@@ -110,7 +123,7 @@ class Sending(StrEnum):
     SENDING = "sending"
     #: Heresay could not be reached or asked to wait; the sender tries again.
     WAITING = "waiting"
-    #: The sender cannot send until the operator acts; every item stays waiting.
+    #: The sender cannot send until its cause is mended and the server restarted; every item stays waiting.
     STOPPED = "stopped"
 
 
@@ -135,7 +148,7 @@ class Drained(StrEnum):
 
 
 class _Stop(Exception):
-    """The sender cannot go on until the operator acts."""
+    """The sender cannot go on until its cause is mended and the server restarted."""
 
 
 class _Later(Exception):
@@ -203,19 +216,25 @@ class Sender:
         """Send every waiting item, oldest first, until none waits, Heresay cannot take more now, or sending must stop."""
         sent = 0
         try:
+            # Another process (`heresay replay`) may have changed what waits, so
+            # every pass sums it from the file again, before anything that can
+            # fail: the cap is then never checked against a count from before.
+            await self._queue(self._outbox.recount)
             client = await self._connect()
             while True:
                 waiting = await self._queue(lambda: self._outbox.next_waiting(1))
                 if not waiting:
-                    await self._queue(self._outbox.recount)
                     self._status = SenderStatus(Sending.SENDING)
                     return Drained.EMPTY
                 if await self._send(client, waiting[0]):
                     sent += 1
+                    # An item went: whatever wait came before is over, and the
+                    # next one is a new outage, logged as such.
+                    self._status = SenderStatus(Sending.SENDING)
                 self._wait = FIRST_WAIT_SECONDS
         except _Stop as stop:
             log.error(  # noqa: TRY400 -- a stop is a known state, stated; its cause is in the message, not a traceback
-                "Heresay's sender has stopped, and nothing more is sent until the operator acts: %s",
+                "Heresay's sender has stopped, and nothing more is sent until that is mended and the server restarted: %s",
                 stop,
                 extra={"event": "heresay.stopped", "problem": str(stop)},
             )
@@ -252,6 +271,7 @@ class Sender:
             except HeresayError as error:
                 raise self._sender_error("the handshake", error) from error
             self._connected = True
+            self._status = SenderStatus(Sending.SENDING)
             log.info(
                 "Heresay's handshake passed: environment %s, product %s, contract %s",
                 handshake.environment,
@@ -328,16 +348,18 @@ class Sender:
         return True
 
     async def _failed(self, item: Item, error: HeresayError) -> bool:
-        if error.code == "reader_not_allowed":
+        if _reader_unknown(error):
             raise _ReaderUnknown(f"{error.code} ({_said(error)})")
         if isinstance(error, ContractMismatchError) or error.code in SENDER_REFUSED:
             raise _Stop(f"Heresay refused the sender: {error.code} ({_said(error)})")
         if _again(error):
             await self._queue(lambda: self._outbox.failed(item.key, error=f"{error.code}: {_said(error)}"))
             raise _Later(f"{error.code} ({_said(error)})")
+        if error.error_class != ITEM_CLASS:
+            raise _Stop(f"Heresay refused the sender: {error.code}, class {error.error_class} ({_said(error)})")
         await self._queue(lambda: self._outbox.refused(item.key, code=error.code, message=_said(error)))
         log.warning(
-            "Heresay refused a queued %s from %s; it is kept, with its code, until the operator acts",
+            "Heresay refused a queued %s from %s; it is kept, with its code, for the record and never sent again",
             item.kind.value,
             item.source,
             extra={"event": "heresay.refused", "key": item.key, "source": item.source, "code": error.code},
@@ -358,15 +380,24 @@ class Sender:
         return linked.event
 
     async def _queue[T](self, step: Callable[[], T]) -> T:
-        """One read or write of the queue, off the event loop; a queue that cannot be used stops the sender by name."""
+        """One read or write of the queue, off the event loop: a locked queue waits, one that cannot be used stops the sender."""
         try:
             return await asyncio.to_thread(step)
+        except Busy as exc:
+            raise _Later(f"Heresay's queue is locked by another process for now: {exc}") from exc
         except Unusable as exc:
             raise _Stop(f"Heresay's queue cannot be used, so nothing more is sent: {exc}") from exc
 
 
 def _again(error: HeresayError) -> bool:
     return error.retryable or error.code in TRY_AGAIN
+
+
+def _reader_unknown(error: HeresayError) -> bool:
+    """Whether a tell was refused for its reader: one Heresay no longer holds (a reset), or not this product's."""
+    if error.code == "reader_not_allowed":
+        return True
+    return error.code == "not_found" and ("reader", "not_found") in error.errors
 
 
 def _said(error: HeresayError) -> str:

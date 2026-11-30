@@ -576,6 +576,9 @@ def test_the_picture_store_readings_agree_value_for_value():
             sent=812,
             last_sent_at=WHEN,
             last_sent_age_seconds=61.0,
+            sent_bytes=48_211_000,
+            retry_at=WHEN,
+            retry_in_seconds=40.0,
         ),
         HeresayReading("stopped", "the queue cannot be used", 0, 0, None, 0, 0, None, None, unreadable="it is not a database"),
     ],
@@ -594,6 +597,8 @@ def test_the_heresay_readings_agree_value_for_value(reading):
         reading.unreadable,
     )
     assert tool["last_sent_at"] == (None if reading.last_sent_at is None else WHEN.isoformat())
+    assert tool["retry_at"] == (None if reading.retry_at is None else WHEN.isoformat())
+    assert (tool["sent_bytes"], tool["retry_in_seconds"]) == (reading.sent_bytes, reading.retry_in_seconds)
 
 
 def check_not_yet_on_mcp(record: str, mcp: set[str], http: set[str], not_yet: frozenset[str]) -> None:

@@ -1,5 +1,10 @@
 """A mock Heresay, answering in the shapes its contract (`api-contract.md`, 1.7) records, for the sender's tests.
 
+Its refusals are Heresay's own: each code with the status, class and
+retryability Heresay's `contract.py` gives it, and an id the store does not hold
+answered as `tell.fetch` and `tell.search` answer it (`ops/tell.py`): `not_found`,
+with the field it names (`reader`, or a fetch's `search`) in `errors`.
+
 It keeps what a real one keeps that the sender's claims rest on: each reader by
 (kind, name, version), each tell by its `Idempotency-Key` with the body it came
 with (the same key with another body is `idempotency_key_reused`, the same
@@ -28,7 +33,11 @@ PROBLEMS = {
     "idempotency_key_reused": (409, "caller", False),
     "unauthenticated": (401, "refusal", False),
     "reader_not_allowed": (403, "refusal", False),
+    "not_found": (404, "caller", False),
+    "audience_not_allowed": (403, "refusal", False),
     "internal": (500, "internal", False),
+    #: Not one of Heresay's codes: one a later Heresay, or a proxy before it, could answer.
+    "product_suspended": (403, "refusal", False),
 }
 
 
@@ -98,20 +107,20 @@ class Heresay:
             "environment": self.environment,
         }
 
-    def _problem(self, code: str) -> httpx.Response:
+    def _problem(self, code: str, *, path: str | None = None) -> httpx.Response:
         status, kind, retryable = PROBLEMS[code]
-        return httpx.Response(
-            status,
-            json={
-                "type": f"urn:heresay:error:{code}",
-                "title": f"the mock says {code}",
-                "status": status,
-                "code": code,
-                "class": kind,
-                "retryable": retryable,
-                "request_id": "req_mock",
-            },
-        )
+        body: dict[str, Any] = {
+            "type": f"urn:heresay:error:{code}",
+            "title": f"the mock says {code}",
+            "status": status,
+            "code": code,
+            "class": kind,
+            "retryable": retryable,
+            "request_id": "req_mock",
+        }
+        if path is not None:
+            body["errors"] = [{"path": path, "code": code}]
+        return httpx.Response(status, json=body)
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -163,10 +172,10 @@ class Heresay:
                 return self._problem("idempotency_key_reused")
             return httpx.Response(200, json={**answer, "replayed": True})
         if body["reader"] not in self.readers.values():
-            return self._problem("reader_not_allowed")
+            return self._problem("not_found", path="reader")
         events = {answer.get("event") for _, _, answer in self._keys.values()}
         if path == "/tell/fetch" and body["search"] is not None and body["search"] not in events:
-            return self._problem("invalid_field")
+            return self._problem("not_found", path="search")
         if path == "/tell/search":
             answer = {"event": self._id("st"), "stamp": self._stamp()}
         else:

@@ -4,6 +4,15 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-11-30: Arrt's first production send to Heresay is approved (#451)
+
+Heresay's session relayed that the owner had told it "Yes approved" to Arrt's first production send, recorded in
+Heresay's rulings for `pd_35`. Asked here to confirm it, the owner: "Yes confirmed". Read as approval of the first
+send, and nothing more: it does not skip the plan's steps before it (`build-plan-hearsay-tell.md` § Governance
+Checkpoints, "Before the first send"): the branch's review, the PR and merge, a release and a deploy, each asked for,
+and the owner reading a real `python -m arrt heresay --show` on the NAS before setting the four `HERESAY_*` variables
+in the private deployment config.
+
 ## 2026-11-29: a stopped Heresay sender is a trouble in the top bar (#451)
 
 Asked "Should a stopped Heresay sender also raise a warning in the top bar? Right now it shows only in the Status

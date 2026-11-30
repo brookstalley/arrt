@@ -18,7 +18,7 @@ before the first send. What the format must answer, from the queue's consumers
 
 1. What is waiting, by source and kind, and how old the oldest is.
 2. The next payloads, as they will be sent.
-3. What Heresay refused, with its code: kept until the operator acts.
+3. What Heresay refused, with its code: kept for the record, and never sent again.
 4. Each item's idempotency key, minted when it is queued, stable across restarts.
 5. What was sent and Heresay's answer. **Sent items are kept, bodies and all**,
    so a production reset of Heresay can be replayed in the original order with
@@ -137,6 +137,9 @@ class Summary:
     #: Bytes of payload kept for items already sent, for a replay.
     sent_size: int
     last_sent: datetime | None
+    #: The refused items by Heresay's code, most first: what the operator reads
+    #: them by, since a refused item is kept for the record and never sent again.
+    refused_by_code: tuple[tuple[str, int], ...] = ()
 
     @property
     def oldest_waiting(self) -> datetime | None:
@@ -211,8 +214,12 @@ class Outbox:
         waiting_cap_bytes: int = DEFAULT_WAITING_CAP_BYTES,
         now: Callable[[], datetime] = _utc_now,
         release: str | None = None,
+        busy_timeout_seconds: float = 5.0,
     ) -> None:
         self._path = path
+        # How long a statement waits for a file another connection holds (the
+        # `heresay` command's replay beside the server) before it is `Busy`.
+        self._busy_timeout = busy_timeout_seconds
         self._cap = waiting_cap_bytes
         self._now = now
         self._release = release if release is not None else arrt_release()
@@ -220,8 +227,9 @@ class Outbox:
         self._connection: sqlite3.Connection | None = None
         # The bytes of payload the waiting items hold, summed once when the file
         # opens and kept by every write after, so a put inside a museum read
-        # never sums the queue. Summed again by `recount`, since another process
-        # (the `heresay` command's replay) can change the file under it.
+        # never sums the queue. Summed again by `recount`, at the start of every
+        # sender pass, since another process (the `heresay` command's replay)
+        # can change the file under it.
         self._waiting_bytes = 0
         # Why the file was refused, once it was: it is not asked again.
         self._refused: str | None = None
@@ -320,7 +328,11 @@ class Outbox:
                 "SELECT source, kind, COUNT(*), SUM(size), MIN(queued_at) FROM items WHERE state = 'waiting' "
                 "GROUP BY source, kind ORDER BY source, kind"
             ).fetchall()
-            refused = connection.execute("SELECT COUNT(*) FROM items WHERE state = 'refused'").fetchone()[0]
+            by_code = connection.execute(
+                "SELECT COALESCE(refused_code, ''), COUNT(*) FROM items WHERE state = 'refused' "
+                "GROUP BY refused_code ORDER BY COUNT(*) DESC, refused_code"
+            ).fetchall()
+            refused = sum(count for _, count in by_code)
             sent, sent_size, last_sent = connection.execute(
                 "SELECT COUNT(*), COALESCE(SUM(size), 0), MAX(sent_at) FROM items WHERE state = 'sent'"
             ).fetchone()
@@ -333,6 +345,7 @@ class Outbox:
             sent=sent,
             sent_size=sent_size,
             last_sent=None if last_sent is None else datetime.fromisoformat(last_sent),
+            refused_by_code=tuple((code, count) for code, count in by_code),
         )
 
     def next_waiting(self, limit: int) -> tuple[Item, ...]:
@@ -403,7 +416,7 @@ class Outbox:
                 self._waiting_bytes = max(0, self._waiting_bytes - size[0])
 
     def refused(self, key: str, *, code: str, message: str) -> None:
-        """Record that Heresay refused the item for good: kept, with its code, until the operator acts."""
+        """Record that Heresay refused the item for good: kept, with its code, for the record."""
         with self._writing() as connection:
             size = connection.execute("SELECT size FROM items WHERE key = ? AND state = 'waiting'", (key,)).fetchone()
             connection.execute(
@@ -451,7 +464,7 @@ class Outbox:
             try:
                 yield self._open()
             except (sqlite3.Error, OSError) as exc:
-                raise Unusable(f"{self._path} cannot be written: {exc}") from exc
+                raise _unusable(exc, f"{self._path} cannot be written: {exc}") from exc
 
     @contextmanager
     def _reading(self) -> Iterator[None]:
@@ -460,7 +473,7 @@ class Outbox:
             try:
                 yield
             except (sqlite3.Error, OSError) as exc:
-                raise Unusable(f"{self._path} cannot be read: {exc}") from exc
+                raise _unusable(exc, f"{self._path} cannot be read: {exc}") from exc
 
     # -- the file -------------------------------------------------------------
 
@@ -480,7 +493,7 @@ class Outbox:
         if self._refused is not None:
             raise Unusable(self._refused)
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(str(self._path), check_same_thread=False)
+        connection = sqlite3.connect(str(self._path), timeout=self._busy_timeout, check_same_thread=False)
         try:
             fault = self._fault(connection)
         except sqlite3.Error as exc:
@@ -525,3 +538,23 @@ class Outbox:
 
 class Unusable(Exception):
     """The file cannot be used: another format, a database with no queue, not a database, or a read that failed."""
+
+
+class Busy(Unusable):
+    """The file is locked by another connection for now (`heresay replay` beside the server): try again later.
+
+    An `Unusable`, so a caller that only reports the queue as unusable needs no
+    change; the sender alone tells it apart, and waits rather than stopping.
+    """
+
+
+#: SQLite's primary result codes for a file another connection holds for now;
+#: an extended code (`SQLITE_BUSY_SNAPSHOT`) carries one in its low byte.
+_HELD: Final[frozenset[int]] = frozenset({sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED})
+
+
+def _unusable(exc: sqlite3.Error | OSError, said: str) -> Unusable:
+    code = getattr(exc, "sqlite_errorcode", None)
+    if isinstance(code, int) and code & 0xFF in _HELD:
+        return Busy(said)
+    return Unusable(said)

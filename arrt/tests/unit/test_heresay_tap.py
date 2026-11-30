@@ -620,6 +620,44 @@ def test_all_proxy_covers_a_scheme_with_none_of_its_own_and_a_star_sends_everyth
     assert through.sent == [("http://every.example:1", "https://a.example/"), (None, "https://b.example/")]
 
 
+@pytest.mark.parametrize(
+    ("no_proxy", "url", "direct"),
+    [
+        # An entry with a port sends that host direct on that port alone, as httpx's own client does.
+        ("museum.internal:8443", "https://museum.internal:8443/x", True),
+        ("museum.internal:8443", "https://museum.internal/x", False),
+        ("museum.internal:8443", "https://api.museum.internal:8443/x", True),
+        # Addresses and localhost are that host alone; an entry with a scheme, as written.
+        ("203.0.113.5", "http://203.0.113.5/x", True),
+        ("203.0.113.5", "http://203.0.113.50/x", False),
+        ("::1", "http://[::1]:8080/x", True),
+        ("localhost", "http://localhost:8770/x", True),
+        ("http://plain.example", "http://plain.example/x", True),
+        ("http://plain.example", "https://plain.example/x", False),
+    ],
+)
+def test_no_proxy_is_read_by_httpxs_own_rules(no_proxy, url, direct):
+    """The tap replaced a plain client, so a host httpx sends direct must still go direct."""
+    through = Through()
+    proxies = {"http": "http://proxy.example:3128", "https": "http://proxy.example:3128", "no": no_proxy}
+
+    httpx.Client(transport=EnvironmentProxies(proxies=proxies, through=through)).get(url)
+
+    assert through.sent == [(None if direct else "http://proxy.example:3128", url)]
+    with httpx.Client(mounts=_httpx_mounts(proxies)) as plain:
+        assert (plain._transport_for_url(httpx.URL(url)) is plain._transport) is direct
+
+
+def _httpx_mounts(proxies):
+    """httpx's own client for the same environment, so the test compares against it rather than a copy of its rules."""
+    from httpx._utils import get_environment_proxies
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("httpx._utils.getproxies", lambda: proxies)
+        mounts = get_environment_proxies()
+    return {pattern: None if proxy is None else httpx.HTTPTransport(proxy=proxy) for pattern, proxy in mounts.items()}
+
+
 def test_the_tap_reads_the_proxies_from_the_environment_when_it_is_given_no_transport(monkeypatch, tmp_path):
     monkeypatch.setattr(urllib.request, "getproxies", lambda: {"https": "http://proxy.example:3128"})
     tap = TellingTransport(source="artic", label=lambda request: None, outbox=Outbox(tmp_path / "outbox.sqlite"))

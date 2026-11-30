@@ -4,10 +4,11 @@ import io
 import json
 import sqlite3
 
+import pytest
 from heresay_museum import INSTANT, PAGE_URL, RECORD, answering, plugin_on
 
 from arrt.library.heresay.command import run
-from arrt.persistence.heresay_outbox import FORMAT, Kind, Outbox
+from arrt.persistence.heresay_outbox import FORMAT, Busy, Kind, Outbox, Unusable
 
 
 def printed(arguments, outbox):
@@ -43,7 +44,7 @@ def test_without_show_only_the_summary_is_printed(tmp_path):
 
     assert code == 0
     assert "never printed" not in text
-    assert "Sent: 0 (0 B kept for a replay), the last never" in text
+    assert "Sent: 0 (0 bytes kept for a replay), the last never" in text
     outbox.close()
 
 
@@ -106,3 +107,68 @@ def test_replay_of_a_queue_that_does_not_exist_makes_nothing(tmp_path):
     assert code == 0
     assert "does not exist yet" in text
     assert not (tmp_path / "heresay").exists()
+
+
+def test_the_refused_items_are_listed_by_their_code_most_first(tmp_path):
+    """A refused item is kept for the record; the command is where the operator reads them by code."""
+    outbox = Outbox(tmp_path / "outbox.sqlite", now=lambda: INSTANT)
+    for key in ("a", "b", "c", "d"):
+        outbox.put(Kind.FETCH, source="artic", payload={"marker": key}, key=key)
+    outbox.refused("a", code="invalid_field", message="no")
+    outbox.refused("b", code="request_too_large", message="no")
+    outbox.refused("c", code="request_too_large", message="no")
+
+    code, text = printed([], outbox)
+
+    assert code == 0
+    lines = text.splitlines()
+    at = lines.index("Refused by Heresay: 3")
+    assert [line.split() for line in lines[at + 1 : at + 3]] == [["request_too_large", "2"], ["invalid_field", "1"]]
+    assert lines[at + 3].startswith("Sent: ")
+    assert outbox.summary().refused_by_code == (("request_too_large", 2), ("invalid_field", 1))
+    outbox.close()
+
+
+def test_a_replay_that_cannot_be_written_says_nothing_was_marked_and_fails(tmp_path):
+    outbox = Outbox(tmp_path / "outbox.sqlite", now=lambda: INSTANT)
+    outbox.put(Kind.FETCH, source="artic", payload={"marker": "sent"}, key="sent")
+    outbox.sent("sent", {"request": "st_1"})
+    holder = sqlite3.connect(outbox.path, timeout=0)
+    holder.execute("BEGIN EXCLUSIVE")
+    blocked = Outbox(outbox.path, now=lambda: INSTANT, busy_timeout_seconds=0)
+
+    try:
+        code, text = printed(["replay"], blocked)
+    finally:
+        holder.rollback()
+        holder.close()
+
+    assert code == 1
+    assert text.startswith("Heresay's queue cannot be written, so no item was marked to go again: ")
+    assert "Marked" not in text
+    assert outbox.summary().sent == 1
+    blocked.close()
+    outbox.close()
+
+
+def test_a_queue_another_connection_holds_is_busy_not_broken(tmp_path):
+    """A lock is a state that passes, told apart from a file that cannot be used, so the sender waits rather than stops."""
+    outbox = Outbox(tmp_path / "outbox.sqlite", now=lambda: INSTANT, busy_timeout_seconds=0)
+    outbox.put(Kind.FETCH, source="artic", payload={"marker": "x"}, key="x")
+    holder = sqlite3.connect(outbox.path, timeout=0)
+    holder.execute("BEGIN EXCLUSIVE")
+    try:
+        with pytest.raises(Busy):
+            outbox.sent("x", {"request": "st_1"})
+    finally:
+        holder.rollback()
+        holder.close()
+    outbox.sent("x", {"request": "st_1"})
+    assert outbox.summary().sent == 1
+    outbox.close()
+
+    broken = tmp_path / "broken.sqlite"
+    broken.write_bytes(b"not a database at all, and longer than a header" * 4)
+    with pytest.raises(Unusable) as raised:
+        Outbox(broken).summary()
+    assert not isinstance(raised.value, Busy)

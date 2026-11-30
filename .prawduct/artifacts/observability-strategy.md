@@ -780,13 +780,16 @@ search record (`data-model.md` § SourceSearch).
 
 **Status's Heresay panel, and `heresay` on `GET /api/health` and `art_display(action='status')`**
 (`HeresayReading`, `arrt/src/arrt/services/health.py`): what waits to be told, its bytes and
-the age of the oldest; what Heresay refused, kept with its codes until the operator acts;
-what was sent and when last; and whether sending is `off`, `starting`, `sending`,
-`waiting` (with why, and when it tries again) or `stopped` (with why). With sending off it
+the age of the oldest; what Heresay refused, kept with its codes for the record (`python -m
+arrt heresay` lists them by code); what was sent, when last, and the bytes kept of it for a
+replay (`sent_bytes`), which no cap bounds; and whether sending is `off`, `starting`, `sending`
+(from the handshake on, and again once an item goes after a wait), `waiting` (with why, and
+when it tries again: `retry_at`, `retry_in_seconds`) or `stopped` (with why, and that a
+restart is what sends again). With sending off it
 is the one place a person sees how much waits, since the queue fills regardless. An
 observation with its ages, never a verdict, except one: **a stopped sender is a trouble**
 (`about: heresay`, no subject, "Sending to Heresay has stopped"), which the top bar counts,
-because nothing more is told until the operator acts (the owner's ruling of 2026-11-29). It
+because nothing more is told until its cause is mended and the server restarted (the owner's ruling of 2026-11-29). It
 is mended on Status itself, as the backup is, so the trouble links nowhere else. A sender
 that waits is not a trouble: it tries again by itself. A queue file that cannot be read
 reads as `unreadable`, every count unknown rather than zero.
@@ -803,9 +806,9 @@ never fail a read; the sender's say what it did with the queue:
 | `heresay.queue_failed` / `heresay.queue_full` / `heresay.queued` | WARNING / WARNING / INFO | the queue cannot be written, or is at its cap, so what the sources read is not kept for Heresay; then written again, with the counts missed so far. Said once per change of state, not per read (`persistence/heresay_outbox.py`) |
 | `heresay.connected` | INFO | the handshake passed, naming Heresay's `environment` and `product` (the product a deployment's key belongs to, checked at the first send) |
 | `heresay.sent` | INFO | once per pass over the queue that sent anything, with `count` |
-| `heresay.refused` | WARNING | Heresay refused one item, kept with its `code` until the operator acts, with `key` and `source` |
-| `heresay.unreachable` | WARNING | Heresay cannot take what waits for now; said once when the waiting starts, and the items stay queued |
-| `heresay.stopped` | ERROR | the sender has stopped, with `problem`: Heresay refused the sender (the key, its role, its readers, the contract, the environment), and nothing more goes until the operator acts |
+| `heresay.refused` | WARNING | Heresay refused one item with a code of its `caller` class, kept with its `code` for the record and never sent again, with `key` and `source` |
+| `heresay.unreachable` | WARNING | Heresay cannot take what waits for now, or the queue file is locked by another process; said once when a wait starts (again after an item has gone since), and the items stay queued |
+| `heresay.stopped` | ERROR | the sender has stopped, with `problem`: Heresay refused the sender (the key, its role, its readers, the contract, the environment) or answered a code that is not retryable and not the caller's; nothing more goes until that is mended and the server restarted |
 | `heresay.sender_raised` | ERROR | the sender raised, with its traceback, and has stopped; Status says so as for `heresay.stopped` |
 
 ### The panel shows staleness in absolute terms
