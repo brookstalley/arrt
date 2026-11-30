@@ -16,6 +16,11 @@ file points to it.
    use my contact info". Read as: the museum may be given the owner's contact details as Arrt's identification. It lands
    as the deployment's own `ARTIC_USER_AGENT`, sent in the museum's `AIC-User-Agent` header with each tile request, as it
    already is with each API request. The details themselves stay out of this public repository and out of test requests.
+4. Told that dezoomify-rs carries that header across a redirect, so a redirect off the museum's image host would give
+   another site the contact address, that no tile fetched was redirected, and that a name without a contact is the
+   alternative, the owner: "1 yes accepted". Recorded as a residual in `security-model.md`.
+5. Asked whether to push and open the pull request into `develop`, the owner: "2 yes or and merge". Read as: push, open
+   it, and merge it.
 
 ## 2026-11-30: the catalogue's schema is written in one transaction, and two cache declarations stand
 

@@ -66,7 +66,7 @@ Not known: when the museum began refusing PNG, and whether the NAS has failed Ge
   every later work of its | coordinator's call, after the review]`
 - `[DECISION: the header goes with the tiles though a redirect would carry it to another host | the binary has no option
   that stops it, and the museum answers no other form of identification; recorded in security-model.md and put to the
-  owner, whose details they are | owner's to veto]`
+  owner, whose details they are | accepted by the owner 2026-11-30, ruling 4]`
 - `[DECISION: no row for a probe that has never been red on a runner | a row excuses the first red, which is the one the
   probe is for; each fact that does not depend on the runner being answered has a probe no row lists | the review]`
 - `[DECISION: the known-blocked row gains an optional "intermittent" | the museum's host refuses some GitHub runners and
