@@ -261,15 +261,39 @@ def test_the_resolved_image_service_is_really_a_iiif_endpoint():
 def test_the_image_host_still_refuses_a_png_tile(api_reader):
     """Why the reader describes its tiles as JPEG: the service lists PNG, and the host answers 403 to it.
 
-    Red means the museum serves what it lists again, and the description can go: PNG
-    loses nothing and JPEG does. Asked without the image host's `info.json`, and
-    asserted alone, so a runner the host refuses outright is green here: it too is
-    answered 403, and only a served PNG is red.
+    Only a 200 means the museum serves what it lists again, and that the description can
+    go: PNG loses nothing and JPEG does. Any other red says nothing of PNG. Asked without
+    the image host's `info.json`, so a runner the host refuses outright is green here: it
+    too is answered 403.
     """
     target = api_reader.read(GOLDEN_BIRD_API).url
 
     with httpx.Client(headers={"User-Agent": "arrt (contract test)"}, timeout=20.0) as client:
         assert client.get(f"{target}/0,0,512,512/256,256/0/default.png").status_code == 403
+
+
+def test_the_image_host_still_serves_a_jpeg_tile_to_a_caller_that_says_who_it_is():
+    """What every full-size fetch rests on, in a probe no known-blocked row lists.
+
+    A User-Agent naming github.com, as a deployment's default does, is challenged unless
+    the museum's own header comes with it. A host that refuses this runner outright is
+    told apart by asking it for `info.json` as a plain caller: that refusal is listed, with
+    its expiry, on the probes that ask only for it, so here it is an expected failure.
+    """
+    service = json.loads(INFO_JSON.read_text())["@id"]
+    who = {"AIC-User-Agent": "arrt (contract test)"}
+
+    with httpx.Client(timeout=20.0) as client:
+        plain = client.get(f"{service}/info.json", headers={"User-Agent": "arrt (contract test)", **who})
+        if plain.status_code == 403:
+            pytest.xfail("the image host refuses this runner outright (#110)")
+        tile = client.get(
+            f"{service}/0,0,512,512/256,256/0/default.jpg",
+            headers={"User-Agent": "probe (+https://github.com/example/probe)", **who},
+        )
+
+    assert tile.status_code == 200
+    assert tile.headers["content-type"] == "image/jpeg"
 
 
 # -- browsing the collection by artist ---------------------------------------

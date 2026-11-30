@@ -21,6 +21,10 @@ file points to it.
    alternative, the owner: "1 yes accepted". Recorded as a residual in `security-model.md`.
 5. Asked whether to push and open the pull request into `develop`, the owner: "2 yes or and merge". Read as: push, open
    it, and merge it.
+6. Asked three things after that merge, the owner: "Yes to all". They were: (a) open and merge a small pull request that
+   lists the Art Institute download probe as intermittent under #110, citing drift run 46502326869; (b) prepare the release
+   as v0.12.1, opening its pull request and stopping there; (c) after the release merges, deploy it to the NAS by the
+   homelab runbook, once it is confirmed that the NAS has `ARTIC_USER_AGENT` set with the owner's contact address.
 
 ## 2026-11-30: the catalogue's schema is written in one transaction, and two cache declarations stand
 

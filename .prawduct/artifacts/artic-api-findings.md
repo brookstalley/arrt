@@ -207,8 +207,12 @@ on the schedule that gives up. A refusal or a broken host is "could not be asked
 So the reader describes the tiles as JPEG and answers with the header the plugin
 already sends the API. Under a `github.com` User-Agent, two works fetched whole with
 it (247 of 247 tiles each, at the 8,192 px setting) and none without it. Not known:
-when either refusal began, and why GitHub's runners are answered on some runs and
-refused on others (#110).
+when either refusal began.
+
+**GitHub's runners are a third case** (#110). Of the twelve drift runs from 2026-09-21 to
+2026-11-30, each job on a runner in an Azure-named region was refused (ten of the museum
+job's, all twelve of the dezoomify job's) and each in an AWS-named one was answered (two
+of the museum job's). That the host refuses Azure's addresses is an inference.
 
 ## The object endpoint, which the fetch path depends on entirely
 

@@ -4,21 +4,28 @@
       "test": "tests/live/test_artic_shapes_are_still_real.py::test_the_resolved_image_service_is_really_a_iiif_endpoint",
       "issue": 110,
       "expires": "2027-01-18",
-      "reason": "The Art Institute's IIIF host answers 403 Forbidden to the CI runner (run 43902569784, 2026-11-16, on info.json). Intermittent on GitHub's runners: of the eight scheduled or dispatched runs to 2026-11-23, red in six and green in two (2026-11-01, 2026-11-23); green from another network on 2026-11-30. That the host refuses some runners' addresses is an inference; the cause is not established.",
+      "reason": "The Art Institute's IIIF host answers 403 Forbidden to the CI runner (run 43902569784, 2026-11-16, on info.json). Of the twelve runs of the museum job from 2026-09-21 to 2026-11-30, red in the ten on a runner in an Azure-named region and green in the two in an AWS-named one (45238131040, us-east-1; 46502326869, us-west-2); green from another network on 2026-11-30. That the host refuses Azure's addresses is an inference; the cause is not established.",
       "intermittent": true
     },
     {
       "test": "tests/live/test_artic_shapes_are_still_real.py::test_the_search_response_still_carries_the_masters_dimensions_not_the_previews",
       "issue": 110,
       "expires": "2027-01-18",
-      "reason": "Red on 2026-09-28 (per the triage on its issue) and in run 43902569784, 2026-11-16: `assert None is not None`. Intermittent on GitHub's runners: of the eight scheduled or dispatched runs to 2026-11-23, red in six and green in two (2026-11-01, 2026-11-23); green from another network on 2026-11-30. That the host refuses some runners' addresses is an inference; the cause is not established.",
+      "reason": "Red on 2026-09-28 (per the triage on its issue) and in run 43902569784, 2026-11-16: `assert None is not None`. Of the twelve runs of the museum job from 2026-09-21 to 2026-11-30, red in the ten on a runner in an Azure-named region and green in the two in an AWS-named one (45238131040, us-east-1; 46502326869, us-west-2); green from another network on 2026-11-30. That the host refuses Azure's addresses is an inference; the cause is not established.",
       "intermittent": true
     },
     {
       "test": "tests/live/test_artic_shapes_are_still_real.py::test_every_iiif_response_is_still_843_pixels_wide",
       "issue": 110,
       "expires": "2027-01-18",
-      "reason": "Red on 2026-09-28 (per the triage on its issue) and in run 43902569784, 2026-11-16: `object of type 'NoneType' has no len()`. Intermittent on GitHub's runners: of the eight scheduled or dispatched runs to 2026-11-23, red in six and green in two (2026-11-01, 2026-11-23); green from another network on 2026-11-30. That the host refuses some runners' addresses is an inference; the cause is not established.",
+      "reason": "Red on 2026-09-28 (per the triage on its issue) and in run 43902569784, 2026-11-16: `object of type 'NoneType' has no len()`. Of the twelve runs of the museum job from 2026-09-21 to 2026-11-30, red in the ten on a runner in an Azure-named region and green in the two in an AWS-named one (45238131040, us-east-1; 46502326869, us-west-2); green from another network on 2026-11-30. That the host refuses Azure's addresses is an inference; the cause is not established.",
+      "intermittent": true
+    },
+    {
+      "test": "tests/live/test_dezoomify_contract_still_holds.py::test_the_art_institutes_tiles_are_fetched_as_jpeg_through_its_reader",
+      "issue": 110,
+      "expires": "2027-01-18",
+      "reason": "Red in run 46502326869, 2026-11-30: the Art Institute's IIIF host answered 403 Forbidden to info.json on a southcentralus runner. The dezoomify job's eleven runs before it, from 2026-09-21, were each in an Azure-named region and each failed at discovery, which asks the same info.json; the museum job is answered in AWS-named regions and refused in Azure-named ones, and this probe is green from another network. That the host refuses Azure's addresses is an inference; the cause is not established. This probe runs in the dezoomify job, whose own issue is #109.",
       "intermittent": true
     }
   ]
