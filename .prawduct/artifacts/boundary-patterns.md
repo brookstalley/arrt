@@ -250,7 +250,7 @@
 - **The store gained a second in-place seam on 2026-08-12, and it is not the
   column-widening one.** `persistence/migrations.py` holds migrations handed to
   `SqliteDurableStore(path, schema, migrations=...)` at construction, and they
-  run after `_widen_existing_tables` and before the schema is read back —
+  run after the schema script, which adds the columns an older file lacks first and in the same transaction, and before the schema is read back —
   because a migration may take a column *away*, which is precisely what widening
   cannot do and why it could not be stretched to cover this. See
   `architecture.md` § Components for the mechanism and the facts a later schema

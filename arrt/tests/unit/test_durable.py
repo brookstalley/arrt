@@ -551,6 +551,20 @@ def test_a_schema_that_fails_part_way_leaves_none_of_itself_and_the_file_still_o
     assert len(_tables(path)) == 5
 
 
+def test_a_schema_that_fails_part_way_leaves_an_older_files_tables_as_they_were(tmp_path):
+    """The columns an older file lacks are added in the same transaction, so a failure after them takes them back."""
+    path = tmp_path / "store.sqlite"
+    older = sqlite3.connect(path)
+    older.executescript("CREATE TABLE things (id TEXT PRIMARY KEY, label TEXT NOT NULL); CREATE VIEW taken AS SELECT 1;")
+    older.close()
+    before = path.read_bytes()
+
+    with pytest.raises(sqlite3.OperationalError, match="taken"):
+        SqliteDurableStore(path, _SCHEMA + "CREATE TABLE taken (id TEXT PRIMARY KEY);")
+
+    assert path.read_bytes() == before
+
+
 def test_an_open_that_adds_a_table_waits_for_another_writer_rather_than_failing(tmp_path):
     """A lock taken only at the first missing table is refused at once, without the wait every other write gets."""
     path = tmp_path / "store.sqlite"

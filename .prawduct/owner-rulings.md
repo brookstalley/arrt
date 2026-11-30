@@ -6,7 +6,8 @@ file points to it.
 
 ## 2026-11-30: the catalogue's schema is written in one transaction, and two cache declarations stand
 
-1. Told that opening a new catalogue commits its 78 `CREATE` statements one by one, which over the last 7 days was 63%
+1. Told that opening a new catalogue commits its 78 `CREATE` statements one by one (*the figure told was wrong: there
+   are 68, and 78 counted the word in comments; corrected 2026-11-30, the ruling unchanged*), which over the last 7 days was 63%
    of the curation suite's test time and 22% of the browser suite's, and asked "Wrap the catalogue's schema in one
    transaction?", with the builder recommending yes on a branch and review of its own because it changes how production
    opens a catalogue, the owner: "Yes". Where it landed:
