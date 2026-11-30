@@ -25,6 +25,11 @@ file points to it.
    lists the Art Institute download probe as intermittent under #110, citing drift run 46502326869; (b) prepare the release
    as v0.12.1, opening its pull request and stopping there; (c) after the release merges, deploy it to the NAS by the
    homelab runbook, once it is confirmed that the NAS has `ARTIC_USER_AGENT` set with the owner's contact address.
+7. Shown the release pull request (#468) green and the read-only checks of the NAS, and asked four things, the owner:
+   "Yes to all". They were: (a) merge #468, tag v0.12.1 and bring `main` back into `develop`; (b) the address in the NAS's
+   `ARTIC_USER_AGENT` is the owner's and the one they want the museum to have, which (6c) made the deploy's condition;
+   (c) the deploy includes the newer private plugins (`49bb520` to `3e1b558`); (d) post the finding about the runners'
+   regions on #110.
 
 ## 2026-11-30: the catalogue's schema is written in one transaction, and two cache declarations stand
 
