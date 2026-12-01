@@ -298,6 +298,22 @@ def test_a_heresay_in_another_environment_is_refused_at_the_handshake_and_nothin
     assert set(states(outbox).values()) == {("waiting", None)}
 
 
+def test_a_heresay_rolled_back_below_the_clients_contract_stops_the_sender_and_nothing_is_sent(outbox):
+    # The client refuses at start-up a service whose newest minor is older than its own: a service rolled back
+    # to one serving only 1.8 stops the sender, with the queue left waiting for the right client or service.
+    rolled_back = Heresay(served=("1.8",))
+    queue_search_then_fetch(outbox)
+    target = Sender(outbox, client=rolled_back.client, now=lambda: INSTANT)
+
+    assert drain(target) is Drained.STOPPED
+
+    assert rolled_back.asked == [("GET", "/contract")]
+    assert set(states(outbox).values()) == {("waiting", None)}
+    status = target.status()
+    assert status.sending is Sending.STOPPED
+    assert "contract_unsupported" in status.problem
+
+
 def test_a_stopped_sender_ends_its_run(outbox, heresay):
     queue_search_then_fetch(outbox)
     heresay.failing["/contract"] = ["unauthenticated"]
