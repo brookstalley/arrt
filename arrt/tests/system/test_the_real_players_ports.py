@@ -121,4 +121,4 @@ def test_a_container_docker_published_no_loopback_port_of_fails_by_name(tmp_path
     monkeypatch.setattr(real, "_docker", lambda *arguments: subprocess.CompletedProcess(arguments, 0, printed, ""))
 
     with pytest.raises(pytest.fail.Exception, match=r"published no port of an-image on 127\.0\.0\.1"):
-        real.ArrtContainer(art_root=tmp_path, image="an-image").start()
+        real.ArrtContainer(art_root=tmp_path, image="an-image", name="a-name").start()

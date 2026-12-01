@@ -1,4 +1,10 @@
-"""A mock Heresay, answering in the shapes its contract (`api-contract.md`, 1.7) records, for the sender's tests.
+"""A mock Heresay, answering in the shapes its contract (`api-contract.md`, 1.9) records, for the sender's tests.
+
+Its handshake serves what production served on 2026-12-01 (v0.20.0: contract 1.11 alone). Each data call's
+`Heresay-Contract` header is judged as Heresay's `Contracts.stated` judges it (`contract.py`): none is
+`contract_missing`, a minor newer than the one served for its major, or a major not served, is
+`contract_unsupported`, and an earlier minor is answered, with the stamp stating the version served rather than the
+one stated (`ops/reading.py`).
 
 Its refusals are Heresay's own: each code with the status, class and
 retryability Heresay's `contract.py` gives it, and an id the store does not hold
@@ -14,6 +20,7 @@ or a tell kept and its answer lost.
 """
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,6 +31,9 @@ URL = "https://heresay.test"
 KEY = "hk_test_SEEDED-KEY-never-in-a-log-0123456789"
 ENVIRONMENT = "production"
 PRODUCT = "pd_arrt"
+
+#: The contract minors the handshake serves, as production served them on 2026-12-01.
+SERVED_CONTRACTS = ("1.11",)
 
 #: The retryable and refusing codes the contract lists, with their status, as a problem object carries them.
 PROBLEMS = {
@@ -36,6 +46,8 @@ PROBLEMS = {
     "not_found": (404, "caller", False),
     "audience_not_allowed": (403, "refusal", False),
     "internal": (500, "internal", False),
+    "contract_missing": (400, "caller", False),
+    "contract_unsupported": (400, "caller", False),
     #: Not one of Heresay's codes: one a later Heresay, or a proxy before it, could answer.
     "product_suspended": (403, "refusal", False),
 }
@@ -51,6 +63,8 @@ class Told:
 @dataclass
 class Heresay:
     environment: str = ENVIRONMENT
+    #: The contract minors its handshake serves.
+    served: tuple[str, ...] = SERVED_CONTRACTS
     #: Each reader's id by (kind, name, version).
     readers: dict[tuple[str, str, str], str] = field(default_factory=dict)
     #: Each tell kept, in the order it arrived; a replay adds nothing.
@@ -94,7 +108,7 @@ class Heresay:
         self._counter += 1
         return f"{prefix}_{self.generation}{self._counter}"
 
-    def _stamp(self) -> dict[str, Any]:
+    def _stamp(self, contract: str) -> dict[str, Any]:
         state = len(self.told)
         return {
             "policy": None,
@@ -102,7 +116,7 @@ class Heresay:
             "store_state": state,
             "latest_store_state": state,
             "behind": False,
-            "contract": "1.7",
+            "contract": contract,
             "viewer": PRODUCT,
             "environment": self.environment,
         }
@@ -136,12 +150,28 @@ class Heresay:
         if path == "/contract":
             return self._handshake()
         body = json.loads(request.content)
+        contract = self._answering(request.headers.get("heresay-contract"))
+        if isinstance(contract, httpx.Response):
+            return contract
         if path == "/readers":
-            return self._register(body)
-        answer = self._tell(path, request.headers["idempotency-key"], body)
+            return self._register(body, contract)
+        answer = self._tell(path, request.headers["idempotency-key"], body, contract)
         if failure == "lost" and answer.status_code == 200 and not answer.json().get("replayed"):
             raise httpx.ReadTimeout("the answer was lost on its way back", request=request)
         return answer
+
+    def _answering(self, stated: str | None) -> str | httpx.Response:
+        """The served version that answers a call stating ``stated``, or Heresay's refusal of it."""
+        if stated is None or not stated.strip():
+            return self._problem("contract_missing")
+        matched = re.fullmatch(r"(\d+)\.(\d+)", stated.strip())
+        if matched is None:
+            return self._problem("contract_unsupported")
+        for served in self.served:
+            major, minor = served.split(".")
+            if int(major) == int(matched[1]):
+                return served if int(matched[2]) <= int(minor) else self._problem("contract_unsupported")
+        return self._problem("contract_unsupported")
 
     def _handshake(self) -> httpx.Response:
         return httpx.Response(
@@ -151,21 +181,21 @@ class Heresay:
                 "environment": self.environment,
                 "product": PRODUCT,
                 "roles": ["consumer"],
-                "contracts": [{"version": "1.7", "status": "stable", "sunset": None}],
+                "contracts": [{"version": each, "status": "stable", "sunset": None} for each in self.served],
                 "default_policy": None,
                 "default_policy_version": None,
                 "store_state": len(self.told),
             },
         )
 
-    def _register(self, body: dict[str, Any]) -> httpx.Response:
+    def _register(self, body: dict[str, Any], contract: str) -> httpx.Response:
         triple = (body["kind"], body["name"], body["version"])
         created = triple not in self.readers
         if created:
             self.readers[triple] = self._id("rd")
-        return httpx.Response(200, json={"reader": self.readers[triple], "created": created, "stamp": self._stamp()})
+        return httpx.Response(200, json={"reader": self.readers[triple], "created": created, "stamp": self._stamp(contract)})
 
-    def _tell(self, path: str, key: str, body: dict[str, Any]) -> httpx.Response:
+    def _tell(self, path: str, key: str, body: dict[str, Any], contract: str) -> httpx.Response:
         if key in self._keys:
             first_path, first_body, answer = self._keys[key]
             if (first_path, first_body) != (path, body):
@@ -177,9 +207,14 @@ class Heresay:
         if path == "/tell/fetch" and body["search"] is not None and body["search"] not in events:
             return self._problem("not_found", path="search")
         if path == "/tell/search":
-            answer = {"event": self._id("st"), "stamp": self._stamp()}
+            answer = {"event": self._id("st"), "stamp": self._stamp(contract)}
         else:
-            answer = {"request": self._id("st"), "document": self._id("doc"), "document_new": True, "stamp": self._stamp()}
+            answer = {
+                "request": self._id("st"),
+                "document": self._id("doc"),
+                "document_new": True,
+                "stamp": self._stamp(contract),
+            }
         self.told.append(Told(path, key, body))
         self._keys[key] = (path, body, answer)
         return httpx.Response(200, json=answer)

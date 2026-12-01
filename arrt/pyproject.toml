@@ -1,6 +1,6 @@
 [project]
 name = "arrt"
-version = "0.12.1"
+version = "0.12.2"
 description = "Curation plane — discovery, acquisition, catalogue, and the MCP + HTTP surfaces."
 # Held by the 3tears packages Ask's agent depends on, each of which declares the
 # same floor. What holds it is stated once, in `project-preferences.md` §
@@ -75,7 +75,7 @@ dependencies = [
     # because the image's stages install no git and uv fetches an archive over
     # HTTPS and hashes it in `uv.lock`. Where it comes from is
     # `[tool.uv.sources]`, since hatchling refuses a URL here.
-    "heresay-client==0.8.0",
+    "heresay-client==0.9.0",
 ]
 
 # 3tears core arrives with the pins above (3tears-langgraph depends on it, and it
@@ -206,7 +206,7 @@ python-preference = "only-managed"
 arrt-contract = { path = "../contract", editable = true }
 # One commit of the client, as GitHub's archive of it (see its entry above).
 # The repository keeps the service's old name.
-heresay-client = { url = "https://github.com/brookstalley/hearsay-client/archive/ed1e3221a590a2ad144dfc66aa479a23fb6f2d7d.tar.gz" }
+heresay-client = { url = "https://github.com/brookstalley/hearsay-client/archive/b000230e8514b5b13fa32a48d580f1cd72c91f56.tar.gz" }
 
 [build-system]
 requires = ["hatchling"]
