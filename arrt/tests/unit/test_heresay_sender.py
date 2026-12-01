@@ -11,9 +11,11 @@ import logging
 import threading
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
+from heresay_client import CONTRACT_VERSION
 from heresay_museum import INSTANT, RECORD_URL
-from heresay_service import KEY, Heresay
+from heresay_service import KEY, URL, Heresay
 
 from arrt.library.heresay.sender import Drained, Sender, SenderStatus, Sending
 from arrt.persistence.heresay_outbox import Busy, Kind, Outbox, Put, Unusable
@@ -296,6 +298,56 @@ def test_a_heresay_in_another_environment_is_refused_at_the_handshake_and_nothin
 
     assert staging.asked == [("GET", "/contract")]
     assert set(states(outbox).values()) == {("waiting", None)}
+
+
+def test_a_heresay_rolled_back_below_the_clients_contract_stops_the_sender_and_nothing_is_sent(outbox):
+    # The client refuses at start-up a service whose newest minor is older than its own: a service rolled back
+    # to one serving only the minor before the client's stops the sender, with the queue left waiting for the
+    # right client or service.
+    major, minor = CONTRACT_VERSION.split(".")
+    older = f"{major}.{int(minor) - 1}"
+    rolled_back = Heresay(served=(older,))
+    queue_search_then_fetch(outbox)
+    target = Sender(outbox, client=rolled_back.client, now=lambda: INSTANT)
+
+    assert drain(target) is Drained.STOPPED
+
+    assert rolled_back.asked == [("GET", "/contract")]
+    assert set(states(outbox).values()) == {("waiting", None)}
+    status = target.status()
+    assert status.sending is Sending.STOPPED
+    assert "contract_unsupported" in status.problem
+    # The refusal is for the old minor, not another handshake refusal sharing its code.
+    assert f"serves {older}, older than this client's {CONTRACT_VERSION}" in status.problem
+
+
+@pytest.mark.parametrize(
+    ("stated", "status", "code", "stamped"),
+    [
+        ("1.9", 200, None, "1.11"),
+        ("1.11", 200, None, "1.11"),
+        ("1.12", 400, "contract_unsupported", None),
+        ("2.0", 400, "contract_unsupported", None),
+        (None, 400, "contract_missing", None),
+    ],
+)
+def test_the_mock_judges_a_stated_contract_as_heresay_does_and_stamps_the_version_it_serves(stated, status, code, stamped):
+    # Heresay answers an earlier minor under the version it serves, and its stamp names that version, not the one
+    # stated (`ops/reading.py`); a newer minor, an unserved major or no header is refused (`Contracts.stated`).
+    mock = Heresay(served=("1.11",))
+    headers = {"Authorization": f"Bearer {KEY}"}
+    if stated is not None:
+        headers["Heresay-Contract"] = stated
+    body = {"kind": "museum", "name": "artic", "version": "1"}
+
+    answer = mock.handle(httpx.Request("POST", f"{URL}/readers", headers=headers, json=body))
+
+    assert answer.status_code == status
+    if code is not None:
+        assert answer.json()["code"] == code
+        assert mock.readers == {}
+    else:
+        assert answer.json()["stamp"]["contract"] == stamped
 
 
 def test_a_stopped_sender_ends_its_run(outbox, heresay):

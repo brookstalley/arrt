@@ -62,6 +62,9 @@ file points to it.
     The owner approved its code, and the secret is set. Asked to merge (b)'s branch into that repository's `main` once the
     rerun is green and push it, and to push this branch, open its pull request into `develop` and merge it when green, the
     owner: "Please do merge".
+    The rerun's tests passed on the pool and its guard step was red: testament calls the suite of a one-suite report
+    `pytest`, and that repository's guard looked for the manifest's name. Asked to merge and push the guard's fix there
+    first, and then (b)'s branch once CI is green, the owner: "Yes please to all".
 
 ## 2026-11-30: the catalogue's schema is written in one transaction, and two cache declarations stand
 
