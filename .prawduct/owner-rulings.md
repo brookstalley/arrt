@@ -59,6 +59,9 @@ file points to it.
     only on the coordinator's own host, as the break-glass way. Told so, the owner: "I think you can do it from cli. If
     not, ping @testament". It can: `testament login --machine` enrols a machine of that name by a code the owner approves
     in the console, so the key is asked for that way.
+    The owner approved its code, and the secret is set. Asked to merge (b)'s branch into that repository's `main` once the
+    rerun is green and push it, and to push this branch, open its pull request into `develop` and merge it when green, the
+    owner: "Please do merge".
 
 ## 2026-11-30: the catalogue's schema is written in one transaction, and two cache declarations stand
 
