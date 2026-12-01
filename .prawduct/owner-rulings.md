@@ -45,6 +45,9 @@ file points to it.
    and merge it when green; (c) the three curation tests testament cannot cache, whose cause is a random value in
    `test_a_real_player.py` (`ArrtContainer.<lambda>`): the builder recommended declaring it expected, having read the code
    first, and saying so if it turned out to be a simple fix.
+   How each ended, the same day: (a) both downloads completed; (c) it was a simple fix, so the test names its container
+   and nothing was declared in `.testament.toml`, which the 2026-11-29 ruling (a declaration only where the cause is the
+   test's subject) asks for.
 
 ## 2026-11-30: the catalogue's schema is written in one transaction, and two cache declarations stand
 
