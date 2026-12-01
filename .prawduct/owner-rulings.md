@@ -48,6 +48,20 @@ file points to it.
    How each ended, the same day: (a) both downloads completed; (c) it was a simple fix, so the test names its container
    and nothing was declared in `.testament.toml`, which the 2026-11-29 ruling (a declaration only where the cause is the
    test's subject) asks for.
+10. The private plugin repository on testament's pool, the owner: "You can allow arrt-sources on the popl". Done the same
+    day, for the container executor alone; its suite then passed there (1,656 tests).
+11. Told that its CI still lacked its three settings, and that 10% of its tests cannot be cached, the owner: "Yes to all
+    recommendations". They were: (a) copy the two repository variables from this repository, mint a CI key for that
+    repository alone with `testament keys new`, store it as the secret unprinted, and rerun the failed job; (b) fix the
+    three cache causes testament named there, as separate work with its own review: a draw becomes a fixed value, and
+    only a cause that is the test's subject is declared.
+    Found after the ruling, the same day: (a)'s key cannot be minted that way. A key never mints keys; the command works
+    only on the coordinator's own host, as the break-glass way. Told so, the owner: "I think you can do it from cli. If
+    not, ping @testament". It can: `testament login --machine` enrols a machine of that name by a code the owner approves
+    in the console, so the key is asked for that way.
+    The owner approved its code, and the secret is set. Asked to merge (b)'s branch into that repository's `main` once the
+    rerun is green and push it, and to push this branch, open its pull request into `develop` and merge it when green, the
+    owner: "Please do merge".
 
 ## 2026-11-30: the catalogue's schema is written in one transaction, and two cache declarations stand
 
