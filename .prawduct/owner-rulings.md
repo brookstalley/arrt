@@ -56,8 +56,9 @@ file points to it.
     three cache causes testament named there, as separate work with its own review: a draw becomes a fixed value, and
     only a cause that is the test's subject is declared.
     Found after the ruling, the same day: (a)'s key cannot be minted that way. A key never mints keys; the command works
-    only on the coordinator's own host, as the break-glass way, and the console is where a person mints one. So the key
-    waits for the owner.
+    only on the coordinator's own host, as the break-glass way. Told so, the owner: "I think you can do it from cli. If
+    not, ping @testament". It can: `testament login --machine` enrols a machine of that name by a code the owner approves
+    in the console, so the key is asked for that way.
 
 ## 2026-11-30: the catalogue's schema is written in one transaction, and two cache declarations stand
 
