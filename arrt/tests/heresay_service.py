@@ -1,8 +1,10 @@
 """A mock Heresay, answering in the shapes its contract (`api-contract.md`, 1.9) records, for the sender's tests.
 
-Its handshake serves what production served on 2026-12-01 (v0.20.0: contract 1.11 alone), and each answer's stamp
-states the minor its request stated, as Heresay answers a request stating an earlier minor exactly as that minor
-promised.
+Its handshake serves what production served on 2026-12-01 (v0.20.0: contract 1.11 alone). Each data call's
+`Heresay-Contract` header is judged as Heresay's `Contracts.stated` judges it (`contract.py`): none is
+`contract_missing`, a minor newer than the one served for its major, or a major not served, is
+`contract_unsupported`, and an earlier minor is answered, with the stamp stating the version served rather than the
+one stated (`ops/reading.py`).
 
 Its refusals are Heresay's own: each code with the status, class and
 retryability Heresay's `contract.py` gives it, and an id the store does not hold
@@ -18,6 +20,7 @@ or a tell kept and its answer lost.
 """
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -43,6 +46,8 @@ PROBLEMS = {
     "not_found": (404, "caller", False),
     "audience_not_allowed": (403, "refusal", False),
     "internal": (500, "internal", False),
+    "contract_missing": (400, "caller", False),
+    "contract_unsupported": (400, "caller", False),
     #: Not one of Heresay's codes: one a later Heresay, or a proxy before it, could answer.
     "product_suspended": (403, "refusal", False),
 }
@@ -145,14 +150,28 @@ class Heresay:
         if path == "/contract":
             return self._handshake()
         body = json.loads(request.content)
-        # Every call but the handshake states its contract minor; the stamp answers in it.
-        contract = request.headers["heresay-contract"]
+        contract = self._answering(request.headers.get("heresay-contract"))
+        if isinstance(contract, httpx.Response):
+            return contract
         if path == "/readers":
             return self._register(body, contract)
         answer = self._tell(path, request.headers["idempotency-key"], body, contract)
         if failure == "lost" and answer.status_code == 200 and not answer.json().get("replayed"):
             raise httpx.ReadTimeout("the answer was lost on its way back", request=request)
         return answer
+
+    def _answering(self, stated: str | None) -> str | httpx.Response:
+        """The served version that answers a call stating ``stated``, or Heresay's refusal of it."""
+        if stated is None or not stated.strip():
+            return self._problem("contract_missing")
+        matched = re.fullmatch(r"(\d+)\.(\d+)", stated.strip())
+        if matched is None:
+            return self._problem("contract_unsupported")
+        for served in self.served:
+            major, minor = served.split(".")
+            if int(major) == int(matched[1]):
+                return served if int(matched[2]) <= int(minor) else self._problem("contract_unsupported")
+        return self._problem("contract_unsupported")
 
     def _handshake(self) -> httpx.Response:
         return httpx.Response(

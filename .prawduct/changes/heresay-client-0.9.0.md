@@ -13,10 +13,12 @@ changes but the contract header; its additions (a bearer function, `expect_previ
 are optional and Arrt uses none of them.
 
 The mock Heresay served only 1.7, which 0.9.0 refuses at start-up (29 sender and status tests went red on the new pin
-before it moved). It now serves what production served on 2026-12-01 (1.11), and each stamp states the minor its
-request stated. A new sender test pins the rollback hazard the client names: a Heresay serving only 1.8 stops the
-sender at the handshake with nothing sent and the queue left waiting. Before rolling Heresay back below 1.9, move
-Arrt back to 0.8.0.
+before it moved). It now serves what production served on 2026-12-01 (1.11), and judges each call's
+`Heresay-Contract` header as Heresay does: none is `contract_missing`, a newer minor or an unserved major is
+`contract_unsupported`, and an earlier minor is answered with a stamp naming the version served, not the one stated.
+A test of the mock pins that. A new sender test pins the rollback hazard the client names: a Heresay serving only the
+minor before the client's stops the sender at the handshake, for that reason, with nothing sent and the queue left
+waiting. Before rolling Heresay back below 1.9, move Arrt back to 0.8.0.
 
 ## Consumer note
 none: Arrt Player does not call Heresay, and the contract package is unchanged.
