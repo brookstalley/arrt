@@ -4,6 +4,15 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-01: v0.12.2 is released
+
+1. With develop holding Heresay client 0.9.0 (#472) and the ports test's container name (#470), the owner: "please PR
+   merge and release". The builder cut it as a patch, v0.12.2, because nothing shipped changes but a dependency, and
+   released it by `release-plan-v0.12.2.md`: PR #473 merged into `main`, tag `v0.12.2`, `main` merged back into
+   `develop`.
+2. Told the release had merged and the deploy was theirs to ask for, the owner: "yes please do deploy when ready". It
+   goes by the homelab runbook once `main` is back in `develop`, with `arrt-sources` pinned to v0.12.2 (`597206d2`).
+
 ## 2026-11-30: the Art Institute's downloads are fixed first, and the NAS waits for the fix
 
 1. Shown that every full-size download from the Art Institute fails (its image host refuses PNG tiles, and dezoomify-rs
