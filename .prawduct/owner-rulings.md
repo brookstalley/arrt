@@ -39,6 +39,12 @@ file points to it.
    builder recommended keeping out; (d) remove the three leftover review worktrees with the review tool's guarded command.
    (c) is read as agreement with the recommendation: the owner named no address, so the port is unchanged, and the
    builder says so in the reply.
+9. Told that v0.12.1 runs on the NAS, and asked three things, the owner: "Yes to all". They were: (a) retry the two Art
+   Institute downloads that gave up on 2026-10-13, which sends the museum the owner's contact address (ruling 3);
+   (b) push the private deployment repository's record of the deploy, and open this branch's pull request into `develop`
+   and merge it when green; (c) the three curation tests testament cannot cache, whose cause is a random value in
+   `test_a_real_player.py` (`ArrtContainer.<lambda>`): the builder recommended declaring it expected, having read the code
+   first, and saying so if it turned out to be a simple fix.
 
 ## 2026-11-30: the catalogue's schema is written in one transaction, and two cache declarations stand
 
