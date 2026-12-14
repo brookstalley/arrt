@@ -56,7 +56,7 @@ and palette facets are always empty), "Let's get those two using subagents".
 
 ### Chunk 01: the server links artists and works to Wikidata (#252)
 
-- **Type:** feature
+- **Type:** code
 - **Delegate:** an Opus-class subagent, isolated worktree
 - **What:** run `IdentityService`'s matching on the topic sweep's thread before each topic pass, with memory of what
   was asked so an unchanged unmatched artist or work is asked again only after the interval. Ruling 7's rules and
@@ -74,13 +74,15 @@ and palette facets are always empty), "Let's get those two using subagents".
 
 ### Chunk 02: the artist facet, derived from the catalogue (#165, artist half)
 
-- **Type:** feature
+- **Type:** code
 - **Delegate:** an Opus-class subagent, isolated worktree
 - **What:** every read of facets the Artworks rail and the Work page make sees one `artist` facet per work that has
-  an artist: value the artist's name, `value_qid` the artist's QID, `sourced`, from the catalogue. It is never
+  an artist: value the artist's name, `value_qid` the artist's QID, `sourced`, from the Library. It is never
   written to `work_facets`, so the writes (`record_facet`, `replace_sourced_facets`, removing a facet by id) never
   see it. Library › Topics must not list artists as topics. Taste's artist affinities must match it wherever taste
-  reads a work's facets.
+  reads a work's facets. *(Found at the build, 2026-12-14: nothing matches taste affinities against a work's facets;
+  `taste.py` reads affinities by kind only. Every read of facets goes through `sqlite.py` `_FACETS`, so a future
+  matcher sees the artist facet. Nothing to wire now.)*
 - **Deliverables:** `arrt/src/arrt/persistence/sqlite.py`, `arrt/src/arrt/library/services/catalogue.py`,
   `arrt/tests/unit/test_work_facets.py`, `.prawduct/artifacts/data-model.md` (§ WorkFacet: the derived artist facet)
 - **Done when:** `/api/works` returns artist facet values with counts, and filtering by one narrows the grid to that
@@ -91,7 +93,7 @@ and palette facets are always empty), "Let's get those two using subagents".
 
 ### Chunk 03: the palette facet (#165, palette half)
 
-- **Type:** feature
+- **Type:** code
 - **Delegate:** after the owner's ruling on what a palette is and what computes it
 - **What:** held for the owner's answer to the question asked 2026-12-14 (computed from the image, labelled by a
   model, or left off the rail for now).

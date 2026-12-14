@@ -342,6 +342,9 @@ between planes.
 > | `topics.sweep_unavailable` | WARNING | Wikidata could not be asked; nothing was replaced, and the due works are asked again next pass. Not followed by `topics.swept` |
 > | `topics.sweep_error` | ERROR | a whole pass raised, with its traceback; the loop continues |
 > | `topics.sweep_wedged` | WARNING | shutdown asked the sweep to stop and it did not within five seconds |
+> | `identity.matched` | INFO | before each topic pass, the server matched the library's works and artists to Wikidata (`IdentityService.match`): how many of each were matched, ambiguous, unknown or unchanged since last asked, and the works with no museum identifier. Logged on every pass, including one that matched nothing; the hand-run `python -m arrt.identify` logs it too |
+> | `identity.match_unavailable` | WARNING | Wikidata could not be asked while matching; what was decided is not written, the topic pass still runs, and the next pass asks again |
+> | `identity.match_error` | ERROR | matching raised, with its traceback; the topic pass still runs, and the next pass tries again |
 >
 > At a daily interval `topics.swept` is one line a day plus one per acceptance or
 > QID change, so its absence over a day is the signal that the sweep died.
