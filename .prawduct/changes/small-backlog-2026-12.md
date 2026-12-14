@@ -4,6 +4,7 @@ type: fix
 scope: small-backlog-2026-12
 date: 2026-12-14
 title: Three small backlog items, #145, #166 and #120
+closes: [brookstalley/arrt#145, brookstalley/arrt#166, brookstalley/arrt#120]
 ---
 - **#145: the default suite builds every browser stub.** `arrt/tests/unit/test_browser_payloads.py`
   calls every builder in `arrt/tests/browser/payloads.py` with no arguments. The builders are found
