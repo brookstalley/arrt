@@ -5,7 +5,7 @@ scope: artist-identity-and-facets
 branch: feature/artist-identity-and-facets
 base: develop
 working-branches: []
-partition: two delegates in parallel, Chunks 01 and 02, each in an isolated worktree; the coordinator integrates on this branch and runs the heavy suites. Chunk 03 waits for the owner's palette ruling and is dispatched after it.
+partition: two delegates in parallel, Chunks 01 and 02, each in an isolated worktree; the coordinator integrates on this branch and runs the heavy suites. Chunk 03 waited for the owner's palette ruling (2026-12-14) and is built by the coordinator in this worktree.
 depends_on:
   - artifact: data-model
   - artifact: project-preferences
@@ -91,14 +91,43 @@ and palette facets are always empty), "Let's get those two using subagents".
   fail-first evidence. The curation suite's tests for these files pass on the pool, and the browser test for the
   Artworks rail.
 
-### Chunk 03: the palette facet (#165, palette half)
+### Chunk 03: the palette facet, computed from the image (#165, palette half)
 
 - **Type:** code
-- **Delegate:** after the owner's ruling on what a palette is and what computes it
-- **What:** held for the owner's answer to the question asked 2026-12-14 (computed from the image, labelled by a
-  model, or left off the rail for now).
-- **Deliverables:** none until the ruling
-- **Done when:** decided at the ruling.
+- **Built by:** the coordinator, in this worktree (one chunk; the context a brief would carry was already gathered)
+- **Ruling:** the owner, 2026-12-14: the free offline approach first, then see how it does
+  (`.prawduct/owner-rulings.md`).
+  `[DECISION: a palette is named in a fixed vocabulary of fifteen words: eleven colour names (Red, Orange, Yellow,
+  Green, Blue, Purple, Pink, Brown, Black, White, Grey, the basic colour terms of English) and four of character
+  (Dark, Light, Muted, Vivid) | words a curator says and the taste side can match; a closed set keeps the rail short
+  and every value countable | coordinator's call]`
+  `[DECISION: a colour name is a work's when it covers a tenth of the picture (a neutral, Black, White or Grey, a
+  quarter), at most four, commonest first; a white or flat margin around the picture is trimmed before counting |
+  judged by eye on the 40 distinct works of the owner's local catalogue copy, where Grey on every other work made it
+  useless as a filter and photographs' white margins read as colour | coordinator's call]`
+  `[DECISION: computed from the presentation master, when preparation makes one or finds the work has none from this
+  rule; a startup backfill queues every work with a master and no palette | the master is the image every wall shows,
+  preparation already owns knowing when it changed, and the queue already backfills masters the same way | coordinator's
+  call]`
+  `[DECISION: rows are `inferred`, with the rule as `source_note`, replacing the rule's own earlier rows only |
+  `inferred` is what a source did not publish; the note says which rule, so a new rule is a new note | coordinator's
+  call]`
+- **What:** a pure-Pillow rule turns a work's master into palette values; `PreparationService` writes them as the
+  work's palette whenever it makes a master or finds none from this rule; `AcquisitionQueue.owe_palettes` queues
+  works with a master and no palette at startup. A master that cannot be read for a palette fails nothing: the wall
+  does not need it, and it is owed again next start.
+- **Deliverables:** `arrt/src/arrt/library/acquisition/palette.py`, `arrt/src/arrt/library/services/catalogue.py`
+  (`replace_inferred_facets`), `arrt/src/arrt/persistence/catalogue.py` and `arrt/src/arrt/persistence/sqlite.py`
+  (`works_owing_a_palette`), `arrt/src/arrt/library/acquisition/preparation.py`,
+  `arrt/src/arrt/library/acquisition/queue.py`, `arrt/src/arrt/services/container.py`, their tests, and
+  `.prawduct/artifacts/data-model.md` § WorkFacet.
+- **Done when:** the rule names known colours and characters correctly on constructed images, and every value it
+  can give is in the vocabulary; preparing a work writes its palette, preparing again writes nothing, remaking its
+  master recomputes it; another source's or model's palette rows are untouched; an unreadable master
+  leaves preparation succeeding; the startup backfill queues exactly the works owed. Each new check has fail-first
+  evidence. `/api/works` returns palette values on the local catalogue copy.
+- **Accepted, not built:** a new rule must withdraw the old rule's rows itself. A work whose every rule value it
+  already carried from another source writes no row of the rule's, and is read again at each start (a free read).
 
 ### Integration and review
 

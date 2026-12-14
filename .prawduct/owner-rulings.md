@@ -4,6 +4,15 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-14: the palette facet is computed from the image, offline, first
+
+Asked what a palette is and what computes it (computed from the image, labelled by a model, or left off the rail),
+with the builder recommending computed from the image in a small fixed vocabulary, the owner: "For palette let's try
+the free offline approach first, then see how it does". Read as: a free, deterministic rule over each work's
+presentation master, no model call and no spend; how it does on the owner's catalogue is judged after it ships, and a
+model-labelled palette stays open if it does badly. The vocabulary and the rule are the builder's, recorded in
+`.prawduct/artifacts/build-plan-artist-identity-and-facets.md` Chunk 03.
+
 ## 2026-12-14: #252 and #165 are next, built by subagents
 
 Shown a ranked list of server-side UX work, with #252 (new artists stay unlinked until the matcher is hand-run) first
