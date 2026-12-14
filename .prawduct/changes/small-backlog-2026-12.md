@@ -24,6 +24,10 @@ title: Three small backlog items, #145, #166 and #120
   `_DERIVED_LIGHTNESS_CEILING` (45.2) is now `_ENFORCED_MAX_LIGHTNESS`, the clamp. The old public
   name read as the corpus's maximum, which is the other number. Neither value changes. The operator
   tool `mat_masters.py` prints the new name.
+- **A race in `test_a_fifth_call_while_four_are_still_running_is_not_made`** (found by this branch's pool
+  run, 1 failure in 152 runs): `never_in_time` returns at once, so `ask` could come back before the plugin's
+  thread counted itself. The test now waits, bounded, for the four calls to start. A 0.2 s delay injected
+  at the plugin's entry fails the old test (`0 == 4`) and passes the new one.
 
 ## Consumer note
 
