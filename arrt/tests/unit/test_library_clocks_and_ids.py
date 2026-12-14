@@ -105,7 +105,7 @@ def _everything(lib: Library) -> dict[tuple[str, str], Any]:
     artworks = catalogue.list_artworks(WorkQuery(), limit=1000, offset=0).artworks
     keep(artworks)
     for artwork in artworks:
-        keep(catalogue.list_facets(artwork.id))
+        keep(catalogue.list_facet_rows(artwork.id))
         keep(catalogue.list_sources(artwork.id))
         keep(catalogue.list_renditions(artwork.id))
         keep(catalogue.list_mat_colors(artwork.id))

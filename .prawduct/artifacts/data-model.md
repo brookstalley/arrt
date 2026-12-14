@@ -1303,6 +1303,10 @@ Answers Q15. Added 2026-08-10 with the Library's retrieval surface
 
 **Unique on (`artwork_id`, `kind`, `value`).** A work is Baroque once.
 
+**A work's `artist` facet is no row** (2026-12-14, below): it is derived from
+`Artwork.artist_id` at every read, so the table above describes the facets that
+are stored, and every kind but `artist` is one.
+
 > **`kind` is deliberately the same enum as `Affinity.kind`, and that is the
 > entity's reason to exist.** One vocabulary then serves three purposes: what a
 > work is (this), what the curator likes (`Affinity`), and what discovery weights
@@ -1378,7 +1382,8 @@ Answers Q15. Added 2026-08-10 with the Library's retrieval surface
 > such a file rather than leaving the claim to be read.
 >
 > **What is not built: inference.** Until 2026-10-02 nothing wrote a facet on
-> its own account. Since then the topic sweep does (below); no discovery path
+> its own account. Since then the topic sweep does (below), and since 2026-12-14
+> every work's artist is a facet without a row (below); no discovery path
 > calls `record_facet`, neither surface offers a write, and the paid-path rule
 > above still governs inference when it lands.
 
@@ -1401,6 +1406,29 @@ Answers Q15. Added 2026-08-10 with the Library's retrieval surface
 > asks about every work once. A period facet is the century only, because
 > `topics_of` gives works no other period. Archived works are swept too: a facet
 > says what a work is, and the rail filters by status.
+
+> **The `artist` facet is derived from the catalogue, never stored, 2026-12-14**
+> (`build-plan-artist-identity-and-facets.md` Chunk 02, #165). Every work with an
+> artist carries one `artist` facet: `value` the artist's name (`Artist.name`),
+> `value_qid` the artist's `wikidata_qid` (null where they have none),
+> `derivation` `sourced`, `source_note` "the catalogue". It is read from
+> `Artwork.artist_id` in one place, `_FACETS` in `persistence/sqlite.py`, which
+> every read of facets selects from: the Artworks rail's vocabulary and counts,
+> its filter, a work's own facets (the Work page), and the topic reads. A row
+> would be a second copy of who made the work, to keep current across a rename,
+> a merge and a reassignment; the derivation cannot go stale, and a reassigned
+> work moves in the counts with nothing written.
+>
+> **The writes never see it.** `record_facet` refuses an `artist` facet, and
+> removing it is refused by name (its id, `artist:<work id>`, is no row's): the
+> work's artist is the one thing that changes it. `replace_sourced_facets` and
+> `record_facet`'s check for a claim already held read the stored rows only.
+> A stored `artist` row, which nothing writes, is left out of every read, so
+> the counts' `COUNT(*)` still sees one row per (work, kind, value): a work has at
+> most one artist. Two artists sharing a display name share a rail value,
+> accepted at household scale. **An artist is not a topic**: Library › Topics
+> and a Topic page read only the four topic kinds, so an artist's QID opens no
+> Topic page, and the Work page links the artist facet to the Artist page.
 
 ### Affinity
 

@@ -292,7 +292,19 @@ class CatalogueStore(Protocol):
         ...
 
     def list_facets(self, artwork_id: str) -> Sequence[WorkFacet]:
-        """Return a work's facets in a stable order, grouped by kind."""
+        """Return everything a work is said to be, in a stable order, grouped by kind.
+
+        What every read of a work's facets is given: its stored facets and the
+        `artist` facet derived from its artist, which no row holds (see
+        `data-model.md` § WorkFacet). A write reads `list_facet_rows` instead.
+        """
+        ...
+
+    def list_facet_rows(self, artwork_id: str) -> Sequence[WorkFacet]:
+        """Return the facets stored for a work, in `list_facets`' order: what a write may withdraw or must not duplicate.
+
+        Never the derived `artist` facet, which is no row and cannot be removed.
+        """
         ...
 
     def facet_vocabulary(self, *, status: ArtworkStatus | None) -> Mapping[VocabularyKind, Sequence[str]]:
@@ -327,7 +339,9 @@ class CatalogueStore(Protocol):
 
         Only rows with a `value_qid` are counted: a value nobody tied to an item
         has no page to open. `qid` narrows to that one item. Ordered by kind,
-        then label ignoring case, then QID.
+        then label ignoring case, then QID. The derived `artist` facet is among
+        them where the artist has a QID: an artist is not a topic, and the
+        Topics service keeps only the kinds that are.
         """
         ...
 
