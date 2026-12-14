@@ -2671,7 +2671,8 @@ the catalogue.
   to every **CandidateWork** and **Artwork** carrying that `wikidata_qid`.
 - A **DiscoveryRun** accrues many **SpendRecords** (one-to-many).
 - An **Artwork** has many **WorkFacets** (one-to-many), unique per (`kind`,
-  `value`). A work with none is ordinary rather than broken — it means nothing was
+  `value`). Its `artist` facet is derived from the work's **Artist** when read,
+  never stored (§ WorkFacet). A work with none is ordinary rather than broken — it means nothing was
   published and nothing has been inferred yet.
 - **WorkFacet** and **Affinity** share the `kind` vocabulary and are joined on
   (`kind`, `value`) rather than by a foreign key. **Deliberately a value join:** an

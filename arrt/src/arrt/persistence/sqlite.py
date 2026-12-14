@@ -156,7 +156,8 @@ CREATE TABLE IF NOT EXISTS work_facets (
 );
 
 -- A work is Baroque once. Load-bearing rather than tidy: a facet's count is a
--- plain `COUNT(*)` over this table, so a second identical row on one work would
+-- plain `COUNT(*)` over these rows (with the derived artist rows, `_FACETS`), so
+-- a second identical row on one work would
 -- inflate the number a curator reads off the collection — and would do it
 -- invisibly, since the grid it labels would still show that work once.
 CREATE UNIQUE INDEX IF NOT EXISTS work_facets_once_per_work ON work_facets(artwork_id, kind, value);
