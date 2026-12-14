@@ -9,18 +9,27 @@ the entry point wires, so the sweep under test is the one the container builds.
 import logging
 import threading
 import time
+from dataclasses import replace
 
 import pytest
 from fakes import FakeRegistry
 
-from arrt.library.registry import ItemId, RegistryText, RegistryTopicRef, TopicKind
+from arrt.library.registry import ItemId, RegistryPerson, RegistryText, RegistryTopicRef, RegistryUnavailable, TopicKind
+from arrt.library.registry.identifiers import IdentifierScheme
 from arrt.library.services.topic_sweep import (
     SOURCE_NOTE,
     TOPIC_SWEEP_THREAD_NAME,
     TopicSweep,
     start_topic_sweep,
 )
-from arrt.persistence.records import FacetDerivation, VocabularyKind
+from arrt.persistence.records import (
+    AcquisitionMethod,
+    FacetDerivation,
+    IdentitySetBy,
+    RightsStatus,
+    SourceClass,
+    VocabularyKind,
+)
 
 HUNTERS = "Q500985"
 ROTHKO_WORK = "Q20270685"
@@ -318,6 +327,296 @@ class TestTheRunningSweep:
         finally:
             halt()
         assert TOPIC_SWEEP_THREAD_NAME not in {thread.name for thread in threading.enumerate()}
+
+
+KLINE = "Q374492"
+KLINE_WORK = "Q20266396"
+
+
+class MatchingRegistry(FakeRegistry):
+    """`FakeRegistry`, also noting each identifier question, whose matching questions alone can be made to fail.
+
+    The topic questions still answer while matching fails, so a test can tell
+    a topic pass that ran from one a matching failure stopped.
+    """
+
+    def __init__(self, **tables) -> None:
+        super().__init__(**tables)
+        #: Each `works_by_identifier` call: the scheme and the values asked about.
+        self.identifiers_asked: list[tuple[IdentifierScheme, tuple[str, ...]]] = []
+        #: Raised by every matching question while set.
+        self.matching_fails: Exception | None = None
+
+    def _matching(self) -> None:
+        if self.matching_fails is not None:
+            raise self.matching_fails
+
+    def works_by_identifier(self, scheme, values):
+        self._matching()
+        self.identifiers_asked.append((scheme, tuple(values)))
+        return super().works_by_identifier(scheme, values)
+
+    def creators_of(self, work_qids):
+        self._matching()
+        return super().creators_of(work_qids)
+
+    def people_named(self, name):
+        self._matching()
+        return super().people_named(name)
+
+
+def artic(number: int) -> str:
+    return f"https://www.artic.edu/artworks/{number}/a-slug"
+
+
+def add_artic_source(service, work_id: str, number: int) -> None:
+    service.add_source(
+        artwork_id=work_id,
+        url=artic(number),
+        provider="artic",
+        source_class=SourceClass.INSTITUTIONAL,
+        acquisition_method=AcquisitionMethod.DIRECT_HTTP,
+        rights_status=RightsStatus.PUBLIC_DOMAIN,
+    )
+
+
+def accept(store, service, *, artist_name: str, title: str, artic_number: int):
+    """What an acceptance writes, in one transaction as `DiscoveryService._accept` does: a minted artist, the work, its source."""
+    with store.transaction():
+        artist = service.add_artist(name=artist_name)
+        work = service.add_artwork(title=title, artist_id=artist.id)
+        add_artic_source(service, work.id, artic_number)
+    return artist, work
+
+
+def identity_of(record):
+    return (record.wikidata_qid, record.wikidata_qid_set_by)
+
+
+class TestEachPassMatchesTheLibraryFirst:
+    """The server links works and artists to Wikidata before each topic pass, with no command run."""
+
+    @pytest.fixture
+    def registry(self):
+        return MatchingRegistry(
+            items={(IdentifierScheme.ARTIC, "102581"): {KLINE_WORK}},
+            creators={KLINE_WORK: {KLINE}},
+            work_topics={HUNTERS: [C16, PAINTING], KLINE_WORK: [C20, PAINTING]},
+            artist_topics={KLINE: [ABEX], ROTHKO: [ABEX, COLOR_FIELD]},
+        )
+
+    @pytest.fixture
+    def timed(self, store, service, services, registry, clock) -> TopicSweep:
+        """A sweep matching through the container's identity service, whose clock the test moves; interval 100 seconds."""
+        return TopicSweep(store, service, registry, interval_seconds=100, clock=clock, identity=services.identity)
+
+    def test_an_artist_accepted_after_start_is_linked_by_the_next_pass_which_writes_their_movements(
+        self, sweep, store, service, registry
+    ):
+        service.add_artwork(title="The Hunters in the Snow", wikidata_qid=HUNTERS)
+        halt = start_topic_sweep(sweep)
+        try:
+            until(lambda: len(registry.topics_asked) == 1)
+
+            kline, painting = accept(store, service, artist_name="Franz Kline", title="Painting", artic_number=102581)
+            until(
+                lambda: ("movement", "abstract expressionism")
+                in {(kind, value) for kind, value, *_ in rows(service, painting.id)}
+            )
+        finally:
+            halt()
+
+        assert identity_of(store.get_artwork(painting.id)) == (KLINE_WORK, IdentitySetBy.MATCHED)
+        assert identity_of(store.get_artist(kline.id)) == (KLINE, IdentitySetBy.MATCHED)
+        # The first topic question after the acceptance named both new items; no
+        # question was spent on the work before its artist was known. That the
+        # pass which matches is the pass which writes is pinned by the next test,
+        # whose single pass a thread's extra nudged pass cannot stand in for.
+        assert registry.topics_asked[1] == ((KLINE_WORK,), (KLINE,))
+        assert sorted((kind, value) for kind, value, *_ in rows(service, painting.id)) == [
+            ("era", "20th century"),
+            ("medium", "painting"),
+            ("movement", "abstract expressionism"),
+        ]
+
+    def test_an_artist_found_by_name_and_years_has_their_movements_in_the_pass_that_found_them(
+        self, sweep, store, service, registry
+    ):
+        """No work of theirs is identified, so the name search and the life dates decide, as for Franz Kline in #252."""
+        registry.people["Mark Rothko"] = [
+            RegistryPerson(qid=ROTHKO, label="Mark Rothko", born=1903, died=1970),
+            RegistryPerson(qid="Q99", label="Mark Rothko", born=1950),
+        ]
+        rothko = service.add_artist(name="Mark Rothko", born=1903, died=1970)
+        untitled = service.add_artwork(title="Untitled", artist_id=rothko.id)
+
+        result = sweep.run()
+
+        assert identity_of(store.get_artist(rothko.id)) == (ROTHKO, IdentitySetBy.MATCHED)
+        assert {(kind, value) for kind, value, *_ in rows(service, untitled.id)} == {
+            ("movement", "abstract expressionism"),
+            ("movement", "color field painting"),
+        }
+        assert registry.topics_asked == [((), (ROTHKO,))]
+        assert (result.identity.artists_matched, result.written) == (1, 2)
+
+    def test_a_curators_qid_and_a_curators_none_are_left_as_the_curator_set_them(self, sweep, store, service, services, registry):
+        """Each would match by every rule; the curator has spoken for each. An open one beside them shows the pass matched."""
+        registry.people["Franz Kline"] = [RegistryPerson(qid=KLINE, label="Franz Kline", born=1910, died=1962)]
+        given = service.add_artist(name="Franz Kline", born=1910, died=1962)
+        services.identity.set_artist_identity(given.id, "Q42")
+        refused = service.add_artist(name="Franz Kline", born=1910, died=1962)
+        services.identity.set_artist_identity(refused.id, None)
+        given_work = service.add_artwork(title="Painting", artist_id=given.id)
+        add_artic_source(service, given_work.id, 102581)
+        services.identity.set_work_identity(given_work.id, "Q43")
+        refused_work = service.add_artwork(title="Painting", artist_id=refused.id)
+        add_artic_source(service, refused_work.id, 102581)
+        services.identity.set_work_identity(refused_work.id, None)
+        open_artist, open_work = accept(store, service, artist_name="Franz Kline", title="Painting", artic_number=102581)
+
+        sweep.run()
+
+        assert identity_of(store.get_artist(given.id)) == ("Q42", IdentitySetBy.CURATOR)
+        assert identity_of(store.get_artist(refused.id)) == (None, IdentitySetBy.CURATOR)
+        assert identity_of(store.get_artwork(given_work.id)) == ("Q43", IdentitySetBy.CURATOR)
+        assert identity_of(store.get_artwork(refused_work.id)) == (None, IdentitySetBy.CURATOR)
+        assert identity_of(store.get_artwork(open_work.id)) == (KLINE_WORK, IdentitySetBy.MATCHED)
+        assert identity_of(store.get_artist(open_artist.id)) == (KLINE, IdentitySetBy.MATCHED)
+        # Only the open work's identifier was asked about, and no name was searched.
+        assert registry.identifiers_asked == [(IdentifierScheme.ARTIC, ("102581",))]
+        assert registry.searched == []
+
+    def test_an_unchanged_ambiguous_artist_is_asked_again_only_when_their_name_years_or_works_change_or_the_interval_passes(
+        self, timed, clock, registry, store, service, services
+    ):
+        registry.people["John Smith"] = [
+            RegistryPerson(qid="Q1", label="John Smith", born=1900),
+            RegistryPerson(qid="Q2", label="John Smith", born=1901),
+        ]
+        smith = service.add_artist(name="John Smith", born=1900)
+        timed.run()
+        assert registry.searched == ["John Smith"]
+
+        clock.now += 99
+        timed.run()
+        assert registry.searched == ["John Smith"]
+
+        store.update_artist(replace(store.get_artist(smith.id), born=1901))
+        timed.run()
+        assert registry.searched == ["John Smith"] * 2
+
+        store.update_artist(replace(store.get_artist(smith.id), died=1950))
+        timed.run()
+        assert registry.searched == ["John Smith"] * 3
+
+        store.update_artist(replace(store.get_artist(smith.id), name="John Smith Jr."))
+        timed.run()
+        assert registry.searched[3:] == ["John Smith Jr."]
+
+        work = service.add_artwork(title="Landscape", artist_id=smith.id)
+        services.identity.set_work_identity(work.id, "Q77")
+        timed.run()
+        assert registry.searched[4:] == ["John Smith Jr."]
+
+        timed.run()
+        clock.now += 99
+        timed.run()
+        assert len(registry.searched) == 5
+        clock.now += 1
+        timed.run()
+        assert len(registry.searched) == 6
+        assert store.get_artist(smith.id).wikidata_qid is None
+
+    def test_an_unmatched_work_is_asked_again_only_when_its_identifiers_change_or_the_interval_passes(
+        self, timed, clock, registry, service
+    ):
+        work = service.add_artwork(title="Blue Half Circle")
+        add_artic_source(service, work.id, 1)
+        timed.run()
+        clock.now += 99
+        timed.run()
+        assert registry.identifiers_asked == [(IdentifierScheme.ARTIC, ("1",))]
+
+        add_artic_source(service, work.id, 2)
+        timed.run()
+        assert registry.identifiers_asked[1:] == [(IdentifierScheme.ARTIC, ("1", "2"))]
+
+        clock.now += 100
+        timed.run()
+        assert registry.identifiers_asked[2:] == [(IdentifierScheme.ARTIC, ("1", "2"))]
+
+    @pytest.mark.parametrize(
+        ("failure", "event", "level"),
+        [
+            (RegistryUnavailable("Wikidata answered HTTP 503."), "identity.match_unavailable", logging.WARNING),
+            (RuntimeError("a fault in the matcher"), "identity.match_error", logging.ERROR),
+        ],
+        ids=["wikidata-unreachable", "a-fault"],
+    )
+    def test_matching_that_fails_writes_nothing_and_the_topic_pass_still_runs(
+        self, timed, clock, registry, store, service, caplog, failure, event, level
+    ):
+        registry.people["Franz Kline"] = [RegistryPerson(qid=KLINE, label="Franz Kline", born=1910, died=1962)]
+        kline = service.add_artist(name="Franz Kline", born=1910, died=1962)
+        hunters = service.add_artwork(title="The Hunters in the Snow", wikidata_qid=HUNTERS)
+        registry.matching_fails = failure
+
+        with caplog.at_level(logging.INFO, logger="arrt.library.services.topic_sweep"):
+            result = timed.run()
+
+        assert identity_of(store.get_artist(kline.id)) == (None, None)
+        assert result.identity is None
+        assert {value for _, value, *_ in rows(service, hunters.id)} == {"16th century", "painting"}
+        assert [
+            (record.levelno, record.event) for record in caplog.records if getattr(record, "event", "").startswith("identity.")
+        ] == [(level, event)]
+        # Nothing was remembered as asked, so the next pass asks at once, inside the interval.
+        registry.matching_fails = None
+        clock.now += 1
+        timed.run()
+        assert registry.searched == ["Franz Kline"]
+        assert store.get_artist(kline.id).wikidata_qid == KLINE
+
+    def test_every_pass_logs_what_matching_matched_and_left_open_even_when_it_matched_nothing(
+        self, timed, clock, registry, store, service, caplog
+    ):
+        registry.people["John Smith"] = [
+            RegistryPerson(qid="Q1", label="John Smith", born=1900),
+            RegistryPerson(qid="Q2", label="John Smith", born=1900),
+        ]
+        service.add_artist(name="John Smith", born=1900)
+        service.add_artist(name="Moche")
+        accept(store, service, artist_name="Franz Kline", title="Painting", artic_number=102581)
+        lone = service.add_artwork(title="Seascape")
+        add_artic_source(service, lone.id, 5)
+
+        with caplog.at_level(logging.INFO, logger="arrt.library.services.identity"):
+            first = timed.run().identity
+            clock.now += 1
+            second = timed.run().identity
+
+        logged = [record for record in caplog.records if getattr(record, "event", None) == "identity.matched"]
+        assert [record.levelno for record in logged] == [logging.INFO, logging.INFO]
+        for record, report in zip(logged, (first, second), strict=True):
+            assert {
+                name: getattr(record, name)
+                for name in ("works_matched", "works_unknown", "works_unchanged", "artists_matched", "artists_unchanged")
+            } == {
+                "works_matched": report.works_matched,
+                "works_unknown": report.works_unknown,
+                "works_unchanged": report.works_unchanged,
+                "artists_matched": report.artists_matched,
+                "artists_unchanged": report.artists_unchanged,
+            }
+            assert (record.artists_ambiguous, record.artists_undated) == (
+                len(report.artists_ambiguous),
+                len(report.artists_undated),
+            )
+        assert (first.works_matched, first.works_unknown, first.artists_matched) == (1, 1, 1)
+        assert (first.artists_ambiguous, first.artists_undated) == (("John Smith",), ("Moche",))
+        # The second pass matched nothing and asked nothing again, and still said so.
+        assert (second.works_matched, second.artists_matched, second.works_unchanged, second.artists_unchanged) == (0, 0, 1, 2)
 
 
 class Clock:

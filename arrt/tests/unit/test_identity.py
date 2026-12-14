@@ -6,12 +6,14 @@ wrong work *Held* on an artist's page. The cases are the ones
 painters sharing a name, and a culture whose name a search turns into a person.
 """
 
+from dataclasses import replace
+
 import pytest
 from fakes import FakeRegistry
 
-from arrt.library.registry import RegistryPerson
+from arrt.library.registry import RegistryPerson, RegistryUnavailable
 from arrt.library.registry.identifiers import IdentifierScheme
-from arrt.library.services.identity import IdentityService
+from arrt.library.services.identity import IdentityService, MatchMemory
 from arrt.persistence.records import AcquisitionMethod, IdentitySetBy, RightsStatus, SourceClass
 from arrt.services.errors import ServiceError
 
@@ -271,6 +273,142 @@ class TestTheCuratorsWord:
         with pytest.raises(ServiceError, match="not set up") as refused:
             IdentityService(store, None).match()
         assert "WIKIDATA_USER_AGENT" not in str(refused.value)
+
+
+class WhileAsking(FakeRegistry):
+    """A registry that does something to the catalogue while it answers, as a curator may while the server matches."""
+
+    def __init__(self, *, while_identifiers=None, while_searching=None, **tables):
+        super().__init__(**tables)
+        self._while_identifiers = while_identifiers
+        self._while_searching = while_searching
+
+    def works_by_identifier(self, scheme, values):
+        if self._while_identifiers is not None:
+            self._while_identifiers()
+        return super().works_by_identifier(scheme, values)
+
+    def people_named(self, name):
+        if self._while_searching is not None:
+            self._while_searching(name)
+        return super().people_named(name)
+
+
+class TestWhatChangesWhileTheRegistryAnswers:
+    """The server matches while curators work: a write lands on the record as it is when written, or not at all."""
+
+    def test_a_qid_a_curator_gives_a_work_while_it_is_asked_about_stands(self, store, add_work):
+        work = add_work("Painting", urls=[artic(1)])
+        registry = WhileAsking(
+            items={(IdentifierScheme.ARTIC, "1"): {"Q1"}},
+            while_identifiers=lambda: IdentityService(store, None).set_work_identity(work.id, "Q42"),
+        )
+
+        report = identity(store, registry).match()
+
+        assert (store.get_artwork(work.id).wikidata_qid, store.get_artwork(work.id).wikidata_qid_set_by) == (
+            "Q42",
+            IdentitySetBy.CURATOR,
+        )
+        assert report.works_matched == 0
+
+    def test_a_work_retitled_while_it_is_asked_about_keeps_its_new_title(self, store, add_work):
+        work = add_work("Painting", urls=[artic(1)])
+        registry = WhileAsking(
+            items={(IdentifierScheme.ARTIC, "1"): {"Q1"}},
+            while_identifiers=lambda: store.update_artwork(replace(store.get_artwork(work.id), title="Painting No. 7")),
+        )
+
+        identity(store, registry).match()
+
+        assert (store.get_artwork(work.id).title, store.get_artwork(work.id).wikidata_qid) == ("Painting No. 7", "Q1")
+
+    def test_a_source_added_while_a_work_is_asked_about_leaves_it_for_the_next_pass(self, store, service, add_work):
+        """Every identifier must name the one item, and the new one was never asked about."""
+        work = add_work("Target", urls=[artic(1)])
+        registry = WhileAsking(
+            items={(IdentifierScheme.ARTIC, "1"): {"Q1"}, (IdentifierScheme.ARTIC, "2"): {"Q2"}},
+            while_identifiers=lambda: service.add_source(
+                artwork_id=work.id,
+                url=artic(2),
+                provider="artic",
+                source_class=SourceClass.INSTITUTIONAL,
+                acquisition_method=AcquisitionMethod.DIRECT_HTTP,
+                rights_status=RightsStatus.PUBLIC_DOMAIN,
+            ),
+        )
+
+        identity(store, registry).match()
+
+        assert store.get_artwork(work.id).wikidata_qid is None
+
+    @pytest.mark.parametrize("curators_qid", ["Q42", None], ids=["a-qid", "none"])
+    def test_a_curators_word_on_an_artist_while_their_name_is_searched_stands(self, store, service, curators_qid):
+        miro = service.add_artist(name="Joan Miró", born=1893, died=1983)
+        registry = WhileAsking(
+            people={"Joan Miró": [RegistryPerson(qid="Q152384", label="Joan Miró", born=1893, died=1983)]},
+            while_searching=lambda _name: IdentityService(store, None).set_artist_identity(miro.id, curators_qid),
+        )
+
+        report = identity(store, registry).match()
+
+        assert (store.get_artist(miro.id).wikidata_qid, store.get_artist(miro.id).wikidata_qid_set_by) == (
+            curators_qid,
+            IdentitySetBy.CURATOR,
+        )
+        assert report.artists_matched == 0
+
+    def test_an_artist_whose_years_change_while_searched_is_left_for_the_next_pass_which_asks_with_the_new_ones(
+        self, store, service
+    ):
+        miro = service.add_artist(name="Joan Miró", born=1893, died=1983)
+        corrected = []
+
+        def correct_the_years(_name):
+            if not corrected:
+                corrected.append(True)
+                store.update_artist(replace(store.get_artist(miro.id), born=1950, died=None))
+
+        registry = WhileAsking(
+            people={"Joan Miró": [RegistryPerson(qid="Q152384", label="Joan Miró", born=1893, died=1983)]},
+            while_searching=correct_the_years,
+        )
+        memory = MatchMemory(interval_seconds=100, clock=lambda: 1000.0)
+
+        identity(store, registry).match(memory=memory)
+        assert store.get_artist(miro.id).wikidata_qid is None
+
+        # Inside the interval, and asked again: what it was asked with is not what it is.
+        identity(store, registry).match(memory=memory)
+        assert registry.searched == ["Joan Miró", "Joan Miró"]
+        assert store.get_artist(miro.id).wikidata_qid is None
+
+
+class TestARegistryThatFailsPartWay:
+    def test_the_artists_half_writes_none_and_the_works_matched_before_it_stand_and_are_announced(self, store, service, add_work):
+        """Artists are searched in name order: Miró's search answers before Dalí's fails, and Miró is still not written."""
+        miro = service.add_artist(name="Joan Miró", born=1893, died=1983)
+        dali = service.add_artist(name="Salvador Dalí", born=1904, died=1989)
+        work = add_work("Painting", urls=[artic(1)])
+
+        def fail_on_dali(name):
+            if name == "Salvador Dalí":
+                raise RegistryUnavailable("Wikidata answered HTTP 503.")
+
+        registry = WhileAsking(
+            items={(IdentifierScheme.ARTIC, "1"): {"Q1"}},
+            people={"Joan Miró": [RegistryPerson(qid="Q152384", label="Joan Miró", born=1893, died=1983)]},
+            while_searching=fail_on_dali,
+        )
+        announced = []
+
+        with pytest.raises(RegistryUnavailable):
+            IdentityService(store, registry, on_changed=lambda: announced.append(True)).match()
+
+        assert registry.searched == ["Joan Miró"]
+        assert [store.get_artist(artist.id).wikidata_qid for artist in (miro, dali)] == [None, None]
+        assert store.get_artwork(work.id).wikidata_qid == "Q1"
+        assert announced == [True]
 
 
 def test_two_artists_written_with_one_item_before_the_rule_resolve_to_the_first_by_name(store, service):

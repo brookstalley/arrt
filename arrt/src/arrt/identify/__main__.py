@@ -1,10 +1,14 @@
-"""Match the catalogue's works and artists to Wikidata: `uv run python -m arrt.identify`.
+"""Match the catalogue's works and artists to Wikidata, and list what stayed open: `uv run python -m arrt.identify`.
 
-Hand-run, like the seed command, and for the same reason its report goes to
-stdout: the point of running it is to read what it found. It fills only
-identities nobody has set, so running it again is safe and writes nothing new
-unless the catalogue or the registry has changed. Stop the server first: both
-would write the same file.
+The server already matches: its topic sweep runs the same `IdentityService.match`
+before each pass (`topic_sweep.py`), so a new artist is linked without this. What
+this adds is the full report. It asks about every open work and artist at once,
+whatever the server asked lately, and prints the ambiguous and undated names the
+server's log only counts. Its report goes to stdout, as the seed command's does:
+the point of running it is to read what it found. It fills only identities
+nobody has set, so running it again is safe and writes nothing new unless the
+catalogue or the registry has changed. Stop the server first: both would write
+the same file.
 """
 
 import argparse

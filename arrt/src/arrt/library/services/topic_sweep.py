@@ -14,9 +14,20 @@ interval. So a start asks about every work once (one query per 200 QIDs:
 `wikidata-findings.md` § Topics), and an acceptance or a corrected QID costs a
 question about that work alone. Nothing persists the memory: a sweep that
 crashed costs one more question at the next start, and the facet rows are the
-only state anyone reads. A QID matched by the hand-run `python -m arrt.identify`
-is another process's write, which nothing announces here: the next daily pass,
-or the next start, sees it as a changed QID.
+only state anyone reads.
+
+**Each pass first matches the library to Wikidata** (`IdentityService.match`,
+ruling 7's rules unchanged), so an artist an acceptance minted is linked without
+anyone running a command, and a QID matched there is a changed QID to the topic
+pass that follows: the same pass gives the work its artist's movements. Matching
+has its own memory of what it asked (`MatchMemory`, over this sweep's clock and
+interval), so an artist left ambiguous costs a name search once a day, or when
+their name, years or works' QIDs change, not on every acceptance. A match calls
+the identity service's `on_changed`, as a QID set by hand does, which wakes the
+sweep once more: that pass finds nothing due and asks nothing. Matching that
+fails, Wikidata unreachable included, is logged and the topic pass runs anyway.
+`python -m arrt.identify`, run with the server stopped, writes the same file;
+its QIDs reach the next start as changed QIDs.
 
 **A pass replaces; it never adds.** A work's Wikidata rows are withdrawn and the
 new answer written in one transaction (`CatalogueService.replace_sourced_facets`),
@@ -44,6 +55,7 @@ from typing import Final
 
 from arrt.library.registry import ItemId, Registry, RegistryTopicRef, RegistryTopicsOf, RegistryUnavailable
 from arrt.library.services.catalogue import CatalogueService, FacetClaim
+from arrt.library.services.identity import IdentityReport, IdentityService, MatchMemory
 from arrt.library.services.topics import FACET_KINDS, TopicWarming
 from arrt.persistence.catalogue import CatalogueStore, WorkQuery
 from arrt.persistence.records import Artwork
@@ -85,6 +97,8 @@ class TopicSweepResult:
     written: int = 0
     #: True when the registry could not be asked, so nothing was replaced.
     unavailable: bool = False
+    #: What matching found before the topic pass; None when it did not run or did not finish.
+    identity: IdentityReport | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,8 +122,12 @@ class TopicSweep:
         interval_seconds: float = INTERVAL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         warm: Callable[[], TopicWarming] | None = None,
+        identity: IdentityService | None = None,
     ) -> None:
         self._store = store
+        #: Matches works and artists to the registry before each pass; None matches nothing.
+        self._identity = identity
+        self._matching = MatchMemory(interval_seconds=interval_seconds, clock=clock)
         #: `TopicService.warm_offered`, called after each pass; None warms nothing.
         self._warm = warm
         self._catalogue = catalogue
@@ -147,6 +165,8 @@ class TopicSweep:
         if registry is None:
             return TopicSweepResult()
         with self._lock:
+            # Before anything is read for the topics, so what it matches is seen below.
+            matched = self._match()
             log.debug("sweeping topics", extra={"event": "topics.sweep_started"})
             artist_qids = {artist.id: artist.wikidata_qid for artist in self._store.list_artists()}
             now = self._clock()
@@ -167,7 +187,7 @@ class TopicSweep:
                     "Wikidata could not be asked for the library's topics; the next pass asks again",
                     extra={"event": "topics.sweep_unavailable", "due": len(due), "reason": str(exc)},
                 )
-                return TopicSweepResult(due=len(due), asked=len(identified), unavailable=True)
+                return TopicSweepResult(due=len(due), asked=len(identified), unavailable=True, identity=matched)
             withdrawn = written = 0
             for work, artist_qid in due:
                 replaced = self._catalogue.replace_sourced_facets(
@@ -176,7 +196,7 @@ class TopicSweep:
                 withdrawn += replaced.withdrawn
                 written += replaced.written
                 self._asked[work.id] = _Asked(work_qid=work.wikidata_qid, artist_qid=artist_qid, at=now)
-            result = TopicSweepResult(due=len(due), asked=len(identified), withdrawn=withdrawn, written=written)
+            result = TopicSweepResult(due=len(due), asked=len(identified), withdrawn=withdrawn, written=written, identity=matched)
         # At INFO on every pass, including one with nothing due: a periodic job
         # that logs only when it acts cannot be told from one that died.
         log.info(
@@ -190,6 +210,24 @@ class TopicSweep:
             },
         )
         return result
+
+    def _match(self) -> IdentityReport | None:
+        """Match what is due to the registry; never raises, so the topic pass after it always runs."""
+        if self._identity is None:
+            return None
+        try:
+            return self._identity.match(memory=self._matching)
+        except RegistryUnavailable as exc:
+            log.warning(
+                "Wikidata could not be asked to match the library; topics are still swept, and the next pass asks again",
+                extra={"event": "identity.match_unavailable", "reason": str(exc)},
+            )
+        except Exception:  # prawduct:allow prawduct/broad-except -- a matching fault must not cost the library its topic pass
+            log.exception(
+                "matching the library to Wikidata failed; topics are still swept, and the next pass tries again",
+                extra={"event": "identity.match_error"},
+            )
+        return None
 
     def warm(self) -> TopicWarming:
         """Warm the offered topics' kept answers, on the sweep's own thread; nothing without a registry."""
