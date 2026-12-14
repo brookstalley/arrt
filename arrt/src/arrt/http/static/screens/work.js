@@ -805,7 +805,7 @@ function factsLine(parts) {
  * two to a row where the page is wide enough. */
 function recordPanels(detail, generation, where) {
   const work = detail.work;
-  const panels = [facetPanel(detail.facets)];
+  const panels = [facetPanel(detail.facets, work.artist)];
 
   panels.push(
     el("div", { class: "panel" }, [
@@ -876,8 +876,9 @@ function recordPanels(detail, generation, where) {
   return panels;
 }
 
-/* What this work is said to be, in the vocabulary the collection filters by. */
-function facetPanel(facets) {
+/* What this work is said to be, in the vocabulary the collection filters by.
+ * `artist` is the work's own artist, for the one facet that names them. */
+function facetPanel(facets, artist) {
   if (!facets.length) return null;
   // `facts` as well as `facets`, so it inherits the two-column grid every other
   // labelled list on this screen is drawn in — one list of facts about a work
@@ -895,7 +896,7 @@ function facetPanel(facets) {
   for (const kind of [...known, ...unknown]) {
     const held = facets.filter((facet) => facet.kind === kind);
     if (!held.length) continue;
-    list.append(el("dt", { text: FACET_KIND_WORDS[kind] || kind }), el("dd", {}, facetValues(held)));
+    list.append(el("dt", { text: FACET_KIND_WORDS[kind] || kind }), el("dd", {}, facetValues(held, artist)));
   }
   return el("div", { class: "panel" }, [
     el("h2", { text: "What this work is" }),
@@ -911,16 +912,11 @@ function facetPanel(facets) {
  * "sourced" beside a one-word value outranked its own subject. The word survives
  * for assistive technology, so neither colour nor shape is the sole carrier of a
  * distinction that decides how much authority a value has. */
-function facetValues(held) {
+function facetValues(held, artist) {
   const nodes = [];
   for (const facet of held) {
     if (nodes.length) nodes.push(", ");
-    // A value that names a Wikidata item is a topic, and opens its page.
-    nodes.push(
-      facet.value_qid
-        ? link({ view: "topic", id: facet.value_qid }, { class: "facet-value link", text: facet.value })
-        : el("span", { class: "facet-value", text: facet.value }),
-    );
+    nodes.push(facetValue(facet, artist));
     if (facet.derivation === "sourced") {
       nodes.push(
         el("span", { class: "sourced" }, [
@@ -932,6 +928,19 @@ function facetValues(held) {
     }
   }
   return nodes;
+}
+
+/* One value, as the way to its page where it has one. The artist facet is the
+ * work's artist, read by the server from who made it, and opens the Artist page:
+ * an artist is not a topic, and their QID's Topic page would hold none of their
+ * works. Any other value naming a Wikidata item is a topic, and opens its page. */
+function facetValue(facet, artist) {
+  if (facet.kind === "artist" && artist) {
+    return link({ view: "artist", id: artist.artist_id }, { class: "facet-value link", text: facet.value });
+  }
+  return facet.value_qid
+    ? link({ view: "topic", id: facet.value_qid }, { class: "facet-value link", text: facet.value })
+    : el("span", { class: "facet-value", text: facet.value });
 }
 
 /* The mat shows its colour and nothing else.
