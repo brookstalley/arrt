@@ -1,0 +1,105 @@
+---
+artifact: build-plan
+version: 1
+scope: artist-identity-and-facets
+branch: feature/artist-identity-and-facets
+base: develop
+working-branches: []
+partition: two delegates in parallel, Chunks 01 and 02, each in an isolated worktree; the coordinator integrates on this branch and runs the heavy suites. Chunk 03 waits for the owner's palette ruling and is dispatched after it.
+depends_on:
+  - artifact: data-model
+  - artifact: project-preferences
+last_validated: null
+---
+
+# Build Plan: artists linked by the server, and the Artworks rail's empty facets (#252, #165)
+
+## What this plan is
+
+The owner, 2026-12-14, choosing from the ranked list of server-side UX work: "1. Yes we have to get that" (#252,
+new artists stay unlinked until the matcher is hand-run) and "2. Also important" (#165, the Artworks rail's artist
+and palette facets are always empty), "Let's get those two using subagents".
+
+## Goals
+
+- **Response taken:** proceed, citing the two issues, with the open questions each leaves answered below as the
+  coordinator's inferences, except palette's vocabulary, which is asked (Chunk 03).
+- **#252's goal:** an artist the Library holds is linked to its Wikidata item without anyone running a command, so
+  the Artist page, search and *Similar artists* work for it (UX review finding 8). Ruling 7's rules stand unchanged:
+  `data-model.md` § Registry identity, and `IdentityService`'s docstring.
+  `[DECISION: the matcher runs in the server, on the topic sweep's thread, before each topic pass | the sweep is
+  already the one background reader of Wikidata, is nudged on every acceptance and every QID change, and a QID
+  matched before the topic pass gives the work its artist's movements in the same pass | coordinator's call]`
+  `[DECISION: a pass asks the registry again about an unmatched artist or work only when what it would ask with has
+  changed (name, years, the QIDs of its works, its source identifiers) or the sweep's interval has passed | an artist
+  left ambiguous or unknown would otherwise cost a name search on every nudge, which is every acceptance |
+  coordinator's call]`
+  `[DECISION: python -m arrt.identify stays, as the way to read the full report of what could not be matched | it is
+  still the only place the ambiguous and undated names are listed; its docstring says the server now does the
+  matching | coordinator's call]`
+  `[DECISION: no new owner question for the issue's second open question | a Get already carries the work's QID into
+  acceptance as the curator's (discovery.py `_accept`), and the matcher's first rule (the one creator of an
+  artist's matched works) then links the artist on the next pass | coordinator's call, by reading the code]`
+- **#165's goal:** every facet kind the rail can offer has values from a real catalogue, or a recorded reason it
+  does not. The rail already hides a kind with no values (`collection.js` `facetRail`), so this is about filling
+  them, not hiding them.
+  `[DECISION: the artist facet is derived at read time from each work's artist, not written as work_facets rows |
+  rows would be a second copy of artworks.artist_id to keep current across renames, merges, reassignment and
+  servers with no Wikidata; a derivation cannot go stale | coordinator's call]`
+  `[DECISION: the artist facet's value is the artist's display name and its value_qid the artist's QID; it is
+  sourced, from the catalogue | two artists with one display name share a rail value, accepted at household
+  scale | coordinator's call]`
+- **Out of scope:** surfacing the matcher's ambiguous and undated artists anywhere but the hand-run report; facets
+  from museum fields or a model (#135); smart playlists.
+
+## Chunks
+
+### Chunk 01: the server links artists and works to Wikidata (#252)
+
+- **Type:** feature
+- **Delegate:** an Opus-class subagent, isolated worktree
+- **What:** run `IdentityService`'s matching on the topic sweep's thread before each topic pass, with memory of what
+  was asked so an unchanged unmatched artist or work is asked again only after the interval. Ruling 7's rules and
+  the curator's word stand exactly as now. Each pass logs at INFO what it matched and what stayed open, as the
+  topic pass does. A pass that cannot reach Wikidata writes nothing and does not stop the topic pass.
+- **Deliverables:** `arrt/src/arrt/library/services/identity.py`, `arrt/src/arrt/library/services/topic_sweep.py`,
+  `arrt/src/arrt/services/container.py`, `arrt/src/arrt/identify/__main__.py`, `arrt/tests/unit/test_identity.py`,
+  `arrt/tests/unit/test_topic_sweep.py`, `.prawduct/artifacts/data-model.md` (§ Registry identity: who runs the
+  matcher)
+- **Done when:** a test through the sweep shows an artist accepted after start linked by the next pass with no
+  command run, and its movements written in that same pass; a curator's QID and a curator's "none" are untouched;
+  an unchanged ambiguous artist is not asked again within the interval and is asked once its name or years change;
+  Wikidata unreachable leaves the topic pass running. Each new check has fail-first evidence. The curation suite's
+  tests for these files pass on the pool.
+
+### Chunk 02: the artist facet, derived from the catalogue (#165, artist half)
+
+- **Type:** feature
+- **Delegate:** an Opus-class subagent, isolated worktree
+- **What:** every read of facets the Artworks rail and the Work page make sees one `artist` facet per work that has
+  an artist: value the artist's name, `value_qid` the artist's QID, `sourced`, from the catalogue. It is never
+  written to `work_facets`, so the writes (`record_facet`, `replace_sourced_facets`, removing a facet by id) never
+  see it. Library › Topics must not list artists as topics. Taste's artist affinities must match it wherever taste
+  reads a work's facets.
+- **Deliverables:** `arrt/src/arrt/persistence/sqlite.py`, `arrt/src/arrt/library/services/catalogue.py`,
+  `arrt/tests/unit/test_work_facets.py`, `.prawduct/artifacts/data-model.md` (§ WorkFacet: the derived artist facet)
+- **Done when:** `/api/works` returns artist facet values with counts, and filtering by one narrows the grid to that
+  artist's works; a work reassigned to another artist moves in the counts with no write to `work_facets`; Topics
+  lists no artist; removing a facet and a topic pass's replace never touch the derived row. Each new check has
+  fail-first evidence. The curation suite's tests for these files pass on the pool, and the browser test for the
+  Artworks rail.
+
+### Chunk 03: the palette facet (#165, palette half)
+
+- **Type:** feature
+- **Delegate:** after the owner's ruling on what a palette is and what computes it
+- **What:** held for the owner's answer to the question asked 2026-12-14 (computed from the image, labelled by a
+  model, or left off the rail for now).
+- **Deliverables:** none until the ruling
+- **Done when:** decided at the ruling.
+
+### Integration and review
+
+- **Critic mode:** chunk review on each delegate's merged result, then `cumulative` at the boundary.
+- **Heavy runs (coordinator only):** the governance, curation and contract suites and the browser suite on the pool,
+  once, on the integrated branch.

@@ -4,6 +4,14 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-14: #252 and #165 are next, built by subagents
+
+Shown a ranked list of server-side UX work, with #252 (new artists stay unlinked until the matcher is hand-run) first
+and #165 (the Artworks rail's artist and palette facets are always empty) second, the owner: "1. Yes we have to get
+that", "2. Also important", "Let's get those two using subagents". Where it landed:
+`.prawduct/artifacts/build-plan-artist-identity-and-facets.md`, whose Goals record the open questions the builder
+answered by inference. Palette's vocabulary is asked separately.
+
 ## 2026-12-14: #475 is filed, and the small backlog items go in one branch
 
 1. Asked whether to file the clock-skew finding (a Pi with no clock battery sends its first heartbeat stamped with a
