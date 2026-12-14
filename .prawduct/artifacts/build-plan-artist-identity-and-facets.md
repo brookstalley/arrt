@@ -126,6 +126,9 @@ and palette facets are always empty), "Let's get those two using subagents".
   master recomputes it; another source's or model's palette rows are untouched; an unreadable master
   leaves preparation succeeding; the startup backfill queues exactly the works owed. Each new check has fail-first
   evidence. `/api/works` returns palette values on the local catalogue copy.
+- **Product check, 2026-12-14:** the server started on a scratch copy of the local catalogue with no model key made
+  40 masters and read 40 palettes (0 unreadable, nothing spent); `/api/works` offered 14 palette values with counts,
+  and `?palette=Red` returned the 7 works with red fields.
 - **Accepted, not built:** a new rule must withdraw the old rule's rows itself. A work whose every rule value it
   already carried from another source writes no row of the rule's, and is read again at each start (a free read).
 

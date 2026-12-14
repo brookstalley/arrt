@@ -21,6 +21,7 @@ import pytest
 from PIL import Image
 
 from arrt import clock as ambient
+from arrt.library.acquisition import preparation
 from arrt.library.acquisition.master import MASTER_RULE
 from arrt.library.acquisition.mat import MAT_PRESETS, MatChoice, MatEngine
 from arrt.library.acquisition.palette import PALETTE_RULE
@@ -326,6 +327,36 @@ class TestThePalette:
         assert _palette(service, work.id) == set()
         assert store.works_owing_a_palette(PALETTE_RULE) == [work.id]
         assert any(getattr(record, "event", None) == "preparation.palette_unreadable" for record in caplog.records)
+
+    def test_a_new_master_that_cannot_be_read_withdraws_the_old_pictures_palette(
+        self, prep, service, settings, store, monkeypatch
+    ):
+        """The old rows describe a picture the work no longer shows, and while
+        they stand the work is never owed a palette again."""
+        work, path = _work_with_original(service, settings, colour=(30, 60, 200))
+        prep.prepare(work.id)
+        assert "Blue" in _values(service, work.id)
+        source = service.list_sources(work.id)[0]
+        Image.new("RGB", (1600, 1200), (200, 30, 30)).save(path, format="JPEG", quality=90)
+        service.record_original(
+            artwork_id=work.id,
+            source_id=source.id,
+            path=str(path.relative_to(settings.art_root)),
+            width=1600,
+            height=1200,
+            byte_size=path.stat().st_size,
+            content_hash="hash-two",
+            fetch_status=FetchStatus.OK,
+        )
+
+        def unreadable(image_path):
+            raise ServiceError(f"{image_path.name} will not decode")
+
+        monkeypatch.setattr(preparation, "palette_of", unreadable)
+        prep.prepare(work.id)
+
+        assert _palette(service, work.id) == set()
+        assert store.works_owing_a_palette(PALETTE_RULE) == [work.id]
 
 
 def _forget_the_master(settings, artwork_id):

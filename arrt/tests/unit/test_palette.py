@@ -13,7 +13,7 @@ from hypothesis import strategies as st
 from PIL import Image, ImageDraw
 
 from arrt.library.acquisition.color import rgb_to_lab
-from arrt.library.acquisition.palette import COLOUR_NAMES, PALETTE_VOCABULARY, name_of, palette_of
+from arrt.library.acquisition.palette import COLOUR_NAMES, PALETTE_VOCABULARY, colours_of, name_of, palette_of
 from arrt.services.errors import ServiceError
 
 type RGB = tuple[int, int, int]
@@ -124,9 +124,10 @@ class TestPalette:
         assert "Muted" not in palette_of(black_and_white)
         assert set(palette_of(black_and_white)) >= {"Black", "White"}
 
-    def test_the_same_picture_gives_the_same_palette(self, tmp_path: Path) -> None:
-        path = _bands(tmp_path / "w.jpg", ((30, 60, 200), 0.5), ((200, 30, 30), 0.5))
-        assert palette_of(path) == palette_of(path)
+    def test_a_tie_is_broken_by_name_whatever_order_the_shares_arrive_in(self) -> None:
+        """Median cut's box order must not decide which of two equal colours leads."""
+        assert colours_of({"Red": 0.5, "Blue": 0.5}) == ["Blue", "Red"]
+        assert colours_of({"Blue": 0.5, "Red": 0.5}) == ["Blue", "Red"]
 
     def test_every_value_is_in_the_vocabulary(self, tmp_path: Path) -> None:
         path = _bands(tmp_path / "w.jpg", ((200, 30, 30), 0.4), ((20, 20, 20), 0.3), ((245, 238, 215), 0.3))
@@ -149,8 +150,8 @@ def test_a_picture_where_no_colour_reaches_its_share_is_named_by_its_commonest(t
         ((120, 40, 160), 0.07),
         ((240, 150, 190), 0.07),
         ((110, 70, 35), 0.07),
-        ((128, 128, 128), 0.22),
-        ((10, 10, 12), 0.22),
+        ((128, 128, 128), 0.24),
+        ((10, 10, 12), 0.20),
     ]
     colours = [value for value in palette_of(_bands(tmp_path / "w.jpg", *confetti)) if value in COLOUR_NAMES]
-    assert colours in (["Grey"], ["Black"])
+    assert colours == ["Grey"]

@@ -702,6 +702,10 @@ class PreparationService:
         try:
             values = palette_of(self._settings.art_root / relative)
         except ServiceError as exc:
+            if master_made:
+                # The rows are the old picture's: left, they would say what a
+                # replaced image looked like, and keep the work from being owed.
+                self._catalogue.replace_inferred_facets(artwork_id, source_note=PALETTE_RULE, claims=[])
             log.warning(
                 "could not read the palette of %s from its master, so it is owed again: %s",
                 artwork_id,

@@ -239,11 +239,7 @@ def _palette(image_path: Path) -> tuple[str, ...]:
             coloured += share
             coloured_chroma += chroma * share
 
-    # Commonest first; a tie is broken by name, so the answer never depends on
-    # the order median cut returned its boxes in.
-    ranked = sorted(shares.items(), key=lambda item: (-item[1], item[0]))
-    covering = [name for name, share in ranked if share >= (_NEUTRAL_SHARE if name in _NEUTRALS else _COLOUR_SHARE)]
-    colours = covering[:_MOST_COLOURS] or [ranked[0][0]]
+    colours = colours_of(shares)
 
     character: list[str] = []
     if mean_lightness < _DARK_BELOW:
@@ -255,6 +251,17 @@ def _palette(image_path: Path) -> tuple[str, ...]:
     elif coloured >= _MUTED_MIN_COLOURED and coloured_chroma / coloured < _MUTED_CHROMA:
         character.append("Muted")
     return (*colours, *character)
+
+
+def colours_of(shares: dict[str, float]) -> list[str]:
+    """The colour names a picture carries, from the share of it each name covers.
+
+    Commonest first; a tie is broken by name, so the answer never depends on the
+    order median cut returned its boxes in.
+    """
+    ranked = sorted(shares.items(), key=lambda item: (-item[1], item[0]))
+    covering = [name for name, share in ranked if share >= (_NEUTRAL_SHARE if name in _NEUTRALS else _COLOUR_SHARE)]
+    return covering[:_MOST_COLOURS] or [ranked[0][0]]
 
 
 def _trimmed(frame: Image.Image) -> Image.Image:
@@ -290,4 +297,4 @@ def _rgb(frame: Image.Image, x: int, y: int) -> tuple[int, int, int]:
     return red, green, blue
 
 
-__all__ = ["CHARACTER_NAMES", "COLOUR_NAMES", "PALETTE_RULE", "PALETTE_VOCABULARY", "name_of", "palette_of"]
+__all__ = ["CHARACTER_NAMES", "COLOUR_NAMES", "PALETTE_RULE", "PALETTE_VOCABULARY", "colours_of", "name_of", "palette_of"]
