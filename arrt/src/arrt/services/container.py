@@ -437,7 +437,7 @@ class Services:
         )
         # The Library's own announcement, heard by the Library's own sweep: an
         # accepted or restored work is asked about now rather than at the
-        # interval. Identity changes reach it through `identity` below.
+        # interval. Identity changes reach it through `identity_changed` above.
         catalogue_service.subscribe(lambda event: topic_sweep.nudge() if event.change is WorkChange.ACCEPTED else None)
         # The picture store's directory is derived, never configured, as the
         # catalogue's filename is. `art_root` is read off the thumbnail settings
