@@ -40,7 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from arrt.config import CATALOGUE_FILENAME, DEFAULT_MAT_IMAGE_MAX_EDGE
 from arrt.library.acquisition.color import format_hex, hex_distance, parse_hex, rgb_to_lab
-from arrt.library.acquisition.mat import CORPUS_MAX_LIGHTNESS, MatChoice, MatEngine, dominant_color
+from arrt.library.acquisition.mat import REQUIREMENT_MAX_LIGHTNESS, MatChoice, MatEngine, dominant_color
 from arrt.seed.legacy import read_index
 
 #: One work as this tool pairs it: its title, its master on disk, and the colour a
@@ -139,14 +139,14 @@ def _lightness_report(paired: list[Pair], engine: MatEngine) -> None:
         derived.append(machine_l)
         if machine_l > human_l:
             lighter += 1
-        if machine_l > CORPUS_MAX_LIGHTNESS:
+        if machine_l > REQUIREMENT_MAX_LIGHTNESS:
             breaches.append((title, human_hex, human_l, choice.hex_rgb, machine_l))
 
     total = len(paired)
-    bar = f"{CORPUS_MAX_LIGHTNESS:.0f}"
+    bar = f"{REQUIREMENT_MAX_LIGHTNESS:.0f}"
     _say(f"\n{total} works, each with a hand-tuned mat and a master on disk")
     _say(f"  machine lighter than the human chose ..... {lighter:2d} / {total}   median {median(gaps):+.1f} L*")
-    _say(f"  machine over CORPUS_MAX_LIGHTNESS = {bar} ... {len(breaches):2d} / {total}   (human: 0 / {total})")
+    _say(f"  machine over REQUIREMENT_MAX_LIGHTNESS = {bar} ... {len(breaches):2d} / {total}   (human: 0 / {total})")
     _say(f"  median derived lightness ................. {median(derived):.1f} L*")
     for title, human_hex, human_l, machine_hex, machine_l in breaches:
         _say(f"    OVER THE BAR  {title[:40]:40s} human {human_hex} L*{human_l:5.1f}  -> {machine_hex} L*{machine_l:5.1f}")

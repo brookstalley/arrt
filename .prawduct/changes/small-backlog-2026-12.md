@@ -1,0 +1,25 @@
+---
+schema: 1
+type: fix
+scope: small-backlog-2026-12
+date: 2026-12-14
+title: Three small backlog items, #145, #166 and #120
+---
+- **#145: the default suite builds every browser stub.** `arrt/tests/unit/test_browser_payloads.py`
+  calls every builder in `arrt/tests/browser/payloads.py` with no arguments. The builders are found
+  by the module's own naming convention, so a new one is covered without a second edit. Before this,
+  a response model that gained a required field failed only in the browser suite, which CI's
+  fallback never runs. Every builder's arguments now default to the plainest value. Three mutations
+  were caught: a required field added to `ArtistOut`, a builder losing its default, and a builder
+  renamed out of the convention.
+- **#166: the root project admits no Python older than the server's.** The root's guards parse
+  the server's source, and `ast.parse` cannot read a grammar newer than its own, so the root's
+  `requires-python` is now `>=3.14`. A guard holds the root's floor at or above the server's. The
+  root's black and ruff targets stay `py312` because the root also formats `.github/scripts/`,
+  which CI runs with the runner's own `python3`. The named-tuple workarounds in `kept.py` and
+  `nga.py` are back to the plain `except A, B:`.
+- **#120: the two mat lightness ceilings are named for their roles.** `CORPUS_MAX_LIGHTNESS`
+  (50.0) is now `REQUIREMENT_MAX_LIGHTNESS`, the requirement's bar, which the engine never applies.
+  `_DERIVED_LIGHTNESS_CEILING` (45.2) is now `_ENFORCED_MAX_LIGHTNESS`, the clamp. The old public
+  name read as the corpus's maximum, which is the other number. Neither value changes. The operator
+  tool `mat_masters.py` prints the new name.

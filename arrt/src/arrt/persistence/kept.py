@@ -427,13 +427,6 @@ def _to_json(shape: Any, value: Any) -> Any:  # noqa: ANN401, C901, PLR0911, PLR
     raise TypeError(f"{shape!r} cannot be kept as JSON.")
 
 
-#: What a member's constructor raises for a value that is not one of it. A named
-#: tuple rather than `except TypeError, ValueError:` because the root suite's
-#: seam guards parse the server's source on Python 3.12, which cannot read the
-#: unparenthesised form the server's formatter writes.
-_NOT_ITS_VALUE: Final[tuple[type[Exception], ...]] = (TypeError, ValueError)
-
-
 def _from_json(shape: Any, data: Any) -> Any:  # noqa: ANN401, C901, PLR0911, PLR0912 -- JSON and type forms; a branch per form
     shape = _unaliased(shape)
     origin, args = _parts(shape)
@@ -441,7 +434,7 @@ def _from_json(shape: Any, data: Any) -> Any:  # noqa: ANN401, C901, PLR0911, PL
         for arg in args:
             try:
                 return _from_json(arg, data)
-            except _NOT_ITS_VALUE:
+            except TypeError, ValueError:
                 continue
         raise TypeError(f"{data!r} is none of {shape!r}.")
     shape = _scalar_of(shape)
