@@ -29,6 +29,7 @@ from arrt.library.registry import (
     TopicKind,
 )
 from arrt.persistence.records import AcquisitionMethod, FetchStatus, RightsStatus, SourceClass
+from arrt.persistence.sqlite import ARTIST_FACET_SOURCE_NOTE
 
 IMPRESSIONISM = "Q40415"
 MONET = "Q296"
@@ -141,7 +142,10 @@ class TestTheLibrarysHalf:
 
         facets = http.get(f"/api/works/{sunrise.id}").raise_for_status().json()["facets"]
 
+        # The artist's facet is read from who made the work and carries the
+        # artist's QID, but opens the Artist page rather than a Topic page.
         assert {(f["kind"], f["value"], f["value_qid"], f["derivation"], f["source_note"]) for f in facets} == {
+            ("artist", "Claude Monet", "Q296", "sourced", ARTIST_FACET_SOURCE_NOTE),
             ("era", "19th century", "Q6955", "sourced", "Wikidata"),
             ("medium", "painting", "Q3305213", "sourced", "Wikidata"),
             ("movement", "Impressionism", IMPRESSIONISM, "sourced", "Wikidata"),
