@@ -343,7 +343,7 @@ between planes.
 > | `topics.sweep_error` | ERROR | a whole pass raised, with its traceback; the loop continues |
 > | `topics.sweep_wedged` | WARNING | shutdown asked the sweep to stop and it did not within five seconds |
 > | `identity.matched` | INFO | before each topic pass, the server matched the library's works and artists to Wikidata (`IdentityService.match`): how many of each were matched, ambiguous, unknown or unchanged since last asked, and the works with no museum identifier. Logged on every pass, including one that matched nothing; the hand-run `python -m arrt.identify` logs it too |
-> | `identity.match_unavailable` | WARNING | Wikidata could not be asked while matching. A failure among the works' questions writes no work; one part way through the artists' name searches writes and remembers the artists decided before it (`identity.matched` is logged first, with `interrupted` true and the counts so far). The topic pass still runs, and the next pass asks what was not answered |
+> | `identity.match_unavailable` | WARNING | Wikidata could not be asked while matching. A failure among the works' questions writes no work. Any failure in the artists' half is preceded by `identity.matched`, with `interrupted` true and the counts so far (the works matched included); a failure part way through the name searches also writes and remembers the artists decided before it. The topic pass still runs, and the next pass asks what was not answered |
 > | `identity.match_error` | ERROR | matching raised, with its traceback; the topic pass still runs, and the next pass tries again |
 >
 > At a daily interval `topics.swept` is one line a day plus one per acceptance or
