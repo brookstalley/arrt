@@ -6,6 +6,12 @@ the page they drive breaks. Every builder here constructs the real `*Out` model
 and dumps it, so a change to a response either reaches the client through these
 tests or fails loudly at construction.
 
+**Every builder can be called with no arguments**, each argument defaulting to
+the plainest value it could take. That is what lets the default suite build every
+one of them (`tests/unit/test_browser_payloads.py`) without the browser group, so a
+response model that gains a required field fails there and not only here. A
+builder is a public function named `a_…` or `an_…`; helpers are named otherwise.
+
 A sibling module rather than fixtures on the conftest: these are values, and
 threading half a dozen builder fixtures through every signature would say
 nothing the import does not.
@@ -90,7 +96,7 @@ def a_catalogue_work(**overrides) -> WorkOut:
     return WorkOut(**(fields | overrides))
 
 
-def a_listing(works, *, total=None, truncated=False, offset=0, facets=()) -> dict:
+def a_listing(works=(), *, total=None, truncated=False, offset=0, facets=()) -> dict:
     """One page of the catalogue, as `/api/works` answers it.
 
     `facets` defaults to none rather than to all six kinds. The server always
@@ -109,7 +115,7 @@ def a_listing(works, *, total=None, truncated=False, offset=0, facets=()) -> dic
     ).model_dump(mode="json")
 
 
-def a_facet_option(value, count, *, selected=False, disabled=None) -> FacetOptionOut:
+def a_facet_option(value="Baroque", count=1, *, selected=False, disabled=None) -> FacetOptionOut:
     """One value a facet control offers.
 
     `disabled` follows the count unless a test names it, because that is the
@@ -125,7 +131,7 @@ def a_facet_option(value, count, *, selected=False, disabled=None) -> FacetOptio
     )
 
 
-def a_facet_group(kind, options, *, total_values=None, truncated=False) -> FacetGroupOut:
+def a_facet_group(kind="movement", options=(), *, total_values=None, truncated=False) -> FacetGroupOut:
     """One facet kind as the rail renders it."""
     options = list(options)
     return FacetGroupOut(
@@ -284,7 +290,7 @@ def a_card(work: CandidateWorkOut | None = None, shown: InstanceOut | None = ...
     return CandidateCardOut(**(fields | overrides))
 
 
-def a_candidate_page(cards, *, run: RunOut | None = None, total=None, truncated=False, offset=0) -> dict:
+def a_candidate_page(cards=(), *, run: RunOut | None = None, total=None, truncated=False, offset=0) -> dict:
     """One page of a run's works, as `/api/runs/{id}/candidates` answers it."""
     cards = list(cards)
     return CandidatePageOut(
@@ -375,7 +381,7 @@ def a_theme(**overrides) -> ThemeOut:
     return ThemeOut(**(fields | overrides))
 
 
-def a_theme_detail(works, *, theme: ThemeOut | None = None) -> dict:
+def a_theme_detail(works=(), *, theme: ThemeOut | None = None) -> dict:
     """A theme and its works in curated order, as every membership write answers.
 
     The order in this body is the whole point of the shape: `POST`/`DELETE` on a
@@ -483,7 +489,7 @@ def a_look_source(provider="smk", state="asking", **overrides) -> LookSourceOut:
     return LookSourceOut(**(fields | overrides))
 
 
-def a_look(qid, sources=(), pictures=(), *, state=None, note=None, held=()) -> dict:
+def a_look(qid="Q1", sources=(), pictures=(), *, state=None, note=None, held=()) -> dict:
     """`GET /api/registry/works/{qid}/look`: `asking` while any source is, else `answered`, unless `state` says."""
     if state is None:
         state = "asking" if any(source.state == "asking" for source in sources) else "answered"
@@ -574,10 +580,10 @@ def a_spend_history(*months, older_months=0) -> dict:
 def a_searched_source(
     name="artic",
     *,
-    searched,
-    answered,
-    with_images,
-    median_latency_seconds,
+    searched=0,
+    answered=0,
+    with_images=0,
+    median_latency_seconds=None,
     faults=0,
     unasked=0,
     owed=0,

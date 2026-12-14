@@ -332,6 +332,17 @@ def test_a_state_file_that_cannot_be_written_leaves_the_copy_working(world, monk
     assert "nga.state_unwritten" in {getattr(record, "event", None) for record in caplog.records}
 
 
+def test_a_state_file_that_is_not_json_is_read_as_no_state(world):
+    """A damaged record of when the files were last asked costs a re-ask, never the source."""
+    world.catalogue().entry(1185)
+    (world.directory / "state.json").write_text("{not json")
+
+    entry = world.catalogue().entry(1185)
+
+    assert entry.title == "Two Women at a Window"
+    assert set(json.loads((world.directory / "state.json").read_text())) == set(FILES)
+
+
 def test_a_restart_reads_the_copy_on_disk_without_downloading(world):
     world.catalogue().entry(1185)
     world.clock.advance(60)

@@ -186,6 +186,11 @@ def test_a_fifth_call_while_four_are_still_running_is_not_made(fixture):
 
     answers = [gallery.ask(asked_for(f"Study No. {n}")) for n in range(5)]
 
+    # `never_in_time` gives up without waiting, so `ask` can return before the
+    # plugin's thread has started and counted itself: wait for the four.
+    ends = time.monotonic() + SETTLE
+    while fixture.CONTROL.entered < 4 and time.monotonic() < ends:
+        time.sleep(0.01)
     assert fixture.CONTROL.entered == 4, "the fifth call was made while four were still running"
     assert {each.outcome for each in answers} == {AskOutcome.UNREACHABLE}
     assert answers[4].failure == (

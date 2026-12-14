@@ -135,18 +135,18 @@ _FALLBACK_CLUSTERS: Final[int] = 5
 #: § Output Quality states, and it is what the suite and `tools/mat_masters.py` both
 #: report against. It lives in the product rather than in either of them because two
 #: hand-typed copies of one bar drift, and an operator reading a tool's "over
-#: CORPUS_MAX_LIGHTNESS" is entitled to the number the tests actually guard.
+#: REQUIREMENT_MAX_LIGHTNESS" is entitled to the number the tests actually guard.
 #:
 #: Nothing in this module compares against it — the engine enforces the tighter
 #: ceiling below. It is exported because the requirement is the product's, not the
 #: test suite's.
-CORPUS_MAX_LIGHTNESS: Final[float] = 50.0
+REQUIREMENT_MAX_LIGHTNESS: Final[float] = 50.0
 
 #: **What the engine actually enforces: the lightest mat the corpus contains.** A
 #: mechanically derived colour is held at or under it, because darkening by
 #: `_FALLBACK_LIGHTNESS` alone does not keep one inside the corpus's region — run
 #: over the operator's masters, the derivation put a mat above the looser
-#: `CORPUS_MAX_LIGHTNESS` on 7 of the 40 works that also carry a hand-tuned colour,
+#: `REQUIREMENT_MAX_LIGHTNESS` on 7 of the 40 works that also carry a hand-tuned colour,
 #: where the human breached it on none. A near-white mat over a Mondrian is the
 #: single failure that glares on an emissive panel, and two candidate models were
 #: rejected during probing for proposing exactly that.
@@ -174,7 +174,7 @@ CORPUS_MAX_LIGHTNESS: Final[float] = 50.0
 #: are 13.3 and 15.2, and that note quoted the upper one where
 #: `tools/mat_masters.py` takes the mean the median is defined as. The tool's is the
 #: figure to quote, because it is the one a reader can reproduce.)
-_DERIVED_LIGHTNESS_CEILING: Final[float] = 45.2
+_ENFORCED_MAX_LIGHTNESS: Final[float] = 45.2
 
 #: How close two of the quantiser's colours must be, in CIEDE2000, to be counted as
 #: one colour when the largest is chosen. Ten is where that metric's own scale puts
@@ -496,10 +496,10 @@ def _under_the_corpus_bar(rgb: tuple[int, int, int]) -> tuple[int, int, int]:
     again rather than by editing the answer (`MatEngine._ask_again`).
     """
     lab = rgb_to_lab(rgb)
-    if lab.l <= _DERIVED_LIGHTNESS_CEILING:
+    if lab.l <= _ENFORCED_MAX_LIGHTNESS:
         return rgb
-    at_ceiling = lab_to_rgb(Lab(l=_DERIVED_LIGHTNESS_CEILING, a=lab.a, b=lab.b))
-    if rgb_to_lab(at_ceiling).l <= _DERIVED_LIGHTNESS_CEILING:
+    at_ceiling = lab_to_rgb(Lab(l=_ENFORCED_MAX_LIGHTNESS, a=lab.a, b=lab.b))
+    if rgb_to_lab(at_ceiling).l <= _ENFORCED_MAX_LIGHTNESS:
         return at_ceiling
     return _fitted_to_the_gamut(lab)
 
@@ -527,10 +527,10 @@ def _fitted_to_the_gamut(lab: Lab) -> tuple[int, int, int]:
     The search always has an answer — black is displayable at every hue — so it
     terminates on a real colour rather than on a bound.
     """
-    fits, exceeds = 0.0, _DERIVED_LIGHTNESS_CEILING
+    fits, exceeds = 0.0, _ENFORCED_MAX_LIGHTNESS
     for _ in range(_GAMUT_SEARCH_STEPS):
         middle = (fits + exceeds) / 2
-        if rgb_to_lab(lab_to_rgb(Lab(l=middle, a=lab.a, b=lab.b))).l <= _DERIVED_LIGHTNESS_CEILING:
+        if rgb_to_lab(lab_to_rgb(Lab(l=middle, a=lab.a, b=lab.b))).l <= _ENFORCED_MAX_LIGHTNESS:
             fits = middle
         else:
             exceeds = middle
@@ -731,10 +731,10 @@ def _number(value: object) -> float | None:
 
 
 __all__ = [
-    "CORPUS_MAX_LIGHTNESS",
     "MAT_LIGHTNESS_FLOOR",
     "MAT_PROMPT",
     "MAT_SCHEMA",
+    "REQUIREMENT_MAX_LIGHTNESS",
     "MatChoice",
     "MatEngine",
     "below_the_floor",

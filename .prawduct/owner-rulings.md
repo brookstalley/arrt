@@ -4,6 +4,16 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-14: #475 is filed, and the small backlog items go in one branch
+
+1. Asked whether to file the clock-skew finding (a Pi with no clock battery sends its first heartbeat stamped with a
+   stale time) with the builder recommending the server-side fix, the owner: "yes". Filed as #475. The "yes" was to filing it as the
+   server-side item the builder recommended; how the server records receipt, and what the contract says of it, are
+   open until #475 is picked up.
+2. Shown the backlog's ready items, the owner: "yes let's get all of the small ones in one go". Read as #145, #166 and
+   #120 (effort S). #475 is left out because it needs a contract release. Where it landed:
+   `.prawduct/artifacts/build-plan-small-backlog-2026-12.md`.
+
 ## 2026-12-01: v0.12.2 is released
 
 1. With develop holding Heresay client 0.9.0 (#472) and the ports test's container name (#470), the owner: "please PR

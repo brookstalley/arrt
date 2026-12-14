@@ -1088,7 +1088,7 @@ breached it on none, the worst being Demuth's "...And the Home of the Brave" at
 L\* 59.5 against a hand-tuned L\* 18.8. The full before-and-after is the table
 below; it is not repeated here.
 
-A near-white mat over a Mondrian is the exact failure `CORPUS_MAX_LIGHTNESS`
+A near-white mat over a Mondrian is the exact failure `REQUIREMENT_MAX_LIGHTNESS`
 exists to refuse: `test_mat_corpus.py`'s docstring records that two candidate
 models were rejected during probing for proposing one over a Rothko and a
 Mondrian. The bar was written to keep *models* out of that failure, and the
@@ -1127,7 +1127,7 @@ that produced the corpus says to do in doubt, and which avoids answering a vivid
 work with a grey. Swept over the whole RGB cube the worst realised lightness is
 L\* 45.2. No work among the operator's 40 reaches this path.
 
-`mat.py` clamps derived lightness to **`_DERIVED_LIGHTNESS_CEILING` (45.2)**, and
+`mat.py` clamps derived lightness to **`_ENFORCED_MAX_LIGHTNESS` (45.2)**, and
 that constant is **not a second copy of the corpus's ceiling** —
 `test_mat_corpus.py` derives the lightest mat from `all.json` and fails if the two
 disagree, so a corpus that gains a lighter mat cannot leave the engine enforcing a
@@ -1142,6 +1142,11 @@ bar the corpus no longer sets.
 > it led: someone reconciling code to this artifact greps, finds only the public
 > 50.0, and concludes the clamp should be 50 — restoring exactly the 4.8 L\* of
 > slack that let issue #115 ship.
+>
+> **Renamed 2026-12-14 (#120):** the two are now `REQUIREMENT_MAX_LIGHTNESS` (50.0,
+> the requirement's bar) and `_ENFORCED_MAX_LIGHTNESS` (45.2, the clamp). The old
+> public name read as the corpus's maximum, which is the other number. The note above
+> and the measurement below keep the names they had at the time.
 
 **What the fix bought, measured over the operator's own 40 pairs on 2026-08-11:**
 

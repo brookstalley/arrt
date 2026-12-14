@@ -2,7 +2,10 @@
 name = "arrt-governance"
 version = "0.12.2"
 description = "The repository's governance suite: the checks that read more than one project, plus repo-wide tool config."
-requires-python = ">=3.12"
+# **At least the server's floor**, because the guards here parse the server's
+# source, and `ast.parse` cannot read a grammar newer than its own interpreter's
+# (`tests/test_one_python.py` holds it).
+requires-python = ">=3.14"
 # `dotenv_values` reads this checkout's `.env` in the deployment-values guard,
 # with the parser both planes load it through.
 dependencies = ["python-dotenv"]
@@ -21,6 +24,9 @@ dev = [
 ]
 
 [tool.black]
+# py312, below the floor above, on purpose: the root also formats
+# `.github/scripts/`, which CI runs with the runner's own `python3` rather than
+# uv's, and py314 would rewrite `except (A, B):` into a form older ones refuse.
 target-version = ["py312"]
 line-length = 130
 # Same plane boundary the ruff `extend-exclude` below draws, and it has to be
@@ -35,7 +41,7 @@ extend-exclude = "^/(arrt|contract)/"
 
 [tool.ruff]
 line-length = 130
-target-version = "py312"
+target-version = "py312"  # for `.github/scripts/`, as [tool.black] says
 extend-exclude = ["arrt", "contract"]
 
 [tool.ruff.lint]

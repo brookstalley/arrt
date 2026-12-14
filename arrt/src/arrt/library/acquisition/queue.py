@@ -413,13 +413,6 @@ class _Paused(Exception):
         self.pause = pause
 
 
-#: What one work's attempt passes up to the pass rather than counting against the
-#: work: a pause, and a pass that held the work's plugin back (`run` leaves that
-#: work exactly as it was). A name rather than a parenthesised pair, which the
-#: formatter writes in a form Python 3.12 cannot parse.
-_THE_PASSES: Final[tuple[type[Exception], ...]] = (_Paused, NotAskedThisPass)
-
-
 class AcquisitionQueue:
     """Fetch, then prepare, every accepted work that holds no image, one at a time."""
 
@@ -848,7 +841,9 @@ class AcquisitionQueue:
                     self._preparation.prepare(artwork_id)
                 except ServiceError as exc:
                     return self._record_failure(entry, f"the image was fetched but could not be prepared: {exc}")
-            except _THE_PASSES:
+            # What the pass decides rather than this work: a pause, and a pass that
+            # held the work's plugin back (`run` leaves that work exactly as it was).
+            except _Paused, NotAskedThisPass:
                 raise
             except (
                 Exception
