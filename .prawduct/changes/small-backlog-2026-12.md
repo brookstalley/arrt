@@ -18,7 +18,9 @@ title: Three small backlog items, #145, #166 and #120
   `requires-python` is now `>=3.14`. A guard in `tests/test_one_python.py` holds the root's floor at or above the server's. The
   root's black and ruff targets stay `py312` because the root also formats `.github/scripts/`,
   which CI runs with the runner's own `python3`. The named-tuple workarounds in `kept.py` and
-  `nga.py` are back to the plain `except A, B:`.
+  `nga.py` are back to the plain `except A, B:`, as is `queue.py`'s. The comments in `loading.py` and
+  `imaging.py` that justified their shape by Python 3.12 lose that clause; `imaging.py`'s `UNDECODABLE` stays,
+  because every caller catches one set.
 - **#120: the two mat lightness ceilings are named for their roles.** `CORPUS_MAX_LIGHTNESS`
   (50.0) is now `REQUIREMENT_MAX_LIGHTNESS`, the requirement's bar, which the engine never applies.
   `_DERIVED_LIGHTNESS_CEILING` (45.2) is now `_ENFORCED_MAX_LIGHTNESS`, the clamp. The old public
