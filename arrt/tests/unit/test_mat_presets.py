@@ -15,7 +15,7 @@ def test_there_are_presets():
 
 
 @pytest.mark.parametrize("preset", MAT_PRESETS, ids=lambda p: p.key)
-def test_a_preset_clears_the_floor_and_sits_under_the_corpus_bar(preset):
+def test_a_preset_clears_the_floor_and_sits_under_the_requirement_bar(preset):
     """Under the requirement's bar, `REQUIREMENT_MAX_LIGHTNESS`, not under the
     derivation's tighter ceiling: `#6b6b6b` is the corpus's lightest mat itself,
     at L* 45.22, which that ceiling quotes rounded down to 45.2."""

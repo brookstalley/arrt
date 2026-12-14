@@ -26,6 +26,11 @@ PAYLOADS = pathlib.Path(__file__).resolve().parent.parent / "browser" / "payload
 #: The module's own convention for a builder; its docstring states it.
 BUILDER = re.compile(r"an?_[a-z0-9_]+")
 
+#: The module's public functions that are not builders. Every other public
+#: function must be one, so a builder renamed out of the convention is refused
+#: rather than quietly left out.
+HELPERS = frozenset({"fields_offered"})
+
 
 def _payloads() -> ModuleType:
     spec = importlib.util.spec_from_file_location("browser_payloads_under_test", PAYLOADS)
@@ -52,6 +57,16 @@ BUILDERS = _builders(PAYLOADS_MODULE)
 def test_the_builders_are_found():
     """A derivation that matched nothing would leave the test below parametrised over nothing, and green."""
     assert {"a_catalogue_work", "an_artist", "a_run", "a_look"} <= BUILDERS.keys()
+
+
+def test_every_public_function_is_a_builder_or_a_named_helper():
+    """A builder renamed out of `a_`/`an_` would otherwise drop out of the test below without a word."""
+    public = {
+        name
+        for name, member in vars(PAYLOADS_MODULE).items()
+        if not name.startswith("_") and inspect.isfunction(member) and member.__module__ == PAYLOADS_MODULE.__name__
+    }
+    assert public - BUILDERS.keys() == HELPERS
 
 
 @pytest.mark.parametrize("name", sorted(BUILDERS))

@@ -25,6 +25,7 @@ import re
 import tomllib
 
 import yaml
+from preferences.import_graph import imported_names
 from repository import ROOT, projects, tracked_files
 
 PIN = ROOT / ".python-version"
@@ -126,3 +127,28 @@ def test_every_image_in_the_tree_runs_the_uv_the_deploy_image_runs():
         assert found == [
             _dockerfile_uv()
         ], f"{image.relative_to(ROOT)} pins uv {found}, not the deploy image's {_dockerfile_uv()}"
+
+
+def _floor(pyproject: pathlib.Path) -> tuple[int, ...]:
+    """The lowest Python a project admits, from `requires-python`, which here is always one `>=` bound."""
+    declared = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["requires-python"]
+    assert declared.startswith(">="), f"{pyproject} requires {declared!r}; this reads only a `>=` bound"
+    return tuple(int(part) for part in declared.removeprefix(">=").split("."))
+
+
+def test_the_root_admits_no_python_older_than_the_server_it_parses():
+    """The guards parse the server's source with the root's interpreter, which cannot read a newer grammar.
+
+    `ast.parse` reads only its own interpreter's grammar and older ones, so a
+    root that admits an older Python than the server fails on source the
+    server's own suite reads fine. The server's formatter writes 3.14-only
+    syntax by itself (`except A, B:`), so this is not hypothetical.
+    """
+    assert _floor(ROOT / "pyproject.toml") >= _floor(ROOT / "arrt" / "pyproject.toml")
+
+
+def test_the_guards_read_syntax_only_the_servers_python_has(tmp_path: pathlib.Path):
+    """A module in the unparenthesised `except` form black writes for py314 is read, not refused."""
+    module = tmp_path / "planted.py"
+    module.write_text("from arrt.library import facade\n\ntry:\n    pass\nexcept TypeError, ValueError:\n    pass\n")
+    assert "arrt.library.facade" in set(imported_names(module))

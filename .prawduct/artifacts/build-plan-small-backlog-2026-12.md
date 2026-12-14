@@ -56,7 +56,7 @@ of effort S that are ready: #145, #166 and #120. #475, also S, is left out. It c
 - **Type:** cumulative-final
 - **What:** #166's floor and the kept.py revert, with a planted parse test; #120's rename through every live reader;
   #145's default-suite builder test.
-- **Deliverables:** pyproject.toml, uv.lock, arrt/src/arrt/persistence/kept.py, arrt/src/arrt/library/sources/nga.py, tests/preferences/ (a parse test),
+- **Deliverables:** pyproject.toml, uv.lock, arrt/src/arrt/persistence/kept.py, arrt/src/arrt/library/sources/nga.py, tests/test_one_python.py (the floor and a planted parse), arrt/tests/unit/test_nga_source.py,
   arrt/src/arrt/library/acquisition/mat.py, arrt/tests/unit/test_mat_corpus.py, arrt/tests/unit/test_mat_presets.py,
   arrt/tools/mat_masters.py, .prawduct/artifacts/nonfunctional-requirements.md, arrt/tests/browser/payloads.py,
   arrt/tests/unit/ (a builder test)

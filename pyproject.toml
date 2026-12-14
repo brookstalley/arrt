@@ -4,7 +4,7 @@ version = "0.12.2"
 description = "The repository's governance suite: the checks that read more than one project, plus repo-wide tool config."
 # **At least the server's floor**, because the guards here parse the server's
 # source, and `ast.parse` cannot read a grammar newer than its own interpreter's
-# (`tests/preferences/test_seam_imports.py` holds it).
+# (`tests/test_one_python.py` holds it).
 requires-python = ">=3.14"
 # `dotenv_values` reads this checkout's `.env` in the deployment-values guard,
 # with the parser both planes load it through.
