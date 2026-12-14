@@ -418,9 +418,22 @@ class Services:
         library.subscribe(display_service.on_work_changed)
         thumbnail_service = ThumbnailService(catalogue_service, thumbnails)
         topic_service = TopicService(catalogue, registry, kept=kept, wanted=discovery_service)
-        # The sweep's thread is the one Wikidata thread the server runs; it warms
-        # what Library › Topics offers after each pass, rather than a second one.
-        topic_sweep = TopicSweep(catalogue, catalogue_service, registry, warm=topic_service.warm_offered)
+        def identity_changed() -> None:
+            # A Wikidata item set, cleared or matched changes what a work's
+            # topics come from, and makes a work the queue settled under
+            # another item due again (`AcquisitionQueue._standing`): both are
+            # woken, so neither waits for its next pass or its idle day. Both
+            # are assigned below, before anything can set, clear or match one.
+            topic_sweep.nudge()
+            acquisition_queue.nudge()
+
+        identity_service = IdentityService(catalogue, registry, on_changed=identity_changed)
+        # The sweep's thread is the one Wikidata thread the server runs; it
+        # matches the library's works and artists before each pass and warms
+        # what Library › Topics offers after it, rather than starting more.
+        topic_sweep = TopicSweep(
+            catalogue, catalogue_service, registry, warm=topic_service.warm_offered, identity=identity_service
+        )
         # The Library's own announcement, heard by the Library's own sweep: an
         # accepted or restored work is asked about now rather than at the
         # interval. Identity changes reach it through `identity` below.
@@ -481,14 +494,6 @@ class Services:
         # sweep: the work is fetched now rather than at the next pass. A lost
         # announcement delays the fetch until the next start, which catches up.
         catalogue_service.subscribe(lambda event: acquisition_queue.nudge() if event.change is WorkChange.ACCEPTED else None)
-
-        def identity_changed() -> None:
-            # A Wikidata item set, cleared or matched changes what a work's
-            # topics come from, and makes a work the queue settled under
-            # another item due again (`AcquisitionQueue._standing`): both are
-            # woken, so neither waits for its next pass or its idle day.
-            topic_sweep.nudge()
-            acquisition_queue.nudge()
 
         sighting_service = SightingService(discovery, catalogue, route=sources.route)
         # One judge for a run and a look, so the two cannot judge a find apart.
@@ -557,7 +562,7 @@ class Services:
             preparation=preparation_service,
             acquisition_queue=acquisition_queue,
             taste=taste_service,
-            identity=IdentityService(catalogue, registry, on_changed=identity_changed),
+            identity=identity_service,
             artists=ArtistService(catalogue, registry, kept=kept, wanted=discovery_service, awaiting=discovery_service),
             registry_works=registry_works,
             registry_search=RegistrySearchService(

@@ -481,6 +481,23 @@ only entity the curator thinks of as "a piece of art".
 > exactly one remains. **The matcher fills only empty, never-curated identities**,
 > so it is idempotent and a correction stands. No uniqueness is enforced: two held
 > works naming one item is a duplicate for the curator to see, not a write to refuse.
+> An artist is the exception: the matcher never gives one item to two artists, and
+> reports the second as ambiguous.
+>
+> **The server runs the matcher** (#252, `build-plan-artist-identity-and-facets.md`
+> Chunk 01), on the topic sweep's thread before each topic pass
+> (`topic_sweep.py`). The sweep runs at start, on every acceptance and QID change,
+> and daily, so an artist an acceptance mints is linked by the next pass with no
+> command run, and the topic pass that follows gives their works their movements.
+> **An unmatched work or artist is asked about again only when what it would be
+> asked with has changed or the sweep's interval (a day) has passed**: a work's
+> museum identifiers; an artist's name, birth and death years, and the QIDs of
+> their works (`MatchMemory`, per process, not persisted). A record is read again
+> under the store's lock before it is written, and left for the next pass if its
+> identity is no longer open or its inputs moved while the registry answered. A
+> registry that cannot be asked writes nothing for the half it failed in, and the
+> topic pass still runs. `python -m arrt.identify` runs the same matching with no
+> memory, with the server stopped, for the full list of ambiguous and undated names.
 
 ### Artist
 

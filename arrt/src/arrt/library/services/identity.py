@@ -15,11 +15,26 @@ identity, measured into shape by `wikidata-findings.md`:
 
 A wrong QID marks the wrong work *Held* on an artist's page and is worse than
 none, so every rule above leans towards storing nothing.
+
+**The server runs the matcher**, on the topic sweep's thread before each topic
+pass (`topic_sweep.py`), so an artist an acceptance mints is linked without
+anyone running a command, and the pass that follows gives their works their
+movements. It asks only about what changed: a `MatchMemory` remembers what each
+unmatched work and artist was last asked with, and asks again only when that
+has changed or the sweep's interval has passed. `python -m arrt.identify` runs
+the same matching with no memory, for the full report of what stayed open.
+
+**What is written is read again first, under the store's lock.** The registry is
+asked with the store unlocked, so a curator may set a QID, or a source may be
+added, while it answers. A record whose identity is no longer open, or whose
+inputs are no longer what was asked with, is left for the next pass, and the
+write is made to the record as it now stands, so nothing else it says is undone.
 """
 
 import logging
+import time
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from typing import Final
 
@@ -61,6 +76,63 @@ class IdentityReport:
     artists_undated: Sequence[str] = field(default_factory=tuple)
     #: Names nothing in the registry matched.
     artists_unknown: Sequence[str] = field(default_factory=tuple)
+    #: Unmatched works and artists not asked about again: asked earlier in this
+    #: process with what they would be asked with now, within the interval
+    #: (`MatchMemory`). Always 0 for a pass with no memory.
+    works_unchanged: int = 0
+    artists_unchanged: int = 0
+
+
+#: What a work is asked about the registry with: its sources' museum identifiers.
+type WorkAsk = frozenset[tuple[IdentifierScheme, str]]
+#: What an artist is asked with: name, birth and death years, and their works' QIDs.
+type ArtistAsk = tuple[str, int | None, int | None, frozenset[str]]
+
+
+@dataclass(frozen=True, slots=True)
+class _Asked[T]:
+    asked_with: T
+    at: float
+
+
+class _Ledger[T]:
+    """One kind of record's last questions, by record id."""
+
+    def __init__(self) -> None:
+        self._asked: dict[str, _Asked[T]] = {}
+
+    def due(self, asking: Mapping[str, T], *, now: float, interval: float) -> dict[str, T]:
+        """The records of `asking` never asked, asked with something else, or asked an interval ago or more."""
+        return {
+            record_id: asked_with
+            for record_id, asked_with in asking.items()
+            if (last := self._asked.get(record_id)) is None or last.asked_with != asked_with or now - last.at >= interval
+        }
+
+    def remember(self, asked: Mapping[str, T], *, still_open: Collection[str], now: float) -> None:
+        """Note what was asked, forgetting records no longer open, so the memory is bounded by the catalogue."""
+        for gone in self._asked.keys() - set(still_open):
+            del self._asked[gone]
+        self._asked.update({record_id: _Asked(asked_with, now) for record_id, asked_with in asked.items()})
+
+
+class MatchMemory:
+    """What this process last asked the registry about each unmatched work and artist, and when.
+
+    The server matches before every topic pass, and a pass runs on every
+    acceptance. Without this, an artist left ambiguous would cost a name search
+    on each one. A record is asked again when what it would be asked with has
+    changed (a work's museum identifiers; an artist's name, years, or the QIDs
+    of their works) or `interval_seconds` has passed since. Nothing persists it:
+    a restart asks about every open record once, and a pass that could not reach
+    the registry remembers nothing, so the next asks again.
+    """
+
+    def __init__(self, *, interval_seconds: float, clock: Callable[[], float] = time.monotonic) -> None:
+        self.interval = interval_seconds
+        self.clock = clock
+        self.works: _Ledger[WorkAsk] = _Ledger()
+        self.artists: _Ledger[ArtistAsk] = _Ledger()
 
 
 class IdentityService:
@@ -137,37 +209,67 @@ class IdentityService:
 
     # -- by the matcher -------------------------------------------------------
 
-    def match(self) -> IdentityReport:
-        """Fill every identity nobody has set that the registry answers unambiguously."""
+    def match(self, *, memory: MatchMemory | None = None) -> IdentityReport:
+        """Fill every identity nobody has set that the registry answers unambiguously.
+
+        With `memory`, an unmatched record is asked about only when it is due
+        (`MatchMemory`). A registry that cannot be asked raises
+        `RegistryUnavailable`, and the half it failed in writes nothing; works
+        the half before it matched stand, and `on_changed` is still called.
+        """
         registry = self._registry
         if registry is None:
             raise ServiceError("Wikidata is not set up on this server, so nothing can be matched.")
-        work_report = self._match_works(registry, [work for work in self._all_works() if open_to_match(work)])
-        # Read again, so the artists see the works this pass just identified.
-        artist_report = self._match_artists(registry, self._all_works())
+        now = memory.clock() if memory is not None else 0.0
+        changed = False
+        try:
+            work_report = self._match_works(
+                registry, [work for work in self._all_works() if open_to_match(work)], memory=memory, now=now
+            )
+            changed = work_report.works_matched > 0
+            # Read again, so the artists see the works this pass just identified.
+            artist_report = self._match_artists(registry, self._all_works(), memory=memory, now=now)
+            changed = changed or artist_report.artists_matched > 0
+        finally:
+            # Inside `finally`, so works matched before the artists' half failed
+            # still reach the topic sweep and the acquisition queue.
+            if changed:
+                self._on_changed()
         # Each half fills only its own fields, so every field the works half set
         # (its name begins `works_`) is taken from it, whatever fields are added.
         report = replace(
             artist_report,
             **{spec.name: getattr(work_report, spec.name) for spec in fields(IdentityReport) if spec.name.startswith("works_")},
         )
-        if report.works_matched or report.artists_matched:
-            self._on_changed()
+        # At INFO on every pass, including one that matched nothing: the server
+        # runs this on every topic pass, and a job that logs only when it acts
+        # cannot be told from one that died.
         log.info(
-            "Matched %d work(s) and %d artist(s) to Wikidata; %d work(s) and %d artist(s) ambiguous.",
-            report.works_matched,
-            report.artists_matched,
-            len(report.works_ambiguous),
-            len(report.artists_ambiguous),
+            "matched the library to Wikidata",
+            extra={
+                "event": "identity.matched",
+                "works_matched": report.works_matched,
+                "works_ambiguous": len(report.works_ambiguous),
+                "works_unknown": report.works_unknown,
+                "works_without_identifier": report.works_without_identifier,
+                "works_unchanged": report.works_unchanged,
+                "artists_matched": report.artists_matched,
+                "artists_ambiguous": len(report.artists_ambiguous),
+                "artists_undated": len(report.artists_undated),
+                "artists_unknown": len(report.artists_unknown),
+                "artists_unchanged": report.artists_unchanged,
+            },
         )
         return report
 
-    def _match_works(self, registry: Registry, works: Sequence[Artwork]) -> IdentityReport:
-        asked: dict[str, set[tuple[IdentifierScheme, str]]] = {}
-        for work in works:
-            identifiers = {found for source in self._store.list_sources(work.id) if (found := museum_identifier(source.url))}
-            if identifiers:
-                asked[work.id] = identifiers
+    def _identifiers_of(self, artwork_id: str) -> WorkAsk:
+        return frozenset(found for source in self._store.list_sources(artwork_id) if (found := museum_identifier(source.url)))
+
+    def _match_works(
+        self, registry: Registry, works: Sequence[Artwork], *, memory: MatchMemory | None, now: float
+    ) -> IdentityReport:
+        asking = {work.id: identifiers for work in works if (identifiers := self._identifiers_of(work.id))}
+        asked = asking if memory is None else memory.works.due(asking, now=now, interval=memory.interval)
         by_scheme: dict[IdentifierScheme, set[str]] = defaultdict(set)
         for identifiers in asked.values():
             for scheme, value in identifiers:
@@ -176,6 +278,7 @@ class IdentityService:
 
         matched = unknown = 0
         ambiguous: list[str] = []
+        moved: set[str] = set()
         with self._store.transaction():
             for work in works:
                 if work.id not in asked:
@@ -185,39 +288,52 @@ class IdentityService:
                 )
                 if len(items) == 1:
                     (qid,) = items
+                    current = self._store.get_artwork(work.id)
+                    if current is None or not open_to_match(current) or self._identifiers_of(work.id) != asked[work.id]:
+                        moved.add(work.id)
+                        continue
                     store_write(
                         self._store.update_artwork,
-                        replace(work, wikidata_qid=qid, wikidata_qid_set_by=IdentitySetBy.MATCHED),
+                        replace(current, wikidata_qid=qid, wikidata_qid_set_by=IdentitySetBy.MATCHED),
                     )
                     matched += 1
                 elif items:
                     ambiguous.append(work.title)
                 else:
                     unknown += 1
+        if memory is not None:
+            memory.works.remember(
+                {work_id: identifiers for work_id, identifiers in asked.items() if work_id not in moved},
+                still_open=[work.id for work in works],
+                now=now,
+            )
         return IdentityReport(
             works_matched=matched,
             works_ambiguous=tuple(ambiguous),
             works_unknown=unknown,
-            works_without_identifier=len(works) - len(asked),
+            works_without_identifier=len(works) - len(asking),
+            works_unchanged=len(asking) - len(asked),
         )
 
-    def _match_artists(self, registry: Registry, works: Sequence[Artwork]) -> IdentityReport:
+    def _match_artists(
+        self, registry: Registry, works: Sequence[Artwork], *, memory: MatchMemory | None, now: float
+    ) -> IdentityReport:
         artists = [artist for artist in self._store.list_artists() if open_to_match(artist)]
-        identified: dict[str, list[str]] = defaultdict(list)
+        identified: dict[str, set[str]] = defaultdict(set)
         for work in works:
             if work.artist_id and work.wikidata_qid:
-                identified[work.artist_id].append(work.wikidata_qid)
-        wanted = sorted({qid for artist in artists for qid in identified.get(artist.id, ())})
+                identified[work.artist_id].add(work.wikidata_qid)
+        asking = {artist.id: artist_ask(artist, identified.get(artist.id, ())) for artist in artists}
+        asked = asking if memory is None else memory.artists.due(asking, now=now, interval=memory.interval)
+        due = [artist for artist in artists if artist.id in asked]
+        wanted = sorted({qid for artist in due for qid in identified.get(artist.id, ())})
         creators = registry.creators_of(wanted) if wanted else {}
 
-        matched = 0
         ambiguous: list[str] = []
         undated: list[str] = []
         unknown: list[str] = []
-        # One item, one artist: a QID another catalogue artist already carries
-        # is reported as ambiguous rather than given twice.
-        taken = {other.wikidata_qid: other.id for other in self._store.list_artists() if other.wikidata_qid}
-        for artist in artists:
+        decided: list[tuple[Artist, str]] = []
+        for artist in due:
             pinned = set().union(*(creators.get(ItemId(qid), frozenset()) for qid in identified.get(artist.id, ())))
             if len(pinned) == 1:
                 (qid,) = pinned
@@ -234,26 +350,66 @@ class IdentityService:
                     (ambiguous if candidates else unknown).append(artist.name)
                     continue
                 qid = candidates[0].qid
-            if taken.get(qid, artist.id) != artist.id:
-                ambiguous.append(artist.name)
-                continue
-            taken[qid] = artist.id
-            # One write per artist rather than one transaction for the pass: the
-            # name searches between them are network calls, and the store's lock
-            # would hold every other request back for as long as they took.
-            store_write(self._store.update_artist, replace(artist, wikidata_qid=qid, wikidata_qid_set_by=IdentitySetBy.MATCHED))
-            matched += 1
+            decided.append((artist, qid))
+
+        matched, moved = self._write_artists(decided, asked, ambiguous=ambiguous)
+        if memory is not None:
+            memory.artists.remember(
+                {artist_id: asked_with for artist_id, asked_with in asked.items() if artist_id not in moved},
+                still_open=[artist.id for artist in artists],
+                now=now,
+            )
         return IdentityReport(
             artists_matched=matched,
             artists_ambiguous=tuple(ambiguous),
             artists_undated=tuple(undated),
             artists_unknown=tuple(unknown),
+            artists_unchanged=len(asking) - len(asked),
         )
 
-    def _all_works(self) -> list[Artwork]:
+    def _write_artists(
+        self, decided: Sequence[tuple[Artist, str]], asked: Mapping[str, ArtistAsk], *, ambiguous: list[str]
+    ) -> tuple[int, set[str]]:
+        """Write each decided artist still as they were asked about; how many were, and which had moved on.
+
+        Written together once every question is answered, so a registry that
+        fails part way writes nothing, and the store's lock is not held across
+        the name searches, which are network calls.
+        """
+        matched = 0
+        moved: set[str] = set()
+        with self._store.transaction():
+            # One item, one artist: a QID another catalogue artist carries, now
+            # or from earlier in this loop, is reported as ambiguous rather than
+            # given twice.
+            taken = {other.wikidata_qid: other.id for other in self._store.list_artists() if other.wikidata_qid}
+            for artist, chosen in decided:
+                current = self._store.get_artist(artist.id)
+                if (
+                    current is None
+                    or not open_to_match(current)
+                    or artist_ask(current, self._work_qids_of(artist.id)) != asked[artist.id]
+                ):
+                    moved.add(artist.id)
+                    continue
+                if taken.get(chosen, artist.id) != artist.id:
+                    ambiguous.append(artist.name)
+                    continue
+                taken[chosen] = artist.id
+                store_write(
+                    self._store.update_artist,
+                    replace(current, wikidata_qid=chosen, wikidata_qid_set_by=IdentitySetBy.MATCHED),
+                )
+                matched += 1
+        return matched, moved
+
+    def _work_qids_of(self, artist_id: str) -> set[str]:
+        return {work.wikidata_qid for work in self._all_works(WorkQuery(artist_id=artist_id)) if work.wikidata_qid}
+
+    def _all_works(self, query: WorkQuery | None = None) -> list[Artwork]:
         works: list[Artwork] = []
         while True:
-            page = self._store.list_artworks(WorkQuery(), limit=_PAGE, offset=len(works))
+            page = self._store.list_artworks(query or WorkQuery(), limit=_PAGE, offset=len(works))
             works.extend(page.artworks)
             if len(works) >= page.total or not page.artworks:
                 return works
@@ -262,6 +418,11 @@ class IdentityService:
 def open_to_match(record: Artwork | Artist) -> bool:
     """Whether the matcher may fill this identity: none known, and the curator has not spoken."""
     return record.wikidata_qid is None and record.wikidata_qid_set_by is not IdentitySetBy.CURATOR
+
+
+def artist_ask(artist: Artist, work_qids: Collection[str]) -> ArtistAsk:
+    """What an artist is asked about the registry with: change any of it and they are asked again."""
+    return (artist.name, artist.born, artist.died, frozenset(work_qids))
 
 
 def years_agree(artist: Artist, person: RegistryPerson) -> bool:
