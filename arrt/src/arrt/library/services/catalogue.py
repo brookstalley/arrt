@@ -237,9 +237,9 @@ ARTIST_FACET_REFUSAL: Final[str] = (
 )
 
 
-def _from(facet: WorkFacet, source_note: str) -> bool:
-    """Whether this row is what one source published, and so what its next answer replaces."""
-    return facet.derivation is FacetDerivation.SOURCED and facet.source_note == source_note
+def _from(facet: WorkFacet, source_note: str, derivation: FacetDerivation) -> bool:
+    """Whether this row is one source's or one rule's own answer, and so what its next answer replaces."""
+    return facet.derivation is derivation and facet.source_note == source_note
 
 
 def _offered(options: Sequence[FacetOption]) -> Sequence[FacetOption]:
@@ -1052,11 +1052,26 @@ class CatalogueService:
         stands, which is `record_facet`'s rule: the first recording of a claim
         keeps its provenance, so an inferred value is not relabelled as sourced.
         """
+        return self._replace_facets(artwork_id, source_note=source_note, derivation=FacetDerivation.SOURCED, claims=claims)
+
+    def replace_inferred_facets(self, artwork_id: str, *, source_note: str, claims: Sequence[FacetClaim]) -> FacetReplacement:
+        """Make `claims` the work's whole set of `inferred` facets from this one rule or model, in one transaction.
+
+        `replace_sourced_facets`' rule, mirrored: only rows that are `inferred`
+        and carry exactly this `source_note` are withdrawn, so a museum's row, a
+        curator's own and another rule's are left alone, and a claim the work
+        already carries under any derivation keeps the provenance it has.
+        """
+        return self._replace_facets(artwork_id, source_note=source_note, derivation=FacetDerivation.INFERRED, claims=claims)
+
+    def _replace_facets(
+        self, artwork_id: str, *, source_note: str, derivation: FacetDerivation, claims: Sequence[FacetClaim]
+    ) -> FacetReplacement:
         self._require_artwork(artwork_id)
         # One replacement is one act: every claim it writes carries one instant.
         at = self._now()
         with self._store.transaction():
-            withdrawn = [facet for facet in self._store.list_facet_rows(artwork_id) if _from(facet, source_note)]
+            withdrawn = [facet for facet in self._store.list_facet_rows(artwork_id) if _from(facet, source_note, derivation)]
             for facet in withdrawn:
                 store_write(self._store.remove_facet, facet.id)
             for claim in claims:
@@ -1064,12 +1079,12 @@ class CatalogueService:
                     artwork_id=artwork_id,
                     kind=claim.kind,
                     value=claim.value,
-                    derivation=FacetDerivation.SOURCED,
+                    derivation=derivation,
                     source_note=source_note,
                     value_qid=claim.value_qid,
                     at=at,
                 )
-            written = sum(1 for facet in self._store.list_facet_rows(artwork_id) if _from(facet, source_note))
+            written = sum(1 for facet in self._store.list_facet_rows(artwork_id) if _from(facet, source_note, derivation))
         return FacetReplacement(withdrawn=len(withdrawn), written=written)
 
     def remove_facet(self, artwork_id: str, *, facet_id: str) -> None:

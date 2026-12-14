@@ -1296,8 +1296,8 @@ Answers Q15. Added 2026-08-10 with the Library's retrieval surface
 | `artwork_id` | UUID | FK → Artwork, required | |
 | `kind` | enum | required | The same closed set as `Affinity.kind` — `artist` \| `movement` \| `era` \| `subject` \| `medium` \| `palette`. One vocabulary, two sides; see below. |
 | `value` | string | required | "Baroque", "Late 19th c.", "Seascape". |
-| `derivation` | enum | required | `sourced` (the institution published it) \| `inferred` (a model assigned it). Never absent — an unlabelled facet is a guess wearing a citation. |
-| `source_note` | string | nullable | For `sourced`, which field of which provider — e.g. `artic:classification_title`, or `Wikidata` for the topic sweep's rows. For `inferred`, the model id. |
+| `derivation` | enum | required | `sourced` (the institution published it) \| `inferred` (a model or a rule over the image assigned it). Never absent — an unlabelled facet is a guess wearing a citation. |
+| `source_note` | string | nullable | For `sourced`, which field of which provider — e.g. `artic:classification_title`, or `Wikidata` for the topic sweep's rows. For `inferred`, the model id, or the rule's name for the palette (`palette.PALETTE_RULE`). |
 | `created_at` | datetime | auto | |
 | `value_qid` | string | nullable | The Wikidata item the value names: the Topic page it opens (Q28). Null for a value nobody tied to an item. Added 2026-10-02 by widening (nullable, no written migration), with an index for "which works carry this item". |
 
@@ -1381,11 +1381,12 @@ are stored, and every kind but `artist` is one.
 > version, no step and nothing to interrupt. `test_work_facets.py` opens exactly
 > such a file rather than leaving the claim to be read.
 >
-> **What is not built: inference.** Until 2026-10-02 nothing wrote a facet on
-> its own account. Since then the topic sweep does (below), and since 2026-12-14
-> every work's artist is a facet without a row (below); no discovery path
-> calls `record_facet`, neither surface offers a write, and the paid-path rule
-> above still governs inference when it lands.
+> **What is not built: inference by a model.** Until 2026-10-02 nothing wrote a
+> facet on its own account. Since then the topic sweep does (below); since
+> 2026-12-14 every work's artist is a facet without a row, and its palette is
+> read from its image by a free rule (both below). No discovery path calls
+> `record_facet`, neither surface offers a write, and the paid-path rule above
+> still governs model inference when it lands.
 
 > **The topic sweep writes `sourced` rows from Wikidata, 2026-10-02**
 > (`library/services/topic_sweep.py`; `build-plan-topics-and-destinations.md`
@@ -1429,6 +1430,25 @@ are stored, and every kind but `artist` is one.
 > accepted at household scale. **An artist is not a topic**: Library › Topics
 > and a Topic page read only the four topic kinds, so an artist's QID opens no
 > Topic page, and the Work page links the artist facet to the Artist page.
+
+> **The `palette` facet is read from the work's image, 2026-12-14**
+> (`build-plan-artist-identity-and-facets.md` Chunk 03, #165; the owner's ruling
+> of that day: "the free offline approach first, then see how it does"). A free,
+> deterministic rule (`library/acquisition/palette.py`) names the presentation
+> master's colours in a closed vocabulary of fifteen words: Red, Orange, Yellow,
+> Green, Blue, Purple, Pink, Brown, Black, White and Grey, the colours covering a
+> tenth of the picture (a neutral, a quarter), at most four; and Dark or Light,
+> Muted or Vivid, for its character. Every picture gets at least one colour. The
+> rows are `inferred`, with the rule's name as `source_note`, written by
+> `CatalogueService.replace_inferred_facets`, which withdraws only that rule's
+> earlier rows, so a museum's palette, a model's and another rule's are left
+> alone. `PreparationService` reads it whenever it makes a work's master or finds
+> the work has no palette by today's rule, so a replaced Original's new master
+> gets a new palette; at startup `AcquisitionQueue.owe_palettes` queues every
+> accepted work with a master and none. A master that cannot be read for a
+> palette fails nothing: a wall needs no palette, and the next start asks again.
+> A changed rule is a new name, and whoever changes it withdraws the old name's
+> rows.
 
 ### Affinity
 

@@ -484,10 +484,13 @@ whose wall it hangs on? If so, it is a Library facet.
 
 - **Library facets already exist** as `WorkFacet` (`data-model.md`), with the
   closed `VocabularyKind` shared with taste (`artist | movement | era | subject |
-  medium | palette`) and each row marked `sourced` or `inferred`. **Nothing
-  writes them yet**, so every smart playlist below depends on a pipeline that
-  does not exist. Filling them means mapping museum fields and inferring the
-  rest with paid model calls, and museum fields rarely copy across unchanged.
+  medium | palette`) and each row marked `sourced` or `inferred`. **What fills
+  them** is in `data-model.md` § WorkFacet: the topic sweep writes movement,
+  era, subject and medium from Wikidata, the artist facet is derived from the
+  catalogue, and the palette is read from each work's image. Mapping museum
+  fields and inferring the rest with paid model calls are not built, and museum
+  fields rarely copy across unchanged, so smart playlists over those still wait
+  on a pipeline that does not exist.
   That needs its own requirements cycle, and wave 6+ schedules it ahead of smart
   playlists.
 - **The line is not objective versus subjective.** Taste (`Affinity`) is

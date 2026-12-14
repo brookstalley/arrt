@@ -63,6 +63,7 @@ from arrt import atomic
 from arrt import clock as ambient
 from arrt.library.acquisition.master import MASTER_RULE
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR, below_the_floor
+from arrt.library.acquisition.palette import PALETTE_RULE
 from arrt.library.acquisition.preparation import PreparationResult
 from arrt.library.acquisition.service import DEPLOYMENT_FAULTS, AcquisitionOutcome, AcquisitionResult, remedy_for
 from arrt.library.services.catalogue import CatalogueService
@@ -559,6 +560,31 @@ class AcquisitionQueue:
             "%d works queued to have a presentation master made",
             queued,
             extra={"event": "preparation.masters_queued", "queued": queued},
+        )
+        if queued:
+            self.nudge()
+        return queued
+
+    def owe_palettes(self) -> int:
+        """Queue a preparation for every accepted work with a master and no palette read by today's rule. Returns how many.
+
+        Run at startup, so every work prepared before palettes were read gets
+        one, and so does every work when the rule changes. `prepare` reads it
+        from the master it finds, and a work with a mat it may keep has nothing
+        else done and nothing spent; one with none was queued for its mat by
+        `owe_mats_over_the_floor` already. A work the queue already holds a row
+        for is left as it is, so this never resets a failure count.
+        """
+        queued = 0
+        with self._state_lock:
+            for artwork_id in self._store.works_owing_a_palette(PALETTE_RULE):
+                if self._store.get_queued_acquisition(artwork_id) is None:
+                    self._store.set_queued_acquisition(QueuedAcquisition(artwork_id=artwork_id))
+                    queued += 1
+        log.info(
+            "%d works queued to have their palette read",
+            queued,
+            extra={"event": "preparation.palettes_queued", "queued": queued},
         )
         if queued:
             self.nudge()

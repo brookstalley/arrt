@@ -455,6 +455,10 @@ class CatalogueStore(Protocol):
         """Accepted works holding an Original and no master recorded from it by `rule`, oldest acceptance first."""
         ...
 
+    def works_owing_a_palette(self, rule: str) -> Sequence[str]:
+        """Accepted works holding a presentation master and no `inferred` palette row by `rule`, oldest acceptance first."""
+        ...
+
     def current_mats_of_works_with_a_master(self) -> Sequence[tuple[str, str | None]]:
         """(work, current mat hex or None) for every accepted work holding a presentation master, oldest acceptance first."""
         ...

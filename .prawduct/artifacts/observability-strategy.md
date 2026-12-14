@@ -349,6 +349,18 @@ between planes.
 > At a daily interval `topics.swept` is one line a day plus one per acceptance or
 > QID change, so its absence over a day is the signal that the sweep died.
 
+> **The palette's events, added 2026-12-14** (`library/acquisition/preparation.py`
+> and `queue.py`, `build-plan-artist-identity-and-facets.md` Chunk 03). A work's
+> palette is read from its master by preparation, free; its failure mode is a
+> Palette group on the Artworks rail that is missing works, with nothing else
+> wrong.
+>
+> | Event | Level | Says |
+> |---|---|---|
+> | `preparation.palettes_queued` | INFO | at start, how many accepted works with a master and no palette by today's rule were queued to have it read. Expect every prepared work on the first start after the rule ships or changes, and 0 after |
+> | `preparation.palette_read` | INFO | one work's palette was read from its master: the values, and how many of the rule's rows were withdrawn and written |
+> | `preparation.palette_unreadable` | WARNING | a work's master could not be read for a palette; the work is prepared anyway and is queued again at the next start |
+
 > **The acquisition queue** (`library/acquisition/queue.py`, since 2026-10-02,
 > `build-plan-after-review.md` Chunks 01-02) fetches and then prepares each
 > accepted work holding no image, one at a time: woken by acceptance, a pass at

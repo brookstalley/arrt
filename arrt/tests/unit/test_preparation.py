@@ -10,6 +10,7 @@ stale looks exactly like one that is correct, on every surface, until someone
 walks past the wall.
 """
 
+import logging
 import sqlite3
 from dataclasses import replace
 from decimal import Decimal
@@ -22,6 +23,7 @@ from PIL import Image
 from arrt import clock as ambient
 from arrt.library.acquisition.master import MASTER_RULE
 from arrt.library.acquisition.mat import MAT_PRESETS, MatChoice, MatEngine
+from arrt.library.acquisition.palette import PALETTE_RULE
 from arrt.library.acquisition.preparation import (
     ASK_THE_MODEL,
     MORE_THAN_ONE_MAT,
@@ -36,12 +38,14 @@ from arrt.library.discovery.openrouter import OpenRouterClient
 from arrt.persistence.discovery_records import CostStatus, SpendCategory
 from arrt.persistence.records import (
     AcquisitionMethod,
+    FacetDerivation,
     FetchStatus,
     MatColor,
     MatMethod,
     RenditionKind,
     RightsStatus,
     SourceClass,
+    VocabularyKind,
 )
 from arrt.programming.manifest.v2 import read_published
 from arrt.services.errors import NotFound, ServiceError
@@ -226,6 +230,104 @@ class TestPreparingAgain:
         assert len(masters(service, work.id)) == 1
 
 
+def _palette(service, artwork_id):
+    """The work's palette rows by today's rule, as (value, row id)."""
+    return {
+        (facet.value, facet.id)
+        for facet in service.facets_for(artwork_id)
+        if facet.kind is VocabularyKind.PALETTE and facet.source_note == PALETTE_RULE
+    }
+
+
+def _values(service, artwork_id):
+    return {value for value, _ in _palette(service, artwork_id)}
+
+
+class TestThePalette:
+    def test_a_first_preparation_reads_the_palette_from_the_master_as_inferred_rows(self, prep, service, settings):
+        work, _ = _work_with_original(service, settings, colour=(30, 60, 200))
+
+        result = prep.prepare(work.id)
+
+        assert "its palette was read" in result.detail
+        assert "Blue" in _values(service, work.id)
+        rows = [facet for facet in service.facets_for(work.id) if facet.kind is VocabularyKind.PALETTE]
+        assert rows
+        assert all(facet.derivation is FacetDerivation.INFERRED for facet in rows), "no museum published it"
+
+    def test_preparing_again_reads_nothing(self, prep, service, settings):
+        work, _ = _work_with_original(service, settings)
+        prep.prepare(work.id)
+        before = _palette(service, work.id)
+
+        again = prep.prepare(work.id)
+
+        assert "palette" not in again.detail
+        assert _palette(service, work.id) == before, "the same rows, not rows written again"
+
+    def test_a_new_original_gives_the_new_masters_palette(self, prep, service, settings):
+        work, path = _work_with_original(service, settings, colour=(30, 60, 200))
+        prep.prepare(work.id)
+        source = service.list_sources(work.id)[0]
+        Image.new("RGB", (1600, 1200), (200, 30, 30)).save(path, format="JPEG", quality=90)
+        service.record_original(
+            artwork_id=work.id,
+            source_id=source.id,
+            path=str(path.relative_to(settings.art_root)),
+            width=1600,
+            height=1200,
+            byte_size=path.stat().st_size,
+            content_hash="hash-two",
+            fetch_status=FetchStatus.OK,
+        )
+
+        prep.prepare(work.id)
+
+        assert "Red" in _values(service, work.id)
+        assert "Blue" not in _values(service, work.id), "the old picture's palette is withdrawn"
+
+    def test_a_palette_from_elsewhere_is_left_as_it_stands(self, prep, service, settings):
+        work, _ = _work_with_original(service, settings, colour=(30, 60, 200))
+        service.record_facet(
+            artwork_id=work.id,
+            kind=VocabularyKind.PALETTE,
+            value="Ochre",
+            derivation=FacetDerivation.SOURCED,
+            source_note="artic",
+        )
+        service.record_facet(
+            artwork_id=work.id,
+            kind=VocabularyKind.PALETTE,
+            value="Twilight",
+            derivation=FacetDerivation.INFERRED,
+            source_note="a model",
+        )
+
+        prep.prepare(work.id)
+        prep.prepare(work.id, force=True)
+
+        values = {facet.value for facet in service.facets_for(work.id) if facet.kind is VocabularyKind.PALETTE}
+        assert {"Ochre", "Twilight", "Blue"} <= values
+
+    def test_a_master_that_cannot_be_read_for_a_palette_fails_nothing_and_stays_owed(
+        self, prep, service, settings, store, caplog
+    ):
+        """The wall needs no palette, so an unreadable master is the journal's to
+        report, and the next start's backfill asks again."""
+        work, _ = _work_with_original(service, settings)
+        first = prep.prepare(work.id)
+        service.replace_inferred_facets(work.id, source_note=PALETTE_RULE, claims=[])
+        (settings.art_root / first.relative_path).write_bytes(b"not a picture")
+
+        with caplog.at_level(logging.WARNING, logger="arrt.library.acquisition.preparation"):
+            result = prep.prepare(work.id)
+
+        assert result.outcome is PreparationOutcome.UNCHANGED
+        assert _palette(service, work.id) == set()
+        assert store.works_owing_a_palette(PALETTE_RULE) == [work.id]
+        assert any(getattr(record, "event", None) == "preparation.palette_unreadable" for record in caplog.records)
+
+
 def _forget_the_master(settings, artwork_id):
     """Leave a work as it was before masters existed: a mat, and no master row.
     Nothing in the product deletes a rendition, so this reaches the file directly."""
@@ -268,7 +370,7 @@ class TestThePresentationMaster:
         result = prep.prepare(work.id)
 
         assert result.outcome is PreparationOutcome.PREPARED
-        assert result.detail == "its presentation master was made"
+        assert result.detail == "its presentation master was made; its palette was read"
         assert len(masters(service, work.id)) == 1
         assert service.current_mat_color(work.id) == mat
 

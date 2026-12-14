@@ -32,6 +32,7 @@ from arrt.library.acquisition.color import parse_hex, rgb_to_lab
 from arrt.library.acquisition.dezoomify import DezoomifyUnavailable
 from arrt.library.acquisition.master import MASTER_RULE
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR
+from arrt.library.acquisition.palette import PALETTE_RULE
 from arrt.library.acquisition.preparation import PreparationOutcome, PreparationResult
 from arrt.library.acquisition.queue import (
     ACQUISITION_QUEUE_THREAD_NAME,
@@ -51,6 +52,7 @@ from arrt.library.acquisition.service import AcquisitionOutcome, AcquisitionResu
 from arrt.library.acquisition.space import NotEnoughSpace
 from arrt.library.events import WorkChange
 from arrt.library.readiness import PlayableWork
+from arrt.library.services.catalogue import FacetClaim
 from arrt.library.services.topic_sweep import run_topic_sweeps
 from arrt.library.sources.loading import NotAskedThisPass
 from arrt.persistence.discovery_records import Verdict
@@ -65,6 +67,7 @@ from arrt.persistence.records import (
     RenditionKind,
     RightsStatus,
     SourceClass,
+    VocabularyKind,
 )
 from arrt.services.errors import ServiceError
 
@@ -79,6 +82,10 @@ def _forget_masters(settings):
 
 
 _A_MOMENT = datetime(2026, 10, 2, 9, 0, tzinfo=UTC)
+
+
+def _palette_of(services, artwork_id) -> set[str]:
+    return {facet.value for facet in services.catalogue.facets_for(artwork_id) if facet.kind is VocabularyKind.PALETTE}
 
 
 def _jpeg(width: int = 1600, height: int = 1200) -> bytes:
@@ -196,6 +203,30 @@ class TestThroughTheApplication:
             until(lambda: services.acquisition_queue.state_of([artwork_id]) == {})
         assert services.catalogue.current_mat_color(artwork_id) == mat, "the mat it had was kept"
         assert len(open_stream.served) == 1, "a master must not fetch the image again"
+
+    async def test_a_fetched_work_has_its_palette_read_and_one_lost_is_read_at_the_next_start(
+        self, services, discovery, run, open_stream, store, settings
+    ):
+        """The palette is read by the queue's own preparation, and the startup
+        step finds a work with a master and none, without fetching again."""
+        app = create_app(services, acquire_queue=True)
+        async with app.router.lifespan_context(app):
+            artwork_id = _accept_a_direct_work(discovery, run)
+            until(lambda: services.acquisition_queue.state_of([artwork_id]) == {})
+        palette = _palette_of(services, artwork_id)
+        assert palette, "the first preparation reads it"
+        assert store.works_owing_a_palette(PALETTE_RULE) == []
+        services.catalogue.replace_inferred_facets(artwork_id, source_note=PALETTE_RULE, claims=[])
+        assert store.works_owing_a_palette(PALETTE_RULE) == [artwork_id]
+
+        services.reconcile()
+
+        assert artwork_id in services.acquisition_queue.state_of([artwork_id])
+        app = create_app(services, acquire_queue=True)
+        async with app.router.lifespan_context(app):
+            until(lambda: store.works_owing_a_palette(PALETTE_RULE) == [])
+        assert _palette_of(services, artwork_id) == palette
+        assert len(open_stream.served) == 1, "a palette must not fetch the image again"
 
     async def test_a_mat_below_the_floor_is_chosen_again_after_the_next_start(self, services, discovery, run, open_stream, store):
         """How the 2024 mats reach the floor: the startup step queues the work, the
@@ -492,6 +523,63 @@ class TestOwingANewMat:
         service.archive_artwork(artwork_id)
 
         assert queue.owe_mats_over_the_floor() == 0
+
+
+class TestOwingAPalette:
+    """The startup step that reads a palette for every work with a master and none read by today's rule."""
+
+    @pytest.fixture
+    def mastered(self, queue, work, service):
+        """A work fetched and prepared, holding a presentation master and no palette."""
+
+        def _mastered(title="Nighthawks"):
+            artwork_id = work(title)
+            queue.run()
+            _record_a_master(service, artwork_id)
+            return artwork_id
+
+        return _mastered
+
+    def test_only_a_work_with_a_master_and_no_palette_is_queued_and_prepared_without_a_fetch(
+        self, queue, mastered, work, service, fetcher, preparer
+    ):
+        owed = mastered("Night")
+        read = mastered("Dusk")
+        service.replace_inferred_facets(read, source_note=PALETTE_RULE, claims=[FacetClaim(VocabularyKind.PALETTE, "Blue")])
+        unmastered = work("Dawn")
+        queue.run()
+        fetches, preparations = len(fetcher.calls), len(preparer.calls)
+
+        assert queue.owe_palettes() == 1
+        queue.run()
+
+        assert len(fetcher.calls) == fetches
+        assert preparer.calls[preparations:] == [owed]
+        assert unmastered not in preparer.calls[preparations:]
+
+    def test_a_palette_by_another_rule_or_source_is_not_todays(self, queue, mastered, service):
+        """A changed rule is a new note: every work is owed a palette by the new one."""
+        artwork_id = mastered()
+        service.replace_inferred_facets(
+            artwork_id, source_note="palette from the image, rule 0", claims=[FacetClaim(VocabularyKind.PALETTE, "Blue")]
+        )
+        service.replace_sourced_facets(artwork_id, source_note=PALETTE_RULE, claims=[FacetClaim(VocabularyKind.PALETTE, "Red")])
+
+        assert queue.owe_palettes() == 1
+
+    def test_a_work_the_queue_already_holds_keeps_its_row(self, queue, mastered, store):
+        artwork_id = mastered()
+        store.set_queued_acquisition(QueuedAcquisition(artwork_id=artwork_id, failures=2, detail="the canvas would not encode"))
+
+        assert queue.owe_palettes() == 0
+
+        assert store.get_queued_acquisition(artwork_id).failures == 2
+
+    def test_an_archived_work_is_not_queued(self, queue, mastered, service):
+        artwork_id = mastered()
+        service.archive_artwork(artwork_id)
+
+        assert queue.owe_palettes() == 0
 
 
 class TestAPass:

@@ -638,6 +638,9 @@ class Services:
         # And every work with no presentation master made from its Original,
         # the same way: the queue's `prepare` makes it.
         self.acquisition_queue.owe_presentation_masters()
+        # And every work with a master but no palette read by today's rule: free,
+        # read from the master by the same `prepare`.
+        self.acquisition_queue.owe_palettes()
         # Before the walls, and outside their `OSError` guard: it writes no
         # manifest, only the catalogue, and a failure here is one to see.
         self.display.catch_up_offers()
