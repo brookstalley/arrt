@@ -196,9 +196,7 @@ class TopicSweep:
                 withdrawn += replaced.withdrawn
                 written += replaced.written
                 self._asked[work.id] = _Asked(work_qid=work.wikidata_qid, artist_qid=artist_qid, at=now)
-            result = TopicSweepResult(
-                due=len(due), asked=len(identified), withdrawn=withdrawn, written=written, identity=matched
-            )
+            result = TopicSweepResult(due=len(due), asked=len(identified), withdrawn=withdrawn, written=written, identity=matched)
         # At INFO on every pass, including one with nothing due: a periodic job
         # that logs only when it acts cannot be told from one that died.
         log.info(

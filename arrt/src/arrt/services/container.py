@@ -418,6 +418,7 @@ class Services:
         library.subscribe(display_service.on_work_changed)
         thumbnail_service = ThumbnailService(catalogue_service, thumbnails)
         topic_service = TopicService(catalogue, registry, kept=kept, wanted=discovery_service)
+
         def identity_changed() -> None:
             # A Wikidata item set, cleared or matched changes what a work's
             # topics come from, and makes a work the queue settled under

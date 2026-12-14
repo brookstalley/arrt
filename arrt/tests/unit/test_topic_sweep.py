@@ -428,8 +428,10 @@ class TestEachPassMatchesTheLibraryFirst:
 
         assert identity_of(store.get_artwork(painting.id)) == (KLINE_WORK, IdentitySetBy.MATCHED)
         assert identity_of(store.get_artist(kline.id)) == (KLINE, IdentitySetBy.MATCHED)
-        # The first topic question after the acceptance already named both new
-        # items: the pass that matched them is the pass that wrote their topics.
+        # The first topic question after the acceptance named both new items; no
+        # question was spent on the work before its artist was known. That the
+        # pass which matches is the pass which writes is pinned by the next test,
+        # whose single pass a thread's extra nudged pass cannot stand in for.
         assert registry.topics_asked[1] == ((KLINE_WORK,), (KLINE,))
         assert sorted((kind, value) for kind, value, *_ in rows(service, painting.id)) == [
             ("era", "20th century"),

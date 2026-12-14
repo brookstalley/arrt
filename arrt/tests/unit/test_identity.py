@@ -386,25 +386,27 @@ class TestWhatChangesWhileTheRegistryAnswers:
 
 class TestARegistryThatFailsPartWay:
     def test_the_artists_half_writes_none_and_the_works_matched_before_it_stand_and_are_announced(self, store, service, add_work):
-        dali = service.add_artist(name="Salvador Dalí", born=1904, died=1989)
+        """Artists are searched in name order: Miró's search answers before Dalí's fails, and Miró is still not written."""
         miro = service.add_artist(name="Joan Miró", born=1893, died=1983)
+        dali = service.add_artist(name="Salvador Dalí", born=1904, died=1989)
         work = add_work("Painting", urls=[artic(1)])
 
-        def fail_on_the_second(name):
-            if name == "Joan Miró":
+        def fail_on_dali(name):
+            if name == "Salvador Dalí":
                 raise RegistryUnavailable("Wikidata answered HTTP 503.")
 
         registry = WhileAsking(
             items={(IdentifierScheme.ARTIC, "1"): {"Q1"}},
-            people={"Salvador Dalí": [RegistryPerson(qid="Q5577", label="Salvador Dalí", born=1904, died=1989)]},
-            while_searching=fail_on_the_second,
+            people={"Joan Miró": [RegistryPerson(qid="Q152384", label="Joan Miró", born=1893, died=1983)]},
+            while_searching=fail_on_dali,
         )
         announced = []
 
         with pytest.raises(RegistryUnavailable):
             IdentityService(store, registry, on_changed=lambda: announced.append(True)).match()
 
-        assert [store.get_artist(artist.id).wikidata_qid for artist in (dali, miro)] == [None, None]
+        assert registry.searched == ["Joan Miró"]
+        assert [store.get_artist(artist.id).wikidata_qid for artist in (miro, dali)] == [None, None]
         assert store.get_artwork(work.id).wikidata_qid == "Q1"
         assert announced == [True]
 
