@@ -541,9 +541,14 @@ class WorkFacetOut(BaseModel):
     #: only the rare `sourced` value; badging every inferred row is a label on
     #: almost everything, which is a label nobody reads.
     derivation: str
-    #: Which field of which provider, or which model. Null where nobody recorded it.
+    #: Where the claim came from: which field of which provider ("Wikidata" for
+    #: the topic sweep's), "the Library" for the derived `artist` facet, or which
+    #: model or rule inferred it (the palette's names its rule). Null where nobody recorded it.
     source_note: str | None
-    #: The Wikidata item the value names, the Topic page it opens; null where none.
+    #: The Wikidata item the value names; null where none. For the four topic
+    #: kinds (`movement`, `era`, `subject`, `medium`) it is the Topic page the
+    #: value opens; for `artist` it is the artist's own item, which opens the
+    #: Artist page, never a Topic page.
     value_qid: str | None
 
 

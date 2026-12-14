@@ -495,8 +495,15 @@ only entity the curator thinks of as "a piece of art".
 > their works (`MatchMemory`, per process, not persisted). A record is read again
 > under the store's lock before it is written, and left for the next pass if its
 > identity is no longer open or its inputs moved while the registry answered. A
-> registry that cannot be asked writes nothing for the half it failed in, and the
-> topic pass still runs. `python -m arrt.identify` runs the same matching with no
+> registry that cannot be asked writes no work if it fails among the works'
+> questions; part way through the artists' name searches, the artists decided
+> before it are written and remembered and the rest are asked next pass, so a
+> registry that throttles at the same point every pass still makes progress. A
+> shutdown stops a pass between name searches. Either way the topic pass still
+> runs (not after a shutdown). A curator's artist QID is checked against the other
+> artists again under the store's lock, as it is written, since the matcher may
+> have given that item away while the registry checked it.
+> `python -m arrt.identify` runs the same matching with no
 > memory, with the server stopped, for the full list of ambiguous and undated names.
 
 ### Artist

@@ -124,8 +124,9 @@ class MatchMemory:
     on each one. A record is asked again when what it would be asked with has
     changed (a work's museum identifiers; an artist's name, years, or the QIDs
     of their works) or `interval_seconds` has passed since. Nothing persists it:
-    a restart asks about every open record once, and a pass that could not reach
-    the registry remembers nothing, so the next asks again.
+    a restart asks about every open record once, and a record a pass did not get
+    an answer for, because the registry failed or the pass was stopped first, is
+    not remembered, so the next pass asks again.
     """
 
     def __init__(self, *, interval_seconds: float, clock: Callable[[], float] = time.monotonic) -> None:
@@ -180,14 +181,29 @@ class IdentityService:
         if artist is None:
             raise NotFound(f"No artist with id {artist_id!r} is in the Library.")
         wanted = _require_qid(qid)
-        if wanted is not None:
-            other = next((a for a in self._store.list_artists() if a.wikidata_qid == wanted and a.id != artist_id), None)
-            if other is not None:
-                raise ServiceError(f"{other.name} already has {wanted}. Correct that artist first, or merge the two.")
-        updated = replace(artist, wikidata_qid=self._existing(wanted), wikidata_qid_set_by=IdentitySetBy.CURATOR)
-        store_write(self._store.update_artist, updated)
+        # Refused before the registry is asked, so a clash costs no network call.
+        self._refuse_if_held(wanted, artist_id)
+        checked = self._existing(wanted)
+        # Asked again under the store's lock, and written under it: the matcher
+        # writes artists from the sweep's thread, and while the registry was
+        # being asked above it may have given this item to another artist.
+        with self._store.transaction():
+            self._refuse_if_held(checked, artist_id)
+            current = self._store.get_artist(artist_id)
+            if current is None:
+                raise NotFound(f"No artist with id {artist_id!r} is in the Library.")
+            updated = replace(current, wikidata_qid=checked, wikidata_qid_set_by=IdentitySetBy.CURATOR)
+            store_write(self._store.update_artist, updated)
         self._on_changed()
         return updated
+
+    def _refuse_if_held(self, qid: str | None, artist_id: str) -> None:
+        """Refuse an item another catalogue artist already carries."""
+        if qid is None:
+            return
+        other = next((a for a in self._store.list_artists() if a.wikidata_qid == qid and a.id != artist_id), None)
+        if other is not None:
+            raise ServiceError(f"{other.name} already has {qid}. Correct that artist first, or merge the two.")
 
     def _existing(self, qid: str | None) -> str | None:
         """`qid`, once the registry has said it names something; unchecked when no registry is configured.
@@ -209,26 +225,35 @@ class IdentityService:
 
     # -- by the matcher -------------------------------------------------------
 
-    def match(self, *, memory: MatchMemory | None = None) -> IdentityReport:
+    def match(self, *, memory: MatchMemory | None = None, stopping: Callable[[], bool] | None = None) -> IdentityReport:
         """Fill every identity nobody has set that the registry answers unambiguously.
 
         With `memory`, an unmatched record is asked about only when it is due
         (`MatchMemory`). A registry that cannot be asked raises
-        `RegistryUnavailable`, and the half it failed in writes nothing; works
-        the half before it matched stand, and `on_changed` is still called.
+        `RegistryUnavailable`. If it fails in the works half, that half writes
+        nothing. If it fails part way through the artists' name searches, the
+        artists decided before the failure are written and remembered, so the
+        next pass resumes rather than asking them all again: a registry that
+        throttles at the same point every pass would otherwise never get past
+        it. Either way the works matched stand and `on_changed` is called.
+
+        `stopping` is asked before each name search, which is a network call;
+        once it answers true, the artists decided so far are written and the
+        pass returns, so a shutdown waits for one search at most.
         """
         registry = self._registry
         if registry is None:
             raise ServiceError("Wikidata is not set up on this server, so nothing can be matched.")
         now = memory.clock() if memory is not None else 0.0
         changed = False
+        failure: RegistryUnavailable | None = None
         try:
             work_report = self._match_works(
                 registry, [work for work in self._all_works() if open_to_match(work)], memory=memory, now=now
             )
             changed = work_report.works_matched > 0
             # Read again, so the artists see the works this pass just identified.
-            artist_report = self._match_artists(registry, self._all_works(), memory=memory, now=now)
+            artist_report, failure = self._match_artists(registry, self._all_works(), memory=memory, now=now, stopping=stopping)
             changed = changed or artist_report.artists_matched > 0
         finally:
             # Inside `finally`, so works matched before the artists' half failed
@@ -258,8 +283,14 @@ class IdentityService:
                 "artists_undated": len(report.artists_undated),
                 "artists_unknown": len(report.artists_unknown),
                 "artists_unchanged": report.artists_unchanged,
+                # True when the registry failed part way through the artists:
+                # the counts are what was done before it, and the caller logs
+                # the failure itself.
+                "interrupted": failure is not None,
             },
         )
+        if failure is not None:
+            raise failure
         return report
 
     def _identifiers_of(self, artwork_id: str) -> WorkAsk:
@@ -316,65 +347,94 @@ class IdentityService:
         )
 
     def _match_artists(
-        self, registry: Registry, works: Sequence[Artwork], *, memory: MatchMemory | None, now: float
-    ) -> IdentityReport:
+        self,
+        registry: Registry,
+        works: Sequence[Artwork],
+        *,
+        memory: MatchMemory | None,
+        now: float,
+        stopping: Callable[[], bool] | None,
+    ) -> tuple[IdentityReport, RegistryUnavailable | None]:
+        """Match the open artists; with the registry's failure part way through, if there was one, not raised.
+
+        What was decided before a failure or a stop is written and remembered;
+        the artists not yet reached are neither, so the next pass asks them.
+        """
         artists = [artist for artist in self._store.list_artists() if open_to_match(artist)]
-        identified: dict[str, set[str]] = defaultdict(set)
-        for work in works:
-            if work.artist_id and work.wikidata_qid:
-                identified[work.artist_id].add(work.wikidata_qid)
+        identified = _identified_by_artist(works)
         asking = {artist.id: artist_ask(artist, identified.get(artist.id, ())) for artist in artists}
         asked = asking if memory is None else memory.artists.due(asking, now=now, interval=memory.interval)
         due = [artist for artist in artists if artist.id in asked]
         wanted = sorted({qid for artist in due for qid in identified.get(artist.id, ())})
-        creators = registry.creators_of(wanted) if wanted else {}
+        try:
+            creators = registry.creators_of(wanted) if wanted else {}
+        except RegistryUnavailable as exc:
+            # The first question failed: nothing is decided or remembered, and
+            # the failure goes back to `match` like a later one, so the works
+            # this pass matched are still counted in its line.
+            return IdentityReport(artists_unchanged=len(asking) - len(asked)), exc
 
         ambiguous: list[str] = []
         undated: list[str] = []
         unknown: list[str] = []
         decided: list[tuple[Artist, str]] = []
+        failure: RegistryUnavailable | None = None
+        reached: set[str] = set()
         for artist in due:
             pinned = set().union(*(creators.get(ItemId(qid), frozenset()) for qid in identified.get(artist.id, ())))
             if len(pinned) == 1:
                 (qid,) = pinned
             else:
                 if artist.born is None and artist.died is None:
+                    reached.add(artist.id)
                     undated.append(artist.name)
                     continue
-                candidates = [
-                    person
-                    for person in registry.people_named(artist.name)
-                    if (not pinned or person.qid in pinned) and years_agree(artist, person)
-                ]
+                if stopping is not None and stopping():
+                    break
+                try:
+                    people = registry.people_named(artist.name)
+                except RegistryUnavailable as exc:
+                    failure = exc
+                    break
+                candidates = [person for person in people if (not pinned or person.qid in pinned) and years_agree(artist, person)]
                 if len(candidates) != 1:
+                    reached.add(artist.id)
                     (ambiguous if candidates else unknown).append(artist.name)
                     continue
                 qid = candidates[0].qid
+            reached.add(artist.id)
             decided.append((artist, qid))
 
         matched, moved = self._write_artists(decided, asked, ambiguous=ambiguous)
         if memory is not None:
+            # Only the artists this pass reached: one it stopped before was not
+            # asked about, and is due again at the next pass.
             memory.artists.remember(
-                {artist_id: asked_with for artist_id, asked_with in asked.items() if artist_id not in moved},
+                {
+                    artist_id: asked_with
+                    for artist_id, asked_with in asked.items()
+                    if artist_id in reached and artist_id not in moved
+                },
                 still_open=[artist.id for artist in artists],
                 now=now,
             )
-        return IdentityReport(
+        report = IdentityReport(
             artists_matched=matched,
             artists_ambiguous=tuple(ambiguous),
             artists_undated=tuple(undated),
             artists_unknown=tuple(unknown),
             artists_unchanged=len(asking) - len(asked),
         )
+        return report, failure
 
     def _write_artists(
         self, decided: Sequence[tuple[Artist, str]], asked: Mapping[str, ArtistAsk], *, ambiguous: list[str]
     ) -> tuple[int, set[str]]:
         """Write each decided artist still as they were asked about; how many were, and which had moved on.
 
-        Written together once every question is answered, so a registry that
-        fails part way writes nothing, and the store's lock is not held across
-        the name searches, which are network calls.
+        Written together once the questions this pass reached are answered, so
+        the store's lock is not held across the name searches, which are network
+        calls.
         """
         matched = 0
         moved: set[str] = set()
@@ -413,6 +473,15 @@ class IdentityService:
             works.extend(page.artworks)
             if len(works) >= page.total or not page.artworks:
                 return works
+
+
+def _identified_by_artist(works: Sequence[Artwork]) -> dict[str, set[str]]:
+    """Each artist's id → the QIDs of their works that have one."""
+    identified: dict[str, set[str]] = defaultdict(set)
+    for work in works:
+        if work.artist_id and work.wikidata_qid:
+            identified[work.artist_id].add(work.wikidata_qid)
+    return identified
 
 
 def open_to_match(record: Artwork | Artist) -> bool:

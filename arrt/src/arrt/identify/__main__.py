@@ -49,7 +49,8 @@ def main(argv: list[str] | None = None) -> int:
         report = IdentityService(SqliteCatalogue(catalogue_file), registry).match()
     except RegistryUnavailable as exc:
         # Nothing half-written to explain: works are written in one transaction
-        # after every answer is in, and each artist is written once decided.
+        # after every answer is in, and the artists decided before the failure
+        # are written together, in one more.
         print(  # noqa: T201 -- a hand-run command; its operator reads stderr
             f"Wikidata could not be asked: {exc} What was matched before this stands.", file=sys.stderr
         )

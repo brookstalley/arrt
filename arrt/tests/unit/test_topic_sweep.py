@@ -16,6 +16,7 @@ from fakes import FakeRegistry
 
 from arrt.library.registry import ItemId, RegistryPerson, RegistryText, RegistryTopicRef, RegistryUnavailable, TopicKind
 from arrt.library.registry.identifiers import IdentifierScheme
+from arrt.library.services.identity import IdentityService
 from arrt.library.services.topic_sweep import (
     SOURCE_NOTE,
     TOPIC_SWEEP_THREAD_NAME,
@@ -415,6 +416,35 @@ class TestEachPassMatchesTheLibraryFirst:
     def timed(self, store, service, services, registry, clock) -> TopicSweep:
         """A sweep matching through the container's identity service, whose clock the test moves; interval 100 seconds."""
         return TopicSweep(store, service, registry, interval_seconds=100, clock=clock, identity=services.identity)
+
+    def test_a_shutdown_during_matching_waits_for_one_search_and_asks_nothing_more(self, store, service, services):
+        """Matching makes a name search per open artist; a shutdown must not wait
+        for all of them, nor let the thread go on writing after it."""
+        entered, release = threading.Event(), threading.Event()
+
+        class Blocking(MatchingRegistry):
+            def people_named(self, name):
+                entered.set()
+                release.wait(5)
+                return super().people_named(name)
+
+        registry = Blocking(
+            people={"Joan Miró": [RegistryPerson(qid="Q152384", label="Joan Miró", born=1893, died=1983)]},
+        )
+        service.add_artist(name="Joan Miró", born=1893, died=1983)
+        service.add_artist(name="Salvador Dalí", born=1904, died=1989)
+        # A work the topic pass would ask about, so a pass that ran after the stop would show.
+        service.add_artwork(title="The Hunters in the Snow", wikidata_qid=HUNTERS)
+        sweep = TopicSweep(store, service, registry, identity=IdentityService(store, registry))
+        halt = start_topic_sweep(sweep)
+        assert entered.wait(5), "the first name search began"
+        threading.Timer(0.2, release.set).start()
+
+        halt()
+
+        assert TOPIC_SWEEP_THREAD_NAME not in {thread.name for thread in threading.enumerate()}
+        assert registry.searched == ["Joan Miró"]
+        assert registry.topics_asked == [], "no topic pass after a stop"
 
     def test_an_artist_accepted_after_start_is_linked_by_the_next_pass_which_writes_their_movements(
         self, sweep, store, service, registry

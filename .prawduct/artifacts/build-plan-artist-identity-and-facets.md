@@ -72,6 +72,15 @@ and palette facets are always empty), "Let's get those two using subagents".
   Wikidata unreachable leaves the topic pass running. Each new check has fail-first evidence. The curation suite's
   tests for these files pass on the pool.
 
+- **Changed at the boundary review, 2026-12-14:** the paired code review found that a registry failing part way
+  through the artists' name searches discarded every artist already decided, so a registry throttling at the same
+  point each pass would never link anyone (#252's own failure); that a shutdown waited on every remaining search; and
+  that a curator's artist QID, checked before a network call and written after it, could duplicate one the matcher
+  wrote meanwhile. `[DECISION: decided artists are written and remembered before the failure is raised; `match` takes
+  a stop check, asked before each name search; the curator's write re-checks under the store's lock | the earlier
+  "accepted, bounded at household scale" was the coordinator's call, and the throttling case makes the bound false |
+  coordinator's call]`
+
 ### Chunk 02: the artist facet, derived from the catalogue (#165, artist half)
 
 - **Type:** code

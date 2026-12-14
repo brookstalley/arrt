@@ -139,11 +139,23 @@ class TopicSweep:
         self._wake = threading.Event()
         #: One pass at a time: a nudge arriving mid-pass runs the next one.
         self._lock = threading.Lock()
+        #: Set by `stop`: a pass in flight stops between registry calls and asks nothing more.
+        self._stopping = threading.Event()
 
     @property
     def configured(self) -> bool:
         """Whether there is a registry to ask. Without one the sweep does nothing."""
         return self._registry is not None
+
+    def stop(self) -> None:
+        """Ask a pass in flight to stop at its next registry call, and a waiting loop to wake.
+
+        Matching can make one name search per open artist, a network call each,
+        so a shutdown that only waited would outlast its bound by every search
+        left, and the pass would go on writing to a store being closed.
+        """
+        self._stopping.set()
+        self._wake.set()
 
     def nudge(self) -> None:
         """Ask for a pass soon: a work was accepted or a QID changed. Never blocks, never asks anything itself."""
@@ -167,6 +179,8 @@ class TopicSweep:
         with self._lock:
             # Before anything is read for the topics, so what it matches is seen below.
             matched = self._match()
+            if self._stopping.is_set():
+                return TopicSweepResult(identity=matched)
             log.debug("sweeping topics", extra={"event": "topics.sweep_started"})
             artist_qids = {artist.id: artist.wikidata_qid for artist in self._store.list_artists()}
             now = self._clock()
@@ -216,7 +230,7 @@ class TopicSweep:
         if self._identity is None:
             return None
         try:
-            return self._identity.match(memory=self._matching)
+            return self._identity.match(memory=self._matching, stopping=self._stopping.is_set)
         except RegistryUnavailable as exc:
             log.warning(
                 "Wikidata could not be asked to match the library; topics are still swept, and the next pass asks again",
@@ -325,7 +339,7 @@ def start_topic_sweep(sweep: TopicSweep) -> Callable[[], None]:
 
     def halt() -> None:
         stop.set()
-        sweep.nudge()
+        sweep.stop()
         thread.join(timeout=_SHUTDOWN_JOIN_SECONDS)
         if thread.is_alive():
             log.warning(
