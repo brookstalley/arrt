@@ -15,12 +15,19 @@ control that had none of this. The catalogues built here are small and
 *deliberately sparse*: each has combinations that do not exist.
 """
 
+import re
 from contextlib import contextmanager
 from dataclasses import replace
 
 import pytest
 
-from arrt.library.services.catalogue import MAX_FACET_VALUES, MAX_SEARCH_TERMS, CatalogueService, FacetClaim
+from arrt.library.services.catalogue import (
+    ARTIST_FACET_REFUSAL,
+    MAX_FACET_VALUES,
+    MAX_SEARCH_TERMS,
+    CatalogueService,
+    FacetClaim,
+)
 from arrt.library.services.topic_sweep import SOURCE_NOTE
 from arrt.persistence.catalogue import StorageError, WorkQuery
 from arrt.persistence.durable import SqliteDurableStore
@@ -898,7 +905,7 @@ class TestTheArtistFacetIsDerivedFromTheWorksArtist:
     def test_recording_an_artist_facet_is_refused(self, service, attributed):
         _hopper, _okeeffe, nighthawks, *_ = attributed
 
-        with pytest.raises(ServiceError, match="artist facet is its artist"):
+        with pytest.raises(ServiceError, match=re.escape(ARTIST_FACET_REFUSAL)):
             service.record_facet(
                 artwork_id=nighthawks.id, kind=VocabularyKind.ARTIST, value="Jo Hopper", derivation=FacetDerivation.INFERRED
             )
@@ -907,7 +914,7 @@ class TestTheArtistFacetIsDerivedFromTheWorksArtist:
         _hopper, _okeeffe, nighthawks, *_ = attributed
         (derived,) = [facet for facet in service.facets_for(nighthawks.id) if facet.kind is VocabularyKind.ARTIST]
 
-        with pytest.raises(ServiceError, match="artist facet is its artist") as refused:
+        with pytest.raises(ServiceError, match=re.escape(ARTIST_FACET_REFUSAL)) as refused:
             service.remove_facet(nighthawks.id, facet_id=derived.id)
 
         assert not isinstance(refused.value, NotFound)

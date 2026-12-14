@@ -590,7 +590,7 @@ _JOIN_ARTISTS: Final[str] = " LEFT JOIN artists ar ON ar.id = a.artist_id"
 
 #: Where a work's derived `artist` facet says it came from: the Library's own
 #: record of who made the work, `artworks.artist_id`.
-ARTIST_FACET_SOURCE_NOTE: Final[str] = "the catalogue"
+ARTIST_FACET_SOURCE_NOTE: Final[str] = "the Library"
 
 #: Every facet a work carries, as every read of facets sees them: the
 #: `work_facets` rows, and one `artist` facet per work that has an artist,

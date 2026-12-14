@@ -1156,8 +1156,8 @@ def test_a_tab_from_the_skip_filters_link_reaches_the_first_tile_past_every_face
     assert ui.page.evaluate("() => window.location.hash") == before
 
 
-def test_a_rail_with_nothing_to_filter_by_has_nothing_to_skip(ui, seeded_service):
-    """The paired negative: the seeded works carry no facet, so the rail is its note alone and offers no link."""
+def test_a_rail_with_nothing_to_filter_by_has_nothing_to_skip(ui, nothing_to_filter_by):
+    """The paired negative: no work carries a facet, so the rail is its note alone and offers no link."""
     ui.open("#collection")
     ui.page.wait_for_selector("aside.rails .rail-note")
 

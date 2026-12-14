@@ -232,7 +232,7 @@ class RenditionView:
 #: Why a write naming the `artist` facet is refused: it is no row, and the
 #: work's artist is the one thing it reads.
 ARTIST_FACET_REFUSAL: Final[str] = (
-    "A work's artist facet is its artist, read from the catalogue; it is never recorded or removed as a facet. "
+    "A work's artist facet is whoever the Library says made it; it is never recorded or removed as a facet. "
     "Change the work's artist instead."
 )
 

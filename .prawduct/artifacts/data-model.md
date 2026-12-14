@@ -1411,7 +1411,7 @@ are stored, and every kind but `artist` is one.
 > (`build-plan-artist-identity-and-facets.md` Chunk 02, #165). Every work with an
 > artist carries one `artist` facet: `value` the artist's name (`Artist.name`),
 > `value_qid` the artist's `wikidata_qid` (null where they have none),
-> `derivation` `sourced`, `source_note` "the catalogue". It is read from
+> `derivation` `sourced`, `source_note` "the Library". It is read from
 > `Artwork.artist_id` in one place, `_FACETS` in `persistence/sqlite.py`, which
 > every read of facets selects from: the Artworks rail's vocabulary and counts,
 > its filter, a work's own facets (the Work page), and the topic reads. A row

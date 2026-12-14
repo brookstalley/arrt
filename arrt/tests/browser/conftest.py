@@ -187,6 +187,19 @@ def work_with_an_image(service, settings, decodable_jpeg):
 
 
 @pytest.fixture
+def nothing_to_filter_by(seeded_service):
+    """The seeded works with no artist, so no work carries a facet of any kind.
+
+    The artist facet is read from each work's artist, so the seeded library's two
+    attributed works would give the rail an Artist group. Nothing on a surface
+    changes a work's artist yet (#396), so the store is written directly.
+    """
+    for entry in seeded_service.list_artworks().entries:
+        seeded_service._store.update_artwork(replace(entry.artwork, artist_id=None))
+    return seeded_service
+
+
+@pytest.fixture
 def give_a_master(service):
     """Record a master for a work, as a finished fetch leaves it: `give_a_master(work)`.
 
