@@ -74,8 +74,14 @@ def bruegel(service, services):
 
 
 def rows(service, work_id):
-    """A work's facets as (kind, value, derivation, source_note, value_qid), in the store's order."""
-    return [(str(f.kind), f.value, str(f.derivation), f.source_note, f.value_qid) for f in service.facets_for(work_id)]
+    """A work's stored facets as (kind, value, derivation, source_note, value_qid), in the store's order.
+
+    The rows, not every read of the work: its `artist` facet is derived from its
+    artist and no sweep writes it.
+    """
+    return [
+        (str(f.kind), f.value, str(f.derivation), f.source_note, f.value_qid) for f in service._store.list_facet_rows(work_id)
+    ]
 
 
 class TestWhatASweepWrites:
