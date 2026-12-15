@@ -105,7 +105,7 @@ def _everything(lib: Library) -> dict[tuple[str, str], Any]:
     artworks = catalogue.list_artworks(WorkQuery(), limit=1000, offset=0).artworks
     keep(artworks)
     for artwork in artworks:
-        keep(catalogue.list_facets(artwork.id))
+        keep(catalogue.list_facet_rows(artwork.id))
         keep(catalogue.list_sources(artwork.id))
         keep(catalogue.list_renditions(artwork.id))
         keep(catalogue.list_mat_colors(artwork.id))
@@ -264,6 +264,12 @@ def _replace_sourced_facets(lib: Library) -> Act:
         FacetClaim(kind=VocabularyKind.MOVEMENT, value="Urban realism"),
     ]
     return lambda: lib.catalogue.replace_sourced_facets(work, source_note="artic", claims=claims)
+
+
+def _replace_inferred_facets(lib: Library) -> Act:
+    work = _work(lib)
+    claims = [FacetClaim(kind=VocabularyKind.PALETTE, value="Blue"), FacetClaim(kind=VocabularyKind.PALETTE, value="Vivid")]
+    return lambda: lib.catalogue.replace_inferred_facets(work, source_note="palette from the image, rule 1", claims=claims)
 
 
 def _add_source(lib: Library) -> Act:
@@ -438,6 +444,7 @@ CASES: dict[str, tuple[Callable[[Library], Act], bool, bool]] = {
     "catalogue.record_event": (_record_event, True, True),
     "catalogue.record_facet": (_record_facet, True, True),
     "catalogue.replace_sourced_facets": (_replace_sourced_facets, True, True),
+    "catalogue.replace_inferred_facets": (_replace_inferred_facets, True, True),
     "catalogue.add_source": (_add_source, False, True),
     "catalogue.record_fetch": (_record_fetch, True, False),
     "catalogue.record_original": (_record_original, False, True),
@@ -499,15 +506,27 @@ def test_the_cases_cover_every_public_writer_that_mints_or_stamps():
     helper only it reaches) calls `self._now` or `self._mint_id` is named in `CASES`.
     """
     import inspect
+    import re
 
     named = {case.split(" ")[0] for case in CASES}
     missing: list[str] = []
     for prefix, cls in (("catalogue", CatalogueService), ("discovery", DiscoveryService)):
-        for name, member in inspect.getmembers(cls, inspect.isfunction):
+        members = dict(inspect.getmembers(cls, inspect.isfunction))
+        for name, member in members.items():
             if name.startswith("_"):
                 continue
-            body = inspect.getsource(member)
-            if any(marker in body for marker in _WRITES) and f"{prefix}.{name}" not in named:
+            # The public body and every private helper of the class it reaches,
+            # followed transitively: a writer whose stamp moved into a shared
+            # helper is still a writer.
+            bodies, seen, todo = [], set(), [member]
+            while todo:
+                body = inspect.getsource(todo.pop())
+                bodies.append(body)
+                for helper in re.findall(r"self\.(_[a-z]\w*)\(", body):
+                    if helper not in seen and helper in members and helper not in ("_now", "_mint_id"):
+                        seen.add(helper)
+                        todo.append(members[helper])
+            if any(marker in body for body in bodies for marker in _WRITES) and f"{prefix}.{name}" not in named:
                 missing.append(f"{prefix}.{name}")
     assert not missing, f"writers with no case: {missing}"
 

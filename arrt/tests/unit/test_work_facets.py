@@ -15,19 +15,27 @@ control that had none of this. The catalogues built here are small and
 *deliberately sparse*: each has combinations that do not exist.
 """
 
+import re
 from contextlib import contextmanager
 from dataclasses import replace
 
 import pytest
 
-from arrt.library.services.catalogue import MAX_FACET_VALUES, MAX_SEARCH_TERMS, CatalogueService
+from arrt.library.services.catalogue import (
+    ARTIST_FACET_REFUSAL,
+    MAX_FACET_VALUES,
+    MAX_SEARCH_TERMS,
+    CatalogueService,
+    FacetClaim,
+)
+from arrt.library.services.topic_sweep import SOURCE_NOTE
 from arrt.persistence.catalogue import StorageError, WorkQuery
 from arrt.persistence.durable import SqliteDurableStore
 from arrt.persistence.file import open_catalogue_file
-from arrt.persistence.records import FacetDerivation, VocabularyKind
-from arrt.persistence.sqlite import CATALOGUE_SCHEMA, SqliteCatalogue
+from arrt.persistence.records import FacetDerivation, VocabularyKind, WorkFacet
+from arrt.persistence.sqlite import ARTIST_FACET_SOURCE_NOTE, CATALOGUE_SCHEMA, SqliteCatalogue
 from arrt.persistence.sqlite_discovery import DISCOVERY_SCHEMA
-from arrt.services.errors import ServiceError
+from arrt.services.errors import NotFound, ServiceError
 
 #: A tiny corpus with a hole in it: no Baroque work is from the 20th century and
 #: no Colour Field work is from the 17th, so "movement=Colour Field, era=17th c."
@@ -474,6 +482,10 @@ class TestRecordingAFacet:
         assert len(faceted.facets_for(works[0].id)) == 3
 
 
+#: The tail `_Restriction.over_works` adds to a facet read when a query narrows.
+_RESTRICTED = "f.artwork_id IN (SELECT a.id FROM artworks a"
+
+
 class TestTheCollectionIsNotAskedTheSameQuestionSixTimes:
     """Two branches whose whole job is the measured latency, pinned structurally.
 
@@ -534,15 +546,18 @@ class TestTheCollectionIsNotAskedTheSameQuestionSixTimes:
         over_facets = [statement for statement in statements if "FROM work_facets" in statement]
 
         assert over_facets, "no facet statement was issued at all, so this proves nothing"
+        # Keyed on the restriction's own text: the facet reads go through the
+        # works table anyway, to derive each work's artist facet, so "names
+        # `artworks`" no longer tells the restriction apart.
         for statement in over_facets:
-            assert "artworks" not in statement, f"an unnarrowed read still went through the works table: {statement}"
+            assert _RESTRICTED not in statement, f"an unnarrowed read still restricted to every work: {statement}"
 
     def test_a_narrowed_query_does_restrict_them(self, faceted, statements):
         """The other side of the branch: when something narrows, the restriction is there."""
         faceted.list_artworks(facets={"era": ["17th c."]}, limit=5)
         over_facets = [statement for statement in statements if "FROM work_facets" in statement]
 
-        assert any("FROM artworks" in statement for statement in over_facets)
+        assert any(_RESTRICTED in statement for statement in over_facets)
 
 
 class TestTheFileCarriesFacetsWithoutAWrittenMigration:
@@ -782,3 +797,180 @@ class TestThePageAndItsCountsAreReadAtOneInstant:
         assert not [
             event for event in events[closed + 1 :] if not event.startswith("reading")
         ], f"read outside the scope: {events[closed + 1 :]}"
+
+
+# -- the artist facet, derived from who made the work --------------------------
+
+
+class TestTheArtistFacetIsDerivedFromTheWorksArtist:
+    """Every read sees one `artist` facet per attributed work; no write ever does.
+
+    Derived from `artworks.artist_id` at read time rather than stored, so a
+    rename, a merge or a reassignment moves it with nothing to keep current
+    (`data-model.md` § WorkFacet). Two artists here, one with a QID, so a test
+    passing on the first artist alone, or on a null QID, cannot pass by luck.
+    """
+
+    @pytest.fixture
+    def attributed(self, service: CatalogueService, store: SqliteCatalogue):
+        hopper = service.add_artist(name="Edward Hopper")
+        store.update_artist(replace(hopper, wikidata_qid="Q203401"))
+        okeeffe = service.add_artist(name="Georgia O'Keeffe")
+        nighthawks = service.add_artwork(title="Nighthawks", artist_id=hopper.id)
+        automat = service.add_artwork(title="Automat", artist_id=hopper.id)
+        poppy = service.add_artwork(title="Red Poppy", artist_id=okeeffe.id)
+        unattributed = service.add_artwork(title="Untitled")
+        return hopper, okeeffe, nighthawks, automat, poppy, unattributed
+
+    def test_the_rail_offers_each_artist_with_how_many_works_they_made(self, service, attributed):
+        listing = service.list_artworks()
+
+        assert options(listing, VocabularyKind.ARTIST) == {"Edward Hopper": 2, "Georgia O'Keeffe": 1}
+
+    def test_choosing_an_artist_narrows_the_grid_to_their_works(self, service, attributed):
+        _hopper, _okeeffe, _nighthawks, _automat, poppy, _unattributed = attributed
+
+        listing = service.list_artworks(facets={"artist": ["Georgia O'Keeffe"]})
+
+        assert [entry.artwork.id for entry in listing.entries] == [poppy.id]
+        # Its own kind is counted without its own selection, as every facet is.
+        assert options(listing, VocabularyKind.ARTIST) == {"Edward Hopper": 2, "Georgia O'Keeffe": 1}
+
+    def test_a_filter_typed_in_another_case_still_finds_the_artist(self, service, attributed):
+        """The derived half compares names as `work_facets.value` does, ignoring case."""
+        listing = service.list_artworks(facets={"artist": ["georgia o'keeffe"]})
+
+        assert [entry.artwork.title for entry in listing.entries] == ["Red Poppy"]
+
+    def test_the_work_states_its_artist_as_a_sourced_facet_with_the_artists_qid(self, service, attributed):
+        _hopper, okeeffe, nighthawks, _automat, poppy, unattributed = attributed
+
+        (hopper_facet,) = [facet for facet in service.facets_for(nighthawks.id) if facet.kind is VocabularyKind.ARTIST]
+        (okeeffe_facet,) = [facet for facet in service.facets_for(poppy.id) if facet.kind is VocabularyKind.ARTIST]
+
+        assert (hopper_facet.value, hopper_facet.value_qid) == ("Edward Hopper", "Q203401")
+        assert (okeeffe_facet.value, okeeffe_facet.value_qid) == (okeeffe.name, None)
+        assert {(facet.derivation, facet.source_note) for facet in (hopper_facet, okeeffe_facet)} == {
+            (FacetDerivation.SOURCED, ARTIST_FACET_SOURCE_NOTE)
+        }
+        assert service.facets_for(unattributed.id) == []
+
+    def test_a_reassigned_work_moves_in_the_counts_with_no_facet_written(self, service, store, catalogue_file, attributed):
+        _hopper, okeeffe, nighthawks, _automat, _poppy, _unattributed = attributed
+        rows_before = catalogue_file.select_rows("SELECT * FROM work_facets", ())
+
+        store.update_artwork(replace(store.get_artwork(nighthawks.id), artist_id=okeeffe.id))
+
+        assert options(service.list_artworks(), VocabularyKind.ARTIST) == {"Edward Hopper": 1, "Georgia O'Keeffe": 2}
+        assert catalogue_file.select_rows("SELECT * FROM work_facets", ()) == rows_before == []
+
+    def test_a_renamed_artist_is_renamed_on_the_rail(self, service, store, attributed):
+        _hopper, okeeffe, *_ = attributed
+
+        store.update_artist(replace(store.get_artist(okeeffe.id), name="Georgia O’Keeffe"))
+
+        assert options(service.list_artworks(), VocabularyKind.ARTIST) == {"Edward Hopper": 2, "Georgia O’Keeffe": 1}
+
+    def test_an_archived_work_counts_only_where_the_status_filter_lets_it(self, service, attributed):
+        _hopper, _okeeffe, nighthawks, *_ = attributed
+        service.archive_artwork(nighthawks.id)
+
+        accepted = service.list_artworks(status="accepted")
+        archived = service.list_artworks(status="archived")
+
+        assert options(accepted, VocabularyKind.ARTIST) == {"Edward Hopper": 1, "Georgia O'Keeffe": 1}
+        assert options(archived, VocabularyKind.ARTIST) == {"Edward Hopper": 1}
+
+    def test_a_stored_artist_row_does_not_count_the_work_twice(self, service, store, attributed):
+        """The counts are `COUNT(*)`, so the derived row must be the only artist row a read sees.
+
+        Nothing writes one now, and the service refuses to; this is a file
+        written by anything else, which the read must still count once.
+        """
+        _hopper, _okeeffe, _nighthawks, _automat, poppy, _unattributed = attributed
+        store.add_facet(
+            WorkFacet(
+                id="a-stored-artist-row",
+                artwork_id=poppy.id,
+                kind=VocabularyKind.ARTIST,
+                value="Georgia O'Keeffe",
+                derivation=FacetDerivation.SOURCED,
+                created_at=service.get_artwork(poppy.id).artwork.created_at,
+            )
+        )
+
+        assert options(service.list_artworks(), VocabularyKind.ARTIST) == {"Edward Hopper": 2, "Georgia O'Keeffe": 1}
+        assert [facet.kind for facet in service.facets_for(poppy.id)] == [VocabularyKind.ARTIST]
+
+    def test_recording_an_artist_facet_is_refused(self, service, attributed):
+        _hopper, _okeeffe, nighthawks, *_ = attributed
+
+        with pytest.raises(ServiceError, match=re.escape(ARTIST_FACET_REFUSAL)):
+            service.record_facet(
+                artwork_id=nighthawks.id, kind=VocabularyKind.ARTIST, value="Jo Hopper", derivation=FacetDerivation.INFERRED
+            )
+
+    def test_removing_the_artist_facet_is_refused_by_name(self, service, attributed):
+        _hopper, _okeeffe, nighthawks, *_ = attributed
+        (derived,) = [facet for facet in service.facets_for(nighthawks.id) if facet.kind is VocabularyKind.ARTIST]
+
+        with pytest.raises(ServiceError, match=re.escape(ARTIST_FACET_REFUSAL)) as refused:
+            service.remove_facet(nighthawks.id, facet_id=derived.id)
+
+        assert not isinstance(refused.value, NotFound)
+        assert derived in service.facets_for(nighthawks.id)
+
+    def test_removing_another_facet_leaves_the_artist_facet(self, service, attributed):
+        _hopper, _okeeffe, nighthawks, *_ = attributed
+        era = service.record_facet(
+            artwork_id=nighthawks.id, kind=VocabularyKind.ERA, value="20th c.", derivation=FacetDerivation.INFERRED
+        )
+
+        service.remove_facet(nighthawks.id, facet_id=era.id)
+
+        assert [(facet.kind, facet.value) for facet in service.facets_for(nighthawks.id)] == [
+            (VocabularyKind.ARTIST, "Edward Hopper")
+        ]
+
+    def test_a_replacement_under_the_catalogues_own_note_withdraws_nothing_derived(self, service, attributed):
+        """The sharpest case for `replace_sourced_facets`: the derived row is `sourced`
+        under exactly this note, so only reading the stored rows keeps it out of the withdrawal."""
+        _hopper, _okeeffe, nighthawks, *_ = attributed
+
+        replaced = service.replace_sourced_facets(nighthawks.id, source_note=ARTIST_FACET_SOURCE_NOTE, claims=[])
+
+        assert (replaced.withdrawn, replaced.written) == (0, 0)
+        assert [facet.kind for facet in service.facets_for(nighthawks.id)] == [VocabularyKind.ARTIST]
+
+    def test_a_topic_pass_replaces_its_rows_and_leaves_the_artist_facet(self, service, attributed):
+        _hopper, _okeeffe, nighthawks, *_ = attributed
+        movement = FacetClaim(kind=VocabularyKind.MOVEMENT, value="American realism", value_qid="Q2738185")
+        service.replace_sourced_facets(nighthawks.id, source_note=SOURCE_NOTE, claims=[movement])
+
+        replaced = service.replace_sourced_facets(nighthawks.id, source_note=SOURCE_NOTE, claims=[])
+
+        assert (replaced.withdrawn, replaced.written) == (1, 0)
+        assert [facet.kind for facet in service.facets_for(nighthawks.id)] == [VocabularyKind.ARTIST]
+
+
+class TestTopicsListNoArtist:
+    """An artist with a QID is a facet naming an item, and still not a topic."""
+
+    def test_the_index_and_the_artists_page_hold_no_artist(self, services, service, store):
+        hopper = service.add_artist(name="Edward Hopper")
+        store.update_artist(replace(hopper, wikidata_qid="Q203401"))
+        nighthawks = service.add_artwork(title="Nighthawks", artist_id=hopper.id)
+        service.replace_sourced_facets(
+            nighthawks.id,
+            source_note=SOURCE_NOTE,
+            claims=[FacetClaim(kind=VocabularyKind.MOVEMENT, value="American realism", value_qid="Q2738185")],
+        )
+        # The precondition: the store's topic read does carry the artist's item.
+        assert "Q203401" in {tally.qid for tally in store.topic_tallies(status=None)}
+
+        index = services.topics.index()
+        page = services.topics.page("Q203401")
+
+        listed = {topic.qid for group in index.groups for topic in group.topics}
+        assert listed == {"Q2738185"}
+        assert (page.label, page.kinds, tuple(page.work_ids)) == (None, (), ())

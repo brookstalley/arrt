@@ -197,7 +197,7 @@ def test_a_catalogue_a_past_release_left_opens_on_today_s_shape_holding_the_hous
         assert original.content_hash == "hash-nighthawks"
         assert [source.url for source in catalogue.list_sources("work-sunday")] == ["https://museum.example/work-sunday"]
         assert [mat.hex_rgb for mat in catalogue.list_mat_colors("work-nighthawks")] == ["#27285b"]
-        assert [facet.value for facet in catalogue.list_facets("work-nighthawks")] == ["diner"]
+        assert [facet.value for facet in catalogue.list_facet_rows("work-nighthawks")] == ["diner"]
         # The canvas a server once matted is forgotten; the thumbnail stays.
         kinds = {rendition.kind for rendition in catalogue.list_renditions("work-nighthawks")}
         assert RenditionKind.THUMBNAIL in kinds

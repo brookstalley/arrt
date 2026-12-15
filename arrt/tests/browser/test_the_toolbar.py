@@ -204,7 +204,7 @@ def test_the_table_carries_the_tick_in_select_mode_only(ui, services, seeded_ser
     expect(ui.page.locator("table.work-table input.tile-select:visible")).to_have_count(3)
 
 
-def test_a_rail_with_nothing_to_filter_by_says_so(ui, seeded_service):
+def test_a_rail_with_nothing_to_filter_by_says_so(ui, nothing_to_filter_by):
     """No theme and no facet on any work: the rail says why it is empty rather than drawing nothing."""
     ui.open("#collection")
     ui.page.wait_for_selector("aside.rails .rail-note")

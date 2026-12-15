@@ -481,6 +481,30 @@ only entity the curator thinks of as "a piece of art".
 > exactly one remains. **The matcher fills only empty, never-curated identities**,
 > so it is idempotent and a correction stands. No uniqueness is enforced: two held
 > works naming one item is a duplicate for the curator to see, not a write to refuse.
+> An artist is the exception: the matcher never gives one item to two artists, and
+> reports the second as ambiguous.
+>
+> **The server runs the matcher** (#252, `build-plan-artist-identity-and-facets.md`
+> Chunk 01), on the topic sweep's thread before each topic pass
+> (`topic_sweep.py`). The sweep runs at start, on every acceptance and QID change,
+> and daily, so an artist an acceptance mints is linked by the next pass with no
+> command run, and the topic pass that follows gives their works their movements.
+> **An unmatched work or artist is asked about again only when what it would be
+> asked with has changed or the sweep's interval (a day) has passed**: a work's
+> museum identifiers; an artist's name, birth and death years, and the QIDs of
+> their works (`MatchMemory`, per process, not persisted). A record is read again
+> under the store's lock before it is written, and left for the next pass if its
+> identity is no longer open or its inputs moved while the registry answered. A
+> registry that cannot be asked writes no work if it fails among the works'
+> questions; part way through the artists' name searches, the artists decided
+> before it are written and remembered and the rest are asked next pass, so a
+> registry that throttles at the same point every pass still makes progress. A
+> shutdown stops a pass between name searches. Either way the topic pass still
+> runs (not after a shutdown). A curator's artist QID is checked against the other
+> artists again under the store's lock, as it is written, since the matcher may
+> have given that item away while the registry checked it.
+> `python -m arrt.identify` runs the same matching with no
+> memory, with the server stopped, for the full list of ambiguous and undated names.
 
 ### Artist
 
@@ -1279,12 +1303,16 @@ Answers Q15. Added 2026-08-10 with the Library's retrieval surface
 | `artwork_id` | UUID | FK → Artwork, required | |
 | `kind` | enum | required | The same closed set as `Affinity.kind` — `artist` \| `movement` \| `era` \| `subject` \| `medium` \| `palette`. One vocabulary, two sides; see below. |
 | `value` | string | required | "Baroque", "Late 19th c.", "Seascape". |
-| `derivation` | enum | required | `sourced` (the institution published it) \| `inferred` (a model assigned it). Never absent — an unlabelled facet is a guess wearing a citation. |
-| `source_note` | string | nullable | For `sourced`, which field of which provider — e.g. `artic:classification_title`, or `Wikidata` for the topic sweep's rows. For `inferred`, the model id. |
+| `derivation` | enum | required | `sourced` (the institution published it) \| `inferred` (a model or a rule over the image assigned it). Never absent — an unlabelled facet is a guess wearing a citation. |
+| `source_note` | string | nullable | For `sourced`, which field of which provider — e.g. `artic:classification_title`, or `Wikidata` for the topic sweep's rows. For `inferred`, the model id, or the rule's name for the palette (`palette.PALETTE_RULE`). |
 | `created_at` | datetime | auto | |
 | `value_qid` | string | nullable | The Wikidata item the value names: the Topic page it opens (Q28). Null for a value nobody tied to an item. Added 2026-10-02 by widening (nullable, no written migration), with an index for "which works carry this item". |
 
 **Unique on (`artwork_id`, `kind`, `value`).** A work is Baroque once.
+
+**A work's `artist` facet is no row** (2026-12-14, below): it is derived from
+`Artwork.artist_id` at every read, so the table above describes the facets that
+are stored, and every kind but `artist` is one.
 
 > **`kind` is deliberately the same enum as `Affinity.kind`, and that is the
 > entity's reason to exist.** One vocabulary then serves three purposes: what a
@@ -1360,10 +1388,12 @@ Answers Q15. Added 2026-08-10 with the Library's retrieval surface
 > version, no step and nothing to interrupt. `test_work_facets.py` opens exactly
 > such a file rather than leaving the claim to be read.
 >
-> **What is not built: inference.** Until 2026-10-02 nothing wrote a facet on
-> its own account. Since then the topic sweep does (below); no discovery path
-> calls `record_facet`, neither surface offers a write, and the paid-path rule
-> above still governs inference when it lands.
+> **What is not built: inference by a model.** Until 2026-10-02 nothing wrote a
+> facet on its own account. Since then the topic sweep does (below); since
+> 2026-12-14 every work's artist is a facet without a row, and its palette is
+> read from its image by a free rule (both below). No discovery path calls
+> `record_facet`, neither surface offers a write, and the paid-path rule above
+> still governs model inference when it lands.
 
 > **The topic sweep writes `sourced` rows from Wikidata, 2026-10-02**
 > (`library/services/topic_sweep.py`; `build-plan-topics-and-destinations.md`
@@ -1384,6 +1414,48 @@ Answers Q15. Added 2026-08-10 with the Library's retrieval surface
 > asks about every work once. A period facet is the century only, because
 > `topics_of` gives works no other period. Archived works are swept too: a facet
 > says what a work is, and the rail filters by status.
+
+> **The `artist` facet is derived from the catalogue, never stored, 2026-12-14**
+> (`build-plan-artist-identity-and-facets.md` Chunk 02, #165). Every work with an
+> artist carries one `artist` facet: `value` the artist's name (`Artist.name`),
+> `value_qid` the artist's `wikidata_qid` (null where they have none),
+> `derivation` `sourced`, `source_note` "the Library". It is read from
+> `Artwork.artist_id` in one place, `_FACETS` in `persistence/sqlite.py`, which
+> every read of facets selects from: the Artworks rail's vocabulary and counts,
+> its filter, a work's own facets (the Work page), and the topic reads. A row
+> would be a second copy of who made the work, to keep current across a rename,
+> a merge and a reassignment; the derivation cannot go stale, and a reassigned
+> work moves in the counts with nothing written.
+>
+> **The writes never see it.** `record_facet` refuses an `artist` facet, and
+> removing it is refused by name (its id, `artist:<work id>`, is no row's): the
+> work's artist is the one thing that changes it. `replace_sourced_facets` and
+> `record_facet`'s check for a claim already held read the stored rows only.
+> A stored `artist` row, which nothing writes, is left out of every read, so
+> the counts' `COUNT(*)` still sees one row per (work, kind, value): a work has at
+> most one artist. Two artists sharing a display name share a rail value,
+> accepted at household scale. **An artist is not a topic**: Library › Topics
+> and a Topic page read only the four topic kinds, so an artist's QID opens no
+> Topic page, and the Work page links the artist facet to the Artist page.
+
+> **The `palette` facet is read from the work's image, 2026-12-14**
+> (`build-plan-artist-identity-and-facets.md` Chunk 03, #165; the owner's ruling
+> of that day: "the free offline approach first, then see how it does"). A free,
+> deterministic rule (`library/acquisition/palette.py`) names the presentation
+> master's colours in a closed vocabulary of fifteen words: Red, Orange, Yellow,
+> Green, Blue, Purple, Pink, Brown, Black, White and Grey, the colours covering a
+> tenth of the picture (a neutral, a quarter), at most four; and Dark or Light,
+> Muted or Vivid, for its character. Every picture gets at least one colour. The
+> rows are `inferred`, with the rule's name as `source_note`, written by
+> `CatalogueService.replace_inferred_facets`, which withdraws only that rule's
+> earlier rows, so a museum's palette, a model's and another rule's are left
+> alone. `PreparationService` reads it whenever it makes a work's master or finds
+> the work has no palette by today's rule, so a replaced Original's new master
+> gets a new palette; at startup `AcquisitionQueue.owe_palettes` queues every
+> accepted work with a master and none. A master that cannot be read for a
+> palette fails nothing: a wall needs no palette, and the next start asks again.
+> A changed rule is a new name, and whoever changes it withdraws the old name's
+> rows.
 
 ### Affinity
 
@@ -2626,7 +2698,8 @@ the catalogue.
   to every **CandidateWork** and **Artwork** carrying that `wikidata_qid`.
 - A **DiscoveryRun** accrues many **SpendRecords** (one-to-many).
 - An **Artwork** has many **WorkFacets** (one-to-many), unique per (`kind`,
-  `value`). A work with none is ordinary rather than broken — it means nothing was
+  `value`). Its `artist` facet is derived from the work's **Artist** when read,
+  never stored (§ WorkFacet). A work with none is ordinary rather than broken — it means nothing was
   published and nothing has been inferred yet.
 - **WorkFacet** and **Affinity** share the `kind` vocabulary and are joined on
   (`kind`, `value`) rather than by a foreign key. **Deliberately a value join:** an

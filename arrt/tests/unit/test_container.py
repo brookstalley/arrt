@@ -17,6 +17,7 @@ from arrt.library.services.catalogue import CatalogueService
 from arrt.library.services.discovery import DiscoveryService
 from arrt.library.services.pictures import PictureStore
 from arrt.library.services.topic_sweep import TOPIC_SWEEP_THREAD_NAME
+from arrt.library.services.topics import TopicWarming
 from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME, CatalogueBackup
 from arrt.persistence.discovery_records import InitiatedBy, RunStatus
 from arrt.persistence.records import Theme
@@ -41,6 +42,12 @@ class _TopicSweepSpy:
 
     def nudge(self) -> None:
         self._wake.set()
+
+    def stop(self) -> None:
+        self._wake.set()
+
+    def warm(self) -> TopicWarming:
+        return TopicWarming()
 
     def wait_for_work(self) -> None:
         self._wake.wait(0.05)

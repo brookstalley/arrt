@@ -342,9 +342,24 @@ between planes.
 > | `topics.sweep_unavailable` | WARNING | Wikidata could not be asked; nothing was replaced, and the due works are asked again next pass. Not followed by `topics.swept` |
 > | `topics.sweep_error` | ERROR | a whole pass raised, with its traceback; the loop continues |
 > | `topics.sweep_wedged` | WARNING | shutdown asked the sweep to stop and it did not within five seconds |
+> | `identity.matched` | INFO | before each topic pass, the server matched the library's works and artists to Wikidata (`IdentityService.match`): how many of each were matched, ambiguous, unknown or unchanged since last asked, and the works with no museum identifier. Logged on every pass, including one that matched nothing; the hand-run `python -m arrt.identify` logs it too |
+> | `identity.match_unavailable` | WARNING | Wikidata could not be asked while matching. A failure among the works' questions writes no work. Any failure in the artists' half is preceded by `identity.matched`, with `interrupted` true and the counts so far (the works matched included); a failure part way through the name searches also writes and remembers the artists decided before it. The topic pass still runs, and the next pass asks what was not answered |
+> | `identity.match_error` | ERROR | matching raised, with its traceback; the topic pass still runs, and the next pass tries again |
 >
 > At a daily interval `topics.swept` is one line a day plus one per acceptance or
 > QID change, so its absence over a day is the signal that the sweep died.
+
+> **The palette's events, added 2026-12-14** (`library/acquisition/preparation.py`
+> and `queue.py`, `build-plan-artist-identity-and-facets.md` Chunk 03). A work's
+> palette is read from its master by preparation, free; its failure mode is a
+> Palette group on the Artworks rail that is missing works, with nothing else
+> wrong.
+>
+> | Event | Level | Says |
+> |---|---|---|
+> | `preparation.palettes_queued` | INFO | at start, how many accepted works with a master and no palette by today's rule were queued to have it read. Expect every prepared work on the first start after the rule ships or changes, and few after: a work whose master cannot be read, or whose every palette value is already held from another source (so no row of the rule's is written), is queued on every start, a free read each |
+> | `preparation.palette_read` | INFO | one work's palette was read from its master: the values, and how many of the rule's rows were withdrawn and written |
+> | `preparation.palette_unreadable` | WARNING | a work's master could not be read for a palette; the work is prepared anyway and is queued again at the next start |
 
 > **The acquisition queue** (`library/acquisition/queue.py`, since 2026-10-02,
 > `build-plan-after-review.md` Chunks 01-02) fetches and then prepares each

@@ -995,18 +995,17 @@ def build_large_catalogue(
             dimensions=each.dimensions,
             description=each.description,
         )
-        # `sourced` for the two a holding institution actually publishes (who made it and what it
-        # is made of) and `inferred` for the three no collection reliably carries. That split is
-        # the corpus's job here: a fixture where every row said `inferred` could not tell a surface
-        # that marks the rare sourced value from one that marks nothing.
+        # `sourced` for what a holding institution actually publishes (what it is made of) and
+        # `inferred` for the three no collection reliably carries. That split is the corpus's job
+        # here: a fixture where every row said `inferred` could not tell a surface that marks the
+        # rare sourced value from one that marks nothing. Who made it is no row: the `artist`
+        # facet is derived from `artist_id` at every read, and the service refuses to write one.
         claims = [
             (VocabularyKind.MOVEMENT, each.movement, FacetDerivation.INFERRED),
             (VocabularyKind.ERA, _century(each.year), FacetDerivation.INFERRED),
             (VocabularyKind.SUBJECT, each.subject, FacetDerivation.INFERRED),
             (VocabularyKind.MEDIUM, each.medium, FacetDerivation.SOURCED),
         ]
-        if artist is not None:
-            claims.append((VocabularyKind.ARTIST, artist.name, FacetDerivation.SOURCED))
         for kind, value, derivation in claims:
             _record_facet_of_a_new_work(service, work.id, kind, value, derivation)
         works.append(work)

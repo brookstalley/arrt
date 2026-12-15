@@ -156,7 +156,8 @@ CREATE TABLE IF NOT EXISTS work_facets (
 );
 
 -- A work is Baroque once. Load-bearing rather than tidy: a facet's count is a
--- plain `COUNT(*)` over this table, so a second identical row on one work would
+-- plain `COUNT(*)` over these rows (with the derived artist rows, `_FACETS`), so
+-- a second identical row on one work would
 -- inflate the number a curator reads off the collection — and would do it
 -- invisibly, since the grid it labels would still show that work once.
 CREATE UNIQUE INDEX IF NOT EXISTS work_facets_once_per_work ON work_facets(artwork_id, kind, value);
@@ -587,6 +588,38 @@ _BY_POSITION: Final[tuple[OrderBy, ...]] = (
 #: what lets the count beside a page be a plain `COUNT(*)`.
 _JOIN_ARTISTS: Final[str] = " LEFT JOIN artists ar ON ar.id = a.artist_id"
 
+#: Where a work's derived `artist` facet says it came from: the Library's own
+#: record of who made the work, `artworks.artist_id`.
+ARTIST_FACET_SOURCE_NOTE: Final[str] = "the Library"
+
+#: Every facet a work carries, as every read of facets sees them: the
+#: `work_facets` rows, and one `artist` facet per work that has an artist,
+#: derived here from `artworks.artist_id` and never written. **This is the one
+#: definition of the derived row**, and every read (the filter, the vocabulary,
+#: the counts, the topic reads, a work's own list) selects `FROM` it. The writes
+#: (`add_facet`, `remove_facet`, `list_facet_rows`) touch `work_facets` alone.
+#:
+#: Derived rather than stored because a stored row would be a second copy of
+#: `artworks.artist_id` that a rename, a merge or a reassignment would have to
+#: keep current; this cannot go stale. Its id names the work (`artist:<work id>`)
+#: and is no row's id, so nothing can delete it; its instant is the work's own.
+#:
+#: **Still one row per (work, kind, value)**, which the counts' `COUNT(*)` relies
+#: on (`work_facets_once_per_work`): a work has at most one artist, so it gets at
+#: most one derived row, and a stored `artist` row (nothing writes one, and
+#: `CatalogueService` refuses to) is left out so it cannot double one. **The
+#: stored half comes first, and must**: a compound's columns take their collation
+#: from its first SELECT, so the artist's name is compared, grouped and filtered
+#: ignoring case because `work_facets.value` is `COLLATE NOCASE`.
+_FACETS: Final[str] = (
+    "(SELECT wf.id AS id, wf.artwork_id AS artwork_id, wf.kind AS kind, wf.value AS value, "  # noqa: S608 -- constants only
+    "wf.derivation AS derivation, wf.source_note AS source_note, wf.created_at AS created_at, "
+    f"wf.value_qid AS value_qid FROM work_facets wf WHERE wf.kind <> '{VocabularyKind.ARTIST}' "
+    f"UNION ALL SELECT '{VocabularyKind.ARTIST}:' || aw.id, aw.id, '{VocabularyKind.ARTIST}', "
+    f"ar3.name, '{FacetDerivation.SOURCED}', '{ARTIST_FACET_SOURCE_NOTE}', aw.created_at, "
+    "ar3.wikidata_qid FROM artworks aw JOIN artists ar3 ON ar3.id = aw.artist_id)"
+)
+
 #: What a curator scans by, then a tie-break that makes paging repeatable — the
 #: same decision `_BY_TITLE` carries, spelled for the joined statement.
 _WORKS_ORDER: Final[str] = 'a."title" COLLATE NOCASE, a."id"'
@@ -740,7 +773,7 @@ def _matching(query: WorkQuery) -> _Restriction:
             continue
         placeholders = ", ".join("?" for _ in chosen)
         clauses.append(
-            f'a."id" IN (SELECT artwork_id FROM work_facets WHERE kind = ? AND value IN ({placeholders}))'  # noqa: S608 -- constants and ? placeholders only
+            f'a."id" IN (SELECT f.artwork_id FROM {_FACETS} f WHERE f.kind = ? AND f.value IN ({placeholders}))'  # noqa: S608 -- constants and ? placeholders only
         )
         values.append(str(kind))
         values.extend(chosen)
@@ -921,13 +954,22 @@ class SqliteCatalogue(TableAdapter):
         # inconsistency — and it raised `ValueError`, which is not a
         # `StorageError`, so it reached the HTTP layer as a 500 rather than as
         # the sentence a refusal owes its caller.
+        rows = self._store.select_rows(
+            f"SELECT f.* FROM {_FACETS} f WHERE f.artwork_id = ? "  # noqa: S608 -- constants and ? placeholders only
+            f"ORDER BY f.kind, f.value COLLATE NOCASE, f.id",
+            (artwork_id,),
+        )
+        return [_facet(row) for row in rows if _known_kind(row["kind"]) is not None]
+
+    def list_facet_rows(self, artwork_id: str) -> Sequence[WorkFacet]:
+        # Skipped for the reason `list_facets` gives.
         rows = self._list("work_facets", {"artwork_id": artwork_id}, _BY_KIND_VALUE, dict)
         return [_facet(row) for row in rows if _known_kind(row["kind"]) is not None]
 
     def facet_vocabulary(self, *, status: ArtworkStatus | None) -> Mapping[VocabularyKind, Sequence[str]]:
         selects = _matching(WorkQuery(status=status))
         rows = self._store.select_rows(
-            f"SELECT f.kind AS kind, f.value AS value FROM work_facets f "  # noqa: S608 -- constants and ? placeholders only
+            f"SELECT f.kind AS kind, f.value AS value FROM {_FACETS} f "  # noqa: S608 -- constants and ? placeholders only
             f"WHERE 1{selects.over_works(column='f.artwork_id')} "
             f"GROUP BY f.kind, f.value ORDER BY f.kind, f.value COLLATE NOCASE",
             selects.values,
@@ -950,9 +992,10 @@ class SqliteCatalogue(TableAdapter):
         placeholders = ", ".join("?" for _ in kinds)
         rows = self._store.select_rows(
             # `COUNT(*)` and not `COUNT(DISTINCT ...)`: `work_facets_once_per_work`
-            # makes a second row for the same work and value impossible, so the
-            # two are the same number and the cheaper one says so.
-            f"SELECT f.kind AS kind, f.value AS value, COUNT(*) AS tally FROM work_facets f "  # noqa: S608 -- constants and ? placeholders only
+            # makes a second row for the same work and value impossible, and
+            # `_FACETS` derives at most one artist row per work and drops any
+            # stored one, so the two are the same number and the cheaper one says so.
+            f"SELECT f.kind AS kind, f.value AS value, COUNT(*) AS tally FROM {_FACETS} f "  # noqa: S608 -- constants and ? placeholders only
             f"WHERE f.kind IN ({placeholders}){selects.over_works(column='f.artwork_id')} "
             f"GROUP BY f.kind, f.value",
             (*(str(kind) for kind in kinds), *selects.values),
@@ -973,7 +1016,7 @@ class SqliteCatalogue(TableAdapter):
             # item. `MIN` picks one label deterministically where two rows wrote
             # the item's name differently.
             f"SELECT f.kind AS kind, f.value_qid AS qid, MIN(f.value) AS label, COUNT(DISTINCT f.artwork_id) AS tally "  # noqa: S608 -- constants and ? placeholders only
-            f"FROM work_facets f WHERE f.value_qid IS NOT NULL{narrowed}{selects.over_works(column='f.artwork_id')} "
+            f"FROM {_FACETS} f WHERE f.value_qid IS NOT NULL{narrowed}{selects.over_works(column='f.artwork_id')} "
             f"GROUP BY f.kind, f.value_qid ORDER BY f.kind, label COLLATE NOCASE, f.value_qid",
             (*bound, *selects.values),
         )
@@ -993,7 +1036,7 @@ class SqliteCatalogue(TableAdapter):
         placeholders = ", ".join("?" for _ in kinds)
         rows = self._store.select_rows(
             f"SELECT a.id AS id {selects.source} WHERE {selects.where} "  # noqa: S608 -- constants and ? placeholders only
-            f"AND a.id IN (SELECT artwork_id FROM work_facets WHERE value_qid = ? AND kind IN ({placeholders})) "
+            f"AND a.id IN (SELECT f.artwork_id FROM {_FACETS} f WHERE f.value_qid = ? AND f.kind IN ({placeholders})) "
             f"ORDER BY {_WORKS_ORDERS[WorkOrder.TITLE]}",
             (*selects.values, qid, *(str(kind) for kind in kinds)),
         )
@@ -1112,6 +1155,26 @@ class SqliteCatalogue(TableAdapter):
             'AND r."source_content_hash" = o."content_hash" AND r."layout" = ?) '
             'ORDER BY coalesce(a."accepted_at", a."created_at"), a.rowid',
             (str(ArtworkStatus.ACCEPTED), str(RenditionKind.PRESENTATION_MASTER), rule),
+        )
+        return [row["work_id"] for row in rows]
+
+    def works_owing_a_palette(self, rule: str) -> Sequence[str]:
+        # Any master will do: a palette is read from the master preparation makes,
+        # and preparation reads it again whenever it makes a new one, so a work
+        # whose master is owed is owed its palette by the same preparation.
+        rows = self._store.select_rows(
+            'SELECT a."id" AS work_id FROM artworks a WHERE a."status" = ? '
+            'AND EXISTS (SELECT 1 FROM renditions r WHERE r."artwork_id" = a."id" AND r."kind" = ?) '
+            'AND NOT EXISTS (SELECT 1 FROM work_facets f WHERE f."artwork_id" = a."id" AND f."kind" = ? '
+            'AND f."derivation" = ? AND f."source_note" = ?) '
+            'ORDER BY coalesce(a."accepted_at", a."created_at"), a.rowid',
+            (
+                str(ArtworkStatus.ACCEPTED),
+                str(RenditionKind.PRESENTATION_MASTER),
+                str(VocabularyKind.PALETTE),
+                str(FacetDerivation.INFERRED),
+                rule,
+            ),
         )
         return [row["work_id"] for row in rows]
 

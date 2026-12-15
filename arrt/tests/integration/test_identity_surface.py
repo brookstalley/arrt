@@ -1,7 +1,7 @@
 """The curator's word on a work's or an artist's Wikidata item, on both surfaces.
 
-Matching is a hand-run command (`python -m arrt.identify`); what a click
-and an agent can do is set the identity, or say there is none, and read it back.
+Matching is the server's own, before each topic pass (`topic_sweep.py`); what a
+click and an agent can do is set the identity, or say there is none, and read it back.
 Both surfaces are driven for real because the claim is that the field reaches a
 reader, and a service test passes with the field never serialised.
 """

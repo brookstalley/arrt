@@ -378,6 +378,10 @@ class WorkFacet:
     the collection are a plain `COUNT(*)` per value, and a second Baroque row on
     one work would inflate every one of them.
 
+    **The `artist` facet is not stored.** It is read from the work's artist
+    (`sqlite.py` `_FACETS`): one per attributed work, `sourced`, from the
+    catalogue, so it cannot drift from `Artwork.artist_id`. Writes refuse it.
+
     **`era` sits BESIDE `Artwork.date_created`, never over it.** `date_created` is
     free text — "1931", "c. 1650", "1888-89" — because normalising would destroy
     the distinction between a known year and an estimated one, and that decision

@@ -229,9 +229,17 @@ class RenditionView:
     stale: bool
 
 
-def _from(facet: WorkFacet, source_note: str) -> bool:
-    """Whether this row is what one source published, and so what its next answer replaces."""
-    return facet.derivation is FacetDerivation.SOURCED and facet.source_note == source_note
+#: Why a write naming the `artist` facet is refused: it is no row, and the
+#: work's artist is the one thing it reads.
+ARTIST_FACET_REFUSAL: Final[str] = (
+    "A work's artist facet is whoever the Library says made it; it is never recorded or removed as a facet. "
+    "Change the work's artist instead."
+)
+
+
+def _from(facet: WorkFacet, source_note: str, derivation: FacetDerivation) -> bool:
+    """Whether this row is one source's or one rule's own answer, and so what its next answer replaces."""
+    return facet.derivation is derivation and facet.source_note == source_note
 
 
 def _offered(options: Sequence[FacetOption]) -> Sequence[FacetOption]:
@@ -934,7 +942,12 @@ class CatalogueService:
     # -- what a work is -------------------------------------------------------
 
     def facets_for(self, artwork_id: str) -> Sequence[WorkFacet]:
-        """Everything this work is said to be, grouped by kind."""
+        """Everything this work is said to be, grouped by kind.
+
+        Its `artist` facet among them where it has an artist: derived from the
+        catalogue's record of who made it, never stored (`data-model.md` §
+        WorkFacet), so a reassignment moves it with no facet written.
+        """
         self._require_artwork(artwork_id)
         return self._store.list_facets(artwork_id)
 
@@ -964,6 +977,9 @@ class CatalogueService:
         the one whose provenance survives, and a later pass that could silently
         relabel a museum's own value as inferred is the failure the column exists
         to prevent.
+
+        **An `artist` facet is refused**: a work's artist facet is derived from
+        its artist at every read and never written (`data-model.md` § WorkFacet).
         """
         self._require_artwork(artwork_id)
         return self._record_facet(
@@ -989,6 +1005,11 @@ class CatalogueService:
     ) -> WorkFacet:
         """`record_facet` for a work already checked, stamped with the act's instant."""
         resolved_kind = require_member(kind, enum=VocabularyKind, field="kind")
+        if resolved_kind is VocabularyKind.ARTIST:
+            # Derived from `artworks.artist_id` at every read. A row would be a
+            # second copy of who made the work, and would stand beside the
+            # derived one as a second claim of the same thing.
+            raise ServiceError(ARTIST_FACET_REFUSAL)
         resolved_derivation = require_member(derivation, enum=FacetDerivation, field="derivation")
         resolved_value = require_text(value, field="value")
         # Compared case-insensitively, because `work_facets.value` is COLLATE
@@ -1000,7 +1021,7 @@ class CatalogueService:
         held = next(
             (
                 facet
-                for facet in self._store.list_facets(artwork_id)
+                for facet in self._store.list_facet_rows(artwork_id)
                 if facet.kind is resolved_kind and facet.value.casefold() == resolved_value.casefold()
             ),
             None,
@@ -1031,11 +1052,26 @@ class CatalogueService:
         stands, which is `record_facet`'s rule: the first recording of a claim
         keeps its provenance, so an inferred value is not relabelled as sourced.
         """
+        return self._replace_facets(artwork_id, source_note=source_note, derivation=FacetDerivation.SOURCED, claims=claims)
+
+    def replace_inferred_facets(self, artwork_id: str, *, source_note: str, claims: Sequence[FacetClaim]) -> FacetReplacement:
+        """Make `claims` the work's whole set of `inferred` facets from this one rule or model, in one transaction.
+
+        `replace_sourced_facets`' rule, mirrored: only rows that are `inferred`
+        and carry exactly this `source_note` are withdrawn, so a museum's row, a
+        curator's own and another rule's are left alone, and a claim the work
+        already carries under any derivation keeps the provenance it has.
+        """
+        return self._replace_facets(artwork_id, source_note=source_note, derivation=FacetDerivation.INFERRED, claims=claims)
+
+    def _replace_facets(
+        self, artwork_id: str, *, source_note: str, derivation: FacetDerivation, claims: Sequence[FacetClaim]
+    ) -> FacetReplacement:
         self._require_artwork(artwork_id)
         # One replacement is one act: every claim it writes carries one instant.
         at = self._now()
         with self._store.transaction():
-            withdrawn = [facet for facet in self._store.list_facets(artwork_id) if _from(facet, source_note)]
+            withdrawn = [facet for facet in self._store.list_facet_rows(artwork_id) if _from(facet, source_note, derivation)]
             for facet in withdrawn:
                 store_write(self._store.remove_facet, facet.id)
             for claim in claims:
@@ -1043,12 +1079,12 @@ class CatalogueService:
                     artwork_id=artwork_id,
                     kind=claim.kind,
                     value=claim.value,
-                    derivation=FacetDerivation.SOURCED,
+                    derivation=derivation,
                     source_note=source_note,
                     value_qid=claim.value_qid,
                     at=at,
                 )
-            written = sum(1 for facet in self._store.list_facets(artwork_id) if _from(facet, source_note))
+            written = sum(1 for facet in self._store.list_facet_rows(artwork_id) if _from(facet, source_note, derivation))
         return FacetReplacement(withdrawn=len(withdrawn), written=written)
 
     def remove_facet(self, artwork_id: str, *, facet_id: str) -> None:
@@ -1056,10 +1092,16 @@ class CatalogueService:
 
         Takes the work as well as the facet so a caller cannot delete a row off
         another work by holding an id — the same reason `record_original` checks
-        that a source belongs to the work it is being recorded against.
+        that a source belongs to the work it is being recorded against. The
+        derived `artist` facet is refused by name: it is no row, and only
+        changing the work's artist changes it.
         """
         self._require_artwork(artwork_id)
-        held = next((facet for facet in self._store.list_facets(artwork_id) if facet.id == facet_id), None)
+        held = next((facet for facet in self._store.list_facet_rows(artwork_id) if facet.id == facet_id), None)
+        if held is None and any(
+            facet.id == facet_id and facet.kind is VocabularyKind.ARTIST for facet in self._store.list_facets(artwork_id)
+        ):
+            raise ServiceError(ARTIST_FACET_REFUSAL)
         if held is None:
             raise NotFound(f"Artwork {artwork_id!r} has no facet with id {facet_id!r}.")
         store_write(self._store.remove_facet, facet_id)

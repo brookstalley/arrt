@@ -49,10 +49,11 @@ from arrt.library.acquisition.mat import (
     below_the_floor,
     derive,
 )
-from arrt.library.services.catalogue import CatalogueService
+from arrt.library.acquisition.palette import PALETTE_RULE, palette_of
+from arrt.library.services.catalogue import CatalogueService, FacetClaim
 from arrt.library.services.quality import PRESENTATION_MASTER_LONG_EDGE_PX
 from arrt.persistence.discovery_records import CostStatus, SpendCategory
-from arrt.persistence.records import MatColor, MatMethod, RenditionKind
+from arrt.persistence.records import FacetDerivation, MatColor, MatMethod, RenditionKind, VocabularyKind
 from arrt.services.errors import ServiceError
 
 log = logging.getLogger(__name__)
@@ -310,11 +311,13 @@ class PreparationService:
             )
 
         made = self._make_master_if_owed(artwork_id, source=source, force=force)
+        read_palette = self._palette_if_owed(artwork_id, master_made=made)
         mat, chosen, kept = self._current_or_chosen_mat(artwork_id, source=source)
         done = [
             part
             for part, did in (
                 ("its presentation master was made", made),
+                ("its palette was read", read_palette),
                 ("its mat was chosen", chosen is not None and not kept),
                 ("the mat a person chose while the model was asked was kept", kept),
             )
@@ -671,6 +674,61 @@ class PreparationService:
             master.width,
             master.height,
             extra={"event": "preparation.master_made", "artwork_id": artwork_id, "width": master.width, "height": master.height},
+        )
+        return True
+
+    def _palette_if_owed(self, artwork_id: str, *, master_made: bool) -> bool:
+        """Read the work's palette from its master when the master is new or no palette was read by today's rule. True if read.
+
+        **Free, and never a reason the work is not prepared.** The palette is
+        what the Library says the picture looks like, for the Artworks rail; a
+        wall needs none of it. So a master that cannot be read for a palette is
+        logged and the work is prepared all the same, and its palette is owed
+        again, which the next start's backfill finds. Reading it again whenever
+        the master is made is what keeps it the palette of the picture the walls
+        show: a replaced Original makes a new master here.
+        """
+        current = any(
+            facet.kind is VocabularyKind.PALETTE
+            and facet.derivation is FacetDerivation.INFERRED
+            and facet.source_note == PALETTE_RULE
+            for facet in self._catalogue.facets_for(artwork_id)
+        )
+        if current and not master_made:
+            return False
+        relative = self._master_path(artwork_id)
+        if relative is None:
+            return False
+        try:
+            values = palette_of(self._settings.art_root / relative)
+        except ServiceError as exc:
+            if master_made:
+                # The rows are the old picture's: left, they would say what a
+                # replaced image looked like, and keep the work from being owed.
+                self._catalogue.replace_inferred_facets(artwork_id, source_note=PALETTE_RULE, claims=[])
+            log.warning(
+                "could not read the palette of %s from its master, so it is owed again: %s",
+                artwork_id,
+                exc,
+                extra={"event": "preparation.palette_unreadable", "artwork_id": artwork_id},
+            )
+            return False
+        replaced = self._catalogue.replace_inferred_facets(
+            artwork_id,
+            source_note=PALETTE_RULE,
+            claims=[FacetClaim(kind=VocabularyKind.PALETTE, value=value) for value in values],
+        )
+        log.info(
+            "read the palette of %s: %s",
+            artwork_id,
+            ", ".join(values),
+            extra={
+                "event": "preparation.palette_read",
+                "artwork_id": artwork_id,
+                "palette": list(values),
+                "withdrawn": replaced.withdrawn,
+                "written": replaced.written,
+            },
         )
         return True
 

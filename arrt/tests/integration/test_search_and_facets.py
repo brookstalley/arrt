@@ -242,6 +242,18 @@ class TestTheHttpSurface:
             "Surrealism": 1,
         }
 
+    def test_the_artist_rail_is_read_from_who_made_each_work(self, faceted_http):
+        """No artist facet is written anywhere in this catalogue; the rail derives it from each work's artist."""
+        payload = faceted_http.get("/api/works").raise_for_status().json()
+        artist = next(group for group in payload["facets"] if group["kind"] == "artist")
+
+        assert {option["value"]: option["count"] for option in artist["options"]} == {
+            "Charles Demuth": 1,
+            "Salvador Dalí": 1,
+        }
+        chosen = faceted_http.get("/api/works", params={"artist": "Salvador Dalí"}).raise_for_status().json()
+        assert [work["title"] for work in chosen["works"]] == ["The Persistence of Memory"]
+
     def test_a_repeated_parameter_means_either(self, faceted_http):
         payload = (
             faceted_http.get("/api/works", params=[("movement", "Realism"), ("movement", "Surrealism")]).raise_for_status().json()
