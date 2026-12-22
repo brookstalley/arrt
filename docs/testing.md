@@ -757,7 +757,12 @@ hand** — `cd arrt && uv run python tools/mat_masters.py ../all.json`. The
 corpus's colours are in the repo but the paintings are the operator's masters, so
 every test here uses synthetic flats, which have no cluster competition and no
 pale regions; a near-white mat over a Mondrian shipped green for exactly that.
-Needs `ART_ROOT`, spends nothing, writes nothing.
+Needs `ART_ROOT` and spends nothing. It writes nothing durable: the catalogue is opened
+read-only, and the re-encoded copies the stability half makes go into a temporary
+directory it removes when the run ends (`--scratch DIR` keeps them). It prints the works
+with no master on disk, by name, before anything else, because every figure after that is
+about fewer paintings than the catalogue holds. `tests/unit/test_mat_masters.py` runs it
+over a catalogue the server's own store builds, so a renamed column fails that test.
 
 **A green suite says nothing about a branch no test reaches.** Before believing
 new branches are covered, break them on purpose:
