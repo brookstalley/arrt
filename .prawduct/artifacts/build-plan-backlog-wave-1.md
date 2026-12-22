@@ -351,3 +351,37 @@ startup log for the two new sweeps' events and the plugin interface version.
   `.prawduct/project-state.yaml`, `.prawduct/changes/`
 - **Done when:** the full `testament run` passes on the merged head, the two free drift probes have been run by
   hand and their result recorded, and the cumulative review has no unresolved blocking finding.
+
+## Decisions made mid-build
+
+Each is the coordinator's or a builder's, not an owner's ruling, unless it says so.
+
+- **The owner's "Yes to all", 2026-12-22** (`.prawduct/owner-rulings.md`): #396, #424 and #233 are closed, a paid
+  evaluation run of about $6 is authorised once, and #236 waits for a key.
+- **Chunk 08's helpers shipped under interim private aliases and were renamed at integration.** The builder bound
+  each public helper under its old private name so the chunk's diff stayed to imports while chunks 04 and 07 were
+  still editing the route modules; the coordinator ran the builder's rename once both had merged, so no alias ships.
+- **Chunk 09 gave `history` and `failures` wording of their own** for `limit` and `offset`, because composing a
+  description from every action showed each had none.
+- **The known-blocked renewal was done by chunk 02's builder, not the coordinator**, because it moves a date four
+  test files read: the real file's rows are now checked as of a `RENEWED` date, apart from the fixtures' `WRITTEN`.
+  **#110 stays open**: the rows need an issue where the cause is worked, and the cause is still not established.
+- **Chunk 05 checks a year in the Wikidata client**, not beside `plausible_size` in a service, because the client
+  cannot import upward; the century is still chosen in SPARQL and checked in Python. A maker's dates count only when
+  known to the year.
+- **Chunk 10's Commons predicate accepts the `thumb` host as well as `upload`**, because the recorded answers serve
+  the 960 px rendering from it.
+- **Chunk 04's `propose_work` refuses a blank title before it checks the run's kind and status**, a change of
+  validation order that came with deriving the key inside the service. Chunk 06's four re-key tests plant their
+  stale key in the store for the same reason; each was shown red with the startup re-key not run.
+- **Chunk 07 keeps a partial image's tiles until the seven-day limit**, where the Goals line above says tiles are
+  kept only while an automatic retry is coming. The builder followed the triage, and the coordinator accepts it:
+  a partial image is finished from those tiles, so removing them costs a second download from the museum.
+- **Chunk 07 stores a failure's kind only for failures the retry schedule governs**, so a kind never competes
+  with an outcome group, and bumps no schema generation: the column is widened onto older files as its
+  predecessors were.
+- **Chunk 11 measures "in period" from the registry's year**, since a citation carries no date, and reads
+  `source_found` strictly (a surname alone names no artist). Its prices were re-read from OpenRouter's list on
+  2026-12-22 before the paid run; two rows had moved.
+- **The image's test stage carries `procurement-corpus.md`**, which chunk 11's scorer reads; the image guard found
+  it on the first merged run.
