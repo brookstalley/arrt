@@ -61,6 +61,7 @@ from typing import Final, Protocol
 
 from arrt import atomic
 from arrt import clock as ambient
+from arrt.library.acquisition.dezoomify import TileCacheSweep
 from arrt.library.acquisition.master import MASTER_RULE
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR, below_the_floor
 from arrt.library.acquisition.palette import PALETTE_RULE
@@ -250,9 +251,11 @@ _SHUTDOWN_JOIN_SECONDS: Final[float] = 5.0
 
 
 class Acquirer(Protocol):
-    """What the queue needs of acquisition: `AcquisitionService.acquire`."""
+    """What the queue needs of acquisition: `AcquisitionService.acquire`, and its tile cache's sweep."""
 
     def acquire(self, artwork_id: str, *, source_id: str | None = None) -> AcquisitionResult: ...
+
+    def sweep_tile_cache(self, *, keep: Callable[[str], bool], now: datetime) -> TileCacheSweep: ...
 
 
 class Preparer(Protocol):
@@ -642,6 +645,61 @@ class AcquisitionQueue:
         if queued:
             self.nudge()
         return queued
+
+    def sweep_tile_cache(self) -> TileCacheSweep:
+        """Remove the cached tiles of every source this queue will not fetch from again on its own. Returns the tally.
+
+        Tiles are worth their disk only while a fetch could resume from them.
+        Kept: the tiles of each source an automatic retry will fetch from (a
+        work holding no image, or one a Retry named a source for, that the
+        queue has not given up on or settled), and of the source a work's
+        partial image came from, which a curator's Retry can finish. Removed:
+        a source no accepted work has (rejected, archived, or gone), a work
+        holding its complete image (the other sources' too), and a work the
+        queue gave up on or settled, whose next fetch waits on a person. And
+        anything unchanged for a week, kept or not (`TILE_CACHE_MAX_AGE`),
+        which outlasts the schedule's last retry: a Retry after that pays a
+        whole download.
+
+        Every source of a work due a fetch is kept, not only the one the fetch
+        will choose, so this never restates which source that is
+        (`AcquisitionService._select_source`); a source not chosen has tiles
+        only if it was fetched from before, and the week removes them.
+
+        Run at startup and after each pass, both on the thread that fetches or
+        before it starts, so no fetch is writing tiles while they are judged.
+        """
+        now = self._clock()
+        with self._store.reading():
+            fetching = {
+                work.artwork_id: None if work.queued is None else work.queued.source_id
+                for work in self._store.works_to_acquire()
+                if (not work.holds_original or (work.queued is not None and work.queued.source_id is not None))
+                and self._wait(work.queued, now, work.wikidata_qid) is not _Wait.GIVEN_UP
+            }
+            sources = self._store.sources_of_accepted_works()
+        keep = {
+            source.source_id
+            for source in sources
+            if source.holds_partial or (source.artwork_id in fetching and fetching[source.artwork_id] in (None, source.source_id))
+        }
+        swept = self._acquisition.sweep_tile_cache(keep=keep.__contains__, now=now)
+        log.info(
+            "the tile cache kept %d sources' tiles (%d bytes) and removed %d (%d bytes)",
+            swept.kept,
+            swept.kept_bytes,
+            swept.removed,
+            swept.removed_bytes,
+            extra={
+                "event": "acquisition.tile_cache_swept",
+                "kept": swept.kept,
+                "kept_bytes": swept.kept_bytes,
+                "removed": swept.removed,
+                "removed_bytes": swept.removed_bytes,
+                "unremovable": swept.unremovable,
+            },
+        )
+        return swept
 
     def owe_mats_over_the_floor(self) -> int:
         """Queue a preparation for every prepared work with no mat it may keep. Returns how many.
@@ -1344,6 +1402,19 @@ def run_acquisition_queue(
                 "an acquisition queue pass failed; it pauses and tries again", extra={"event": "acquisition.queue_error"}
             )
             queue.note_error(exc)
+        # After the pass, on this thread, so no fetch writes tiles while they are
+        # judged. Its own catch: a sweep that fails costs disk, not fetches, so
+        # it is logged and the queue goes on unpaused.
+        if not stop.is_set():
+            try:
+                queue.sweep_tile_cache()
+            except (
+                Exception
+            ):  # prawduct:allow prawduct/broad-except -- a sweep that raised would end the loop, and every fetch with it
+                log.exception(
+                    "the tile cache could not be swept; it is swept again after the next pass",
+                    extra={"event": "acquisition.tile_cache_sweep_failed"},
+                )
         after_pass()
         # Its own catch, because waiting reads the store too (when is the next
         # retry due?), and a read that fails here would otherwise end the thread

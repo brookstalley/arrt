@@ -32,7 +32,7 @@ from datetime import datetime
 from typing import Any, Final
 
 from arrt.persistence.adapter import BY_ID, TableAdapter, from_iso, require_datetime, to_iso
-from arrt.persistence.catalogue import TopicTally, WorkQuery, WorkToAcquire
+from arrt.persistence.catalogue import SourceOfAnAcceptedWork, TopicTally, WorkQuery, WorkToAcquire
 from arrt.persistence.durable import OrderBy, SqliteDurableStore
 from arrt.persistence.errors import StorageError
 from arrt.persistence.folding import search_fold
@@ -1145,6 +1145,21 @@ class SqliteCatalogue(TableAdapter):
                 queued=None if row["queued_id"] is None else _queued({**row, "artwork_id": row["queued_id"]}),
                 wikidata_qid=row["work_qid"],
             )
+            for row in rows
+        ]
+
+    def sources_of_accepted_works(self) -> Sequence[SourceOfAnAcceptedWork]:
+        rows = self._store.select_rows(
+            'SELECT s."id" AS source_id, s."artwork_id", '
+            'coalesce(o."source_id" = s."id" AND o."fetch_status" = ?, 0) AS partial '
+            "FROM sources s "
+            'JOIN artworks a ON a."id" = s."artwork_id" '
+            'LEFT JOIN originals o ON o."artwork_id" = a."id" '
+            'WHERE a."status" = ?',
+            (str(FetchStatus.PARTIAL_TILES), str(ArtworkStatus.ACCEPTED)),
+        )
+        return [
+            SourceOfAnAcceptedWork(source_id=row["source_id"], artwork_id=row["artwork_id"], holds_partial=bool(row["partial"]))
             for row in rows
         ]
 

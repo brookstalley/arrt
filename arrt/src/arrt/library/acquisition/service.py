@@ -25,6 +25,7 @@ to a museum to look for a problem that is in this deployment.
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import Final
@@ -34,9 +35,11 @@ from PIL import Image
 from arrt import atomic
 from arrt.library.acquisition.dezoomify import (
     DezoomifyUnavailable,
+    TileCacheSweep,
     TileFetcher,
     TileOutcome,
     reclaim_tile_cache,
+    sweep_tile_cache,
     tile_fetch,
 )
 from arrt.library.acquisition.direct import StreamOpener, direct_fetch
@@ -317,6 +320,14 @@ class AcquisitionService:
         #: the host would fetch, so neither path can run a fetch inside a plugin
         #: author's tests whatever the private methods here are called.
         self._fetch_tiles = fetch_tiles
+
+    def sweep_tile_cache(self, *, keep: Callable[[str], bool], now: datetime) -> TileCacheSweep:
+        """Remove every source's cached tiles but those `keep` names, by id, that changed in the last week.
+
+        Which sources keep theirs is the queue's to say (`AcquisitionQueue.sweep_tile_cache`):
+        it alone knows which works it will fetch again on its own.
+        """
+        return sweep_tile_cache(self._settings.tile_cache_path, keep=keep, now=now)
 
     def acquire(self, artwork_id: str, *, source_id: str | None = None) -> AcquisitionResult:
         """Fetch this work's image and record what came back.

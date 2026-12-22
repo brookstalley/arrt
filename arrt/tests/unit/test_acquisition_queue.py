@@ -29,7 +29,7 @@ from PIL import Image
 from arrt import clock as ambient
 from arrt.app import create_app
 from arrt.library.acquisition.color import parse_hex, rgb_to_lab
-from arrt.library.acquisition.dezoomify import DezoomifyUnavailable
+from arrt.library.acquisition.dezoomify import TILE_CACHE_MAX_AGE, DezoomifyUnavailable, TileCacheSweep
 from arrt.library.acquisition.master import MASTER_RULE
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR
 from arrt.library.acquisition.palette import PALETTE_RULE
@@ -342,6 +342,9 @@ class FakeAcquisition:
     gate: threading.Event | None = None
     in_flight: int = 0
     most_in_flight: int = 0
+    #: Each sweep of the tile cache asked for: the `keep` it was given, and when.
+    sweeps: list = field(default_factory=list)
+    sweep_raises: Exception | None = None
 
     def acquire(self, artwork_id, *, source_id=None):
         self.calls.append((artwork_id, source_id))
@@ -383,6 +386,12 @@ class FakeAcquisition:
             return AcquisitionResult(artwork_id=artwork_id, source_id=source.id, outcome=answer, detail=f"a {answer.value} fetch")
         finally:
             self.in_flight -= 1
+
+    def sweep_tile_cache(self, *, keep, now):
+        self.sweeps.append((keep, now))
+        if self.sweep_raises is not None:
+            raise self.sweep_raises
+        return TileCacheSweep()
 
 
 @dataclass
@@ -1853,3 +1862,162 @@ class TestTheKindIsStored:
         assert store.get_queued_acquisition(artwork_id).failure_kind is None
         (group,) = queue.listing().causes
         assert (group.cause, group.kind) == ("a later cause", None)
+
+
+class TestTheTileCacheSweep:
+    """Through the queue the container builds, over the real acquisition service and a real tile cache on disk."""
+
+    @staticmethod
+    def _tiles(settings, source_id, *, age):
+        directory = settings.tile_cache_path / source_id
+        directory.mkdir(parents=True, exist_ok=True)
+        tile = directory / "tile.png"
+        tile.write_bytes(b"x" * 64)
+        # The directory changed when its tile was written, so it is as old as the tile.
+        for path in (tile, directory):
+            os.utime(path, (age.timestamp(), age.timestamp()))
+        return directory
+
+    @staticmethod
+    def _second_source(service, artwork_id):
+        return service.add_source(
+            artwork_id=artwork_id,
+            url=f"https://elsewhere.example.com/{artwork_id}.jpg",
+            provider="gallery_site",
+            source_class=SourceClass.CONTEMPORARY_WEB,
+            acquisition_method=AcquisitionMethod.DIRECT_HTTP,
+            rights_status=RightsStatus.UNKNOWN,
+        ).id
+
+    @staticmethod
+    def _held(service, artwork_id, source_id, status=FetchStatus.OK):
+        service.record_original(
+            artwork_id=artwork_id,
+            source_id=source_id,
+            path=f"raw/{artwork_id}.jpg",
+            width=4000,
+            height=3000,
+            byte_size=1_000,
+            content_hash=f"hash-{artwork_id}",
+            fetch_status=status,
+        )
+
+    def test_it_keeps_the_tiles_a_retry_will_use_and_removes_every_other_kind(
+        self, services, service, store, work, settings, shared_clock
+    ):
+        now = shared_clock()
+        recent, old = now - timedelta(hours=2), now - TILE_CACHE_MAX_AGE - timedelta(hours=1)
+
+        def source_of(artwork_id):
+            return service.list_sources(artwork_id)[0].id
+
+        scheduled = work("A retry is scheduled")
+        store.set_queued_acquisition(
+            QueuedAcquisition(artwork_id=scheduled, failures=1, next_try_at=now + timedelta(hours=1), detail="reset")
+        )
+        first_try = work("Not tried yet")
+        partial = work("Held with tiles missing")
+        self._held(service, partial, source_of(partial), FetchStatus.PARTIAL_TILES)
+        named = work("A Retry named another source")
+        self._held(service, named, source_of(named))
+        named_source = self._second_source(service, named)
+        store.set_queued_acquisition(QueuedAcquisition(artwork_id=named, source_id=named_source))
+        complete = work("Held whole")
+        complete_other = self._second_source(service, complete)
+        self._held(service, complete, source_of(complete))
+        archived = work("Archived")
+        service.archive_artwork(archived)
+        gave_up = work("Given up on")
+        store.set_queued_acquisition(QueuedAcquisition(artwork_id=gave_up, failures=GIVE_UP_AFTER, detail="reset"))
+        settled_artwork = service.add_artwork(title="Settled", wikidata_qid="Q1001")
+        settled = settled_artwork.id
+        service.add_source(
+            artwork_id=settled,
+            url="https://gallery.example.com/settled.jpg",
+            provider="gallery_site",
+            source_class=SourceClass.CONTEMPORARY_WEB,
+            acquisition_method=AcquisitionMethod.DIRECT_HTTP,
+            rights_status=RightsStatus.UNKNOWN,
+            is_primary=True,
+        )
+        store.set_queued_acquisition(
+            QueuedAcquisition(artwork_id=settled, failures=1, outcome=FetchOutcome.NONE_HELD, plugin="tate", settled_qid="Q1001")
+        )
+        stale = work("Scheduled, with tiles a week old")
+        store.set_queued_acquisition(
+            QueuedAcquisition(artwork_id=stale, failures=1, next_try_at=now + timedelta(hours=1), detail="reset")
+        )
+
+        kept = {
+            "a scheduled retry": self._tiles(settings, source_of(scheduled), age=recent),
+            "a first try": self._tiles(settings, source_of(first_try), age=recent),
+            "a partial image": self._tiles(settings, source_of(partial), age=recent),
+            "the source a Retry named": self._tiles(settings, named_source, age=recent),
+        }
+        removed = {
+            "no known source": self._tiles(settings, "not-a-source-id", age=recent),
+            "a complete image": self._tiles(settings, source_of(complete), age=recent),
+            "a complete image's other source": self._tiles(settings, complete_other, age=recent),
+            "the source a Retry did not name": self._tiles(settings, source_of(named), age=recent),
+            "an archived work": self._tiles(settings, source_of(archived), age=recent),
+            "a given-up work": self._tiles(settings, source_of(gave_up), age=recent),
+            "a settled work": self._tiles(settings, service.list_sources(settled)[0].id, age=recent),
+            "a week unchanged": self._tiles(settings, source_of(stale), age=old),
+        }
+
+        swept = services.acquisition_queue.sweep_tile_cache()
+
+        assert [name for name, directory in kept.items() if not directory.is_dir()] == []
+        assert [name for name, directory in removed.items() if directory.exists()] == []
+        assert (swept.kept, swept.removed, swept.kept_bytes, swept.removed_bytes) == (4, 8, 4 * 64, 8 * 64)
+
+    def test_the_sweep_is_journalled_with_its_tally(self, services, settings, caplog):
+        (settings.tile_cache_path / "not-a-source-id").mkdir(parents=True)
+
+        with caplog.at_level(logging.INFO):
+            services.acquisition_queue.sweep_tile_cache()
+
+        (said,) = [record for record in caplog.records if getattr(record, "event", None) == "acquisition.tile_cache_swept"]
+        assert (said.kept, said.removed, said.unremovable) == (0, 1, 0)
+
+    def test_the_server_s_start_sweeps_it(self, services, settings):
+        stray = settings.tile_cache_path / "not-a-source-id"
+        stray.mkdir(parents=True)
+
+        services.reconcile()
+
+        assert not stray.exists()
+
+    def test_the_queue_s_loop_sweeps_after_each_pass(self, queue, fetcher):
+        stop = threading.Event()
+        swept_by_then = []
+
+        def after_pass():
+            swept_by_then.append(len(fetcher.sweeps))
+            stop.set()
+            # The loop waits for work next; a shutdown nudges it the same way.
+            queue.nudge()
+
+        run_acquisition_queue(queue, stop=stop, after_pass=after_pass)
+
+        assert swept_by_then == [1]
+
+    def test_a_sweep_that_raises_is_logged_and_neither_pauses_nor_ends_the_loop(self, queue, fetcher, work, caplog):
+        artwork_id = work()
+        fetcher.sweep_raises = OSError("the tile cache is unreadable")
+        stop = threading.Event()
+        passes = []
+
+        def after_pass():
+            passes.append(1)
+            if len(passes) == 2:
+                stop.set()
+            queue.nudge()
+
+        with caplog.at_level(logging.ERROR):
+            run_acquisition_queue(queue, stop=stop, after_pass=after_pass)
+
+        assert len(passes) == 2
+        assert queue.pause is None
+        assert fetcher.calls == [(artwork_id, None)]
+        assert [getattr(record, "event", None) for record in caplog.records] == ["acquisition.tile_cache_sweep_failed"] * 2

@@ -601,7 +601,7 @@ class Settings:
 
     @property
     def tile_cache_path(self) -> Path:
-        """Working space for tiled fetches, reclaimed per work as each completes."""
+        """Working space for tiled fetches: reclaimed per work as each completes, and swept of tiles no retry will use."""
         return self.art_root / TILE_CACHE_DIRNAME
 
     @property

@@ -73,6 +73,18 @@ class WorkToAcquire:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceOfAnAcceptedWork:
+    """One source of an accepted work, and whether the work's held image came from it with tiles missing."""
+
+    source_id: str
+    artwork_id: str
+    #: Whether the work's Original was fetched from this source and is partial
+    #: (`FetchStatus.PARTIAL_TILES`): the one held image whose cached tiles a
+    #: Retry could still finish.
+    holds_partial: bool
+
+
+@dataclass(frozen=True, slots=True)
 class WorkQuery:
     """Which works a listing is about, before paging.
 
@@ -451,6 +463,10 @@ class CatalogueStore(Protocol):
         """
         ...
 
+    def sources_of_accepted_works(self) -> Sequence[SourceOfAnAcceptedWork]:
+        """Every source of every accepted work, in no order: what the tile cache's sweep keeps tiles for."""
+        ...
+
     def works_owing_a_presentation_master(self, rule: str) -> Sequence[str]:
         """Accepted works holding an Original and no master recorded from it by `rule`, oldest acceptance first."""
         ...
@@ -500,4 +516,4 @@ class CatalogueStore(Protocol):
 #: the two domains it serves. They stay importable from here because
 #: `CatalogueStore`'s own methods raise them, and a caller holding a catalogue
 #: store should not have to know which module declared the class to catch it.
-__all__ = ["CatalogueStore", "StorageError", "StoreMisuseError", "WorkQuery", "WorkToAcquire"]
+__all__ = ["CatalogueStore", "SourceOfAnAcceptedWork", "StorageError", "StoreMisuseError", "WorkQuery", "WorkToAcquire"]
