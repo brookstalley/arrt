@@ -214,6 +214,16 @@ when either refusal began.
 job's, all twelve of the dezoomify job's) and each in an AWS-named one was answered (two
 of the museum job's). That the host refuses Azure's addresses is an inference.
 
+**Measured again 2026-12-22**, by hand from another network (not a CI runner): the
+fourteen probes of `tests/live/test_artic_shapes_are_still_real.py` passed, and the
+Art Institute's tile probe in `tests/live/test_dezoomify_contract_still_holds.py`
+passed, so the refusal is still particular to the runner and its cause is still not
+established. The four `.github/known-blocked.json` rows that excuse these probes are
+renewed from that measurement, to 2027-02-20; renewing a row means measuring again and
+moving its date with it. Each of the four probes now prints the host's status, content
+type and the start of its body when it is refused, so the next red from a runner says
+which refusal it was: the allowlist's words, or Cloudflare's challenge page.
+
 ## The object endpoint, which the fetch path depends on entirely
 
 **Measured 2026-08-04.** Everything above concerns `/artworks/search`. Acquisition

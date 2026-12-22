@@ -221,6 +221,9 @@ def test_the_entry_point_exits_zero_on_a_healthy_pair(monkeypatch, capsys):
 
 BLOCKED = SCRIPT.parents[1] / "known-blocked.json"
 WRITTEN = datetime(2026, 11, 19, 12, 0, tzinfo=UTC)
+#: The day the real rows were last renewed, which the real file is checked as of (`test_known_blocked.py`'s `RENEWED`);
+#: `WRITTEN` stays the day the fixture rows below are checked as of.
+RENEWED = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 
 
 def _healthy_at(now: datetime) -> list[dict]:
@@ -240,23 +243,23 @@ def test_a_tier_whose_only_failures_are_unexpired_known_blocked_probes_counts_fr
     """
     guard = _load()
 
-    assert guard.main(_healthy_at(WRITTEN), WRITTEN, BLOCKED) == 0
+    assert guard.main(_healthy_at(RENEWED), RENEWED, BLOCKED) == 0
 
     printed = capsys.readouterr().out
     assert printed.count("known-blocked: tests/live/") == 4
-    assert "(#110) is excused until 2027-01-18" in printed
+    assert "(#110) is excused until 2027-02-20" in printed
 
 
 def test_an_expired_row_fails_the_check_naming_it_though_every_tier_is_fresh(capsys):
     """Trips on the file alone: both tiers ran on time and succeeded; only the day after the expiry differs."""
     guard = _load()
-    after = datetime(2027, 1, 19, 12, 0, tzinfo=UTC)
+    after = datetime(2027, 2, 21, 12, 0, tzinfo=UTC)
 
     assert guard.main(_healthy_at(after), after, BLOCKED) == 1
 
     printed = capsys.readouterr().out
     assert "::error::known-blocked tests/live/test_artic_shapes_are_still_real.py::" in printed
-    assert "expired on 2027-01-18" in printed
+    assert "expired on 2027-02-20" in printed
 
 
 def test_a_row_refused_for_its_expiry_or_its_probe_fails_the_check_by_name(tmp_path, capsys):
@@ -289,26 +292,26 @@ def test_a_blocked_probe_does_not_make_a_never_run_tier_fresh(capsys):
     """Excusing a probe is not evidence the schedule is alive: no successful run, still a failure."""
     guard = _load()
 
-    assert guard.main([], WRITTEN, BLOCKED) == 1
+    assert guard.main([], RENEWED, BLOCKED) == 1
     assert "have never completed successfully" in capsys.readouterr().out
 
 
 def test_the_entry_point_checks_the_blocked_file_it_is_given(monkeypatch, capsys):
-    runs = json.dumps(_healthy_at(WRITTEN))
+    runs = json.dumps(_healthy_at(RENEWED))
 
     fresh_code, fresh_printed = _run_the_script(
-        monkeypatch, capsys, ["--now", "2026-11-19T12:00:00Z", "--blocked", str(BLOCKED)], runs
+        monkeypatch, capsys, ["--now", "2026-12-22T12:00:00Z", "--blocked", str(BLOCKED)], runs
     )
     expired_code, expired_printed = _run_the_script(
         monkeypatch,
         capsys,
-        ["--now", "2027-01-19T12:00:00Z", "--blocked", str(BLOCKED)],
-        json.dumps(_healthy_at(datetime(2027, 1, 19, 12, 0, tzinfo=UTC))),
+        ["--now", "2027-02-21T12:00:00Z", "--blocked", str(BLOCKED)],
+        json.dumps(_healthy_at(datetime(2027, 2, 21, 12, 0, tzinfo=UTC))),
     )
 
     assert fresh_code == 0, fresh_printed
     assert expired_code == 1
-    assert "expired on 2027-01-18" in expired_printed
+    assert "expired on 2027-02-20" in expired_printed
 
 
 def test_the_workflow_hands_the_freshness_check_the_blocked_file():
