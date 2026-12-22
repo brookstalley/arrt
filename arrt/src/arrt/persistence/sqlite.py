@@ -47,6 +47,7 @@ from arrt.persistence.records import (
     EventKind,
     EventPage,
     FacetDerivation,
+    FailureKind,
     FetchOutcome,
     FetchStatus,
     HistoryEvent,
@@ -505,7 +506,9 @@ CREATE INDEX IF NOT EXISTS history_events_by_wall ON history_events(wall_id, occ
 -- before. What the last failed fetch said, and which plugin said it, decide when
 -- the work is tried again and the group Queue lists it under; `settled_qid` is
 -- the work's item when an answer settled it; `failed_at` is when the last
--- failure was recorded, the one given up on included.
+-- failure was recorded, the one given up on included. `failure_kind`, widened the
+-- same way, is what kind of failure a scheduled one was: what Queue groups it by
+-- in place of its words, which carry per-work detail. No retry rule reads it.
 CREATE TABLE IF NOT EXISTS acquisition_queue (
     artwork_id   TEXT PRIMARY KEY REFERENCES artworks(id),
     failures     INTEGER NOT NULL DEFAULT 0 CHECK (failures >= 0),
@@ -515,7 +518,8 @@ CREATE TABLE IF NOT EXISTS acquisition_queue (
     outcome      TEXT,
     plugin       TEXT,
     settled_qid  TEXT,
-    failed_at    TEXT
+    failed_at    TEXT,
+    failure_kind TEXT
 );
 """
 
@@ -1126,7 +1130,7 @@ class SqliteCatalogue(TableAdapter):
         rows = self._store.select_rows(
             'SELECT a."id" AS work_id, a."wikidata_qid" AS work_qid, o."id" IS NOT NULL AS held, q."artwork_id" AS queued_id, '
             'q."failures", q."next_try_at", q."detail", q."source_id", '
-            'q."outcome", q."plugin", q."settled_qid", q."failed_at" '
+            'q."outcome", q."plugin", q."settled_qid", q."failed_at", q."failure_kind" '
             "FROM artworks a "
             'LEFT JOIN originals o ON o."artwork_id" = a."id" '
             'LEFT JOIN acquisition_queue q ON q."artwork_id" = a."id" '
@@ -1603,6 +1607,7 @@ def _queued_row(entry: QueuedAcquisition) -> dict[str, Any]:
         "plugin": entry.plugin,
         "settled_qid": entry.settled_qid,
         "failed_at": to_iso(entry.failed_at),
+        "failure_kind": None if entry.failure_kind is None else str(entry.failure_kind),
     }
 
 
@@ -1816,6 +1821,7 @@ def _queued(row: Mapping[str, Any]) -> QueuedAcquisition:
         plugin=row.get("plugin"),
         settled_qid=row.get("settled_qid"),
         failed_at=from_iso(row.get("failed_at")),
+        failure_kind=FailureKind.read(row.get("failure_kind")),
     )
 
 

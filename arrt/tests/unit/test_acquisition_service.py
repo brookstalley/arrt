@@ -20,6 +20,7 @@ from PIL import Image
 
 from arrt import atomic
 from arrt.library.acquisition.dezoomify import DezoomifyUnavailable, TileOutcome, TileResult
+from arrt.library.acquisition.direct import HttpRefused
 from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState
 from arrt.library.acquisition.service import (
     DEPLOYMENT_REMEDIES,
@@ -27,6 +28,7 @@ from arrt.library.acquisition.service import (
     AcquisitionService,
     AcquisitionSettings,
     SourcePluginUnavailable,
+    SourceRefused,
 )
 from arrt.library.acquisition.space import NotEnoughSpace
 from arrt.library.discovery.images import ImageSearchFailure, LinkGone
@@ -36,6 +38,7 @@ from arrt.library.sources.reading import FetchLocator, JpegTiles
 from arrt.persistence import sqlite as sqlite_store
 from arrt.persistence.records import (
     AcquisitionMethod,
+    FailureKind,
     FetchOutcome,
     FetchStatus,
     RightsStatus,
@@ -539,17 +542,19 @@ class TestChoosingTheSource:
 
     def test_a_work_with_no_source_is_refused_by_name(self, service, acq_settings):
         work = service.add_artwork(title="Nighthawks")
-        with pytest.raises(ServiceError, match="no source") as refused:
+        with pytest.raises(SourceRefused, match="no source") as refused:
             _acquisition(service, acq_settings, _serves(b"")).acquire(work.id)
         # Stored as the work's last failure and read on its Work page: no id in it.
         assert work.id not in str(refused.value)
+        assert refused.value.kind is FailureKind.NO_SOURCE
 
     def test_a_source_belonging_to_another_work_is_refused(self, service, acq_settings):
         work, _ = _work_with_source(service)
         _other_work, other_source = _work_with_source(service, url="https://elsewhere.example.com/c.jpg")
 
-        with pytest.raises(ServiceError, match="does not belong"):
+        with pytest.raises(SourceRefused, match="does not belong") as refused:
             _acquisition(service, acq_settings, _serves(b"")).acquire(work.id, source_id=other_source.id)
+        assert refused.value.kind is FailureKind.NO_SOURCE
 
     def test_several_sources_with_no_primary_refuse_rather_than_guess(self, service, acq_settings):
         # Which source is right is the judgement acceptance already made; making
@@ -563,8 +568,9 @@ class TestChoosingTheSource:
             acquisition_method=AcquisitionMethod.DIRECT_HTTP,
             rights_status=RightsStatus.UNKNOWN,
         )
-        with pytest.raises(ServiceError, match="none is primary"):
+        with pytest.raises(SourceRefused, match="none is primary") as refused:
             _acquisition(service, acq_settings, _serves(b"")).acquire(work.id)
+        assert refused.value.kind is FailureKind.NO_PRIMARY
 
     def test_a_single_source_with_no_primary_flag_is_used(self, service, acq_settings):
         # One source is the only source, so using it invents no judgement.
@@ -1482,3 +1488,71 @@ class TestBoundingDecodes:
 
         assert decode_limit(_CEILING) == 4 * _CEILING * _CEILING
         assert [warning for warning in said if issubclass(warning.category, Image.DecompressionBombWarning)] == []
+
+
+class TestEachFailureRecordsItsKind:
+    """What kind of failure each failed attempt met, which Activity › Queue groups by and the journal carries."""
+
+    @pytest.mark.parametrize(
+        ("serving", "kind"),
+        [
+            (lambda: _refuses(HttpRefused(404)), FailureKind.HTTP_MISSING),
+            (lambda: _refuses(HttpRefused(503)), FailureKind.HTTP_SERVER),
+            (lambda: _refuses(OSError(errno.ECONNRESET, "Connection reset by peer")), FailureKind.UNREACHABLE),
+            (lambda: _serves(b""), FailureKind.EMPTY),
+            (lambda: _serves(b"x" * 10_000_001), FailureKind.TOO_LARGE),
+            (lambda: _serves(b"a 200 response that is not an image" * 5), FailureKind.UNREADABLE),
+        ],
+        ids=["404", "503", "reset", "empty", "over-the-byte-ceiling", "not-an-image"],
+    )
+    def test_a_direct_failure_records_its_kind_and_journals_it(self, service, acq_settings, serving, kind, caplog):
+        work, _ = _work_with_source(service)
+
+        with caplog.at_level(logging.INFO):
+            result = _acquisition(service, acq_settings, serving()).acquire(work.id)
+
+        assert result.failure_kind is kind
+        (failed,) = [record for record in caplog.records if getattr(record, "event", None) == "acquisition.failed"]
+        assert failed.failure_kind == str(kind)
+
+    def test_an_over_ceiling_png_and_a_decode_bomb_are_too_large(self, service, ceiling):
+        png, _ = _work_with_source(service)
+        bomb, _ = _work_with_source(service, url="https://gallery.example.com/b.jpg")
+
+        assert _acquisition(service, ceiling, _serves(_png_bytes(120, 80))).acquire(png.id).failure_kind is FailureKind.TOO_LARGE
+        assert _acquisition(service, ceiling, _serves(_jpeg_bytes(200, 100))).acquire(bomb.id).failure_kind is (
+            FailureKind.TOO_LARGE
+        )
+
+    def test_a_refused_url_and_a_method_with_no_path_record_theirs(self, service, acq_settings):
+        refused, _ = _work_with_source(service, url="https://intranet.example.com/a.jpg")
+        api, _ = _work_with_source(service, method=AcquisitionMethod.API, url="https://api.example.com/a")
+        private = _acquisition(service, acq_settings, _serves(b""), resolve=lambda _host: ["10.0.0.1"])
+
+        assert private.acquire(refused.id).failure_kind is FailureKind.URL_REFUSED
+        assert _acquisition(service, acq_settings, _serves(b"")).acquire(api.id).failure_kind is FailureKind.NO_FETCH_PATH
+
+    def test_a_tile_fetch_s_kind_is_recorded_as_the_fetcher_said_it(self, service, acq_settings):
+        work, _ = _tiled_source(service)
+        timed_out = TileResult(
+            TileOutcome.FAILED, None, 0, None, None, "the tile fetch did not finish within 30s", FailureKind.TIMED_OUT
+        )
+
+        result = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=lambda *_a, **_k: timed_out).acquire(work.id)
+
+        assert result.failure_kind is FailureKind.TIMED_OUT
+
+    def test_an_answer_the_outcome_classifies_carries_no_kind(self, service, acq_settings):
+        work, _ = _artic_work(service)
+
+        result = _acquisition(
+            service, acq_settings, _serves(b""), route=_artic_reads(ImageSearchFailure("the museum answered 503"))
+        ).acquire(work.id)
+
+        assert result.fetch_outcome is FetchOutcome.UNASKED
+        assert result.failure_kind is None
+
+    def test_a_success_carries_no_kind(self, service, acq_settings):
+        work, _ = _work_with_source(service)
+
+        assert _acquisition(service, acq_settings, _serves(_jpeg_bytes())).acquire(work.id).failure_kind is None

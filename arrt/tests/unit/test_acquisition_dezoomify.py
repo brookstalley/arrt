@@ -26,6 +26,7 @@ from arrt.library.acquisition.dezoomify import (
     tile_fetch,
 )
 from arrt.library.sources.reading import JpegTiles
+from arrt.persistence.records import FailureKind
 
 ARGV_DUMP = "argv.json"
 
@@ -284,6 +285,7 @@ class TestClassification:
         result = _run(tmp_path, script)
         assert result.outcome is TileOutcome.FAILED
         assert not result.usable
+        assert result.kind is FailureKind.TILES_FAILED
 
     def test_the_zero_byte_file_is_removed_not_left_to_be_found(self, tmp_path):
         script = _fake_binary(tmp_path, ZERO_BYTE_THEN_FAIL)
@@ -390,6 +392,7 @@ class TestClassification:
         result = _run(tmp_path, script, timeout_seconds=1)
         assert result.outcome is TileOutcome.FAILED
         assert "did not finish" in result.detail
+        assert result.kind is FailureKind.TIMED_OUT
 
 
 class TestTheTileCache:

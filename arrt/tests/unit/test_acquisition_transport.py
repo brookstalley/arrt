@@ -8,6 +8,7 @@ every hop is re-checked.
 
 import pytest
 
+from arrt.library.acquisition.direct import HttpRefused
 from arrt.library.acquisition.transport import MAX_REDIRECTS, http_stream
 from arrt.library.acquisition.urls import UrlRefused
 from arrt.services.errors import ServiceError
@@ -165,10 +166,13 @@ def test_an_endless_redirect_chain_is_bounded(patched):
         b"".join(chunks)
 
 
-def test_an_error_status_is_reported_as_a_refusal(patched):
+def test_an_error_status_is_reported_as_a_refusal_carrying_its_status(patched):
     patched({"https://m.example.com/a.jpg": _Response(404, url="https://m.example.com/a.jpg")})
     with (
-        pytest.raises(ServiceError, match="HTTP 404"),
+        pytest.raises(HttpRefused, match="HTTP 404") as refused,
         http_stream("ua", check=_checks_everything([]))("https://m.example.com/a.jpg") as chunks,
     ):
         b"".join(chunks)
+
+    assert isinstance(refused.value, ServiceError)
+    assert refused.value.status == 404

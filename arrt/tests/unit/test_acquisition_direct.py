@@ -8,7 +8,9 @@ from contextlib import contextmanager
 import pytest
 
 from arrt import atomic
-from arrt.library.acquisition.direct import direct_fetch
+from arrt.library.acquisition.direct import HttpRefused, direct_fetch
+from arrt.library.acquisition.urls import UrlRefused
+from arrt.persistence.records import FailureKind
 
 
 def _serves(*chunks: bytes, raises: Exception | None = None):
@@ -238,3 +240,28 @@ def test_the_hash_always_matches_the_file_on_disk(tmp_path, chunks):
         max_bytes=10_000,
     )
     assert result.content_hash == hashlib.sha256(result.path.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("open_stream", "kind"),
+    [
+        (_serves(), FailureKind.EMPTY),
+        (_serves(b"x" * 11), FailureKind.TOO_LARGE),
+        (_serves(b"x", raises=OSError(errno.ECONNRESET, "Connection reset by peer")), FailureKind.UNREACHABLE),
+        (_serves(b"x", raises=RuntimeError("the transport gave up")), FailureKind.UNREACHABLE),
+        (_serves(raises=HttpRefused(404)), FailureKind.HTTP_MISSING),
+        (_serves(raises=HttpRefused(410)), FailureKind.HTTP_MISSING),
+        (_serves(raises=HttpRefused(403)), FailureKind.HTTP_REFUSED),
+        (_serves(raises=HttpRefused(429)), FailureKind.HTTP_REFUSED),
+        (_serves(raises=HttpRefused(503)), FailureKind.HTTP_SERVER),
+        (_serves(raises=UrlRefused("'10.0.0.1' is not a public address.")), FailureKind.URL_REFUSED),
+    ],
+    ids=["empty", "over-the-byte-ceiling", "oserror", "transport", "404", "410", "403", "429", "503", "redirect-refused"],
+)
+def test_each_failure_names_its_kind_and_a_success_names_none(tmp_path, open_stream, kind):
+    failed = _run(tmp_path, open_stream, max_bytes=10)
+    held = _run(tmp_path, _serves(b"abc"), name="other.jpg")
+
+    assert not failed.usable
+    assert failed.kind is kind
+    assert held.kind is None

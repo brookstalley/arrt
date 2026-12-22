@@ -65,13 +65,19 @@ from arrt.library.acquisition.master import MASTER_RULE
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR, below_the_floor
 from arrt.library.acquisition.palette import PALETTE_RULE
 from arrt.library.acquisition.preparation import PreparationResult
-from arrt.library.acquisition.service import DEPLOYMENT_FAULTS, AcquisitionOutcome, AcquisitionResult, remedy_for
+from arrt.library.acquisition.service import (
+    DEPLOYMENT_FAULTS,
+    AcquisitionOutcome,
+    AcquisitionResult,
+    SourceRefused,
+    remedy_for,
+)
 from arrt.library.services.catalogue import CatalogueService
 from arrt.library.sources.loading import NotAskedThisPass, StillAsking, one_pass
 from arrt.library.sources.names import museum_name
 from arrt.persistence.catalogue import CatalogueStore, WorkToAcquire
 from arrt.persistence.errors import StorageFault
-from arrt.persistence.records import ArtworkStatus, FetchOutcome, QueuedAcquisition
+from arrt.persistence.records import ArtworkStatus, FailureKind, FetchOutcome, QueuedAcquisition
 from arrt.services.errors import ServiceError
 
 log = logging.getLogger(__name__)
@@ -149,6 +155,46 @@ if _unworded := {
     if rule not in (RetryRule.SCHEDULE, RetryRule.HELD) and outcome not in OUTCOME_CAUSES
 }:
     raise RuntimeError(f"Fetch outcomes with no cause to list their works under: {', '.join(sorted(_unworded))}.")
+
+
+#: What a group of works is listed under when each failed on the schedule for one
+#: kind of reason (`FailureKind`) at one plugin, in words naming no work, whatever
+#: per-work detail each one's own sentence carries (an address, a size, an
+#: exception's words). `{source}` is the plugin's museum, or "its source" for a
+#: fetch no plugin read. Every kind has words, checked at import below. Each
+#: sentence is followed by when the group is tried again (`SCHEDULE_WORDS`).
+KIND_CAUSES: Final[Mapping[FailureKind, str]] = {
+    FailureKind.UNREACHABLE: "The image could not be downloaded from {source}: the connection failed, stalled or was cut off.",
+    FailureKind.HTTP_REFUSED: "The request for the image was refused by {source} (an HTTP refusal, such as 403 or 429).",
+    FailureKind.HTTP_MISSING: "The image's address at {source} answered that nothing is there (HTTP 404 or 410).",
+    FailureKind.HTTP_SERVER: "The server at {source} failed while sending the image (an HTTP 5xx error).",
+    FailureKind.TOO_LARGE: (
+        "The image from {source} is larger than this server keeps: too many bytes, or too many pixels to reduce."
+    ),
+    FailureKind.EMPTY: "The download from {source} arrived empty.",
+    FailureKind.UNREADABLE: "What arrived from {source} is not an image this server can read.",
+    FailureKind.URL_REFUSED: (
+        "The image's address at {source} was refused before anything was fetched: it is not a public web address."
+    ),
+    FailureKind.TILES_FAILED: "The tiles of the image at {source} could not be assembled into a picture.",
+    FailureKind.TIMED_OUT: "Fetching the image's tiles from {source} did not finish in the time allowed.",
+    FailureKind.NO_FETCH_PATH: "The work's source names a way of fetching that this server does not have.",
+    FailureKind.NO_SOURCE: "The work has no source to fetch its image from, or the one named is not the work's.",
+    FailureKind.NO_PRIMARY: "The work has several sources and none is the one to fetch from; name one with Retry.",
+    FailureKind.NOT_PREPARED: "The image was fetched, and preparing it for the walls failed.",
+    FailureKind.UNEXPECTED: (
+        "Something this server did not expect went wrong while fetching or preparing the work; the journal has the details."
+    ),
+}
+
+#: When a group listed by its kind is tried again: every kind is the schedule's.
+SCHEDULE_WORDS: Final[str] = "It is tried again after an hour, a day and three days, then waits for a Retry."
+
+#: What `{source}` reads when no plugin read the source.
+_NO_PLUGIN_SOURCE: Final[str] = "its source"
+
+if _unworded_kinds := set(FailureKind) - set(KIND_CAUSES):
+    raise RuntimeError(f"Failure kinds with no cause to list their works under: {', '.join(sorted(_unworded_kinds))}.")
 
 
 def retry_rule(queued: QueuedAcquisition) -> RetryRule:
@@ -255,6 +301,8 @@ class AcquisitionState:
     plugin: str | None = None
     #: When the last failure was recorded; null when not recorded.
     failed_at: datetime | None = None
+    #: What kind of failure the last one was, when it was the schedule's (`FailureKind`).
+    failure_kind: FailureKind | None = None
 
     @property
     def remedy(self) -> str | None:
@@ -339,13 +387,18 @@ class FailureCause:
     The reason is `cause`, in words naming no work. A group whose fetches said
     one classified thing at one plugin carries both (`outcome`, `plugin`), and
     its words are that outcome's (`OUTCOME_CAUSES`), so the same cause worded
-    two ways by two holders is one group. Any other group has neither.
+    two ways by two holders is one group. A group whose works failed on the
+    schedule for one kind of reason at one plugin carries that kind and the
+    plugin, if one read the source (`kind`, `plugin`), and its words are the
+    kind's (`KIND_CAUSES`). Any other group, a failure recorded before kinds
+    were, has none of them and is grouped by its own words.
     """
 
     cause: str
     entries: Sequence[QueueEntry]
     outcome: FetchOutcome | None = None
     plugin: str | None = None
+    kind: FailureKind | None = None
 
     @property
     def failed(self) -> int:
@@ -857,7 +910,8 @@ class AcquisitionQueue:
                 if not work.holds_original or entry.source_id is not None:
                     failure = self._fetch(entry)
                     if failure is not None:
-                        return self._record_failure(entry, *failure)
+                        detail, outcome, plugin, kind = failure
+                        return self._record_failure(entry, detail, outcome, plugin, kind=kind)
                     if entry.source_id is not None:
                         # Fetched from the source that was named, so the next attempt,
                         # if preparation fails, must not fetch again.
@@ -866,7 +920,9 @@ class AcquisitionQueue:
                 try:
                     self._preparation.prepare(artwork_id)
                 except ServiceError as exc:
-                    return self._record_failure(entry, f"the image was fetched but could not be prepared: {exc}")
+                    return self._record_failure(
+                        entry, f"the image was fetched but could not be prepared: {exc}", kind=FailureKind.NOT_PREPARED
+                    )
             # What the pass decides rather than this work: a pause, and a pass that
             # held the work's plugin back (`run` leaves that work exactly as it was).
             except _Paused, NotAskedThisPass:
@@ -900,15 +956,17 @@ class AcquisitionQueue:
                     artwork_id,
                     extra={"event": "acquisition.queue_unexpected", "artwork_id": artwork_id},
                 )
-                return self._record_failure(entry, f"an unexpected error: {type(exc).__name__}: {exc}")
+                return self._record_failure(
+                    entry, f"an unexpected error: {type(exc).__name__}: {exc}", kind=FailureKind.UNEXPECTED
+                )
             self._store.remove_queued_acquisition(artwork_id)
             return _Outcome.DONE
         finally:
             with self._state_lock:
                 self._fetching = None
 
-    def _fetch(self, entry: QueuedAcquisition) -> tuple[str, FetchOutcome | None, str | None] | None:
-        """Fetch the work's image; why it failed, what the fetch said and which plugin said it, or None once it holds one."""
+    def _fetch(self, entry: QueuedAcquisition) -> tuple[str, FetchOutcome | None, str | None, FailureKind | None] | None:
+        """Fetch the work's image; why it failed, what the fetch said, which plugin said it and its kind, or None once held."""
         try:
             result = self._acquisition.acquire(entry.artwork_id, source_id=entry.source_id)
         except DEPLOYMENT_FAULTS as exc:
@@ -918,16 +976,23 @@ class AcquisitionQueue:
         except ServiceError as exc:
             # A refusal about this work — no source, several and none primary, a
             # named source that went away — which a curator can act on. No
-            # fetch was made, so nothing classifies it: the schedule's.
-            return str(exc), None, None
+            # fetch was made, so no outcome classifies it: the schedule's, under
+            # the refusal's kind when it names one.
+            return str(exc), None, None, exc.kind if isinstance(exc, SourceRefused) else None
         if result.outcome is AcquisitionOutcome.FAILED:
-            return result.detail, result.fetch_outcome, result.plugin
+            return result.detail, result.fetch_outcome, result.plugin, result.failure_kind
         # Acquired, partial, or kept-held: every one leaves the work holding an
         # image, and a partial is one the owner chose to show rather than retry.
         return None
 
     def _record_failure(
-        self, entry: QueuedAcquisition, detail: str, outcome: FetchOutcome | None = None, plugin: str | None = None
+        self,
+        entry: QueuedAcquisition,
+        detail: str,
+        outcome: FetchOutcome | None = None,
+        plugin: str | None = None,
+        *,
+        kind: FailureKind | None = None,
     ) -> _Outcome:
         """Count one failure against the work, and say when it is tried again, by its outcome's rule.
 
@@ -948,7 +1013,19 @@ class AcquisitionQueue:
         the schedule are never given up, each scheduled one retried after an hour.
         """
         now = self._clock()
-        failed = replace(entry, detail=detail, outcome=outcome, plugin=plugin, failed_at=now, settled_qid=None)
+        # The kind only beside an outcome the schedule retries: a classified
+        # outcome is its own group, and a kind beside it would be a second
+        # grouping that could disagree with the first.
+        scheduled = outcome is None or RETRY_RULES[outcome] is RetryRule.SCHEDULE
+        failed = replace(
+            entry,
+            detail=detail,
+            outcome=outcome,
+            plugin=plugin,
+            failed_at=now,
+            settled_qid=None,
+            failure_kind=kind if scheduled else None,
+        )
         under_another_rule = entry.failures > 0 and retry_rule(entry) is not retry_rule(replace(failed, failures=1))
         failures = 1 if under_another_rule else entry.failures + 1
         failed = replace(failed, failures=failures)
@@ -976,6 +1053,7 @@ class AcquisitionQueue:
                     "artwork_id": entry.artwork_id,
                     "failures": failures,
                     "outcome": said,
+                    "failure_kind": None if failed.failure_kind is None else str(failed.failure_kind),
                     "rule": str(rule),
                 },
             )
@@ -992,6 +1070,7 @@ class AcquisitionQueue:
                 "artwork_id": entry.artwork_id,
                 "failures": failures,
                 "outcome": said,
+                "failure_kind": None if failed.failure_kind is None else str(failed.failure_kind),
                 "rule": str(rule),
             },
         )
@@ -1164,14 +1243,19 @@ def _entry(title: str, state: AcquisitionState, museum_of: Callable[[str], str])
 
     A classified fetch's cause is its outcome's words at its plugin
     (`OUTCOME_CAUSES`), whatever the holder's own words were, so one cause is
-    one group however each holder phrased it. The plugin's museum is
-    `museum_of`'s: the queue's own (`AcquisitionQueue._museum_of`).
+    one group however each holder phrased it; a scheduled failure's is its
+    kind's words at its plugin (`KIND_CAUSES`); a failure recorded before kinds
+    were keeps its own words, with the work's name taken out. The plugin's
+    museum is `museum_of`'s: the queue's own (`AcquisitionQueue._museum_of`).
     """
     artwork_id = state.artwork_id
     cause = None
     if state.phase in (AcquisitionPhase.FAILED, AcquisitionPhase.GAVE_UP):
         if state.outcome is not None and state.outcome in OUTCOME_CAUSES:
             cause = OUTCOME_CAUSES[state.outcome].format(museum=museum_of(state.plugin or "unnamed"))
+        elif state.failure_kind is not None:
+            source = _NO_PLUGIN_SOURCE if state.plugin is None else museum_of(state.plugin)
+            cause = f"{KIND_CAUSES[state.failure_kind].format(source=source)} {SCHEDULE_WORDS}"
         else:
             cause = _unnamed(state.detail, artwork_id, title) if state.detail else _NO_REASON
     detail = None if state.detail is None else _named(state.detail, artwork_id, title)
@@ -1183,6 +1267,8 @@ def _group(cause: str, entries: tuple[QueueEntry, ...]) -> FailureCause:
     first = entries[0].state
     if first.outcome is not None and first.outcome in OUTCOME_CAUSES:
         return FailureCause(cause=cause, entries=entries, outcome=first.outcome, plugin=first.plugin)
+    if first.failure_kind is not None:
+        return FailureCause(cause=cause, entries=entries, plugin=first.plugin, kind=first.failure_kind)
     return FailureCause(cause=cause, entries=entries)
 
 
@@ -1224,6 +1310,7 @@ def _state(
             outcome=queued.outcome,
             plugin=queued.plugin,
             failed_at=queued.failed_at,
+            failure_kind=queued.failure_kind,
         )
         if wait is _Wait.GIVEN_UP:
             return replace(failed, phase=AcquisitionPhase.GAVE_UP)
@@ -1300,11 +1387,13 @@ __all__ = [
     "ACQUISITION_QUEUE_THREAD_NAME",
     "GIVE_UP_AFTER",
     "IDLE_SECONDS",
+    "KIND_CAUSES",
     "NOT_ASKED_RECHECK_SECONDS",
     "OUTCOME_CAUSES",
     "PAUSED_RETRY_SECONDS",
     "RETRY_AFTER",
     "RETRY_RULES",
+    "SCHEDULE_WORDS",
     "AcquisitionPhase",
     "AcquisitionQueue",
     "AcquisitionState",

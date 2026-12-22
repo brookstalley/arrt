@@ -148,6 +148,7 @@ def _failure_cause(group: FailureCause, museum_of: Callable[[str], str]) -> Fail
         outcome=None if group.outcome is None else str(group.outcome),
         plugin=group.plugin,
         museum=None if group.plugin is None else museum_of(group.plugin),
+        kind=None if group.kind is None else str(group.kind),
     )
 
 

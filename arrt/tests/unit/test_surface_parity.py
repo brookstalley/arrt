@@ -555,6 +555,43 @@ def test_a_works_place_in_the_queue_agrees_value_for_value():
     assert (tool["outcome"], tool["plugin"], tool["failed_at"]) == ("unasked", "met", WHEN.isoformat())
 
 
+def test_a_failure_cause_agrees_value_for_value_for_each_way_it_is_grouped():
+    """`art_catalogue(action='failures')`'s rows are `FailureCauseOut`: grouped by outcome, by kind, or by words.
+
+    One group of each shape, every field it carries filled, so a formatter that
+    dropped the kind, or wrote a constant for it, fails here and not only one
+    that misnamed it.
+    """
+    from arrt.http.routes.acquisitions import _failure_cause
+    from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState, FailureCause, QueueEntry
+    from arrt.persistence.records import FailureKind, FetchOutcome
+
+    entry = QueueEntry(
+        title="Harbour at Dusk",
+        state=AcquisitionState(artwork_id="awk_1", phase=AcquisitionPhase.FAILED, failures=1, detail="HTTP 404"),
+        cause="unused",
+    )
+    groups = (
+        FailureCause(cause="unasked", entries=(entry,), outcome=FetchOutcome.UNASKED, plugin="met"),
+        FailureCause(cause="missing", entries=(entry, entry), plugin="artic", kind=FailureKind.HTTP_MISSING),
+        FailureCause(cause="reset.", entries=(entry,)),
+    )
+
+    def museum_of(plugin: str) -> str:
+        return f"the {plugin} museum"
+
+    answers = [bindings._failure_cause_fields(group, museum_of) for group in groups]
+
+    for group, tool in zip(groups, answers, strict=True):
+        check_parity("FailureCause", set(tool), _fields(http_models.FailureCauseOut))
+        assert tool == _failure_cause(group, museum_of).model_dump()
+    assert [(each["outcome"], each["kind"], each["museum"]) for each in answers] == [
+        ("unasked", None, "the met museum"),
+        (None, "http_missing", "the artic museum"),
+        (None, None, None),
+    ]
+
+
 def test_the_picture_store_readings_agree_value_for_value():
     """Status and `art_display(action='status')` state the store's size in the same names and numbers."""
     reading = PicturesReading(pictures_bytes=123_456_789, pictures_files=2_468, age_seconds=42.0, unreadable=3)

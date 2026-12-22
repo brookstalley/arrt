@@ -370,8 +370,8 @@ between planes.
 > | Event | Level | Says |
 > |---|---|---|
 > | `acquisition.queue_pass` | INFO | a pass finished: how many works were due, acquired, failed, given up on and waiting, and the pause it ended in if any. Logged on every pass, including one with nothing due |
-> | `acquisition.queue_failed` | INFO | one work's attempt failed; it names the try and when the next is due |
-> | `acquisition.queue_gave_up` | WARNING | a work failed its last try and waits for Retry |
+> | `acquisition.queue_failed` | INFO | one work's attempt failed; it names the try and when the next is due, and its `failure_kind` when the failure is the schedule's (below) |
+> | `acquisition.queue_gave_up` | WARNING | a work failed its last try and waits for Retry; `failure_kind` as above |
 > | `acquisition.queue_paused` | WARNING | a deployment fault (`DEPLOYMENT_FAULTS`) paused every fetch, naming the condition; Activity › Queue and the Work page show it with its remedy |
 > | `acquisition.queue_host_fault` | ERROR | a fault of the host's, met in the middle of one work (a full or read-only disk, `ENOSPC` or `EROFS`; or a `StorageFault`, which the store raises for a fault of the database itself, a lock another process holds included), with its traceback and the `condition` the pause is named by. The queue pauses and the work's failure count is left as it was, since the same fault would meet every work behind it. A locked database pauses it too, and the queue tries again after fifteen minutes or on the next wake |
 > | `acquisition.queue_unexpected` | ERROR | an error nothing anticipated, from one work's attempt, with its traceback; it counts as that work's failure |
@@ -736,7 +736,7 @@ was.
 
 | Event | Level | Says |
 |---|---|---|
-| `acquisition.failed` | INFO | a fetch failed with a classified outcome, naming `outcome` and `plugin` (`library/acquisition/service.py`) |
+| `acquisition.failed` | INFO | a fetch failed with a classified outcome, naming `outcome` and `plugin` (`library/acquisition/service.py`), and `failure_kind`, the kind of failure it was (`FailureKind`, `persistence/records.py`: `unreachable`, `http_missing`, `too_large`, `url_refused` and the rest), null for an outcome that classifies it alone. A count of one kind at one plugin over a day answers "is this museum down, or its links gone, or its images too large" without reading the words, which carry each work's address |
 | `acquisition.queue_failed`, `acquisition.queue_gave_up` | as above | now carry `outcome` and `rule`, the retry rule the outcome chose (`RETRY_RULES`, `library/acquisition/queue.py`) |
 | `image_pool.link_gone` | INFO | a source answered that every page the work's Wikidata item links at it is gone (interface 1.6), named apart from could-not-be-asked |
 | `image_pool.owed` | INFO | phase 2 stopped waiting for a source at the look's 30 s window; its answer is owed to the work's search record |

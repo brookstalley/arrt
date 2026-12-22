@@ -13,7 +13,7 @@ from typing import Final, Never
 
 import httpx
 
-from arrt.library.acquisition.direct import StreamOpener
+from arrt.library.acquisition.direct import HttpRefused, StreamOpener
 from arrt.library.acquisition.urls import check_fetchable
 from arrt.services.errors import ServiceError
 
@@ -77,7 +77,7 @@ def http_stream(user_agent: str, *, check: UrlCheck = check_fetchable) -> Stream
                         # fault: the caller records it against the source, which
                         # is where a 404 from a museum that reorganised its site
                         # belongs.
-                        raise ServiceError(f"the source answered HTTP {response.status_code}")
+                        raise HttpRefused(response.status_code)
                     yield response.iter_bytes(CHUNK_BYTES)
                     return
             raise ServiceError(f"the source redirected more than {MAX_REDIRECTS} times")

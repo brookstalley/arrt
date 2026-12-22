@@ -38,10 +38,12 @@ from arrt.library.acquisition.queue import (
     ACQUISITION_QUEUE_THREAD_NAME,
     GIVE_UP_AFTER,
     IDLE_SECONDS,
+    KIND_CAUSES,
     NOT_ASKED_RECHECK_SECONDS,
     OUTCOME_CAUSES,
     PAUSED_RETRY_SECONDS,
     RETRY_RULES,
+    SCHEDULE_WORDS,
     AcquisitionPhase,
     AcquisitionQueue,
     RetryRule,
@@ -59,6 +61,7 @@ from arrt.persistence.discovery_records import Verdict
 from arrt.persistence.errors import StorageFault
 from arrt.persistence.records import (
     AcquisitionMethod,
+    FailureKind,
     FetchOutcome,
     FetchStatus,
     MatColor,
@@ -352,8 +355,11 @@ class FakeAcquisition:
                 raise answer
             source = self.service.list_sources(artwork_id)[0]
             if isinstance(answer, tuple):
-                # A failed fetch that said something (`FetchOutcome`), in the holder's words, at a plugin.
-                said, detail, plugin = (*answer, "tate")[:3]
+                # A failed fetch that said something (`FetchOutcome`), in the holder's words, at a plugin
+                # ("tate" unless named), of a kind (`FailureKind`, none unless named).
+                said, detail, *rest = answer
+                plugin = rest[0] if rest else "tate"
+                kind = rest[1] if len(rest) > 1 else None
                 return AcquisitionResult(
                     artwork_id=artwork_id,
                     source_id=source.id,
@@ -361,6 +367,7 @@ class FakeAcquisition:
                     detail=detail,
                     fetch_outcome=said,
                     plugin=plugin,
+                    failure_kind=kind,
                 )
             if answer in (AcquisitionOutcome.ACQUIRED, AcquisitionOutcome.PARTIAL):
                 self.service.record_original(
@@ -1670,3 +1677,179 @@ def test_a_listing_names_each_plugins_museum_once_however_many_of_its_works_fail
     assert len(observed) == len(
         failed
     ), f"{len(observed)} readings of every plugin for one listing of {sum(failed.values())} failures"
+
+
+class TestFailuresGroupedByKind:
+    """A scheduled failure is grouped by its kind at its plugin, not by its words, which carry per-work detail."""
+
+    def test_two_works_failing_for_one_kind_with_different_detail_are_one_group(self, queue, work, fetcher):
+        first, second, elsewhere = work("Toward a Folded Map"), work("Harbour at Dusk"), work("A Third")
+        fetcher.answers = [
+            (
+                FetchOutcome.FAILED,
+                "the source raised HttpRefused: the source answered HTTP 404 for /iiif/1/full",
+                "tate",
+                FailureKind.HTTP_MISSING,
+            ),
+            (
+                FetchOutcome.FAILED,
+                "the source raised HttpRefused: the source answered HTTP 410 for /iiif/2/full",
+                "tate",
+                FailureKind.HTTP_MISSING,
+            ),
+            (FetchOutcome.FAILED, "the source raised HttpRefused: the source answered HTTP 404", "met", FailureKind.HTTP_MISSING),
+        ]
+
+        queue.run()
+        causes = queue.listing().causes
+
+        assert [(group.kind, group.plugin, group.outcome, len(group.entries)) for group in causes] == [
+            (FailureKind.HTTP_MISSING, "tate", None, 2),
+            (FailureKind.HTTP_MISSING, "met", None, 1),
+        ]
+        assert [entry.state.artwork_id for entry in causes[0].entries] == [first, second]
+        assert causes[1].entries[0].state.artwork_id == elsewhere
+        assert causes[0].cause == f"{KIND_CAUSES[FailureKind.HTTP_MISSING].format(source='tate')} {SCHEDULE_WORDS}"
+        # Each work still reads its own words, where its own page shows them.
+        assert {entry.state.detail for entry in causes[0].entries} == {
+            "the source raised HttpRefused: the source answered HTTP 404 for /iiif/1/full",
+            "the source raised HttpRefused: the source answered HTTP 410 for /iiif/2/full",
+        }
+
+    def test_two_kinds_at_one_plugin_are_two_groups(self, queue, work, fetcher):
+        work("One")
+        work("Two")
+        fetcher.answers = [
+            (FetchOutcome.FAILED, "the museum answered 500", "tate", FailureKind.HTTP_SERVER),
+            (FetchOutcome.FAILED, "the museum answered 500", "tate", FailureKind.UNREACHABLE),
+        ]
+
+        queue.run()
+
+        assert sorted(group.kind for group in queue.listing().causes) == [FailureKind.HTTP_SERVER, FailureKind.UNREACHABLE]
+
+    def test_a_kind_no_plugin_read_is_worded_as_its_source(self, queue, work, fetcher):
+        work("One")
+        fetcher.answers = [(FetchOutcome.FAILED, "the source returned no bytes", None, FailureKind.EMPTY)]
+
+        queue.run()
+        (group,) = queue.listing().causes
+
+        assert (group.kind, group.plugin) == (FailureKind.EMPTY, None)
+        assert group.cause == f"{KIND_CAUSES[FailureKind.EMPTY].format(source='its source')} {SCHEDULE_WORDS}"
+
+    def test_a_group_of_one_kind_is_retried_together(self, queue, work, fetcher):
+        work("One")
+        work("Two")
+        fetcher.answers = [
+            (FetchOutcome.FAILED, "reset at 12 kB", "tate", FailureKind.UNREACHABLE),
+            (FetchOutcome.FAILED, "reset at 40 kB", "tate", FailureKind.UNREACHABLE),
+        ]
+        queue.run()
+        (group,) = queue.listing().causes
+
+        assert queue.retry_cause(group.cause).retried == 2
+        assert queue.run().acquired == 2
+
+    def test_a_preparation_that_fails_in_two_wordings_is_one_group(self, store, service, work, fetcher, clock):
+        class Refusing:
+            said = iter(["the canvas would not encode at 4000 px", "the canvas would not encode at 6000 px"])
+
+            def prepare(self, artwork_id, *, force=False):
+                raise ServiceError(next(self.said))
+
+        work("One")
+        work("Two")
+        queue = AcquisitionQueue(store, service, fetcher, Refusing(), clock=clock)
+
+        queue.run()
+        (group,) = queue.listing().causes
+
+        assert group.kind is FailureKind.NOT_PREPARED
+        assert len(group.entries) == 2
+
+    def test_unexpected_errors_in_two_wordings_are_one_group(self, queue, work, fetcher):
+        work("One")
+        work("Two")
+        fetcher.answers = [RuntimeError("boom at row 12"), RuntimeError("boom at row 40")]
+
+        queue.run()
+        (group,) = queue.listing().causes
+
+        assert group.kind is FailureKind.UNEXPECTED
+        assert len(group.entries) == 2
+
+    def test_a_kind_beside_an_outcome_that_classifies_is_not_stored(self, queue, work, fetcher, store):
+        artwork_id = work("One")
+        fetcher.answers = [(FetchOutcome.UNASKED, "could not be asked", "tate", FailureKind.UNREACHABLE)]
+
+        queue.run()
+
+        assert store.get_queued_acquisition(artwork_id).failure_kind is None
+        (group,) = queue.listing().causes
+        assert (group.outcome, group.kind) == (FetchOutcome.UNASKED, None)
+
+    def test_the_kind_is_journalled_with_the_failure(self, queue, work, fetcher, caplog):
+        work("One")
+        fetcher.answers = [(FetchOutcome.FAILED, "reset", "tate", FailureKind.UNREACHABLE)]
+
+        with caplog.at_level(logging.INFO):
+            queue.run()
+
+        (failed,) = [record for record in caplog.records if getattr(record, "event", None) == "acquisition.queue_failed"]
+        assert failed.failure_kind == "unreachable"
+
+
+class TestSourceRefusalsGroupedByKind:
+    """Through the queue the container builds, over the real acquisition service, whose refusals name their kind."""
+
+    @staticmethod
+    def _without_a_primary(service, title, sources):
+        artwork = service.add_artwork(title=title)
+        for n in range(sources):
+            service.add_source(
+                artwork_id=artwork.id,
+                url=f"https://gallery.example.com/{artwork.id}/{n}.jpg",
+                provider="gallery_site",
+                source_class=SourceClass.CONTEMPORARY_WEB,
+                acquisition_method=AcquisitionMethod.DIRECT_HTTP,
+                rights_status=RightsStatus.UNKNOWN,
+            )
+        return artwork.id
+
+    def test_works_with_two_and_three_sources_and_none_primary_are_one_group(self, services, service):
+        self._without_a_primary(service, "One", 2)
+        self._without_a_primary(service, "Two", 3)
+
+        services.acquisition_queue.run()
+        (group,) = services.acquisition_queue.listing().causes
+
+        assert group.kind is FailureKind.NO_PRIMARY
+        assert {entry.state.detail for entry in group.entries} == {
+            "\u201cOne\u201d has 2 sources and none is primary; name one with source_id.",
+            "\u201cTwo\u201d has 3 sources and none is primary; name one with source_id.",
+        }
+
+
+class TestTheKindIsStored:
+    def test_a_kind_is_read_back_by_the_row_and_by_the_queue_s_list(self, store, work):
+        artwork_id = work("One")
+        store.set_queued_acquisition(
+            QueuedAcquisition(artwork_id=artwork_id, failures=1, detail="reset", failure_kind=FailureKind.UNREACHABLE)
+        )
+
+        assert store.get_queued_acquisition(artwork_id).failure_kind is FailureKind.UNREACHABLE
+        (listed,) = [each for each in store.works_to_acquire() if each.artwork_id == artwork_id]
+        assert listed.queued.failure_kind is FailureKind.UNREACHABLE
+
+    def test_a_kind_a_later_release_wrote_reads_as_none_and_groups_by_its_words(self, store, work, queue, settings):
+        artwork_id = work("One")
+        _fail(store, artwork_id, "a later cause")
+        connection = sqlite3.connect(settings.catalogue_path)
+        with connection:
+            connection.execute("UPDATE acquisition_queue SET failure_kind = 'from_a_later_release'")
+        connection.close()
+
+        assert store.get_queued_acquisition(artwork_id).failure_kind is None
+        (group,) = queue.listing().causes
+        assert (group.cause, group.kind) == ("a later cause", None)

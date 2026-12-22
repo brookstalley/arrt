@@ -50,7 +50,7 @@ from arrt.library.sources.loading import PluginFaulted, Route
 from arrt.library.sources.names import museum_name
 from arrt.library.sources.reading import FetchLocator, JpegTiles, LocatorKind
 from arrt.logs import scrub
-from arrt.persistence.records import AcquisitionMethod, FetchOutcome, FetchStatus, Source
+from arrt.persistence.records import AcquisitionMethod, FailureKind, FetchOutcome, FetchStatus, Source
 from arrt.services.errors import ServiceError
 
 log = logging.getLogger(__name__)
@@ -70,6 +70,18 @@ class SourcePluginUnavailable(RuntimeError):
     than a failed fetch, which would send whoever reads it to a museum that is
     fine. The message carries the plugin's own reason, which names the setting.
     """
+
+
+class SourceRefused(ServiceError):
+    """No source of the work could be chosen to fetch from: a refusal about the work, which `kind` names.
+
+    Raised rather than recorded, since no source was fetched to record it
+    against; the acquisition queue records it as the work's failure, under its kind.
+    """
+
+    def __init__(self, message: str, *, kind: FailureKind) -> None:
+        super().__init__(message)
+        self.kind = kind
 
 
 #: The conditions acquisition **raises for rather than records**, gathered so the
@@ -206,6 +218,9 @@ class AcquisitionResult:
     fetch_outcome: FetchOutcome = FetchOutcome.FAILED
     #: The source plugin whose reader answered, when one did.
     plugin: str | None = None
+    #: What kind of failure a failed attempt met (`FailureKind`), when it was one
+    #: the queue's schedule retries; what Activity › Queue groups it by.
+    failure_kind: FailureKind | None = None
 
     @property
     def acquired(self) -> bool:
@@ -356,7 +371,7 @@ class AcquisitionService:
             try:
                 url = check_fetchable(source.url, resolve=self._resolve)
             except UrlRefused as exc:
-                return self._record_failure(source, f"the source URL was refused: {exc}")
+                return self._record_failure(source, f"the source URL was refused: {exc}", kind=FailureKind.URL_REFUSED)
             return self._acquire_tiled(source, url=url, destination=destination)
         if source.acquisition_method is AcquisitionMethod.DIRECT_HTTP:
             # Checked here rather than before the dispatch, and the difference is
@@ -371,7 +386,7 @@ class AcquisitionService:
             try:
                 url = check_fetchable(source.url, resolve=self._resolve)
             except UrlRefused as exc:
-                return self._record_failure(source, f"the source URL was refused: {exc}")
+                return self._record_failure(source, f"the source URL was refused: {exc}", kind=FailureKind.URL_REFUSED)
             return self._acquire_direct(source, url=url, destination=destination)
         # `api` is a declared method with no producer: nothing in this deployment
         # records a source that carries it, because the one museum client in the
@@ -382,6 +397,7 @@ class AcquisitionService:
             source,
             f"no fetch path is built for acquisition_method={source.acquisition_method.value!r}; "
             "no source in this deployment records it",
+            kind=FailureKind.NO_FETCH_PATH,
         )
 
     def _acquire_read(
@@ -421,7 +437,11 @@ class AcquisitionService:
             url = check_fetchable(locator.url or "", resolve=self._resolve)
         except UrlRefused as exc:
             return self._record_failure(
-                source, f"the address the {museum} plugin read was refused: {exc}", FetchOutcome.FAILED, plugin
+                source,
+                f"the address the {museum} plugin read was refused: {exc}",
+                FetchOutcome.FAILED,
+                plugin,
+                kind=FailureKind.URL_REFUSED,
             )
         if url != source.url:
             # Logged because the fetch that follows is against an address no
@@ -479,7 +499,7 @@ class AcquisitionService:
         )
 
         if not result.usable:
-            return self._record_failure(source, result.detail)
+            return self._record_failure(source, result.detail, kind=result.kind)
 
         status = FetchStatus.OK if result.outcome is TileOutcome.COMPLETE else FetchStatus.PARTIAL_TILES
         recorded = self._record_success(
@@ -507,7 +527,7 @@ class AcquisitionService:
             max_bytes=self._settings.max_image_bytes,
         )
         if not result.usable:
-            return self._record_failure(source, result.detail)
+            return self._record_failure(source, result.detail, kind=result.kind)
         return self._record_success(
             source,
             staged=result.path,
@@ -597,7 +617,9 @@ class AcquisitionService:
             # real picture and a smaller one of it would be held.
             _discard(staged)
             return self._record_failure(
-                source, f"the fetched image has more pixels than this server decodes (more than {decodes_at_most()})"
+                source,
+                f"the fetched image has more pixels than this server decodes (more than {decodes_at_most()})",
+                kind=FailureKind.TOO_LARGE,
             )
         except Exception as exc:  # prawduct:allow prawduct/broad-except -- attacker-influenced bytes, reported not raised
             if isinstance(exc, OSError) and exc.errno in atomic.DISK_FAULT_ERRNOS:
@@ -631,10 +653,10 @@ class AcquisitionService:
                 exc_info=True,
             )
             _discard(staged)
-            return self._record_failure(source, f"the fetched bytes are not a readable image: {exc}")
+            return self._record_failure(source, f"the fetched bytes are not a readable image: {exc}", kind=FailureKind.UNREADABLE)
         if isinstance(bounded, str):
             _discard(staged)
-            return self._record_failure(source, bounded)
+            return self._record_failure(source, bounded, kind=FailureKind.TOO_LARGE)
         staged, header = bounded.staged, bounded.header
         width, height = header.width, header.height
         if bounded.reduced_from is not None:
@@ -760,7 +782,13 @@ class AcquisitionService:
         )
 
     def _record_failure(
-        self, source: Source, detail: str, outcome: FetchOutcome = FetchOutcome.FAILED, plugin: str | None = None
+        self,
+        source: Source,
+        detail: str,
+        outcome: FetchOutcome = FetchOutcome.FAILED,
+        plugin: str | None = None,
+        *,
+        kind: FailureKind | None = None,
     ) -> AcquisitionResult:
         # Scrubbed once, here, because every recorded failure passes through and
         # many carry a URL: one a plugin's reader answered, or its words about one.
@@ -775,7 +803,12 @@ class AcquisitionService:
             source.artwork_id,
             source.provider,
             detail,
-            extra={"event": "acquisition.failed", "outcome": str(outcome), "plugin": plugin},
+            extra={
+                "event": "acquisition.failed",
+                "outcome": str(outcome),
+                "plugin": plugin,
+                "failure_kind": None if kind is None else str(kind),
+            },
         )
         return AcquisitionResult(
             artwork_id=source.artwork_id,
@@ -784,6 +817,7 @@ class AcquisitionService:
             detail=detail,
             fetch_outcome=outcome,
             plugin=plugin,
+            failure_kind=kind,
         )
 
     def _select_source(self, artwork_id: str, *, source_id: str | None) -> Source:
@@ -792,12 +826,12 @@ class AcquisitionService:
             # No id in it: this sentence is stored as the work's last failure and
             # read on its Work page. The queue groups it with the older
             # "Artwork 'x' …" rows as one cause (`queue._unnamed`).
-            raise ServiceError("The work has no source to acquire from.")
+            raise SourceRefused("The work has no source to acquire from.", kind=FailureKind.NO_SOURCE)
         if source_id is not None:
             for source in sources:
                 if source.id == source_id:
                     return source
-            raise ServiceError(f"Source {source_id!r} does not belong to artwork {artwork_id!r}.")
+            raise SourceRefused(f"Source {source_id!r} does not belong to artwork {artwork_id!r}.", kind=FailureKind.NO_SOURCE)
         for source in sources:
             if source.is_primary:
                 return source
@@ -805,7 +839,10 @@ class AcquisitionService:
             # Not a guess: one source is the only source, so naming it changes
             # nothing a curator decided.
             return sources[0]
-        raise ServiceError(f"Artwork {artwork_id!r} has {len(sources)} sources and none is primary; name one with source_id.")
+        raise SourceRefused(
+            f"Artwork {artwork_id!r} has {len(sources)} sources and none is primary; name one with source_id.",
+            kind=FailureKind.NO_PRIMARY,
+        )
 
 
 def _read_failure(exc: ImageSearchFailure, museum: str) -> tuple[str, FetchOutcome]:
@@ -858,5 +895,6 @@ __all__ = [
     "AcquisitionService",
     "AcquisitionSettings",
     "NotEnoughSpace",
+    "SourceRefused",
     "remedy_for",
 ]

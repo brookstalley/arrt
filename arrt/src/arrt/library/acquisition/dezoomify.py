@@ -67,6 +67,7 @@ from typing import Final, Protocol
 
 from arrt import atomic
 from arrt.library.sources.reading import JpegTiles
+from arrt.persistence.records import FailureKind
 
 log = logging.getLogger(__name__)
 
@@ -114,6 +115,8 @@ class TileResult:
     tiles_fetched: int | None
     tiles_expected: int | None
     detail: str
+    #: What kind of failure it was (`FailureKind`), for one that holds no image.
+    kind: FailureKind | None = None
 
     @property
     def usable(self) -> bool:
@@ -249,6 +252,7 @@ def tile_fetch(
             tiles_fetched=None,
             tiles_expected=None,
             detail=f"the tile fetch did not finish within {timeout_seconds}s",
+            kind=FailureKind.TIMED_OUT,
         )
 
     messages = completed.stderr.decode("utf-8", errors="replace")
@@ -273,6 +277,7 @@ def tile_fetch(
             tiles_fetched=fetched,
             tiles_expected=expected,
             detail=_failure_detail(messages, completed.returncode),
+            kind=FailureKind.TILES_FAILED,
         )
 
     # The binary's bytes are on the disk before anything names them: the
