@@ -452,7 +452,7 @@ Panel geometry was briefly listed as a second shared value; it is not, because
 > capabilities flow up" (`re-architecture.md` § What is showing, and how it is
 > shown). The label mode (e-ink panel, caption in the mat, or none) is a wall
 > setting, chosen from what the Player reports. **Still open:** the caption mode,
-> Player work in wave 6+ (#217), which is exactly the "device drawing its label
+> Player work in wave 6+ (brookstalley/arrt-player#55), which is exactly the "device drawing its label
 > into the mat area" the `EPD_MARGIN_PX` note above anticipated.
 >
 > *(Wave 4g, 2026-10-10: built. The server holds no screen geometry. The Player

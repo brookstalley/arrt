@@ -70,6 +70,39 @@ _OFFSET = Param(
     minimum=0,
 )
 
+#: The listing's bounds, because the history is read through the same page
+#: check, and words of its own, because what it pages is events.
+_EVENT_LIMIT = Param(
+    name="limit",
+    type="integer",
+    description=f"How many events to return, 1 to {MAX_LIST_LIMIT}.",
+    minimum=1,
+    maximum=MAX_LIST_LIMIT,
+)
+
+_EVENT_OFFSET = Param(
+    name="offset",
+    type="integer",
+    description="How many events to skip, for paging back through the history.",
+    minimum=0,
+)
+
+#: `failures` pages causes, or one cause's works when given one, so its words say both.
+_FAILURE_LIMIT = Param(
+    name="limit",
+    type="integer",
+    description=f"How many causes to return, or with cause how many of its works, 1 to {MAX_LIST_LIMIT}.",
+    minimum=1,
+    maximum=MAX_LIST_LIMIT,
+)
+
+_FAILURE_OFFSET = Param(
+    name="offset",
+    type="integer",
+    description="How many causes to skip, or with cause how many of its works.",
+    minimum=0,
+)
+
 _SORT = Param(
     name="sort",
     type="string",
@@ -115,8 +148,8 @@ _FACET_PARAMS: Final = (
     _facet_param("palette", "Keep only works with these palette facets."),
 )
 
-#: One description for `artwork_id`, because every action's parameters flatten
-#: onto a single wire schema and only the first description survives.
+#: One description for `artwork_id` across the actions that act on one work, so
+#: the wire schema, which composes a clause per wording, says it once for them all.
 _ARTWORK_ID = Param(
     name="artwork_id",
     type="string",
@@ -127,8 +160,8 @@ _ARTWORK_ID = Param(
 _QID = Param(
     name="qid",
     type="string",
-    #: One description for every action taking it, because the wire schema
-    #: publishes only the first: the topic action takes an item and never 'none'.
+    #: One description for every action taking it, saying which of them also
+    #: take 'none'; the topic action takes an item and never 'none'.
     description=(
         "A Wikidata item id such as Q160149. set_work_qid and set_artist_qid also take 'none', "
         "to record that there is no item."
@@ -178,8 +211,7 @@ _FORCE = Param(
 )
 
 #: One description for `cause`, neutral between the action that takes it as a
-#: filter and the one that requires it, because the wire schema publishes only
-#: the first declaration of a name.
+#: filter and the one that requires it: both read it as the same words.
 _CAUSE_DESCRIPTION = "Why a group of fetches failed, exactly as action='failures' words it."
 _CAUSE_TO_LIST = Param(name="cause", type="string", description=_CAUSE_DESCRIPTION)
 _CAUSE_TO_RETRY = Param(name="cause", type="string", description=_CAUSE_DESCRIPTION, required=True)
@@ -354,7 +386,7 @@ ART_CATALOGUE: Final = ToolRecord(
             name="failures",
             description="List why fetches failed, one row per cause with how many, or one cause's works.",
             example="art_catalogue(action='failures')",
-            params=(_CAUSE_TO_LIST, _LIMIT, _OFFSET),
+            params=(_CAUSE_TO_LIST, _FAILURE_LIMIT, _FAILURE_OFFSET),
             tips=(
                 (
                     "As Activity › Queue lists them: a cause names no work, so thousands of works failing one way are "
@@ -526,8 +558,8 @@ ART_CATALOGUE: Final = ToolRecord(
                         "it off walls. Omit for every work; with wall_id, what both name."
                     ),
                 ),
-                _LIMIT,
-                _OFFSET,
+                _EVENT_LIMIT,
+                _EVENT_OFFSET,
             ),
             tips=(
                 (
@@ -592,17 +624,15 @@ ART_CATALOGUE: Final = ToolRecord(
     ),
 )
 
-#: One description for `run_id`, because every action's parameters are flattened
-#: onto a single wire schema and only the first description survives. This is the
-#: surface's first parameter that is required by some actions and optional to
-#: others, so a description written for either case would be published as though
-#: it governed both — telling a model that omitting `run_id` prices a new question
-#: on the four actions where omitting it is simply an error. What each action does
-#: with it belongs in that action's own description and tips, which `help` shows.
+#: One description for `run_id`, neutral between the actions that require it and
+#: the ones that take it optionally. It is the same id on every action, so one
+#: sentence says it, and a sentence about omitting it would be wrong on the four
+#: actions where omitting it is simply an error. What each action does with it
+#: belongs in that action's own description and tips, which `help` shows.
 _RUN_ID_DESCRIPTION = "A Get's id, as returned by action='start', action='get', action='resolve_images' or action='list_runs'."
 
-#: One description for every art_discovery action taking an item, because the
-#: wire schema publishes only the first declaration of a name.
+#: One description for every art_discovery action taking an item: it is the
+#: same kind of id on each, and the action says which item it names.
 _ITEM = Param(
     name="qid",
     type="string",
@@ -1392,11 +1422,10 @@ _THEME_ID = Param(
     required=True,
 )
 
-#: One description across `add` and `reorder`, because every action's parameters
-#: flatten onto a single wire schema and only the first description survives —
-#: which is why the two actions were made to mean the same thing by the word.
-#: They did not: an add wrote this number into a column as a sort key while a
-#: reorder had become an index, and one sentence could not say both.
+#: One description across `add` and `reorder`, because the two actions mean the
+#: same thing by the word. They once did not: an add wrote this number into a
+#: column as a sort key while a reorder had become an index, and one sentence
+#: could not say both.
 _POSITION = Param(
     name="position",
     type="integer",
@@ -1409,10 +1438,10 @@ _POSITION = Param(
     minimum=0,
 )
 
-#: One description across both tools, because every action's parameters flatten
-#: onto a single wire schema and only the first description survives. Required
-#: wherever it appears: an action that guessed the wall would be worse here than
-#: on the web surface, where at least a confirmation dialog could catch it.
+#: One description across both tools, because it is the same wall id on every
+#: action. Required wherever it appears: an action that guessed the wall would
+#: be worse here than on the web surface, where at least a confirmation dialog
+#: could catch it.
 _WALL_ID = Param(
     name="wall_id",
     type="string",
@@ -2302,11 +2331,9 @@ ART_PLAYERS: Final = ToolRecord(
     ),
 )
 
-#: Every action's parameters flatten onto one wire schema per tool, so a name
-#: that appears on two actions is described once — the first description is the
-#: one that survives. `kind` is a filter on `list` and the handle on `set`, which
-#: is why this description says what the field *is* rather than what one action
-#: does with it.
+#: `kind` is a filter on `list` and the handle on `set`, and this description
+#: says what the field *is* rather than what one action does with it, so the
+#: two share one sentence instead of each publishing its own.
 _TASTE_KIND_DESCRIPTION = (
     "What sort of thing a judgment is about. The same closed vocabulary a work's facets use, so that what "
     "the curator likes and what the Library holds can be matched at all."
@@ -2314,9 +2341,8 @@ _TASTE_KIND_DESCRIPTION = (
 _TASTE_KINDS: Final = tuple(str(kind) for kind in VocabularyKind)
 
 #: The required/optional pair the `run_id` parameters already model, and for the
-#: same reason: every action's parameters flatten onto one wire schema and only
-#: the first description survives, so the two share one that assumes neither
-#: arity. Which actions require it is in each action's own record.
+#: same reason: the two share one description that assumes neither arity.
+#: Which actions require it is in each action's own record.
 _TASTE_KIND = Param(name="kind", type="string", description=_TASTE_KIND_DESCRIPTION, choices=_TASTE_KINDS, required=True)
 _FILTER_KIND = Param(name="kind", type="string", description=_TASTE_KIND_DESCRIPTION, choices=_TASTE_KINDS)
 
@@ -2333,7 +2359,7 @@ _FILTER_SENTIMENT = Param(name="sentiment", type="string", description=_SENTIMEN
 #: rather than in the schema.** Narrowing the enum on `set` would be the cheaper
 #: guard and it is the wrong one twice over: the two actions would then declare
 #: `derivation` inconsistently — which the registry refuses at import, because a
-#: flattened wire schema can only publish one of them — and a caller reaching for
+#: flattened wire schema can publish only one valid set — and a caller reaching for
 #: `observed` would get "not a valid value" where what they need to be told is
 #: which path can honestly make that claim, and that it is not this one.
 _DERIVATION = Param(

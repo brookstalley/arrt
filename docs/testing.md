@@ -722,6 +722,26 @@ rows, and checks every row's expiry on each push to `main`.
 `tests/test_known_blocked.py`, `tests/test_judge_drift_probes.py` and
 `tests/test_check_drift_freshness.py` hold this at the repository root.
 
+**A museum that did not answer is not a museum that moved.** Each free drift job
+retries a probe once, after a minute, when it failed for a transport fault: the
+workflow passes pytest-rerunfailures `--reruns 1 --reruns-delay 60 --only-rerun
+'<pattern>'`, and the pattern is `TRANSPORT_FAULTS` in `judge_drift_probes.py` (a
+connect or read timeout, a failed name lookup, a dropped connection, an HTTP 5xx),
+which a test holds the workflow to. The flags are on the two jobs' command lines and
+in no `addopts`, so no other suite retries a test, and a run on a person's machine
+does not either. The plugin is in `arrt/pyproject.toml`'s `dev` group, which the
+jobs' `uv run` installs. A probe that passes on the retry is green, and the job's
+summary names it. A probe still red after the retry fails the job, because a host
+that stays gone is a finding; the judge reads the final attempt's own failure, and
+names the probe **unreachable** when only a transport fault failed it, apart from a
+probe whose assertion failed, which has moved or broken. A listed row excuses an
+unreachable probe like any other red one. A failing probe's message carries the
+refusing body where it can: the Art Institute's image-host probes print the host's
+status, content type and the start of its body, so a red says which refusal it was.
+The retry waits a minute per retried probe, which is why the jobs' time limits are
+longer than a clean run needs. `tests/test_judge_drift_probes.py` holds the reading
+of a retried report and the workflow's flags.
+
 **`llm_eval` is not in that workflow and is not meant to be.** It drives the
 surface with a real model, so it spends and it can reach the same goal by a
 different route next time; a non-deterministic check on a schedule either flakes
@@ -772,7 +792,12 @@ hand** — `cd arrt && uv run python tools/mat_masters.py ../all.json`. The
 corpus's colours are in the repo but the paintings are the operator's masters, so
 every test here uses synthetic flats, which have no cluster competition and no
 pale regions; a near-white mat over a Mondrian shipped green for exactly that.
-Needs `ART_ROOT`, spends nothing, writes nothing.
+Needs `ART_ROOT` and spends nothing. It writes nothing durable: the catalogue is opened
+read-only, and the re-encoded copies the stability half makes go into a temporary
+directory it removes when the run ends (`--scratch DIR` keeps them). It prints the works
+with no master on disk, by name, before anything else, because every figure after that is
+about fewer paintings than the catalogue holds. `tests/unit/test_mat_masters.py` runs it
+over a catalogue the server's own store builds, so a renamed column fails that test.
 
 **A green suite says nothing about a branch no test reaches.** Before believing
 new branches are covered, break them on purpose:

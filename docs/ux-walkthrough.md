@@ -51,10 +51,13 @@ so one never ends it.
 
 **It cannot write.** The harness aborts every request that is not `GET` or
 `HEAD` and lists what it refused, which is what makes pointing it at the real
-library safe — and what lets it click. Much of this client navigates by buttons
-that call the router rather than by links, so on each page the harness clicks a
+library safe — and what lets it click. This client navigates by links (`information-architecture.md`
+§ Direction: "Navigation is a link; an act is a button"), so on each page the harness clicks a
 sample of buttons (up to `--clicks-per-page`, 30 by default, and as many of each
-kind as `--per-screen`, two by default) and keeps those that change the address.
+kind as `--per-screen`, two by default) to catch a regression of that rule and to
+exercise the write guard, and keeps those that change the address. A screen reached
+only by such a click is a finding against the rule, listed as "Reached only by a
+button, never a link".
 `--clicks-per-page 0` follows links only and clicks nothing.
 **A few states are walked whatever `--per-screen` says** (`NAMED_STATES` in
 `arrt/tools/ux_walk.py`, audit wave 2b): History for one work, Walls at one wall,

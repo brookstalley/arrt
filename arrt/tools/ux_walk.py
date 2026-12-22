@@ -9,11 +9,14 @@ side by side.
 
 **It cannot write.** Every request that is not `GET` or `HEAD` is aborted before
 it leaves the browser and listed in the inventory. That is what makes it safe to
-point at the real library, and what lets it click: much of this client
-navigates by buttons that call the router rather than by links, so on each page
-it clicks a sample of buttons (`--clicks-per-page`) and keeps the ones that
-change the address. A write a click attempts is refused and tagged with the
-button; a write a page attempts merely by being viewed is listed apart.
+point at the real library, and what lets it click: this client navigates by links
+(`information-architecture.md` § Direction: "Navigation is a link; an act is a
+button"), so on each page it clicks a sample of buttons (`--clicks-per-page`) to
+catch a regression of that rule and to see what a button's write is refused as.
+A button that changes the address is kept, and a screen reached only that way is
+listed as a finding against the rule. A write a click attempts is refused and
+tagged with the button; a write a page attempts merely by being viewed is listed
+apart.
 A `GET` is not free of effects on the server: a thumbnail is made on first ask,
 and a not-held work's page asks the image sources what they offer, which sends
 requests out to museums. None of that writes anything a curator owns.

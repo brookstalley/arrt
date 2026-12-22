@@ -14,7 +14,7 @@ the binding between the two lives in `bindings.py`.
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Final
 
 #: Claude Code truncates a tool description at 2 KB. Past that the action menu
@@ -198,33 +198,20 @@ class ToolRecord:
         """Refuse a registry where one parameter name means two things.
 
         Every action's parameters are flattened onto a single wire schema, so
-        two actions declaring `limit` as an integer and a string would produce
-        a schema that lies about one of them. Caught at import because the
-        alternative is a client discovering it.
+        two actions declaring `limit` as an integer and a string, or with
+        different maxima, would produce a schema that lies about one of them
+        while per-action validation quietly enforced the other. Everything a
+        declaration publishes but its description must agree; the descriptions
+        may differ, because the published one is composed from all of them.
+        Caught at import because the alternative is a client discovering it.
         """
-        declared: dict[str, Param] = {}
-        for action in self._by_name.values():
-            for param in action.params:
-                previous = declared.get(param.name)
-                if previous is None:
-                    declared[param.name] = param
-                    continue
-                # Bounds are compared alongside type and choices because
-                # `all_params()` publishes the first declaration it sees. Two
-                # actions declaring `limit` with different maxima would ship a
-                # schema stating one action's ceiling as if it governed both,
-                # while per-action validation quietly enforced the other.
-                if (previous.type, previous.choices, previous.minimum, previous.maximum, previous.items) != (
-                    param.type,
-                    param.choices,
-                    param.minimum,
-                    param.maximum,
-                    param.items,
-                ):
+        for name, declarations in self.declarations().items():
+            (first_action, first), *rest = declarations
+            for action_name, param in rest:
+                if _constraints(param) != _constraints(first):
                     raise RegistryError(
-                        f"{self.name} declares {param.name!r} inconsistently: "
-                        f"{previous.type}[{previous.items}]/{previous.choices}/{previous.minimum}-{previous.maximum} then "
-                        f"{param.type}[{param.items}]/{param.choices}/{param.minimum}-{param.maximum}."
+                        f"{self.name} declares {name!r} inconsistently: "
+                        f"{first_action!r} as {_constraints(first)} and {action_name!r} as {_constraints(param)}."
                     )
 
     @property
@@ -239,13 +226,53 @@ class ToolRecord:
     def action(self, name: str) -> Action | None:
         return self._by_name.get(name)
 
-    def all_params(self) -> tuple[Param, ...]:
-        """Every parameter any action takes, each named once."""
-        flattened: dict[str, Param] = {}
+    def declarations(self) -> dict[str, list[tuple[str, Param]]]:
+        """Each parameter name, with every action that declares it and how, in declaration order."""
+        declared: dict[str, list[tuple[str, Param]]] = {}
         for action in self._by_name.values():
             for param in action.params:
-                flattened.setdefault(param.name, param)
-        return tuple(flattened.values())
+                declared.setdefault(param.name, []).append((action.name, param))
+        return declared
+
+    def all_params(self) -> tuple[Param, ...]:
+        """Every parameter any action takes, each named once, as the wire schema publishes it.
+
+        The constraints are the first declaration's, which `_check_params_agree`
+        holds every other declaration to. The description is composed from
+        every action's, so a name two actions use for different things says
+        both, rather than one action's meaning standing for the other's.
+        """
+        return tuple(
+            replace(declarations[0][1], description=_composed_description(declarations))
+            for declarations in self.declarations().values()
+        )
+
+
+def _constraints(param: Param) -> dict[str, object]:
+    """What a declaration publishes apart from its description: what every declaration of the name must agree on."""
+    return {key: value for key, value in param.json_schema().items() if key != "description"}
+
+
+def _composed_description(declarations: Sequence[tuple[str, Param]]) -> str:
+    """One description for a name, saying what each action means by it.
+
+    Actions are grouped by wording, so ten actions that share one sentence and
+    one that words it differently give two clauses, not eleven; a name every
+    action words alike keeps its sentence unchanged.
+    """
+    wordings: dict[str, list[str]] = {}
+    for action_name, param in declarations:
+        wordings.setdefault(param.description, []).append(action_name)
+    if len(wordings) == 1:
+        return next(iter(wordings))
+    return " ".join(f"For action={_alternatives(names)}: {text}" for text, names in wordings.items())
+
+
+def _alternatives(names: Sequence[str]) -> str:
+    quoted = [f"{name!r}" for name in names]
+    if len(quoted) == 1:
+        return quoted[0]
+    return f"{', '.join(quoted[:-1])} or {quoted[-1]}"
 
 
 def description(tool: ToolRecord) -> str:

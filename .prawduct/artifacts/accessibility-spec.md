@@ -67,16 +67,17 @@ decision to record rather than something to sync the prose to.
 
    **Status:** in-transition. The panel conforms as built. No caption surface
    exists yet, and the norm binds the Player chunk that builds one. **Tracking
-   ref:** #217 (caption mode for a wall with no panel, filed 2026-10-05), under
+   ref:** brookstalley/arrt-player#55 (caption mode for a wall with no panel; filed here as #217 on 2026-10-05
+   and moved to the Player's repository on 2026-12-22, because the caption is the Player's to draw), under
    `re-architecture.md` § Player outputs (wave 6+). Since 2026-10-02 an HDMI wall
    shows no label at all, which conforms but brings the caption surface nearer. **Retroactivity:**
    none needed: the only built surface already conforms.
 
    **Stopgap:** recorded 2026-11-18, expires 2027-01-17. `[DECISION: the transition
-   stands still while #217 waits on design, and no caption surface is built in the
+   stands still while caption mode (then #217, now brookstalley/arrt-player#55) waits on design, and no caption surface is built in the
    meantime | the norm's why, a reader at standing distance, is not at risk while
    no surface but the conforming panel exists; the risk is a caption built without
-   the floor, and this bound brings #217 back before anyone is likely to build one |
+   the floor, and this bound brings caption mode back before anyone is likely to build one |
    the owner ruled on 2026-11-18 (owner-rulings.md); user can veto/override]`
 2. **WCAG 2.1 AA on the curation browser, and colour is never the sole carrier of
    state.** Ratified; the decision it implements is
@@ -1069,7 +1070,7 @@ display without a panel must not read as a broken one.
 > **Landed (wave 4g, 2026-10-10).** The television's geometry left the catalogue:
 > the `tv_display` rendition is gone, the server reads no `TV_PANEL_*`, and each
 > Player composes its own mat. **Still open:** a caption in the mat, which the
-> mat's sizing has to serve, is #217 (Player work, wave 6+).
+> mat's sizing has to serve, is brookstalley/arrt-player#55 (Player work, wave 6+).
 
 ### The panel has no brightness control, and that is why the rest of this matters
 
