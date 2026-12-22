@@ -175,6 +175,70 @@ class FetchOutcome(StrEnum):
             return None
 
 
+class FailureKind(StrEnum):
+    """What kind of failure a fetch or a preparation met, beside the words it gave: what Activity › Queue groups by.
+
+    **Display grouping only.** It never decides when a work is tried again: every
+    failure that carries one is on the queue's schedule (`FetchOutcome.FAILED`, or
+    a failure that was no fetch's), and `queue.RETRY_RULES` reads the outcome
+    alone. So a kind can be added, merged or reworded without a retry rule, and a
+    work's own sentence (`detail`) still says what happened to it. It exists
+    because that sentence carries per-work detail (an address, a size, an
+    exception's words), so grouping by it gave one group per work.
+
+    - `UNREACHABLE`: the source could not be reached, or the download stalled
+      or was cut off.
+    - `HTTP_REFUSED`, `HTTP_MISSING`, `HTTP_SERVER`: the holder answered with an
+      HTTP error: a refusal (a 4xx other than the two below), nothing there (404,
+      410), or a failure of its own (5xx).
+    - `TOO_LARGE`: more bytes than the byte ceiling, an image over the pixel
+      ceiling that cannot be reduced to it, or more pixels than the server decodes.
+    - `EMPTY`: the answer had no bytes.
+    - `UNREADABLE`: bytes arrived and are no image this server reads.
+    - `URL_REFUSED`: the fetch policy refused the address before it was fetched.
+    - `TILES_FAILED`, `TIMED_OUT`: a tiled fetch wrote no image, or did not end
+      in the time allowed.
+    - `NO_FETCH_PATH`: the source names a way of fetching that nothing builds.
+    - `NO_SOURCE`, `NO_PRIMARY`: no source to fetch from (or the one named is not
+      the work's), or several and none primary.
+    - `NOT_PREPARED`: the image was fetched and its preparation refused.
+    - `UNEXPECTED`: an error nothing anticipated, counted against the work.
+    """
+
+    UNREACHABLE = "unreachable"
+    HTTP_REFUSED = "http_refused"
+    HTTP_MISSING = "http_missing"
+    HTTP_SERVER = "http_server"
+    TOO_LARGE = "too_large"
+    EMPTY = "empty"
+    UNREADABLE = "unreadable"
+    URL_REFUSED = "url_refused"
+    TILES_FAILED = "tiles_failed"
+    TIMED_OUT = "timed_out"
+    NO_FETCH_PATH = "no_fetch_path"
+    NO_SOURCE = "no_source"
+    NO_PRIMARY = "no_primary"
+    NOT_PREPARED = "not_prepared"
+    UNEXPECTED = "unexpected"
+
+    @classmethod
+    def read(cls, value: object) -> FailureKind | None:
+        """A stored kind, or `None` for one this release does not know, which groups by its words as before.
+
+        Lenient for `FetchOutcome.read`'s reason: a later release may add a kind,
+        and a rollback to this one then meets it. A value that is not text is
+        refused.
+        """
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise TypeError(f"A stored failure kind is text, not {value!r}.")
+        try:
+            return cls(value)
+        except ValueError:
+            return None
+
+
 #: Every outcome's coarse status. Built whole and checked at import: an outcome
 #: added without one fails here, by name, rather than reading as a default.
 _COARSE_STATUS: dict[FetchOutcome, FetchStatus] = {
@@ -519,6 +583,12 @@ class QueuedAcquisition:
     #: included. Null for a work that has not failed since its last Retry, and
     #: for a failure recorded before this was (not recorded, never guessed).
     failed_at: datetime | None = None
+    #: What kind of failure the last one was (`FailureKind`), when it was one
+    #: the schedule retries: what Activity › Queue groups it under, beside its
+    #: plugin. Null for a failure whose outcome is classified (its outcome
+    #: groups it), and for one recorded before kinds were, which groups by its
+    #: own words. Never read by a retry rule.
+    failure_kind: FailureKind | None = None
 
 
 @dataclass(frozen=True, slots=True)

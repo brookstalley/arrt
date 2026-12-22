@@ -778,12 +778,20 @@ class FailureCauseOut(BaseModel):
     failed: int
     gave_up: int
     #: When the cause is what one plugin's fetches said, that outcome and the
-    #: plugin, and the museum it answers for; all null for a cause grouped by
-    #: its own words. Works whose fetches said one thing at one plugin share a
-    #: cause however the holder worded each.
+    #: plugin, and the museum it answers for. Works whose fetches said one thing
+    #: at one plugin share a cause however the holder worded each.
     outcome: str | None
+    #: The plugin and its museum: beside `outcome`, or beside `kind` when a
+    #: plugin read the source; null for a cause no plugin answered.
     plugin: str | None
     museum: str | None
+    #: When the cause is a kind of failure the schedule retries (`FailureKind`:
+    #: `unreachable`, `http_missing`, `too_large`, `not_prepared` and so on),
+    #: that kind, with `outcome` null: works that failed for one kind at one
+    #: plugin share a cause whatever per-work detail each one's words carry.
+    #: `outcome` and `kind` are both null for a cause grouped by its own words,
+    #: a failure recorded before kinds were.
+    kind: str | None
 
 
 class FailureCausesOut(BaseModel):

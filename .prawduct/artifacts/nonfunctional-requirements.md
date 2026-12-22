@@ -191,6 +191,20 @@ latency numbers in the product, and they are inherited, not chosen.
 > label timings above carry over unchanged, and apply to a caption in the mat as
 > well as to the e-ink panel.
 
+**What one acquisition may decode is bounded by the pixel ceiling.** An original is
+held at most `TILE_MAX_PIXELS` (8,192) per side from either fetch route: a tiled
+fetch assembles no more, a direct JPEG over it is reduced at ingest (decoded at a
+reduced DCT scale with twice the fitted size in hand), and any other format over
+it is refused, since reducing it would decode it whole. The entry point sets
+Pillow's guard for the whole process to four times the ceiling's area, about 268
+million pixels (`imaging.bound_decodes`), above Pillow's default of about 179
+million so every original held before this bound still opens; an image over it is
+refused as too large before it is decoded. The worst decode is an over-ceiling JPEG
+just under that limit that no DCT scale reduces, about 0.8 GB in RGB, inside the
+container's `mem_limit` of 3 GB. Originals held above the ceiling before it bounded
+direct fetches are left as they are, so a non-JPEG one still decodes at full size
+when its master is made.
+
 ## Scalability and Capacity
 
 **Scale is explicitly not a goal.** One household, one TV, one curator, one

@@ -128,6 +128,18 @@ in `library/acquisition/urls.py`, the size bounds, the tile cache). So a plugin
 author gets the address checks and the read bounds without having to remember
 them.
 
+**A direct locator is asked for whole, and the ceiling is applied after it
+arrives: a known bandwidth cost.** Arrt holds an original at most `TILE_MAX_PIXELS`
+per side from either route, reducing an over-ceiling JPEG at ingest and refusing
+any other format over it (`AcquisitionService._bounded`). A reader that answers
+`full/max` for a large IIIF original (the Getty, Yale and the Rijksmuseum allow up
+to 30,000 or 16,384 px per side) therefore costs the whole download before it is
+reduced, and one over four times the ceiling's area is refused as too large
+rather than held. Asking the image service for a bounded size instead (`w,` or
+`,h`, under any declared `maxArea`), passed to readers through `SourceContext`,
+is not built: it needs each museum measured answering a bounded request, and is
+worth revisiting if a fetch is seen near the byte ceiling.
+
 ### What a finder or reader must report
 
 The `FoundImage` rules hold unchanged for every plugin:

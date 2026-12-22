@@ -30,6 +30,7 @@ from arrt.library.heresay.wiring import registry_transport, tap_over
 from arrt.library.registry import Registry
 from arrt.library.registry.remembering import RememberingRegistry
 from arrt.library.registry.wikidata import INTERACTIVE_TIMEOUT_SECONDS, WikidataRegistry
+from arrt.library.services.imaging import bound_decodes, decodes_at_most
 from arrt.library.services.thumbnails import ThumbnailSettings
 from arrt.library.sources import SourceContext
 from arrt.library.sources.loading import SourceRoster, environment_of, load_sources
@@ -339,12 +340,18 @@ def main(argv: Sequence[str] = ()) -> None:
     # PATH at call time, and a deployment missing it fails every tiled fetch at
     # once — a state worth reading at startup rather than discovering per work.
     tile_binary = shutil.which(settings.tile_binary)
+    # Before anything decodes an image: Pillow's guard is read by every decode in
+    # the process, so it is set here, once, from the ceiling both fetch routes
+    # hold originals to (`imaging.bound_decodes`), and logged beside it.
+    bound_decodes(settings.tile_max_pixels)
     log.info(
-        "acquisition originals=%s tile_cache=%s tile_binary=%s min_free=%.1fGiB",
+        "acquisition originals=%s tile_cache=%s tile_binary=%s min_free=%.1fGiB max_side=%dpx decode_limit=%spx",
         settings.originals_path,
         settings.tile_cache_path,
         tile_binary or f"MISSING ({settings.tile_binary} is not on PATH; tiled acquisition will refuse)",
         settings.min_free_bytes / (1024**3),
+        settings.tile_max_pixels,
+        decodes_at_most(),
     )
 
     # Which model chooses mat colours, and where the composed canvases go. Worth

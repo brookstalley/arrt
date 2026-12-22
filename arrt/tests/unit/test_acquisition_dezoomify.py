@@ -9,9 +9,11 @@ have.
 
 import errno
 import json
+import logging
 import os
+import shutil
 import stat
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -20,12 +22,16 @@ from arrt import atomic
 from arrt import clock as ambient
 from arrt.library.acquisition.dezoomify import (
     JPEG_TILES_NAME,
+    TILE_CACHE_MAX_AGE,
     DezoomifyUnavailable,
+    TileCacheSweep,
     TileOutcome,
     reclaim_tile_cache,
+    sweep_tile_cache,
     tile_fetch,
 )
 from arrt.library.sources.reading import JpegTiles
+from arrt.persistence.records import FailureKind
 
 ARGV_DUMP = "argv.json"
 
@@ -284,6 +290,7 @@ class TestClassification:
         result = _run(tmp_path, script)
         assert result.outcome is TileOutcome.FAILED
         assert not result.usable
+        assert result.kind is FailureKind.TILES_FAILED
 
     def test_the_zero_byte_file_is_removed_not_left_to_be_found(self, tmp_path):
         script = _fake_binary(tmp_path, ZERO_BYTE_THEN_FAIL)
@@ -390,6 +397,7 @@ class TestClassification:
         result = _run(tmp_path, script, timeout_seconds=1)
         assert result.outcome is TileOutcome.FAILED
         assert "did not finish" in result.detail
+        assert result.kind is FailureKind.TIMED_OUT
 
 
 class TestTheTileCache:
@@ -419,6 +427,78 @@ class TestTheTileCache:
 
     def test_reclaiming_a_cache_that_is_already_gone_is_not_an_error(self, tmp_path):
         reclaim_tile_cache(tmp_path / "never-existed")
+
+
+#: The instant a sweep is judged at; each cached file's time is set against it.
+_SWEPT_AT = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
+
+
+def _cached(cache, name, *, age, sizes=(100,)):
+    """One source's cached tiles under `cache/name`, the newest `age` before `_SWEPT_AT` and the rest a year older."""
+    directory = cache / name
+    directory.mkdir(parents=True)
+    for number, size in enumerate(sizes):
+        tile = directory / f"tile-{number}.png"
+        tile.write_bytes(b"x" * size)
+        when = (_SWEPT_AT - age - (timedelta(days=365) if number else timedelta())).timestamp()
+        os.utime(tile, (when, when))
+    # The directory itself as old as its oldest tile: its age is read from what it holds.
+    old = (_SWEPT_AT - timedelta(days=400)).timestamp()
+    os.utime(directory, (old, old))
+    return directory
+
+
+class TestSweepingTheTileCache:
+    def test_a_source_kept_and_changed_within_the_week_stays_and_everything_else_goes(self, tmp_path):
+        cache = tmp_path / "tile-cache"
+        fresh = _cached(cache, "kept-and-fresh", age=timedelta(days=6, hours=23), sizes=(100, 50))
+        stale = _cached(cache, "kept-and-stale", age=timedelta(days=7, hours=1))
+        unwanted = _cached(cache, "not-kept", age=timedelta(hours=1), sizes=(30,))
+        stray = cache / "a-stray-file"
+        stray.write_bytes(b"x" * 7)
+
+        swept = sweep_tile_cache(cache, keep={"kept-and-fresh", "kept-and-stale"}.__contains__, now=_SWEPT_AT)
+
+        assert fresh.is_dir()
+        assert [path.exists() for path in (stale, unwanted, stray)] == [False, False, False]
+        assert swept == TileCacheSweep(kept=1, kept_bytes=150, removed=3, removed_bytes=100 + 30 + 7)
+
+    def test_a_directory_s_age_is_its_newest_tile_s_not_its_own(self, tmp_path):
+        cache = tmp_path / "tile-cache"
+        directory = _cached(cache, "source", age=timedelta(hours=1), sizes=(10, 10, 10))
+
+        sweep_tile_cache(cache, keep=lambda _name: True, now=_SWEPT_AT)
+
+        assert directory.is_dir()
+
+    def test_the_week_is_the_age_limit_by_default(self):
+        assert timedelta(hours=1) + timedelta(days=1) + timedelta(days=3) < TILE_CACHE_MAX_AGE == timedelta(days=7)
+
+    def test_a_cache_that_was_never_made_is_an_empty_sweep(self, tmp_path):
+        assert sweep_tile_cache(tmp_path / "never-made", keep=lambda _name: True, now=_SWEPT_AT) == TileCacheSweep()
+
+    def test_one_directory_that_cannot_be_removed_is_counted_and_logged_and_the_rest_are_swept(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        cache = tmp_path / "tile-cache"
+        stuck = _cached(cache, "a-stuck", age=timedelta(hours=1))
+        loose = _cached(cache, "b-loose", age=timedelta(hours=1))
+        real_rmtree = shutil.rmtree
+
+        def rmtree(path, *args, **kwargs):
+            if Path(path) == stuck:
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            real_rmtree(path, *args, **kwargs)
+
+        monkeypatch.setattr(shutil, "rmtree", rmtree)
+
+        with caplog.at_level(logging.WARNING):
+            swept = sweep_tile_cache(cache, keep=lambda _name: False, now=_SWEPT_AT)
+
+        assert (stuck.is_dir(), loose.exists()) == (True, False)
+        assert (swept.removed, swept.unremovable) == (1, 1)
+        (said,) = [record for record in caplog.records if getattr(record, "event", None) == "acquisition.tile_cache_unremovable"]
+        assert (said.entry, said.errno) == ("a-stuck", errno.EACCES)
 
 
 @_RUNS_THE_CHILD

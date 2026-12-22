@@ -390,7 +390,8 @@ ART_CATALOGUE: Final = ToolRecord(
             tips=(
                 (
                     "As Activity › Queue lists them: a cause names no work, so thousands of works failing one way are "
-                    "one row. outcome, plugin and museum are set when the cause is what one plugin's fetches said."
+                    "one row. outcome, plugin and museum are set when the cause is what one plugin's fetches said; kind "
+                    "(with plugin and museum when a plugin read the source) when it is one kind of failure."
                 ),
                 (
                     "Omit cause for every cause, the largest first; give one, exactly as a row words it, for that "

@@ -23,7 +23,7 @@ from arrt.persistence import backup
 from arrt.persistence.catalogue import WorkQuery
 from arrt.persistence.discovery_records import Verdict
 from arrt.persistence.file import open_configured_catalogue, this_release
-from arrt.persistence.records import ArtworkStatus, RenditionKind, Wall
+from arrt.persistence.records import ArtworkStatus, FailureKind, QueuedAcquisition, RenditionKind, Wall
 from arrt.persistence.sqlite import SqliteCatalogue
 from arrt.persistence.sqlite_discovery import SqliteDiscovery
 
@@ -172,6 +172,16 @@ def _the_discovery_kept(discovery):
     assert {record.id for record in discovery.list_spend_records()} == {"spend-discovery", "spend-conversation"}
 
 
+def _the_queue_records_a_failure_s_kind(catalogue):
+    """The queue's table is widened to what today's release records of a failure: its kind."""
+    catalogue.set_queued_acquisition(
+        QueuedAcquisition(artwork_id="work-automat", failures=1, detail="reset", failure_kind=FailureKind.UNREACHABLE)
+    )
+    queued = catalogue.get_queued_acquisition("work-automat")
+    assert queued is not None, "the queue row was not written"
+    assert queued.failure_kind is FailureKind.UNREACHABLE
+
+
 def test_a_catalogue_a_past_release_left_opens_on_today_s_shape_holding_the_household(tmp_path, load_release, release):
     path, settings = _open(load_release, tmp_path, release)
 
@@ -228,6 +238,7 @@ def test_a_catalogue_a_past_release_left_opens_on_today_s_shape_holding_the_hous
 
         _the_hall_s_player_kept(catalogue, walls["wall-main"])
         _the_discovery_kept(discovery)
+        _the_queue_records_a_failure_s_kind(catalogue)
     finally:
         store.close()
 

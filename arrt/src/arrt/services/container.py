@@ -650,6 +650,13 @@ class Services:
         # And every work with a master but no palette read by today's rule: free,
         # read from the master by the same `prepare`.
         self.acquisition_queue.owe_palettes()
+        # And every work whose image or master the rows name and the disk lacks,
+        # which a catalogue restored without its image tree leaves: the queue
+        # fetches the image again and remakes the master.
+        self.acquisition_queue.owe_missing_files()
+        # And the tile cache loses the tiles of every source the queue will not
+        # fetch from again on its own, before the queue's thread starts writing.
+        self.acquisition_queue.sweep_tile_cache()
         # Before the walls, and outside their `OSError` guard: it writes no
         # manifest, only the catalogue, and a failure here is one to see.
         self.display.catch_up_offers()

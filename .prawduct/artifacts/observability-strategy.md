@@ -275,6 +275,22 @@ between planes.
 > | `acquisition.source_read` | a plugin's reader turned a source's URL into what to fetch, naming the plugin, the recorded URL, the URL actually fetched, and whether it was tiles or a direct image |
 > | `acquisition.unclaimed` | a source was fetched as recorded because no installed plugin claims its URL. Ordinary for a 2024 seed row or a Commons image URL; the line that traces a source whose plugin was uninstalled, since nothing else can tell that case apart |
 > | `acquisition.deployment_fault` | acquisition refused before it started for a reason no source is at fault for — a full disk, a missing binary, a source whose plugin is installed and not loaded (`SourcePluginUnavailable`). **At ERROR, and for these three conditions it is the only journal signal there is**: unlike a failed fetch, which is recorded against the source and readable afterwards, these reach the caller as a refusal the tool boundary answers without logging — and the person who can fix them is not the one holding the tool result. **Emitted by `AcquisitionService` at the raise, so the signal follows the condition and not the route in** — every caller gets it, and a surface added later inherits it rather than inheriting silence. The operator-facing *remedy* is held once beside the conditions, in `DEPLOYMENT_REMEDIES` (`library/acquisition/service.py`): the acquisition queue pauses on these conditions (`acquisition.queue_paused`, naming the condition), and the Work page, Activity › Queue and MCP's `get` all show the pause with that remedy (since 2026-10-02, `build-plan-after-review.md` Chunk 02; until then `retry_acquisition`'s three `except` clauses wrote it). (Until 2026-08-05 the line was emitted by that binding instead, so it existed only where acquisition was driven over MCP. Harmless while MCP was the only caller and a trap the moment it was not.) |
+> | `acquisition.acquired` | INFO: a work now holds the image fetched: `artwork_id`, `provider`, `outcome` (`ok` or `partial_tiles`), `byte_size`, `width`, `height`, and `reduced`, whether it was a JPEG held at the pixel ceiling. The success count; without it, a day's acquisitions could be counted only from the queue's passes |
+> | `acquisition.kept_held` | INFO: a refetch came back partial and the complete image the work holds was kept (`artwork_id`, `provider`, `outcome`) |
+> | `acquisition.unreadable` | WARNING: the fetched bytes are not an image this server reads, with the traceback and the `error`'s type; recorded against the source as `acquisition.failed` of kind `unreadable` too. A type no museum's bytes would cause (a `TypeError`) is this server's own fault |
+> | `acquisition.tiles_partial` | INFO: a tile fetch came back with `tiles_fetched` of `tiles_expected`; the work is held and shown, and a Retry may fill it |
+> | `acquisition.tiles_uncounted` | WARNING: the tile fetcher wrote an image and said nothing of its tiles (`returncode`), so it is recorded as partial, the claim that is never silently wrong |
+> | `acquisition.direct_raised` | WARNING: a direct fetch's transport raised (`error`, its type, and `failure_kind`), with the traceback; recorded as `acquisition.failed` |
+> | `acquisition.cleanup_failed` | WARNING: a staged or unusable file (`file`, its name) could not be removed (`errno`). Never read again, and swept when stale; a stream of these is a disk or permissions problem |
+> | `mat.model_unanswered` / `mat.model_unreachable` | INFO: the vision model's call ended with no cost said, or could not be made (`image`, and `error` for the second); the mat falls back |
+> | `mat.asked_again` | INFO: the model answered below the lightness floor (`hex_rgb`, `lab_l`) and is asked once more, a second billed call |
+> | `mat.fell_back` | INFO: the mat is the dominant colour, not the model's (`image`, and `why`, the reason's name in lower case: `not_configured`, `unanswered`, `unreachable`, `unusable`, `too_dark_twice` and the rest of `_Why`, `library/acquisition/mat.py`). How often a mat falls back, and why, is a count of this |
+> | `mat.lifted_to_floor` / `mat.held_at_ceiling` | INFO: a derived colour was moved to the lightness floor, or held at the corpus ceiling (`derived_l`, `lab_l`), which `method` cannot say |
+>
+> **Every journal line acquisition writes names its event**:
+> `arrt/tests/unit/test_acquisition_events.py` reads each `log` call under
+> `library/acquisition/` and fails on one with no `extra={"event": ...}` written
+> at the call, so each question above is a count of one event.
 >
 > **`phase_two.not_the_work` is the one to read first when a run comes back
 > emptier than expected.** It carries the museum's own title and artist beside the
@@ -370,14 +386,18 @@ between planes.
 > | Event | Level | Says |
 > |---|---|---|
 > | `acquisition.queue_pass` | INFO | a pass finished: how many works were due, acquired, failed, given up on and waiting, and the pause it ended in if any. Logged on every pass, including one with nothing due |
-> | `acquisition.queue_failed` | INFO | one work's attempt failed; it names the try and when the next is due |
-> | `acquisition.queue_gave_up` | WARNING | a work failed its last try and waits for Retry |
+> | `acquisition.queue_failed` | INFO | one work's attempt failed; it names the try and when the next is due, and its `failure_kind` when the failure is the schedule's (below) |
+> | `acquisition.queue_gave_up` | WARNING | a work failed its last try and waits for Retry; `failure_kind` as above |
 > | `acquisition.queue_paused` | WARNING | a deployment fault (`DEPLOYMENT_FAULTS`) paused every fetch, naming the condition; Activity › Queue and the Work page show it with its remedy |
 > | `acquisition.queue_host_fault` | ERROR | a fault of the host's, met in the middle of one work (a full or read-only disk, `ENOSPC` or `EROFS`; or a `StorageFault`, which the store raises for a fault of the database itself, a lock another process holds included), with its traceback and the `condition` the pause is named by. The queue pauses and the work's failure count is left as it was, since the same fault would meet every work behind it. A locked database pauses it too, and the queue tries again after fifteen minutes or on the next wake |
 > | `acquisition.queue_unexpected` | ERROR | an error nothing anticipated, from one work's attempt, with its traceback; it counts as that work's failure |
 > | `acquisition.queue_error` | ERROR | a whole pass, or the wait for the next work, raised, with its traceback; the queue pauses and the loop continues |
 > | `acquisition.queue_retry` | INFO | a curator or an agent asked for a work again |
 > | `acquisition.queue_wedged` | WARNING | shutdown asked the worker to stop and a fetch was still running after five seconds |
+> | `acquisition.missing_files_queued` | INFO | at start, how many accepted works were queued because a file their rows name is not on disk: `originals` (fetched again from the Original's source) and `masters` (made again). Expect zero, and every work after a restore without the image tree; a work the queue already held is not counted |
+> | `acquisition.tile_cache_swept` | INFO | at start and after each pass, what the sweep of `tile-cache/` kept and removed: `kept`, `kept_bytes`, `removed`, `removed_bytes`, and `unremovable`, the entries it could not remove. Kept is the tiles of fetches the queue will retry on its own and of partial images, each changed within the week (`operational-spec.md` § Routine Operations, Add disk headroom) |
+> | `acquisition.tile_cache_unremovable` | WARNING | one source's cached tiles could not be removed (`entry`, `errno`): a permissions problem or a read-only mount. The sweep goes on with the rest and tries again after the next pass |
+> | `acquisition.tile_cache_sweep_failed` | ERROR | a sweep raised, with its traceback. The queue is not paused, since a sweep costs disk and not fetches; it sweeps again after the next pass |
 >
 > `acquisition.queue_pass` is at least one line a day and one per acceptance, so
 > its absence over a day, or after an acceptance, is the signal that the worker
@@ -736,7 +756,7 @@ was.
 
 | Event | Level | Says |
 |---|---|---|
-| `acquisition.failed` | INFO | a fetch failed with a classified outcome, naming `outcome` and `plugin` (`library/acquisition/service.py`) |
+| `acquisition.failed` | INFO | a fetch failed with a classified outcome, naming `outcome` and `plugin` (`library/acquisition/service.py`), and `failure_kind`, the kind of failure it was (`FailureKind`, `persistence/records.py`: `unreachable`, `http_missing`, `too_large`, `url_refused` and the rest), null for an outcome that classifies it alone. A count of one kind at one plugin over a day answers "is this museum down, or its links gone, or its images too large" without reading the words, which carry each work's address |
 | `acquisition.queue_failed`, `acquisition.queue_gave_up` | as above | now carry `outcome` and `rule`, the retry rule the outcome chose (`RETRY_RULES`, `library/acquisition/queue.py`) |
 | `image_pool.link_gone` | INFO | a source answered that every page the work's Wikidata item links at it is gone (interface 1.6), named apart from could-not-be-asked |
 | `image_pool.owed` | INFO | phase 2 stopped waiting for a source at the look's 30 s window; its answer is owed to the work's search record |

@@ -73,6 +73,31 @@ class WorkToAcquire:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceOfAnAcceptedWork:
+    """One source of an accepted work, and whether the work's held image came from it with tiles missing."""
+
+    source_id: str
+    artwork_id: str
+    #: Whether the work's Original was fetched from this source and is partial
+    #: (`FetchStatus.PARTIAL_TILES`): the one held image whose cached tiles a
+    #: Retry could still finish.
+    holds_partial: bool
+
+
+@dataclass(frozen=True, slots=True)
+class HeldFiles:
+    """The files an accepted work's rows say it holds: its Original's, and its current presentation master's."""
+
+    artwork_id: str
+    original_path: str
+    #: The source the Original was fetched from: where a missing one is fetched again.
+    original_source_id: str
+    #: The master recorded from the Original held now by the rule asked about;
+    #: None when there is none, which `works_owing_a_presentation_master` reads.
+    master_path: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class WorkQuery:
     """Which works a listing is about, before paging.
 
@@ -451,6 +476,18 @@ class CatalogueStore(Protocol):
         """
         ...
 
+    def files_of_accepted_works(self, rule: str) -> Sequence[HeldFiles]:
+        """Every accepted work holding an Original, with its file and its master's by `rule`, oldest acceptance first.
+
+        Paths are relative to the art root, as recorded; whether each file is
+        there is for the caller to look, since a row says nothing of the disk.
+        """
+        ...
+
+    def sources_of_accepted_works(self) -> Sequence[SourceOfAnAcceptedWork]:
+        """Every source of every accepted work, in no order: what the tile cache's sweep keeps tiles for."""
+        ...
+
     def works_owing_a_presentation_master(self, rule: str) -> Sequence[str]:
         """Accepted works holding an Original and no master recorded from it by `rule`, oldest acceptance first."""
         ...
@@ -500,4 +537,12 @@ class CatalogueStore(Protocol):
 #: the two domains it serves. They stay importable from here because
 #: `CatalogueStore`'s own methods raise them, and a caller holding a catalogue
 #: store should not have to know which module declared the class to catch it.
-__all__ = ["CatalogueStore", "StorageError", "StoreMisuseError", "WorkQuery", "WorkToAcquire"]
+__all__ = [
+    "CatalogueStore",
+    "HeldFiles",
+    "SourceOfAnAcceptedWork",
+    "StorageError",
+    "StoreMisuseError",
+    "WorkQuery",
+    "WorkToAcquire",
+]

@@ -59,14 +59,16 @@ import os
 import re
 import shutil
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 from pathlib import Path
 from typing import Final, Protocol
 
 from arrt import atomic
 from arrt.library.sources.reading import JpegTiles
+from arrt.persistence.records import FailureKind
 
 log = logging.getLogger(__name__)
 
@@ -114,6 +116,8 @@ class TileResult:
     tiles_fetched: int | None
     tiles_expected: int | None
     detail: str
+    #: What kind of failure it was (`FailureKind`), for one that holds no image.
+    kind: FailureKind | None = None
 
     @property
     def usable(self) -> bool:
@@ -249,6 +253,7 @@ def tile_fetch(
             tiles_fetched=None,
             tiles_expected=None,
             detail=f"the tile fetch did not finish within {timeout_seconds}s",
+            kind=FailureKind.TIMED_OUT,
         )
 
     messages = completed.stderr.decode("utf-8", errors="replace")
@@ -273,6 +278,7 @@ def tile_fetch(
             tiles_fetched=fetched,
             tiles_expected=expected,
             detail=_failure_detail(messages, completed.returncode),
+            kind=FailureKind.TILES_FAILED,
         )
 
     # The binary's bytes are on the disk before anything names them: the
@@ -281,7 +287,13 @@ def tile_fetch(
     atomic.sync_file(staged)
 
     if fetched is not None and expected is not None and fetched < expected:
-        log.info("tile fetch returned %s of %s tiles for %s", fetched, expected, url)
+        log.info(
+            "tile fetch returned %s of %s tiles for %s",
+            fetched,
+            expected,
+            url,
+            extra={"event": "acquisition.tiles_partial", "tiles_fetched": fetched, "tiles_expected": expected},
+        )
         return TileResult(
             outcome=TileOutcome.PARTIAL,
             path=staged,
@@ -302,7 +314,12 @@ def tile_fetch(
         # `ok` and reclaims the tiles that would have made the retry cheap.
         # Partial overstates at worst — the work is still held and still shown,
         # and the curator is told a retry may improve it.
-        log.warning("tile fetch of %s exited %s with an image and no tile counts", url, completed.returncode)
+        log.warning(
+            "tile fetch of %s exited %s with an image and no tile counts",
+            url,
+            completed.returncode,
+            extra={"event": "acquisition.tiles_uncounted", "returncode": completed.returncode},
+        )
         return TileResult(
             outcome=TileOutcome.PARTIAL,
             path=staged,
@@ -336,6 +353,99 @@ def reclaim_tile_cache(tile_cache: Path) -> None:
     are worth exactly what they cost.
     """
     shutil.rmtree(tile_cache, ignore_errors=True)
+
+
+#: How long a source's cached tiles are kept with nothing in them changing, whatever
+#: the queue says of the source: longer than the whole automatic retry schedule
+#: (an hour, a day, three days), so no retry the schedule makes finds its tiles
+#: gone, and short enough that tiles nothing will ask for again leave the disk
+#: within the week.
+TILE_CACHE_MAX_AGE: Final[timedelta] = timedelta(days=7)
+
+
+@dataclass(frozen=True, slots=True)
+class TileCacheSweep:
+    """What one sweep of the tile cache kept and removed: a count of sources' directories, and their bytes."""
+
+    kept: int = 0
+    kept_bytes: int = 0
+    removed: int = 0
+    removed_bytes: int = 0
+    #: Entries the sweep meant to remove and could not (a permissions problem, a
+    #: read-only mount); each is logged, and the next sweep tries again.
+    unremovable: int = 0
+
+
+def sweep_tile_cache(
+    tile_cache: Path, *, keep: Callable[[str], bool], now: datetime, max_age: timedelta = TILE_CACHE_MAX_AGE
+) -> TileCacheSweep:
+    """Remove every source's cached tiles except those `keep` names that changed within `max_age`.
+
+    Each directory under `tile_cache` is one source's, named by its id
+    (`AcquisitionService._acquire_tiled`), and `keep` is asked of that name;
+    anything else in it (a file, a directory naming no source) is asked too,
+    and kept only if `keep` says so. A directory's age is its newest entry's,
+    one level down, which is where the binary writes its tiles: a fetch that
+    wrote one tile an hour ago is an hour old, however old the directory is.
+
+    Never raised from: a removal that fails is counted as `unremovable` and
+    logged, since one stuck directory must not stop the rest being reclaimed,
+    nor the queue that sweeps after each pass.
+    """
+    if not tile_cache.is_dir():
+        return TileCacheSweep()
+    kept = kept_bytes = removed = removed_bytes = unremovable = 0
+    for entry in sorted(tile_cache.iterdir()):
+        size, newest = _measure(entry)
+        if keep(entry.name) and now - newest <= max_age:
+            kept, kept_bytes = kept + 1, kept_bytes + size
+            continue
+        try:
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink(missing_ok=True)
+        except OSError as exc:
+            unremovable += 1
+            log.warning(
+                "could not remove the cached tiles at %s: %s",
+                entry,
+                exc,
+                extra={"event": "acquisition.tile_cache_unremovable", "entry": entry.name, "errno": exc.errno},
+            )
+            continue
+        removed, removed_bytes = removed + 1, removed_bytes + size
+    return TileCacheSweep(kept=kept, kept_bytes=kept_bytes, removed=removed, removed_bytes=removed_bytes, unremovable=unremovable)
+
+
+def _measure(entry: Path) -> tuple[int, datetime]:
+    """An entry's bytes and when it last changed: its own, or for a directory its newest entry's one level down.
+
+    An entry that cannot be read (gone mid-sweep, unreadable) is zero bytes and
+    as old as time, so the sweep removes it if it can.
+    """
+    try:
+        own = entry.lstat()
+    except OSError:
+        return 0, datetime.min.replace(tzinfo=UTC)
+    size, newest = own.st_size, own.st_mtime
+    if entry.is_dir() and not entry.is_symlink():
+        size = 0
+        try:
+            with os.scandir(entry) as children:
+                for child in children:
+                    try:
+                        found = child.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    size += found.st_size
+                    newest = max(newest, found.st_mtime)
+        except OSError:
+            # A directory that cannot be listed is judged by its own time and
+            # counted as empty: the sweep still decides it, and removes it if
+            # it is unwanted or old.
+            return 0, datetime.fromtimestamp(own.st_mtime, UTC)
+    return size, datetime.fromtimestamp(newest, UTC)
 
 
 def _write_jpeg_tiles(url: str, jpeg: JpegTiles, tile_cache: Path) -> Path:
@@ -423,4 +533,9 @@ def _discard(path: Path) -> None:
     try:
         path.unlink(missing_ok=True)
     except OSError as exc:
-        log.warning("could not remove the unusable tile output at %s: %s", path, exc)
+        log.warning(
+            "could not remove the unusable tile output at %s: %s",
+            path,
+            exc,
+            extra={"event": "acquisition.cleanup_failed", "file": path.name, "errno": exc.errno},
+        )

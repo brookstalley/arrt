@@ -32,7 +32,7 @@ from datetime import datetime
 from typing import Any, Final
 
 from arrt.persistence.adapter import BY_ID, TableAdapter, from_iso, require_datetime, to_iso
-from arrt.persistence.catalogue import TopicTally, WorkQuery, WorkToAcquire
+from arrt.persistence.catalogue import HeldFiles, SourceOfAnAcceptedWork, TopicTally, WorkQuery, WorkToAcquire
 from arrt.persistence.durable import OrderBy, SqliteDurableStore
 from arrt.persistence.errors import StorageError
 from arrt.persistence.folding import search_fold
@@ -47,6 +47,7 @@ from arrt.persistence.records import (
     EventKind,
     EventPage,
     FacetDerivation,
+    FailureKind,
     FetchOutcome,
     FetchStatus,
     HistoryEvent,
@@ -505,7 +506,9 @@ CREATE INDEX IF NOT EXISTS history_events_by_wall ON history_events(wall_id, occ
 -- before. What the last failed fetch said, and which plugin said it, decide when
 -- the work is tried again and the group Queue lists it under; `settled_qid` is
 -- the work's item when an answer settled it; `failed_at` is when the last
--- failure was recorded, the one given up on included.
+-- failure was recorded, the one given up on included. `failure_kind`, widened the
+-- same way, is what kind of failure a scheduled one was: what Queue groups it by
+-- in place of its words, which carry per-work detail. No retry rule reads it.
 CREATE TABLE IF NOT EXISTS acquisition_queue (
     artwork_id   TEXT PRIMARY KEY REFERENCES artworks(id),
     failures     INTEGER NOT NULL DEFAULT 0 CHECK (failures >= 0),
@@ -515,7 +518,8 @@ CREATE TABLE IF NOT EXISTS acquisition_queue (
     outcome      TEXT,
     plugin       TEXT,
     settled_qid  TEXT,
-    failed_at    TEXT
+    failed_at    TEXT,
+    failure_kind TEXT
 );
 """
 
@@ -1126,7 +1130,7 @@ class SqliteCatalogue(TableAdapter):
         rows = self._store.select_rows(
             'SELECT a."id" AS work_id, a."wikidata_qid" AS work_qid, o."id" IS NOT NULL AS held, q."artwork_id" AS queued_id, '
             'q."failures", q."next_try_at", q."detail", q."source_id", '
-            'q."outcome", q."plugin", q."settled_qid", q."failed_at" '
+            'q."outcome", q."plugin", q."settled_qid", q."failed_at", q."failure_kind" '
             "FROM artworks a "
             'LEFT JOIN originals o ON o."artwork_id" = a."id" '
             'LEFT JOIN acquisition_queue q ON q."artwork_id" = a."id" '
@@ -1141,6 +1145,43 @@ class SqliteCatalogue(TableAdapter):
                 queued=None if row["queued_id"] is None else _queued({**row, "artwork_id": row["queued_id"]}),
                 wikidata_qid=row["work_qid"],
             )
+            for row in rows
+        ]
+
+    def files_of_accepted_works(self, rule: str) -> Sequence[HeldFiles]:
+        # The master by the same test `works_owing_a_presentation_master` makes:
+        # recorded from the Original held now, by `rule`. A work with none is
+        # that read's to owe; this one says only which files rows name.
+        rows = self._store.select_rows(
+            'SELECT a."id" AS work_id, o."relative_path" AS original_path, o."source_id", '
+            'r."relative_path" AS master_path FROM artworks a JOIN originals o ON o."artwork_id" = a."id" '
+            'LEFT JOIN renditions r ON r."artwork_id" = a."id" AND r."kind" = ? '
+            'AND r."source_content_hash" = o."content_hash" AND r."layout" = ? '
+            'WHERE a."status" = ? ORDER BY coalesce(a."accepted_at", a."created_at"), a.rowid',
+            (str(RenditionKind.PRESENTATION_MASTER), rule, str(ArtworkStatus.ACCEPTED)),
+        )
+        return [
+            HeldFiles(
+                artwork_id=row["work_id"],
+                original_path=row["original_path"],
+                original_source_id=row["source_id"],
+                master_path=row["master_path"],
+            )
+            for row in rows
+        ]
+
+    def sources_of_accepted_works(self) -> Sequence[SourceOfAnAcceptedWork]:
+        rows = self._store.select_rows(
+            'SELECT s."id" AS source_id, s."artwork_id", '
+            'coalesce(o."source_id" = s."id" AND o."fetch_status" = ?, 0) AS partial '
+            "FROM sources s "
+            'JOIN artworks a ON a."id" = s."artwork_id" '
+            'LEFT JOIN originals o ON o."artwork_id" = a."id" '
+            'WHERE a."status" = ?',
+            (str(FetchStatus.PARTIAL_TILES), str(ArtworkStatus.ACCEPTED)),
+        )
+        return [
+            SourceOfAnAcceptedWork(source_id=row["source_id"], artwork_id=row["artwork_id"], holds_partial=bool(row["partial"]))
             for row in rows
         ]
 
@@ -1603,6 +1644,7 @@ def _queued_row(entry: QueuedAcquisition) -> dict[str, Any]:
         "plugin": entry.plugin,
         "settled_qid": entry.settled_qid,
         "failed_at": to_iso(entry.failed_at),
+        "failure_kind": None if entry.failure_kind is None else str(entry.failure_kind),
     }
 
 
@@ -1816,6 +1858,7 @@ def _queued(row: Mapping[str, Any]) -> QueuedAcquisition:
         plugin=row.get("plugin"),
         settled_qid=row.get("settled_qid"),
         failed_at=from_iso(row.get("failed_at")),
+        failure_kind=FailureKind.read(row.get("failure_kind")),
     )
 
 
