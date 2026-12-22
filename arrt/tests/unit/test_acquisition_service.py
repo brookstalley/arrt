@@ -836,22 +836,19 @@ class TestAFailedRetryCostsTheWorkNothing:
         assert held_file.read_bytes(), "the held image was replaced by bytes that are not an image"
         assert service.get_original(work.id).content_hash == held.content_hash
 
-    def test_a_decompression_bomb_is_recorded_rather_than_raised(self, service, acq_settings):
+    def test_a_decompression_bomb_is_recorded_rather_than_raised(self, service, acq_settings, monkeypatch):
         # `DecompressionBombError` derives from `Exception`, not `OSError`, and the
         # bytes that trigger it are chosen by whoever controls the source — so a
-        # narrower catch fails the call and strands the staged file.
-        from PIL import Image
-
+        # narrower catch fails the call and strands the staged file. It is told
+        # apart from bytes that are no image: it is an image, and too large.
         work, _ = _work_with_source(service)
-        original_limit = Image.MAX_IMAGE_PIXELS
-        Image.MAX_IMAGE_PIXELS = 16
-        try:
-            result = _acquisition(service, acq_settings, _serves(_jpeg_bytes(400, 400))).acquire(work.id)
-        finally:
-            Image.MAX_IMAGE_PIXELS = original_limit
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 16)
+
+        result = _acquisition(service, acq_settings, _serves(_jpeg_bytes(400, 400))).acquire(work.id)
 
         assert result.outcome is AcquisitionOutcome.FAILED
-        assert "not a readable image" in result.detail
+        assert "more pixels than this server decodes" in result.detail
+        assert "not a readable image" not in result.detail
         assert list(acq_settings.originals_path.glob("*")) == [], "the staged file was orphaned"
 
     def test_a_failing_promotion_keeps_the_tiles_a_retry_would_use(self, service, acq_settings):
@@ -1340,3 +1337,148 @@ def test_no_remedy_a_household_page_shows_names_a_setting(condition):
 
     assert remedy is not None
     assert not re.search(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b|\.env\b", remedy), remedy
+
+
+def _png_bytes(width: int, height: int) -> bytes:
+    from io import BytesIO
+
+    buffer = BytesIO()
+    Image.new("RGB", (width, height), (40, 90, 40)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+#: A ceiling no deployment ships, so a check built from the default rather than the setting shows.
+_CEILING = 64
+
+
+@pytest.fixture
+def ceiling(acq_settings, monkeypatch):
+    """Acquisition at a 64 px ceiling, with Pillow bounded by it as the entry point bounds it.
+
+    Pillow's limit and its warning filter are process-wide, so both are put back
+    when the test ends: the limit by `monkeypatch`, the filters by `catch_warnings`.
+    """
+    import warnings
+
+    from arrt.library.services.imaging import bound_decodes
+
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", Image.MAX_IMAGE_PIXELS)
+    with warnings.catch_warnings():
+        bound_decodes(_CEILING)
+        yield replace(acq_settings, tile_max_pixels=_CEILING)
+
+
+def _tiled_source(service):
+    return _work_with_source(service, method=AcquisitionMethod.DEZOOMIFY, url="https://www.artic.edu/iiif/2/abc/info.json")
+
+
+#: Both fetch routes, each serving `payload`: one request, or tiles assembled by the fetcher.
+_ROUTES = {
+    "direct": (_work_with_source, lambda payload: {"open_stream": _serves(payload)}),
+    "tiled": (
+        _tiled_source,
+        lambda payload: {"open_stream": _serves(b""), "fetch_tiles": _Tiles(_Arrives(TileOutcome.COMPLETE, payload))},
+    ),
+}
+
+
+class TestThePixelCeiling:
+    """One ceiling per side, on both routes: a JPEG over it is held at it, any other image over it is refused by name."""
+
+    @pytest.mark.parametrize("route", list(_ROUTES))
+    def test_an_over_ceiling_jpeg_is_held_at_the_ceiling_with_its_hash_and_size_recomputed(self, service, ceiling, route):
+        import hashlib
+
+        make, serving = _ROUTES[route]
+        work, _ = make(service)
+        served = _jpeg_bytes(120, 80)
+
+        result = _acquisition(service, ceiling, **serving(served)).acquire(work.id)
+
+        assert result.outcome is AcquisitionOutcome.ACQUIRED, result.detail
+        original = service.get_original(work.id)
+        held = ceiling.art_root / original.relative_path
+        with Image.open(held) as image:
+            assert image.size == (64, 43)
+            assert image.format == "JPEG"
+        assert (original.width, original.height) == (64, 43)
+        assert original.byte_size == held.stat().st_size != len(served)
+        assert original.content_hash == hashlib.sha256(held.read_bytes()).hexdigest() != hashlib.sha256(served).hexdigest()
+        assert [path.name for path in ceiling.originals_path.iterdir()] == [held.name], "a staged file was left behind"
+
+    def test_a_portrait_is_held_at_the_ceiling_on_its_long_side(self, service, ceiling):
+        work, _ = _work_with_source(service)
+
+        _acquisition(service, ceiling, _serves(_jpeg_bytes(80, 120))).acquire(work.id)
+
+        original = service.get_original(work.id)
+        assert (original.width, original.height) == (43, 64)
+
+    @pytest.mark.parametrize("route", list(_ROUTES))
+    def test_an_over_ceiling_png_is_refused_by_name_and_nothing_is_held(self, service, ceiling, route):
+        make, serving = _ROUTES[route]
+        work, source = make(service)
+
+        result = _acquisition(service, ceiling, **serving(_png_bytes(120, 80))).acquire(work.id)
+
+        assert result.outcome is AcquisitionOutcome.FAILED
+        assert "120×80 PNG" in result.detail, result.detail
+        assert "64 px ceiling" in result.detail, result.detail
+        assert service.get_original(work.id) is None
+        refreshed = next(s for s in service.list_sources(work.id) if s.id == source.id)
+        assert refreshed.last_fetch_status is FetchStatus.FAILED
+        assert list(ceiling.originals_path.glob("*")) == [], "the refused bytes were left on disk"
+
+    def test_a_png_within_the_ceiling_is_held_as_it_came(self, service, ceiling):
+        work, _ = _work_with_source(service)
+        served = _png_bytes(64, 40)
+
+        result = _acquisition(service, ceiling, _serves(served)).acquire(work.id)
+
+        assert result.outcome is AcquisitionOutcome.ACQUIRED
+        original = service.get_original(work.id)
+        assert (ceiling.art_root / original.relative_path).read_bytes() == served
+
+    def test_an_image_over_the_decode_limit_is_too_large_not_unreadable(self, service, ceiling):
+        # 200 × 100 is 20,000 pixels, over four times the 64 px ceiling's area
+        # (16,384): Pillow refuses to open it, and the refusal is about its size.
+        work, _ = _work_with_source(service)
+
+        result = _acquisition(service, ceiling, _serves(_jpeg_bytes(200, 100))).acquire(work.id)
+
+        assert result.outcome is AcquisitionOutcome.FAILED
+        assert "more pixels than this server decodes" in result.detail, result.detail
+        assert "16384" in result.detail
+        assert "not a readable image" not in result.detail
+        assert list(ceiling.originals_path.glob("*")) == []
+
+    def test_bytes_that_are_no_image_are_still_unreadable_under_the_ceiling(self, service, ceiling):
+        work, _ = _work_with_source(service)
+
+        result = _acquisition(service, ceiling, _serves(b"a 200 response that is not an image" * 5)).acquire(work.id)
+
+        assert "not a readable image" in result.detail
+
+
+class TestBoundingDecodes:
+    """Pillow's process-wide guard is this server's number, set once at startup from the ceiling."""
+
+    def test_pillow_refuses_above_four_times_the_ceiling_s_area_and_says_nothing_below_it(self, monkeypatch, tmp_path):
+        import warnings
+
+        from arrt.library.services.imaging import bound_decodes, decode_limit
+
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", Image.MAX_IMAGE_PIXELS)
+        within, over = tmp_path / "within.jpg", tmp_path / "over.jpg"
+        within.write_bytes(_jpeg_bytes(128, 128))  # exactly the limit: 16,384 pixels
+        over.write_bytes(_jpeg_bytes(129, 128))
+        with warnings.catch_warnings(record=True) as said:
+            warnings.simplefilter("always")
+            bound_decodes(_CEILING)
+            with Image.open(within) as image:
+                image.load()
+            with pytest.raises(Image.DecompressionBombError), Image.open(over):
+                pass
+
+        assert decode_limit(_CEILING) == 4 * _CEILING * _CEILING
+        assert [warning for warning in said if issubclass(warning.category, Image.DecompressionBombWarning)] == []

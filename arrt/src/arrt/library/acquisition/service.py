@@ -29,6 +29,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Final
 
+from PIL import Image
+
 from arrt import atomic
 from arrt.library.acquisition.dezoomify import (
     DezoomifyUnavailable,
@@ -38,11 +40,12 @@ from arrt.library.acquisition.dezoomify import (
     tile_fetch,
 )
 from arrt.library.acquisition.direct import StreamOpener, direct_fetch
+from arrt.library.acquisition.master import JPEG_QUALITY
 from arrt.library.acquisition.space import NotEnoughSpace, require_free_space
 from arrt.library.acquisition.urls import Resolver, UrlRefused, check_fetchable, system_resolver
 from arrt.library.discovery.images import ImageSearchFailure, LinkGone
 from arrt.library.services.catalogue import CatalogueService
-from arrt.library.services.imaging import measure
+from arrt.library.services.imaging import REDUCIBLE, ImageHeader, decodes_at_most, inspect, reduce_jpeg
 from arrt.library.sources.loading import PluginFaulted, Route
 from arrt.library.sources.names import museum_name
 from arrt.library.sources.reading import FetchLocator, JpegTiles, LocatorKind
@@ -231,6 +234,9 @@ class AcquisitionSettings:
     tile_cache_path: Path
     user_agent: str
     tile_binary: str
+    #: The pixel ceiling, per side, on **both** fetch routes: the tiled fetch
+    #: assembles no more, and a direct fetch's image over it is reduced to it if
+    #: it is a JPEG and refused if not (`_bounded`).
     tile_max_pixels: int
     tile_timeout_seconds: int
     max_image_bytes: int
@@ -247,6 +253,16 @@ class AcquisitionSettings:
         for directory in (self.originals_path, self.tile_cache_path):
             if not directory.is_relative_to(self.art_root):
                 raise ServiceError(f"The acquisition directory at {directory} must sit inside ART_ROOT at {self.art_root}.")
+
+
+@dataclass(frozen=True, slots=True)
+class _Bounded:
+    """A staged image within the pixel ceiling, and, when it was reduced to it, what had arrived."""
+
+    staged: Path
+    header: ImageHeader
+    #: The size and format that arrived, when they were over the ceiling.
+    reduced_from: str | None = None
 
 
 class AcquisitionService:
@@ -573,8 +589,22 @@ class AcquisitionService:
                 fetch_outcome=fetched,
             )
         try:
-            width, height = measure(staged)
+            bounded = self._bounded(staged=staged, destination=destination)
+        except Image.DecompressionBombError:
+            # An image, and one with more pixels than this process decodes:
+            # Pillow refuses to open it at all, so it cannot be reduced. Told
+            # apart from bytes that are no image, because the museum served a
+            # real picture and a smaller one of it would be held.
+            _discard(staged)
+            return self._record_failure(
+                source, f"the fetched image has more pixels than this server decodes (more than {decodes_at_most()})"
+            )
         except Exception as exc:  # prawduct:allow prawduct/broad-except -- attacker-influenced bytes, reported not raised
+            if isinstance(exc, OSError) and exc.errno in atomic.DISK_FAULT_ERRNOS:
+                # The reduction's write met a full or read-only disk: the disk's
+                # fault, which the queue pauses on, never this source's.
+                _discard(staged)
+                raise
             # Bytes arrived and are not an image this process can read. A failed
             # acquisition rather than a held original: a row naming an undecodable
             # file passes every later check by size and fails at render time.
@@ -583,16 +613,17 @@ class AcquisitionService:
             # that is deliberately not one family — `UnidentifiedImageError` and a
             # truncated file give `OSError`, a `La`-mode image gives `ValueError`,
             # and an image engineered to exhaust memory gives
-            # `DecompressionBombError`, which derives straight from `Exception`.
-            # These bytes came from a URL discovery found, which the security model
-            # treats as attacker-influenceable, so the one that is *chosen* by an
-            # attacker is the one a narrower catch would let escape — orphaning the
-            # staged file and failing the call instead of the work.
+            # `DecompressionBombError`, which derives straight from `Exception`
+            # and is answered by name above. These bytes came from a URL
+            # discovery found, which the security model treats as
+            # attacker-influenceable, so a narrower catch would let a chosen
+            # failure escape, orphaning the staged file and failing the call
+            # instead of the work.
             # Logged with its type and traceback before it becomes a recorded
             # fetch failure. Without this a `TypeError` from a future edit to
-            # `measure()` reads in the journal as a museum serving bad bytes, and
-            # the one thing that would identify it as ours is nowhere. `direct.py`
-            # waives the same rule and logs the same way, for the same reason.
+            # the imaging seam reads in the journal as a museum serving bad
+            # bytes, and the one thing that would identify it as ours is
+            # nowhere. `direct.py` waives the same rule and logs the same way.
             log.warning(
                 "measuring the fetched image for %s raised %s",
                 source.artwork_id,
@@ -601,6 +632,15 @@ class AcquisitionService:
             )
             _discard(staged)
             return self._record_failure(source, f"the fetched bytes are not a readable image: {exc}")
+        if isinstance(bounded, str):
+            _discard(staged)
+            return self._record_failure(source, bounded)
+        staged, header = bounded.staged, bounded.header
+        width, height = header.width, header.height
+        if bounded.reduced_from is not None:
+            byte_size = staged.stat().st_size
+            content_hash = _hash_file(staged)
+            detail = f"{detail}; reduced from {bounded.reduced_from} to the {self._settings.tile_max_pixels} px ceiling"
 
         # The staged file is whole and synced (both fetch paths sync it), so this
         # is the last step of the shared writer: rename, then sync the directory.
@@ -642,6 +682,40 @@ class AcquisitionService:
             height=height,
             fetch_outcome=fetched,
         )
+
+    def _bounded(self, *, staged: Path, destination: Path) -> _Bounded | str:
+        """The staged image held to the pixel ceiling, or why it cannot be: one rule for both fetch routes.
+
+        Within the ceiling it is the image as it came. Over it, a JPEG is reduced
+        to it, written to a staging file of its own, and the image that came is
+        discarded: the held original is the bounded image, as a tiled fetch's
+        already is. Any other format over it is refused, by its size and format,
+        because reducing it would mean decoding it whole, which is the hazard the
+        ceiling exists for. An original held before the ceiling bounded this
+        route is never revisited: rewriting it would change its hash and remake
+        every master made from it.
+
+        Raises what the imaging seam raises for bytes it cannot read.
+        """
+        ceiling = self._settings.tile_max_pixels
+        header = inspect(staged)
+        if max(header.width, header.height) <= ceiling:
+            return _Bounded(staged=staged, header=header)
+        served = f"{header.width}×{header.height} {header.format or 'image'}"
+        if header.format not in REDUCIBLE:
+            return (
+                f"the source served a {served}, past the {ceiling} px ceiling; only a JPEG is reduced to the ceiling, "
+                "so it was not kept"
+            )
+        with atomic.staged(destination) as (reduced, into):
+            reduce_jpeg(staged, into, max_side=ceiling, quality=JPEG_QUALITY)
+        try:
+            header = inspect(reduced)
+        except BaseException:  # prawduct:allow prawduct/broad-except -- cleanup-and-reraise; the reduced file must not strand
+            _discard(reduced)
+            raise
+        _discard(staged)
+        return _Bounded(staged=reduced, header=header, reduced_from=served)
 
     def _would_lower_quality(self, artwork_id: str, *, incoming: FetchStatus) -> str | None:
         """Say why this result must not replace the held original, or nothing.

@@ -913,3 +913,29 @@ def test_startup_with_sending_on_and_a_key_file_that_cannot_be_read_refuses_by_n
 
     with pytest.raises(ConfigError, match=r"HERESAY_KEY_FILE names .*no-such\.key, which cannot be read"):
         entry_point.main()
+
+
+def test_the_entry_point_bounds_every_decode_by_the_configured_pixel_ceiling(tmp_path, monkeypatch, caplog):
+    """Pillow's guard is process-wide, so the entry point sets it once, from `TILE_MAX_PIXELS`, before serving.
+
+    A ceiling no deployment ships, so a limit built from the default shows. The
+    limit and the warning filters are put back when the test ends.
+    """
+    import warnings
+
+    from PIL import Image
+
+    from arrt.library.services.imaging import decode_limit
+
+    art_root = tmp_path / "art"
+    art_root.mkdir()
+    _stub_settings(monkeypatch, art_root, tile_max_pixels=1000)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", Image.MAX_IMAGE_PIXELS)
+    seen_at_serving: list[int | None] = []
+    monkeypatch.setattr(entry_point.uvicorn, "run", lambda app, **kwargs: seen_at_serving.append(Image.MAX_IMAGE_PIXELS))
+
+    with warnings.catch_warnings(), caplog.at_level("INFO"):
+        entry_point.main()
+
+    assert seen_at_serving == [decode_limit(1000) // 2]
+    assert f"max_side=1000px decode_limit={decode_limit(1000)}px" in caplog.text
