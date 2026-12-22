@@ -615,6 +615,42 @@ def test_a_registry_outage_while_judging_is_not_kept_for_hours_and_a_later_look_
     assert after.sources[0].state is SourceState.FOUND, "the second ask judged against the link built during the outage"
 
 
+def test_an_outage_answer_that_found_a_picture_is_kept_ten_minutes_and_the_re_ask_finds_the_one_it_missed(build, registry, clock):
+    """A source holding the work under its title and under another title that only the item's page names.
+
+    While Wikidata is down the title match is found and the other refused; that
+    answer found something, and is still kept only as long as an outage is, so
+    the look after the registry recovers finds both.
+    """
+    page = "https://open.smk.dk/artwork/image/KMS8010"
+    registry.pages[TANTRA] = [page]
+    smk = Source(
+        holdings={
+            "Tantra-Vision": [
+                smk_image("Tantra-Vision"),
+                an_image("Tantrisk syn", artist="Ejler Bille", provider="smk", url=page),
+            ]
+        }
+    )
+    asked = registry.pages_about
+
+    def down(qid):
+        raise RegistryUnavailable("Wikidata is down")
+
+    registry.pages_about = down
+    look = build(smk)
+    during = look.look(TANTRA, hold=SETTLE)
+    assert during.sources[0].state is SourceState.FOUND
+    assert len(during.pictures) == 1, "the find only the item's page links is refused while the page cannot be read"
+
+    registry.pages_about = asked
+    clock.advance(seconds=UNREACHABLE_KEPT_FOR.total_seconds() + 1)
+    after = look.look(TANTRA, hold=SETTLE)
+
+    assert len(smk.asked) == 2, "an outage answer that found something is kept only as long as an outage is"
+    assert len(after.pictures) == 2, "the re-ask after recovery finds the picture the outage answer missed"
+
+
 def test_a_names_outage_while_judging_is_not_kept_for_hours_and_a_later_look_asks_again(build, registry, clock):
     """A find on the item's page under another name for the artist passes only if Wikidata answers the creator's names."""
     page = "https://open.smk.dk/artwork/image/KMS8010"
