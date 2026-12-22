@@ -32,7 +32,7 @@ from datetime import datetime
 from typing import Any, Final
 
 from arrt.persistence.adapter import BY_ID, TableAdapter, from_iso, require_datetime, to_iso
-from arrt.persistence.catalogue import SourceOfAnAcceptedWork, TopicTally, WorkQuery, WorkToAcquire
+from arrt.persistence.catalogue import HeldFiles, SourceOfAnAcceptedWork, TopicTally, WorkQuery, WorkToAcquire
 from arrt.persistence.durable import OrderBy, SqliteDurableStore
 from arrt.persistence.errors import StorageError
 from arrt.persistence.folding import search_fold
@@ -1144,6 +1144,28 @@ class SqliteCatalogue(TableAdapter):
                 holds_original=bool(row["held"]),
                 queued=None if row["queued_id"] is None else _queued({**row, "artwork_id": row["queued_id"]}),
                 wikidata_qid=row["work_qid"],
+            )
+            for row in rows
+        ]
+
+    def files_of_accepted_works(self, rule: str) -> Sequence[HeldFiles]:
+        # The master by the same test `works_owing_a_presentation_master` makes:
+        # recorded from the Original held now, by `rule`. A work with none is
+        # that read's to owe; this one says only which files rows name.
+        rows = self._store.select_rows(
+            'SELECT a."id" AS work_id, o."relative_path" AS original_path, o."source_id", '
+            'r."relative_path" AS master_path FROM artworks a JOIN originals o ON o."artwork_id" = a."id" '
+            'LEFT JOIN renditions r ON r."artwork_id" = a."id" AND r."kind" = ? '
+            'AND r."source_content_hash" = o."content_hash" AND r."layout" = ? '
+            'WHERE a."status" = ? ORDER BY coalesce(a."accepted_at", a."created_at"), a.rowid',
+            (str(RenditionKind.PRESENTATION_MASTER), rule, str(ArtworkStatus.ACCEPTED)),
+        )
+        return [
+            HeldFiles(
+                artwork_id=row["work_id"],
+                original_path=row["original_path"],
+                original_source_id=row["source_id"],
+                master_path=row["master_path"],
             )
             for row in rows
         ]

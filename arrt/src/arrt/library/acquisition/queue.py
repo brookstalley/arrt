@@ -251,11 +251,13 @@ _SHUTDOWN_JOIN_SECONDS: Final[float] = 5.0
 
 
 class Acquirer(Protocol):
-    """What the queue needs of acquisition: `AcquisitionService.acquire`, and its tile cache's sweep."""
+    """What the queue needs of acquisition: `AcquisitionService.acquire`, its tile cache's sweep, and its art tree's files."""
 
     def acquire(self, artwork_id: str, *, source_id: str | None = None) -> AcquisitionResult: ...
 
     def sweep_tile_cache(self, *, keep: Callable[[str], bool], now: datetime) -> TileCacheSweep: ...
+
+    def on_disk(self, relative_path: str) -> bool: ...
 
 
 class Preparer(Protocol):
@@ -601,10 +603,10 @@ class AcquisitionQueue:
         and every work whose master was made by a rule since changed.
         `prepare` makes the master and keeps a mat the work may keep, so a work
         with one gets its master and nothing else; no mat is chosen and nothing
-        is spent. A recorded master whose file is gone is not found here,
-        as no recorded file's absence is by a query, and `prepare` remakes it the
-        next time it runs for the work. A work the queue already holds a row for
-        is left as it is, so this never resets a failure count.
+        is spent. A recorded master whose file is gone is not found here, since
+        no query sees a file's absence: `owe_missing_files` looks at the disk for
+        it. A work the queue already holds a row for is left as it is, so this
+        never resets a failure count.
         """
         queued = 0
         with self._state_lock:
@@ -645,6 +647,42 @@ class AcquisitionQueue:
         if queued:
             self.nudge()
         return queued
+
+    def owe_missing_files(self) -> int:
+        """Queue every accepted work whose Original's or current master's file is missing from disk. Returns how many.
+
+        Run at startup, so a catalogue restored without its image tree heals
+        rather than leaving every work off every wall: a missing Original is
+        fetched again from its source (`_attempt`), and a missing master is
+        made again by `prepare`. The rows are kept: the size and hash they hold
+        stand until a new image replaces them, and if the tree comes back the
+        work needs nothing. A work the queue already holds a row for is left as
+        it is, so this never resets a failure count; its next attempt finds
+        the file gone the same way. One stat per file, a few thousand at most.
+        """
+        originals = masters = 0
+        with self._state_lock:
+            for held in self._store.files_of_accepted_works(MASTER_RULE):
+                original_gone = not self._acquisition.on_disk(held.original_path)
+                master_gone = held.master_path is not None and not self._acquisition.on_disk(held.master_path)
+                if not (original_gone or master_gone):
+                    continue
+                if self._store.get_queued_acquisition(held.artwork_id) is not None:
+                    continue
+                self._store.set_queued_acquisition(QueuedAcquisition(artwork_id=held.artwork_id))
+                if original_gone:
+                    originals += 1
+                else:
+                    masters += 1
+        log.info(
+            "%d works queued to fetch their missing original, and %d to make their missing master",
+            originals,
+            masters,
+            extra={"event": "acquisition.missing_files_queued", "originals": originals, "masters": masters},
+        )
+        if originals or masters:
+            self.nudge()
+        return originals + masters
 
     def sweep_tile_cache(self) -> TileCacheSweep:
         """Remove the cached tiles of every source this queue will not fetch from again on its own. Returns the tally.
@@ -965,16 +1003,10 @@ class AcquisitionQueue:
                 self._front.remove(artwork_id)
         try:
             try:
-                if not work.holds_original or entry.source_id is not None:
-                    failure = self._fetch(entry)
-                    if failure is not None:
-                        detail, outcome, plugin, kind = failure
-                        return self._record_failure(entry, detail, outcome, plugin, kind=kind)
-                    if entry.source_id is not None:
-                        # Fetched from the source that was named, so the next attempt,
-                        # if preparation fails, must not fetch again.
-                        entry = replace(entry, source_id=None)
-                        self._store.set_queued_acquisition(entry)
+                entry, failure = self._fetch_if_owed(work, entry)
+                if failure is not None:
+                    detail, outcome, plugin, kind = failure
+                    return self._record_failure(entry, detail, outcome, plugin, kind=kind)
                 try:
                     self._preparation.prepare(artwork_id)
                 except ServiceError as exc:
@@ -1022,6 +1054,37 @@ class AcquisitionQueue:
         finally:
             with self._state_lock:
                 self._fetching = None
+
+    def _fetch_if_owed(
+        self, work: WorkToAcquire, entry: QueuedAcquisition
+    ) -> tuple[QueuedAcquisition, tuple[str, FetchOutcome | None, str | None, FailureKind | None] | None]:
+        """Fetch the work's image when this attempt owes one; the row as it stands after, and why the fetch failed if it did.
+
+        Owed when the work holds no image, when a Retry named a source, and
+        when the Original's row outlived its file (a restore without the image
+        tree, a tree deleted by hand): preparation cannot start from a file
+        that is not there. That one is fetched from the source the Original
+        came from, and its row is kept, so its size and hash stand until the
+        new image replaces them.
+        """
+        if not work.holds_original or entry.source_id is not None:
+            failure = self._fetch(entry)
+            if failure is None and entry.source_id is not None:
+                # Fetched from the source that was named, so the next attempt,
+                # if preparation fails, must not fetch again.
+                entry = replace(entry, source_id=None)
+                self._store.set_queued_acquisition(entry)
+            return entry, failure
+        if (refetch_from := self._source_of_a_missing_original(work.artwork_id)) is not None:
+            return entry, self._fetch(replace(entry, source_id=refetch_from))
+        return entry, None
+
+    def _source_of_a_missing_original(self, artwork_id: str) -> str | None:
+        """The source a work's Original came from, when the row names a file that is not on disk; None otherwise."""
+        original = self._store.get_original(artwork_id)
+        if original is None or self._acquisition.on_disk(original.relative_path):
+            return None
+        return original.source_id
 
     def _fetch(self, entry: QueuedAcquisition) -> tuple[str, FetchOutcome | None, str | None, FailureKind | None] | None:
         """Fetch the work's image; why it failed, what the fetch said, which plugin said it and its kind, or None once held."""

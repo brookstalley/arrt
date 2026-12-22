@@ -345,6 +345,8 @@ class FakeAcquisition:
     #: Each sweep of the tile cache asked for: the `keep` it was given, and when.
     sweeps: list = field(default_factory=list)
     sweep_raises: Exception | None = None
+    #: The files, relative to the art root, the stand-in says are not on disk; every other one is.
+    missing: set = field(default_factory=set)
 
     def acquire(self, artwork_id, *, source_id=None):
         self.calls.append((artwork_id, source_id))
@@ -386,6 +388,9 @@ class FakeAcquisition:
             return AcquisitionResult(artwork_id=artwork_id, source_id=source.id, outcome=answer, detail=f"a {answer.value} fetch")
         finally:
             self.in_flight -= 1
+
+    def on_disk(self, relative_path):
+        return relative_path not in self.missing
 
     def sweep_tile_cache(self, *, keep, now):
         self.sweeps.append((keep, now))
@@ -2021,3 +2026,108 @@ class TestTheTileCacheSweep:
         assert queue.pause is None
         assert fetcher.calls == [(artwork_id, None)]
         assert [getattr(record, "event", None) for record in caplog.records] == ["acquisition.tile_cache_sweep_failed"] * 2
+
+
+class TestFilesTheRowsNameAndTheDiskLacks:
+    """A restore without its image tree, or a tree deleted by hand: rows that name files that are not there."""
+
+    @staticmethod
+    def _held(service, artwork_id, *, master=True):
+        source = service.list_sources(artwork_id)[0]
+        service.record_original(
+            artwork_id=artwork_id,
+            source_id=source.id,
+            path=f"raw/{artwork_id}.jpg",
+            width=4000,
+            height=3000,
+            byte_size=1_000,
+            content_hash=f"hash-{artwork_id}",
+            fetch_status=FetchStatus.OK,
+        )
+        if master:
+            service.record_rendition(
+                artwork_id=artwork_id,
+                kind=RenditionKind.PRESENTATION_MASTER,
+                target_width=7680,
+                target_height=7680,
+                path=f"presentation/{artwork_id}.jpg",
+                layout=MASTER_RULE,
+            )
+        return source.id
+
+    def test_the_start_queues_each_work_whose_original_or_master_is_missing_and_no_other(
+        self, queue, work, service, store, fetcher, caplog
+    ):
+        no_original, no_master, whole, failing, archived = (
+            work(title) for title in ("No original", "No master", "Whole", "Already failing", "Archived")
+        )
+        for artwork_id in (no_original, no_master, whole, failing, archived):
+            self._held(service, artwork_id)
+        fetcher.missing = {
+            f"raw/{no_original}.jpg",
+            f"presentation/{no_master}.jpg",
+            f"raw/{failing}.jpg",
+            f"raw/{archived}.jpg",
+        }
+        store.set_queued_acquisition(QueuedAcquisition(artwork_id=failing, failures=2, detail="reset"))
+        service.archive_artwork(archived)
+
+        with caplog.at_level(logging.INFO):
+            queued = queue.owe_missing_files()
+
+        assert queued == 2
+        assert {each.artwork_id for each in store.works_to_acquire() if each.queued is not None} == {
+            no_original,
+            no_master,
+            failing,
+        }
+        assert store.get_queued_acquisition(failing).failures == 2, "a failing work's count was reset"
+        (said,) = [record for record in caplog.records if getattr(record, "event", None) == "acquisition.missing_files_queued"]
+        assert (said.originals, said.masters) == (1, 1)
+
+    def test_a_work_whose_original_is_missing_is_fetched_again_from_its_source_then_prepared(
+        self, queue, work, service, store, fetcher, preparer
+    ):
+        artwork_id = work()
+        self._held(service, artwork_id)
+        # A second source, primary now, so a fetch that chose by primacy would be seen.
+        second = service.add_source(
+            artwork_id=artwork_id,
+            url="https://elsewhere.example.com/a.jpg",
+            provider="gallery_site",
+            source_class=SourceClass.CONTEMPORARY_WEB,
+            acquisition_method=AcquisitionMethod.DIRECT_HTTP,
+            rights_status=RightsStatus.UNKNOWN,
+        )
+        assert second.id != service.get_original(artwork_id).source_id
+        fetcher.missing = {f"raw/{artwork_id}.jpg"}
+        queue.owe_missing_files()
+
+        assert queue.run().acquired == 1
+        assert fetcher.calls == [(artwork_id, service.get_original(artwork_id).source_id)]
+        assert preparer.calls == [artwork_id]
+
+    def test_a_work_whose_original_is_there_is_prepared_without_fetching(self, queue, work, service, fetcher, preparer):
+        artwork_id = work()
+        self._held(service, artwork_id)
+        fetcher.missing = {f"presentation/{artwork_id}.jpg"}
+        queue.owe_missing_files()
+
+        assert queue.run().acquired == 1
+        assert (fetcher.calls, preparer.calls) == ([], [artwork_id])
+
+    def test_a_fetch_again_that_fails_keeps_the_row_and_the_work_s_place_on_the_schedule(
+        self, queue, work, service, store, fetcher, preparer
+    ):
+        artwork_id = work()
+        source_id = self._held(service, artwork_id)
+        fetcher.missing = {f"raw/{artwork_id}.jpg"}
+        fetcher.answers = [(FetchOutcome.FAILED, "reset", None, FailureKind.UNREACHABLE)]
+        queue.owe_missing_files()
+
+        queue.run()
+
+        queued = store.get_queued_acquisition(artwork_id)
+        assert (queued.failures, queued.failure_kind, queued.source_id) == (1, FailureKind.UNREACHABLE, None)
+        assert service.get_original(artwork_id).source_id == source_id, "the Original's row was lost"
+        assert preparer.calls == []

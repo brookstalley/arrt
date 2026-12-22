@@ -628,7 +628,12 @@ empty image tree, and:
   master, since wave 4g)*,
 - it excludes them all *and reports why*, per work,
 - the health panel shows a theme with everything excluded and the reason,
-- re-acquisition refills the tree, and works reappear as they complete.
+- re-acquisition refills the tree, and works reappear as they complete: at
+  start the acquisition queue takes every accepted work whose Original's file or
+  current master's file is missing (`AcquisitionQueue.owe_missing_files`, logging
+  `acquisition.missing_files_queued`), fetches each missing image again from the
+  source its Original came from, and remakes each master. The rows are kept, so
+  if the tree comes back after all, nothing is fetched.
 
 The system self-heals **visibly**. Verifying a restore therefore does not require
 staging gigabytes of imagery — which is exactly what makes the exercise something
@@ -651,10 +656,9 @@ that will actually get run rather than skipped.
 > - **`presentation/` holds one master per work from wave 4b (2026-10-08)**,
 >   excluded from backups like every derived class. At startup every accepted
 >   work with no master *recorded* from its Original by today's rule (cap and
->   quality, `MASTER_RULE`) is queued to have one made. **A recorded master
->   whose file is gone is not found at startup**, since that is a query over rows;
->   it is remade the next time the work is prepared, which is the shape of #180
->   (a restored catalogue does not heal) and is tracked there. **Measured 2026-10-08** over the 46
+>   quality, `MASTER_RULE`) is queued to have one made, and so is every work
+>   whose recorded master's file is gone, which the start finds by looking at
+>   the disk for each row's file. **Measured 2026-10-08** over the 46
 >   originals in the owner's local 2024 tree (574 MB on disk): masters totalled
 >   225 MB, about 4.9 MB a work on average (median 3.3 MB, largest 15.9 MB), 37%
 >   of the originals; one original exceeded the 7,680 px cap. Making each took
@@ -666,27 +670,27 @@ that will actually get run rather than skipped.
 >   render" becomes "no presentation master", and a Player whose cache is empty
 >   re-pulls once the server has regenerated the masters.
 
-> **The backup writer is built, and a restore is not self-healing (2026-10-02,
-> `build-plan-nas.md` Chunk 02).** With `BACKUP_DIR` set, the server takes a
+> **The backup writer is built (2026-10-02, `build-plan-nas.md` Chunk 02), and a
+> restore without the image tree heals.** With `BACKUP_DIR` set, the server takes a
 > generation with `VACUUM INTO` at start (*since 2026-11-19, only when the
 > newest generation is at least `BACKUP_INTERVAL_SECONDS` old; see below*) and
 > then every `BACKUP_INTERVAL_SECONDS` (default daily), checks it with `PRAGMA
 > integrity_check` before naming it, keeps the newest `BACKUP_KEEP` (default
 > 14), and writes `backup-status.json` beside the catalogue only when all of that
 > succeeded, which is what the health panel's age reads. Each pass logs
-> `backup.completed` or `backup.failed`. **What a restore does, measured:** the
-> walk-through above ("excludes them all and reports why", "re-acquisition
-> refills the tree") is not what the code does today. Readiness checks a
-> render's row, not its file, so a catalogue restored without its image tree
-> publishes works whose renders are missing; and nothing re-fetches a master
-> whose row survives its file. So a restore is **the catalogue plus the image
-> tree**: the newest generation from `BACKUP_DIR` as `catalogue.sqlite`, and
-> `raw/`, `ready/` and `thumbs/` from the art root's own snapshot. Making the
-> partial restore self-heal is backlog. *(Wave 4g, 2026-10-10: readiness rests on
-> the presentation master now and reads its file, so a master whose file is
-> missing is refused by name (`no_rendition`) rather than published. The tree to
-> restore is `raw/`, `presentation/` and `thumbs/`; nothing writes `ready/` any
-> more.)* The exercise:
+> `backup.completed` or `backup.failed`. **What a restore does:** the
+> walk-through above is what the code does. Readiness reads each master's file,
+> so a work whose master is missing is refused by name (`no_rendition`) rather
+> than published, and the start queues every work whose Original or master file
+> is missing, fetches the image again and remakes the master
+> (`arrt/tests/system/test_restore.py`, the restore without its image tree). So a
+> restore is **the catalogue plus, when the snapshot has it, the image tree**:
+> the newest generation from `BACKUP_DIR` as `catalogue.sqlite`, and `raw/`,
+> `presentation/` and `thumbs/` from the art root's own snapshot. Without the
+> tree it heals, at the cost of downloading every image again from its museum,
+> one work at a time, and of the walls showing only what has healed so far; a
+> work whose museum no longer serves its image stays off, under its failure's
+> cause on Activity › Queue. The exercise:
 >
 >     # into a scratch art root, never the live one
 >     mkdir -p /tmp/restore && cp "$(ls -1 "$BACKUP_DIR"/catalogue-*Z.sqlite | tail -1)" /tmp/restore/catalogue.sqlite

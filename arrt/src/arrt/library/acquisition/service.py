@@ -321,6 +321,10 @@ class AcquisitionService:
         #: author's tests whatever the private methods here are called.
         self._fetch_tiles = fetch_tiles
 
+    def on_disk(self, relative_path: str) -> bool:
+        """Whether a file a row records, relative to the art root, is there: what a restore without its images lacks."""
+        return (self._settings.art_root / relative_path).is_file()
+
     def sweep_tile_cache(self, *, keep: Callable[[str], bool], now: datetime) -> TileCacheSweep:
         """Remove every source's cached tiles but those `keep` names, by id, that changed in the last week.
 
@@ -771,7 +775,7 @@ class AcquisitionService:
             # even with gaps in it, which is why `partial_tiles` is a recorded
             # outcome rather than a refusal.
             return None
-        if not (self._settings.art_root / held.relative_path).is_file():
+        if not self.on_disk(held.relative_path):
             # The row survives its file: a botched sync, a hand-deleted tree, a
             # restore that missed one. Refusing here would protect an image that
             # is not there and leave the work with nothing on the strength of a
