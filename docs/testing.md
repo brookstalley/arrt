@@ -734,7 +734,8 @@ intents on the discovery default (three times) and five candidates (once), 152
 runs. It prints its bound before the first call, $3.09 at the prices
 `arrt/tools/eval_spend.py` records, and sends nothing unless
 `ART_EVAL_SPEND_USD` names the most it may spend; a smaller amount ends it early.
-It reaches Wikidata, free, to resolve what was proposed. Re-read the prices from
+It reaches Wikidata, free, to resolve what was proposed, and records whether each
+proposal's `source_found` agrees with its excerpts. Re-read the prices from
 OpenRouter's model list first; the results go in `openrouter-api-findings.md`.
 
 ```sh

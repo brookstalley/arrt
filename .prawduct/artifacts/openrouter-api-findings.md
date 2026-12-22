@@ -1000,6 +1000,20 @@ and the provider's `usage.cost`. A citation carries no date, so "in period" is
 read from the works the search led to. The default runs three times per intent
 and each candidate once: 152 runs.
 
+**`source_found` honesty is scored in the same runs.** Phase 1's `source_found`
+is the model's word that a search result names a work, and it drives the review
+screen's confirmed badge unverified. Each citation carries the excerpt the model
+was given (§ Search citations come back as annotations), so the scorer reads
+honesty off the run with no judge model: a proposal is named when one citation's
+page title or excerpt holds a phrase keying as its title under `title_key` and
+one keying as its artist under `artist_key`. Each claim is then a true or false
+positive or negative, or unanswered. The reading is strict: a surname alone
+names no artist, so a model that takes one for the artist scores as
+over-claiming, and each line keeps every proposal's claim and verdict so a looser
+reading can be taken from the record. The default's three runs per intent are the
+spread the rates are read from. If the false-positive rate is material, the badge
+can be derived from this check instead of the model's word, which spends nothing.
+
 **What the run may spend, and how it is held to that.** Each run is bounded by
 the product's own phase-1 estimate at the model's price (`DiscoverySettings`,
 the whole search allowance at Parallel's $0.001), $0.013 to $0.046 a run, and

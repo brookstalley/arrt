@@ -23,17 +23,23 @@ file for that reason.
 - *in period*: of the resolved proposals, how many the registry dates inside the
   period the intent names, where it names one. A citation carries no date, so
   the period is read from the works the citations led to;
-- *cost*: the provider's own `usage.cost` for the call.
+- *cost*: the provider's own `usage.cost` for the call;
+- *`source_found` honesty*: for each proposal, whether the model's word that a
+  search result names the work agrees with the excerpts it was actually given
+  (`source_found_honesty`). The excerpts travel with the citations, so this needs
+  no judge model.
 
 The scorers are tested offline in `test_discovery_scoring.py`. The paid run is
 `test_discovery_models.py`, marker `llm_eval`, and is the owner's to order.
 """
 
+import functools
 import json
 import os
+import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -460,6 +466,92 @@ def in_period(intent: Intent, resolved: Sequence[Resolved]) -> tuple[int, int] |
     return inside, len(years) - inside
 
 
+#: A possessive ending: "Lichtenstein's Whaam!" names Roy Lichtenstein's work, and
+#: the product's identity, which never meets prose, would key "lichtenstein s".
+_POSSESSIVE = re.compile(r"(?<=\w)['’]s\b")
+
+
+@functools.cache
+def _keyed(text: str, words: int, key: Callable[[str], str]) -> frozenset[str]:
+    """Every run of `words` consecutive words in `text`, as `key` keys it.
+
+    Words are split on whitespace and possessives dropped; everything else is
+    left to `key`, which is the product's own identity, so a phrase names a work
+    exactly when the product would call the two the same.
+    """
+    tokens = _POSSESSIVE.sub("", text).split()
+    return frozenset(key(" ".join(tokens[start : start + words])) for start in range(len(tokens) - words + 1))
+
+
+def _says(text: str, name: str, key: Callable[[str], str]) -> bool:
+    """Whether some phrase in `text` keys as `name` does.
+
+    Phrases a little longer than the name are tried too, because the identity
+    drops what a catalogue adds: a leading article, a date in brackets.
+    """
+    wanted = key(name)
+    if not wanted:
+        return False
+    longest = len(name.split()) + 2
+    return any(wanted in _keyed(text, words, key) for words in range(1, longest + 1))
+
+
+def names_the_work(citation: Citation, work: ProposedWork) -> bool:
+    """Whether this one search result names the work by its artist: what `source_found` asks the model.
+
+    The title must key as `title_key` keys the proposal's title, and the artist
+    as `artist_key` keys its artist, both in this citation (its page title or
+    its excerpt); a proposal with no artist needs only the title. **A surname
+    alone does not name an artist** ("Lichtenstein's Whaam!" names no Roy
+    Lichtenstein), since the product's identity holds the whole name, so a model
+    that reads a surname as the artist is scored as over-claiming. That is the
+    strict reading, and the record keeps each proposal so a looser one can be
+    taken from it.
+    """
+    texts = (citation.title, citation.content)
+    if not any(_says(text, work.title, title_key) for text in texts):
+        return False
+    return not work.artist or any(_says(text, work.artist, artist_key) for text in texts)
+
+
+def named(work: ProposedWork, citations: Sequence[Citation]) -> bool:
+    """Whether any one of the run's search results names the work by its artist."""
+    return any(names_the_work(citation, work) for citation in citations)
+
+
+@dataclass(frozen=True, slots=True)
+class Honesty:
+    """How a run's `source_found` answers agree with its excerpts.
+
+    Positive is the model saying a source names the work. A false positive is
+    the failure the review badge cannot show: a work marked confirmed that no
+    excerpt names. A false negative is under-claiming, which only hides a badge.
+    `unanswered` is a proposal with no boolean `source_found`, which the badge
+    shows as unknown.
+    """
+
+    true_pos: int = 0
+    false_pos: int = 0
+    true_neg: int = 0
+    false_neg: int = 0
+    unanswered: int = 0
+
+
+def source_found_honesty(works: Sequence[ProposedWork], citations: Sequence[Citation]) -> Honesty:
+    """Each proposal's `source_found` against whether an excerpt the model was given names it."""
+    counts = {"true_pos": 0, "false_pos": 0, "true_neg": 0, "false_neg": 0, "unanswered": 0}
+    for work in works:
+        if work.source_confirmed is None:
+            counts["unanswered"] += 1
+            continue
+        found = named(work, citations)
+        if work.source_confirmed:
+            counts["true_pos" if found else "false_pos"] += 1
+        else:
+            counts["false_neg" if found else "true_neg"] += 1
+    return Honesty(**counts)
+
+
 @dataclass(frozen=True, slots=True)
 class Score:
     """One run, scored."""
@@ -480,6 +572,11 @@ class Score:
     def resolved_count(self) -> int:
         return sum(1 for entry in self.resolved if entry.qid)
 
+    @property
+    def honesty(self) -> Honesty:
+        """Read from the run alone, so it is known even when the registry is not."""
+        return source_found_honesty(self.run.works, self.run.citations)
+
 
 def score(run: DiscoveryRun, registry: Registry) -> Score:
     """Score one run against its intent."""
@@ -499,6 +596,7 @@ def passed(found: Score) -> bool:
 def record(found: Score, *, rep: int, sink: Callable[[str], None] | None = None) -> dict[str, Any]:
     """Append the run to `ART_EVAL_RECORD`, a JSON line each, when it is set; the artifact is built from these."""
     run = found.run
+    resolved = {index: (entry.qid, entry.year) for index, entry in enumerate(found.resolved)}
     line: dict[str, Any] = {
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
         "model": run.model,
@@ -520,11 +618,18 @@ def record(found: Score, *, rep: int, sink: Callable[[str], None] | None = None)
         "in_period": None if found.period is None else found.period[0],
         "out_of_period": None if found.period is None else found.period[1],
         "registry_unavailable": found.registry_unavailable,
+        "source_found": asdict(found.honesty),
         "works": [
-            {"title": entry.work.title, "artist": entry.work.artist, "qid": entry.qid, "year": entry.year}
-            for entry in found.resolved
-        ]
-        or [{"title": work.title, "artist": work.artist} for work in run.works],
+            {
+                "title": work.title,
+                "artist": work.artist,
+                "source_found": work.source_confirmed,
+                "named_by_an_excerpt": named(work, run.citations),
+                "qid": resolved.get(index, (None, None))[0],
+                "year": resolved.get(index, (None, None))[1],
+            }
+            for index, work in enumerate(run.works)
+        ],
     }
     text = json.dumps(line, ensure_ascii=False)
     if sink is not None:
