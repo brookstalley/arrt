@@ -137,8 +137,8 @@ class FetchOutcome(StrEnum):
     - `FAULTED`: the plugin answered outside its interface. Tried again once
       Arrt next loads its plugins.
     - `FAILED`: anything else, and every failure recorded before outcomes were
-      (a row whose outcome is null). On the queue's schedule: 1 h, 1 d, 3 d,
-      then given up.
+      (a row whose outcome is null). On the queue's schedule
+      (`queue.RETRY_AFTER`), then given up.
     """
 
     OK = "ok"
@@ -196,13 +196,20 @@ class FailureKind(StrEnum):
     - `EMPTY`: the answer had no bytes.
     - `UNREADABLE`: bytes arrived and are no image this server reads.
     - `URL_REFUSED`: the fetch policy refused the address before it was fetched.
+    - `REDIRECT_REFUSED`: the source redirected in a way the transport does not
+      follow: too many hops in a row, or to no address.
+    - `NOT_WRITTEN`: the bytes could not be written to this server's own
+      folder (a permission, an I/O error); a full or read-only disk pauses the
+      queue instead and is no work's failure.
     - `TILES_FAILED`, `TIMED_OUT`: a tiled fetch wrote no image, or did not end
       in the time allowed.
     - `NO_FETCH_PATH`: the source names a way of fetching that nothing builds.
     - `NO_SOURCE`, `NO_PRIMARY`: no source to fetch from (or the one named is not
       the work's), or several and none primary.
     - `NOT_PREPARED`: the image was fetched and its preparation refused.
-    - `UNEXPECTED`: an error nothing anticipated, counted against the work.
+    - `UNEXPECTED`: an error nothing anticipated, counted against the work: a
+      fault of this server's own, or of its wiring, and anything a fetch raised
+      that no kind above names.
     """
 
     UNREACHABLE = "unreachable"
@@ -213,6 +220,8 @@ class FailureKind(StrEnum):
     EMPTY = "empty"
     UNREADABLE = "unreadable"
     URL_REFUSED = "url_refused"
+    REDIRECT_REFUSED = "redirect_refused"
+    NOT_WRITTEN = "not_written"
     TILES_FAILED = "tiles_failed"
     TIMED_OUT = "timed_out"
     NO_FETCH_PATH = "no_fetch_path"

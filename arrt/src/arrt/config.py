@@ -100,7 +100,8 @@ DEFAULT_TILE_BINARY: Final[str] = "dezoomify-rs"
 #: The largest original to hold, per side, from either fetch route: the tiled
 #: fetch assembles no more, and a direct fetch's image over it is reduced to it
 #: if it is a JPEG and refused if not. It also sets how many pixels the process
-#: decodes at all (`imaging.bound_decodes`, four times its square). Carried
+#: decodes at all (`imaging.bound_decodes`: four times its square, and never
+#: fewer than Pillow's default decodes, so held originals still open). Carried
 #: forward from the 2024 pipeline, which ran the wall at this ceiling for two
 #: years — a 4K canvas needs far less, and the headroom is what lets a future
 #: panel or a crop use the same master rather than re-acquiring it. The name is

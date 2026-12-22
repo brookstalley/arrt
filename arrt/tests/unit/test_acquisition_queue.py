@@ -42,12 +42,14 @@ from arrt.library.acquisition.queue import (
     NOT_ASKED_RECHECK_SECONDS,
     OUTCOME_CAUSES,
     PAUSED_RETRY_SECONDS,
+    RETRY_AFTER,
     RETRY_RULES,
     SCHEDULE_WORDS,
     AcquisitionPhase,
     AcquisitionQueue,
     RetryRule,
     run_acquisition_queue,
+    schedule_words,
     start_acquisition_queue,
 )
 from arrt.library.acquisition.service import AcquisitionOutcome, AcquisitionResult
@@ -1691,6 +1693,29 @@ def test_a_listing_names_each_plugins_museum_once_however_many_of_its_works_fail
     ), f"{len(observed)} readings of every plugin for one listing of {sum(failed.values())} failures"
 
 
+class TestTheScheduleInWords:
+    """What Activity › Queue says of when a group is tried again is read from the schedule the queue follows."""
+
+    def test_the_words_are_the_schedule_s(self):
+        assert schedule_words(RETRY_AFTER) == SCHEDULE_WORDS
+        assert SCHEDULE_WORDS == "It is tried again after an hour, a day and three days, then waits for a Retry."
+
+    @pytest.mark.parametrize(
+        ("schedule", "words"),
+        [
+            (
+                (timedelta(minutes=30), timedelta(hours=2), timedelta(days=1), timedelta(days=7)),
+                "It is tried again after 30 minutes, two hours, a day and seven days, then waits for a Retry.",
+            ),
+            ((timedelta(hours=6),), "It is tried again after six hours, then waits for a Retry."),
+            ((timedelta(days=1), timedelta(hours=36)), "It is tried again after a day and 36 hours, then waits for a Retry."),
+        ],
+        ids=["four-waits", "one-wait", "a-wait-in-hours-past-a-day"],
+    )
+    def test_another_schedule_says_its_own_waits(self, schedule, words):
+        assert schedule_words(schedule) == words
+
+
 class TestFailuresGroupedByKind:
     """A scheduled failure is grouped by its kind at its plugin, not by its words, which carry per-work detail."""
 
@@ -1991,6 +2016,39 @@ class TestTheTileCacheSweep:
 
         assert not stray.exists()
 
+    def test_a_tile_cache_that_cannot_be_listed_does_not_stop_the_server_starting(self, services, settings, monkeypatch, caplog):
+        """`reconcile` runs before anything serves; a tile cache it cannot list is logged, and the start goes on.
+
+        The listing is refused by a stand-in for the one directory rather than by
+        a permission bit, which a runner with every permission would not obey.
+        """
+        from pathlib import Path
+
+        cache = settings.tile_cache_path
+        (cache / "not-a-source-id").mkdir(parents=True)
+        real_iterdir = Path.iterdir
+
+        def iterdir(self):
+            if self == cache:
+                raise PermissionError(errno.EACCES, "Permission denied", str(self))
+            return real_iterdir(self)
+
+        monkeypatch.setattr(Path, "iterdir", iterdir)
+        offered = []
+        real_catch_up = services.display.catch_up_offers
+        monkeypatch.setattr(services.display, "catch_up_offers", lambda: offered.append(1) or real_catch_up())
+
+        with caplog.at_level(logging.INFO):
+            services.reconcile()
+
+        assert offered == [1], "the start stopped at the tile cache"
+        failed_event = "acquisition.tile_cache_sweep_failed"
+        (failed,) = [record for record in caplog.records if getattr(record, "event", None) == failed_event]
+        assert failed.errno == errno.EACCES
+        (said,) = [record for record in caplog.records if getattr(record, "event", None) == "acquisition.tile_cache_swept"]
+        assert (said.kept, said.removed, said.unremovable) == (0, 0, 0)
+        assert (cache / "not-a-source-id").is_dir()
+
     def test_the_queue_s_loop_sweeps_after_each_pass(self, queue, fetcher):
         stop = threading.Event()
         swept_by_then = []
@@ -2082,6 +2140,20 @@ class TestFilesTheRowsNameAndTheDiskLacks:
         assert store.get_queued_acquisition(failing).failures == 2, "a failing work's count was reset"
         (said,) = [record for record in caplog.records if getattr(record, "event", None) == "acquisition.missing_files_queued"]
         assert (said.originals, said.masters) == (1, 1)
+
+    def test_where_a_missing_original_is_fetched_from_is_read_in_one_place(self):
+        """The Original's own row, read as the attempt is made (`_source_of_a_missing_original`), and nothing else.
+
+        What `owe_missing_files` reads says only which files rows name: a source
+        carried beside them would be a second statement of where to fetch from,
+        read by nothing and free to disagree with the first. The test below
+        holds the one that is read.
+        """
+        from dataclasses import fields
+
+        from arrt.persistence.catalogue import HeldFiles
+
+        assert [field.name for field in fields(HeldFiles)] == ["artwork_id", "original_path", "master_path"]
 
     def test_a_work_whose_original_is_missing_is_fetched_again_from_its_source_then_prepared(
         self, queue, work, service, store, fetcher, preparer

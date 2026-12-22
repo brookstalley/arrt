@@ -6,11 +6,13 @@ at the operator's own network — so the following happens in the transport, and
 every hop is re-checked.
 """
 
+import httpx
 import pytest
 
-from arrt.library.acquisition.direct import HttpRefused
+from arrt.library.acquisition.direct import HttpRefused, RedirectRefused, direct_fetch
 from arrt.library.acquisition.transport import MAX_REDIRECTS, http_stream
 from arrt.library.acquisition.urls import UrlRefused
+from arrt.persistence.records import FailureKind
 from arrt.services.errors import ServiceError
 
 
@@ -149,7 +151,18 @@ def test_a_relative_location_is_resolved_before_it_is_checked(patched):
 def test_a_redirect_with_no_location_is_a_refusal(patched):
     patched({"https://m.example.com/a.jpg": _Response(302, url="https://m.example.com/a.jpg")})
     with (
-        pytest.raises(ServiceError, match="no location"),
+        pytest.raises(RedirectRefused, match="no location"),
+        http_stream("ua", check=_checks_everything([]))("https://m.example.com/a.jpg") as chunks,
+    ):
+        b"".join(chunks)
+
+
+def test_a_location_that_is_no_address_is_a_refusal(patched):
+    answer = _Response(302, url="https://m.example.com/a.jpg", location="http://[::1")
+    answer.url = httpx.URL("https://m.example.com/a.jpg")
+    patched({"https://m.example.com/a.jpg": answer})
+    with (
+        pytest.raises(RedirectRefused, match="not an address"),
         http_stream("ua", check=_checks_everything([]))("https://m.example.com/a.jpg") as chunks,
     ):
         b"".join(chunks)
@@ -160,10 +173,36 @@ def test_an_endless_redirect_chain_is_bounded(patched):
         {"https://m.example.com/a.jpg": _Response(302, url="https://m.example.com/a.jpg", location="https://m.example.com/a.jpg")}
     )
     with (
-        pytest.raises(ServiceError, match=f"more than {MAX_REDIRECTS}"),
+        pytest.raises(RedirectRefused, match=f"more than {MAX_REDIRECTS}"),
         http_stream("ua", check=_checks_everything([]))("https://m.example.com/a.jpg") as chunks,
     ):
         b"".join(chunks)
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        {
+            "https://m.example.com/a.jpg": _Response(
+                302, url="https://m.example.com/a.jpg", location="https://m.example.com/a.jpg"
+            )
+        },
+        {"https://m.example.com/a.jpg": _Response(302, url="https://m.example.com/a.jpg")},
+    ],
+    ids=["a-redirect-loop", "a-redirect-to-no-location"],
+)
+def test_a_redirect_the_transport_will_not_follow_is_a_refusal_through_the_fetch(patched, tmp_path, script):
+    """Through `direct_fetch`, which words the failure on Activity › Queue: a refusal, never a connection that failed."""
+    patched(script)
+
+    result = direct_fetch(
+        "https://m.example.com/a.jpg",
+        destination=tmp_path / "work.jpg",
+        open_stream=http_stream("ua", check=_checks_everything([])),
+        max_bytes=1_000,
+    )
+
+    assert result.kind is FailureKind.REDIRECT_REFUSED
 
 
 def test_an_error_status_is_reported_as_a_refusal_carrying_its_status(patched):

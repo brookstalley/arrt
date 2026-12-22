@@ -280,7 +280,7 @@ between planes.
 > | `acquisition.unreadable` | WARNING: the fetched bytes are not an image this server reads, with the traceback and the `error`'s type; recorded against the source as `acquisition.failed` of kind `unreadable` too. A type no museum's bytes would cause (a `TypeError`) is this server's own fault |
 > | `acquisition.tiles_partial` | INFO: a tile fetch came back with `tiles_fetched` of `tiles_expected`; the work is held and shown, and a Retry may fill it |
 > | `acquisition.tiles_uncounted` | WARNING: the tile fetcher wrote an image and said nothing of its tiles (`returncode`), so it is recorded as partial, the claim that is never silently wrong |
-> | `acquisition.direct_raised` | WARNING: a direct fetch's transport raised (`error`, its type, and `failure_kind`), with the traceback; recorded as `acquisition.failed` |
+> | `acquisition.direct_raised` | WARNING: a direct fetch raised (`error`, its type, and `failure_kind`), with the traceback; recorded as `acquisition.failed`. The kind says which end: the source's (`unreachable`, an HTTP kind, `url_refused`, `redirect_refused`), this server's folder (`not_written`), or neither (`unexpected`: this server's own code or wiring) |
 > | `acquisition.cleanup_failed` | WARNING: a staged or unusable file (`file`, its name) could not be removed (`errno`). Never read again, and swept when stale; a stream of these is a disk or permissions problem |
 > | `mat.model_unanswered` / `mat.model_unreachable` | INFO: the vision model's call ended with no cost said, or could not be made (`image`, and `error` for the second); the mat falls back |
 > | `mat.asked_again` | INFO: the model answered below the lightness floor (`hex_rgb`, `lab_l`) and is asked once more, a second billed call |
@@ -397,7 +397,7 @@ between planes.
 > | `acquisition.missing_files_queued` | INFO | at start, how many accepted works were queued because a file their rows name is not on disk: `originals` (fetched again from the Original's source) and `masters` (made again). Expect zero, and every work after a restore without the image tree; a work the queue already held is not counted |
 > | `acquisition.tile_cache_swept` | INFO | at start and after each pass, what the sweep of `tile-cache/` kept and removed: `kept`, `kept_bytes`, `removed`, `removed_bytes`, and `unremovable`, the entries it could not remove. Kept is the tiles of fetches the queue will retry on its own and of partial images, each changed within the week (`operational-spec.md` § Routine Operations, Add disk headroom) |
 > | `acquisition.tile_cache_unremovable` | WARNING | one source's cached tiles could not be removed (`entry`, `errno`): a permissions problem or a read-only mount. The sweep goes on with the rest and tries again after the next pass |
-> | `acquisition.tile_cache_sweep_failed` | ERROR | a sweep raised, with its traceback. The queue is not paused, since a sweep costs disk and not fetches; it sweeps again after the next pass |
+> | `acquisition.tile_cache_sweep_failed` | ERROR | a sweep raised, or could not list `tile-cache/` at all (`errno`; swept as empty, so the start goes on serving), with its traceback. The queue is not paused, since a sweep costs disk and not fetches; it sweeps again after the next pass |
 >
 > `acquisition.queue_pass` is at least one line a day and one per acceptance, so
 > its absence over a day, or after an acceptance, is the signal that the worker

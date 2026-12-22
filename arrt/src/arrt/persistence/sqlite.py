@@ -1153,7 +1153,7 @@ class SqliteCatalogue(TableAdapter):
         # recorded from the Original held now, by `rule`. A work with none is
         # that read's to owe; this one says only which files rows name.
         rows = self._store.select_rows(
-            'SELECT a."id" AS work_id, o."relative_path" AS original_path, o."source_id", '
+            'SELECT a."id" AS work_id, o."relative_path" AS original_path, '
             'r."relative_path" AS master_path FROM artworks a JOIN originals o ON o."artwork_id" = a."id" '
             'LEFT JOIN renditions r ON r."artwork_id" = a."id" AND r."kind" = ? '
             'AND r."source_content_hash" = o."content_hash" AND r."layout" = ? '
@@ -1164,7 +1164,6 @@ class SqliteCatalogue(TableAdapter):
             HeldFiles(
                 artwork_id=row["work_id"],
                 original_path=row["original_path"],
-                original_source_id=row["source_id"],
                 master_path=row["master_path"],
             )
             for row in rows

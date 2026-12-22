@@ -357,9 +357,9 @@ def reclaim_tile_cache(tile_cache: Path) -> None:
 
 #: How long a source's cached tiles are kept with nothing in them changing, whatever
 #: the queue says of the source: longer than the whole automatic retry schedule
-#: (an hour, a day, three days), so no retry the schedule makes finds its tiles
-#: gone, and short enough that tiles nothing will ask for again leave the disk
-#: within the week.
+#: (the sum of `queue.RETRY_AFTER`, which a test holds this to), so no retry the
+#: schedule makes finds its tiles gone, and short enough that tiles nothing will
+#: ask for again leave the disk within the week.
 TILE_CACHE_MAX_AGE: Final[timedelta] = timedelta(days=7)
 
 
@@ -390,12 +390,24 @@ def sweep_tile_cache(
 
     Never raised from: a removal that fails is counted as `unremovable` and
     logged, since one stuck directory must not stop the rest being reclaimed,
-    nor the queue that sweeps after each pass.
+    nor the queue that sweeps after each pass. A cache that cannot be listed
+    is logged and swept as empty, since the server sweeps it at startup,
+    before it serves, and a folder of reclaimable tiles must not keep it from
+    serving; the next sweep tries again.
     """
     if not tile_cache.is_dir():
         return TileCacheSweep()
+    try:
+        entries = sorted(tile_cache.iterdir())
+    except OSError as exc:
+        log.exception(
+            "could not list the tile cache at %s, so nothing in it was swept",
+            tile_cache,
+            extra={"event": "acquisition.tile_cache_sweep_failed", "errno": exc.errno},
+        )
+        return TileCacheSweep()
     kept = kept_bytes = removed = removed_bytes = unremovable = 0
-    for entry in sorted(tile_cache.iterdir()):
+    for entry in entries:
         size, newest = _measure(entry)
         if keep(entry.name) and now - newest <= max_age:
             kept, kept_bytes = kept + 1, kept_bytes + size

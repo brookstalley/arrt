@@ -25,8 +25,8 @@ plugin that faulted once Arrt next loads its plugins, since asking the same
 plugin again cannot help; a page that shows no image or is gone (`none_held`,
 `link_gone`) not at all, until a Retry or until the work's Wikidata item is
 another; and every other failure, those recorded before outcomes were included,
-after an hour, a day and three days, giving up after the fourth in a row until
-someone asks again (`retry`). The schedule counts only its own failures: one
+on the schedule `RETRY_AFTER` holds, giving up after `GIVE_UP_AFTER` in a row
+until someone asks again (`retry`). The schedule counts only its own failures: one
 under another rule starts its count again (`_record_failure`). A preparation that failed after a good fetch is
 retried by preparing alone: the image is held, and fetching it again would cost
 a museum a gigapixel to repeat what already worked.
@@ -177,6 +177,14 @@ KIND_CAUSES: Final[Mapping[FailureKind, str]] = {
     FailureKind.URL_REFUSED: (
         "The image's address at {source} was refused before anything was fetched: it is not a public web address."
     ),
+    FailureKind.REDIRECT_REFUSED: (
+        "The image's address at {source} redirected in a way this server does not follow: too many times in a row, "
+        "or to no address."
+    ),
+    FailureKind.NOT_WRITTEN: (
+        "The image from {source} could not be written to this server's art folder: the fault is this server's disk "
+        "or folder, not the source."
+    ),
     FailureKind.TILES_FAILED: "The tiles of the image at {source} could not be assembled into a picture.",
     FailureKind.TIMED_OUT: "Fetching the image's tiles from {source} did not finish in the time allowed.",
     FailureKind.NO_FETCH_PATH: "The work's source names a way of fetching that this server does not have.",
@@ -188,8 +196,51 @@ KIND_CAUSES: Final[Mapping[FailureKind, str]] = {
     ),
 }
 
-#: When a group listed by its kind is tried again: every kind is the schedule's.
-SCHEDULE_WORDS: Final[str] = "It is tried again after an hour, a day and three days, then waits for a Retry."
+#: The units a wait of the schedule is said in, largest first, each with its one.
+_WAIT_UNITS: Final[tuple[tuple[timedelta, str, str], ...]] = (
+    (timedelta(days=1), "day", "a day"),
+    (timedelta(hours=1), "hour", "an hour"),
+    (timedelta(minutes=1), "minute", "a minute"),
+)
+
+#: Counts said in words; a larger one is said in figures.
+_COUNT_WORDS: Final[tuple[str, ...]] = (
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+)
+
+
+def _a_wait(wait: timedelta) -> str:
+    """One wait in words, in the largest unit it is a whole number of: "an hour", "three days", "36 hours"."""
+    for unit, name, one in _WAIT_UNITS:
+        count, rest = divmod(wait, unit)
+        if count and not rest:
+            if count == 1:
+                return one
+            said = _COUNT_WORDS[count - 2] if count - 2 < len(_COUNT_WORDS) else str(count)
+            return f"{said} {name}s"
+    raise ValueError(f"A wait of {wait} is no whole number of minutes, so it has no words.")
+
+
+def schedule_words(retry_after: Sequence[timedelta]) -> str:
+    """What a group on the schedule is told of when it is tried again: each wait of `retry_after`, then the Retry it waits for."""
+    waits = [_a_wait(wait) for wait in retry_after]
+    listed = waits[0] if len(waits) == 1 else f"{', '.join(waits[:-1])} and {waits[-1]}"
+    return f"It is tried again after {listed}, then waits for a Retry."
+
+
+#: When a group listed by its kind is tried again: every kind is the schedule's,
+#: so it is said from the schedule the queue follows.
+SCHEDULE_WORDS: Final[str] = schedule_words(RETRY_AFTER)
 
 #: What `{source}` reads when no plugin read the source.
 _NO_PLUGIN_SOURCE: Final[str] = "its source"
@@ -1131,7 +1182,8 @@ class AcquisitionQueue:
         none is rewritten; one it already gave up on by a count so inflated
         stays given up until a Retry, since nothing recorded tells it apart. The
         cost: failures that alternate between a rule that never gives up and
-        the schedule are never given up, each scheduled one retried after an hour.
+        the schedule are never given up, each scheduled one retried after the
+        schedule's first wait (`RETRY_AFTER[0]`).
         """
         now = self._clock()
         # The kind only beside an outcome the schedule retries: a classified
@@ -1540,5 +1592,6 @@ __all__ = [
     "RetryRule",
     "failure_instant",
     "retry_rule",
+    "schedule_words",
     "start_acquisition_queue",
 ]
