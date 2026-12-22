@@ -562,6 +562,14 @@ def test_the_queue_s_sentence_knows_each_rule_that_is_not_the_schedule():
     assert set(re.findall(r'"([a-z_]+)"', settled)) == outcomes(RetryRule.SETTLED)
 
 
+def test_the_queue_s_sentence_counts_tries_to_the_number_the_queue_gives_up_at():
+    """`core/acquiring.js` says "Try 2 of 4 failed"; the 4 is a copy of the queue's `GIVE_UP_AFTER`."""
+    from arrt.library.acquisition.queue import GIVE_UP_AFTER
+
+    (tries,) = re.findall(r"^const TRIES = (\d+);", CLIENT, re.MULTILINE)
+    assert int(tries) == GIVE_UP_AFTER
+
+
 def test_a_topic_card_records_each_topic_kind_as_the_taste_kind_the_server_maps_it_to():
     """Ask's topic cards write a topic's reaction under `TASTE_KIND[kind]`, a copy of the server's `FACET_KINDS`.
 
