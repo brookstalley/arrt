@@ -2093,8 +2093,27 @@ selected. Produced by phase 2.
 > match alone an alias would accept a son's copy under his father's name. Measured
 > on NGA, Pompidou and Art UK in `artist-name-identity-findings.md`. A page the
 > item records does not vouch for the artist on its own: the name is still
-> checked (the owner, 2026-10-06). Prints after another's design and works with
-> several makers stay refused (#257).
+> checked (the owner, 2026-10-06).
+>
+> **A credit naming several people is read into its makers, for the comparison
+> only.** NGA writes "Robert Havell after John James Audubon" and "Willem de Passe
+> and Magdalena de Passe"; the holder names the asked artist outright, so on a
+> title match as on the item's page the record is accepted at full confidence when
+> the asked artist is one of the makers (`dedup.credited_makers`). For "X after Y"
+> only X is a maker, so a copy after the asked artist stays refused, and a credit
+> carrying an attribution qualifier, a part of one token ("Bernd and Hilla
+> Becher"), a part not beginning with a capital ("Lucas Cranach, the Elder") or a
+> role in a parenthesis ("Ambroise Vollard (publisher)") is read whole. The stored
+> key stays the whole credit's.
+>
+> **The same name in another order is accepted below an exact name**, at 0.75
+> (`phase_two.REORDERED_NAME`): the Art Institute files "Funasaka Yoshisuke" for
+> the Library's "Yoshisuke Funasaka", and a comma form ("Holbein, Hans") arrives
+> as a bare reversal. Two painters can be token-anagrams ("Wang Li", "Li Wang"),
+> so an exact match from another record always outranks a reorder, a reorder
+> that Wikidata records as one creator's two names on the item's page is kept at
+> full confidence, and `work_dedup_key` stays ordered: a rejection never
+> suppresses the other painter's work.
 >
 > Nothing that fails the comparison is recorded at all: a near-match kept at low confidence is still selected the moment nothing
 > better exists, which is precisely the case a work no museum holds produces, so
@@ -2226,7 +2245,11 @@ veto/override]`
 **Two properties this inherits from `artist_key()` rather than restating.** It
 normalises casefolding, accents, punctuation and parenthesised aliases, so
 `El Greco (Domenikos Theotokopoulos)` and `El Greco` are one painter without any
-work here. And it returns **empty** for a name that normalises to nothing — which
+work here. A parenthesised attribution qualifier is not an alias (`dedup.ATTRIBUTION_QUALIFIERS`),
+so `John Constable (after)` mints an artist of its own rather than matching
+Constable's row. Honours at the ends of a name leave the key (a leading `Sir` or
+`Dame`, and a closed list of post-nominal letters in capitals), so `Gillian Ayres
+CBE RA` matches the row for Gillian Ayres. And it returns **empty** for a name that normalises to nothing — which
 a matcher must read as *unattributed*, never as a key. Two unattributed works
 share that empty string, so a lookup that keyed on it would merge every
 unattributed work in the catalogue into a single artist named nothing: the

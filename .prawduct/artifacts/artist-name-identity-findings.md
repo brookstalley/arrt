@@ -161,12 +161,25 @@ titles, and "Bruegel" names both men.
 
 The rule leaves these refused, by design, for later work:
 
-- **Prints after a design, and multiple makers** (`X after Y`, `X and Y`): the
-  largest remaining NGA shape, 424 items for Havell alone. Splitting a holder's
-  attribution into its makers is a parser per holder's convention. Here the
-  holder names the right person, inside a longer string.
-- **Honorifics** that are not in Wikidata's names. `Sir Muirhead Bone` (268) and
-  `Sir Anthony van Dyck` are accepted, because the creator's aliases carry those
-  forms. A `Sir` that no alias carries stays refused.
-- **Token order** (#79): untouched. The name comparison stays ordered, so it
-  only accepts a reversed name that Wikidata itself records.
+- **Prints after a design, and multiple makers** (`X after Y`, `X and Y`) are no
+  longer among them: one reader (`dedup.credited_makers`) splits the separators
+  NGA, Getty and Pompidou use, and the comparison accepts the asked artist as one
+  of the makers, so Havell's 424 items pass. Still refused: the designer of a
+  print after a design (Y in "X after Y", which is the copy shape), a publisher
+  credited with a role, a credit carrying an attribution qualifier, and a credit
+  whose parts a split would misread ("Bernd and Hilla Becher", "Lucas Cranach,
+  the Elder"), which pass only where Wikidata records the whole credit as a name.
+  Not measured against NGA's open data after the change.
+- **Honorifics** are no longer among them: `artist_key` takes a leading `Sir` or
+  `Dame` and a closed list of post-nominal letters in capitals off the ends of a
+  name, so `Sir Muirhead Bone` (268) and Tate's `Gillian Ayres CBE RA` agree with
+  the plain name with no alias needed. `Lord`, lowercase letters, a name all in
+  capitals, and an honour that would leave fewer than two tokens stay in the key,
+  and so stay refused. Generations (`Willem van de Velde II`) are untouched.
+- **Token order** is no longer among them, at lower confidence: the phase-2
+  comparison accepts the asked name's tokens in another order
+  (`dedup.same_tokens_reordered`) at 0.75, below an exact name, so "Funasaka
+  Yoshisuke" is the Library's "Yoshisuke Funasaka" on a title match. Where
+  Wikidata records both orders as the item's creator's names, on the item's own
+  page, it is kept at full confidence. The stored key stays ordered, so
+  suppression never merges two painters whose names are token-anagrams.
