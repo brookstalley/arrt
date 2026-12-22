@@ -256,6 +256,64 @@ _AFTER = re.compile(r"\s+after\s+", re.IGNORECASE)
 #: What a holder writes between the makers it credits.
 _MAKER_SEPARATOR = re.compile(r"\s*(?:[,;&]|\band\b)\s*")
 
+#: What a part of a holder's credit can be that is not a person's name, matched
+#: against the whole part, in any case: an attribution qualifier, a generation
+#: ("Hans Holbein, The Younger" names which Holbein) or a dynasty's numeral.
+#: Each makes the credit read whole, because the name beside it, taken alone,
+#: could be another member of the family. A name with its generation inside it
+#: ("Jan Brueghel the Elder") is a part of its own and is still a maker.
+NOT_A_PERSON: tuple[str, ...] = (
+    *ATTRIBUTION_QUALIFIERS,
+    "elder",
+    "younger",
+    "the elder",
+    "the younger",
+    "le jeune",
+    "l'ancien",
+    "il giovane",
+    "il vecchio",
+    "der ältere",
+    "der jüngere",
+    "d. ä.",
+    "d. j.",
+    "de oude",
+    "de jonge",
+    # Spanish's article is not one of `_ARTICLES`, so that "El Greco" stays a name.
+    "el viejo",
+    "el mozo",
+    "jr",
+    "jr.",
+    "junior",
+    "sr",
+    "sr.",
+    "senior",
+    "i",
+    "ii",
+    "iii",
+    "iv",
+    "v",
+    "vi",
+    "vii",
+    "viii",
+    "ix",
+    "x",
+)
+
+#: Articles that begin a part made of one more word, which is how a generation
+#: is written in the languages above ("Le Jeune", "de Oude"): that part is not a
+#: maker either. "Le Corbusier" takes this form too and is read whole with it, so
+#: compared whole, as a credit was before it was split.
+_ARTICLES = frozenset({"the", "le", "la", "l", "il", "der", "de"})
+
+#: Words that make a part a firm's name rather than a person's ("Tiffany
+#: Studios", "Gorham Manufacturing Company"), or say the holder knows no name
+#: ("Unknown Artist"), so the name beside it may not be the maker's.
+_NOT_A_NAME_WORDS = frozenset(
+    {"company", "co", "corporation", "corp", "inc", "ltd", "limited", "llc"}
+    | {"studio", "studios", "workshop", "workshops", "atelier", "manufactory", "manufacturing", "factory", "foundry"}
+    | {"unknown", "anonymous"}
+)
+
 #: Titles naming no work in particular. These are the one place dropping a
 #: parenthetical is dangerous rather than helpful: `Untitled (Composition
 #: Studies)` reduced to `Untitled` merges every untitled canvas by that artist,
@@ -457,12 +515,15 @@ def credited_makers(credit: str) -> tuple[str, ...]:
     "and", "&", commas and semicolons, and a part carrying a parenthesis (a role:
     publisher, printer) is dropped.
 
-    **Anything else is read whole, which yields no makers**: a credit carrying an
-    attribution qualifier anywhere ("Workshop of X and Y", "Jane Doe, John Roe
-    (attributed to)"), and one where a part has fewer than two tokens or does not
-    begin with a capital. Those are the shapes a split would misread: "Holbein,
-    Hans" and "Bernd and Hilla Becher" are one person's name, "Lucas Cranach, the
-    Elder" names which Cranach, and "Ambroise Vollard, publisher" a role.
+    **A credit whose parts are not each a person's name is read whole, which
+    yields no makers**, so it is compared whole, as the stored key is: a credit
+    carrying an attribution qualifier anywhere ("Workshop of X and Y", "Jane Doe,
+    John Roe (attributed to)"), and one with a part that cannot be a name on its
+    own (`_names_a_person`). Those are the shapes a split would misread: "Holbein,
+    Hans" and "Bernd and Hilla Becher" are one person's name, "Hans Holbein, The
+    Younger" and "Hans Holbein, Active 1515-1543" name which Holbein, "Ambroise
+    Vollard, publisher" a role and "Louis Comfort Tiffany, Tiffany Studios" a firm.
+    Taken alone, the name beside such a part could be another person's.
     """
     cleaned = clean_name(credit)
     if _carries_a_qualifier(cleaned):
@@ -474,11 +535,24 @@ def credited_makers(credit: str) -> tuple[str, ...]:
         return ()
     makers = [part for part in parts if "(" not in part]
     keys = tuple(artist_key(maker) for maker in makers)
-    if not keys or any(
-        len(key.split()) < _FEWEST_NAME_TOKENS or not maker[0].isupper() for key, maker in zip(keys, makers, strict=True)
-    ):
+    if not keys or not all(_names_a_person(maker, key) for key, maker in zip(keys, makers, strict=True)):
         return ()
     return keys
+
+
+def _names_a_person(part: str, key: str) -> bool:
+    """Whether one part of a split credit, keyed as `key`, can be a person's name on its own.
+
+    Two tokens at least, beginning with a capital, no digit (a date or a span
+    says which person, as a generation does), not a phrase of `NOT_A_PERSON`,
+    not an article and one word, and no word of a firm's name or of no one's.
+    """
+    tokens = key.split()
+    if len(tokens) < _FEWEST_NAME_TOKENS or not part[0].isupper() or any(char.isdigit() for char in part):
+        return False
+    if key in _NOT_A_PERSON_KEYS or (tokens[0] in _ARTICLES and len(tokens[1:]) == 1):
+        return False
+    return _NOT_A_NAME_WORDS.isdisjoint(tokens)
 
 
 def same_tokens_reordered(first: str, second: str) -> bool:
@@ -621,3 +695,7 @@ def _normalise(value: str | None) -> str:
     decomposed = unicodedata.normalize("NFKD", value)
     stripped = "".join(char for char in decomposed if not unicodedata.combining(char))
     return _WHITESPACE.sub(" ", _NOISE.sub(" ", stripped)).strip().casefold()
+
+
+#: `NOT_A_PERSON` as `credited_makers` compares a part's key with it.
+_NOT_A_PERSON_KEYS = frozenset(_normalise(phrase) for phrase in NOT_A_PERSON)

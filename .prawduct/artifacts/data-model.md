@@ -2101,11 +2101,18 @@ selected. Produced by phase 2.
 > and Magdalena de Passe"; the holder names the asked artist outright, so on a
 > title match as on the item's page the record is accepted at full confidence when
 > the asked artist is one of the makers (`dedup.credited_makers`). For "X after Y"
-> only X is a maker, so a copy after the asked artist stays refused, and a credit
-> carrying an attribution qualifier, a part of one token ("Bernd and Hilla
-> Becher"), a part not beginning with a capital ("Lucas Cranach, the Elder") or a
-> role in a parenthesis ("Ambroise Vollard (publisher)") is read whole. The stored
-> key stays the whole credit's.
+> only X is a maker, so a copy after the asked artist stays refused. A part
+> carrying a role in a parenthesis ("Ambroise Vollard (publisher)") is not a
+> maker. A credit whose parts are not each a person's name is read whole, and so
+> compared whole, as the stored key is: one carrying an attribution qualifier, or
+> with a part of one token ("Bernd and Hilla Becher"), not beginning with a
+> capital ("Lucas Cranach, the Elder"), holding a digit ("Hans Holbein, Active
+> 1515-1543"), naming a generation or a dynasty's numeral in any case ("Hans
+> Holbein, The Younger"; `dedup.NOT_A_PERSON`), made of an article and one word
+> ("Le Jeune", and so "Le Corbusier"), or carrying a firm's word ("Tiffany
+> Studios") or one saying no name is known ("Unknown Artist"). Taken alone, the name beside such a part could be another person's:
+> Holbein's father for Holbein the Younger. The stored key stays the whole
+> credit's.
 >
 > **The same name in another order is accepted below an exact name**, at 0.75
 > (`phase_two.REORDERED_NAME`): the Art Institute files "Funasaka Yoshisuke" for

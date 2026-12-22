@@ -17,7 +17,7 @@ demonstrate them.
 
 import pytest
 
-from arrt.library.discovery.dedup import artist_key, clean_name, credited_makers, work_dedup_key
+from arrt.library.discovery.dedup import NOT_A_PERSON, artist_key, clean_name, credited_makers, work_dedup_key
 
 
 def test_the_same_work_named_the_same_way_keys_the_same():
@@ -385,9 +385,29 @@ def test_a_credit_naming_several_people_is_read_into_its_makers(credit, makers):
         # One person's name, which a split would cut into a surname and a forename.
         "Holbein, Hans",
         "Bernd and Hilla Becher",
-        # Which of a family: "the Elder" is not a second maker.
+        # Which of a family: "the Elder" is not a second maker, in any case.
         "Lucas Cranach, the Elder",
         "Pieter Brueghel, the Younger",
+        "Hans Holbein, The Younger",
+        "Pieter Brueghel, The Younger",
+        "Hans Holbein, The Younger and Ambrosius Holbein",
+        # An article and one word reads as a generation ("Le Jeune"), so a name
+        # in that form is read whole too, and compared whole as it always was.
+        "Le Corbusier and Pierre Jeanneret",
+        # Dates are not a name: a span or a floruit says which Holbein, as a generation does.
+        "Hans Holbein, Active 1515-1543",
+        "Hans Holbein, Ca. 1497",
+        "Hans Holbein, 1497-1543",
+        # A firm is not a person.
+        "Louis Comfort Tiffany, Tiffany Studios",
+        "Jane Doe, Gorham Manufacturing Company",
+        "Tiffany & Co.",
+        # Nobody's name: the holder does not know whose it is.
+        "Unknown Artist, Jane Doe",
+        # A place, a nationality or a title of one word is not two tokens.
+        "Paris, France",
+        "Hans Holbein, German",
+        "Sir Peter Paul Rubens, Knight",
         # A role, not a maker.
         "Ambroise Vollard, publisher",
         # One name, which the whole key already compares.
@@ -397,6 +417,35 @@ def test_a_credit_naming_several_people_is_read_into_its_makers(credit, makers):
 )
 def test_a_credit_a_split_would_misread_is_read_whole(credit):
     assert credited_makers(credit) == ()
+
+
+def _capitalised(phrase):
+    return " ".join(word[:1].upper() + word[1:] for word in phrase.split())
+
+
+@pytest.mark.parametrize("written", [str, _capitalised, str.upper], ids=["as-listed", "capitalised", "upper"])
+@pytest.mark.parametrize("phrase", NOT_A_PERSON)
+def test_a_credit_with_a_part_that_is_no_persons_name_is_read_whole(phrase, written):
+    """A generation, a dynasty's numeral or a qualifier beside a name, in any case, is not a second maker."""
+    assert credited_makers(f"Hans Holbein, {written(phrase)}") == ()
+    assert credited_makers(f"Hans Holbein, {written(phrase)} and Jane Doe") == ()
+
+
+@pytest.mark.parametrize(
+    ("credit", "makers"),
+    [
+        # Each part a person's name with its generation inside it: still two makers.
+        ("Peter Paul Rubens and Jan Brueghel the Elder", ("peter paul rubens", "jan brueghel the elder")),
+        # "de" inside a name is not an article beginning a part.
+        ("Willem de Passe and Magdalena de Passe", ("willem de passe", "magdalena de passe")),
+        # A numeral inside a name is part of it.
+        ("Funasaka Yoshisuke II and Jane Doe", ("funasaka yoshisuke ii", "jane doe")),
+        # "El" is not taken for an article, so El Greco is a name and not a generation.
+        ("Domenikos Theotokopoulos, El Greco", ("domenikos theotokopoulos", "el greco")),
+    ],
+)
+def test_a_generation_or_numeral_inside_a_makers_name_leaves_the_credit_split(credit, makers):
+    assert credited_makers(credit) == makers
 
 
 def test_a_name_in_another_order_keys_apart_so_suppression_never_merges_two_painters():
