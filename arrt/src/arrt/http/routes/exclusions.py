@@ -3,7 +3,8 @@
 from fastapi import APIRouter, Request
 
 from arrt.http.models import ExcludedWorkListOut, ExcludedWorkOut
-from arrt.http.routes.common import API_PREFIX, _services
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import services_of as _services
 from arrt.services.container import Services
 
 router = APIRouter(prefix=API_PREFIX)

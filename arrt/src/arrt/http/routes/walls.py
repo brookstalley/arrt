@@ -8,11 +8,7 @@ from arrt.http.models import (
     AddLabel,
     AssignDisplay,
     AssignWall,
-    ClientNameOut,
     CreateWall,
-    DisplayFaultOut,
-    DisplayOut,
-    DisplayStateOut,
     HangSelection,
     LabelAssignmentOut,
     LastShownOut,
@@ -20,7 +16,6 @@ from arrt.http.models import (
     NextOut,
     NotAgainOut,
     NotAgainRequest,
-    ReportedStateOut,
     ScreenSizeOut,
     SetMatMode,
     SetPlayback,
@@ -29,18 +24,19 @@ from arrt.http.models import (
     WallLabelOut,
     WallListOut,
     WallOut,
-    WallWaitOut,
 )
-from arrt.http.routes.common import API_PREFIX, _services
-from arrt.http.routes.manifest import _manifest
-from arrt.http.routes.shapes import _instant, _theme
-from arrt.persistence.records import Display, Showing, Wall
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.shapes import display_out as _display
+from arrt.http.routes.shapes import display_state_out as _display_state
+from arrt.http.routes.shapes import manifest_out as _manifest
+from arrt.http.routes.shapes import theme_out as _theme
+from arrt.http.routes.shapes import wall_wait_out as _wall_wait
+from arrt.persistence.records import Showing, Wall
 from arrt.programming import shape
-from arrt.programming.clients import DisplayFault, PlacementSurvey
 from arrt.programming.display import UNSET, SizeJudgement, WallView, feed_notice
-from arrt.programming.display_state import DisplayState
 from arrt.services.container import Services
-from arrt.services.health import WallsNow, WallWait
+from arrt.services.health import WallsNow
 
 router = APIRouter(prefix=API_PREFIX)
 
@@ -314,46 +310,3 @@ def _size_fields(judgement: SizeJudgement) -> dict[str, Any]:
         ),
         "sizes_unjudged": None if judgement.unjudged is None else judgement.unjudged.value,
     }
-
-
-def _display(display: Display, survey: PlacementSurvey) -> DisplayOut:
-    fault = survey.faults.get(display.identity)
-    wall = next((wall for wall in survey.walls if wall.display_id == display.id), None)
-    return DisplayOut(
-        display_id=display.id,
-        identity=display.identity,
-        kind=display.kind,
-        client_id=display.client_id,
-        output=display.output,
-        first_seen=display.first_seen.isoformat(),
-        wall_id=None if wall is None else wall.id,
-        fault=None if fault is None else _fault(fault),
-    )
-
-
-def _fault(fault: DisplayFault) -> DisplayFaultOut:
-    return DisplayFaultOut(
-        identity=fault.identity,
-        clients=[ClientNameOut(client_id=client.id, name=client.name) for client in fault.clients],
-        display_id=None if fault.display is None else fault.display.id,
-        wall_id=None if fault.wall is None else fault.wall.id,
-        description=fault.describe(),
-    )
-
-
-def _display_state(shown: DisplayState) -> DisplayStateOut:
-    last = shown.last
-    return DisplayStateOut(
-        state=str(shown.state),
-        work_id=shown.work_id,
-        since=_instant(shown.since),
-        reported_at=_instant(shown.reported_at),
-        age_seconds=shown.age_seconds,
-        last=None if last is None else ReportedStateOut(state=str(last.state), work_id=last.work_id, since=_instant(last.since)),
-    )
-
-
-def _wall_wait(wait: WallWait | None) -> WallWaitOut | None:
-    return (
-        None if wait is None else WallWaitOut(client_id=wait.client_id, name=wait.name, state=str(wait.state), words=wait.words)
-    )

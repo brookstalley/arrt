@@ -2,10 +2,11 @@
 
 from fastapi import APIRouter, Request
 
-from arrt.http.models import SourcePluginOut, SourcesOut, SourceYieldOut, SourceYieldsOut
-from arrt.http.routes.common import API_PREFIX, _services
+from arrt.http.models import SourcesOut, SourceYieldOut, SourceYieldsOut
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.shapes import source_plugin_out as _source_plugin
 from arrt.library.sources.plugin import API_VERSION
-from arrt.services.health import SourceHealth
 
 router = APIRouter(prefix=API_PREFIX)
 
@@ -44,38 +45,4 @@ def get_source_yields(request: Request) -> SourceYieldsOut:
             )
             for each in _services(request).health.observe_yields()
         ]
-    )
-
-
-def _source_plugin(health: SourceHealth) -> SourcePluginOut:
-    reading = health.reading
-    searches = health.searches
-    return SourcePluginOut(
-        name=reading.name,
-        museum=health.museum,
-        state=reading.state.value,
-        reason=reading.reason,
-        faults=reading.faults,
-        last_fault_at=None if reading.last_fault_at is None else reading.last_fault_at.isoformat(),
-        last_fault_age_seconds=health.last_fault_age_seconds,
-        last_fault=reading.last_fault,
-        unasked=reading.unasked,
-        last_unasked_at=None if reading.last_unasked_at is None else reading.last_unasked_at.isoformat(),
-        last_unasked_age_seconds=health.last_unasked_age_seconds,
-        last_unasked=reading.last_unasked,
-        answered=reading.answered,
-        searched=0 if searches is None else searches.searched,
-        searches_answered=0 if searches is None else searches.answered,
-        searches_unasked=0 if searches is None else searches.unasked,
-        searches_owed=0 if searches is None else searches.owed,
-        last_search_answered_at=(
-            None if searches is None or searches.last_answered_at is None else searches.last_answered_at.isoformat()
-        ),
-        searches_with_images=0 if searches is None else searches.with_images,
-        searches_median_latency_seconds=None if searches is None else searches.median_latency_seconds,
-        description=health.describe(),
-        distribution=reading.identity.distribution,
-        version=reading.identity.version,
-        api_major=reading.identity.api_major,
-        provides=[part.value for part in reading.identity.provides],
     )

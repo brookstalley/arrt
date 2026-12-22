@@ -5,7 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 
 from arrt.http.models import AffinityListOut, AffinityOut, SetAffinity
-from arrt.http.routes.common import API_PREFIX, _services
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import services_of as _services
 from arrt.persistence.discovery_records import Affinity
 
 router = APIRouter(prefix=API_PREFIX)

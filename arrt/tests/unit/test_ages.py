@@ -22,8 +22,8 @@ import subprocess
 
 import pytest
 
-from arrt.http import api as http_api
 from arrt.http.pages import STATIC_DIR
+from arrt.http.routes.shapes import player_state_out
 from arrt.observations import ago
 from arrt.programming.client_heartbeat import ClientHeartbeatReading, ReportedOutput
 from arrt.programming.player_state import player_reading
@@ -119,7 +119,7 @@ def screen_states(ages: list[float | None]) -> list[str]:
             problem=None,
             absent=False,
         )
-        served = http_api._player_state(player_reading(token_issued=True, reading=reading, recorded_displays=["hdmi-a-1"]))
+        served = player_state_out(player_reading(token_issued=True, reading=reading, recorded_displays=["hdmi-a-1"]))
         states.append(served.model_dump())
     return run(f"""
         const module = await import({json.dumps(OUTPUTS_MODULE.as_uri())});

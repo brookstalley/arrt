@@ -18,7 +18,7 @@ import pytest
 from fakes import FakeRegistry
 from plugin_fakes import Answers, StubCollection, StubFinder, StubReader, claims_example
 
-from arrt.http.api import _health
+from arrt.http.routes.health import _health
 from arrt.library import sources as sources_interface
 from arrt.library.discovery.browse import CollectionBrowseFailure
 from arrt.library.discovery.images import ImageQuery, ImageQueryUnanswerable, ImageSearchFailure, LinkGone
