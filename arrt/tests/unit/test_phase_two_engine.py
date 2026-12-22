@@ -784,10 +784,28 @@ def test_one_creators_two_names_on_a_two_maker_work_pass():
 
 
 def test_a_name_wikidata_does_not_record_is_refused():
-    """`Sir Muirhead Bone` and `Robert Havell after John James Audubon` stay refused: no name of theirs says so."""
-    resolution = lowry_resolution(an_artuk_record(artist="Sir L. S. Lowry RA"), registry=lowry_registry())
+    """ "Laurence Lowry" is none of the names Wikidata records for him, so nothing says it is him."""
+    resolution = lowry_resolution(an_artuk_record(artist="Laurence Lowry"), registry=lowry_registry())
 
     assert resolution.refusals == {UnresolvedReason.IDENTITY_REFUSED}
+
+
+@pytest.mark.parametrize(
+    ("held", "asked"),
+    [("Gillian Ayres CBE RA", "Gillian Ayres"), ("Sir Christopher Le Brun PRA", "Christopher Le Brun")],
+)
+def test_a_holders_name_with_honours_is_the_artist_without_asking_wikidata(held, asked):
+    """Tate writes its artists with their honours, and Wikidata records neither of these forms as a name."""
+    registry = FakeRegistry()
+    (entry,) = (
+        PhaseTwoEngine(ImageSourcePool([StubSearch(an_instance("Lure", artist=held))]), profile=PROFILE, registry=registry)
+        .resolve(ImageQuery(title="Lure", artist=asked, qid="Q28548032"))
+        .instances
+    )
+
+    assert entry.confidence == CONFIDENT
+    assert "matching the requested title and artist" in entry.rationale
+    assert (registry.pages_asked, registry.names_asked) == ([], [])
 
 
 CONSTABLE_WORK = "Q1198563"

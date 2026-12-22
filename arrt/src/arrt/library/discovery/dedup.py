@@ -23,6 +23,9 @@ what they recovered:
 - *A parenthesised alias on the artist.* `El Greco (Domenikos Theotokopoulos)`
   and `El Greco` are one painter. An attribution qualifier in that place is not
   an alias: `John Constable (after)` is a copy, and keys apart from him.
+- *Honours at the ends of an artist's name*, seen in holders' records rather
+  than in proposals: Tate's `Gillian Ayres CBE RA`, NGA's `Sir Muirhead Bone`.
+  An honour cannot make two people one, so it leaves the key.
 
 **A rule for bilingual `Original / English` compounds was written and then
 removed**, and the reason is the discipline this module exists to hold. That form
@@ -228,6 +231,24 @@ _QUALIFIER = re.compile(
     re.IGNORECASE,
 )
 
+#: Honours a holder writes before a name, matched as written. Lord is not one:
+#: for some it is the name they are known by ("Lord Leighton"), and taken off
+#: it would leave one token to identify him.
+_LEADING_HONOURS = frozenset({"Sir", "Dame"})
+
+#: The fewest tokens a name keeps once its honours are taken. One would be a
+#: lone surname, too little to key a person by.
+_FEWEST_NAME_TOKENS = 2
+
+#: Letters a holder writes after a British name: the orders, the royal
+#: academies and societies, the orders of the empire and the Victorian order.
+#: Matched in capitals only, so a surname such as "Om" or "Ra" is never taken
+#: for one. Closed, because each entry is a token the key throws away.
+_POST_NOMINALS = frozenset(
+    {"OM", "CH", "RA", "PRA", "ARA", "RSA", "PRSA", "RWS", "RE", "RBA", "ROI"}
+    | {"CBE", "OBE", "MBE", "KBE", "DBE", "GBE", "KCVO", "CVO", "LVO"}
+)
+
 #: Titles naming no work in particular. These are the one place dropping a
 #: parenthetical is dangerous rather than helpful: `Untitled (Composition
 #: Studies)` reduced to `Untitled` merges every untitled canvas by that artist,
@@ -400,7 +421,7 @@ def artist_key(artist: str) -> str:
     "unattributed" rather than as a name that failed to match — the two lead to
     opposite decisions when judging whether a found work is the right one.
     """
-    return _normalise(_artist_alias(clean_name(artist)))
+    return _normalise(_without_honours(_artist_alias(clean_name(artist)) or ""))
 
 
 def artist_prefix(artist: str) -> str | None:
@@ -467,8 +488,9 @@ def _artist_alias(artist: str | None) -> str | None:
     """The artist without a parenthesised alias after the name.
 
     `El Greco (Domenikos Theotokopoulos)` and `El Greco` are one painter. Nothing
-    else is removed: a name is short enough that every token in it is doing work,
-    and dropping any of them is how two painters become one.
+    else is removed here, and only honours below: a name is short enough that
+    every token in it is doing work, and dropping any of them is how two painters
+    become one.
 
     **An attribution qualifier is not an alias, and stays.** `John Constable
     (after)` is a copy, and keyed as `john constable` it would be taken for his
@@ -484,6 +506,32 @@ def _artist_alias(artist: str | None) -> str | None:
         return artist
     stripped = artist[: alias.start()].strip()
     return stripped or artist
+
+
+def _without_honours(artist: str) -> str:
+    """The artist without the honours a holder writes at either end of the name.
+
+    Tate writes "Gillian Ayres CBE RA" and "Sir Christopher Le Brun PRA", and NGA
+    "Sir Muirhead Bone". An honour cannot make two people one, so it leaves the
+    key, and the name check compares the names themselves.
+
+    **Taken only where it cannot be part of a name.** A leading `Sir` or `Dame`,
+    and the closed list of post-nominal letters at the end, in capitals, with or
+    without commas between them. Never from the middle of a name, never in
+    lower case, and not from a name written all in capitals, where letters after
+    a name and a surname look alike. If fewer than two tokens would be left,
+    nothing is taken: a lone surname is too little to key a person by.
+    """
+    tokens = artist.split()
+    start = 1 if tokens and tokens[0] in _LEADING_HONOURS else 0
+    end = len(tokens)
+    if any(char.islower() for token in tokens[start:] for char in token):
+        while end > start and tokens[end - 1].rstrip(",") in _POST_NOMINALS:
+            end -= 1
+    kept = tokens[start:end]
+    if len(kept) == len(tokens) or len(kept) < _FEWEST_NAME_TOKENS:
+        return artist
+    return " ".join(kept).rstrip(",")
 
 
 def _normalise(value: str | None) -> str:

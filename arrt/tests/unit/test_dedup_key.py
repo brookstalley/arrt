@@ -279,6 +279,80 @@ def test_an_alias_that_only_begins_like_a_qualifier_is_still_an_alias():
     assert artist_key("Kunisada (Afterwards Toyokuni III)") == "kunisada"
 
 
+@pytest.mark.parametrize(
+    ("held", "library"),
+    [
+        # The three Tate wrote in the sample of its records.
+        ("Gillian Ayres CBE RA", "Gillian Ayres"),
+        ("Sir Christopher Le Brun PRA", "Christopher Le Brun"),
+        ("Augustus John OM", "Augustus John"),
+        # NGA's commonest honoured form.
+        ("Sir Muirhead Bone", "Muirhead Bone"),
+        ("Dame Laura Knight", "Laura Knight"),
+        ("Gillian Ayres, CBE, RA", "Gillian Ayres"),
+        ("Sir Anthony van Dyck (Antoon van Dyck)", "Anthony van Dyck"),
+    ],
+)
+def test_an_honour_at_the_ends_of_a_name_does_not_split_an_artist(held, library):
+    """An honour is not part of who someone is: "Sir X" and "X" are never two people."""
+    assert artist_key(held) == artist_key(library)
+
+
+@pytest.mark.parametrize(
+    "letters",
+    [
+        "OM",
+        "CH",
+        "RA",
+        "PRA",
+        "ARA",
+        "RSA",
+        "PRSA",
+        "RWS",
+        "RE",
+        "RBA",
+        "ROI",
+        "CBE",
+        "OBE",
+        "MBE",
+        "KBE",
+        "DBE",
+        "GBE",
+        "KCVO",
+        "CVO",
+        "LVO",
+    ],
+)
+def test_each_post_nominal_is_taken_off_the_end_of_a_name(letters):
+    assert artist_key(f"Jane Smith {letters}") == "jane smith"
+
+
+@pytest.mark.parametrize(
+    ("name", "key"),
+    [
+        # Not in capitals, so a surname, not letters after one.
+        ("Kim Chang Om", "kim chang om"),
+        ("Jane Smith Ra", "jane smith ra"),
+        # A name written all in capitals cannot show which capitals are letters after it.
+        ("KIM CHANG OM", "kim chang om"),
+        # In the middle of a name, an honour's word is part of the name.
+        ("Anna Sir Lindqvist", "anna sir lindqvist"),
+        ("John RA Smith", "john ra smith"),
+        # Lord is not on the list: for some it is the name they are known by.
+        ("Lord Frederic Leighton", "lord frederic leighton"),
+        # Stripped, one token would be left: the honour stays rather than a lone surname keying alone.
+        ("Sir Bone", "sir bone"),
+        ("Lowry RA", "lowry ra"),
+        ("Sir Lowry RA", "sir lowry ra"),
+        # Not on the closed list.
+        ("Francis Grant Bt", "francis grant bt"),
+        ("Jane Smith R.A.", "jane smith r a"),
+    ],
+)
+def test_an_honour_is_taken_only_where_it_cannot_be_part_of_a_name(name, key):
+    assert artist_key(name) == key
+
+
 # -- what the rules must never merge ---------------------------------------------
 
 

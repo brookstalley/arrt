@@ -41,12 +41,22 @@ def test_a_name_we_do_not_hold_mints_a_row_under_the_name_a_label_renders():
         ("Salvador Dalí", "  Salvador   Dalí  "),
         ("El Greco", "El Greco (Domenikos Theotokopoulos)"),
         ("El Greco (Domenikos Theotokopoulos)", "El Greco"),
+        ("Gillian Ayres", "Gillian Ayres CBE RA"),
+        ("Sir Muirhead Bone", "Muirhead Bone"),
     ],
 )
 def test_cataloguing_variation_does_not_split_a_painter(held, proposed):
     result = resolve(proposed, [artist(held)])
 
     assert result.matched is not None, f"{proposed!r} should have matched {held!r}"
+
+
+def test_a_copy_after_a_held_painter_mints_its_own_artist_rather_than_taking_theirs():
+    """A qualifier is not an alias: "John Constable (after)" on a label would be a lie told as Constable."""
+    result = resolve("John Constable (after)", [artist("John Constable")])
+
+    assert result.matched is None
+    assert result.mint == "John Constable (after)"
 
 
 @pytest.mark.parametrize("proposed", [None, "", "   ", "-", "???", "..."])

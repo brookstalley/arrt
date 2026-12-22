@@ -165,8 +165,11 @@ The rule leaves these refused, by design, for later work:
   largest remaining NGA shape, 424 items for Havell alone. Splitting a holder's
   attribution into its makers is a parser per holder's convention. Here the
   holder names the right person, inside a longer string.
-- **Honorifics** that are not in Wikidata's names. `Sir Muirhead Bone` (268) and
-  `Sir Anthony van Dyck` are accepted, because the creator's aliases carry those
-  forms. A `Sir` that no alias carries stays refused.
+- **Honorifics** are no longer among them: `artist_key` takes a leading `Sir` or
+  `Dame` and a closed list of post-nominal letters in capitals off the ends of a
+  name, so `Sir Muirhead Bone` (268) and Tate's `Gillian Ayres CBE RA` agree with
+  the plain name with no alias needed. `Lord`, lowercase letters, a name all in
+  capitals, and an honour that would leave fewer than two tokens stay in the key,
+  and so stay refused. Generations (`Willem van de Velde II`) are untouched.
 - **Token order** (#79): untouched. The name comparison stays ordered, so it
   only accepts a reversed name that Wikidata itself records.
