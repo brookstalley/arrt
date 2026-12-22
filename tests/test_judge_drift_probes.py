@@ -338,7 +338,7 @@ RECORDED_MUSEUM_RED = [
 ]
 
 
-def _main(tmp_path, report, exit_code, contract, monkeypatch, now="2026-11-19"):
+def _main(tmp_path, report, exit_code, contract, monkeypatch, now="2026-12-22"):
     """The judge's `main`, called in this process with the arguments the workflow gives it.
 
     The one test that starts the script as a child proves the entry point itself; these
@@ -371,7 +371,7 @@ def test_the_recorded_museum_run_passes_with_the_real_rows_and_the_summary_says_
 
     assert result.returncode == 0, result.stdout
     for name in RECORDED_MUSEUM_RED:
-        assert f"{ARTIC}::{name}`: #110, until 2027-01-18" in summary
+        assert f"{ARTIC}::{name}`: #110, until 2027-02-20" in summary
     assert verdict["failures"] == []
     assert sorted(row["test"].split("::")[1] for row in verdict["excused"]) == sorted(RECORDED_MUSEUM_RED)
 
@@ -394,7 +394,7 @@ def test_the_recorded_museum_run_whose_art_institute_probes_were_green_fails_for
     assert len(verdict["failures"]) == 1 and met in verdict["failures"][0]
     assert "Listed as intermittent, and green this time" in summary
     for name in RECORDED_MUSEUM_RED:
-        assert f"{ARTIC}::{name}`: #110, until 2027-01-18" in summary
+        assert f"{ARTIC}::{name}`: #110, until 2027-02-20" in summary
 
 
 def test_the_binarys_own_probes_are_excused_by_no_row(tmp_path, monkeypatch):
@@ -427,10 +427,10 @@ def test_a_new_red_beside_the_recorded_ones_fails_and_the_error_annotation_names
 def test_the_real_rows_stop_excusing_on_the_day_they_expire(tmp_path, monkeypatch):
     report = _report(tmp_path, *[(ARTIC_CLASS, name, "failed") for name in RECORDED_MUSEUM_RED])
 
-    result, _, _ = _main(tmp_path, report, "1", "Museum APIs (free)", monkeypatch, now="2027-01-19")
+    result, _, _ = _main(tmp_path, report, "1", "Museum APIs (free)", monkeypatch, now="2027-02-21")
 
     assert result.returncode == 1
-    assert "expired on 2027-01-18" in result.stdout
+    assert "expired on 2027-02-20" in result.stdout
 
 
 def test_called_without_the_pytest_exit_it_refuses_rather_than_assuming_success(tmp_path):
