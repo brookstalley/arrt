@@ -1556,3 +1556,52 @@ class TestEachFailureRecordsItsKind:
         work, _ = _work_with_source(service)
 
         assert _acquisition(service, acq_settings, _serves(_jpeg_bytes())).acquire(work.id).failure_kind is None
+
+
+def _events(caplog, name):
+    return [record for record in caplog.records if getattr(record, "event", None) == name]
+
+
+class TestTheJournalCountsWhatAcquisitionDid:
+    """Each outcome a journal reader counts is one event, with the fields the count is broken down by."""
+
+    def test_an_acquisition_is_journalled_with_its_size(self, service, acq_settings, caplog):
+        work, _ = _work_with_source(service)
+
+        with caplog.at_level(logging.INFO):
+            _acquisition(service, acq_settings, _serves(_jpeg_bytes(120, 80))).acquire(work.id)
+
+        (said,) = _events(caplog, "acquisition.acquired")
+        assert (said.artwork_id, said.provider, said.outcome) == (work.id, "gallery_site", "ok")
+        assert (said.width, said.height, said.reduced) == (120, 80, False)
+        assert said.byte_size == service.get_original(work.id).byte_size
+
+    def test_one_reduced_to_the_ceiling_says_so(self, service, ceiling, caplog):
+        work, _ = _work_with_source(service)
+
+        with caplog.at_level(logging.INFO):
+            _acquisition(service, ceiling, _serves(_jpeg_bytes(120, 80))).acquire(work.id)
+
+        (said,) = _events(caplog, "acquisition.acquired")
+        assert (said.width, said.height, said.reduced) == (64, 43, True)
+
+    def test_a_partial_refetch_refused_is_journalled_as_the_held_image_kept(self, service, acq_settings, caplog):
+        work, source = _tiled_source(service)
+        acquisition = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=_Tiles(_whole(400, 300), _gappy(120, 90)))
+        acquisition.acquire(work.id)
+
+        with caplog.at_level(logging.INFO):
+            acquisition.acquire(work.id, source_id=source.id)
+
+        (said,) = _events(caplog, "acquisition.kept_held")
+        assert (said.artwork_id, said.outcome) == (work.id, "partial_tiles")
+        assert _events(caplog, "acquisition.acquired") == []
+
+    def test_bytes_that_are_no_image_are_journalled_as_unreadable(self, service, acq_settings, caplog):
+        work, _ = _work_with_source(service)
+
+        with caplog.at_level(logging.INFO):
+            _acquisition(service, acq_settings, _serves(b"not an image at all" * 8)).acquire(work.id)
+
+        (said,) = _events(caplog, "acquisition.unreadable")
+        assert (said.artwork_id, said.error) == (work.id, "UnidentifiedImageError")

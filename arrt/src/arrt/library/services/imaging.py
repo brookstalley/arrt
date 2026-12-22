@@ -80,9 +80,7 @@ def draft_with_headroom(image: Image.Image, *, max_edge: int) -> None:
     """
     width, height = image.size
     scale = min(1.0, max_edge / max(width, height, 1))
-    image.draft(
-        "RGB", (max(1, math.ceil(width * scale * DRAFT_HEADROOM)), max(1, math.ceil(height * scale * DRAFT_HEADROOM)))
-    )
+    image.draft("RGB", (max(1, math.ceil(width * scale * DRAFT_HEADROOM)), max(1, math.ceil(height * scale * DRAFT_HEADROOM))))
 
 
 def decode_limit(max_side: int) -> int:

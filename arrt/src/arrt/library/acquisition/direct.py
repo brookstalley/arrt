@@ -148,13 +148,20 @@ def direct_fetch(
         # not an `OSError` and not an `HTTPError` either — and one bad source
         # must degrade to a recorded fetch failure rather than ending an
         # acquisition pass over the works behind it.
-        log.warning("direct fetch of %s raised %s", url, type(exc).__name__, exc_info=True)
+        kind = _kind_of(exc)
+        log.warning(
+            "direct fetch of %s raised %s",
+            url,
+            type(exc).__name__,
+            exc_info=True,
+            extra={"event": "acquisition.direct_raised", "error": type(exc).__name__, "failure_kind": str(kind)},
+        )
         return DirectResult(
             path=None,
             byte_size=0,
             content_hash=None,
             detail=f"the source raised {type(exc).__name__}: {exc}",
-            kind=_kind_of(exc),
+            kind=kind,
         )
 
     if over_ceiling:
@@ -193,4 +200,9 @@ def _discard(path: Path) -> None:
         # A stranded staging file is never read — its name is hidden and nothing
         # looks for it — and the next attempt sweeps it once it is stale, so
         # this is worth a line in the journal and nothing more.
-        log.warning("could not remove the staged file at %s: %s", path, exc)
+        log.warning(
+            "could not remove the staged file at %s: %s",
+            path,
+            exc,
+            extra={"event": "acquisition.cleanup_failed", "file": path.name, "errno": exc.errno},
+        )

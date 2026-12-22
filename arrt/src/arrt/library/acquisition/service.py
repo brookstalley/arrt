@@ -615,6 +615,12 @@ class AcquisitionService:
                 "kept the held original for %s: %s",
                 source.artwork_id,
                 refusal,
+                extra={
+                    "event": "acquisition.kept_held",
+                    "artwork_id": source.artwork_id,
+                    "provider": source.provider,
+                    "outcome": str(status),
+                },
             )
             return AcquisitionResult(
                 artwork_id=source.artwork_id,
@@ -666,6 +672,12 @@ class AcquisitionService:
                 source.artwork_id,
                 type(exc).__name__,
                 exc_info=True,
+                extra={
+                    "event": "acquisition.unreadable",
+                    "artwork_id": source.artwork_id,
+                    "provider": source.provider,
+                    "error": type(exc).__name__,
+                },
             )
             _discard(staged)
             return self._record_failure(source, f"the fetched bytes are not a readable image: {exc}", kind=FailureKind.UNREADABLE)
@@ -707,6 +719,16 @@ class AcquisitionService:
             byte_size,
             width,
             height,
+            extra={
+                "event": "acquisition.acquired",
+                "artwork_id": source.artwork_id,
+                "provider": source.provider,
+                "outcome": str(status),
+                "byte_size": byte_size,
+                "width": width,
+                "height": height,
+                "reduced": bounded.reduced_from is not None,
+            },
         )
         return AcquisitionResult(
             artwork_id=source.artwork_id,
@@ -899,7 +921,12 @@ def _discard(path: Path) -> None:
     try:
         path.unlink(missing_ok=True)
     except OSError as exc:
-        log.warning("could not remove the unusable image at %s: %s", path, exc)
+        log.warning(
+            "could not remove the unusable image at %s: %s",
+            path,
+            exc,
+            extra={"event": "acquisition.cleanup_failed", "file": path.name, "errno": exc.errno},
+        )
 
 
 __all__ = [

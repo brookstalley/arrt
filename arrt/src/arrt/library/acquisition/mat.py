@@ -326,7 +326,12 @@ class MatEngine:
         except CostUnknown as exc:
             # Sent and never answered with a cost: the fallback's colour, and the
             # call counted as one whose cost is unknown rather than as free.
-            log.info("the mat model's call for %s ended unanswered: %s", image_path.name, exc)
+            log.info(
+                "the mat model's call for %s ended unanswered: %s",
+                image_path.name,
+                exc,
+                extra={"event": "mat.model_unanswered", "image": image_path.name},
+            )
             detail = f"the vision model's call ended unanswered: {exc}"
             return self._fallback(image_path, why=_Why.UNANSWERED, detail=detail, unknown_cost_calls=1)
         except OpenRouterError as exc:
@@ -335,7 +340,12 @@ class MatEngine:
             # reservation is too large for the credit left, which asking again
             # does not change. Both leave the work with a recorded mechanical mat
             # rather than with none.
-            log.info("the mat model could not be reached for %s: %s", image_path.name, exc)
+            log.info(
+                "the mat model could not be reached for %s: %s",
+                image_path.name,
+                exc,
+                extra={"event": "mat.model_unreachable", "image": image_path.name, "error": type(exc).__name__},
+            )
             return self._fallback(image_path, why=_Why.UNREACHABLE, detail=f"the vision model could not be reached: {exc}")
 
         choice = _read_choice(completion)
@@ -361,11 +371,13 @@ class MatEngine:
 
         Both calls are billed, so both are reported.
         """
+        lightness = rgb_to_lab(parse_hex(dark.hex_rgb)).l
         log.info(
             "mat for %s was answered below the floor (%s, L* %.1f); asking once more",
             image_path.name,
             dark.hex_rgb,
-            rgb_to_lab(parse_hex(dark.hex_rgb)).l,
+            lightness,
+            extra={"event": "mat.asked_again", "image": image_path.name, "hex_rgb": dark.hex_rgb, "lab_l": lightness},
         )
         first = f"its first answer, {dark.hex_rgb}, was darker than L* {MAT_LIGHTNESS_FLOOR:g}"
         try:
@@ -412,7 +424,13 @@ class MatEngine:
     def _fallback(
         self, image_path: Path, *, why: _Why, detail: str, cost_usd: Decimal = Decimal(0), unknown_cost_calls: int = 0
     ) -> MatChoice:
-        log.info("mat for %s fell back to the dominant colour: %s", image_path.name, detail)
+        log.info(
+            "mat for %s fell back to the dominant colour: %s",
+            image_path.name,
+            detail,
+            # The member's name, a word to count by; its value is the sentence the reason quotes.
+            extra={"event": "mat.fell_back", "image": image_path.name, "why": why.name.lower()},
+        )
         return replace(
             derive(image_path),
             method=MatMethod.DOMINANT_COLOR_FALLBACK,
@@ -441,11 +459,13 @@ def derive(image_path: Path, *, recording: bool = True) -> MatChoice:
         # Logged for the reason the ceiling is, below: `method` cannot say a
         # derived colour was moved, and a curator asking why a black work has
         # a mat lighter than itself has nowhere else to look.
+        derived_l = rgb_to_lab(darkened).l
         log.info(
             "mat for %s was lifted to the floor: derived L* %.1f, lifted to L* %.1f",
             image_path.name,
-            rgb_to_lab(darkened).l,
+            derived_l,
             lab.l,
+            extra={"event": "mat.lifted_to_floor", "image": image_path.name, "derived_l": derived_l, "lab_l": lab.l},
         )
     if recording and darkened != scaled:
         # **The ceiling firing is the one thing about a derived colour that is
@@ -456,11 +476,13 @@ def derive(image_path: Path, *, recording: bool = True) -> MatChoice:
         # works. Logged rather than added to `MatChoice`, because the answer is
         # still the mechanical derivation's; the ceiling is how it was computed,
         # not a third producer beside the model and the fallback.
+        derived_l = rgb_to_lab(scaled).l
         log.info(
             "mat for %s was held at the corpus ceiling: derived L* %.1f, capped to L* %.1f",
             image_path.name,
-            rgb_to_lab(scaled).l,
+            derived_l,
             lab.l,
+            extra={"event": "mat.held_at_ceiling", "image": image_path.name, "derived_l": derived_l, "lab_l": lab.l},
         )
     return MatChoice(
         hex_rgb=format_hex(held),

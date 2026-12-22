@@ -287,7 +287,13 @@ def tile_fetch(
     atomic.sync_file(staged)
 
     if fetched is not None and expected is not None and fetched < expected:
-        log.info("tile fetch returned %s of %s tiles for %s", fetched, expected, url)
+        log.info(
+            "tile fetch returned %s of %s tiles for %s",
+            fetched,
+            expected,
+            url,
+            extra={"event": "acquisition.tiles_partial", "tiles_fetched": fetched, "tiles_expected": expected},
+        )
         return TileResult(
             outcome=TileOutcome.PARTIAL,
             path=staged,
@@ -308,7 +314,12 @@ def tile_fetch(
         # `ok` and reclaims the tiles that would have made the retry cheap.
         # Partial overstates at worst — the work is still held and still shown,
         # and the curator is told a retry may improve it.
-        log.warning("tile fetch of %s exited %s with an image and no tile counts", url, completed.returncode)
+        log.warning(
+            "tile fetch of %s exited %s with an image and no tile counts",
+            url,
+            completed.returncode,
+            extra={"event": "acquisition.tiles_uncounted", "returncode": completed.returncode},
+        )
         return TileResult(
             outcome=TileOutcome.PARTIAL,
             path=staged,
@@ -522,4 +533,9 @@ def _discard(path: Path) -> None:
     try:
         path.unlink(missing_ok=True)
     except OSError as exc:
-        log.warning("could not remove the unusable tile output at %s: %s", path, exc)
+        log.warning(
+            "could not remove the unusable tile output at %s: %s",
+            path,
+            exc,
+            extra={"event": "acquisition.cleanup_failed", "file": path.name, "errno": exc.errno},
+        )
