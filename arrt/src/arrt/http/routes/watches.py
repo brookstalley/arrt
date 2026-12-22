@@ -3,8 +3,7 @@
 from fastapi import APIRouter, Request
 
 from arrt.http.models import CreateWatch, UpdateWatch, WatchListOut, WatchOut
-from arrt.http.routes.common import API_PREFIX
-from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.common import API_PREFIX, services_of
 from arrt.library.services.watches import WatchService
 from arrt.persistence.discovery_records import InitiatedBy, Watch
 
@@ -14,20 +13,20 @@ router = APIRouter(prefix=API_PREFIX)
 @router.get("/watches")
 def list_watches(request: Request) -> WatchListOut:
     """Every Watch, in the order the household wrote them. Unpaged: a household's Watches are a handful."""
-    services = _services(request)
+    services = services_of(request)
     return WatchListOut(watches=[_watch(services.watches, watch) for watch in services.watches.list()])
 
 
 @router.get("/watches/{watch_id}")
 def get_watch(request: Request, watch_id: str) -> WatchOut:
-    service = _services(request).watches
+    service = services_of(request).watches
     return _watch(service, service.get(watch_id))
 
 
 @router.post("/watches")
 def create_watch(request: Request, body: CreateWatch) -> WatchOut:
     """Write a new Watch. Refused, by name, for empty words, an unknown cadence, or a cap above the allowance."""
-    service = _services(request).watches
+    service = services_of(request).watches
     created = service.create(
         intent_text=body.intent_text,
         cadence=body.cadence,
@@ -41,7 +40,7 @@ def create_watch(request: Request, body: CreateWatch) -> WatchOut:
 @router.post("/watches/{watch_id}")
 def update_watch(request: Request, watch_id: str, body: UpdateWatch) -> WatchOut:
     """Change what the body gives and leave the rest. `POST`, as this surface writes everywhere."""
-    service = _services(request).watches
+    service = services_of(request).watches
     updated = service.update(
         watch_id,
         intent_text=body.intent_text,
@@ -56,7 +55,7 @@ def update_watch(request: Request, watch_id: str, body: UpdateWatch) -> WatchOut
 @router.delete("/watches/{watch_id}")
 def delete_watch(request: Request, watch_id: str) -> WatchOut:
     """Remove a Watch and answer with what was removed. What it found stays in To review."""
-    service = _services(request).watches
+    service = services_of(request).watches
     return _watch(service, service.delete(watch_id, surface=InitiatedBy.WEB_UI))
 
 

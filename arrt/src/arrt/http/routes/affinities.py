@@ -5,8 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 
 from arrt.http.models import AffinityListOut, AffinityOut, SetAffinity
-from arrt.http.routes.common import API_PREFIX
-from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.common import API_PREFIX, services_of
 from arrt.persistence.discovery_records import Affinity
 
 router = APIRouter(prefix=API_PREFIX)
@@ -24,7 +23,7 @@ def list_affinities(
     Unpaged: this is a household's whole taste, which is tens of rows, and a page
     over it would be a second way to read what one call hands back whole.
     """
-    affinities = _services(request).taste.list_affinities(kind=kind, sentiment=sentiment, derivation=derivation)
+    affinities = services_of(request).taste.list_affinities(kind=kind, sentiment=sentiment, derivation=derivation)
     return AffinityListOut(affinities=[_affinity(entry) for entry in affinities], count=len(affinities))
 
 
@@ -39,7 +38,7 @@ def set_affinity(request: Request, body: SetAffinity) -> AffinityOut:
     sentence rather than a row it fetched.
     """
     return _affinity(
-        _services(request).taste.set_affinity(
+        services_of(request).taste.set_affinity(
             kind=body.kind,
             value=body.value,
             sentiment=body.sentiment,
@@ -58,7 +57,7 @@ def delete_affinity(request: Request, affinity_id: str) -> AffinityOut:
     recoverable: a confirmation should name the thing that is gone rather than the
     handle it was addressed by.
     """
-    return _affinity(_services(request).taste.delete_affinity(affinity_id))
+    return _affinity(services_of(request).taste.delete_affinity(affinity_id))
 
 
 def _affinity(affinity: Affinity) -> AffinityOut:

@@ -3,9 +3,8 @@
 from fastapi import APIRouter, Request
 
 from arrt.http.models import SourcesOut, SourceYieldOut, SourceYieldsOut
-from arrt.http.routes.common import API_PREFIX
-from arrt.http.routes.common import services_of as _services
-from arrt.http.routes.shapes import source_plugin_out as _source_plugin
+from arrt.http.routes.common import API_PREFIX, services_of
+from arrt.http.routes.shapes import source_plugin_out
 from arrt.library.sources.plugin import API_VERSION
 
 router = APIRouter(prefix=API_PREFIX)
@@ -22,7 +21,7 @@ def get_sources(request: Request) -> SourcesOut:
     major, minor = API_VERSION
     return SourcesOut(
         interface_version=f"{major}.{minor}",
-        sources=[_source_plugin(each) for each in _services(request).health.observe_sources()],
+        sources=[source_plugin_out(each) for each in services_of(request).health.observe_sources()],
     )
 
 
@@ -43,6 +42,6 @@ def get_source_yields(request: Request) -> SourceYieldsOut:
                 only_here=each.only_here,
                 median_long_edge=each.median_long_edge,
             )
-            for each in _services(request).health.observe_yields()
+            for each in services_of(request).health.observe_yields()
         ]
     )

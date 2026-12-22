@@ -5,9 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 
 from arrt.http.models import ManifestOut
-from arrt.http.routes.common import API_PREFIX
-from arrt.http.routes.common import services_of as _services
-from arrt.http.routes.shapes import manifest_out as _manifest
+from arrt.http.routes.common import API_PREFIX, services_of
+from arrt.http.routes.shapes import manifest_out
 
 router = APIRouter(prefix=API_PREFIX)
 
@@ -25,4 +24,4 @@ def get_manifest(
     exclusions belong to a wall once two walls can hang different themes, and the
     theme defaults to whatever is already hanging there.
     """
-    return _manifest(_services(request).display.build_manifest(wall_id, theme_id))
+    return manifest_out(services_of(request).display.build_manifest(wall_id, theme_id))

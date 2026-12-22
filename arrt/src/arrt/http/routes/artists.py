@@ -5,10 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 
 from arrt.http.models import ArtistListOut, ArtistOut, ArtistRegistryOut, HeldArtistOut, SetIdentity
-from arrt.http.routes.common import API_PREFIX
-from arrt.http.routes.common import services_of as _services
-from arrt.http.routes.shapes import artist_out as _artist
-from arrt.http.routes.shapes import artist_registry_out as _artist_registry
+from arrt.http.routes.common import API_PREFIX, services_of
+from arrt.http.routes.shapes import artist_out, artist_registry_out
 from arrt.library.services.artists import HeldArtist
 
 router = APIRouter(prefix=API_PREFIX)
@@ -27,13 +25,13 @@ def list_artists(request: Request, q: Annotated[str | None, Query()] = None) -> 
     hundred rows.
     If it is ever paged, the typeahead's `q` lookup is the caller that needs it.
     """
-    return ArtistListOut(artists=[_held_artist(entry) for entry in _services(request).artists.index(q)])
+    return ArtistListOut(artists=[_held_artist(entry) for entry in services_of(request).artists.index(q)])
 
 
 @router.get("/artists/{artist_id}")
 def get_artist(request: Request, artist_id: str) -> HeldArtistOut:
     """One artist, from the library alone: answerable whatever the registry is doing."""
-    return _held_artist(_services(request).artists.get(artist_id))
+    return _held_artist(services_of(request).artists.get(artist_id))
 
 
 @router.get("/artists/{artist_id}/registry")
@@ -44,15 +42,15 @@ def get_artist_registry(request: Request, artist_id: str) -> ArtistRegistryOut:
     configured, cannot be asked, or has nothing for this artist is a state the
     page shows, named in `state` and said in `note`.
     """
-    services = _services(request)
-    return _artist_registry(services.artists.registry_view(artist_id), pictured=services.catalogue.pictured)
+    services = services_of(request)
+    return artist_registry_out(services.artists.registry_view(artist_id), pictured=services.catalogue.pictured)
 
 
 @router.post("/artists/{artist_id}/wikidata")
 def set_artist_identity(request: Request, artist_id: str, body: SetIdentity) -> ArtistOut:
     """Say which Wikidata item this artist is, or that there is none."""
-    return _artist(_services(request).identity.set_artist_identity(artist_id, body.qid))
+    return artist_out(services_of(request).identity.set_artist_identity(artist_id, body.qid))
 
 
 def _held_artist(entry: HeldArtist) -> HeldArtistOut:
-    return HeldArtistOut(artist=_artist(entry.artist), held=entry.held, pictured_artwork_id=entry.pictured)
+    return HeldArtistOut(artist=artist_out(entry.artist), held=entry.held, pictured_artwork_id=entry.pictured)

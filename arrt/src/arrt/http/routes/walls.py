@@ -25,13 +25,8 @@ from arrt.http.models import (
     WallListOut,
     WallOut,
 )
-from arrt.http.routes.common import API_PREFIX
-from arrt.http.routes.common import services_of as _services
-from arrt.http.routes.shapes import display_out as _display
-from arrt.http.routes.shapes import display_state_out as _display_state
-from arrt.http.routes.shapes import manifest_out as _manifest
-from arrt.http.routes.shapes import theme_out as _theme
-from arrt.http.routes.shapes import wall_wait_out as _wall_wait
+from arrt.http.routes.common import API_PREFIX, services_of
+from arrt.http.routes.shapes import display_out, display_state_out, manifest_out, theme_out, wall_wait_out
 from arrt.persistence.records import Showing, Wall
 from arrt.programming import shape
 from arrt.programming.display import UNSET, SizeJudgement, WallView, feed_notice
@@ -44,7 +39,7 @@ router = APIRouter(prefix=API_PREFIX)
 @router.get("/walls")
 def list_walls(request: Request) -> WallListOut:
     """Every wall, what is hanging on each, and where each is shown."""
-    return _walls(_services(request))
+    return _walls(services_of(request))
 
 
 @router.post("/walls")
@@ -57,14 +52,14 @@ def create_wall(request: Request, body: CreateWall) -> WallOut:
     second room needs a client output of its own, and nothing about it disturbs
     the first: a second wall never overwrites it.
     """
-    services = _services(request)
+    services = services_of(request)
     return _one_wall(services, services.display.add_wall(name=body.name).id)
 
 
 @router.post("/walls/{wall_id}")
 def rename_wall(request: Request, wall_id: str, body: CreateWall) -> WallOut:
     """Rename a wall. Nothing a Player reads carries the name, so nothing is republished."""
-    services = _services(request)
+    services = services_of(request)
     services.display.rename_wall(wall_id, name=body.name)
     return _one_wall(services, wall_id)
 
@@ -76,7 +71,7 @@ def delete_wall(request: Request, wall_id: str) -> WallListOut:
     Its history stays. Answers with the walls that remain, for the reason
     `delete_theme` gives: a delete changes the list it was made from.
     """
-    services = _services(request)
+    services = services_of(request)
     services.display.delete_wall(wall_id)
     return _walls(services)
 
@@ -89,7 +84,7 @@ def assign_wall(request: Request, wall_id: str, body: AssignWall) -> WallAssignm
     wall as it now stands, with a notice when the output could not be checked
     against what the client last reported.
     """
-    services = _services(request)
+    services = services_of(request)
     assignment = services.clients.assign_wall(wall_id, client_id=body.client_id, output=body.output)
     return WallAssignmentOut(wall=_one_wall(services, wall_id), notice=assignment.notice)
 
@@ -100,7 +95,7 @@ def assign_display(request: Request, wall_id: str, body: AssignDisplay) -> WallA
 
     Read-back-after-mutate, for the reason `clear_wall` gives.
     """
-    services = _services(request)
+    services = services_of(request)
     assignment = services.clients.assign_display(wall_id, display_id=body.display_id)
     return WallAssignmentOut(wall=_one_wall(services, wall_id), notice=assignment.notice)
 
@@ -112,7 +107,7 @@ def set_mat_mode(request: Request, wall_id: str, body: SetMatMode) -> WallOut:
     Read-back-after-mutate, for the reason `clear_wall` gives. The wall's feed is
     republished with the setting and nothing else in it moves.
     """
-    services = _services(request)
+    services = services_of(request)
     services.display.set_mat_mode(wall_id, body.mode)
     return _one_wall(services, wall_id)
 
@@ -124,7 +119,7 @@ def set_playback(request: Request, wall_id: str, body: SetPlayback) -> WallOut:
     Read-back-after-mutate, for the reason `clear_wall` gives. The wall's feed is
     republished at once, keeping the work on the wall now.
     """
-    services = _services(request)
+    services = services_of(request)
     # A field the body leaves out is left as it is, and null is "the default" or
     # "no limit": so a page that sets the shapes cannot put back a pace another
     # surface set since that page was drawn.
@@ -139,7 +134,7 @@ def set_playback(request: Request, wall_id: str, body: SetPlayback) -> WallOut:
 @router.post("/walls/{wall_id}/labels")
 def add_label(request: Request, wall_id: str, body: AddLabel) -> LabelAssignmentOut:
     """Caption this wall with a client's label output, by the name the client reports. A wall may have several."""
-    services = _services(request)
+    services = services_of(request)
     assignment = services.clients.add_label(wall_id, client_id=body.client_id, output=body.output)
     return LabelAssignmentOut(wall=_one_wall(services, wall_id), label_id=assignment.label.id, notice=assignment.notice)
 
@@ -147,7 +142,7 @@ def add_label(request: Request, wall_id: str, body: AddLabel) -> LabelAssignment
 @router.delete("/walls/{wall_id}/labels/{label_id}")
 def remove_label(request: Request, wall_id: str, label_id: str) -> WallOut:
     """Stop a label output captioning this wall. The label output stays recorded, captioning nothing."""
-    services = _services(request)
+    services = services_of(request)
     services.clients.remove_label(wall_id, label_id=label_id)
     return _one_wall(services, wall_id)
 
@@ -155,7 +150,7 @@ def remove_label(request: Request, wall_id: str, label_id: str) -> WallOut:
 @router.delete("/walls/{wall_id}/client")
 def unassign_wall(request: Request, wall_id: str) -> WallOut:
     """Take the wall off whichever client showed it. Its theme stays hung."""
-    services = _services(request)
+    services = services_of(request)
     services.clients.unassign_wall(wall_id)
     return _one_wall(services, wall_id)
 
@@ -172,7 +167,7 @@ def clear_wall(request: Request, wall_id: str) -> WallOut:
     manifest is rewritten, because publishing an empty one would blank the wall
     as a side effect of tidying up.
     """
-    services = _services(request)
+    services = services_of(request)
     services.display.clear_wall(wall_id)
     return _one_wall(services, wall_id)
 
@@ -184,7 +179,7 @@ def hang_selection(request: Request, wall_id: str, body: HangSelection) -> Manif
     Answers with the build, as hanging a theme does: what reached the wall, and
     every work that did not, with why.
     """
-    return _manifest(_services(request).display.hang_selection(body.artwork_ids, wall_id=wall_id))
+    return manifest_out(services_of(request).display.hang_selection(body.artwork_ids, wall_id=wall_id))
 
 
 @router.post("/walls/{wall_id}/not-again")
@@ -196,13 +191,13 @@ def not_this_one_again(request: Request, wall_id: str, body: NotAgainRequest) ->
     Either way the walls carrying it lose it now. Answers with the wall as it
     now stands, read back after the act, for the reason `clear_wall` gives.
     """
-    services = _services(request)
+    services = services_of(request)
     done = services.display.not_this_one_again(body.artwork_id, wall_id=wall_id, scope=body.scope)
     return NotAgainOut(
         scope=str(done.scope),
         artwork_id=done.artwork_id,
         wall=_one_wall(services, wall_id),
-        left_theme=None if done.left_theme is None else _theme(done.left_theme),
+        left_theme=None if done.left_theme is None else theme_out(done.left_theme),
         excluded_at=None if done.exclusion is None else done.exclusion.excluded_at.isoformat(),
     )
 
@@ -215,7 +210,7 @@ def step_wall(request: Request, wall_id: str) -> NextOut:
     when it next reads the feed. The answer names that work; it is what was
     published, not a report from the screen.
     """
-    return NextOut(wall_id=wall_id, work_id=_services(request).display.step_display(wall_id))
+    return NextOut(wall_id=wall_id, work_id=services_of(request).display.step_display(wall_id))
 
 
 def _walls(services: Services) -> WallListOut:
@@ -247,13 +242,13 @@ def _wall(services: Services, view: WallView, now: WallsNow) -> WallOut:
         wall_id=view.wall.id,
         name=view.wall.name,
         created_at=view.wall.created_at.isoformat(),
-        theme=None if view.hanging is None else _theme(view.hanging),
+        theme=None if view.hanging is None else theme_out(view.hanging),
         reads_feed=view.reads_feed,
         feed_notice=feed_notice(reads_feed=view.reads_feed),
         client_id=None if placement.client is None else placement.client.id,
         output=placement.output,
         display_id=view.wall.display_id,
-        display=None if placement.display is None else _display(placement.display, survey),
+        display=None if placement.display is None else display_out(placement.display, survey),
         labels=[
             WallLabelOut(
                 label_id=label.id,
@@ -263,7 +258,7 @@ def _wall(services: Services, view: WallView, now: WallsNow) -> WallOut:
             )
             for label in placement.labels
         ],
-        display_state=_display_state(view.display_state),
+        display_state=display_state_out(view.display_state),
         mat_mode=view.wall.mat_mode,
         rotation_interval_seconds=view.wall.rotation_interval_seconds,
         shuffle=view.wall.shuffle,
@@ -271,7 +266,7 @@ def _wall(services: Services, view: WallView, now: WallsNow) -> WallOut:
         **_size_fields(services.display.judge_sizes_of(view.wall)),
         last_shown=None if view.last_shown is None else _last_shown(view.last_shown),
         upcoming=[UpcomingOut(work_id=slot.work_id, starts_at=slot.start.isoformat()) for slot in view.upcoming],
-        waiting_for=_wall_wait(now.waiting.get(view.wall.id)),
+        waiting_for=wall_wait_out(now.waiting.get(view.wall.id)),
         report_problem=now.report_problems.get(view.wall.id),
     )
 

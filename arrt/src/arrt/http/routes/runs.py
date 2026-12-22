@@ -27,10 +27,8 @@ from arrt.http.models import (
     StartRun,
     UnknownCostCallOut,
 )
-from arrt.http.routes.common import API_PREFIX
-from arrt.http.routes.common import services_of as _services
-from arrt.http.routes.shapes import candidate_card_out as _candidate_card
-from arrt.http.routes.shapes import candidate_work_out as _candidate_work
+from arrt.http.routes.common import API_PREFIX, services_of
+from arrt.http.routes.shapes import candidate_card_out, candidate_work_out
 from arrt.library.services import spend_history
 from arrt.library.services.review import CandidatePage
 from arrt.library.services.runner import Estimate, RunView, SpendReport
@@ -50,7 +48,7 @@ def get_estimate(request: Request, run_id: Annotated[str | None, Query()] = None
     what lets a Get's approval gate, and an agent over MCP, show the price before
     the decision rather than after it.
     """
-    return _estimate(_services(request).runner.estimate(run_id))
+    return _estimate(services_of(request).runner.estimate(run_id))
 
 
 @router.get("/budget")
@@ -62,7 +60,7 @@ def get_budget(request: Request) -> BudgetOut:
     limit is what stops spending. The tier boundaries ride along so every
     spending control words its estimate the same way.
     """
-    view = _services(request).budget.view()
+    view = services_of(request).budget.view()
     return BudgetOut(
         state=str(view.state),
         remaining_usd=_usd(view.remaining_usd),
@@ -85,7 +83,7 @@ def start_run(request: Request, body: StartRun) -> RunOut:
     hold the request open for the minutes the search takes, which no browser will
     sit through — so the client is handed an id and follows it.
     """
-    services = _services(request)
+    services = services_of(request)
     return _run(
         services.runner.start(
             intent_text=body.intent,
@@ -111,7 +109,7 @@ def start_get(request: Request, body: StartGet) -> GetOut:
     Programming says the theme exists (refusing an unknown one, so nothing
     starts), and the Library starts the Get.
     """
-    services = _services(request)
+    services = services_of(request)
     destination = None if body.theme_id is None else services.display.get_listed_theme(body.theme_id).id
     outcome = services.get.start(body.qids, initiated_by=InitiatedBy.WEB_UI, destination_theme_id=destination)
     return GetOut(
@@ -145,7 +143,7 @@ def list_runs(
     filters are how a caller reaches it. A `limit`/`offset` pair would change the contract of a
     shipped surface and earns its own review rather than riding along here.
     """
-    services = _services(request)
+    services = services_of(request)
     listing = services.runner.list_runs(status=status, kind=kind, awaiting=awaiting)
     return RunListOut(
         runs=[_run(run, services.spend) for run in listing.runs],
@@ -169,42 +167,42 @@ def get_run(request: Request, run_id: str) -> RunViewOut:
     open that starves the same pool that serves thumbnails. The client asks
     again; nothing is lost but the hold.
     """
-    services = _services(request)
+    services = services_of(request)
     return _run_view(services.runner.run_status(run_id, wait=False), services.spend)
 
 
 @router.post("/runs/{run_id}/approve")
 def approve_run(request: Request, run_id: str) -> RunViewOut:
     """Accept the work list and its price; phase 2 begins behind the response."""
-    services = _services(request)
+    services = services_of(request)
     return _run_view(services.runner.approve(run_id), services.spend)
 
 
 @router.post("/runs/{run_id}/decline")
 def decline_run(request: Request, run_id: str) -> RunViewOut:
     """Refuse the work list. The run ends without phase 2 ever spending."""
-    services = _services(request)
+    services = services_of(request)
     return _run_view(services.runner.decline(run_id), services.spend)
 
 
 @router.post("/runs/{run_id}/cancel")
 def cancel_run(request: Request, run_id: str) -> RunViewOut:
     """Stop a run from wherever it is. Money already spent stays recorded."""
-    services = _services(request)
+    services = services_of(request)
     return _run_view(services.runner.cancel(run_id), services.spend)
 
 
 @router.get("/spend")
 def get_spend_history(request: Request) -> SpendHistoryOut:
     """Months of spending, newest first: where it went, which Gets spent it, and the calls whose cost is unknown."""
-    services = _services(request)
+    services = services_of(request)
     return _spend_history(spend_history.read(services.spend, services.discovery))
 
 
 @router.get("/runs/{run_id}/spend")
 def get_run_spend(request: Request, run_id: str) -> SpendOut:
     """What a run has actually cost, including every re-search descended from it."""
-    return _spend(_services(request).runner.spend_report(run_id=run_id))
+    return _spend(services_of(request).runner.spend_report(run_id=run_id))
 
 
 @router.post("/runs/resolve")
@@ -220,7 +218,7 @@ def start_resolve_run(request: Request, body: StartResolve) -> RunOut:
     do not overlap, since nothing serves `POST /api/runs/{id}`. It is the
     third way a run begins, after `start_run` and `start_get`.
     """
-    services = _services(request)
+    services = services_of(request)
     return _run(
         services.runner.resolve_images(
             candidate_work_ids=body.work_ids,
@@ -246,7 +244,7 @@ def list_candidates(
     """
     # `pictures=False`: this surface fetches each picture by URL, so inlining
     # them here would re-encode thirty images per page and discard the output.
-    services = _services(request)
+    services = services_of(request)
     return _candidate_page(services.review.list_works(run_id, limit=limit, offset=offset, pictures=False), services.spend)
 
 
@@ -294,7 +292,7 @@ def _run_view(view: RunView, spend: SpendService) -> RunViewOut:
             unresolved=view.unresolved,
             pending=view.pending,
         ),
-        works=[_candidate_work(work) for work in view.works],
+        works=[candidate_work_out(work) for work in view.works],
         searches=SearchUsageOut(
             used=view.searches_used,
             allowance=view.search_allowance,
@@ -307,7 +305,7 @@ def _run_view(view: RunView, spend: SpendService) -> RunViewOut:
 def _candidate_page(page: CandidatePage, spend: SpendService) -> CandidatePageOut:
     return CandidatePageOut(
         run=_run(page.run, spend),
-        works=[_candidate_card(entry) for entry in page.entries],
+        works=[candidate_card_out(entry) for entry in page.entries],
         total=page.total,
         limit=page.limit,
         offset=page.offset,

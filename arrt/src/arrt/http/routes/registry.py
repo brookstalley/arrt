@@ -19,11 +19,8 @@ from arrt.http.models import (
     SimilarArtistOut,
     SimilarArtistsOut,
 )
-from arrt.http.routes.common import API_PREFIX, PREVIEW_CACHE_CONTROL
-from arrt.http.routes.common import services_of as _services
-from arrt.http.routes.shapes import artist_registry_out as _artist_registry
-from arrt.http.routes.shapes import fit_out as _fit
-from arrt.http.routes.shapes import in_review_out as _in_review
+from arrt.http.routes.common import API_PREFIX, PREVIEW_CACHE_CONTROL, services_of
+from arrt.http.routes.shapes import artist_registry_out, fit_out, in_review_out
 from arrt.library.services.look import LookPicture, LookView, SourceLook
 
 router = APIRouter(prefix=API_PREFIX)
@@ -38,8 +35,8 @@ def get_registry_artist(request: Request, qid: str) -> ArtistRegistryOut:
     `artist_id` names them, the page goes there instead, and the registry is not
     asked. A malformed QID is a 400.
     """
-    held, view = _services(request).artists.registry_view_by_qid(qid)
-    return _artist_registry(view, artist_id=held, pictured=_services(request).catalogue.pictured)
+    held, view = services_of(request).artists.registry_view_by_qid(qid)
+    return artist_registry_out(view, artist_id=held, pictured=services_of(request).catalogue.pictured)
 
 
 @router.get("/registry/search")
@@ -56,7 +53,7 @@ def search_registry(
     `state` says whether anything was asked and what the registry did.
     Kept per query for a week, across restarts; a failure is not.
     """
-    found = _services(request).registry_search.search(q, prefix=prefix, wide=wide)
+    found = services_of(request).registry_search.search(q, prefix=prefix, wide=wide)
     held_artists, held_works = found.held_artists, found.held_works
     return RegistrySearchOut(
         state=str(found.state),
@@ -68,7 +65,7 @@ def search_registry(
                 born=p.born,
                 died=p.died,
                 artist_id=held_artists.get(p.qid),
-                in_review=_in_review(found.waiting_artists.get(p.qid)),
+                in_review=in_review_out(found.waiting_artists.get(p.qid)),
             )
             for p in found.artists
         ],
@@ -86,7 +83,7 @@ def search_registry(
                 held_artwork_ids=list(held_works.get(w.qid, ())),
                 pictured_artwork_id=found.pictured_works.get(w.qid),
                 wanted=w.qid in found.wanted_works,
-                in_review=_in_review(found.waiting_works.get(w.qid)),
+                in_review=in_review_out(found.waiting_works.get(w.qid)),
             )
             for w in found.works
         ],
@@ -100,7 +97,7 @@ def get_similar_artists(request: Request, qid: str) -> SimilarArtistsOut:
     Asked after the page is drawn: the query takes one to seven seconds. Always a
     200 for a well-formed QID; a malformed one is a 400.
     """
-    view = _services(request).artists.similar(qid)
+    view = services_of(request).artists.similar(qid)
     return SimilarArtistsOut(
         state=str(view.state),
         note=view.note,
@@ -118,7 +115,7 @@ def get_registry_work(request: Request, qid: str) -> RegistryWorkPageOut:
     Always a 200 for a well-formed QID: `state` says what the registry did, and
     `held_artwork_ids` is filled whatever it did. A malformed QID is a 400.
     """
-    view = _services(request).registry_works.view(qid)
+    view = services_of(request).registry_works.view(qid)
     known = view.known
     return RegistryWorkPageOut(
         state=str(view.state),
@@ -143,7 +140,7 @@ def get_registry_work(request: Request, qid: str) -> RegistryWorkPageOut:
         width_cm=view.width_cm,
         image_width=None if view.image_size is None else view.image_size.width,
         image_height=None if view.image_size is None else view.image_size.height,
-        fit=None if view.fit is None else _fit(view.fit),
+        fit=None if view.fit is None else fit_out(view.fit),
     )
 
 
@@ -160,7 +157,7 @@ def get_registry_work_look(request: Request, qid: str) -> LookOut:
     state: the page polls while `state` is `asking`. Nothing is written to the
     catalogue. A malformed QID is a 400.
     """
-    return _look(_services(request).look.look(qid))
+    return _look(services_of(request).look.look(qid))
 
 
 @router.get("/registry/works/{qid}/look/pictures/{key}", response_class=Response)
@@ -177,7 +174,7 @@ def get_registry_work_look_picture(
     names whose picture could not be kept is a 400, as a review card's is.
     `size` is the review card's: `card`, or `large` for the enlarged view.
     """
-    rendered = _services(request).look.picture(qid, key, enlarged=size == "large")
+    rendered = services_of(request).look.picture(qid, key, enlarged=size == "large")
     if rendered is None:
         return JSONResponse(status_code=404, content={"error": LOOK_AGAIN})
     return Response(content=rendered.data, media_type=rendered.media_type, headers={"Cache-Control": PREVIEW_CACHE_CONTROL})
@@ -216,7 +213,7 @@ def _look_picture(picture: LookPicture) -> LookPictureOut:
         artist=found.artist,
         width=found.estimated_width,
         height=found.estimated_height,
-        fit=_fit(judged.fit),
+        fit=fit_out(judged.fit),
         below_minimum=judged.below_minimum,
         confidence=judged.confidence,
         rights_status=None if found.rights_status is None else str(found.rights_status),

@@ -21,12 +21,8 @@ from arrt.http.models import (
     WorkMatchesOut,
     WorkMatchOut,
 )
-from arrt.http.routes.common import API_PREFIX, PREVIEW_CACHE_CONTROL
-from arrt.http.routes.common import services_of as _services
-from arrt.http.routes.shapes import artist_out as _artist
-from arrt.http.routes.shapes import candidate_card_out as _candidate_card
-from arrt.http.routes.shapes import candidate_work_out as _candidate_work
-from arrt.http.routes.shapes import instance_out as _instance
+from arrt.http.routes.common import API_PREFIX, PREVIEW_CACHE_CONTROL, services_of
+from arrt.http.routes.shapes import artist_out, candidate_card_out, candidate_work_out, instance_out
 from arrt.library.services.discovery import VerdictOutcome
 from arrt.library.services.review import InstanceListing, WantedView
 from arrt.persistence.discovery_records import CandidateImage
@@ -41,7 +37,7 @@ def get_candidate(request: Request, work_id: str) -> CandidateCardOut:
     What a card repaints from after a verdict or an image choice: the response to
     those calls says what changed, and this says what the card now looks like.
     """
-    return _candidate_card(_services(request).review.get_work(work_id, pictures=False))
+    return candidate_card_out(services_of(request).review.get_work(work_id, pictures=False))
 
 
 @router.get("/candidates/{work_id}/images")
@@ -52,13 +48,13 @@ def list_candidate_images(request: Request, work_id: str) -> InstanceListingOut:
     thirty-work page would otherwise carry up to twelve instances each, and a
     curator opens the alternates for the few works whose first answer they doubt.
     """
-    return _instance_listing(_services(request).review.list_images(work_id, pictures=False))
+    return _instance_listing(services_of(request).review.list_images(work_id, pictures=False))
 
 
 @router.post("/candidates/{work_id}/verdict")
 def set_verdict(request: Request, work_id: str, body: SetVerdict) -> VerdictOut:
     """Accept or reject a proposed work. Acceptance promotes it into the catalogue."""
-    return _verdict(_services(request).discovery.set_verdict(work_id, body.verdict, reason=body.reason))
+    return _verdict(services_of(request).discovery.set_verdict(work_id, body.verdict, reason=body.reason))
 
 
 @router.post("/candidates/{work_id}/want")
@@ -68,28 +64,28 @@ def want_candidate(request: Request, work_id: str, body: WantWork) -> CandidateW
     Nothing looks for a scan until a re-search is asked for, which is a separate call (free today:
     `RunnerSettings.phase2_estimate_usd`).
     """
-    return _candidate_work(_services(request).discovery.want(work_id, turning_down=body.turning_down))
+    return candidate_work_out(services_of(request).discovery.want(work_id, turning_down=body.turning_down))
 
 
 @router.get("/wanted")
 def list_wanted(request: Request) -> WantedListingOut:
     """Every work the curator wants, across runs, newest run first."""
     # No bytes read: the listing is uncapped, so each row's picture costs a stat.
-    return WantedListingOut(works=[_wanted_work(view) for view in _services(request).review.list_wanted(pictures=False)])
+    return WantedListingOut(works=[_wanted_work(view) for view in services_of(request).review.list_wanted(pictures=False)])
 
 
 @router.get("/sightings/hosts")
 def sighting_hosts(request: Request) -> SightingHostsOut:
     """Which hosts have pages for open works that no installed source plugin reads, by how many works. Names only."""
     return SightingHostsOut(
-        hosts=[SightingHostOut(host=entry.host, works=entry.works) for entry in _services(request).sightings.hosts()]
+        hosts=[SightingHostOut(host=entry.host, works=entry.works) for entry in services_of(request).sightings.hosts()]
     )
 
 
 @router.get("/candidates/{work_id}/wikidata-matches")
 def wikidata_matches(request: Request, work_id: str) -> WorkMatchesOut:
     """Wikidata's items matching a wanted work's title, the proposed artist's first. Stores nothing."""
-    found = _services(request).wikidata_match.matches(work_id)
+    found = services_of(request).wikidata_match.matches(work_id)
     return WorkMatchesOut(
         work_id=found.work.id,
         title=found.work.proposed_title,
@@ -112,13 +108,13 @@ def wikidata_matches(request: Request, work_id: str) -> WorkMatchesOut:
 @router.put("/candidates/{work_id}/wikidata-item")
 def pick_wikidata_item(request: Request, work_id: str, body: PickItem) -> CandidateWorkOut:
     """Record the item the curator picked; a re-search then asks Commons by it."""
-    return _candidate_work(_services(request).wikidata_match.pick(work_id, body.qid))
+    return candidate_work_out(services_of(request).wikidata_match.pick(work_id, body.qid))
 
 
 @router.post("/candidate-images/{image_id}/select")
 def select_candidate_image(request: Request, image_id: str, body: SelectImage) -> SelectedImageOut:
     """Make this the scan the work stands on, over the one the pipeline chose."""
-    return _selected(_services(request).discovery.select_image(image_id, rationale=body.rationale))
+    return _selected(services_of(request).discovery.select_image(image_id, rationale=body.rationale))
 
 
 @router.post("/candidate-images/{image_id}/reject")
@@ -130,7 +126,7 @@ def reject_candidate_image(request: Request, image_id: str) -> CandidateWorkOut:
     painting; this scan is not good enough" — while turning down an alternate
     leaves its verdict where it was. The card repaints from whichever it is.
     """
-    return _candidate_work(_services(request).discovery.reject_image(image_id))
+    return candidate_work_out(services_of(request).discovery.reject_image(image_id))
 
 
 @router.get("/candidate-images/{image_id}/preview", response_class=Response)
@@ -157,7 +153,7 @@ def get_candidate_preview(
     revalidate it; these never change behind an image id, so `immutable` answers
     instead.
     """
-    rendered = _services(request).review.preview_image(image_id, enlarged=size == "large")
+    rendered = services_of(request).review.preview_image(image_id, enlarged=size == "large")
     return Response(content=rendered.data, media_type=rendered.media_type, headers={"Cache-Control": PREVIEW_CACHE_CONTROL})
 
 
@@ -171,14 +167,14 @@ def _wanted_work(view: WantedView) -> WantedWorkOut:
         run_id=work.discovery_run_id,
         wikidata_qid=work.wikidata_qid,
         scans_turned_down=entry.scans_turned_down,
-        shown=None if view.shown is None else _instance(view.shown),
+        shown=None if view.shown is None else instance_out(view.shown),
     )
 
 
 def _instance_listing(listing: InstanceListing) -> InstanceListingOut:
     return InstanceListingOut(
-        work=_candidate_work(listing.work),
-        instances=[_instance(instance) for instance in listing.instances],
+        work=candidate_work_out(listing.work),
+        instances=[instance_out(instance) for instance in listing.instances],
         held=listing.held,
         surviving_held=listing.surviving_held,
         truncated=listing.truncated,
@@ -189,11 +185,11 @@ def _instance_listing(listing: InstanceListing) -> InstanceListingOut:
 def _verdict(outcome: VerdictOutcome) -> VerdictOut:
     work = outcome.work
     return VerdictOut(
-        work=_candidate_work(work),
+        work=candidate_work_out(work),
         artwork_id=work.artwork_id,
         decided_at=None if work.decided_at is None else work.decided_at.isoformat(),
-        minted_artist=None if outcome.minted_artist is None else _artist(outcome.minted_artist),
-        possible_duplicate_artists=[_artist(artist) for artist in outcome.duplicate_candidates],
+        minted_artist=None if outcome.minted_artist is None else artist_out(outcome.minted_artist),
+        possible_duplicate_artists=[artist_out(artist) for artist in outcome.duplicate_candidates],
         notice=_verdict_notice(outcome),
     )
 
