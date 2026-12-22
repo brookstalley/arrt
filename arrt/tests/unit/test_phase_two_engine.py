@@ -832,6 +832,88 @@ def test_a_copy_after_the_artist_is_refused_for_the_artist(qid):
     assert resolution.refusals == {UnresolvedReason.IDENTITY_REFUSED}
 
 
+@pytest.mark.parametrize(
+    ("credit", "asked"),
+    [
+        ("Robert Havell after John James Audubon", "Robert Havell"),
+        ("Willem de Passe and Magdalena de Passe", "Willem de Passe"),
+        ("Willem de Passe and Magdalena de Passe", "Magdalena de Passe"),
+        ("Pierre Bonnard, Ambroise Vollard (publisher)", "Pierre Bonnard"),
+    ],
+)
+def test_a_record_crediting_the_artist_beside_another_is_the_artists(credit, asked):
+    """NGA's credits name the maker inside a longer string; on a title match, with no Wikidata asked."""
+    (entry,) = resolve(an_instance("Plate 1", artist=credit), title="Plate 1", artist=asked)
+
+    assert entry.confidence == CONFIDENT
+    assert "matching the requested title, by the requested artist among the makers the museum credits" in entry.rationale
+
+
+@pytest.mark.parametrize(
+    ("credit", "asked"),
+    [
+        # Whose design a print copies is not its maker.
+        ("Robert Havell after John James Audubon", "John James Audubon"),
+        # A copy after Constable stays refused for Constable, however the credit is written.
+        ("Robert Havell after John Constable", "John Constable"),
+        ("John Constable (after)", "John Constable"),
+        ("Copy after John Constable", "John Constable"),
+        ("Circle of John Constable, Jane Doe", "John Constable"),
+        # The publisher is credited with a role, not as a maker.
+        ("Pierre Bonnard, Ambroise Vollard (publisher)", "Ambroise Vollard"),
+        # One family name shared, or a generation: one person's name, read whole.
+        ("Bernd and Hilla Becher", "Bernd Becher"),
+        ("Lucas Cranach, the Elder", "Lucas Cranach"),
+    ],
+)
+def test_a_record_naming_the_artist_but_not_as_its_maker_is_refused(credit, asked):
+    assert refusals(an_instance("Plate 1", artist=credit), title="Plate 1", artist=asked) == {UnresolvedReason.IDENTITY_REFUSED}
+
+
+HAVELL_PRINT = "Q107000001"
+HAVELL = "Q2157366"
+AUDUBON = "Q182882"
+NGA_PAGE = "https://www.nga.gov/collection/art-object-page.32000.html"
+
+
+@pytest.mark.parametrize(
+    ("asked", "accepted"), [("Robert Havell Jr.", True), ("John James Audubon", False), ("J. J. Audubon", False)]
+)
+def test_on_the_items_page_a_maker_is_tried_against_wikidatas_names_and_never_the_designer(asked, accepted):
+    """ "R. Havell" is one of Havell's names; Audubon is a creator too, but the credit names him as whose design it is after."""
+    registry = FakeRegistry(
+        pages={HAVELL_PRINT: [NGA_PAGE]},
+        names={
+            HAVELL_PRINT: {
+                HAVELL: {"Robert Havell Jr.", "R. Havell", "Robert Havell"},
+                AUDUBON: {"John James Audubon", "J. J. Audubon"},
+            }
+        },
+    )
+    record = an_artuk_record("Wild Turkey", artist="R. Havell after John James Audubon", url=NGA_PAGE)
+    resolution = PhaseTwoEngine(ImageSourcePool([StubSearch(record)]), profile=PROFILE, registry=registry).resolve(
+        ImageQuery(title="Wild Turkey", artist=asked, qid=HAVELL_PRINT)
+    )
+
+    assert bool(resolution.instances) is accepted
+    assert resolution.refusals == (frozenset() if accepted else {UnresolvedReason.IDENTITY_REFUSED})
+
+
+BECHER_WORK = "Q107000002"
+BERND_BECHER = "Q66106"
+
+
+@pytest.mark.parametrize(("names", "accepted"), [({"Bernd Becher", "Bernd and Hilla Becher"}, True), ({"Bernd Becher"}, False)])
+def test_a_shared_family_name_is_one_persons_only_where_wikidata_records_the_credit_for_them(names, accepted):
+    """ "Bernd and Hilla Becher" is read whole: it is his only on the item's page, and only as a name Wikidata records."""
+    registry = FakeRegistry(pages={BECHER_WORK: [MOMA_PAGE]}, names={BECHER_WORK: {BERND_BECHER: names}})
+    resolution = linked_resolution(
+        a_moma_page("Water Towers", artist="Bernd and Hilla Becher"), registry=registry, qid=BECHER_WORK, artist="Bernd Becher"
+    )
+
+    assert bool(resolution.instances) is accepted
+
+
 def test_names_wikidata_could_not_be_asked_refuse_and_say_so(caplog):
     registry = lowry_registry()
 

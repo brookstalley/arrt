@@ -249,6 +249,13 @@ _POST_NOMINALS = frozenset(
     | {"CBE", "OBE", "MBE", "KBE", "DBE", "GBE", "KCVO", "CVO", "LVO"}
 )
 
+#: What a holder writes between a print's maker and the artist whose design it
+#: copies: "Robert Havell after John James Audubon".
+_AFTER = re.compile(r"\s+after\s+", re.IGNORECASE)
+
+#: What a holder writes between the makers it credits.
+_MAKER_SEPARATOR = re.compile(r"\s*(?:[,;&]|\band\b)\s*")
+
 #: Titles naming no work in particular. These are the one place dropping a
 #: parenthetical is dangerous rather than helpful: `Untitled (Composition
 #: Studies)` reduced to `Untitled` merges every untitled canvas by that artist,
@@ -433,6 +440,54 @@ def artist_prefix(artist: str) -> str | None:
     """
     key = artist_key(artist)
     return f"{key}{_SEPARATOR}" if key else None
+
+
+def credited_makers(credit: str) -> tuple[str, ...]:
+    """The artist keys of the makers a holder's credit names, when it names more than one person; else none.
+
+    NGA writes a print as "Robert Havell after John James Audubon" and a joint
+    work as "Willem de Passe and Magdalena de Passe" or "Pierre Bonnard, Ambroise
+    Vollard (publisher)". Each names the maker inside a longer string, which keys
+    as nobody. This reads the makers out for the name comparison only: the stored
+    key is the whole credit's, as `artist_key` gives it.
+
+    **Read so that a copy is never taken for its master.** For "X after Y" only
+    X is a maker: Y is whose design X copied, and accepting Y is the copy an
+    attribution qualifier is kept in the key to refuse. Then the rest is split at
+    "and", "&", commas and semicolons, and a part carrying a parenthesis (a role:
+    publisher, printer) is dropped.
+
+    **Anything else is read whole, which yields no makers**: a credit carrying an
+    attribution qualifier anywhere ("Workshop of X and Y", "Jane Doe, John Roe
+    (attributed to)"), and one where a part has fewer than two tokens or does not
+    begin with a capital. Those are the shapes a split would misread: "Holbein,
+    Hans" and "Bernd and Hilla Becher" are one person's name, "Lucas Cranach, the
+    Elder" names which Cranach, and "Ambroise Vollard, publisher" a role.
+    """
+    cleaned = clean_name(credit)
+    if _carries_a_qualifier(cleaned):
+        return ()
+    cut = _AFTER.split(cleaned, maxsplit=1)
+    parts = [part.strip() for part in _MAKER_SEPARATOR.split(cut[0]) if part.strip()]
+    if len(cut) == 1 and len(parts) <= 1:
+        # One name, with nothing after it: the credit is the name, and the whole key compares it.
+        return ()
+    makers = [part for part in parts if "(" not in part]
+    keys = tuple(artist_key(maker) for maker in makers)
+    if not keys or any(
+        len(key.split()) < _FEWEST_NAME_TOKENS or not maker[0].isupper() for key, maker in zip(keys, makers, strict=True)
+    ):
+        return ()
+    return keys
+
+
+def _carries_a_qualifier(credit: str) -> bool:
+    """Whether an attribution qualifier begins the credit, any part of it, or any parenthesis in it."""
+    pieces = [*_MAKER_SEPARATOR.split(credit), *re.findall(r"\(([^()]*)\)", credit)]
+    if any(_QUALIFIER.match(piece) for piece in pieces):
+        return True
+    words = f" {_normalise(credit)} "
+    return any(f" {phrase} " in words for phrase in ATTRIBUTION_QUALIFIERS if " " in phrase)
 
 
 def work_dedup_key(*, title: str, artist: str | None = None) -> str:

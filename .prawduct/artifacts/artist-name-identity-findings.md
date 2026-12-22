@@ -161,10 +161,15 @@ titles, and "Bruegel" names both men.
 
 The rule leaves these refused, by design, for later work:
 
-- **Prints after a design, and multiple makers** (`X after Y`, `X and Y`): the
-  largest remaining NGA shape, 424 items for Havell alone. Splitting a holder's
-  attribution into its makers is a parser per holder's convention. Here the
-  holder names the right person, inside a longer string.
+- **Prints after a design, and multiple makers** (`X after Y`, `X and Y`) are no
+  longer among them: one reader (`dedup.credited_makers`) splits the separators
+  NGA, Getty and Pompidou use, and the comparison accepts the asked artist as one
+  of the makers, so Havell's 424 items pass. Still refused: the designer of a
+  print after a design (Y in "X after Y", which is the copy shape), a publisher
+  credited with a role, a credit carrying an attribution qualifier, and a credit
+  whose parts a split would misread ("Bernd and Hilla Becher", "Lucas Cranach,
+  the Elder"), which pass only where Wikidata records the whole credit as a name.
+  Not measured against NGA's open data after the change.
 - **Honorifics** are no longer among them: `artist_key` takes a leading `Sir` or
   `Dame` and a closed list of post-nominal letters in capitals off the ends of a
   name, so `Sir Muirhead Bone` (268) and Tate's `Gillian Ayres CBE RA` agree with

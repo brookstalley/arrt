@@ -17,7 +17,7 @@ demonstrate them.
 
 import pytest
 
-from arrt.library.discovery.dedup import artist_key, clean_name, work_dedup_key
+from arrt.library.discovery.dedup import artist_key, clean_name, credited_makers, work_dedup_key
 
 
 def test_the_same_work_named_the_same_way_keys_the_same():
@@ -351,6 +351,57 @@ def test_each_post_nominal_is_taken_off_the_end_of_a_name(letters):
 )
 def test_an_honour_is_taken_only_where_it_cannot_be_part_of_a_name(name, key):
     assert artist_key(name) == key
+
+
+@pytest.mark.parametrize(
+    ("credit", "makers"),
+    [
+        # A print after another's design: only its maker. 424 NGA items for Havell alone.
+        ("Robert Havell after John James Audubon", ("robert havell",)),
+        ("Robert Havell after John Constable", ("robert havell",)),
+        ("Willem de Passe and Magdalena de Passe", ("willem de passe", "magdalena de passe")),
+        ("Willem de Passe & Magdalena de Passe", ("willem de passe", "magdalena de passe")),
+        ("Willem de Passe; Magdalena de Passe", ("willem de passe", "magdalena de passe")),
+        # A part with its role in a parenthesis is not a maker.
+        ("Pierre Bonnard, Ambroise Vollard (publisher)", ("pierre bonnard",)),
+    ],
+)
+def test_a_credit_naming_several_people_is_read_into_its_makers(credit, makers):
+    assert credited_makers(credit) == makers
+
+
+@pytest.mark.parametrize(
+    "credit",
+    [
+        # An attribution qualifier anywhere: the credit says the work is not certainly anyone's own.
+        "John Constable (after)",
+        "after John Constable",
+        "Copy after John Constable",
+        "Workshop of John Constable and Jane Doe",
+        "Circle of John Constable, Jane Doe",
+        "Master of Guillaume Lambert and workshop",
+        "Jane Doe, John Roe (attributed to)",
+        "Anthony van Dyck (after Rubens), Jan Doe",
+        # One person's name, which a split would cut into a surname and a forename.
+        "Holbein, Hans",
+        "Bernd and Hilla Becher",
+        # Which of a family: "the Elder" is not a second maker.
+        "Lucas Cranach, the Elder",
+        "Pieter Brueghel, the Younger",
+        # A role, not a maker.
+        "Ambroise Vollard, publisher",
+        # One name, which the whole key already compares.
+        "Claude Monet",
+        "Gillian Ayres, CBE, RA",
+    ],
+)
+def test_a_credit_a_split_would_misread_is_read_whole(credit):
+    assert credited_makers(credit) == ()
+
+
+def test_reading_a_credit_leaves_its_key_alone():
+    """The makers are for the comparison: the stored identity is the whole credit's."""
+    assert artist_key("Robert Havell after John James Audubon") == "robert havell after john james audubon"
 
 
 # -- what the rules must never merge ---------------------------------------------

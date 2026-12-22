@@ -2091,8 +2091,18 @@ selected. Produced by phase 2.
 > match alone an alias would accept a son's copy under his father's name. Measured
 > on NGA, Pompidou and Art UK in `artist-name-identity-findings.md`. A page the
 > item records does not vouch for the artist on its own: the name is still
-> checked (the owner, 2026-10-06). Prints after another's design and works with
-> several makers stay refused (#257).
+> checked (the owner, 2026-10-06).
+>
+> **A credit naming several people is read into its makers, for the comparison
+> only.** NGA writes "Robert Havell after John James Audubon" and "Willem de Passe
+> and Magdalena de Passe"; the holder names the asked artist outright, so on a
+> title match as on the item's page the record is accepted at full confidence when
+> the asked artist is one of the makers (`dedup.credited_makers`). For "X after Y"
+> only X is a maker, so a copy after the asked artist stays refused, and a credit
+> carrying an attribution qualifier, a part of one token ("Bernd and Hilla
+> Becher"), a part not beginning with a capital ("Lucas Cranach, the Elder") or a
+> role in a parenthesis ("Ambroise Vollard (publisher)") is read whole. The stored
+> key stays the whole credit's.
 >
 > Nothing that fails the comparison is recorded at all: a near-match kept at low confidence is still selected the moment nothing
 > better exists, which is precisely the case a work no museum holds produces, so

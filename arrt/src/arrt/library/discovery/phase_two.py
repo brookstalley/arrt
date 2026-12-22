@@ -71,9 +71,9 @@ import logging
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 
-from arrt.library.discovery.dedup import artist_key, title_key
+from arrt.library.discovery.dedup import artist_key, credited_makers, title_key
 from arrt.library.discovery.images import FoundImage, FoundPage, ImageQuery
 from arrt.library.discovery.pool import ImageSourcePool, SourcesNotAsked
 from arrt.library.registry import Registry, RegistryUnavailable
@@ -125,6 +125,10 @@ _BAND_BASE: Final[dict[Fit, float]] = {
 }
 
 _BAND_WIDTH: Final[float] = 1 / 2
+
+#: How two named artists agreed: the record's name is the asked one, or the
+#: asked artist is one of the makers the record's credit names.
+Agreement = Literal["name", "maker"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,6 +311,7 @@ class PhaseTwoEngine:
                 },
             )
         confidence = _confidence(query, found)
+        agreement = _agreement(query.artist, found.artist) if confidence is not None else None
         renamed = False
         if confidence is None:
             # `_confidence` answers None only when both name an artist and the two disagree.
@@ -362,7 +367,13 @@ class PhaseTwoEngine:
             confidence=confidence,
             quality_score=quality,
             rationale=_rationale(
-                found, self.museum(found.provider), confidence=confidence, fit=fit, linked=linked, renamed=renamed
+                found,
+                self.museum(found.provider),
+                confidence=confidence,
+                fit=fit,
+                linked=linked,
+                renamed=renamed,
+                agreement=agreement,
             ),
             fit=fit,
         )
@@ -436,7 +447,10 @@ class WikidataLink:
 
         Compared under `artist_key`, so the names agree as the rest of the
         identity check's names do: case, accents and punctuation aside, and in
-        order. `names_unavailable` when Wikidata could not be asked;
+        order. The holder's name is tried whole and as each maker its credit
+        names (`credited_makers`), so "R. Havell after John James Audubon" is
+        Robert Havell's when Wikidata records "R. Havell" for him, and never
+        Audubon's. `names_unavailable` when Wikidata could not be asked;
         `not_a_creators_name` when it answered and no one creator carries both.
         """
         if self._registry is None:
@@ -463,8 +477,9 @@ class WikidataLink:
                     self._names_unavailable = True
                     self._names = ()
             names, unavailable = self._names, self._names_unavailable
-        asked_key, held_key = artist_key(asked), artist_key(holds)
-        if asked_key and held_key and any(asked_key in keys and held_key in keys for keys in names):
+        asked_key = artist_key(asked)
+        held_keys = {key for key in (artist_key(holds), *credited_makers(holds)) if key}
+        if asked_key and any(asked_key in keys and not held_keys.isdisjoint(keys) for keys in names):
             return None
         return "names_unavailable" if unavailable else "not_a_creators_name"
 
@@ -521,10 +536,31 @@ def _confidence(query: ImageQuery, found: FoundImage) -> float | None:
     asked = artist_key(query.artist) if query.artist else ""
     holds = artist_key(found.artist) if found.artist else ""
     if asked and holds:
-        return CONFIDENT if asked == holds else None
+        return CONFIDENT if _agreement(query.artist, found.artist) is not None else None
     if not asked:
         return TITLE_ONLY
     return UNATTRIBUTED_RECORD
+
+
+def _agreement(asked: str | None, holds: str | None) -> Agreement | None:
+    """How the asked artist and the record's agree, or `None` when they do not or either is unnamed.
+
+    **By the name, or as one of the makers the record credits.** NGA writes
+    "Robert Havell after John James Audubon" for a print the Library holds as
+    Robert Havell's, and "Willem de Passe and Magdalena de Passe" for a plate
+    both made. The holder names the asked artist outright, so no alias is
+    involved, and this holds on a title match as on the item's page. For "X
+    after Y" only X is a maker: a record "after" the asked artist is a copy, and
+    stays refused (`credited_makers`).
+    """
+    asked_key = artist_key(asked) if asked else ""
+    if not asked_key or not holds:
+        return None
+    if asked_key == artist_key(holds):
+        return "name"
+    if asked_key in credited_makers(holds):
+        return "maker"
+    return None
 
 
 def _quality(fit: Fit, rights: RightsStatus | None, *, long_edge: int, profile: QualityProfile) -> float:
@@ -566,7 +602,14 @@ def _within_band(fit: Fit, *, long_edge: int, profile: QualityProfile) -> float:
 
 
 def _rationale(
-    found: FoundImage, museum: str, *, confidence: float, fit: Fit, linked: bool = False, renamed: bool = False
+    found: FoundImage,
+    museum: str,
+    *,
+    confidence: float,
+    fit: Fit,
+    linked: bool = False,
+    renamed: bool = False,
+    agreement: Agreement | None = None,
 ) -> str:
     """Why this instance was chosen, in the words a curator asking gets back.
 
@@ -583,7 +626,12 @@ def _rationale(
     """
     holder = f"{museum} holds this as {found.title!r}"
     holder += f" by {found.artist}" if found.artist else ", with no artist recorded"
-    if renamed:
+    if agreement == "maker":
+        # The credit names someone else as well, so the sentence says which of
+        # them is the requested artist: the card shows the whole credit.
+        title = "a different title, on the page the work's Wikidata item records" if linked else "matching the requested title"
+        identity = f"{title}, by the requested artist among the makers the museum credits"
+    elif renamed:
         # The artist's name differs too, so the sentence says what made it the
         # requested artist: a curator reading another name on the card needs it.
         title = "a different title" if linked else "matching the requested title"
