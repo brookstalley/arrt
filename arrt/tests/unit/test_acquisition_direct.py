@@ -5,11 +5,16 @@ import hashlib
 import os
 from contextlib import contextmanager
 
-import httpx
 import pytest
 
 from arrt import atomic
-from arrt.library.acquisition.direct import HttpRefused, RedirectRefused, direct_fetch
+from arrt.library.acquisition.direct import (
+    BodyUndecodable,
+    HttpRefused,
+    RedirectRefused,
+    SourceUnreachable,
+    direct_fetch,
+)
 from arrt.library.acquisition.transport import no_transport
 from arrt.library.acquisition.urls import UrlRefused
 from arrt.persistence.records import FailureKind
@@ -309,12 +314,13 @@ def test_the_hash_always_matches_the_file_on_disk(tmp_path, chunks):
         (_serves(b"x" * 11), FailureKind.TOO_LARGE),
         (_serves(b"x", raises=OSError(errno.ECONNRESET, "Connection reset by peer")), FailureKind.UNREACHABLE),
         (_cannot_open(OSError(errno.ECONNREFUSED, "Connection refused")), FailureKind.UNREACHABLE),
-        (_cannot_open(httpx.ConnectError("name or service not known")), FailureKind.UNREACHABLE),
-        (_cannot_open(httpx.ConnectTimeout("timed out")), FailureKind.UNREACHABLE),
-        (_cannot_close(httpx.ReadError("the connection was cut as it closed")), FailureKind.UNREACHABLE),
-        (_serves(b"x", raises=httpx.ReadTimeout("timed out")), FailureKind.UNREACHABLE),
-        (_serves(b"x", raises=httpx.RemoteProtocolError("peer closed the connection")), FailureKind.UNREACHABLE),
-        (_serves(b"x", raises=httpx.DecodingError("the gzip body is corrupt")), FailureKind.UNREADABLE),
+        # The source's disk is not this server's: only a fault of our own file pauses the queue.
+        (_cannot_open(OSError(errno.ENOSPC, "No space left on device")), FailureKind.UNREACHABLE),
+        (_serves(b"x", raises=OSError(errno.EROFS, "Read-only file system")), FailureKind.UNREACHABLE),
+        (_cannot_open(SourceUnreachable("ConnectError: name or service not known")), FailureKind.UNREACHABLE),
+        (_cannot_close(SourceUnreachable("ReadError: the connection was cut as it closed")), FailureKind.UNREACHABLE),
+        (_serves(b"x", raises=SourceUnreachable("ReadTimeout: timed out")), FailureKind.UNREACHABLE),
+        (_serves(b"x", raises=BodyUndecodable("DecodingError: the gzip body is corrupt")), FailureKind.UNREADABLE),
         (_serves(b"x", raises=RuntimeError("a fault of this server's own code")), FailureKind.UNEXPECTED),
         (_cannot_open(TypeError("a fault of this server's own code")), FailureKind.UNEXPECTED),
         (no_transport, FailureKind.UNEXPECTED),
@@ -331,12 +337,12 @@ def test_the_hash_always_matches_the_file_on_disk(tmp_path, chunks):
         "over-the-byte-ceiling",
         "reset-mid-stream",
         "refused-at-connect",
-        "httpx-connect",
-        "httpx-connect-timeout",
-        "httpx-cut-at-close",
-        "httpx-read-timeout",
-        "httpx-protocol",
-        "httpx-decoding",
+        "the-sources-disk-full-at-open",
+        "the-sources-disk-read-only-mid-body",
+        "unreachable-at-open",
+        "cut-at-close",
+        "unreachable-mid-body",
+        "undecodable",
         "our-own-defect-mid-stream",
         "our-own-defect-at-open",
         "no-transport-wired",

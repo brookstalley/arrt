@@ -234,7 +234,7 @@ def _a_wait(wait: timedelta) -> str:
 def schedule_words(retry_after: Sequence[timedelta]) -> str:
     """What a group on the schedule is told of when it is tried again: each wait of `retry_after`, then the Retry it waits for."""
     waits = [_a_wait(wait) for wait in retry_after]
-    listed = waits[0] if len(waits) == 1 else f"{', '.join(waits[:-1])} and {waits[-1]}"
+    listed = f"{', '.join(waits[:-1])} and {waits[-1]}" if len(waits) > 1 else "".join(waits)
     return f"It is tried again after {listed}, then waits for a Retry."
 
 

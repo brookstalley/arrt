@@ -36,8 +36,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-import httpx
-
 from arrt import atomic
 from arrt.library.acquisition.urls import UrlRefused
 from arrt.persistence.records import FailureKind
@@ -74,6 +72,20 @@ class RedirectRefused(ServiceError):
     """
 
 
+class SourceUnreachable(ServiceError):
+    """What a `StreamOpener` raises when the connection failed, stalled or was cut off: opening, reading or closing.
+
+    Beside `HttpRefused` for the same reason. The transport says it in this type
+    because its own library's errors are not this module's to know: the fetch
+    logic imports no HTTP client, and names a failure's kind by matching what an
+    opener promises.
+    """
+
+
+class BodyUndecodable(ServiceError):
+    """What a `StreamOpener` raises when the body arrived in an encoding that would not decode: no image to read."""
+
+
 @dataclass(frozen=True, slots=True)
 class DirectResult:
     """What arrived, or why nothing did."""
@@ -101,9 +113,9 @@ def _kind_of(raised: Exception) -> FailureKind:  # noqa: PLR0911 -- one return p
     """What the source's end of a fetch raising says of it, by match alone: anything no rule names is `UNEXPECTED`.
 
     An HTTP error by its status; a hop the policy or the transport refused; a
-    connection that failed, stalled or was cut off (httpx's transport errors,
-    timeouts among them, and an `OSError` from the opener's socket); a body
-    httpx could not decode.
+    connection that failed, stalled or was cut off (`SourceUnreachable`, which the
+    transport raises for its library's transport errors, timeouts among them, and
+    an `OSError` from the opener's socket); a body that would not decode.
     """
     if isinstance(raised, HttpRefused):
         if raised.status in _NOTHING_THERE:
@@ -114,10 +126,9 @@ def _kind_of(raised: Exception) -> FailureKind:  # noqa: PLR0911 -- one return p
         return FailureKind.URL_REFUSED
     if isinstance(raised, RedirectRefused):
         return FailureKind.REDIRECT_REFUSED
-    if isinstance(raised, (httpx.TransportError, OSError)):
+    if isinstance(raised, (SourceUnreachable, OSError)):
         return FailureKind.UNREACHABLE
-    if isinstance(raised, httpx.DecodingError):
-        # Bytes arrived in an encoding that would not decode: no image to read.
+    if isinstance(raised, BodyUndecodable):
         return FailureKind.UNREADABLE
     return FailureKind.UNEXPECTED
 

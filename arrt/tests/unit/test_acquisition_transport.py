@@ -9,7 +9,13 @@ every hop is re-checked.
 import httpx
 import pytest
 
-from arrt.library.acquisition.direct import HttpRefused, RedirectRefused, direct_fetch
+from arrt.library.acquisition.direct import (
+    BodyUndecodable,
+    HttpRefused,
+    RedirectRefused,
+    SourceUnreachable,
+    direct_fetch,
+)
 from arrt.library.acquisition.transport import MAX_REDIRECTS, http_stream
 from arrt.library.acquisition.urls import UrlRefused
 from arrt.persistence.records import FailureKind
@@ -215,3 +221,69 @@ def test_an_error_status_is_reported_as_a_refusal_carrying_its_status(patched):
 
     assert isinstance(refused.value, ServiceError)
     assert refused.value.status == 404
+
+
+class _Faulty(_Response):
+    """A 200 whose connection fails where it is told to: as it opens, while its body is read, or as it closes."""
+
+    def __init__(self, where, fault):
+        super().__init__(200, url="https://m.example.com/a.jpg", body=b"bytes")
+        self._where = where
+        self._fault = fault
+
+    def __enter__(self):
+        if self._where == "open":
+            raise self._fault
+        return self
+
+    def iter_bytes(self, _size):
+        yield b"by"
+        if self._where == "read":
+            raise self._fault
+
+    def __exit__(self, *exc):
+        if self._where == "close" and exc[0] is None:
+            raise self._fault
+        return False
+
+
+#: The client's own faults, each where it can be met, and what an opener promises to call it.
+CLIENT_FAULTS = [
+    ("open", httpx.ConnectError("name or service not known"), SourceUnreachable, FailureKind.UNREACHABLE),
+    ("open", httpx.ConnectTimeout("timed out"), SourceUnreachable, FailureKind.UNREACHABLE),
+    ("read", httpx.ReadTimeout("timed out"), SourceUnreachable, FailureKind.UNREACHABLE),
+    ("read", httpx.RemoteProtocolError("peer closed the connection"), SourceUnreachable, FailureKind.UNREACHABLE),
+    ("close", httpx.ReadError("the connection was cut as it closed"), SourceUnreachable, FailureKind.UNREACHABLE),
+    ("read", httpx.DecodingError("the gzip body is corrupt"), BodyUndecodable, FailureKind.UNREADABLE),
+]
+FAULT_IDS = [f"{type(fault).__name__}-at-{where}" for where, fault, _, _ in CLIENT_FAULTS]
+
+
+@pytest.mark.parametrize(("where", "fault", "promised", "kind"), CLIENT_FAULTS, ids=FAULT_IDS)
+def test_the_clients_own_fault_is_raised_as_what_an_opener_promises(patched, where, fault, promised, kind):
+    """The fetch logic imports no HTTP client, so the transport says the client's faults in the opener's own types."""
+    patched({"https://m.example.com/a.jpg": _Faulty(where, fault)})
+
+    with (
+        pytest.raises(promised, match=type(fault).__name__) as raised,
+        http_stream("ua", check=_checks_everything([]))("https://m.example.com/a.jpg") as chunks,
+    ):
+        b"".join(chunks)
+
+    assert raised.value.__cause__ is fault
+
+
+@pytest.mark.parametrize(("where", "fault", "promised", "kind"), CLIENT_FAULTS, ids=FAULT_IDS)
+def test_the_clients_own_fault_is_recorded_by_its_kind_through_the_fetch(patched, tmp_path, where, fault, promised, kind):
+    """Through `direct_fetch`, which words the failure on Activity › Queue."""
+    patched({"https://m.example.com/a.jpg": _Faulty(where, fault)})
+
+    result = direct_fetch(
+        "https://m.example.com/a.jpg",
+        destination=tmp_path / "work.jpg",
+        open_stream=http_stream("ua", check=_checks_everything([])),
+        max_bytes=1_000,
+    )
+
+    assert result.kind is kind
+    assert type(fault).__name__ in result.detail
