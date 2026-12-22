@@ -11,11 +11,13 @@ import threading
 import time
 from dataclasses import replace
 
+import httpx
 import pytest
 from fakes import FakeRegistry
 
 from arrt.library.registry import ItemId, RegistryPerson, RegistryText, RegistryTopicRef, RegistryUnavailable, TopicKind
 from arrt.library.registry.identifiers import IdentifierScheme
+from arrt.library.registry.wikidata import WikidataRegistry
 from arrt.library.services.identity import IdentityService
 from arrt.library.services.topic_sweep import (
     SOURCE_NOTE,
@@ -140,6 +142,42 @@ class TestWhatASweepWrites:
         sweep.run()
 
         assert rows(service, hunters.id) == [("subject", "winter", "sourced", "Wikidata", "Q1311")]
+
+
+class TestWhatWikidataSaysOfAWorksYear:
+    """The sweep over the Wikidata client itself, its service answering as recorded rows say."""
+
+    def test_an_implausible_year_sets_no_century_facet_and_a_believed_one_does(self, store, service, clock):
+        def uri(qid):
+            return {"type": "uri", "value": f"http://www.wikidata.org/entity/{qid}"}
+
+        def century(item, qid, label, year):
+            return {"item": uri(item), "period": uri(qid), "periodLabel": {"value": label}, "year": {"value": str(year)}}
+
+        rows_answered = [
+            # Sixty years after its maker died: the photograph's date, not the work's.
+            century("Q1", "Q6927", "20th century", 1960),
+            {"item": uri("Q1"), "bornYear": {"value": "1840"}},
+            {"item": uri("Q1"), "diedYear": {"value": "1900"}},
+            {"item": uri("Q1"), "subject": uri("Q1311"), "subjectLabel": {"value": "winter"}},
+            century("Q2", "Q6955", "19th century", 1885),
+            {"item": uri("Q2"), "bornYear": {"value": "1840"}},
+            {"item": uri("Q2"), "diedYear": {"value": "1900"}},
+        ]
+        registry = WikidataRegistry(
+            user_agent="arrt test (+https://example.org)",
+            client=httpx.Client(
+                transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"results": {"bindings": rows_answered}})),
+                follow_redirects=False,
+            ),
+        )
+        photographed = service.add_artwork(title="Photographed", wikidata_qid="Q1")
+        believed = service.add_artwork(title="Believed", wikidata_qid="Q2")
+
+        TopicSweep(store, service, registry, interval_seconds=100, clock=clock).run()
+
+        assert [(kind, value) for kind, value, *_ in rows(service, photographed.id)] == [("subject", "winter")]
+        assert [(kind, value) for kind, value, *_ in rows(service, believed.id)] == [("era", "19th century")]
 
 
 class TestASecondAnswerReplacesTheFirst:

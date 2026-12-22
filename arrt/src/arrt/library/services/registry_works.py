@@ -27,6 +27,8 @@ should not wait on Commons first.
 (`plausible_size`), as the owner ruled for anything that reads a size from the
 registry (`procurement-corpus.md` § Gaps, 4): Wikidata holds sizes swapped,
 wrong and mis-scaled. A size that fails is unknown, not shown with a doubt.
+Its year is checked where the client reads it (`wikidata.plausible_year`), so
+the work arrives here with an implausible year already unknown.
 """
 
 import logging
