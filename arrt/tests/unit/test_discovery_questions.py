@@ -13,6 +13,7 @@ that is where the answer has to exist for an agent and a click to agree on it.
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from arrt.library.discovery.dedup import work_dedup_key
 from arrt.persistence.discovery_records import InitiatedBy, SpendCategory, Verdict
 from arrt.persistence.records import RightsStatus
 
@@ -24,13 +25,13 @@ from arrt.persistence.records import RightsStatus
 
 
 def test_a_declined_work_is_known_to_be_declined_in_a_later_run(discovery, resolved_work):
-    work = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    work = resolved_work("Nighthawks", proposed_artist="Edward Hopper")
     discovery.set_verdict(work.id, Verdict.REJECTED)
 
     later = discovery.start_discovery_run(intent_text="American realists", initiated_by=InitiatedBy.MCP_CLIENT)
 
     assert later.id != work.discovery_run_id
-    assert discovery.is_work_suppressed("hopper::nighthawks") is True
+    assert discovery.is_work_suppressed(work_dedup_key(title="Nighthawks", artist="Edward Hopper")) is True
 
 
 def test_a_work_nobody_has_seen_is_not_suppressed(discovery):
@@ -45,13 +46,13 @@ def test_a_work_nobody_has_seen_is_not_suppressed(discovery):
 
 
 def test_a_later_proposal_of_an_accepted_work_is_known_to_be_held(discovery, resolved_work):
-    first = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    first = resolved_work("Nighthawks")
     discovery.set_verdict(first.id, Verdict.ACCEPTED)
     artwork_id = discovery.get_candidate_work(first.id).artwork_id
     assert artwork_id is not None, "accepting did not mint an artwork, so this test cannot say anything"
 
     # Proposed again, in a later run: nothing refuses it.
-    again = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    again = resolved_work("Nighthawks")
 
     assert again.id != first.id
     assert discovery.held_artwork_id(again) == artwork_id
@@ -59,16 +60,16 @@ def test_a_later_proposal_of_an_accepted_work_is_known_to_be_held(discovery, res
 
 def test_a_work_is_not_held_because_it_was_proposed_before_and_rejected(discovery, resolved_work):
     """Rejected is suppressed, not held: the key alone must not be the answer."""
-    first = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    first = resolved_work("Nighthawks")
     discovery.set_verdict(first.id, Verdict.REJECTED)
-    again = resolved_work("Nighthawks", dedup_key="hopper::nighthawks", reconsider=True)
+    again = resolved_work("Nighthawks", reconsider=True)
 
     assert discovery.held_artwork_id(again) is None
 
 
 def test_an_accepted_work_is_not_marked_held_by_itself(discovery, resolved_work):
     """The card that did the acquiring is the acquisition, not a duplicate of it."""
-    work = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    work = resolved_work("Nighthawks")
     discovery.set_verdict(work.id, Verdict.ACCEPTED)
 
     assert discovery.held_artwork_id(discovery.get_candidate_work(work.id)) is None
@@ -77,9 +78,9 @@ def test_an_accepted_work_is_not_marked_held_by_itself(discovery, resolved_work)
 def test_an_accepted_work_is_not_marked_held_by_a_later_acceptance_of_the_same_key(discovery, resolved_work):
     """ "Accept anyway" mints a second artwork; the first card is the original
     acquisition, not a duplicate of the second."""
-    first = resolved_work("Untitled", dedup_key="martin::untitled")
+    first = resolved_work("Untitled")
     discovery.set_verdict(first.id, Verdict.ACCEPTED)
-    second = resolved_work("Untitled", dedup_key="martin::untitled")
+    second = resolved_work("Untitled")
     discovery.set_verdict(second.id, Verdict.ACCEPTED)
 
     assert discovery.held_artwork_id(discovery.get_candidate_work(first.id)) is None
@@ -87,9 +88,9 @@ def test_an_accepted_work_is_not_marked_held_by_a_later_acceptance_of_the_same_k
 
 
 def test_a_different_work_is_not_held(discovery, resolved_work):
-    first = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    first = resolved_work("Nighthawks")
     discovery.set_verdict(first.id, Verdict.ACCEPTED)
-    other = resolved_work("Automat", dedup_key="hopper::automat")
+    other = resolved_work("Automat")
 
     assert discovery.held_artwork_id(other) is None
 
@@ -329,7 +330,7 @@ def test_the_wanted_works_are_listed_across_runs_newest_run_first_with_what_was_
     discovery.set_verdict(declined.id, Verdict.REJECTED)
 
     later = discovery.start_discovery_run(intent_text="Hopper", initiated_by=InitiatedBy.MCP_CLIENT)
-    never_found = propose("Nighthawks", run_id=later.id, dedup_key="hopper::nighthawks")
+    never_found = propose("Nighthawks", run_id=later.id)
     discovery.record_resolution(never_found.id)
     discovery.want(never_found.id)
 

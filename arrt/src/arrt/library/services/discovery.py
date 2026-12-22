@@ -771,7 +771,6 @@ class DiscoveryService:
         run_id: str,
         proposed_title: str,
         rationale: str,
-        work_dedup_key: str,
         proposed_artist: str | None = None,
         reconsider: bool = False,
         source_confirmed: bool | None = None,
@@ -786,8 +785,15 @@ class DiscoveryService:
         Suppression is refused rather than silently skipped, and `reconsider`
         exists because the rule is "unless the curator explicitly reconsiders it"
         — a decision they are allowed to revisit, but never by accident.
+
+        The work's identity (`work_dedup_key`) is derived here from the title and
+        artist as stored, never taken from the caller: the startup repair
+        re-derives every row's key from those two and rewrites one that differs,
+        so a key a caller chose would suppress until the next start and then be
+        replaced.
         """
-        key = require_text(work_dedup_key, field="work_dedup_key")
+        title = require_text(proposed_title, field="proposed_title")
+        key = work_dedup_key(title=title, artist=proposed_artist)
         with self._store.transaction():
             # Kind before status: a resolve run is never in `resolving_works`, so
             # the status refusal would reach it first and answer a question it did
@@ -807,7 +813,7 @@ class DiscoveryService:
             work = CandidateWork(
                 id=self._mint_id(),
                 discovery_run_id=run_id,
-                proposed_title=require_text(proposed_title, field="proposed_title"),
+                proposed_title=title,
                 rationale=require_text(rationale, field="rationale"),
                 work_dedup_key=key,
                 proposed_artist=proposed_artist,
@@ -823,7 +829,6 @@ class DiscoveryService:
         title: str,
         artist: str | None,
         rationale: str,
-        work_dedup_key: str,
         offered_for_artist: str,
         offered_artist_matched: int,
         offered_by: str,
@@ -846,8 +851,12 @@ class DiscoveryService:
         is one phase 1 named: offering it a second time would put the same
         painting on two cards, one of them labelled as though the collection
         volunteered it, which is precisely the merge `product-brief.md` forbids.
+
+        Both are judged by the work's identity, derived here from the title and
+        artist as stored, as `propose_work` derives it.
         """
-        key = require_text(work_dedup_key, field="work_dedup_key")
+        stored_title = require_text(title, field="title")
+        key = work_dedup_key(title=stored_title, artist=artist)
         with self._store.transaction():
             kind = self.get_run(run_id).kind
             if kind is not RunKind.DISCOVERY:
@@ -871,7 +880,7 @@ class DiscoveryService:
             work = CandidateWork(
                 id=self._mint_id(),
                 discovery_run_id=run_id,
-                proposed_title=require_text(title, field="title"),
+                proposed_title=stored_title,
                 rationale=require_text(rationale, field="rationale"),
                 work_dedup_key=key,
                 provenance=WorkProvenance.OFFERED,

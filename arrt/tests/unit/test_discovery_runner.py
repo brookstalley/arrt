@@ -21,7 +21,6 @@ import httpx
 import pytest
 from fakes import a_work, a_work_list, spent, stored_awaiting_approval, works
 
-from arrt.library.discovery.dedup import work_dedup_key
 from arrt.library.discovery.engine import BudgetExhausted, EngineFailure, ProposedWork, WorkList, unavailable_engine
 from arrt.library.discovery.openrouter import OpenRouterClient
 from arrt.library.discovery.phase_one import OpenRouterEngine
@@ -248,13 +247,7 @@ def test_a_work_the_curator_already_rejected_is_not_proposed_again(services, eng
     proposing it again would ask the curator to decline the same painting
     forever.
     """
-    # The key a run derives, rather than a spelling of it: written out, it is a
-    # copy of the derivation that goes stale when the derivation changes.
-    already = propose(
-        "The Elephants",
-        dedup_key=work_dedup_key(title="The Elephants", artist="Salvador Dalí"),
-        proposed_artist="Salvador Dalí",
-    )
+    already = propose("The Elephants", proposed_artist="Salvador Dalí")
     services.discovery.set_verdict(already.id, Verdict.REJECTED)
 
     engine.result = WorkList(works=(a_work("The Elephants"), a_work("Galatea of the Spheres")), spend=spent())
@@ -268,11 +261,11 @@ def test_a_work_the_curator_already_rejected_is_not_proposed_again(services, eng
 
 def test_phase_one_is_told_the_taste_and_the_works_already_rejected(services, engine, settings, propose):
     """Told rather than left to propose them and pay: the request carries both, and only rejections."""
-    rejected = propose("The Elephants", dedup_key="dali::elephants", proposed_artist="Salvador Dalí")
+    rejected = propose("The Elephants", proposed_artist="Salvador Dalí")
     services.discovery.set_verdict(rejected.id, Verdict.REJECTED)
-    unattributed = propose("Untitled", dedup_key="::untitled")
+    unattributed = propose("Untitled")
     services.discovery.set_verdict(unattributed.id, Verdict.REJECTED)
-    propose("Galatea of the Spheres", dedup_key="dali::galatea", proposed_artist="Salvador Dalí")
+    propose("Galatea of the Spheres", proposed_artist="Salvador Dalí")
     services.taste.set_affinity(kind="movement", value="Surrealism", sentiment="declines", open_to_more=False)
     runner = DiscoveryRunner(
         services.discovery,
@@ -346,7 +339,6 @@ def test_the_stored_estimate_counts_the_works_actually_proposed(services, engine
     """Not what the engine said. A skipped work costs nothing to resolve."""
     already = propose(
         "The Elephants",
-        dedup_key=work_dedup_key(title="The Elephants", artist="Salvador Dalí"),
         proposed_artist="Salvador Dalí",
     )
     services.discovery.set_verdict(already.id, Verdict.REJECTED)

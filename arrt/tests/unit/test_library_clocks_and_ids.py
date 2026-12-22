@@ -337,9 +337,7 @@ def _start_resolve_run(lib: Library) -> Act:
 
 def _propose_work(lib: Library) -> Act:
     run = _discovery_run(lib)
-    return lambda: lib.discovery.propose_work(
-        run_id=run, proposed_title="Automat", rationale="A night scene.", work_dedup_key="hopper::automat"
-    )
+    return lambda: lib.discovery.propose_work(run_id=run, proposed_title="Automat", rationale="A night scene.")
 
 
 def _offer_work(lib: Library) -> Act:
@@ -350,7 +348,6 @@ def _offer_work(lib: Library) -> Act:
         title="Automat",
         artist="Edward Hopper",
         rationale="By an artist you asked for.",
-        work_dedup_key="hopper::automat",
         offered_for_artist="Edward Hopper",
         offered_artist_matched=1,
         offered_by="artic",

@@ -84,7 +84,7 @@ def reviewable(services, propose, add_image):
     """
 
     def _reviewable(*, title="The Elephants", instances=1, artist="Salvador Dalí", **fields):
-        work = propose(title, dedup_key=title.lower(), proposed_artist=artist, **fields)
+        work = propose(title, proposed_artist=artist, **fields)
         images = [
             add_image(
                 work,
@@ -389,7 +389,7 @@ async def test_a_curator_can_choose_a_scan_the_floor_withheld(server_url, servic
     only in small scans arrives with nothing on offer and cannot be accepted.
     Choosing one explicitly is the whole remedy, and it is this action.
     """
-    work = propose("The Elephants", dedup_key="elephants")
+    work = propose("The Elephants")
     small = add_image(work, estimated_width=400, estimated_height=300)
     assert not services.discovery.list_candidate_images(work.id)[0].is_selected
 

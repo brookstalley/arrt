@@ -130,9 +130,7 @@ def _the_household_at_work(services: Services, wall_id: str, ready_work, shared_
     artist = catalogue.add_artist(name="Edward Hopper")
     work = ready_work("Nighthawks", artist_id=artist.id)
     run = services.discovery.start_discovery_run(intent_text="American realism", initiated_by=InitiatedBy.MCP_CLIENT)
-    services.discovery.propose_work(
-        run_id=run.id, proposed_title="Automat", rationale="Hopper's diner, as the intent asked.", work_dedup_key="automat"
-    )
+    services.discovery.propose_work(run_id=run.id, proposed_title="Automat", rationale="Hopper's diner, as the intent asked.")
     theme = services.display.add_theme(name="Night")
     services.display.add_to_theme(theme_id=theme.id, artwork_id=work.id)
     services.display.activate_theme(theme.id, wall_id=wall_id)

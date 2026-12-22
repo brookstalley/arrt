@@ -10,6 +10,7 @@ the only one the run's own process cannot write, which is exactly why it exists.
 """
 
 import logging
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -211,7 +212,6 @@ def test_a_resolve_run_never_proposes_new_works(discovery, propose):
             run_id=resolve.id,
             proposed_title="Something New",
             rationale="Nothing asked for this.",
-            work_dedup_key="something-new",
         )
 
 
@@ -223,7 +223,7 @@ def test_a_re_search_needs_something_to_re_search(discovery):
 def test_a_re_search_covers_one_originating_run_because_that_is_what_its_cost_attributes_to(discovery, propose):
     first = propose("Nighthawks")
     other_run = discovery.start_discovery_run(intent_text="American realists", initiated_by=InitiatedBy.WEB_UI)
-    second = propose("Automat", run_id=other_run.id, dedup_key="automat")
+    second = propose("Automat", run_id=other_run.id)
 
     with pytest.raises(ServiceError, match="one Get"):
         discovery.start_resolve_run(candidate_work_ids=[first.id, second.id], initiated_by=InitiatedBy.WEB_UI)
@@ -336,7 +336,7 @@ DAMAGED_TITLE = "Lobster Telephone (1938) - cited from tate.org.uk ("
 
 def test_a_stored_title_carrying_citation_markup_is_recleaned_at_startup(discovery, run, propose):
     """The defect a curator saw: seven review cards titled with a broken citation."""
-    work = propose(DAMAGED_TITLE, dedup_key="dali::lobster telephone 1938 cited from tate org uk")
+    work = propose(DAMAGED_TITLE)
 
     discovery.reconcile()
 
@@ -351,7 +351,7 @@ def test_recleaning_a_stored_title_recomputes_the_identity_derived_from_it(disco
     what suppression reads. Repairing the title without the key would leave the
     visible defect fixed and the silent one intact.
     """
-    work = propose(DAMAGED_TITLE, dedup_key="dali::lobster telephone 1938 cited from tate org uk")
+    work = propose(DAMAGED_TITLE)
 
     discovery.reconcile()
 
@@ -367,7 +367,7 @@ def test_a_rejection_recorded_after_the_repair_suppresses_the_clean_proposal(dis
     down. Asserting the column alone would not catch that; this asks the question
     suppression actually asks.
     """
-    work = propose(DAMAGED_TITLE, dedup_key="dali::lobster telephone 1938 cited from tate org uk")
+    work = propose(DAMAGED_TITLE)
     discovery.reconcile()
 
     discovery.set_verdict(work.id, Verdict.REJECTED, reason="A studio copy.")
@@ -387,7 +387,7 @@ def test_a_stored_title_the_rules_do_not_reach_is_left_exactly_as_it_is(discover
     it: a row whose key is stale is one the rules do reach (below).
     """
     titles = ("The Source", "Composition No.5")
-    kept = [propose(title, dedup_key=work_dedup_key(title=title)) for title in titles]
+    kept = [propose(title) for title in titles]
 
     with caplog.at_level(logging.INFO):
         discovery.reconcile()
@@ -406,9 +406,19 @@ def test_a_stored_title_the_rules_do_not_reach_is_left_exactly_as_it_is(discover
 OLD_KEY_TREE = "agnes martin::the tree"
 
 
-def test_a_key_an_earlier_derivation_gave_is_rederived_at_startup(discovery, run, propose):
+def _keyed_by_an_earlier_rule(discovery_store, work):
+    """The row as a release with the earlier derivation stored it.
+
+    Written to the store, because the service derives every key it writes from
+    the current rules and so can no longer write a stale one.
+    """
+    discovery_store.update_candidate_work(replace(work, work_dedup_key=OLD_KEY_TREE))
+    return work
+
+
+def test_a_key_an_earlier_derivation_gave_is_rederived_at_startup(discovery, discovery_store, run, propose):
     """The title is clean and stays exactly as it is; the key follows the rule."""
-    work = propose("The Tree", dedup_key=OLD_KEY_TREE, proposed_artist="Agnes Martin")
+    work = _keyed_by_an_earlier_rule(discovery_store, propose("The Tree", proposed_artist="Agnes Martin"))
 
     discovery.reconcile()
 
@@ -417,10 +427,12 @@ def test_a_key_an_earlier_derivation_gave_is_rederived_at_startup(discovery, run
     assert stored.work_dedup_key == work_dedup_key(title="Tree", artist="Agnes Martin")
 
 
-def test_a_rejection_under_an_earlier_derivation_still_suppresses_after_the_rederivation(discovery, run, propose):
+def test_a_rejection_under_an_earlier_derivation_still_suppresses_after_the_rederivation(
+    discovery, discovery_store, run, propose
+):
     """What the re-key is for, one hop on: the curator turned down *The Tree* under
     the old rule, and the next run proposing it as "Tree" must still be told no."""
-    work = propose("The Tree", dedup_key=OLD_KEY_TREE, proposed_artist="Agnes Martin")
+    work = _keyed_by_an_earlier_rule(discovery_store, propose("The Tree", proposed_artist="Agnes Martin"))
     discovery.set_verdict(work.id, Verdict.REJECTED, reason="Not for this wall.")
 
     discovery.reconcile()
@@ -428,9 +440,9 @@ def test_a_rejection_under_an_earlier_derivation_still_suppresses_after_the_rede
     assert discovery.is_work_suppressed(work_dedup_key(title="Tree", artist="Agnes Martin")) is True
 
 
-def test_a_rederived_key_is_reported_apart_from_a_recleaned_title(discovery, run, propose, caplog):
+def test_a_rederived_key_is_reported_apart_from_a_recleaned_title(discovery, discovery_store, run, propose, caplog):
     """Nothing a curator saw was wrong, so it is not counted as a title they were shown with markup."""
-    propose("The Tree", dedup_key=OLD_KEY_TREE, proposed_artist="Agnes Martin")
+    _keyed_by_an_earlier_rule(discovery_store, propose("The Tree", proposed_artist="Agnes Martin"))
 
     with caplog.at_level(logging.INFO):
         discovery.reconcile()
@@ -442,8 +454,8 @@ def test_a_rederived_key_is_reported_apart_from_a_recleaned_title(discovery, run
     assert "work.recleaned" not in by_event
 
 
-def test_rederiving_keys_is_done_after_the_first_start(discovery, run, propose, caplog):
-    propose("The Tree", dedup_key=OLD_KEY_TREE, proposed_artist="Agnes Martin")
+def test_rederiving_keys_is_done_after_the_first_start(discovery, discovery_store, run, propose, caplog):
+    _keyed_by_an_earlier_rule(discovery_store, propose("The Tree", proposed_artist="Agnes Martin"))
     discovery.reconcile()
     caplog.clear()
 
@@ -461,7 +473,7 @@ def test_a_stored_title_that_was_nothing_but_a_citation_is_left_to_be_read(disco
     destroy the evidence of a cleaning rule that reached too far, which is the
     one thing anybody diagnosing it would need.
     """
-    work = propose("tate.org.uk (", dedup_key="tate.org.uk (")
+    work = propose("tate.org.uk (")
 
     discovery.reconcile()
 
@@ -478,8 +490,8 @@ def test_a_repaired_row_and_a_clean_one_become_the_same_work(discovery, run, pro
     *any* row sharing a key was rejected, so merging rows would only risk losing a
     decision that this keeps.
     """
-    damaged = propose(DAMAGED_TITLE, dedup_key="dali::lobster telephone 1938 cited from tate org uk")
-    clean = propose("Lobster Telephone", dedup_key=work_dedup_key(title="Lobster Telephone"))
+    damaged = propose(DAMAGED_TITLE)
+    clean = propose("Lobster Telephone")
 
     discovery.reconcile()
 
@@ -498,7 +510,6 @@ def test_an_artist_the_cleaning_removes_entirely_becomes_unattributed_not_empty(
     """
     work = propose(
         DAMAGED_TITLE,
-        dedup_key="dali::lobster telephone 1938 cited from tate org uk",
         proposed_artist="tate.org.uk (",
     )
 
@@ -510,7 +521,7 @@ def test_an_artist_the_cleaning_removes_entirely_becomes_unattributed_not_empty(
 def test_recleaning_stored_titles_says_how_many_a_curator_was_shown(discovery, run, propose, caplog):
     """A repair firing long after the rule changed means rows sat in front of
     someone carrying markup, and the count is the size of what they were shown."""
-    propose(DAMAGED_TITLE, dedup_key="dali::lobster telephone 1938 cited from tate org uk")
+    propose(DAMAGED_TITLE)
 
     with caplog.at_level(logging.WARNING):
         discovery.reconcile()
@@ -526,7 +537,7 @@ def test_recleaning_a_stored_title_is_done_after_the_first_start(discovery, run,
     A repair that kept finding work to do would rewrite the same rows forever and
     report a fresh repair on a catalogue that had none.
     """
-    propose(DAMAGED_TITLE, dedup_key="dali::lobster telephone 1938 cited from tate org uk")
+    propose(DAMAGED_TITLE)
     discovery.reconcile()
     # Cleared because `caplog` accumulates across the whole test: without this the
     # first start's own repair line would satisfy the assertion below and the test

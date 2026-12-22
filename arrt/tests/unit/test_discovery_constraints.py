@@ -40,11 +40,11 @@ def test_a_rejected_work_is_not_proposed_again(discovery, resolved_work, propose
 
 def test_suppression_follows_the_work_identity_rather_than_the_title(discovery, resolved_work, propose):
     """The dedup key is the identity, so a re-titled proposal is still the same work."""
-    work = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    work = resolved_work("Nighthawks")
     discovery.set_verdict(work.id, Verdict.REJECTED)
 
     with pytest.raises(ServiceError, match="already been proposed and rejected"):
-        propose("Nighthawks (1942)", dedup_key="hopper::nighthawks")
+        propose("Nighthawks (1942)")
 
 
 def test_the_curator_may_reconsider_a_work_they_declined(discovery, resolved_work, propose):
@@ -225,7 +225,7 @@ def test_a_work_whose_every_scan_is_below_the_floor_cannot_be_accepted(discovery
     on the wall that the floor exists precisely to stop anyone choosing by
     accident.
     """
-    work = propose("A work only ever found small", dedup_key="small-only")
+    work = propose("A work only ever found small")
     for index in range(2):
         add_image(work, url=f"https://museum.example/small-{index}", estimated_width=600, estimated_height=450)
     work = discovery.record_resolution(work.id).work
@@ -257,7 +257,7 @@ def test_the_refusal_does_not_blame_the_floor_for_a_scan_the_curator_rejected(di
     thing this test pins: the first guard in `_accept` already worked that way and
     the second one did not.
     """
-    work = propose("A work found big and small", dedup_key="big-and-small")
+    work = propose("A work found big and small")
     big = add_image(work, url="https://museum.example/big", estimated_width=6000, estimated_height=4500)
     add_image(work, url="https://museum.example/small", estimated_width=600, estimated_height=450)
     work = discovery.record_resolution(work.id).work
@@ -276,7 +276,7 @@ def test_a_below_floor_work_is_acceptable_once_an_instance_is_chosen(discovery, 
     a veto instead of a prompt, so the refusal has to lift the moment a curator
     chooses one.
     """
-    work = propose("A work only ever found small", dedup_key="small-only")
+    work = propose("A work only ever found small")
     small = add_image(work, url="https://museum.example/small", estimated_width=600, estimated_height=450)
     work = discovery.record_resolution(work.id).work
     discovery.select_image(small.id, rationale="Small, and I want it anyway.")

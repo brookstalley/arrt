@@ -995,7 +995,6 @@ class DiscoveryRunner:
                 run_id=run_id,
                 proposed_title=work.title,
                 rationale=work.rationale,
-                work_dedup_key=key,
                 proposed_artist=work.artist,
                 source_confirmed=work.source_confirmed,
             )
@@ -1235,7 +1234,6 @@ class DiscoveryRunner:
             title=found.title,
             artist=found.artist,
             rationale=OFFER_RATIONALE,
-            work_dedup_key=work_dedup_key(title=found.title, artist=found.artist),
             # The run's spelling of the artist, not the collection's: it is what
             # the curator asked about and what groups the offer on the review
             # surface. The work carries the collection's own attribution
