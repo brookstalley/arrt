@@ -1527,7 +1527,7 @@ class TestEachFailureRecordsItsKind:
     def test_a_refused_url_and_a_method_with_no_path_record_theirs(self, service, acq_settings):
         refused, _ = _work_with_source(service, url="https://intranet.example.com/a.jpg")
         api, _ = _work_with_source(service, method=AcquisitionMethod.API, url="https://api.example.com/a")
-        private = _acquisition(service, acq_settings, _serves(b""), resolve=lambda _host: ["10.0.0.1"])
+        private = _acquisition(service, acq_settings, _serves(b""), resolve=lambda _host: ["127.0.0.1"])
 
         assert private.acquire(refused.id).failure_kind is FailureKind.URL_REFUSED
         assert _acquisition(service, acq_settings, _serves(b"")).acquire(api.id).failure_kind is FailureKind.NO_FETCH_PATH

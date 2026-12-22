@@ -254,7 +254,7 @@ def test_the_hash_always_matches_the_file_on_disk(tmp_path, chunks):
         (_serves(raises=HttpRefused(403)), FailureKind.HTTP_REFUSED),
         (_serves(raises=HttpRefused(429)), FailureKind.HTTP_REFUSED),
         (_serves(raises=HttpRefused(503)), FailureKind.HTTP_SERVER),
-        (_serves(raises=UrlRefused("'10.0.0.1' is not a public address.")), FailureKind.URL_REFUSED),
+        (_serves(raises=UrlRefused("'127.0.0.1' is not a public address.")), FailureKind.URL_REFUSED),
     ],
     ids=["empty", "over-the-byte-ceiling", "oserror", "transport", "404", "410", "403", "429", "503", "redirect-refused"],
 )
