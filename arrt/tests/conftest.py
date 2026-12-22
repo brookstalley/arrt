@@ -178,7 +178,7 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, config: p
     terminalreporter.write_line(player_e2e_header.after_collection(player_e2e_header.merged(seen) if seen else None))
 
 
-# A suite's reads of the clock and the random source go to one owner (`arrt/clock.py`),
+# A suite's reads of the clock, the random source and free space go to one owner (`arrt/clock.py`),
 # and the owner answers from `fakes.pinned_sources` for every test. Production code then
 # makes no ambient read under test, so what a test returns is a function of what the test
 # does, and testament can reuse a result it has already seen.

@@ -47,18 +47,21 @@ Player's test is another marker of the same directory
 (§ The real-Player test).
 
 **The curation suite reads no clock and draws no identity of its own.** Production reads
-the moment, a file's wall-clock age, and every new identity, staging name and secret through
-`arrt/clock.py`, which answers from the machine as a direct read did. `arrt/tests/conftest.py`
+the moment, a file's wall-clock age, every new identity, staging name and secret, and the
+free space on a disk through `arrt/clock.py`, which answers from the machine as a direct read did. `arrt/tests/conftest.py`
 installs `fakes.pinned_sources` for every test (a session fixture for what a module-scoped
 fixture builds, a function fixture so each test counts from the start): the moment starts at
 `fakes.PINNED_AT` and steps a microsecond a call, and identities are counted, differing in
-their first eight characters as a real one does. So a test's result depends on what the test
+their first eight characters as a real one does, and every disk has `fakes.PINNED_FREE_BYTES`
+free, so the acquisition guard passes on the same figure in every run and refuses only where a
+test raises the floor or answers the read itself (`the_sources_are(free_bytes=…)`). A test
+whose subject is the production read of free space is marked `uncacheable`. So a test's result depends on what the test
 does, which is what lets testament reuse it (`testament cacheability`). **A test that needs a
 moment of its own asks for `the_moment_is`**, never for a patch of a module's `datetime`, and a
 test that builds a roster passes `now=` only for a moment of its own: the roster's default is the owner's.
 `tests/unit/test_clock_owner.py` fails a production module that reads the machine directly. It walks each
 module's syntax for the name of any read (a call, a default such as `clock=time.time`, a `default_factory`, an
-imported name, `secrets`, the module-level `random` functions), and `arrt/clock.py` is the module it exempts, with `library/sources/nga.py`, a built-in plugin that may import nothing from
+imported name, `secrets`, the module-level `random` functions, `shutil.disk_usage` and `os.statvfs`), and `arrt/clock.py` is the module it exempts, with `library/sources/nga.py`, a built-in plugin that may import nothing from
 `arrt` but its interface.
 The browser suite keeps the machine's moment and wall clock (its page ages what the server
 stamps by its own `Date.now()`) and the rest of the pinned owner, and the served application's
@@ -74,7 +77,9 @@ so no test draws at test time. A size with no file is refused with the command t
 (`cd arrt && uv run python tests/large_corpus.py <size>`); `TestTheFrozenFiles` in `test_large_corpus.py` holds each file to
 its generator, so a table edited without a rebuild fails by name. **The schedule's property tests** are marked
 `uncacheable`: hypothesis reads the clock and draws its own numbers, and the search is the point.
-**The causes declared expected** (a process is the test's subject, or git's index is) are in
+The palette's claim that every colour has a name is a grid over the whole RGB cube instead, the
+same colours every run.
+**The causes declared expected** (a process is the test's subject, or git's view of the checkout is) are in
 `.testament.toml`, each with its reason.
 
 ### The shared fixtures' clock and ids
@@ -136,7 +141,10 @@ pool).
 `tests/preferences/`, where this repo's artifact-versus-code contracts
 live — the Library/Programming seam, the norm index, deployment values, and the
 screen tables — and the repository-wide scans, which cover every project its
-tracked `pyproject.toml` files name. Agreements with Arrt Player (the
+`pyproject.toml` files name. The scans read one listing of the checkout
+(`checkout_files` in `tests/repository.py`): every tracked file and every untracked
+one git does not ignore, because the next `git add` commits a file nobody staged
+and CI then checks it. Agreements with Arrt Player (the
 heartbeat, the timing, the label corpus) are held by each side's own suite
 against the contract package, never by a test that reads both. The screen tables
 span two homes by design: `test_screen_tables.py` reads

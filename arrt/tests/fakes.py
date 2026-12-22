@@ -84,6 +84,11 @@ def _counter() -> Callable[[], int]:
 #: is never older than what the clock says is stale.
 PINNED_AT = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
 
+#: What the suite's disk answers for free space, on every path: a petabyte, far above any
+#: floor a test sets for an acquisition to clear, so only a test that raises the floor past
+#: it, or answers the read itself, sees the free-space guard refuse.
+PINNED_FREE_BYTES = 2**50
+
 #: The middle bits of every identity the pinned owner mints, so one never equals an id
 #: `counted_ids` counts from one (a migration's wall, say) in the same table. The count
 #: itself is the high bits: code names a record by the first eight characters of its id,
@@ -121,7 +126,7 @@ def pinned_sources(*, outside_a_test: bool = False) -> Sources:
     they were written and never tie. Identities (shaped as a random UUID, version 4, as the code that mints one
     expects), staging names and secrets are counted, each from its own number, so none repeats within one call of this
     function. Two tests that make the same calls in the same order get the same
-    values, whichever ran first.
+    values, whichever ran first. Free space is `PINNED_FREE_BYTES` on every disk.
 
     `outside_a_test` names the owner a fixture wider than one test draws from, which
     mints identities in a namespace of its own: a row such a fixture wrote and a row
@@ -141,6 +146,7 @@ def pinned_sources(*, outside_a_test: bool = False) -> Sources:
         new_token=lambda: f"{tokens():032x}",
         new_secret=lambda: base64.urlsafe_b64encode(secrets().to_bytes(32, "big")).rstrip(b"=").decode("ascii"),
         shuffler=pinned_shuffler,
+        free_bytes=lambda path: PINNED_FREE_BYTES,
     )
 
 

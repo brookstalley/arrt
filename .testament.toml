@@ -133,8 +133,8 @@ steps = [["uv", "sync", "--frozen"]]
 # -- governance --------------------------------------------------------------------------
 
 [[suites.governance.uncacheable]]
-site = "tests/repository.py:tracked_files"
-why = "the guards' subject is which files this checkout tracks, and git's index is the only place that says; read once per process"
+site = "tests/repository.py:checkout_files"
+why = "the guards' subject is which files a commit of this checkout would carry, and only git's index and ignore rules say; read once per process"
 
 [[suites.governance.uncacheable]]
 site = "tests/preferences/test_citations_resolve.py:_check_ignore"

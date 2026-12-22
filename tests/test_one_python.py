@@ -26,7 +26,7 @@ import tomllib
 
 import yaml
 from preferences.import_graph import imported_names
-from repository import ROOT, projects, tracked_files
+from repository import ROOT, checkout_files, git_in, projects
 
 PIN = ROOT / ".python-version"
 DOCKERFILE = ROOT / "arrt" / "Dockerfile"
@@ -116,10 +116,10 @@ def test_every_image_in_the_tree_runs_the_uv_the_deploy_image_runs():
 
     Agents run the suites on the pool, so an image that kept an older uv after a
     bump would resolve a different Python there than here and in CI — the
-    failure this file exists for, moved to where the tests run. Every tracked
-    Dockerfile, by `git ls-files`, so the next image is held with no edit here.
+    failure this file exists for, moved to where the tests run. Every Dockerfile
+    in the checkout (`dockerfiles`), so the next image is held with no edit here.
     """
-    listed = [name for name in tracked_files() if name.endswith("Dockerfile")]
+    listed = dockerfiles()
     images = [ROOT / name for name in listed]
     assert DOCKERFILE in images and len(images) >= 2, f"expected the deploy image and the pool's, found {listed}"
     for image in images:
@@ -127,6 +127,22 @@ def test_every_image_in_the_tree_runs_the_uv_the_deploy_image_runs():
         assert found == [
             _dockerfile_uv()
         ], f"{image.relative_to(ROOT)} pins uv {found}, not the deploy image's {_dockerfile_uv()}"
+
+
+def dockerfiles(root: pathlib.Path = ROOT) -> list[str]:
+    """Each Dockerfile a commit of `root` would carry: tracked, or untracked and not ignored."""
+    return [name for name in checkout_files(root) if name.endswith("Dockerfile")]
+
+
+def test_an_image_nobody_has_staged_is_held_and_an_ignored_one_is_not(tmp_path: pathlib.Path):
+    """CI reads the image once it is committed, so the check reads it before; an ignored one is never committed."""
+    git_in(tmp_path, "init", "-q")
+    (tmp_path / ".gitignore").write_text("scratch/\n", encoding="utf-8")
+    for directory in ("image", "scratch"):
+        (tmp_path / directory).mkdir()
+        (tmp_path / directory / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
+
+    assert dockerfiles(tmp_path) == ["image/Dockerfile"]
 
 
 def _floor(pyproject: pathlib.Path) -> tuple[int, ...]:
