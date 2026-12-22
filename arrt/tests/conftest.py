@@ -71,7 +71,6 @@ from arrt.library.services.catalogue import CatalogueService, machine_now
 from arrt.library.services.discovery import DiscoveryService
 from arrt.library.services.look import LOOK_THREAD_NAME
 from arrt.library.services.runner import RUN_THREAD_NAME, DiscoveryRunner
-from arrt.library.services.spend import SpendService
 from arrt.library.services.thumbnails import ThumbnailService, ThumbnailSettings
 from arrt.library.sources.artic import claims as artic_claims
 from arrt.library.sources.loading import SourceRoster
@@ -101,6 +100,7 @@ if TYPE_CHECKING:
     # Named only for the fixtures' types; the fixtures import what they run, so
     # a test that never asks for them does not depend on Heresay's modules.
     from arrt.library.heresay.sender import SenderStatus
+    from arrt.library.services.spend import SpendService
     from arrt.persistence.heresay_outbox import Outbox
 # prawduct:allow prawduct/test-scope -- every test runs the autouse report guard, which wraps these writers
 from arrt.programming.reports import Reports
