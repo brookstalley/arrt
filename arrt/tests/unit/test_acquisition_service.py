@@ -31,6 +31,7 @@ from arrt.library.acquisition.service import (
     SourceRefused,
 )
 from arrt.library.acquisition.space import NotEnoughSpace
+from arrt.library.acquisition.transport import no_transport
 from arrt.library.discovery.images import ImageSearchFailure, LinkGone
 from arrt.library.sources.artic import claims as artic_claims
 from arrt.library.sources.loading import Route, SourceRoster
@@ -1540,8 +1541,9 @@ class TestEachFailureRecordsItsKind:
             (lambda: _serves(b""), FailureKind.EMPTY),
             (lambda: _serves(b"x" * 10_000_001), FailureKind.TOO_LARGE),
             (lambda: _serves(b"a 200 response that is not an image" * 5), FailureKind.UNREADABLE),
+            (lambda: no_transport, FailureKind.UNEXPECTED),
         ],
-        ids=["404", "503", "reset", "empty", "over-the-byte-ceiling", "not-an-image"],
+        ids=["404", "503", "reset", "empty", "over-the-byte-ceiling", "not-an-image", "no-transport-wired"],
     )
     def test_a_direct_failure_records_its_kind_and_journals_it(self, service, acq_settings, serving, kind, caplog):
         work, _ = _work_with_source(service)

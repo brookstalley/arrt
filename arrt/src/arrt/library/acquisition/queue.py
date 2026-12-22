@@ -177,6 +177,14 @@ KIND_CAUSES: Final[Mapping[FailureKind, str]] = {
     FailureKind.URL_REFUSED: (
         "The image's address at {source} was refused before anything was fetched: it is not a public web address."
     ),
+    FailureKind.REDIRECT_REFUSED: (
+        "The image's address at {source} redirected in a way this server does not follow: too many times in a row, "
+        "or to no address."
+    ),
+    FailureKind.NOT_WRITTEN: (
+        "The image from {source} could not be written to this server's art folder: the fault is this server's disk "
+        "or folder, not the source."
+    ),
     FailureKind.TILES_FAILED: "The tiles of the image at {source} could not be assembled into a picture.",
     FailureKind.TIMED_OUT: "Fetching the image's tiles from {source} did not finish in the time allowed.",
     FailureKind.NO_FETCH_PATH: "The work's source names a way of fetching that this server does not have.",
