@@ -193,7 +193,7 @@ def nothing_to_filter_by(seeded_service):
 
     The artist facet is read from each work's artist, so the seeded library's two
     attributed works would give the rail an Artist group. Nothing on a surface
-    changes a work's artist yet (#396), so the store is written directly.
+    changes a work's artist, so the store is written directly.
     """
     for entry in seeded_service.list_artworks().entries:
         seeded_service._store.update_artwork(replace(entry.artwork, artist_id=None))

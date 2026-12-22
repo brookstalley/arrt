@@ -31,7 +31,6 @@ In roughly the backlog's order, highest priority first.
 | Europeana | [#227](https://github.com/brookstalley/arrt/issues/227) |
 | Victoria and Albert Museum | [#228](https://github.com/brookstalley/arrt/issues/228) |
 | Smithsonian Open Access (its art museums) | [#231](https://github.com/brookstalley/arrt/issues/231) |
-| Paris Musées | [#233](https://github.com/brookstalley/arrt/issues/233) |
 | Cleveland Museum of Art | [#235](https://github.com/brookstalley/arrt/issues/235) |
 | Harvard Art Museums | [#236](https://github.com/brookstalley/arrt/issues/236) |
 | RKDimages, POP (measure first) | [#239](https://github.com/brookstalley/arrt/issues/239) |
