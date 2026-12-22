@@ -6,7 +6,7 @@ depends_on:
   - artifact: architecture
   - artifact: data-model
 last_validated: null
-status: program — direction ratified 2026-09-30; waves 0 to 5 closed (4f shipped in v0.7.0), wave 6+ open, and the store split (#216) has no wave (ruling 9 of 2026-11-19)
+status: program — direction ratified 2026-09-30; waves 0 to 5 closed (4f shipped in v0.7.0), wave 6+ open, and the store split has no wave or open item (ruling 9 of 2026-11-19; #216 closed 2026-12-22)
 ---
 
 # Re-architecture: a library, its programming, and players
@@ -698,7 +698,7 @@ decided, are in `.prawduct/artifacts/archive/re-architecture-closed-waves.md`. W
 | **4: schema major 2** | 4a to 4e and 4g by 2026-10-10; 4f, scenes and staging, shipped in v0.7.0 (`build-plan-wave-4f-scenes.md`) | The presentation master and the quality profile; each Player composing its own mat; the schedule, wall settings and scenes in manifest major 2, the only major served. |
 | **5: split the repos** | 2026-10-27 (`build-plan-wave-5-split.md`) | Arrt Player in [brookstalley/arrt-player](https://github.com/brookstalley/arrt-player), with its history; the contract as the `arrt-contract` package, which Arrt Player pins by tag. |
 
-**The store split (#216) has no wave.** Ruling 9 of 2026-11-19
+**The store split has no wave, and no open item** (#216 was closed on 2026-12-22, citing the ruling). Ruling 9 of 2026-11-19
 (`owner-rulings.md`): a Library/Programming split is not a requirement now, so
 rule 3's two SQLite files are not built toward. The seam rules already built and
 guarded stand as they are (§ Seam 1).

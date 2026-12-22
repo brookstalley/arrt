@@ -121,7 +121,11 @@ authorisation, no TLS termination, and no rate limiting.
 > reads "anyone on the house's LAN". The worst case of a LAN client spending
 > model credit is bounded by the provider's $20/month cap
 > (`nonfunctional-requirements.md`). A login, and Tailscale for reaching it from
-> away, are backlog, not decided against.
+> away, are not decided against and are not planned: no item tracks them (#187 was
+> closed on 2026-12-22). Reaching the server from away through an overlay network
+> needs only a name in `CURATION_ALLOWED_HOSTS` here; the overlay is set up outside
+> Arrt. A server reachable from the public internet is the re-derivation § Trust
+> Boundary requires, not a login added to this model.
 
 This is a recorded decision, not an omission
 (`technical_decisions.integrations`, 2026-07-19). For a single-principal household

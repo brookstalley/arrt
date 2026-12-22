@@ -256,7 +256,7 @@ convenience would otherwise make that split a migration.
 > **Status:** `in-transition`, tracked by `re-architecture.md` § Order of work,
 > except rule 3, which has no wave and is not being built toward: a
 > Library/Programming split is not a requirement now (ruling 9 of 2026-11-19,
-> `.prawduct/owner-rulings.md`), so its store split (#216) is not scheduled.
+> `.prawduct/owner-rulings.md`), so its store split is not scheduled and no item tracks it (#216 was closed on 2026-12-22, citing that ruling).
 > **Interim rule:** new code that touches themes,
 > walls, directives (until wave 4g) or manifests is written against the rules above wherever it
 > can be without the package split: no new cross-seam foreign keys, no new direct

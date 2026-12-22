@@ -324,11 +324,11 @@ does not bound it.
 > bounded at 180 seconds *per address* against this client's deliberate 5. The
 > client that got hardened is the one that was already the least exposed.
 >
-> Left as it is on purpose rather than half-fixed: issue #47 is scoped to cover
-> both clients and sits at `stage: design`, because the open question is which
-> layer owns address-family policy rather than which constant to change. Tuning
-> one client's timeouts while the other stays 36x worse per attempt would make the
-> hazard look addressed.
+> *Since then:* every httpx client in the server bounds its connect phase apart
+> from its read (5 to 10 seconds; `openrouter.py` since #128), so the quoted
+> 180 seconds per address no longer holds. No client races or pins an address
+> family, and #47, which asked which layer should own that policy, was closed on
+> 2026-12-22 without one: the remaining cost is the network's to remove.
 
 **What it does not do, and why.** Forcing IPv4, or resolving and racing
 addresses here, would put a network-family policy into a museum client — a new
@@ -336,8 +336,9 @@ configuration surface invented in the middle of a build rather than a requiremen
 anyone stated, and one that would break an IPv6-only deployment. The residual
 exposure is recorded instead: on a partial-IPv6 network a discovery run is slow
 rather than wrong, its per-work progress is visible in the log, and the run's own
-status long-poll keeps a client from hanging on it. **Backlog issue #47** carries
-the fix.
+status long-poll keeps a client from hanging on it. No item carries a further
+fix (#47 was closed on 2026-12-22): a host on a network whose IPv6 routes and does
+not reach is fixed at the network.
 
 This is also why the live suite is deselected by default: it is free, but it is at
 the mercy of whatever the local network is doing.

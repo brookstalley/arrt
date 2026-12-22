@@ -1000,8 +1000,10 @@ a wall at an hour. Nothing prunes it.
 > longer than `STALE_AFTER_SECONDS`.
 >
 > **Accuracy.** As good as the heartbeat: an HDMI wall reports a change within
-> seconds, and a Frame can be up to 60 s late and wrong after a remote-control
-> change until #309's Frame half lands, which feeds this same record.
+> seconds. A Frame's controller also reads the set's power state and feeds this
+> same record; that half is built in Arrt Player and has not been checked on a
+> wall (`.prawduct/operator-verification.md`, "Display state on the Frame"), so
+> how late or wrong a Frame can be after a remote-control change is not measured.
 >
 > **Not per-device state** (§ Direction): a showing names a place and a work,
 > never a display, client or screen, and survives replacing the television.
@@ -2496,6 +2498,14 @@ One row per act, written where the act happens, inside its transaction where it
 has one. **From now on**: nothing before the table existed is recovered, and past
 hangs cannot be. Read newest first (`occurred_at`, then `rowid`), filtered by kind
 and by wall (`GET /api/history`, `art_catalogue(action='history')`).
+
+**Retention: every event is kept and nothing prunes the table.** It grows with acts, not with time: an
+estimate (not measured on a deployed catalogue) is tens of rows on a busy day and a few megabytes a year,
+far below `showings`, which the owner chose to keep as a log. A history outlives what it names, so a pruned
+one would stop answering the question it exists for. The rule is the coordinator's inference of 2026-12-22
+from the product's other logs (`showings`, scenes, kept pictures and Heresay's sent items are all kept), not
+an owner's ruling. What would reopen it: the catalogue file's size on the health panel, or a history read
+measured slow; a pruning pass would then run on the scheduler the feeds job uses.
 
 | Field | Type | Constraints | Description |
 |---|---|---|---|
