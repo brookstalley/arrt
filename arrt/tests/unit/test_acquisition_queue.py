@@ -42,12 +42,14 @@ from arrt.library.acquisition.queue import (
     NOT_ASKED_RECHECK_SECONDS,
     OUTCOME_CAUSES,
     PAUSED_RETRY_SECONDS,
+    RETRY_AFTER,
     RETRY_RULES,
     SCHEDULE_WORDS,
     AcquisitionPhase,
     AcquisitionQueue,
     RetryRule,
     run_acquisition_queue,
+    schedule_words,
     start_acquisition_queue,
 )
 from arrt.library.acquisition.service import AcquisitionOutcome, AcquisitionResult
@@ -1689,6 +1691,29 @@ def test_a_listing_names_each_plugins_museum_once_however_many_of_its_works_fail
     assert len(observed) == len(
         failed
     ), f"{len(observed)} readings of every plugin for one listing of {sum(failed.values())} failures"
+
+
+class TestTheScheduleInWords:
+    """What Activity › Queue says of when a group is tried again is read from the schedule the queue follows."""
+
+    def test_the_words_are_the_schedule_s(self):
+        assert schedule_words(RETRY_AFTER) == SCHEDULE_WORDS
+        assert SCHEDULE_WORDS == "It is tried again after an hour, a day and three days, then waits for a Retry."
+
+    @pytest.mark.parametrize(
+        ("schedule", "words"),
+        [
+            (
+                (timedelta(minutes=30), timedelta(hours=2), timedelta(days=1), timedelta(days=7)),
+                "It is tried again after 30 minutes, two hours, a day and seven days, then waits for a Retry.",
+            ),
+            ((timedelta(hours=6),), "It is tried again after six hours, then waits for a Retry."),
+            ((timedelta(days=1), timedelta(hours=36)), "It is tried again after a day and 36 hours, then waits for a Retry."),
+        ],
+        ids=["four-waits", "one-wait", "a-wait-in-hours-past-a-day"],
+    )
+    def test_another_schedule_says_its_own_waits(self, schedule, words):
+        assert schedule_words(schedule) == words
 
 
 class TestFailuresGroupedByKind:

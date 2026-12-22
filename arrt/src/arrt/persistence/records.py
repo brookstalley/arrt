@@ -137,8 +137,8 @@ class FetchOutcome(StrEnum):
     - `FAULTED`: the plugin answered outside its interface. Tried again once
       Arrt next loads its plugins.
     - `FAILED`: anything else, and every failure recorded before outcomes were
-      (a row whose outcome is null). On the queue's schedule: 1 h, 1 d, 3 d,
-      then given up.
+      (a row whose outcome is null). On the queue's schedule
+      (`queue.RETRY_AFTER`), then given up.
     """
 
     OK = "ok"

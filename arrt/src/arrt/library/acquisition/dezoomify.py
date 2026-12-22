@@ -357,9 +357,9 @@ def reclaim_tile_cache(tile_cache: Path) -> None:
 
 #: How long a source's cached tiles are kept with nothing in them changing, whatever
 #: the queue says of the source: longer than the whole automatic retry schedule
-#: (an hour, a day, three days), so no retry the schedule makes finds its tiles
-#: gone, and short enough that tiles nothing will ask for again leave the disk
-#: within the week.
+#: (the sum of `queue.RETRY_AFTER`, which a test holds this to), so no retry the
+#: schedule makes finds its tiles gone, and short enough that tiles nothing will
+#: ask for again leave the disk within the week.
 TILE_CACHE_MAX_AGE: Final[timedelta] = timedelta(days=7)
 
 
