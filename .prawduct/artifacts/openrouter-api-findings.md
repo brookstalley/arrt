@@ -1017,7 +1017,7 @@ can be derived from this check instead of the model's word, which spends nothing
 **What the run may spend, and how it is held to that.** Each run is bounded by
 the product's own phase-1 estimate at the model's price (`DiscoverySettings`,
 the whole search allowance at Parallel's $0.001), $0.013 to $0.046 a run, and
-**$3.09 for the whole plan**. The prices are a snapshot read on 2026-10-02
+**$3.18 for the whole plan**. The prices are a snapshot read on 2026-12-22
 (`arrt/tools/eval_spend.py`); re-read OpenRouter's model list before the run.
 The harness prints the bound before its first call and sends nothing unless
 `ART_EVAL_SPEND_USD` names the most it may spend; it then sends a call only

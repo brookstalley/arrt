@@ -37,7 +37,7 @@ from arrt.config import (
 SPEND_SWITCH: Final[str] = "ART_EVAL_SPEND_USD"
 
 #: When the candidates' rows were read from the provider's model list.
-PRICES_READ: Final[str] = "2026-10-02"
+PRICES_READ: Final[str] = "2026-12-22"
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,9 +57,9 @@ PRICES: Final[Mapping[str, Price]] = {
     # The mat default, chosen 2026-08-03 (`openrouter-api-findings.md` § The vision call).
     "qwen/qwen3.7-flash": Price(Decimal("0.030"), Decimal("0.130")),
     # The candidates the owner listed on 2026-10-02.
-    "deepseek/deepseek-v4.1-flash": Price(Decimal("0.020"), Decimal("0.500")),
+    "deepseek/deepseek-v4.1-flash": Price(Decimal("0.130"), Decimal("0.590")),
     "qwen/qwen3.8-flash": Price(Decimal("0.150"), Decimal("0.470")),
-    "google/gemini-3.8-flash": Price(Decimal("0.750"), Decimal("3.750")),
+    "google/gemini-3.8-flash": Price(Decimal("0.825"), Decimal("4.125")),
     "google/gemini-3.5-flash-lite": Price(Decimal("0.300"), Decimal("2.500")),
     "openai/gpt-6-luna": Price(Decimal("0.100"), Decimal("0.500")),
 }

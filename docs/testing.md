@@ -759,7 +759,7 @@ gates. Run it by hand before shipping a tool-surface change — nothing else wil
 **The discovery evaluation is `llm_eval` too, and it refuses to spend unless told
 how much** (`arrt/tests/eval/test_discovery_models.py`): each of nineteen corpus
 intents on the discovery default (three times) and five candidates (once), 152
-runs. It prints its bound before the first call, $3.09 at the prices
+runs. It prints its bound before the first call, $3.18 at the prices
 `arrt/tools/eval_spend.py` records, and sends nothing unless
 `ART_EVAL_SPEND_USD` names the most it may spend; a smaller amount ends it early.
 It reaches Wikidata, free, to resolve what was proposed, and records whether each
@@ -767,8 +767,8 @@ proposal's `source_found` agrees with its excerpts. Re-read the prices from
 OpenRouter's model list first; the results go in `openrouter-api-findings.md`.
 
 ```sh
-cd arrt && ART_EVAL_SPEND_USD=3.10 ART_EVAL_RECORD=/tmp/discovery-eval.jsonl \
-  uv run pytest tests/eval/test_discovery_models.py -m llm_eval -n0   # SPENDS UP TO $3.10
+cd arrt && ART_EVAL_SPEND_USD=3.20 ART_EVAL_RECORD=/tmp/discovery-eval.jsonl \
+  uv run pytest tests/eval/test_discovery_models.py -m llm_eval -n0   # SPENDS UP TO $3.20
 ```
 
 The mat models are measured the same way, by hand on the machine holding the
