@@ -2083,6 +2083,20 @@ class TestFilesTheRowsNameAndTheDiskLacks:
         (said,) = [record for record in caplog.records if getattr(record, "event", None) == "acquisition.missing_files_queued"]
         assert (said.originals, said.masters) == (1, 1)
 
+    def test_where_a_missing_original_is_fetched_from_is_read_in_one_place(self):
+        """The Original's own row, read as the attempt is made (`_source_of_a_missing_original`), and nothing else.
+
+        What `owe_missing_files` reads says only which files rows name: a source
+        carried beside them would be a second statement of where to fetch from,
+        read by nothing and free to disagree with the first. The test below
+        holds the one that is read.
+        """
+        from dataclasses import fields
+
+        from arrt.persistence.catalogue import HeldFiles
+
+        assert [field.name for field in fields(HeldFiles)] == ["artwork_id", "original_path", "master_path"]
+
     def test_a_work_whose_original_is_missing_is_fetched_again_from_its_source_then_prepared(
         self, queue, work, service, store, fetcher, preparer
     ):

@@ -90,8 +90,6 @@ class HeldFiles:
 
     artwork_id: str
     original_path: str
-    #: The source the Original was fetched from: where a missing one is fetched again.
-    original_source_id: str
     #: The master recorded from the Original held now by the rule asked about;
     #: None when there is none, which `works_owing_a_presentation_master` reads.
     master_path: str | None
