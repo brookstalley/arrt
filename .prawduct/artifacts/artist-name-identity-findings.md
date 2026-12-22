@@ -167,9 +167,16 @@ The rule leaves these refused, by design, for later work:
   of the makers, so Havell's 424 items pass. Still refused: the designer of a
   print after a design (Y in "X after Y", which is the copy shape), a publisher
   credited with a role, a credit carrying an attribution qualifier, and a credit
-  whose parts a split would misread ("Bernd and Hilla Becher", "Lucas Cranach,
-  the Elder"), which pass only where Wikidata records the whole credit as a name.
-  Not measured against NGA's open data after the change.
+  whose parts are not each a person's name ("Bernd and Hilla Becher", "Lucas
+  Cranach, the Elder", "Hans Holbein, The Younger", "Hans Holbein, Active
+  1515-1543", "Louis Comfort Tiffany, Tiffany Studios"), which is read whole and
+  passes only where the whole credit is the asked name or Wikidata records it as
+  one. A generation is matched in any case, so a capitalised "The Younger" cannot
+  leave "Hans Holbein" to be taken for his father. A part such a rule cannot see
+  as no one's name still splits: a place or nationality of two words ("Edward
+  Hopper, New York") or a title ("Frederic Leighton, Baron Leighton") is read as
+  a second maker, which names the same person beside the first and matches no
+  other. Not measured against NGA's open data after the change.
 - **Honorifics** are no longer among them: `artist_key` takes a leading `Sir` or
   `Dame` and a closed list of post-nominal letters in capitals off the ends of a
   name, so `Sir Muirhead Bone` (268) and Tate's `Gillian Ayres CBE RA` agree with

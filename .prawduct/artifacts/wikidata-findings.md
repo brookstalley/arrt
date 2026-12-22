@@ -806,6 +806,17 @@ of the queries below has been timed against the live service since the change.
   them as two more `UNION` branches and judges each century in Python. The
   century is still chosen in SPARQL, which now also returns the year that chose
   it. A period's range over the inception index is unchanged.
+- **Each inception is judged, and the earliest believed is the year.** A work
+  can carry several inceptions, and the earliest may be the wrong one: a
+  painter born 1480 with a work dated 1305 and 1505 made it in 1505. So no query
+  reduces them to their `MIN`: the Artist page's two lists and a topic's works
+  send every distinct inception back in the work's one row, joined by
+  `GROUP_CONCAT(DISTINCT STR(YEAR(?inception)))`, so no row count grows; the
+  Work page's query already returns one row per inception, and `topics_of` one
+  per century. A work is in a period's list only if an inception that places it
+  there is believed. A year passed over beside a believed one is logged as
+  `registry.inception_passed_over` (the year kept and those rejected);
+  `registry.year_implausible` means none was believed and the year is unknown.
 - **Only a life known to the year counts.** The lives are read through the
   statement's value (`p:`/`psv:`) for its `wikibase:timePrecision`, and a date
   known only to its decade or century is left out: Wikidata stores one as a

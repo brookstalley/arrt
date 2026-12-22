@@ -439,12 +439,13 @@ These are findings about the product, not predictions. Each carries my ruling.
    sides no work has, or whose shape disagrees with its picture's; rows 12 and 33
    are its test cases. Row 52's size has no picture to check against, so only the
    bounds apply to it.
-   *Since 2026-12-22* a work's inception year is checked as the Wikidata client
-   reads it (`plausible_year` in `library/registry/wikidata.py`), before the
-   Work, Artist and Topic pages show it, a period's list holds the work, or the
-   topic sweep records its century: a year after this one, more than a year
-   before its earliest maker's birth, or more than 50 years after its latest
-   maker's death is read as unknown. **Row 46's wrong date is not caught, and
+   *Since 2026-12-22* each of a work's inception years is checked as the
+   Wikidata client reads it (`plausible_year` in `library/registry/wikidata.py`),
+   before the Work, Artist and Topic pages show it, a period's list holds the
+   work, or the topic sweep records its century: a year after this one, more
+   than a year before its earliest maker's birth, or more than 50 years after its
+   latest maker's death is passed over. The work's year is the earliest
+   inception left, and unknown only when none is. **Row 46's wrong date is not caught, and
    cannot be by any such check**: Wikidata's 1979 against SFMOMA's 1974/1984
    falls inside a living Richter's life, so it is a year he could have made it
    in. The check catches gross errors (a future year, a work before its maker,

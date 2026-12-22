@@ -26,15 +26,18 @@ item's own ancestors among a handful of roots takes half a second
 **A work's inception year is handed on only where it is plausible**
 (`plausible_year`), as the owner ruled for anything read from Wikidata
 (`procurement-corpus.md` § Gaps, 4): every question that reads a work's year asks
-for its makers' years of birth and death in the same query, and a year outside
-what they allow is read as unknown, logged as `registry.year_implausible`. So a
-century, a period's list and a shown year never rest on one.
+for its makers' years of birth and death in the same query, and every inception
+the work carries, each judged alone. A year outside what they allow is passed
+over; the work's year is the earliest left, and unknown, logged as
+`registry.year_implausible`, only when none is. So a century, a period's list
+and a shown year never rest on one, and one wrong inception does not take a
+believed one with it.
 """
 
 import json
 import logging
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any, Final
 from urllib.parse import quote, unquote, urlsplit
 
@@ -341,20 +344,18 @@ class WikidataRegistry:
               OPTIONAL {{ ?item wdt:P570 ?died }}
               SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABELS}". }}
             }} GROUP BY ?itemLabel""")
-        listed = self._select(
-            f"""SELECT ?work ?workLabel ?links (MIN(YEAR(?inception)) AS ?year) (SAMPLE(?image) AS ?img) {_LIVES} WHERE {{
+        listed = self._select(f"""SELECT ?work ?workLabel ?links {_INCEPTIONS} (SAMPLE(?image) AS ?img) {_LIVES} WHERE {{
               ?work wdt:P170 wd:{item} ; wikibase:sitelinks ?links .
               OPTIONAL {{ ?work wdt:P571 ?inception }}
               OPTIONAL {{ ?work wdt:P18 ?image }}
               {_makers_lived("?work")}
               SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABELS}". }}
-            }} GROUP BY ?work ?workLabel ?links ORDER BY DESC(?links) ?workLabel LIMIT {int(works)}"""
-        )
+            }} GROUP BY ?work ?workLabel ?links ORDER BY DESC(?links) ?workLabel LIMIT {int(works)}""")
         listed_qids = {_qid(row, "work") for row in listed}
         wanted = sorted({_require_qid(extra) for extra in include} - listed_qids)
         if wanted:
             listed = listed + self._select(
-                f"""SELECT ?work ?workLabel ?links (MIN(YEAR(?inception)) AS ?year) (SAMPLE(?image) AS ?img) {_LIVES} WHERE {{
+                f"""SELECT ?work ?workLabel ?links {_INCEPTIONS} (SAMPLE(?image) AS ?img) {_LIVES} WHERE {{
                   VALUES ?work {{ {" ".join(f"wd:{extra}" for extra in wanted)} }}
                   ?work wikibase:sitelinks ?links .
                   OPTIONAL {{ ?work wdt:P571 ?inception }}
@@ -388,7 +389,7 @@ class WikidataRegistry:
                     qid=_qid(row, "work"),
                     title=RegistryText(_value(row, "workLabel")),
                     sitelinks=_integer(row, "links") or 0,
-                    year=_row_year(_qid(row, "work"), row),
+                    year=_earliest(_row_years(_qid(row, "work"), row)),
                     image=_commons_file(row.get("img", {}).get("value")),
                 )
                 for row in listed
@@ -455,8 +456,8 @@ class WikidataRegistry:
             qid=item,
             title=RegistryText(_value(first, "workLabel")),
             sitelinks=_integer(first, "links") or 0,
-            # The earliest, as the lists' MIN reads it, so a page and a list agree.
-            year=_checked_year(item, min(years), _integer(first, "bornYear"), _integer(first, "diedYear")) if years else None,
+            # The earliest believed, as the lists read theirs, so a page and a list agree.
+            year=_earliest(_believed_years(item, years, _integer(first, "bornYear"), _integer(first, "diedYear"))),
             image=min(images) if images else None,
             creators=tuple(RegistryCreator(qid=qid, name=name) for qid, name in sorted(creators.items())),
             media=tuple(sorted(media)),
@@ -613,7 +614,7 @@ class WikidataRegistry:
         # service and the optional facts, run over every work in a century, are
         # what would make this slow. One row per work, however many made it.
         rows = self._select(
-            f"""SELECT ?work ?workLabel ?links (MIN(YEAR(?inception)) AS ?year) (SAMPLE(?image) AS ?img) {_LIVES} WHERE {{
+            f"""SELECT ?work ?workLabel ?links {_INCEPTIONS} (SAMPLE(?image) AS ?img) {_LIVES} WHERE {{
               {{ SELECT DISTINCT ?work ?links WHERE {{
                   {where}
                   ?work wikibase:sitelinks ?links .
@@ -626,14 +627,17 @@ class WikidataRegistry:
             timeout=SECTION_TIMEOUT_SECONDS,
         )
         ranked = [(_qid(row, "work"), row) for row in rows]
-        years = {work: _row_year(work, row) for work, row in ranked}
+        believed = {work: _row_years(work, row) for work, row in ranked}
         works = [
             (work, row)
             for work, row in ranked
-            # A period's works are found by their inception, so one whose year is
-            # not believed is not in the period at all.
-            if topic.kind is not TopicKind.PERIOD or years[work] is not None
+            # A period's works are found by their inception, so one is in the
+            # period only if an inception it was found by is believed: found by
+            # a wrong year beside a believed one elsewhere, it is not of this
+            # period, though its believed year stands on its own page.
+            if topic.kind is not TopicKind.PERIOD or any(_within(topic, year) for year in believed[work])
         ]
+        years = {work: _earliest(believed[work]) for work, _ in works}
         if not works:
             yield RegistryTopicWorksStage(works=(), complete=True)
             return
@@ -996,6 +1000,11 @@ def _works_in(topic: RegistryTopic) -> str | None:
             return f"{{ ?work wdt:P180 wd:{item} }} UNION {{ ?work wdt:P136 wd:{item} }} {_ARTWORK}"
 
 
+def _within(topic: RegistryTopic, year: int) -> bool:
+    """Whether `year` is one of the period's, as `_works_in` reads its range of the inception index."""
+    return topic.start is not None and topic.end is not None and topic.start <= year <= topic.end
+
+
 def _instant(year: int) -> str:
     """The first moment of `year` as a SPARQL dateTime, the form the inception index holds."""
     year = int(year)
@@ -1004,6 +1013,12 @@ def _instant(year: int) -> str:
 
 #: The years of a work's makers' lives, aggregated over its rows from `_makers_lived`.
 _LIVES: Final[str] = "(MIN(YEAR(?born)) AS ?bornYear) (MAX(YEAR(?died)) AS ?diedYear)"
+
+#: Every distinct inception year of a work, joined into its one row (`_years`
+#: reads them back). Not their MIN: the earliest may be the implausible one, and
+#: a later one the year to believe, so each is judged in Python. As strings,
+#: because SPARQL 1.1 joins literals.
+_INCEPTIONS: Final[str] = f'(GROUP_CONCAT(DISTINCT STR(YEAR(?inception)); separator="{_SEPARATOR}") AS ?year)'
 
 
 def _lived(work: str, prop: str, name: str) -> str:
@@ -1020,43 +1035,92 @@ def _makers_lived(work: str) -> str:
     return f'OPTIONAL {{ {_lived(work, "P569", "born")} }} OPTIONAL {{ {_lived(work, "P570", "died")} }}'
 
 
-def _checked_year(work: ItemId, year: int | None, born: int | None, died: int | None) -> int | None:
-    """`year` if it is plausible against its makers' lives, else None, logged with the work's QID."""
-    kept = plausible_year(year, born=born, died=died, this_year=ambient.now().year)
-    if kept != year:
+def _believed_years(work: ItemId, years: Iterable[int], born: int | None, died: int | None) -> frozenset[int]:
+    """Those of a work's inception `years` that are plausible against its makers' lives.
+
+    A work can carry several inceptions, and the earliest is no likelier to be
+    the right one, so each is judged. What is passed over is logged with the
+    work's QID: as `registry.year_implausible` when nothing is left, so the
+    work's year is unknown, and as `registry.inception_passed_over` when a
+    believed year still stands.
+    """
+    asked = set(years)
+    this_year = ambient.now().year
+    believed = frozenset(year for year in asked if plausible_year(year, born=born, died=died, this_year=this_year) is not None)
+    rejected = sorted(asked - believed)
+    if rejected and believed:
+        log.info(
+            "an implausible inception from Wikidata is passed over for a believed one",
+            extra={
+                "event": "registry.inception_passed_over",
+                "qid": work,
+                "kept": min(believed),
+                "rejected": rejected,
+                "born": born,
+                "died": died,
+            },
+        )
+    elif rejected:
         log.info(
             "an implausible inception year from Wikidata is treated as unknown",
-            extra={"event": "registry.year_implausible", "qid": work, "year": year, "born": born, "died": died},
+            extra={
+                "event": "registry.year_implausible",
+                "qid": work,
+                "year": rejected[0],
+                "rejected": rejected,
+                "born": born,
+                "died": died,
+            },
         )
-    return kept
+    return believed
 
 
-def _row_year(work: ItemId, row: Mapping[str, Any]) -> int | None:
-    """A row's `year`, checked against the makers' lives the same row aggregates (`_LIVES`)."""
-    return _checked_year(work, _integer(row, "year"), _integer(row, "bornYear"), _integer(row, "diedYear"))
+def _earliest(years: frozenset[int]) -> int | None:
+    """A work's year: the earliest of its believed inceptions, or unknown when none is."""
+    return min(years) if years else None
+
+
+def _row_years(work: ItemId, row: Mapping[str, Any]) -> frozenset[int]:
+    """A row's believed inceptions (`_INCEPTIONS`), checked against the makers' lives the same row aggregates (`_LIVES`)."""
+    return _believed_years(work, _years(row, "year"), _integer(row, "bornYear"), _integer(row, "diedYear"))
+
+
+def _years(row: Mapping[str, Any], name: str) -> set[int]:
+    """The years `_INCEPTIONS` joined into one value; a part that is not a year is left out, as `_integer` leaves it."""
+    found: set[int] = set()
+    for part in row.get(name, {}).get("value", "").split(_SEPARATOR):
+        try:
+            found.add(int(float(part)))
+        except ValueError:
+            continue
+    return found
 
 
 def _believed_centuries(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """`topics_of`'s rows without a century reached from an implausible year.
 
-    A work's makers' lives arrive as rows of their own, one date each, so they
-    are gathered per work before any century row is judged.
+    A work's makers' lives arrive as rows of their own, one date each, and each
+    century row carries the year that chose it, so lives and years are gathered
+    per work before any century row is judged: once per work, as a work's own
+    page judges its inceptions (`_believed_years`).
     """
     born: dict[ItemId, int] = {}
     died: dict[ItemId, int] = {}
+    years: dict[ItemId, set[int]] = {}
     for row in rows:
         item = ItemId(_entity(row, "item"))
         if (year := _integer(row, "bornYear")) is not None:
             born[item] = min(year, born.get(item, year))
         if (year := _integer(row, "diedYear")) is not None:
             died[item] = max(year, died.get(item, year))
+        if "period" in row and (year := _integer(row, "year")) is not None:
+            years.setdefault(item, set()).add(year)
+    believed = {item: _believed_years(item, its, born.get(item), died.get(item)) for item, its in years.items()}
     kept: list[Mapping[str, Any]] = []
     for row in rows:
         year = _integer(row, "year")
-        if "period" in row and year is not None:
-            item = ItemId(_entity(row, "item"))
-            if _checked_year(item, year, born.get(item), died.get(item)) is None:
-                continue
+        if "period" in row and year is not None and year not in believed[ItemId(_entity(row, "item"))]:
+            continue
         kept.append(row)
     return kept
 

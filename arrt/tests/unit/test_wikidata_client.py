@@ -791,6 +791,97 @@ def test_an_artists_works_with_implausible_years_are_listed_with_no_year():
     assert [(work.title, work.year) for work in known.works] == [("Photographed", None), ("Believed", 1925), ("Held", None)]
 
 
+def _passed_over_events(caplog):
+    return [record for record in caplog.records if getattr(record, "event", None) == "registry.inception_passed_over"]
+
+
+def test_a_work_with_a_wrong_inception_beside_a_believed_one_keeps_the_believed_year(caplog):
+    """A painter born 1480; the work's inceptions are 1305, a data error, and 1505.
+
+    Each inception is checked, and the year is the earliest one believed. The
+    rejected one is logged as passed over, not as the work's year read unknown.
+    """
+    rows = [
+        _row(workLabel="W", links="0", year=year, creator="Q7", creatorLabel="A Painter", bornYear="1480", diedYear="1540")
+        for year in ("1305", "1505")
+    ]
+
+    with caplog.at_level(logging.INFO, logger="arrt.library.registry.wikidata"):
+        work = _registry(lambda request: _results(*rows)).work("Q42")
+
+    assert work.year == 1505
+    assert _year_events(caplog) == []
+    [event] = _passed_over_events(caplog)
+    assert (event.qid, event.kept, event.rejected) == ("Q42", 1505, [1305])
+
+
+def test_the_earliest_of_several_believed_inceptions_is_the_works_year():
+    rows = [_row(workLabel="W", links="0", year=year, bornYear="1480", diedYear="1540") for year in ("1530", "1305", "1505")]
+
+    assert _registry(lambda request: _results(*rows)).work("Q42").year == 1505
+
+
+def test_a_work_none_of_whose_inceptions_is_believed_is_logged_once_naming_each(caplog):
+    rows = [_row(workLabel="W", links="0", year=year, bornYear="1480", diedYear="1540") for year in ("1400", "1305")]
+
+    with caplog.at_level(logging.INFO, logger="arrt.library.registry.wikidata"):
+        work = _registry(lambda request: _results(*rows)).work("Q42")
+
+    assert work.year is None
+    [event] = _year_events(caplog)
+    assert (event.qid, event.year, event.rejected) == ("Q42", 1305, [1305, 1400])
+    assert _passed_over_events(caplog) == []
+
+
+@pytest.mark.parametrize("listed", ["renowned", "held"])
+def test_an_artists_work_with_a_wrong_inception_beside_a_believed_one_is_listed_with_the_believed_year(listed):
+    """Each list asks for every inception of a work in its one row, and the earliest believed is its year."""
+    row = {
+        "work": _uri("Q1"),
+        "workLabel": {"value": "Two inceptions"},
+        "links": {"value": "40"},
+        "year": {"value": "1305␞1505"},
+        "bornYear": {"value": "1480"},
+        "diedYear": {"value": "1540"},
+    }
+
+    def handler(request):
+        query = _sent_query(request)
+        if "VALUES ?work" in query:
+            return _results(row) if listed == "held" else _results()
+        if "wikibase:sitelinks" in query:
+            return _results(row) if listed == "renowned" else _results()
+        return _results()
+
+    known = _registry(handler).artist("Q160149", works=1, holdings=1, include=["Q1"] if listed == "held" else [])
+
+    assert [(work.title, work.year) for work in known.works] == [("Two inceptions", 1505)]
+
+
+def test_no_question_that_reads_a_works_year_reduces_its_inceptions_to_the_earliest():
+    """The earliest inception may be the wrong one, so every one is sent back to be checked."""
+    from arrt.library.registry import ItemId, RegistryText, RegistryTopic, TopicKind
+
+    asked = []
+
+    def handler(request):
+        asked.append(_sent_query(request))
+        return _results()
+
+    registry = _registry(handler)
+    registry.artist("Q160149", works=1, holdings=1, include=["Q2"])
+    period = RegistryTopic(
+        qid=ItemId("Q7017"), label=RegistryText("16th century"), kinds=(TopicKind.PERIOD,), start=1501, end=1600
+    )
+    registry.topic_works(period, limit=5)
+
+    listing = [query for query in asked if "P571" in query]
+    assert len(listing) == 3, "the artist's two lists and a topic's works"
+    for query in listing:
+        assert not re.search(r"MIN\(\s*YEAR\(\s*\?inception", query)
+        assert re.search(r"GROUP_CONCAT\(\s*DISTINCT\s+STR\(\s*YEAR\(\s*\?inception\s*\)\s*\)", query)
+
+
 def test_every_question_that_reads_a_works_year_asks_for_its_makers_lives_known_to_the_year():
     """A birth known only to its century is stored as one year of it, decades from the real one."""
     from arrt.library.registry import ItemId, RegistryText, RegistryTopic, TopicKind

@@ -871,10 +871,24 @@ def test_a_record_crediting_the_artist_beside_another_is_the_artists(credit, ask
         # One family name shared, or a generation: one person's name, read whole.
         ("Bernd and Hilla Becher", "Bernd Becher"),
         ("Lucas Cranach, the Elder", "Lucas Cranach"),
+        ("Hans Holbein, The Younger", "Hans Holbein"),
+        ("Hans Holbein, Active 1515-1543", "Hans Holbein"),
+        # A firm credited beside its founder is not the founder as a maker.
+        ("Louis Comfort Tiffany, Tiffany Studios", "Louis Comfort Tiffany"),
     ],
 )
 def test_a_record_naming_the_artist_but_not_as_its_maker_is_refused(credit, asked):
     assert refusals(an_instance("Plate 1", artist=credit), title="Plate 1", artist=asked) == {UnresolvedReason.IDENTITY_REFUSED}
+
+
+def test_a_credit_read_whole_is_accepted_when_the_whole_name_is_the_artists():
+    """Read whole, "Hans Holbein, The Younger" is compared as one name: his, and not his father's."""
+    (entry,) = resolve(
+        an_instance("Plate 1", artist="Hans Holbein, The Younger"), title="Plate 1", artist="Hans Holbein the Younger"
+    )
+
+    assert entry.confidence == CONFIDENT
+    assert "matching the requested title and artist" in entry.rationale
 
 
 HAVELL_PRINT = "Q107000001"

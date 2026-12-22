@@ -10,6 +10,7 @@ found a held work's topic deciding its kind.
 """
 
 import json
+import logging
 import pathlib
 import re
 from urllib.parse import parse_qs
@@ -453,6 +454,51 @@ def test_a_periods_list_leaves_out_a_work_whose_year_is_not_believed():
     works = _answering(ranked, []).topic_works(_topic("Q7017", TopicKind.PERIOD, start=1501, end=1600), limit=50)
 
     assert [(work.qid, work.year) for work in works] == [("Q1", 1560)]
+
+
+#: A painter born 1480; the work's inceptions are 1305, a data error, and 1505,
+#: as the ranked query sends every inception of a work back in its one row.
+_TWO_INCEPTIONS = {"year": "1305␞1505", "bornYear": 1480, "diedYear": 1540}
+
+
+def test_a_periods_list_keeps_a_work_its_believed_inception_places_in_it_beside_a_wrong_one():
+    works = _answering([_ranked("Q1", **_TWO_INCEPTIONS)], []).topic_works(
+        _topic("Q7017", TopicKind.PERIOD, start=1501, end=1600), limit=50
+    )
+
+    assert [(work.qid, work.year) for work in works] == [("Q1", 1505)]
+
+
+def test_a_periods_list_leaves_out_a_work_only_its_wrong_inception_places_in_it():
+    """Found in the 14th century by its 1305, which is not believed: its believed 1505 is not of that period."""
+    works = _answering([_ranked("Q1", **_TWO_INCEPTIONS)], []).topic_works(
+        _topic("Q7015", TopicKind.PERIOD, start=1301, end=1400), limit=50
+    )
+
+    assert works == []
+
+
+def test_any_other_topics_work_with_a_wrong_inception_beside_a_believed_one_shows_the_believed_year():
+    works = _answering([_ranked("Q1", **_TWO_INCEPTIONS)], []).topic_works(_topic("Q1311", TopicKind.SUBJECT), limit=50)
+
+    assert [(work.qid, work.year) for work in works] == [("Q1", 1505)]
+
+
+def test_a_centurys_wrong_inception_beside_a_believed_one_is_logged_as_passed_over(caplog):
+    """The century route judges each year, as the work's page does, and logs as it does."""
+    rows = [
+        _century("Q6", "Q7015", "14th century", 1305),
+        _century("Q6", "Q7017", "16th century", 1505),
+        _born("Q6", 1480),
+        _died("Q6", 1540),
+    ]
+
+    with caplog.at_level(logging.INFO, logger="arrt.library.registry.wikidata"):
+        found = _answering(rows).topics_of(["Q6"], [])
+
+    assert {qid: [ref.label for ref in refs] for qid, refs in found.works.items()} == {"Q6": ["16th century"]}
+    events = [(record.event, record.qid) for record in caplog.records if hasattr(record, "event")]
+    assert events == [("registry.inception_passed_over", "Q6")]
 
 
 def test_any_other_topics_work_with_an_implausible_year_is_listed_with_no_year_from_the_first_stage():
