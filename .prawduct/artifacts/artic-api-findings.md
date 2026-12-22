@@ -214,6 +214,28 @@ when either refusal began.
 job's, all twelve of the dezoomify job's) and each in an AWS-named one was answered (two
 of the museum job's). That the host refuses Azure's addresses is an inference.
 
+## The preview URL answers in place
+
+**Measured 2026-12-22**, one request: a `GET` of
+`https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/full/843,/0/default.jpg`
+(the shape the finder records as `preview_url`, for an image id in the recorded
+fixtures), sent by the plugin's own client with the header it sends
+(`AIC-User-Agent`, beside httpx's own `User-Agent`), redirects not followed.
+
+| Answer | |
+|---|---|
+| status | 200, no `Location` |
+| `content-type` | `image/jpeg` |
+
+It agrees with the 2026-08-02 row above (`full/843,` answered 200 directly), and
+it is why the plugin's preview is read with no redirect followed, as every other
+built-in's is (`source-plugins.md` § Versioning and errors, 1.9): only the other
+sizes redirect, and the finder never asks for one. Were the service to start
+redirecting this size, the preview would be the `None` of one more preview that
+did not arrive, logged as `phase_two.preview_failed` with the 3xx as its
+`status`, and the fix would be the URL the finder builds, not a redirect
+followed.
+
 ## The object endpoint, which the fetch path depends on entirely
 
 **Measured 2026-08-04.** Everything above concerns `/artworks/search`. Acquisition
@@ -440,6 +462,6 @@ same property the per-work search has.
 | Museum query | The title alone is sent; the artist would compete with it for the ten result places, and is applied by the comparison instead |
 | Phase-2 engine | One search request per work returns dimensions, rights and preview URL together |
 | `CandidateImage` | `estimated_width`/`estimated_height` from `thumbnail.width`/`height`; `rights_status` from `is_public_domain`; `acquisition_method = dezoomify`; `provider = artic` |
-| Preview caching | `{iiif_url}/{image_id}/full/843,/0/default.jpg`, one GET, no size negotiation |
+| Preview caching | `{iiif_url}/{image_id}/full/843,/0/default.jpg`, one GET, no size negotiation, no redirect followed |
 | Acquisition | Full resolution requires walking an 843-pixel region grid; the advertised `maxArea` is not honoured |
 | Client conventions | Send `AIC-User-Agent`; read the IIIF base from `config.iiif_url`; no rate-limit headers exist to read |

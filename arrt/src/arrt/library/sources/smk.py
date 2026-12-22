@@ -33,8 +33,7 @@ the reader answers with it, and the record's size is the master's.
 
 import logging
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final
 from urllib.parse import SplitResult, parse_qsl, unquote, urlsplit
 
@@ -60,6 +59,7 @@ from arrt.library.sources import (
     SourcePlugin,
     TellFetch,
     TellSearch,
+    read_preview,
 )
 
 log = logging.getLogger(__name__)
@@ -238,13 +238,21 @@ class _Api:
         self._headers = {"User-Agent": user_agent, "Accept": "application/json"}
         self._image_headers = {"User-Agent": user_agent, "Accept": "image/*"}
 
-    @contextmanager
-    def thumbnail(self, url: str) -> Iterator[httpx.Response]:
-        """A streamed read of a thumbnail on SMK's thumbnail host, and of nothing anywhere else."""
-        if not _is_thumbnail(url):
-            raise ImageSearchFailure(f"{url!r} is not where SMK keeps its previews, so it is not read.")
-        with self._http.stream("GET", url, headers=self._image_headers) as response:
-            yield response
+    def preview(self, url: str, *, max_bytes: int) -> bytes | None:
+        """A thumbnail where SMK keeps its previews, read through the interface's bounded read, and nothing anywhere else.
+
+        The one place this plugin reads a preview, so the host check
+        `security-model.md` § Source plugins claims has one owner.
+        """
+        return read_preview(
+            self._http,
+            url,
+            max_bytes=max_bytes,
+            allowed=_is_thumbnail,
+            provider=PROVIDER,
+            museum=MUSEUM,
+            headers=self._image_headers,
+        )
 
     def object(self, number: str) -> Mapping[str, Any] | None:
         """The object's record, or None when SMK says it has no such object."""
@@ -364,39 +372,8 @@ class SmkFinder:
         return found
 
     def fetch_preview(self, url: str) -> bytes | None:
-        """The preview bytes, read against the preview ceiling, or `None`."""
-        try:
-            with self._api.thumbnail(url) as response:
-                if response.status_code != httpx.codes.OK:
-                    log.warning(
-                        "could not cache an SMK preview",
-                        extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "status": response.status_code},
-                    )
-                    return None
-                chunks: list[bytes] = []
-                received = 0
-                for chunk in response.iter_bytes():
-                    received += len(chunk)
-                    if received > self._preview_max_bytes:
-                        log.warning(
-                            "a preview exceeded the size ceiling and was refused",
-                            extra={"event": "phase_two.preview_too_large", "provider": PROVIDER, "preview_url": url},
-                        )
-                        return None
-                    chunks.append(chunk)
-        except ImageSearchFailure as exc:
-            log.warning(
-                "refused an SMK preview from elsewhere",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        except httpx.HTTPError as exc:
-            log.warning(
-                "could not cache an SMK preview",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        return b"".join(chunks)
+        """The preview bytes, read against the preview ceiling, or `None` (`read_preview`)."""
+        return self._api.preview(url, max_bytes=self._preview_max_bytes)
 
     def _by_item(self, qid: ItemId) -> list[FoundImage] | None:
         """The images of the objects the item's SMK pages name, each under its page; None when they name none SMK knows."""

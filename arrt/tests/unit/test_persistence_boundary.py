@@ -159,6 +159,10 @@ _MAY_REACH_THE_NETWORK = {
     # reads records, image services and previews. `urllib.parse` comes with it, to
     # read an object number out of a record URL.
     "arrt.library.sources.rijksmuseum",
+    # The bounded image reads every museum client above makes its previews and image
+    # heads through, on the plugin's own client. `urllib.parse` comes with it, to cut
+    # a URL to its address for a log line.
+    "arrt.library.sources.previews",
     # The picture store. `urllib.parse` only, to normalise a source image URL into
     # the key a kept picture is filed under; the fetch goes through the source's
     # own `fetch_preview`, never through this module.
