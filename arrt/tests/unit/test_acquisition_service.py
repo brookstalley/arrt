@@ -371,7 +371,7 @@ class TestTheFreeSpaceGuard:
             yield iter([_jpeg_bytes()])
 
         work, _ = _work_with_source(service)
-        # A floor no real filesystem clears, so the guard fires deterministically.
+        # A floor above the free space the suite's disk answers (`fakes.PINNED_FREE_BYTES`), so the guard fires.
         greedy = replace(acq_settings, min_free_bytes=2**62)
 
         with pytest.raises(NotEnoughSpace, match="short"):
@@ -386,9 +386,47 @@ class TestTheFreeSpaceGuard:
         with pytest.raises(NotEnoughSpace, match="GiB"):
             _acquisition(service, replace(acq_settings, min_free_bytes=2**62), _serves(b"")).acquire(work.id)
 
-    def test_the_guard_does_not_require_the_tree_to_exist_yet(self, service, acq_settings):
+    def test_the_floor_is_held_to_the_free_space_the_owner_answers(self, service, acq_settings, the_sources_are):
+        """Refused a byte short of the floor and acquired at it, with the disk asked only about a path that exists."""
+        gib = 1024**3
+        asked: list[tuple[Path, bool]] = []
+
+        def free_bytes(path: Path) -> int:
+            asked.append((path, path.exists()))  # whether it exists when asked: the acquisition creates the tree
+            return 5 * gib
+
+        the_sources_are(free_bytes=free_bytes)
+        work, _ = _work_with_source(service)
+        assert not acq_settings.originals_path.exists()
+
+        with pytest.raises(NotEnoughSpace, match=re.escape("5.00 GiB free where 6.00 GiB is required (1.00 GiB short)")):
+            _acquisition(service, replace(acq_settings, min_free_bytes=6 * gib), _serves(b"")).acquire(work.id)
+        acquired = _acquisition(service, replace(acq_settings, min_free_bytes=5 * gib), _serves(_jpeg_bytes())).acquire(work.id)
+
+        assert acquired.outcome is AcquisitionOutcome.ACQUIRED
+        assert asked, "the guard never asked how much space is free"
+        assert all(existed for _, existed in asked), f"the guard asked about a path nothing had created: {asked}"
+
+    def test_the_suites_disk_answers_the_pinned_free_space(self, service, acq_settings):
+        """Every test that acquires passes the guard on the same figure, never on what this machine's disk holds today."""
+        from fakes import PINNED_FREE_BYTES
+
+        work, _ = _work_with_source(service)
+
+        with pytest.raises(NotEnoughSpace):
+            _acquisition(service, replace(acq_settings, min_free_bytes=PINNED_FREE_BYTES + 1), _serves(b"")).acquire(work.id)
+        acquired = _acquisition(service, replace(acq_settings, min_free_bytes=PINNED_FREE_BYTES), _serves(_jpeg_bytes()))
+
+        assert acquired.acquire(work.id).outcome is AcquisitionOutcome.ACQUIRED
+
+    @pytest.mark.uncacheable("its subject is the production free-space read, which asks this machine's file system")
+    def test_the_guard_does_not_require_the_tree_to_exist_yet(self, service, acq_settings, the_sources_are):
         # First acquisition on a fresh deployment: `raw/` has not been created,
-        # and "no space" would be a wrong answer to the question asked.
+        # and "no space" would be a wrong answer to the question asked. Asked of the
+        # machine's own read, which refuses a path that does not exist.
+        from arrt import clock as ambient
+
+        the_sources_are(free_bytes=ambient.SYSTEM.free_bytes)
         work, _ = _work_with_source(service)
         assert not acq_settings.originals_path.exists()
 
