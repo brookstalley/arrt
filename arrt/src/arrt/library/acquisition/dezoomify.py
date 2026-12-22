@@ -390,12 +390,24 @@ def sweep_tile_cache(
 
     Never raised from: a removal that fails is counted as `unremovable` and
     logged, since one stuck directory must not stop the rest being reclaimed,
-    nor the queue that sweeps after each pass.
+    nor the queue that sweeps after each pass. A cache that cannot be listed
+    is logged and swept as empty, since the server sweeps it at startup,
+    before it serves, and a folder of reclaimable tiles must not keep it from
+    serving; the next sweep tries again.
     """
     if not tile_cache.is_dir():
         return TileCacheSweep()
+    try:
+        entries = sorted(tile_cache.iterdir())
+    except OSError as exc:
+        log.exception(
+            "could not list the tile cache at %s, so nothing in it was swept",
+            tile_cache,
+            extra={"event": "acquisition.tile_cache_sweep_failed", "errno": exc.errno},
+        )
+        return TileCacheSweep()
     kept = kept_bytes = removed = removed_bytes = unremovable = 0
-    for entry in sorted(tile_cache.iterdir()):
+    for entry in entries:
         size, newest = _measure(entry)
         if keep(entry.name) and now - newest <= max_age:
             kept, kept_bytes = kept + 1, kept_bytes + size

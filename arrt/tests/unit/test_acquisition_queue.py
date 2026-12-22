@@ -2016,6 +2016,39 @@ class TestTheTileCacheSweep:
 
         assert not stray.exists()
 
+    def test_a_tile_cache_that_cannot_be_listed_does_not_stop_the_server_starting(self, services, settings, monkeypatch, caplog):
+        """`reconcile` runs before anything serves; a tile cache it cannot list is logged, and the start goes on.
+
+        The listing is refused by a stand-in for the one directory rather than by
+        a permission bit, which a runner with every permission would not obey.
+        """
+        from pathlib import Path
+
+        cache = settings.tile_cache_path
+        (cache / "not-a-source-id").mkdir(parents=True)
+        real_iterdir = Path.iterdir
+
+        def iterdir(self):
+            if self == cache:
+                raise PermissionError(errno.EACCES, "Permission denied", str(self))
+            return real_iterdir(self)
+
+        monkeypatch.setattr(Path, "iterdir", iterdir)
+        offered = []
+        real_catch_up = services.display.catch_up_offers
+        monkeypatch.setattr(services.display, "catch_up_offers", lambda: offered.append(1) or real_catch_up())
+
+        with caplog.at_level(logging.INFO):
+            services.reconcile()
+
+        assert offered == [1], "the start stopped at the tile cache"
+        failed_event = "acquisition.tile_cache_sweep_failed"
+        (failed,) = [record for record in caplog.records if getattr(record, "event", None) == failed_event]
+        assert failed.errno == errno.EACCES
+        (said,) = [record for record in caplog.records if getattr(record, "event", None) == "acquisition.tile_cache_swept"]
+        assert (said.kept, said.removed, said.unremovable) == (0, 0, 0)
+        assert (cache / "not-a-source-id").is_dir()
+
     def test_the_queue_s_loop_sweeps_after_each_pass(self, queue, fetcher):
         stop = threading.Event()
         swept_by_then = []

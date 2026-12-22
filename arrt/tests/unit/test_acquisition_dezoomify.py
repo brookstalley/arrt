@@ -490,6 +490,26 @@ class TestSweepingTheTileCache:
         assert whole_schedule < TILE_CACHE_MAX_AGE
         assert (at_the_last_retry.is_dir(), past_the_limit.exists()) == (True, False)
 
+    def test_a_cache_that_cannot_be_listed_is_an_empty_sweep_and_is_logged(self, tmp_path, monkeypatch, caplog):
+        cache = tmp_path / "tile-cache"
+        _cached(cache, "source", age=timedelta(days=30))
+        real_iterdir = Path.iterdir
+
+        def iterdir(self):
+            if self == cache:
+                raise PermissionError(errno.EACCES, "Permission denied", str(self))
+            return real_iterdir(self)
+
+        monkeypatch.setattr(Path, "iterdir", iterdir)
+
+        with caplog.at_level(logging.WARNING):
+            swept = sweep_tile_cache(cache, keep=lambda _name: False, now=_SWEPT_AT)
+
+        assert swept == TileCacheSweep()
+        failed_event = "acquisition.tile_cache_sweep_failed"
+        (failed,) = [record for record in caplog.records if getattr(record, "event", None) == failed_event]
+        assert failed.errno == errno.EACCES
+
     def test_a_cache_that_was_never_made_is_an_empty_sweep(self, tmp_path):
         assert sweep_tile_cache(tmp_path / "never-made", keep=lambda _name: True, now=_SWEPT_AT) == TileCacheSweep()
 

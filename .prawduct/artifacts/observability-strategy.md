@@ -397,7 +397,7 @@ between planes.
 > | `acquisition.missing_files_queued` | INFO | at start, how many accepted works were queued because a file their rows name is not on disk: `originals` (fetched again from the Original's source) and `masters` (made again). Expect zero, and every work after a restore without the image tree; a work the queue already held is not counted |
 > | `acquisition.tile_cache_swept` | INFO | at start and after each pass, what the sweep of `tile-cache/` kept and removed: `kept`, `kept_bytes`, `removed`, `removed_bytes`, and `unremovable`, the entries it could not remove. Kept is the tiles of fetches the queue will retry on its own and of partial images, each changed within the week (`operational-spec.md` § Routine Operations, Add disk headroom) |
 > | `acquisition.tile_cache_unremovable` | WARNING | one source's cached tiles could not be removed (`entry`, `errno`): a permissions problem or a read-only mount. The sweep goes on with the rest and tries again after the next pass |
-> | `acquisition.tile_cache_sweep_failed` | ERROR | a sweep raised, with its traceback. The queue is not paused, since a sweep costs disk and not fetches; it sweeps again after the next pass |
+> | `acquisition.tile_cache_sweep_failed` | ERROR | a sweep raised, or could not list `tile-cache/` at all (`errno`; swept as empty, so the start goes on serving), with its traceback. The queue is not paused, since a sweep costs disk and not fetches; it sweeps again after the next pass |
 >
 > `acquisition.queue_pass` is at least one line a day and one per acceptance, so
 > its absence over a day, or after an acceptance, is the signal that the worker
