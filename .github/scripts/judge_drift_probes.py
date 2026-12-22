@@ -22,6 +22,16 @@ The four verdicts, each by name, each tested:
 - a **row that is itself wrong** (no issue, an expiry past or more than 60 days out,
   a probe that does not exist) fails the job, naming the row.
 
+**A museum that did not answer is not a museum that moved.** The probe step retries a
+probe once, after a minute, when it failed for a transport fault (`TRANSPORT_FAULTS`:
+the pattern the workflow hands pytest-rerunfailures as `--only-rerun`, so the retry and
+this reading name one set). A probe that then passes is green. A probe that is still red
+and whose failure is only a transport fault is still not excused, because a host that
+stays gone is a finding, but it fails the job as **unreachable**, apart from a probe
+whose shape moved. pytest-rerunfailures leaves one bare `<testcase>` per attempt that was
+retried and the final attempt's own, so a name seen twice was retried, and the verdict is
+the final attempt's: red if any case of it is red.
+
 **"Blocked" is not "never ran".** A probe that skipped, a report that is missing or
 holds no test, a run in which nothing ran, a pytest that exited with anything but "all
 passed" or "some failed": each fails the job even when every red test in it is listed.
@@ -35,15 +45,39 @@ Appends a summary to $GITHUB_STEP_SUMMARY when that is set.
 
 import json
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import known_blocked  # noqa: E402 -- a sibling script, importable only once its directory is on sys.path above
+
+#: What a failure that is only a transport fault says, as one regular expression. The workflow gives pytest
+#: exactly this as `--only-rerun` (a test holds the two together), and pytest matches each exception in the
+#: failure's chain as `<type>: <message>`, so a reader that wraps a timeout in its own error is still retried.
+#: `RegistryUnavailable` is not here: it is also what the registry raises for an answer in a shape it does not
+#: document, which is a shape that moved. `HTTP 5xx` is the registry's own wording for a server error.
+TRANSPORT_FAULTS = "|".join(
+    (
+        "ConnectError",
+        "ConnectTimeout",
+        "ReadTimeout",
+        "WriteTimeout",
+        "PoolTimeout",
+        "RemoteProtocolError",
+        "ReadError",
+        "name resolution",
+        "timed out",
+        r"HTTP 5\d\d",
+        "Server error",
+    )
+)
+_TRANSPORT = re.compile(TRANSPORT_FAULTS)
 
 
 def test_id(classname: str, name: str) -> str:
@@ -62,12 +96,45 @@ def test_id(classname: str, name: str) -> str:
     return "::".join(["/".join(module) + ".py", *classes, function])
 
 
-def outcomes(report: Path) -> tuple[dict[str, str], int, int] | str:
-    """Per test id: "red", "skipped" or "green"; and how many cases collected and ran.
+@dataclass(frozen=True)
+class Read:
+    """What a JUnit report says: each test's verdict, how many cases collected and ran, and what the retries did."""
+
+    verdicts: dict[str, str]
+    collected: int
+    ran: int
+    #: A red test id whose every red case failed only for a transport fault, with the line that says so.
+    unreachable: dict[str, str]
+    #: Test ids with a case that was run more than once, which is how pytest-rerunfailures shows a retry.
+    retried: frozenset[str]
+
+
+def _transport_line(case: ET.Element) -> str | None:
+    """The line of a failed case's report that names a transport fault, or None when it names none.
+
+    Read from the exception lines (`E   <type>: <message>`, which carry the whole chain) and the report's
+    own message, never from the source lines a traceback quotes, which can name `ConnectError` while
+    handling a different failure.
+    """
+    for failure in (*case.findall("failure"), *case.findall("error")):
+        lines = [
+            failure.get("message", ""),
+            *(line.strip()[1:].strip() for line in (failure.text or "").splitlines() if line.strip().startswith("E ")),
+        ]
+        for line in lines:
+            if _TRANSPORT.search(line):
+                return line.strip()
+    return None
+
+
+def outcomes(report: Path) -> Read | str:
+    """Per test id: "red", "skipped" or "green"; how many cases collected and ran; and what the retries did.
 
     Or a string saying why the report cannot be read, which is a failure of its own.
     A test with several cases is red if any case is, so a row excuses the red cases
-    and the green ones beside them do not make it stale.
+    and the green ones beside them do not make it stale. A retried case appears once for the
+    attempt that was retried (which carries no outcome, and reads as green) and once for the
+    final attempt, so the final attempt decides: a red case makes the test red.
     """
     if not report.is_file():
         return f"{report} does not exist, so pytest never produced a report: the probes did not run"
@@ -76,12 +143,16 @@ def outcomes(report: Path) -> tuple[dict[str, str], int, int] | str:
     except ET.ParseError as error:
         return f"{report} is not a readable JUnit report ({error}): the probes did not run"
     cases: dict[str, set[str]] = defaultdict(set)
+    appearances: dict[tuple[str, str], int] = defaultdict(int)
+    transport: dict[str, list[str | None]] = defaultdict(list)
     collected = ran = 0
     for case in root.iter("testcase"):
         collected += 1
         name = test_id(case.get("classname", ""), case.get("name", ""))
+        appearances[(name, case.get("name", ""))] += 1
         if case.find("failure") is not None or case.find("error") is not None:
             cases[name].add("red")
+            transport[name].append(_transport_line(case))
         elif (skip := case.find("skipped")) is not None:
             if skip.get("type") == "pytest.xfail":
                 cases[name].add("xfail")  # an expected failure ran and is neither red nor green
@@ -95,7 +166,9 @@ def outcomes(report: Path) -> tuple[dict[str, str], int, int] | str:
     verdicts = {}
     for name, seen in cases.items():
         verdicts[name] = "red" if "red" in seen else "skipped" if "skipped" in seen else "xfail" if "xfail" in seen else "green"
-    return verdicts, collected, ran
+    unreachable = {name: str(lines[0]) for name, lines in transport.items() if verdicts[name] == "red" and lines and all(lines)}
+    retried = frozenset(name for (name, _), count in appearances.items() if count > 1)
+    return Read(verdicts, collected, ran, unreachable, retried)
 
 
 def judge(
@@ -120,7 +193,7 @@ def judge(
     read = outcomes(report)
     if isinstance(read, str):
         return failures + [read], [], 0
-    verdicts, collected, ran = read
+    verdicts, collected, ran = read.verdicts, read.collected, read.ran
     if collected == 0:
         failures.append("the report holds no test: the marker selected nothing, so nothing ran")
     elif ran == 0:
@@ -134,6 +207,13 @@ def judge(
         row = listed.get(name)
         if verdict == "red" and row:
             excused.append(row)
+        elif verdict == "red" and name in read.unreachable:
+            failures.append(
+                f"{name} is unreachable and is not in .github/known-blocked.json: it failed only for a transport "
+                f"fault ({read.unreachable[name]}), "
+                + ("and again on its one retry" if name in read.retried else "and was not retried")
+                + ". The museum did not answer; nothing says its shape moved. A host that stays unreachable is a finding"
+            )
         elif verdict == "red":
             failures.append(
                 f"{name} is red and is not in .github/known-blocked.json. This is a probe that has "
@@ -165,8 +245,16 @@ def answered_this_time(
     """The intermittent rows whose probe is green in this run, which the summary names so that their passing is seen."""
     rows, _ = known_blocked.check(blocked_file, today, tests_root)
     read = outcomes(report)
-    verdicts = {} if isinstance(read, str) else read[0]
+    verdicts = {} if isinstance(read, str) else read.verdicts
     return [row for row in rows if row.intermittent and verdicts.get(row.test) == "green"]
+
+
+def recovered(report: Path) -> list[str]:
+    """The probes that were retried and then passed, which the summary names so that a flaky host is seen."""
+    read = outcomes(report)
+    if isinstance(read, str):
+        return []
+    return sorted(name for name in read.retried if read.verdicts.get(name) == "green")
 
 
 def summary(
@@ -175,6 +263,7 @@ def summary(
     excused: list[known_blocked.Row],
     passed: int,
     answered: list[known_blocked.Row],
+    recovered: list[str] | None = None,
 ) -> str:
     lines = [f"### Drift probes: {contract}", ""]
     if excused:
@@ -184,6 +273,10 @@ def summary(
     if answered:
         lines.append("Listed as intermittent, and green this time (the row stays until it expires or is deleted):")
         lines += [f"- `{row.test}`: #{row.issue}, until {row.expires.isoformat()}." for row in answered]
+        lines.append("")
+    if recovered:
+        lines.append("Failed for a transport fault, then passed on the one retry (a museum that answered late, not drift):")
+        lines += [f"- `{name}`" for name in recovered]
         lines.append("")
     if failures:
         lines.append("Failing this job:")
@@ -217,7 +310,7 @@ def main(argv: list[str]) -> int:
 
     answered = answered_this_time(Path(args[0]), known_blocked.BLOCKED_FILE, today)
 
-    text = summary(contract, failures, excused, passed, answered)
+    text = summary(contract, failures, excused, passed, answered, recovered(Path(args[0])))
     print(text)
     for each in failures:
         print(f"::error::{contract}: {each}")

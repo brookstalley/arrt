@@ -39,7 +39,7 @@ import httpx
 import pytest
 
 from arrt.config import DEFAULT_QUALITY_MINIMUM_PX
-from arrt.library.discovery.images import ImageQuery
+from arrt.library.discovery.images import ImageQuery, ImageSearchFailure
 from arrt.library.discovery.phase_two import CONFIDENT, PhaseTwoEngine
 from arrt.library.discovery.pool import ImageSourcePool
 from arrt.library.services.quality import QualityProfile
@@ -92,6 +92,34 @@ def _jpeg_size(blob: bytes) -> tuple[int, int]:
     raise AssertionError("no JPEG frame header found")
 
 
+def _says(response: httpx.Response) -> str:
+    """What the host answered, for a failure message: its status, its content type and the start of its body.
+
+    A red from the Art Institute's image host has been a bare status in the run's log, which does not say whether the host
+    refused this network outright or challenged the caller; the body does.
+    """
+    return f"HTTP {response.status_code} ({response.headers.get('content-type')}): {response.text[:600]!r}"
+
+
+def _preview_of(museum, url: str) -> bytes:
+    """The preview's bytes, or a failure that carries what the host says to the same request.
+
+    `fetch_preview` answers `None` for every way a preview did not arrive, so a refusal is asked again, with the
+    client and header the reader used, to read the refusing body.
+    """
+    preview = museum.fetch_preview(url)
+    if preview is not None:
+        return preview
+    with museum._http.stream("GET", url, headers=museum._headers, follow_redirects=True) as response:
+        if response.is_success:
+            pytest.fail(
+                f"the preview did not arrive, yet the host now answers HTTP {response.status_code} "
+                f"({response.headers.get('content-type')}) to the same request: refused for its size or the connection"
+            )
+        response.read()
+        pytest.fail(f"the preview did not arrive: the host answers {_says(response)}")
+
+
 def test_a_held_work_still_comes_back_with_the_fields_an_instance_needs(museum):
     """If any of these went absent the client would record nothing at all."""
     found = museum.find_images(ImageQuery(title=HELD[0], artist=HELD[1]))
@@ -121,8 +149,7 @@ def test_the_search_response_still_carries_the_masters_dimensions_not_the_previe
     assert instance.estimated_height
     assert instance.estimated_width > 2000, "these are the master's dimensions, not a preview's"
 
-    preview = museum.fetch_preview(instance.preview_url)
-    assert preview is not None
+    preview = _preview_of(museum, instance.preview_url)
     width, _height = _jpeg_size(preview)
     assert width < instance.estimated_width, "the preview is a derivative of the master these dimensions describe"
 
@@ -136,7 +163,7 @@ def test_every_iiif_response_is_still_843_pixels_wide(museum):
     """
     instance = next(image for image in museum.find_images(ImageQuery(title=HELD[0], artist=HELD[1])) if image.title == HELD[0])
 
-    width, _height = _jpeg_size(museum.fetch_preview(instance.preview_url))
+    width, _height = _jpeg_size(_preview_of(museum, instance.preview_url))
 
     assert width == 843
 
@@ -244,15 +271,24 @@ def test_both_recorded_url_shapes_still_resolve_to_the_same_image_service(api_re
     assert api_reader.read(GOLDEN_BIRD_PAGE).url == api_reader.read(GOLDEN_BIRD_API).url
 
 
-def test_the_resolved_image_service_is_really_a_iiif_endpoint():
+def test_the_resolved_image_service_is_really_a_iiif_endpoint(api_reader):
     """Proves the resolution lands somewhere dezoomify can read, not merely
     somewhere well-formed. `info.json` under the base is the contract the tile
     fetcher relies on, and it is checked against the live service rather than
-    assumed from the URL's shape."""
-    target = reader().read(GOLDEN_BIRD_API).url
+    assumed from the URL's shape.
+
+    The reader reports a refusal by its status alone, so when it fails the image host is asked
+    again, and its body is in the message: which refusal it was is what the next red has to say.
+    """
+    try:
+        target = reader().read(GOLDEN_BIRD_API).url
+    except ImageSearchFailure as failure:
+        service = api_reader.read(GOLDEN_BIRD_API).url
+        asked = httpx.get(f"{service}/info.json", headers={"AIC-User-Agent": USER_AGENT}, timeout=20.0)
+        pytest.fail(f"{failure}. Asked again for {service}/info.json, the host answers {_says(asked)}")
 
     response = httpx.get(f"{target}/info.json", timeout=20.0, follow_redirects=True)
-    response.raise_for_status()
+    assert response.is_success, f"info.json is not served: the host answers {_says(response)}"
     payload = response.json()
     assert int(payload["width"]) > 0
     assert int(payload["height"]) > 0
@@ -297,7 +333,7 @@ def test_the_image_host_still_serves_a_jpeg_tile_to_a_caller_that_says_who_it_is
             headers={"User-Agent": "probe (+https://github.com/example/probe)", **who},
         )
 
-    assert tile.status_code == 200
+    assert tile.status_code == 200, f"the tile is not served: the host answers {_says(tile)}"
     assert tile.headers["content-type"] == "image/jpeg"
 
 
