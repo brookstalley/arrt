@@ -197,6 +197,9 @@ _EXPECTED_SCHEMA = {
         "plugin",
         "settled_qid",
         "failed_at",
+        # Nullable, widened onto an older file at open; a release from before
+        # it neither reads nor clears it (`data-model.md` § AcquisitionQueue).
+        "failure_kind",
     },
     # The tables below were in the file before they were listed here; the check
     # is exact, not a subset. Each is an addition an
