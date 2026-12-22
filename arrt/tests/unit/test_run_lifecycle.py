@@ -453,6 +453,35 @@ def test_rederiving_keys_is_done_after_the_first_start(discovery, run, propose, 
     assert [record for record in caplog.records if getattr(record, "event", None) == "works.rekeyed"] == []
 
 
+#: A copy's row as the derivation keyed it while a trailing parenthesis on the
+#: artist was always an alias: the same key as the master's own work.
+OLD_KEY_COPY = "john constable::hay wain"
+
+
+def test_a_copy_keyed_as_its_masters_work_is_rekeyed_apart_at_startup(discovery, run, propose):
+    work = propose("The Hay Wain", dedup_key=OLD_KEY_COPY, proposed_artist="John Constable (after)")
+
+    discovery.reconcile()
+
+    stored = discovery.get_candidate_work(work.id)
+    assert stored.proposed_artist == "John Constable (after)"
+    assert stored.work_dedup_key == "john constable after::hay wain"
+
+
+def test_a_rejected_copy_stops_suppressing_its_masters_work_after_the_rekey(discovery, run, propose):
+    """One hop on: the curator turned the copy down, and that withheld Constable's own painting until the re-key."""
+    copy = propose("The Hay Wain", dedup_key=OLD_KEY_COPY, proposed_artist="John Constable (after)")
+    master = propose("The Hay Wain", proposed_artist="John Constable")
+    discovery.set_verdict(copy.id, Verdict.REJECTED, reason="A copy.")
+    assert discovery.is_work_suppressed(OLD_KEY_COPY) is True
+
+    discovery.reconcile()
+
+    assert discovery.get_candidate_work(master.id).work_dedup_key == OLD_KEY_COPY
+    assert discovery.is_work_suppressed(OLD_KEY_COPY) is False
+    assert discovery.is_work_suppressed("john constable after::hay wain") is True
+
+
 def test_a_stored_title_that_was_nothing_but_a_citation_is_left_to_be_read(discovery, run, propose):
     """Cleaning can empty a value, and an empty title is not an improvement.
 

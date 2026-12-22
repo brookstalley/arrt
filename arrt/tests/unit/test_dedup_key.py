@@ -17,7 +17,7 @@ demonstrate them.
 
 import pytest
 
-from arrt.library.discovery.dedup import clean_name, work_dedup_key
+from arrt.library.discovery.dedup import artist_key, clean_name, work_dedup_key
 
 
 def test_the_same_work_named_the_same_way_keys_the_same():
@@ -227,6 +227,56 @@ def test_a_parenthesised_alias_does_not_split_an_artist():
     assert work_dedup_key(title="The Nobleman", artist="El Greco (Domenikos Theotokopoulos)") == work_dedup_key(
         title="The Nobleman", artist="El Greco"
     )
+
+
+#: Every attribution qualifier a holder writes in a parenthesis after a name, as
+#: the key keeps it apart. A copy after Constable is not Constable's work.
+QUALIFIERS = [
+    "after",
+    "copy after",
+    "attributed to",
+    "circle of",
+    "follower of",
+    "school of",
+    "studio of",
+    "workshop of",
+    "style of",
+    "manner of",
+    "and workshop",
+]
+
+
+@pytest.mark.parametrize("qualifier", QUALIFIERS)
+def test_an_attribution_qualifier_in_a_parenthesis_keys_apart_from_the_artist(qualifier):
+    """A qualifier is not an alias: read as one, a copy keys as the master's own work.
+
+    Art UK writes "John Constable (after)". Dropping the parenthesis as an alias
+    would let a rejected copy suppress the painting, and let phase 2 take the
+    copy's image as the master's.
+    """
+    qualified = artist_key(f"John Constable ({qualifier})")
+
+    assert qualified != artist_key("John Constable")
+    assert qualified == f"john constable {qualifier}"
+
+
+@pytest.mark.parametrize("written", ["John Constable (After)", "John Constable (ATTRIBUTED TO)", "John Constable ( circle  of )"])
+def test_a_qualifier_is_recognised_however_the_holder_cases_or_spaces_it(written):
+    assert artist_key(written) != artist_key("John Constable")
+
+
+def test_a_qualifier_naming_whom_the_work_is_after_still_keys_apart():
+    """ "(after Rubens)" begins with a qualifier, and a copy is the safe thing to assume it marks."""
+    assert artist_key("Anthony van Dyck (after Rubens)") == "anthony van dyck after rubens"
+
+
+def test_a_qualifier_on_a_credit_of_two_names_keys_apart():
+    assert artist_key("Jane Doe, John Roe (attributed to)") == "jane doe john roe attributed to"
+
+
+def test_an_alias_that_only_begins_like_a_qualifier_is_still_an_alias():
+    """The qualifier is matched as whole words, so a name that starts with the same letters is not one."""
+    assert artist_key("Kunisada (Afterwards Toyokuni III)") == "kunisada"
 
 
 # -- what the rules must never merge ---------------------------------------------

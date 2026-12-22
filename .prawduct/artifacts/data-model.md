@@ -2224,7 +2224,9 @@ veto/override]`
 **Two properties this inherits from `artist_key()` rather than restating.** It
 normalises casefolding, accents, punctuation and parenthesised aliases, so
 `El Greco (Domenikos Theotokopoulos)` and `El Greco` are one painter without any
-work here. And it returns **empty** for a name that normalises to nothing — which
+work here. A parenthesised attribution qualifier is not an alias (`dedup.ATTRIBUTION_QUALIFIERS`),
+so `John Constable (after)` mints an artist of its own rather than matching
+Constable's row. And it returns **empty** for a name that normalises to nothing — which
 a matcher must read as *unattributed*, never as a key. Two unattributed works
 share that empty string, so a lookup that keyed on it would merge every
 unattributed work in the catalogue into a single artist named nothing: the

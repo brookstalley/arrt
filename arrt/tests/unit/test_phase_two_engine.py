@@ -790,6 +790,30 @@ def test_a_name_wikidata_does_not_record_is_refused():
     assert resolution.refusals == {UnresolvedReason.IDENTITY_REFUSED}
 
 
+CONSTABLE_WORK = "Q1198563"
+CONSTABLE = "Q159758"
+HAY_WAIN_PAGE = "https://artuk.org/discover/artworks/the-hay-wain-1"
+
+
+@pytest.mark.parametrize("qid", [None, CONSTABLE_WORK], ids=["on_its_title", "on_the_items_page"])
+def test_a_copy_after_the_artist_is_refused_for_the_artist(qid):
+    """Art UK writes a copy as "John Constable (after)", and the qualifier is not an alias.
+
+    On the item's own page too, where Wikidata's names for Constable are asked:
+    neither the bare name nor the copy's credit is one of them under the key.
+    """
+    registry = FakeRegistry(
+        pages={CONSTABLE_WORK: [HAY_WAIN_PAGE]}, names={CONSTABLE_WORK: {CONSTABLE: {"John Constable", "Constable"}}}
+    )
+    copy = an_artuk_record("The Hay Wain", artist="John Constable (after)", url=HAY_WAIN_PAGE)
+    resolution = PhaseTwoEngine(ImageSourcePool([StubSearch(copy)]), profile=PROFILE, registry=registry).resolve(
+        ImageQuery(title="The Hay Wain", artist="John Constable", qid=qid)
+    )
+
+    assert resolution.instances == []
+    assert resolution.refusals == {UnresolvedReason.IDENTITY_REFUSED}
+
+
 def test_names_wikidata_could_not_be_asked_refuse_and_say_so(caplog):
     registry = lowry_registry()
 

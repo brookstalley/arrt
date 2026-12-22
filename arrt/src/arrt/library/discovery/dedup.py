@@ -21,7 +21,8 @@ what they recovered:
 - *An alternate or translated title in parentheses.* `Coquelicots` appeared as
   `(Poppies)`, `(Poppy Field)` and `(The Poppies)` across four runs.
 - *A parenthesised alias on the artist.* `El Greco (Domenikos Theotokopoulos)`
-  and `El Greco` are one painter.
+  and `El Greco` are one painter. An attribution qualifier in that place is not
+  an alias: `John Constable (after)` is a copy, and keys apart from him.
 
 **A rule for bilingual `Original / English` compounds was written and then
 removed**, and the reason is the discipline this module exists to hold. That form
@@ -196,8 +197,36 @@ _TRAILING_CLAUSE = re.compile(r",?\s*(?:from the series|also known as)\s.*$", re
 _TRAILING_WORD_PAREN = re.compile(r"\s*\(\s*[^()0-9]*\s*\)\s*$")
 
 #: Any trailing parenthetical, used only on the artist half, where a parenthesis
-#: is an alias rather than a way of telling two works apart.
-_TRAILING_PAREN = re.compile(r"\s*\([^()]*\)\s*$")
+#: is an alias rather than a way of telling two works apart, unless it is an
+#: attribution qualifier (below).
+_TRAILING_PAREN = re.compile(r"\s*\(([^()]*)\)\s*$")
+
+#: What a holder writes to say a work is not certainly the named artist's own:
+#: a copy, a follower's, the workshop's. A closed list, because each entry
+#: refuses images: Art UK writes "John Constable (after)", Yale "copy after:",
+#: Getty "and workshop", the Rijksmuseum "attributed to".
+ATTRIBUTION_QUALIFIERS: tuple[str, ...] = (
+    "copy after",
+    "after",
+    "attributed to",
+    "circle of",
+    "follower of",
+    "school of",
+    "studio of",
+    "workshop of",
+    "style of",
+    "manner of",
+    "and workshop",
+)
+
+#: A parenthesis's words beginning with a qualifier, as whole words and in any
+#: case. "(after Rubens)" counts as well as "(after)": what follows the qualifier
+#: names whom the work is after, and taking the parenthesis for an alias would
+#: still key the copy as the master's.
+_QUALIFIER = re.compile(
+    r"^\s*(?:" + "|".join(r"\s+".join(map(re.escape, phrase.split())) for phrase in ATTRIBUTION_QUALIFIERS) + r")\b",
+    re.IGNORECASE,
+)
 
 #: Titles naming no work in particular. These are the one place dropping a
 #: parenthetical is dangerous rather than helpful: `Untitled (Composition
@@ -440,10 +469,20 @@ def _artist_alias(artist: str | None) -> str | None:
     `El Greco (Domenikos Theotokopoulos)` and `El Greco` are one painter. Nothing
     else is removed: a name is short enough that every token in it is doing work,
     and dropping any of them is how two painters become one.
+
+    **An attribution qualifier is not an alias, and stays.** `John Constable
+    (after)` is a copy, and keyed as `john constable` it would be taken for his
+    work at phase 2 and a rejection of it would suppress his painting. Kept, it
+    keys apart and the record is refused against the artist, as a holder's
+    prefix form ("attributed to X") already is. Refusing an image is the
+    direction a curator can undo; a merge is not.
     """
     if artist is None:
         return None
-    stripped = _TRAILING_PAREN.sub("", artist).strip()
+    alias = _TRAILING_PAREN.search(artist)
+    if alias is None or _QUALIFIER.match(alias.group(1)):
+        return artist
+    stripped = artist[: alias.start()].strip()
     return stripped or artist
 
 
