@@ -54,6 +54,7 @@ from arrt.library.sources import (
     SourceParts,
     SourcePlugin,
     TellFetch,
+    read_preview,
 )
 
 log = logging.getLogger(__name__)
@@ -82,6 +83,10 @@ _RASTER: Final[frozenset[str]] = frozenset({"image/jpeg", "image/png", "image/ti
 _TIMEOUT_SECONDS: Final[float] = 20.0
 
 _FILE_PATH_PREFIX: Final[str] = "https://commons.wikimedia.org/wiki/Special:FilePath/"
+
+#: Where Commons serves the files and renderings its API names (measured 2026-10-02):
+#: a rendering on `thumb`, and on `upload` an original no wider than the width asked.
+_IMAGE_HOSTS: Final[frozenset[str]] = frozenset({"upload.wikimedia.org", "thumb.wikimedia.org"})
 
 
 def _client(transport: httpx.BaseTransport | None) -> httpx.Client:
@@ -160,33 +165,16 @@ class CommonsFinder:
         )
 
     def fetch_preview(self, url: str) -> bytes | None:
-        """The preview bytes, read against the preview ceiling, or `None`."""
-        try:
-            with self._http.stream("GET", url, headers=self._headers) as response:
-                if response.status_code != httpx.codes.OK:
-                    log.warning(
-                        "could not cache a Commons preview",
-                        extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "status": response.status_code},
-                    )
-                    return None
-                chunks: list[bytes] = []
-                received = 0
-                for chunk in response.iter_bytes():
-                    received += len(chunk)
-                    if received > self._preview_max_bytes:
-                        log.warning(
-                            "a preview exceeded the size ceiling and was refused",
-                            extra={"event": "phase_two.preview_too_large", "provider": PROVIDER, "preview_url": url},
-                        )
-                        return None
-                    chunks.append(chunk)
-        except httpx.HTTPError as exc:
-            log.warning(
-                "could not cache a Commons preview",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        return b"".join(chunks)
+        """The preview bytes, read against the preview ceiling, or `None` (`read_preview`), only on Wikimedia's image hosts."""
+        return read_preview(
+            self._http,
+            url,
+            max_bytes=self._preview_max_bytes,
+            allowed=_on_image_host,
+            provider=PROVIDER,
+            museum=MUSEUM,
+            headers=self._headers,
+        )
 
     def _what_to_fetch(self, info: Mapping[str, Any]) -> tuple[str, int | None, int | None] | None:
         """The original when it is no wider than the widest rendering, else that rendering.
@@ -256,6 +244,18 @@ def _file_name(image: str) -> str:
     if not image.startswith(_FILE_PATH_PREFIX):
         raise ImageSearchFailure(f"The registry's image is not a Commons file path: {image!r}.")
     return unquote(image[len(_FILE_PATH_PREFIX) :])
+
+
+def _on_image_host(url: object) -> bool:
+    """Whether `url` is on one of Wikimedia's image hosts, the only place this plugin reads a preview from."""
+    if not isinstance(url, str):
+        return False
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    return parts.scheme == "https" and parts.hostname in _IMAGE_HOSTS and port is None and parts.username is None
 
 
 def _without_query(url: object) -> str | None:

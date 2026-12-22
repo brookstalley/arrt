@@ -214,14 +214,17 @@ class Finder(Protocol):
         wagging the dog.
 
         **An implementation must bound what it reads.** `url` came out of a
-        provider's own response and the fetch follows redirects, so its size and
-        its final host are both the provider's choice, and the bytes are held
+        provider's own response, so its size and its host are both the
+        provider's choice (and a redirect, if one were followed, would choose
+        the host again), and the bytes are held
         whole in memory before any caller sees them — an unbounded read here is
         an unbounded allocation driven by a foreign service. Enforce the ceiling
         while streaming rather than trusting `Content-Length`, which is that
         same service's claim about itself, and report an over-ceiling body as
         the `None` this signature already has: it is one more preview that did
-        not arrive, and no curator could act on the distinction.
+        not arrive, and no curator could act on the distinction. The interface's
+        `read_preview` (1.9) does all of this, with the plugin's host check and
+        no redirect followed, and every built-in calls it.
         """
 
 

@@ -72,6 +72,7 @@ from arrt.library.sources import (
     TellFetch,
     TellSearch,
     jpeg_tiles,
+    read_preview,
 )
 
 log = logging.getLogger(__name__)
@@ -296,58 +297,41 @@ class ArticFinder:
         return found
 
     def fetch_preview(self, url: str) -> bytes | None:
-        """The preview bytes, or `None` when they could not be got.
+        """The preview bytes, or `None` when they could not be got (`read_preview`).
 
         A missing preview degrades a review card rather than invalidating an
         instance, so this reports absence instead of raising: the instance is
         still real and still carries a source-side URL to fall back on. An
-        over-ceiling body takes that same route — it is one more preview that
-        did not arrive, and there is nothing a curator could do differently.
+        over-ceiling body takes that same route.
 
-        **Streamed against a ceiling rather than read whole.** The URL comes out
-        of the museum's own JSON and redirects are followed, so the body is
-        foreign in both size and origin, and `response.content` on a
-        non-streaming request materialises all of it before any caller can look.
-        Reading in chunks and stopping at the ceiling means an endless body
-        costs `preview_max_bytes` instead of the box — the failure this guards
-        is an unbounded allocation on a Pi whose memory is the one input that
-        could exhaust it.
+        Read only on the image service's own host, the one `_iiif_base` lets a
+        preview URL be built on, and with no redirect followed: the preview URL
+        is the one size the service answers in place
+        (`artic-api-findings.md` § The preview URL answers in place).
         """
-        try:
-            with self._http.stream("GET", url, headers=self._headers, follow_redirects=True) as response:
-                response.raise_for_status()
-                chunks: list[bytes] = []
-                received = 0
-                for chunk in response.iter_bytes():
-                    received += len(chunk)
-                    if received > self._preview_max_bytes:
-                        # Refused, not truncated. Half a JPEG is not a smaller
-                        # preview; it is a corrupt one that nothing downstream
-                        # can tell from a whole one, and the card degrades far
-                        # better on no image than on a broken one.
-                        log.warning(
-                            "a preview exceeded the size ceiling and was refused; "
-                            "the review card will fall back to the source URL",
-                            extra={
-                                "event": "phase_two.preview_too_large",
-                                "provider": PROVIDER,
-                                "preview_url": url,
-                                "ceiling_bytes": self._preview_max_bytes,
-                            },
-                        )
-                        return None
-                    chunks.append(chunk)
-        except httpx.HTTPError as exc:
-            log.warning(
-                "could not cache a preview; the review card will fall back to the source URL",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        return b"".join(chunks)
+        return read_preview(
+            self._http,
+            url,
+            max_bytes=self._preview_max_bytes,
+            allowed=_on_image_host,
+            provider=PROVIDER,
+            museum=MUSEUM,
+            headers=self._headers,
+        )
 
     def _get(self, url: str, *, what: str) -> Mapping[str, Any]:
         """One GET, with every transport and shape failure named as one kind."""
         return _request(self._http, self._headers, "GET", url, what=what, failure=ImageSearchFailure)
+
+
+def _on_image_host(url: object) -> bool:
+    """Whether `url` is on the museum's own host, the one `_iiif_base` lets a preview URL be built on.
+
+    The prefix pins the scheme, the host and the absence of a port and of
+    credentials together: a URL's authority ends at its first `/`, and the prefix
+    carries that `/`.
+    """
+    return isinstance(url, str) and url.startswith(_IIIF_TRUSTED_PREFIX)
 
 
 def _request(

@@ -17,6 +17,7 @@ pool and acquisition, which a plugin must not reach, and importing this package
 does not import it (`source-plugins.md` § Testing).
 """
 
+from arrt.library.acquisition.urls import UrlRefused, check_fetchable
 from arrt.library.discovery.browse import (
     BrowseQuery,
     CollectionBrowse,
@@ -48,12 +49,14 @@ from arrt.library.sources.plugin import (
     TellFetch,
     TellSearch,
 )
+from arrt.library.sources.previews import IMAGE_HEAD_BYTES, ImageGone, jpeg_size, read_image_size, read_preview
 from arrt.library.sources.reading import FetchLocator, JpegTiles, LocatorKind, Reader
 from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass
 
 __all__ = [
     "API_VERSION",
     "DEFAULT_PREVIEW_MAX_BYTES",
+    "IMAGE_HEAD_BYTES",
     "AcquisitionMethod",
     "Audience",
     "BrowseQuery",
@@ -65,6 +68,7 @@ __all__ = [
     "Finder",
     "FoundImage",
     "FoundPage",
+    "ImageGone",
     "ImageQuery",
     "ImageQueryUnanswerable",
     "ImageSearchFailure",
@@ -87,7 +91,12 @@ __all__ = [
     "SourcePlugin",
     "TellFetch",
     "TellSearch",
+    "UrlRefused",
+    "check_fetchable",
+    "jpeg_size",
     "jpeg_tiles",
     "manifest_images",
     "manifest_metadata",
+    "read_image_size",
+    "read_preview",
 ]

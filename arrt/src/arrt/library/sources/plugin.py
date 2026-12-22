@@ -53,7 +53,14 @@ from arrt.library.sources.reading import Reader
 #: reads one from an `info.json`; and `headers=...`, for a holder with a header of
 #: its own in which a caller says who it is. A plugin written for 1.7 gives neither,
 #: and its tiles are fetched exactly as before.
-API_VERSION: Final[tuple[int, int]] = (1, 8)
+#: 1.9 added `read_preview`, the bounded preview read every built-in finder's
+#: `fetch_preview` is: the plugin's own host predicate first, no redirect, a body
+#: past the ceiling refused; `read_image_size`, `jpeg_size`, `ImageGone` and
+#: `IMAGE_HEAD_BYTES`, for an image's pixel size read from its head; and
+#: `check_fetchable` with `UrlRefused`, the host's check that a URL names a public
+#: address, for a plugin whose predicate must also keep off the LAN. A plugin
+#: written for 1.8 reads its own previews, and is loaded exactly as before.
+API_VERSION: Final[tuple[int, int]] = (1, 9)
 
 
 @dataclass(frozen=True, slots=True)
