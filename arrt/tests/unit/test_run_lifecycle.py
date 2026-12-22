@@ -406,13 +406,13 @@ def test_a_stored_title_the_rules_do_not_reach_is_left_exactly_as_it_is(discover
 OLD_KEY_TREE = "agnes martin::the tree"
 
 
-def _keyed_by_an_earlier_rule(discovery_store, work):
+def _keyed_by_an_earlier_rule(discovery_store, work, key=OLD_KEY_TREE):
     """The row as a release with the earlier derivation stored it.
 
     Written to the store, because the service derives every key it writes from
     the current rules and so can no longer write a stale one.
     """
-    discovery_store.update_candidate_work(replace(work, work_dedup_key=OLD_KEY_TREE))
+    discovery_store.update_candidate_work(replace(work, work_dedup_key=key))
     return work
 
 
@@ -470,8 +470,10 @@ def test_rederiving_keys_is_done_after_the_first_start(discovery, discovery_stor
 OLD_KEY_COPY = "john constable::hay wain"
 
 
-def test_a_copy_keyed_as_its_masters_work_is_rekeyed_apart_at_startup(discovery, run, propose):
-    work = propose("The Hay Wain", dedup_key=OLD_KEY_COPY, proposed_artist="John Constable (after)")
+def test_a_copy_keyed_as_its_masters_work_is_rekeyed_apart_at_startup(discovery, discovery_store, run, propose):
+    work = _keyed_by_an_earlier_rule(
+        discovery_store, propose("The Hay Wain", proposed_artist="John Constable (after)"), OLD_KEY_COPY
+    )
 
     discovery.reconcile()
 
@@ -480,9 +482,11 @@ def test_a_copy_keyed_as_its_masters_work_is_rekeyed_apart_at_startup(discovery,
     assert stored.work_dedup_key == "john constable after::hay wain"
 
 
-def test_a_rejected_copy_stops_suppressing_its_masters_work_after_the_rekey(discovery, run, propose):
+def test_a_rejected_copy_stops_suppressing_its_masters_work_after_the_rekey(discovery, discovery_store, run, propose):
     """One hop on: the curator turned the copy down, and that withheld Constable's own painting until the re-key."""
-    copy = propose("The Hay Wain", dedup_key=OLD_KEY_COPY, proposed_artist="John Constable (after)")
+    copy = _keyed_by_an_earlier_rule(
+        discovery_store, propose("The Hay Wain", proposed_artist="John Constable (after)"), OLD_KEY_COPY
+    )
     master = propose("The Hay Wain", proposed_artist="John Constable")
     discovery.set_verdict(copy.id, Verdict.REJECTED, reason="A copy.")
     assert discovery.is_work_suppressed(OLD_KEY_COPY) is True
@@ -498,8 +502,8 @@ def test_a_rejected_copy_stops_suppressing_its_masters_work_after_the_rekey(disc
 OLD_KEY_HONOURED = "gillian ayres cbe ra::lure"
 
 
-def test_an_honoured_artists_row_is_rekeyed_under_the_name_at_startup(discovery, run, propose):
-    work = propose("Lure", dedup_key=OLD_KEY_HONOURED, proposed_artist="Gillian Ayres CBE RA")
+def test_an_honoured_artists_row_is_rekeyed_under_the_name_at_startup(discovery, discovery_store, run, propose):
+    work = _keyed_by_an_earlier_rule(discovery_store, propose("Lure", proposed_artist="Gillian Ayres CBE RA"), OLD_KEY_HONOURED)
 
     discovery.reconcile()
 
@@ -508,9 +512,13 @@ def test_an_honoured_artists_row_is_rekeyed_under_the_name_at_startup(discovery,
     assert stored.work_dedup_key == "gillian ayres::lure"
 
 
-def test_two_rows_the_rekey_gives_one_key_stay_two_and_a_rejection_of_either_suppresses(discovery, run, propose, caplog):
+def test_two_rows_the_rekey_gives_one_key_stay_two_and_a_rejection_of_either_suppresses(
+    discovery, discovery_store, run, propose, caplog
+):
     """The re-key never merges: both rows stand, and suppression asks whether any row under the key was rejected."""
-    honoured = propose("Lure", dedup_key=OLD_KEY_HONOURED, proposed_artist="Gillian Ayres CBE RA")
+    honoured = _keyed_by_an_earlier_rule(
+        discovery_store, propose("Lure", proposed_artist="Gillian Ayres CBE RA"), OLD_KEY_HONOURED
+    )
     plain = propose("Lure", proposed_artist="Gillian Ayres")
     discovery.set_verdict(honoured.id, Verdict.REJECTED, reason="Not for this wall.")
     assert discovery.is_work_suppressed("gillian ayres::lure") is False
