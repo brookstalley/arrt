@@ -22,8 +22,9 @@ from arrt.http.models import (
     TopicWorksOut,
     WorkOut,
 )
-from arrt.http.routes.common import API_PREFIX, _services
-from arrt.http.routes.shapes import _work
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.shapes import work_out as _work
 from arrt.library.services.topics import TopicIndex, TopicPage, TopicWorksView
 
 router = APIRouter(prefix=API_PREFIX)

@@ -17,10 +17,13 @@ from arrt.http.models import (
     ThemeSummaryOut,
     WorkSelection,
 )
-from arrt.http.routes.common import API_PREFIX, _services
-from arrt.http.routes.manifest import _manifest
-from arrt.http.routes.shapes import _placement, _theme, _work
-from arrt.http.routes.works import _selected_ids
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import selected_ids as _selected_ids
+from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.shapes import manifest_out as _manifest
+from arrt.http.routes.shapes import placement_out as _placement
+from arrt.http.routes.shapes import theme_out as _theme
+from arrt.http.routes.shapes import work_out as _work
 from arrt.library.services.thumbnails import ThumbnailUnavailable
 from arrt.programming.display import UNSET, ThemePlacement
 from arrt.services.container import Services

@@ -8,7 +8,6 @@ from arrt.http.models import (
     CandidateCardOut,
     CandidateWorkOut,
     InstanceListingOut,
-    InstanceOut,
     PickItem,
     SelectedImageOut,
     SelectImage,
@@ -22,11 +21,15 @@ from arrt.http.models import (
     WorkMatchesOut,
     WorkMatchOut,
 )
-from arrt.http.routes.common import API_PREFIX, PREVIEW_CACHE_CONTROL, _services
-from arrt.http.routes.shapes import _artist, _fit
+from arrt.http.routes.common import API_PREFIX, PREVIEW_CACHE_CONTROL
+from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.shapes import artist_out as _artist
+from arrt.http.routes.shapes import candidate_card_out as _candidate_card
+from arrt.http.routes.shapes import candidate_work_out as _candidate_work
+from arrt.http.routes.shapes import instance_out as _instance
 from arrt.library.services.discovery import VerdictOutcome
-from arrt.library.services.review import CandidateView, InstanceListing, InstanceView, WantedView
-from arrt.persistence.discovery_records import CandidateImage, CandidateWork
+from arrt.library.services.review import InstanceListing, WantedView
+from arrt.persistence.discovery_records import CandidateImage
 
 router = APIRouter(prefix=API_PREFIX)
 
@@ -158,26 +161,6 @@ def get_candidate_preview(
     return Response(content=rendered.data, media_type=rendered.media_type, headers={"Cache-Control": PREVIEW_CACHE_CONTROL})
 
 
-def _candidate_work(work: CandidateWork) -> CandidateWorkOut:
-    return CandidateWorkOut(
-        work_id=work.id,
-        artwork_id=work.artwork_id,
-        title=work.proposed_title,
-        artist=work.proposed_artist,
-        rationale=work.rationale,
-        provenance=str(work.provenance),
-        offered_for_artist=work.offered_for_artist,
-        offered_artist_matched=work.offered_artist_matched,
-        offered_by=work.offered_by,
-        wikidata_qid=work.wikidata_qid,
-        verdict=str(work.verdict),
-        decided=work.verdict.is_terminal,
-        resolution_status=str(work.resolution_status),
-        unresolved_reason=None if work.unresolved_reason is None else str(work.unresolved_reason),
-        confirmation=str(work.confirmation),
-    )
-
-
 def _wanted_work(view: WantedView) -> WantedWorkOut:
     entry = view.wanted
     work = entry.work
@@ -192,17 +175,6 @@ def _wanted_work(view: WantedView) -> WantedWorkOut:
     )
 
 
-def _candidate_card(view: CandidateView) -> CandidateCardOut:
-    return CandidateCardOut(
-        work=_candidate_work(view.work),
-        shown=None if view.shown is None else _instance(view.shown),
-        shown_is_on_offer=view.shown_is_on_offer,
-        instances_held=view.instances_held,
-        instances_surviving=view.instances_surviving,
-        held_artwork_id=view.held_artwork_id,
-    )
-
-
 def _instance_listing(listing: InstanceListing) -> InstanceListingOut:
     return InstanceListingOut(
         work=_candidate_work(listing.work),
@@ -211,30 +183,6 @@ def _instance_listing(listing: InstanceListing) -> InstanceListingOut:
         surviving_held=listing.surviving_held,
         truncated=listing.truncated,
         shows_every_choosable_instance=listing.shows_every_choosable_instance,
-    )
-
-
-def _instance(view: InstanceView) -> InstanceOut:
-    image = view.image
-    return InstanceOut(
-        image_id=image.id,
-        work_id=image.candidate_work_id,
-        url=image.url,
-        provider=image.provider,
-        confidence=image.confidence,
-        is_selected=image.is_selected,
-        rejected=view.rejected,
-        rights_status=None if image.rights_status is None else str(image.rights_status),
-        selection_rationale=image.selection_rationale,
-        width=image.estimated_width,
-        height=image.estimated_height,
-        fit=None if view.fit is None else _fit(view.fit),
-        fit_note=view.fit_note,
-        # The view's own property. It is not `preview is not None` here, because
-        # this surface asks for its pictures by URL and takes none inline — see
-        # `InstanceView.preview_available`, which is why that property exists.
-        preview_available=view.preview_available,
-        preview_note=view.preview_note,
     )
 
 

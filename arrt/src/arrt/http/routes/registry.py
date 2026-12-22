@@ -1,35 +1,30 @@
 """The routes that read the registry (Wikidata) about an artist, a work or a look at one."""
 
-from collections.abc import Callable, Sequence
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from arrt.http.models import (
-    ArtistCandidateOut,
     ArtistRegistryOut,
-    InReviewOut,
     LookOut,
     LookPictureOut,
     LookSourceOut,
     RegistryCreatorOut,
     RegistryHolderOut,
-    RegistryHoldingOut,
     RegistryPersonFoundOut,
     RegistrySearchOut,
     RegistryWorkFoundOut,
-    RegistryWorkOut,
     RegistryWorkPageOut,
     SimilarArtistOut,
     SimilarArtistsOut,
-    UnlinkedArtistOut,
 )
-from arrt.http.routes.common import API_PREFIX, PREVIEW_CACHE_CONTROL, _services
-from arrt.http.routes.shapes import _fit
-from arrt.library.services.artists import RegistryView
+from arrt.http.routes.common import API_PREFIX, PREVIEW_CACHE_CONTROL
+from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.shapes import artist_registry_out as _artist_registry
+from arrt.http.routes.shapes import fit_out as _fit
+from arrt.http.routes.shapes import in_review_out as _in_review
 from arrt.library.services.look import LookPicture, LookView, SourceLook
-from arrt.library.services.twins import InReview
 
 router = APIRouter(prefix=API_PREFIX)
 
@@ -186,61 +181,6 @@ def get_registry_work_look_picture(
     if rendered is None:
         return JSONResponse(status_code=404, content={"error": LOOK_AGAIN})
     return Response(content=rendered.data, media_type=rendered.media_type, headers={"Cache-Control": PREVIEW_CACHE_CONTROL})
-
-
-def _in_review(waiting: InReview | None) -> InReviewOut | None:
-    return None if waiting is None else InReviewOut(run_id=waiting.run_id, candidate_work_id=waiting.candidate_work_id)
-
-
-def _artist_registry(
-    view: RegistryView, *, pictured: Callable[[Sequence[str]], str | None], artist_id: str | None = None
-) -> ArtistRegistryOut:
-    known = view.known
-    return ArtistRegistryOut(
-        state=str(view.state),
-        note=view.note,
-        qid=None if known is None else known.qid,
-        name=None if known is None else known.name,
-        born=None if known is None else known.born,
-        died=None if known is None else known.died,
-        artist_id=artist_id,
-        description=None if known is None else known.description,
-        movements=[] if known is None else list(known.movements),
-        works=(
-            []
-            if known is None
-            else [
-                RegistryWorkOut(
-                    qid=entry.qid,
-                    title=entry.title,
-                    year=entry.year,
-                    sitelinks=entry.sitelinks,
-                    image=entry.image,
-                    held_artwork_ids=list(view.held.get(entry.qid, ())),
-                    pictured_artwork_id=pictured(view.held.get(entry.qid, ())),
-                    wanted=entry.qid in view.wanted,
-                    in_review=_in_review(view.waiting.get(entry.qid)),
-                )
-                for entry in known.works
-            ]
-        ),
-        works_total=0 if known is None else known.works_total,
-        holdings=([] if known is None else [RegistryHoldingOut(qid=h.qid, name=h.name, works=h.works) for h in known.holdings]),
-        candidates=[
-            ArtistCandidateOut(
-                qid=candidate.person.qid,
-                name=candidate.person.label,
-                born=candidate.person.born,
-                died=candidate.person.died,
-                years_agree=candidate.years_agree,
-            )
-            for candidate in view.candidates
-        ],
-        unlinked=[
-            UnlinkedArtistOut(artist_id=artist.id, name=artist.name, born=artist.born, died=artist.died)
-            for artist in view.unlinked
-        ],
-    )
 
 
 def _look(view: LookView) -> LookOut:

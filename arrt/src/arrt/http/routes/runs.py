@@ -27,8 +27,10 @@ from arrt.http.models import (
     StartRun,
     UnknownCostCallOut,
 )
-from arrt.http.routes.candidates import _candidate_card, _candidate_work
-from arrt.http.routes.common import API_PREFIX, _services
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.shapes import candidate_card_out as _candidate_card
+from arrt.http.routes.shapes import candidate_work_out as _candidate_work
 from arrt.library.services import spend_history
 from arrt.library.services.discovery import DiscoveryService
 from arrt.library.services.review import CandidatePage

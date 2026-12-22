@@ -10,16 +10,15 @@ from arrt.http.models import (
     ClientWallOut,
     LabelOutputOut,
     NameClient,
-    OutputStateOut,
-    PlayerStateOut,
     ReportedLabelOutputOut,
     ReportedOutputOut,
 )
-from arrt.http.routes.common import API_PREFIX, _services
-from arrt.http.routes.shapes import _instant
-from arrt.http.routes.walls import _display, _fault
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.shapes import display_out as _display
+from arrt.http.routes.shapes import fault_out as _fault
+from arrt.http.routes.shapes import player_state_out as _player_state
 from arrt.programming.clients import ClientView, PlacementSurvey
-from arrt.programming.player_state import PlayerReading
 from arrt.services.container import Services
 
 router = APIRouter(prefix=API_PREFIX)
@@ -122,15 +121,4 @@ def _client(view: ClientView, survey: PlacementSurvey) -> ClientOut:
         ),
         state=_player_state(view.player),
         settings_url=reading.settings_url,
-    )
-
-
-def _player_state(reading: PlayerReading) -> PlayerStateOut:
-    return PlayerStateOut(
-        state=str(reading.state),
-        since=_instant(reading.since),
-        outputs=[
-            OutputStateOut(kind=str(output.kind), name=output.name, state=str(output.state), connected=output.connected)
-            for output in reading.outputs
-        ],
     )

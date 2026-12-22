@@ -15,11 +15,13 @@ from arrt.http.models import (
     WallHeartbeatOut,
     WatchesHealthOut,
 )
-from arrt.http.routes.clients import _player_state
-from arrt.http.routes.common import API_PREFIX, _services
-from arrt.http.routes.shapes import _instant
-from arrt.http.routes.sources import _source_plugin
-from arrt.http.routes.walls import _display_state, _wall_wait
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.shapes import display_state_out as _display_state
+from arrt.http.routes.shapes import instant_out as _instant
+from arrt.http.routes.shapes import player_state_out as _player_state
+from arrt.http.routes.shapes import source_plugin_out as _source_plugin
+from arrt.http.routes.shapes import wall_wait_out as _wall_wait
 from arrt.persistence.records import BackupReading
 from arrt.programming.manifest.heartbeat import HeartbeatReading
 from arrt.services.health import FailedFetches, HealthReading, HeresayReading, PicturesReading, walls_waiting

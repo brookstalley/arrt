@@ -4,10 +4,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
 
-from arrt.http.models import ExclusionOut, ManifestEntryOut, ManifestOut
-from arrt.http.routes.common import API_PREFIX, _services
-from arrt.http.routes.shapes import _theme
-from arrt.programming.manifest.builder import ManifestBuild
+from arrt.http.models import ManifestOut
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.shapes import manifest_out as _manifest
 
 router = APIRouter(prefix=API_PREFIX)
 
@@ -26,34 +26,3 @@ def get_manifest(
     theme defaults to whatever is already hanging there.
     """
     return _manifest(_services(request).display.build_manifest(wall_id, theme_id))
-
-
-def _manifest(build: ManifestBuild) -> ManifestOut:
-    return ManifestOut(
-        wall_id=build.wall.id,
-        wall_name=build.wall.name,
-        theme=_theme(build.theme),
-        entries=[
-            ManifestEntryOut(
-                artwork_id=entry.work_id,
-                title=entry.label.get("title") or "",
-                artist=entry.label.get("artist"),
-            )
-            for entry in build.entries
-        ],
-        exclusions=[
-            ExclusionOut(
-                artwork_id=exclusion.work_id,
-                title=exclusion.title,
-                reason=str(exclusion.reason),
-                detail=exclusion.detail,
-            )
-            for exclusion in build.exclusions
-        ],
-        considered=build.considered,
-        rotation_interval_seconds=build.rotation_interval_seconds,
-        shuffle=build.shuffle,
-        # The build's own sentence, not a second one written here: the tool
-        # surface states the same fact, and two hand-written versions drift.
-        summary=build.summarise(),
-    )

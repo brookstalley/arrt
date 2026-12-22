@@ -18,7 +18,7 @@ from async_http import request
 from fakes import FakeRegistry, a_decodable_jpeg, a_roster, an_image
 from mcp import types
 
-from arrt.http.api import LOOK_AGAIN
+from arrt.http.routes.registry import LOOK_AGAIN
 from arrt.library.discovery.images import FoundImage, ImageQuery, ImageSearchFailure
 from arrt.library.registry import ItemId, RegistryCreator, RegistryText, RegistryWork
 from arrt.library.services.look import ANSWER_KEPT_FOR

@@ -433,9 +433,9 @@ def test_a_wall_answered_without_its_state_is_never_read_as_well(ui, services, a
     case was a status reading carrying no entry for the wall, which the cards
     no longer ask for.
     """
-    from arrt.http import api as http_api
+    from arrt.http.routes.walls import _walls
 
-    answer = http_api._walls(services).model_dump()
+    answer = _walls(services).model_dump()
     [entry] = [wall for wall in answer["walls"] if wall["wall_id"] == a_quiet_wall.id]
     del entry["display_state"]
     ui.serve("**/api/walls", answer)

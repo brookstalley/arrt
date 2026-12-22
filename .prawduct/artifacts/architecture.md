@@ -497,7 +497,9 @@ network.
   sides**, which neither side imports: `container.py` wires every service;
   `health.py` states the health panel from Library and Programming readings;
   `works_filter.py` joins the Library's narrowings with Programming's theme
-  members, walls and showings, as sets of opaque ids. The compositions are how
+  members, walls and showings, as sets of opaque ids, and resolves a selection
+  (by id, or a filter less the works unticked) to the works it means, refusing
+  one that names both or neither. The compositions are how
   the thin-binding norm's "a composition both surfaces need lives in a service"
   is met without either role importing the other: they stand on the surfaces'
   side of the seam, with `arrt.http` and `arrt.mcp`, and the seam's rule that

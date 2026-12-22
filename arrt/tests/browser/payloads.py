@@ -20,7 +20,6 @@ nothing the import does not.
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from arrt.http import api as http_api
 from arrt.http.models import (
     AffinityListOut,
     AffinityOut,
@@ -54,6 +53,7 @@ from arrt.http.models import (
     WorkOut,
     WorkPageOut,
 )
+from arrt.http.routes.shapes import source_plugin_out
 from arrt.library.services.discovery import SpendTotal
 from arrt.library.services.quality import Fit
 from arrt.library.services.spending import cost_tier
@@ -615,4 +615,4 @@ def a_searched_source(
         median_latency_seconds=median_latency_seconds,
     )
     health = SourceHealth(reading=reading, last_fault_age_seconds=12.0 if faults else None, searches=tally)
-    return http_api._source_plugin(health).model_dump()
+    return source_plugin_out(health).model_dump()

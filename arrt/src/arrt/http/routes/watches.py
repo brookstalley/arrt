@@ -3,7 +3,8 @@
 from fastapi import APIRouter, Request
 
 from arrt.http.models import CreateWatch, UpdateWatch, WatchListOut, WatchOut
-from arrt.http.routes.common import API_PREFIX, _services
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import services_of as _services
 from arrt.library.services.watches import WatchService
 from arrt.persistence.discovery_records import InitiatedBy, Watch
 

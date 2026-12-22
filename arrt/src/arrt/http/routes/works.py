@@ -1,6 +1,5 @@
 """The routes for works: the listing, one work's detail, identity, archive and restore, its mat, placements and pictures."""
 
-from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -26,11 +25,13 @@ from arrt.http.models import (
     WorkPageOut,
     WorkPlacementsOut,
     WorkSelection,
-    WorksFilter,
 )
-from arrt.http.routes.acquisitions import _acquisition
-from arrt.http.routes.common import API_PREFIX, THUMBNAIL_CACHE_CONTROL, _services
-from arrt.http.routes.shapes import _placement, _work
+from arrt.http.routes.common import API_PREFIX, THUMBNAIL_CACHE_CONTROL
+from arrt.http.routes.common import selected_ids as _selected_ids
+from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.shapes import acquisition_out as _acquisition
+from arrt.http.routes.shapes import placement_out as _placement
+from arrt.http.routes.shapes import work_out as _work
 from arrt.library.acquisition.preparation import MatRequest
 from arrt.library.services.catalogue import FacetGroup, RenditionView
 from arrt.library.services.survey import WorkDossier
@@ -38,7 +39,6 @@ from arrt.persistence.records import HistoryEvent, MatColor, Original, Source, W
 from arrt.programming.display import ThemeCount
 from arrt.services import works_filter
 from arrt.services.container import Services
-from arrt.services.errors import ServiceError
 from arrt.services.works_filter import FilterOption
 
 router = APIRouter(prefix=API_PREFIX)
@@ -135,56 +135,6 @@ def list_works(
 
 def _option(option: FilterOption) -> FacetOptionOut:
     return FacetOptionOut(value=option.value, count=option.count, selected=option.selected, disabled=option.disabled)
-
-
-def _filtered_ids(services: Services, narrowing: WorksFilter) -> Sequence[str]:
-    """Every work `narrowing` selects, in the order its listing shows them.
-
-    Composed exactly as `list_works` composes it (`works_filter.narrowing`), so *Select all*
-    acts on the works the grid beside it is counting.
-    """
-    chosen = {
-        "artist": narrowing.artist,
-        "movement": narrowing.movement,
-        "era": narrowing.era,
-        "subject": narrowing.subject,
-        "medium": narrowing.medium,
-        "palette": narrowing.palette,
-    }
-    facets = {kind: values for kind, values in chosen.items() if values}
-    composed = works_filter.narrowing(
-        services,
-        status=narrowing.status,
-        q=narrowing.q,
-        facets=facets,
-        artist_id=narrowing.artist_id,
-        theme=narrowing.theme,
-        fit=narrowing.fit,
-        not_on_wall=narrowing.not_on_wall,
-        shown=narrowing.shown,
-    )
-    return services.catalogue.matching_ids_in_order(
-        status=narrowing.status,
-        q=narrowing.q,
-        facets=facets,
-        artist_id=narrowing.artist_id,
-        within=composed.within(),
-        sort=narrowing.sort,
-    )
-
-
-def _selected_ids(services: Services, selection: WorkSelection) -> Sequence[str]:
-    """The works a selection means, by id, with the ones it leaves out taken away."""
-    if (selection.artwork_ids is None) == (selection.filter is None):
-        raise ServiceError("Name the works either by their ids or by a filter, and not both.")
-    named: Sequence[str]
-    if selection.artwork_ids is not None:
-        named = selection.artwork_ids
-    else:
-        assert selection.filter is not None  # noqa: S101 -- the check at the top refused ids and filter both unset
-        named = _filtered_ids(services, selection.filter)
-    leaving = set(selection.except_ids)
-    return [artwork_id for artwork_id in dict.fromkeys(named) if artwork_id not in leaving]
 
 
 @router.post("/works/archive")

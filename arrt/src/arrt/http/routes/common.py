@@ -1,8 +1,12 @@
-"""What every route module needs: the services a request reads, the error shape, and the cache policies."""
+"""What every route module needs: the services a request reads, the error shape, the cache policies, and a selection read."""
+
+from collections.abc import Sequence
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+from arrt.http.models import WorkSelection
+from arrt.services import works_filter
 from arrt.services.container import Services
 
 #: The path every route here is mounted under.
@@ -34,7 +38,7 @@ THUMBNAIL_CACHE_CONTROL: str = "private, no-cache"
 PREVIEW_CACHE_CONTROL: str = "private, max-age=86400, immutable"
 
 
-def _services(request: Request) -> Services:
+def services_of(request: Request) -> Services:
     """The services this application was built around.
 
     Read off application state rather than injected per route, because they are
@@ -55,3 +59,34 @@ def service_error_response(message: str, *, not_found: bool = False) -> JSONResp
     is (`app.py`), since only `/api` tells the two apart.
     """
     return JSONResponse(status_code=404 if not_found else 400, content={"error": message})
+
+
+def selected_ids(services: Services, selection: WorkSelection) -> Sequence[str]:
+    """The works a selection body means, by id: unpacked here, resolved and refused by `works_filter.selected_ids`.
+
+    Every act on a selection reads its body through this, so archiving and adding
+    to or taking out of a theme cannot come to read one body as different works.
+    """
+    narrowing = selection.filter
+    chosen = None
+    if narrowing is not None:
+        named = {
+            "artist": narrowing.artist,
+            "movement": narrowing.movement,
+            "era": narrowing.era,
+            "subject": narrowing.subject,
+            "medium": narrowing.medium,
+            "palette": narrowing.palette,
+        }
+        chosen = works_filter.ChosenFilter(
+            status=narrowing.status,
+            q=narrowing.q,
+            facets={kind: values for kind, values in named.items() if values},
+            artist_id=narrowing.artist_id,
+            theme=narrowing.theme,
+            fit=narrowing.fit,
+            not_on_wall=narrowing.not_on_wall,
+            shown=narrowing.shown,
+            sort=narrowing.sort,
+        )
+    return works_filter.selected_ids(services, artwork_ids=selection.artwork_ids, chosen=chosen, except_ids=selection.except_ids)

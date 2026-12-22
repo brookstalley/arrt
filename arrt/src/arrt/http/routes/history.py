@@ -5,7 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 
 from arrt.http.models import HistoryEventOut, HistoryPageOut
-from arrt.http.routes.common import API_PREFIX, _services
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import services_of as _services
 from arrt.library.services.catalogue import DEFAULT_LIST_LIMIT
 from arrt.persistence.records import HistoryEvent
 

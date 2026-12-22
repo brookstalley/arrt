@@ -5,9 +5,10 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 
 from arrt.http.models import ArtistListOut, ArtistOut, ArtistRegistryOut, HeldArtistOut, SetIdentity
-from arrt.http.routes.common import API_PREFIX, _services
-from arrt.http.routes.registry import _artist_registry
-from arrt.http.routes.shapes import _artist
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.shapes import artist_out as _artist
+from arrt.http.routes.shapes import artist_registry_out as _artist_registry
 from arrt.library.services.artists import HeldArtist
 
 router = APIRouter(prefix=API_PREFIX)

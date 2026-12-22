@@ -17,8 +17,10 @@ from arrt.http.models import (
     RetryCause,
     RetryCauseOut,
 )
-from arrt.http.routes.common import API_PREFIX, _services
-from arrt.library.acquisition.queue import AcquisitionState, FailureCause, QueueEntry, QueuePause
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import services_of as _services
+from arrt.http.routes.shapes import acquisition_out as _acquisition
+from arrt.library.acquisition.queue import FailureCause, QueueEntry, QueuePause
 from arrt.library.services.catalogue import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT
 from arrt.services.errors import ServiceError
 
@@ -112,22 +114,6 @@ def retry_failure_cause(request: Request, body: RetryCause) -> RetryCauseOut:
         cause=result.cause,
         retried=result.retried,
         refused=[RefusedRetryOut(reason=reason, works=count) for reason, count in result.refused.items()],
-    )
-
-
-def _acquisition(state: AcquisitionState) -> AcquisitionStateOut:
-    return AcquisitionStateOut(
-        artwork_id=state.artwork_id,
-        phase=str(state.phase),
-        failures=state.failures,
-        detail=state.detail,
-        next_try_at=None if state.next_try_at is None else state.next_try_at.isoformat(),
-        since=None if state.since is None else state.since.isoformat(),
-        condition=state.condition,
-        remedy=state.remedy,
-        outcome=None if state.outcome is None else str(state.outcome),
-        plugin=state.plugin,
-        failed_at=None if state.failed_at is None else state.failed_at.isoformat(),
     )
 
 

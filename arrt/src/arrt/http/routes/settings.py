@@ -3,7 +3,8 @@
 from fastapi import APIRouter, Request
 
 from arrt.http.models import SetSetting, SettingListOut, SettingOut, UnattendedOut
-from arrt.http.routes.common import API_PREFIX, _services
+from arrt.http.routes.common import API_PREFIX
+from arrt.http.routes.common import services_of as _services
 from arrt.library.services.settings import SettingState
 from arrt.library.services.unattended import Standing
 from arrt.persistence.discovery_records import InitiatedBy
