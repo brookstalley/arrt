@@ -16,6 +16,7 @@ behaviour here would make the wrong one right somewhere.
 """
 
 import logging
+import math
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -57,6 +58,31 @@ DECODE_LIMIT_FACTOR: Final[int] = 4
 #: at a reduced DCT scale (`draft`), so reducing one never holds its full size in
 #: memory. MPO is Pillow's name for a JPEG that carries more than one picture.
 REDUCIBLE: Final[frozenset[str]] = frozenset({"JPEG", "MPO"})
+
+
+#: How much larger than the box it will be fitted to an image is decoded before
+#: it is resampled: Pillow's own `reducing_gap` convention. A JPEG decoded at a
+#: reduced DCT scale straight to the fitted size is averaged by the decoder, not
+#: resampled, and a detailed picture aliases; twice the box leaves the resampler
+#: the margin it needs while still decoding at a quarter of the pixels or fewer.
+DRAFT_HEADROOM: Final[int] = 2
+
+
+def draft_with_headroom(image: Image.Image, *, max_edge: int) -> None:
+    """Have a JPEG decode at the smallest DCT scale that still holds twice the box it will be fitted inside `max_edge`.
+
+    The box is the image's own fit, not a square of `max_edge`: a square asks a
+    square image for exactly the fitted size, which leaves no headroom at all.
+    Read from the stored size, before any EXIF rotation, which is the size the
+    decoder scales; a fit inside a square is the same box either way round.
+    A no-op for formats without reduced decoding, and for an image already
+    within twice its box.
+    """
+    width, height = image.size
+    scale = min(1.0, max_edge / max(width, height, 1))
+    image.draft(
+        "RGB", (max(1, math.ceil(width * scale * DRAFT_HEADROOM)), max(1, math.ceil(height * scale * DRAFT_HEADROOM)))
+    )
 
 
 def decode_limit(max_side: int) -> int:
@@ -130,7 +156,7 @@ def encode_downscaled(source: Path | BinaryIO, *, max_edge: int, quality: int) -
         # Decodes at a reduced DCT scale — up to eight times smaller per axis —
         # so a 47-megapixel master never becomes a 47-megapixel bitmap in memory
         # on its way to a few hundred pixels. A no-op for formats without it.
-        image.draft("RGB", (max_edge, max_edge))
+        draft_with_headroom(image, max_edge=max_edge)
         upright = ImageOps.exif_transpose(image) or image
         # CMYK and greyscale scans both appear in museum downloads, and neither
         # saves as a JPEG every client renders the same way.

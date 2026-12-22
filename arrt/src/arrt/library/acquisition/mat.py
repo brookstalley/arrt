@@ -43,7 +43,7 @@ from arrt.library.acquisition.color import (
     scale_lightness,
 )
 from arrt.library.discovery.openrouter import Completion, CostUnknown, ImageAttachment, OpenRouterClient, OpenRouterError
-from arrt.library.services.imaging import reading
+from arrt.library.services.imaging import draft_with_headroom, reading
 from arrt.persistence.records import MatMethod
 
 log = logging.getLogger(__name__)
@@ -401,7 +401,7 @@ class MatEngine:
             # Decodes at a reduced DCT scale where the format allows, so a
             # 47-megapixel master never becomes a 47-megapixel bitmap on the way
             # to a 768-pixel thumbnail on the smallest machine in the deployment.
-            image.draft("RGB", (self._image_max_edge, self._image_max_edge))
+            draft_with_headroom(image, max_edge=self._image_max_edge)
             upright = ImageOps.exif_transpose(image) or image
             frame = upright.convert("RGB")
             frame.thumbnail((self._image_max_edge, self._image_max_edge), Image.Resampling.LANCZOS)
@@ -604,7 +604,7 @@ def dominant_color(image_path: Path) -> tuple[int, int, int]:
     for the failure that forces it.
     """
     with Image.open(image_path) as image:
-        image.draft("RGB", (_FALLBACK_MAX_EDGE, _FALLBACK_MAX_EDGE))
+        draft_with_headroom(image, max_edge=_FALLBACK_MAX_EDGE)
         upright = ImageOps.exif_transpose(image) or image
         frame = upright.convert("RGB")
         frame.thumbnail((_FALLBACK_MAX_EDGE, _FALLBACK_MAX_EDGE), Image.Resampling.LANCZOS)
