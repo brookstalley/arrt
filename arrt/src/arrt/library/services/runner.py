@@ -3,24 +3,21 @@ phases, supplementing what they could not confirm, pricing it, and reporting it.
 
 `DiscoveryService` owns the *records* — the two state machines, the verdicts —
 and `SpendService` the spend rows; both are deliberately synchronous and free of
-any notion of a process.
-This is the concern above it: the thing that decides a run should begin, hands
-phase 1 to an engine, orchestrates phase 2 over `PhaseTwoEngine`, asks a wired
-collection for grounded alternatives when the identity gate refuses, writes what
-came back, and answers "where is it now". The split is the same one the catalogue
-and discovery services already draw. A record layer that also knew about worker
-threads and long-polls would be untestable without both.
+any notion of a process. This is the concern above them: the thing that decides
+a run should begin, hands phase 1 to an engine, orchestrates phase 2 over
+`PhaseTwoEngine`, decides when a wired collection is asked for grounded
+alternatives once the identity gate has refused, prices the run, and answers
+"where is it now". A record layer that also knew about worker threads and
+long-polls would be untestable without both.
 
-**This module is doing more than one thing, and that is recorded rather than
-denied.** Phase 2's provider work sits behind its own collaborator; the
-collection supplement's policy — which artists to ask about, how far to spread
-the answers, what bounds them, how a decline is handled — does not, so it shares
-a class with the worker threads, the wake protocol, pricing and view assembly.
-The seam is meant to widen when a facet compiled by a model arrives, and it
-would widen here. Extracting the supplement into a collaborator
-of its own, taking `(discovery, collection, bound)` and exposing `offer(...)`,
-is tracked rather than done in passing, because it moves code no chunk in flight
-is changing and deserves its own review.
+**Each phase's policy sits behind a collaborator, and this holds the timing.**
+Phase 2's provider work is `PhaseTwoEngine`'s; how a run is supplemented (which
+artists are asked about, how far the answers spread, what bounds them, how a
+decline is handled) is `CollectionSupplement`'s (`library/discovery/supplement.py`).
+This class keeps the worker threads, the wake protocol, the estimates and their tiers,
+pricing and view assembly, and the three guards around the supplement: it runs
+after phase 2, only on a discovery run with a collection wired and a bound above
+zero, and a collection that cannot be browsed costs the run nothing but a log line.
 
 **Discovery must not block.** `start` returns a run handle and the work happens
 behind it, because a call that ran for the length of a discovery run would be
@@ -39,7 +36,7 @@ that the figure a curator authorised is one the run cannot freely exceed.
 import logging
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
@@ -48,13 +45,7 @@ from typing import Final
 
 from arrt.counting import agree, counted, noun
 from arrt.library.acquisition.urls import UrlRefused, check_fetchable
-from arrt.library.discovery.browse import (
-    OFFERED_CONFIDENCE,
-    BrowseQuery,
-    CollectionBrowse,
-    CollectionBrowseFailure,
-    OfferedGroup,
-)
+from arrt.library.discovery.browse import CollectionBrowse, CollectionBrowseFailure
 from arrt.library.discovery.dedup import work_dedup_key
 from arrt.library.discovery.engine import (
     REJECTED_TOLD,
@@ -66,9 +57,10 @@ from arrt.library.discovery.engine import (
     WorkList,
     WorkListRequest,
 )
-from arrt.library.discovery.images import FoundImage, ImageQuery, ImageSearchFailure
+from arrt.library.discovery.images import ImageQuery, ImageSearchFailure
 from arrt.library.discovery.phase_two import JudgedImage, PhaseTwoEngine
 from arrt.library.discovery.pool import NoSourceCanAnswer, SourcesNotAsked
+from arrt.library.discovery.supplement import CollectionSupplement
 from arrt.library.discovery_settings import DiscoverySettings
 from arrt.library.registry import ItemId
 
@@ -349,56 +341,6 @@ def _searchable(run: DiscoveryRun, works: Sequence[CandidateWork]) -> int:
     return sum(1 for work in works if work.provenance is WorkProvenance.PROPOSED)
 
 
-def _round_robin(groups: Sequence[OfferedGroup]) -> Iterator[tuple[FoundImage, OfferedGroup]]:
-    """Every offered work, one artist at a time round the facets, never twice.
-
-    **The spread is the point, not the order within a facet.** One real run's
-    four artists held 51, 12, 5 and 1 offerable works; taking them in any
-    collection-given order would fill the whole allowance with the first artist
-    and turn a supplement for the intent into a supplement for Ellsworth Kelly.
-    Taking one each per pass means a bound of twelve reaches all four.
-
-    Deduplicated by URL because facets overlap: a run naming both "Rembrandt" and
-    "Rembrandt van Rijn" gets two buckets over largely the same works, and the
-    same painting offered twice is two cards for one thing.
-
-    Yields everything rather than stopping at a bound: the caller declines works
-    for reasons only it knows — below the quality minimum, already in the run, suppressed —
-    so a generator that counted its own yields would count the wrong thing.
-    """
-    queues = [list(group.works) for group in groups]
-    seen: set[str] = set()
-    while any(queues):
-        for queue, group in zip(queues, groups, strict=True):
-            while queue:
-                found = queue.pop(0)
-                if found.url in seen:
-                    continue
-                seen.add(found.url)
-                yield found, group
-                break
-
-
-#: Why an offered work is on the card. One sentence, true of the single work it
-#: sits on, and deliberately carrying no number.
-#:
-#: **The facet and its match count are stored as fields now, not written into
-#: here.** They describe the *query*, not this work, and the surface says them
-#: once where that query's works are — `product-brief.md`'s offered-works bullet,
-#: as amended. Composing them per work is what produced the defect:
-#: a 19-work run printed the same thirty-word sentence twelve times, and because
-#: the sentence was built before the per-run bound was applied, it advertised a
-#: holdings total that no view on the page could reconcile with the cards shown.
-#:
-#: **It also stopped denying what the page shows.** The old wording called the
-#: facet "an artist this run named but could not confirm a work for" — true only
-#: under a reading of *confirm* meaning "resolved to a work the collection
-#: holds", while the same page carried that artist's named works badged `not
-#: held`. What the run failed to do was find an *image*; it named the works. The
-#: surface says that now, in those terms, once.
-OFFER_RATIONALE = "Offered by the collection, not proposed by the model."
-
-
 def image_query(title: str, artist: str | None, qid: str | None, *, pages: tuple[str, ...] = ()) -> ImageQuery:
     """The question phase 2 asks the image sources about one work.
 
@@ -480,8 +422,12 @@ class DiscoveryRunner:
         #: own — unlike the phase-2 pair above — because a deployment can sensibly
         #: resolve images without offering adjacent works, while the reverse is
         #: incoherent: there is nothing to supplement until the gate has refused
-        #: something. A run with no collection simply offers nothing.
-        self._collection = collection
+        #: something. A run with no collection simply offers nothing. How a run is
+        #: supplemented is the collaborator's; when, and what a failure costs, is
+        #: this runner's (`_supplement`).
+        self._offers = (
+            None if collection is None else CollectionSupplement(discovery, collection, bound=settings.offered_works_per_run)
+        )
         #: Phase 2, and the picture store its previews are kept in. Optional together: a
         #: deployment without an image provider runs phase 1 and stops, which is
         #: a coherent configuration and the one every phase-1 test uses. What is
@@ -1121,24 +1067,18 @@ class DiscoveryRunner:
         self._close_phase_two(run_id, tally=tally, works=len(works), unasked=unasked, museum=images.museum)
 
     def _supplement(self, run_id: str, previews: PreviewCache) -> None:
-        """Offer works the collection holds by the artists this run could not confirm.
+        """Offer works the collection holds by the artists this run could not confirm (`CollectionSupplement`).
 
-        **After the gate, never instead of it.** Every proposed work has already
-        been searched and judged by the time this runs, so nothing here can become
-        the route by which a named work gets its image — the browse is not told
-        which work failed and has nothing to attach an image to.
-
-        **The facets are the artists of the works that came back unresolved**, not
-        every artist the run named. A work that resolved needs no supplement, and
-        offering more of its artist would pad a successful run rather than answer
-        a failed one.
+        **After the gate, never instead of it.** Called once phase 2 has searched
+        and judged every proposed work, so nothing the supplement offers can
+        become the route by which a named work gets its image.
 
         Failure is swallowed to a log on purpose. A supplement is an extra, and a
         collection that could not be browsed must not take down a run that
         resolved works perfectly well — the opposite of phase 2, where being
         unable to reach the provider is the whole answer for that work.
         """
-        if self._collection is None or self._settings.offered_works_per_run <= 0:
+        if self._offers is None or self._settings.offered_works_per_run <= 0:
             # Said out loud, because silence here is indistinguishable from the two
             # outcomes that mean something entirely different: a collection that held
             # nothing, and one whose every candidate was declined. All three read as
@@ -1148,7 +1088,7 @@ class DiscoveryRunner:
                 "the offered-works supplement is off for this run; nothing will be offered",
                 extra={
                     "event": "browse.supplement_off",
-                    "reason": "no_collection" if self._collection is None else "offered_works_per_run_zero",
+                    "reason": "no_collection" if self._offers is None else "offered_works_per_run_zero",
                 },
             )
             return
@@ -1162,112 +1102,13 @@ class DiscoveryRunner:
             # refusal and the curator would be told the Get broke.
             return
         try:
-            self._offer_from_collection(run_id, previews)
+            self._offers.offer(run_id, previews)
         except CollectionBrowseFailure as exc:
             log.warning(
                 "could not browse the collection for adjacent works; the run keeps what it resolved: %s",
                 exc,
                 extra={"event": "browse.unreachable"},
             )
-
-    def _offer_from_collection(self, run_id: str, previews: PreviewCache) -> None:
-        """Browse for each unconfirmed artist, then record an even spread of what came back."""
-        assert self._collection is not None  # noqa: S101 -- guarded by the caller, narrowing for the reader
-        bound = self._settings.offered_works_per_run
-        artists = self._artists_needing_a_supplement(run_id)
-        if not artists:
-            return
-        groups = self._collection.browse([BrowseQuery(artist=artist) for artist in artists], per_query=bound)
-        offered = 0
-        for found, group in _round_robin(groups):
-            if offered >= bound:
-                break
-            if self._offer_one(run_id, found, group, previews):
-                offered += 1
-        log.info(
-            "offered works the collection holds for artists this run could not confirm",
-            extra={
-                "event": "browse.offered",
-                "artists_asked": len(artists),
-                "works_offered": offered,
-                "collection_holds": sum(group.matched for group in groups),
-            },
-        )
-
-    def _artists_needing_a_supplement(self, run_id: str) -> Sequence[str]:
-        """Each distinct artist whose work this run failed to confirm, once.
-
-        Distinct because two unresolved works by one artist are one question to
-        the collection, and asking twice would spend a facet of the bound on a
-        duplicate. Ordered by first appearance rather than sorted, so the spread
-        below is stable and a run's offer does not reshuffle for a reason nobody
-        can see.
-        """
-        seen: dict[str, None] = {}
-        for work in self._discovery.list_candidate_works(run_id):
-            if work.resolution_status is ResolutionStatus.UNRESOLVED and work.proposed_artist:
-                seen.setdefault(work.proposed_artist, None)
-        return tuple(seen)
-
-    def _offer_one(self, run_id: str, found: FoundImage, group: OfferedGroup, previews: PreviewCache) -> bool:
-        """Record one offered work and the instance that is it. `False` if it was declined."""
-        if not self._discovery.meets_quality_minimum(width=found.estimated_width, height=found.estimated_height):
-            # Journalled like the other two declines, and for a stronger reason
-            # than symmetry: this is the systemic one. A single wrong minimum
-            # makes every browse result fall below it, and the
-            # supplement then offers nothing for ever while reporting only
-            # `works_offered: 0` — a silence indistinguishable from a collection
-            # that holds nothing.
-            log.info(
-                "not offering a work below the quality minimum",
-                extra={
-                    "event": "browse.below_floor",
-                    "work_title": found.title,
-                    "artist": group.query.artist,
-                    "estimated_width": found.estimated_width,
-                    "estimated_height": found.estimated_height,
-                },
-            )
-            return False
-        work = self._discovery.offer_work(
-            run_id=run_id,
-            title=found.title,
-            artist=found.artist,
-            rationale=OFFER_RATIONALE,
-            # The run's spelling of the artist, not the collection's: it is what
-            # the curator asked about and what groups the offer on the review
-            # surface. The work carries the collection's own attribution
-            # separately, verbatim, which `product-brief.md` requires.
-            offered_for_artist=group.query.artist,
-            offered_artist_matched=group.matched,
-            offered_by=found.provider,
-        )
-        if work is None:
-            return False
-        self._discovery.record_image(
-            candidate_work_id=work.id,
-            url=found.url,
-            provider=found.provider,
-            source_class=found.source_class,
-            acquisition_method=found.acquisition_method,
-            # The collection identified this image as this work: the record and
-            # the picture are one row in its own catalogue. That is not the
-            # textual title/artist comparison phase 2 makes against a work someone
-            # else named, so it is not scored as one — there is no near-match
-            # question to answer when the answer is the question.
-            confidence=OFFERED_CONFIDENCE,
-            preview_url=found.preview_url,
-            preview_path=previews.store(found.provider, found.url, found.preview_url) if found.preview_url else None,
-            estimated_width=found.estimated_width,
-            estimated_height=found.estimated_height,
-            rights_status=found.rights_status,
-            selection_rationale="The collection's own record for this work.",
-        )
-        # Derived, not asserted: the same call phase 2 closes a work with, so an
-        # offered work's status comes from the rows it holds rather than from
-        # this path's confidence that it wrote one.
-        self._discovery.record_resolution(work.id)
-        return True
 
     def _fetchable_citations(self, run_id: str) -> tuple[str, ...]:
         """The pages a run's search read that may reach a finder, in the search's order.

@@ -297,8 +297,8 @@ MUSEUM_MODULES = "library/sources/"
 
 #: One sentence at a time: (module, the start of its text) to why it may say what the words refuse.
 OUTSIDE_SENTENCES: dict[tuple[str, str], str] = {
-    ("library/services/runner.py", "Offered by the collection"): "the collection a run browsed is a museum's",
-    ("library/services/runner.py", "The collection's own record"): "the collection a run browsed is a museum's",
+    ("library/discovery/supplement.py", "Offered by the collection"): "the collection a run browsed is a museum's",
+    ("library/discovery/supplement.py", "The collection's own record"): "the collection a run browsed is a museum's",
     (
         "library/sources/plugin.py",
         "A plugin's parts need a finder",

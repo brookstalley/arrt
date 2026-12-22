@@ -785,6 +785,16 @@ network.
   two classes over the same museum, wired independently from the same
   identifier.
 
+  **What a run does with a browse is policy above the seam, beside phase 2's.**
+  `CollectionSupplement` (`library/discovery/supplement.py`) decides which
+  artists are asked about (those of the works phase 2 left unresolved, each
+  once), spreads the answers round the artists, bounds them per run, and declines
+  a work below the quality minimum, already in the run or rejected before.
+  `DiscoveryRunner` holds it and decides only *when*: after phase 2, on a
+  discovery run, with a collection wired and a bound above zero, and a
+  collection that cannot be browsed costs the run a log line, never the run. It
+  is tested without a runner (`test_collection_supplement.py`).
+
   **What is deliberately *not* behind it: the judgement.** A provider reports
   what its collection holds; whether any of it is the work that was asked for is
   decided above the seam, in `library/discovery/phase_two.py`, so two providers cannot
