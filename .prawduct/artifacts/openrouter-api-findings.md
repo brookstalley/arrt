@@ -1026,6 +1026,20 @@ costing more than its bound is reported as a finding about the product's
 estimate, since that estimate is what a curator authorises a run against.
 The command is in `docs/testing.md` § The live suites.
 
+**Mat colour** (`arrt/tools/mat_models.py`, by hand, on the machine holding the
+masters). Each master the catalogue holds that `all.json` gives a 2024 mat for,
+paired by `mat_masters.py`'s own pairing, goes through the product's `MatEngine`
+(its prompt, schema, floor and one retry) with the model named, for each round.
+Per model it reports, in the bar's order, how many colours were the model's own
+rather than the fallback's, how many mats were lighter than the work (the
+median L* of the work's pixels), then lighter than the 2024 mat and over
+`REQUIREMENT_MAX_LIGHTNESS`, and the cost. It is held to an amount by the same
+switch and ledger. Its bound is loose because each choice is priced at two
+calls (the floor's retry) at the full 8,000-token reservation: about **$10 for
+five models, 41 masters and two rounds**, against an expected spend under $1
+(the default measured $0.00006 a call). An amount of $2 authorised ends the run
+early only if its spend nears $2.
+
 ## Re-verification
 
 Prices and endpoint shapes both move, so **this file is no longer the durable
