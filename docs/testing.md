@@ -74,7 +74,7 @@ so no test draws at test time. A size with no file is refused with the command t
 (`cd arrt && uv run python tests/large_corpus.py <size>`); `TestTheFrozenFiles` in `test_large_corpus.py` holds each file to
 its generator, so a table edited without a rebuild fails by name. **The schedule's property tests** are marked
 `uncacheable`: hypothesis reads the clock and draws its own numbers, and the search is the point.
-**The causes declared expected** (a process is the test's subject, or git's index is) are in
+**The causes declared expected** (a process is the test's subject, or git's view of the checkout is) are in
 `.testament.toml`, each with its reason.
 
 ### The shared fixtures' clock and ids
@@ -136,7 +136,10 @@ pool).
 `tests/preferences/`, where this repo's artifact-versus-code contracts
 live — the Library/Programming seam, the norm index, deployment values, and the
 screen tables — and the repository-wide scans, which cover every project its
-tracked `pyproject.toml` files name. Agreements with Arrt Player (the
+`pyproject.toml` files name. The scans read one listing of the checkout
+(`checkout_files` in `tests/repository.py`): every tracked file and every untracked
+one git does not ignore, because the next `git add` commits a file nobody staged
+and CI then checks it. Agreements with Arrt Player (the
 heartbeat, the timing, the label corpus) are held by each side's own suite
 against the contract package, never by a test that reads both. The screen tables
 span two homes by design: `test_screen_tables.py` reads
