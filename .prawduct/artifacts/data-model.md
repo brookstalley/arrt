@@ -2104,6 +2104,15 @@ selected. Produced by phase 2.
 > role in a parenthesis ("Ambroise Vollard (publisher)") is read whole. The stored
 > key stays the whole credit's.
 >
+> **The same name in another order is accepted below an exact name**, at 0.75
+> (`phase_two.REORDERED_NAME`): the Art Institute files "Funasaka Yoshisuke" for
+> the Library's "Yoshisuke Funasaka", and a comma form ("Holbein, Hans") arrives
+> as a bare reversal. Two painters can be token-anagrams ("Wang Li", "Li Wang"),
+> so an exact match from another record always outranks a reorder, a reorder
+> that Wikidata records as one creator's two names on the item's page is kept at
+> full confidence, and `work_dedup_key` stays ordered: a rejection never
+> suppresses the other painter's work.
+>
 > Nothing that fails the comparison is recorded at all: a near-match kept at low confidence is still selected the moment nothing
 > better exists, which is precisely the case a work no museum holds produces, so
 > the only safe representation of "this is a different painting" is absence.

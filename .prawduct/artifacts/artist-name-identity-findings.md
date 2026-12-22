@@ -176,5 +176,10 @@ The rule leaves these refused, by design, for later work:
   the plain name with no alias needed. `Lord`, lowercase letters, a name all in
   capitals, and an honour that would leave fewer than two tokens stay in the key,
   and so stay refused. Generations (`Willem van de Velde II`) are untouched.
-- **Token order** (#79): untouched. The name comparison stays ordered, so it
-  only accepts a reversed name that Wikidata itself records.
+- **Token order** is no longer among them, at lower confidence: the phase-2
+  comparison accepts the asked name's tokens in another order
+  (`dedup.same_tokens_reordered`) at 0.75, below an exact name, so "Funasaka
+  Yoshisuke" is the Library's "Yoshisuke Funasaka" on a title match. Where
+  Wikidata records both orders as the item's creator's names, on the item's own
+  page, it is kept at full confidence. The stored key stays ordered, so
+  suppression never merges two painters whose names are token-anagrams.

@@ -17,7 +17,14 @@ import pytest
 from fakes import FakeRegistry
 
 from arrt.library.discovery.images import FoundImage, ImageQuery, ImageSearchFailure
-from arrt.library.discovery.phase_two import CONFIDENT, TITLE_ONLY, UNATTRIBUTED_RECORD, JudgedImage, PhaseTwoEngine
+from arrt.library.discovery.phase_two import (
+    CONFIDENT,
+    REORDERED_NAME,
+    TITLE_ONLY,
+    UNATTRIBUTED_RECORD,
+    JudgedImage,
+    PhaseTwoEngine,
+)
 from arrt.library.discovery.pool import ImageSourcePool
 from arrt.library.registry import RegistryUnavailable
 from arrt.library.services.quality import PRESENTATION_MASTER_LONG_EDGE_PX, Fit, QualityProfile
@@ -912,6 +919,66 @@ def test_a_shared_family_name_is_one_persons_only_where_wikidata_records_the_cre
     )
 
     assert bool(resolution.instances) is accepted
+
+
+@pytest.mark.parametrize(
+    ("held", "asked"),
+    [
+        # The Art Institute files Japanese names family-name-first; the model wrote it given-name-first.
+        ("Funasaka Yoshisuke", "Yoshisuke Funasaka"),
+        # The comma form arrives as a bare reversal once punctuation is dropped.
+        ("Holbein, Hans", "Hans Holbein"),
+        ("Ayres, Gillian, CBE RA", "Gillian Ayres"),
+        # A maker of a several-maker credit, in the other order.
+        ("Funasaka Yoshisuke and Jane Doe", "Yoshisuke Funasaka"),
+    ],
+)
+def test_the_artists_name_in_another_order_is_accepted_below_an_exact_match(held, asked):
+    """Two painters can be token-anagrams of each other ("Wang Li", "Li Wang"), so a reorder never ties with an exact name."""
+    (entry,) = resolve(an_instance("Black night-Ginza", artist=held), title="Black night-Ginza", artist=asked)
+
+    assert entry.confidence == REORDERED_NAME
+    assert REORDERED_NAME < CONFIDENT
+    assert "matching the requested title, by the requested artist with the name written in another order" in entry.rationale
+
+
+def test_an_exact_name_from_another_record_outranks_a_reordered_one():
+    reordered = an_instance("Black night-Ginza", artist="Funasaka Yoshisuke", width=9000, height=9000)
+    exact = an_instance("Black night-Ginza (1930)", artist="Yoshisuke Funasaka", width=3000, height=3000)
+
+    judged = resolve(reordered, exact, title="Black night-Ginza", artist="Yoshisuke Funasaka")
+
+    assert [entry.found.artist for entry in judged] == ["Yoshisuke Funasaka", "Funasaka Yoshisuke"]
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        # A token more or a token fewer is another name, not another order.
+        "Funasaka Yoshisuke II",
+        "Funasaka",
+        # A copy stays refused in any order.
+        "Funasaka Yoshisuke (after)",
+        "Jane Doe after Funasaka Yoshisuke",
+    ],
+)
+def test_a_name_that_is_not_the_same_tokens_is_still_refused(held):
+    assert refusals(an_instance("Black night-Ginza", artist=held), title="Black night-Ginza", artist="Yoshisuke Funasaka") == {
+        UnresolvedReason.IDENTITY_REFUSED
+    }
+
+
+def test_a_reordered_name_wikidata_records_for_the_creator_on_the_items_page_is_kept_confident():
+    """Where Wikidata records both orders as one person's names, the item vouches for more than the tokens do."""
+    registry = FakeRegistry(
+        pages={"Q19884054": [MOMA_PAGE]}, names={"Q19884054": {"Q1": {"Yoshisuke Funasaka", "Funasaka Yoshisuke"}}}
+    )
+    (entry,) = linked_resolution(
+        a_moma_page(LONG_TITLE, artist="Funasaka Yoshisuke"), registry=registry, artist="Yoshisuke Funasaka"
+    ).instances
+
+    assert entry.confidence == CONFIDENT
+    assert "under another name Wikidata records for them" in entry.rationale
 
 
 def test_names_wikidata_could_not_be_asked_refuse_and_say_so(caplog):

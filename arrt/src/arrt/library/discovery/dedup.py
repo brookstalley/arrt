@@ -481,6 +481,18 @@ def credited_makers(credit: str) -> tuple[str, ...]:
     return keys
 
 
+def same_tokens_reordered(first: str, second: str) -> bool:
+    """Whether two artist keys hold the same tokens, in another order.
+
+    The Art Institute files a Japanese name family-name-first ("Funasaka
+    Yoshisuke") where a model writes it given-name-first, and a holder's comma
+    form ("Holbein, Hans") keys as a bare reversal once punctuation is dropped.
+    For the phase-2 comparison only, below an exact match: two painters can be
+    token-anagrams of each other, so the stored key stays ordered.
+    """
+    return bool(first) and first != second and sorted(first.split()) == sorted(second.split())
+
+
 def _carries_a_qualifier(credit: str) -> bool:
     """Whether an attribution qualifier begins the credit, any part of it, or any parenthesis in it."""
     pieces = [*_MAKER_SEPARATOR.split(credit), *re.findall(r"\(([^()]*)\)", credit)]
@@ -502,6 +514,15 @@ def work_dedup_key(*, title: str, artist: str | None = None) -> str:
     Composed from the two halves above rather than deriving its own, so a caller
     comparing halves and a caller comparing keys can never come to disagree about
     what makes two works the same one.
+
+    **The phase-2 comparison is deliberately looser than this key.** It also
+    accepts the artist's name with its tokens in another order
+    (`same_tokens_reordered`) and the artist as one of the makers a holder's
+    credit names (`credited_makers`), neither of which this key does. A match
+    there is one image offered to a curator, below an exact match, and can be
+    turned down. This key is what suppression reads, and a key that took "Wang
+    Li" for "Li Wang" would let a rejection of one painter silently withhold the
+    other's work, which nobody would ever see.
     """
     return f"{(artist_key(artist) if artist is not None else '') or _NO_ARTIST}{_SEPARATOR}{title_key(title)}"
 

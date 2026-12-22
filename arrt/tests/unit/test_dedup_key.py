@@ -399,6 +399,16 @@ def test_a_credit_a_split_would_misread_is_read_whole(credit):
     assert credited_makers(credit) == ()
 
 
+def test_a_name_in_another_order_keys_apart_so_suppression_never_merges_two_painters():
+    """Phase 2 accepts a reordered name below an exact one; the stored identity stays ordered.
+
+    "Wang Li" and "Li Wang" can be two painters. A key that sorted its tokens
+    would let a rejection of one silently withhold the other's work.
+    """
+    assert work_dedup_key(title="Landscape", artist="Wang Li") != work_dedup_key(title="Landscape", artist="Li Wang")
+    assert artist_key("Funasaka Yoshisuke") == "funasaka yoshisuke"
+
+
 def test_reading_a_credit_leaves_its_key_alone():
     """The makers are for the comparison: the stored identity is the whole credit's."""
     assert artist_key("Robert Havell after John James Audubon") == "robert havell after john james audubon"
