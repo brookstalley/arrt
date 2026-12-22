@@ -728,6 +728,20 @@ different route next time; a non-deterministic check on a schedule either flakes
 or gets loosened until it asserts nothing. It measures, and the contract level
 gates. Run it by hand before shipping a tool-surface change — nothing else will.
 
+**The discovery evaluation is `llm_eval` too, and it refuses to spend unless told
+how much** (`arrt/tests/eval/test_discovery_models.py`): each of nineteen corpus
+intents on the discovery default (three times) and five candidates (once), 152
+runs. It prints its bound before the first call, $3.09 at the prices
+`arrt/tools/eval_spend.py` records, and sends nothing unless
+`ART_EVAL_SPEND_USD` names the most it may spend; a smaller amount ends it early.
+It reaches Wikidata, free, to resolve what was proposed. Re-read the prices from
+OpenRouter's model list first; the results go in `openrouter-api-findings.md`.
+
+```sh
+cd arrt && ART_EVAL_SPEND_USD=3.10 ART_EVAL_RECORD=/tmp/discovery-eval.jsonl \
+  uv run pytest tests/eval/test_discovery_models.py -m llm_eval -n0   # SPENDS UP TO $3.10
+```
+
 **Every one of these tests skips itself when its dependency is missing**, which
 is right locally and a trap in CI, where a green run that made no request looks
 identical to a passing one. `.github/scripts/assert_tests_ran.py` is what closes

@@ -8,11 +8,12 @@ the library, measures memory instead, and the run still looks like a success. So
 the leak has to be caught statically: nothing about a discovery run reveals it.
 
 **What this enforces, and what it does not.** It reads every text file under
-`arrt/src` and the 2024 library seed (`all.json`). It cannot see the live
-library on a deployment, which grows with every acceptance, nor anything a run
-is told at runtime; an artist accepted into the library leaves the held-out list
-by hand. Tests under `arrt/tests` are not scanned: a fixture does not reach a
-model.
+`arrt/src`, the 2024 library seed (`all.json`), and the discovery evaluation's
+intent set (`arrt/tests/eval/discovery.py`), whose intents are sent to phase 1
+as a curator's would be. It cannot see the live library on a deployment, which
+grows with every acceptance, nor anything a run is told at runtime; an artist
+accepted into the library leaves the held-out list by hand. Other tests under
+`arrt/tests` are not scanned: a fixture does not reach a model.
 
 **Names come from the artifact's own tables**, so an artist added to the list is
 checked without touching this file, and a table this cannot find fails by name
@@ -31,6 +32,8 @@ REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 ARTIFACT = REPOSITORY_ROOT / ".prawduct" / "artifacts" / "procurement-corpus.md"
 SERVER_SOURCE = REPOSITORY_ROOT / "arrt" / "src"
 LIBRARY_SEED = REPOSITORY_ROOT / "all.json"
+#: Files outside the server whose text discovery is shown: the paid evaluation's intents.
+DISCOVERY_PROMPTS = (REPOSITORY_ROOT / "arrt" / "tests" / "eval" / "discovery.py",)
 
 #: The tables whose first column is a held-out artist.
 HELD_OUT_TABLES = ("### B1 — established", "### B2 — living, gallery-represented and emerging")
@@ -87,7 +90,7 @@ def _pattern(form: str) -> re.Pattern[str]:
 @functools.cache
 def _server_texts() -> dict[str, str]:
     texts: dict[str, str] = {}
-    for path in sorted(SERVER_SOURCE.rglob("*")):
+    for path in [*sorted(SERVER_SOURCE.rglob("*")), *DISCOVERY_PROMPTS]:
         if not path.is_file() or "__pycache__" in path.parts:
             continue
         try:
@@ -119,6 +122,8 @@ def _library_artists() -> frozenset[str]:
 def test_the_held_out_list_and_what_it_is_checked_against_exist():
     assert held_out_names(), "no held-out names were read"
     assert _server_texts(), f"nothing readable under {SERVER_SOURCE}"
+    for path in DISCOVERY_PROMPTS:
+        assert str(path.relative_to(REPOSITORY_ROOT)) in _server_texts(), f"{path} is not there to be read"
     assert _library_artists(), f"no artists read from {LIBRARY_SEED}"
 
 
