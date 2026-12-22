@@ -789,6 +789,35 @@ Measured for the registry work page's *Size* and picture size
 - **Commons' `imageinfo` with `iiprop=size|mime`** gives a file's pixels: *Rhythms*'
   file is 2,081 × 2,668, `image/jpeg`. The live suite holds both.
 
+## A work's year (2026-12-22)
+
+The inception year (`P571`) decides a work's century, puts it in a period's
+list and is shown on the Work, Artist and Topic pages, so the client checks it
+against the calendar and its makers' lives before handing it on
+(`plausible_year`; `procurement-corpus.md` § Gaps, 4). Built, not measured: none
+of the queries below has been timed against the live service since the change.
+
+- **Where the lives come from.** Each query that reads a year asks, in the same
+  query, for the years of birth (`P569`) and death (`P570`) of the work's makers
+  (`P170`), the earliest birth and the latest death: the Artist page's two works
+  lists and the Work page's query aggregate them per work (the Work page's in a
+  one-row subquery, so its combinations do not multiply), a topic's works ask
+  them over the ranked works only, after the slow ranking, and `topics_of` asks
+  them as two more `UNION` branches and judges each century in Python. The
+  century is still chosen in SPARQL, which now also returns the year that chose
+  it. A period's range over the inception index is unchanged.
+- **Only a life known to the year counts.** The lives are read through the
+  statement's value (`p:`/`psv:`) for its `wikibase:timePrecision`, and a date
+  known only to its decade or century is left out: Wikidata stores one as a
+  single year of it, which can stand decades from the real date. Every rank is
+  read, which can only make the earliest birth earlier and the latest death
+  later, so a second value never refuses a year the best one would allow.
+- **What it does not catch.** A wrong year inside a maker's life (corpus row
+  46). An inception known only to its century is stored as one year of that
+  century too, and it is not read for precision: such a year more than 50 years
+  after its maker's death reads as unknown, though its century may have been
+  right.
+
 ## Reproducing
 
 The probes were scratch scripts, not product code: a SPARQL helper with the

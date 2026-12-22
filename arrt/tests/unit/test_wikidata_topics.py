@@ -378,6 +378,91 @@ def test_an_unknown_subject_and_an_item_not_asked_about_are_left_out():
     assert {qid: [ref.label for ref in refs] for qid, refs in found.works.items()} == {"Q1": ["kept"]}
 
 
+def _uri(qid):
+    return {"type": "uri", "value": f"http://www.wikidata.org/entity/{qid}"}
+
+
+def _century(item, qid, label, year):
+    return {"item": _uri(item), "period": _uri(qid), "periodLabel": {"value": label}, "year": {"value": str(year)}}
+
+
+def _born(item, year):
+    return {"item": _uri(item), "bornYear": {"value": str(year)}}
+
+
+def _died(item, year):
+    return {"item": _uri(item), "diedYear": {"value": str(year)}}
+
+
+def test_an_implausible_year_sets_no_century_and_leaves_the_works_other_topics():
+    """After today (the suite's clock is in 2026), before its maker's birth, sixty years after their death: no century."""
+    rows = [
+        _century("Q1", "Q6939", "21st century", 2031),
+        {"item": _uri("Q1"), "subject": _uri("Q1311"), "subjectLabel": {"value": "winter"}},
+        _century("Q2", "Q6955", "19th century", 1850),
+        _born("Q2", 1900),
+        _century("Q3", "Q6927", "20th century", 1960),
+        _born("Q3", 1840),
+        _died("Q3", 1900),
+    ]
+
+    found = _answering(rows).topics_of(["Q1", "Q2", "Q3"], [])
+
+    assert {qid: [ref.label for ref in refs] for qid, refs in found.works.items()} == {"Q1": ["winter"]}
+
+
+def test_a_century_is_believed_against_the_earliest_makers_birth_and_the_latest_makers_death():
+    """Two makers: a year before the younger's birth, or long after the elder's death, is still inside one of their lives."""
+    rows = [
+        _century("Q4", "Q6955", "19th century", 1850),
+        _born("Q4", 1900),
+        _born("Q4", 1840),
+        _century("Q5", "Q6927", "20th century", 1960),
+        _died("Q5", 1900),
+        _died("Q5", 1950),
+        # Two inceptions: the believed one keeps its century, the other's goes.
+        _century("Q6", "Q7016", "17th century", 1650),
+        _century("Q6", "Q6927", "20th century", 1990),
+        _born("Q6", 1600),
+        _died("Q6", 1660),
+    ]
+
+    found = _answering(rows).topics_of(["Q4", "Q5", "Q6"], [])
+
+    assert {qid: [ref.label for ref in refs] for qid, refs in found.works.items()} == {
+        "Q4": ["19th century"],
+        "Q5": ["20th century"],
+        "Q6": ["17th century"],
+    }
+
+
+def _ranked(qid, year, **lives):
+    return {
+        "work": _uri(qid),
+        "workLabel": {"value": qid},
+        "links": {"value": "5"},
+        "year": {"value": str(year)},
+        **{name: {"value": str(value)} for name, value in lives.items()},
+    }
+
+
+def test_a_periods_list_leaves_out_a_work_whose_year_is_not_believed():
+    """Found by an inception sixty years after its maker died, it is not of the period at all."""
+    ranked = [_ranked("Q1", 1560, bornYear=1500, diedYear=1570), _ranked("Q2", 1590, bornYear=1450, diedYear=1530)]
+
+    works = _answering(ranked, []).topic_works(_topic("Q7017", TopicKind.PERIOD, start=1501, end=1600), limit=50)
+
+    assert [(work.qid, work.year) for work in works] == [("Q1", 1560)]
+
+
+def test_any_other_topics_work_with_an_implausible_year_is_listed_with_no_year_from_the_first_stage():
+    ranked = [_ranked("Q1", 1560, bornYear=1500, diedYear=1570), _ranked("Q2", 2031)]
+
+    stages = list(_answering(ranked, []).topic_works_in_stages(_topic("Q1311", TopicKind.SUBJECT), limit=50))
+
+    assert [[(work.qid, work.year) for work in stage.works] for stage in stages] == [[("Q1", 1560), ("Q2", None)]] * 2
+
+
 @pytest.mark.parametrize(
     "call",
     [
