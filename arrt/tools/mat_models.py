@@ -81,6 +81,16 @@ def choice_bound_usd(model: str) -> Decimal:
     return CALLS_PER_CHOICE * price.call_usd(input_tokens=CALL_INPUT_TOKENS, output_tokens=DEFAULT_MAT_MAX_OUTPUT_TOKENS)
 
 
+def counted_usd(model: str, choice: MatChoice) -> Decimal:
+    """What the ledger counts for a choice: its cost, and a call's whole bound for each call that never said its cost.
+
+    A call sent and not costed may have been billed, so counting it as free
+    would let the run pass the amount authorised.
+    """
+    call_bound = choice_bound_usd(model) / CALLS_PER_CHOICE
+    return choice.cost_usd + choice.unknown_cost_calls * call_bound
+
+
 def run_bound_usd(models: Sequence[str], works: int, rounds: int) -> Decimal:
     return sum((choice_bound_usd(model) * works * rounds for model in models), Decimal(0))
 
@@ -165,7 +175,7 @@ def measure(
                 if (refusal := ledger.refusal(bound)) is not None:
                     return judged, f"stopped before {model}, round {round_}, {pair[0]!r}: {refusal}"
                 choice = engine.choose(pair[1])
-                ledger.add(choice.cost_usd)
+                ledger.add(counted_usd(model, choice))
                 judged.append(judge(model, round_, pair, choice))
         say(f"  {model}: {sum(1 for entry in judged if entry.model == model)} choices")
     return judged, None
@@ -195,7 +205,7 @@ def report(judged: Sequence[Judged], say: Callable[[str], None]) -> None:
 
 def _say(line: str) -> None:
     """The report, which is this tool's output."""
-    print(line)
+    print(line, flush=True)
 
 
 def main() -> int:

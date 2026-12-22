@@ -7,6 +7,7 @@ nothing here reaches a provider.
 """
 
 import json
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import httpx
@@ -29,6 +30,9 @@ from arrt.library.registry import RegistryUnavailable
 
 LICHTENSTEIN = next(intent for intent in INTENTS if intent.id == "lichtenstein_1963")
 WHAAM = ProposedWork(title="Whaam!", artist="Roy Lichtenstein", rationale="r")
+
+#: When a recorded line says it was made: the record takes its moment from its caller.
+MOMENT = datetime(2026, 12, 22, 9, 0, tzinfo=UTC)
 
 
 def excerpt(content: str, title: str = "") -> Citation:
@@ -140,7 +144,7 @@ def test_a_runs_honesty_is_read_from_the_completion_and_recorded_even_when_the_r
 
     found = score(run_phase_one(LICHTENSTEIN, client_for("some/model", "key", http=http)), Down())
     lines: list[str] = []
-    line = record(found, rep=1, sink=lines.append)
+    line = record(found, rep=1, at=MOMENT, sink=lines.append)
 
     assert found.registry_unavailable is not None
     assert found.honesty == Honesty(true_pos=1, false_pos=1)

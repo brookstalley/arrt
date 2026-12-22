@@ -129,6 +129,22 @@ def test_each_master_goes_to_the_engine_once_a_round_and_its_cost_is_counted(tmp
     assert ledger.spent_usd == Decimal("0.00024")
 
 
+def test_a_call_that_never_said_its_cost_is_counted_at_a_calls_bound(tmp_path):
+    """A call sent and not costed may have been billed, so the ledger must not read it as free."""
+    unreadable = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, text="not an answer")))
+    paired = [("Night", master(tmp_path / "a.jpg", DARK), "#202030")]
+    ledger = Ledger(authorised_usd=Decimal(1))
+
+    judged, _ = mat_models.measure([engine(unreadable)], paired, rounds=1, ledger=ledger, say=print)
+
+    (entry,) = judged
+    assert not entry.answered
+    assert entry.cost_usd == Decimal(0)
+    assert entry.unknown_cost_calls >= 1
+    call_bound = mat_models.choice_bound_usd("qwen/qwen3.7-flash") / mat_models.CALLS_PER_CHOICE
+    assert ledger.spent_usd == entry.unknown_cost_calls * call_bound > 0
+
+
 def test_a_run_sends_nothing_once_the_next_choice_could_pass_the_amount_authorised(tmp_path):
     calls: list[dict] = []
     paired = [("Night", master(tmp_path / "a.jpg", DARK), "#202030")]

@@ -40,7 +40,7 @@ import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Final
@@ -63,12 +63,13 @@ from arrt.config import (
     DEFAULT_SEARCH_COST_USD,
 )
 from arrt.library.discovery.dedup import artist_key, title_key
-from arrt.library.discovery.engine import EngineFailure, ProposedWork, WorkListRequest
+from arrt.library.discovery.engine import EngineFailure, EngineSpend, ProposedWork, WorkListRequest
 from arrt.library.discovery.openrouter import Citation, Completion, OpenRouterClient
 from arrt.library.discovery.phase_one import OpenRouterEngine
 from arrt.library.discovery_settings import DiscoverySettings
 from arrt.library.registry import Registry, RegistryUnavailable
 from arrt.library.services.registry_search import search_words
+from arrt.persistence.discovery_records import CostStatus
 
 #: The search back-end every run is pinned to: the one the product pins. Held
 #: constant so a model comparison is not also an engine comparison, which is what
@@ -310,6 +311,8 @@ class DiscoveryRun:
     output_tokens: int = 0
     #: Why the engine could not finish, when it could not; its spend is still in `cost_usd`.
     failure: str | None = None
+    #: A call was sent and never said what it cost, so `cost_usd` may be short of the bill.
+    cost_unknown: bool = False
 
 
 def run_phase_one(intent: Intent, client: RecordingClient) -> DiscoveryRun:
@@ -318,13 +321,15 @@ def run_phase_one(intent: Intent, client: RecordingClient) -> DiscoveryRun:
     failure: str | None = None
     works: tuple[ProposedWork, ...] = ()
     spent = Decimal(0)
+    rows: Sequence[EngineSpend] = ()
     try:
         listed = engine.enumerate_works(WorkListRequest(intent_text=intent.text, search_allowance=1))
         works = tuple(listed.works)
-        spent = sum((row.cost_usd for row in listed.spend), Decimal(0))
+        rows = listed.spend
     except EngineFailure as exc:
         failure = f"{type(exc).__name__}: {exc}"
-        spent = sum((row.cost_usd for row in exc.spend), Decimal(0))
+        rows = exc.spend
+    spent = sum((row.cost_usd for row in rows), Decimal(0))
     completion = client.completions[-1] if client.completions else None
     return DiscoveryRun(
         intent=intent,
@@ -335,7 +340,17 @@ def run_phase_one(intent: Intent, client: RecordingClient) -> DiscoveryRun:
         input_tokens=completion.input_tokens if completion else 0,
         output_tokens=completion.output_tokens if completion else 0,
         failure=failure,
+        cost_unknown=any(row.cost_status is CostStatus.UNKNOWN for row in rows),
     )
+
+
+def counted_usd(run: DiscoveryRun) -> Decimal:
+    """What the ledger counts for a run: its cost, or its whole bound when a call never said what it cost.
+
+    A call sent and not costed may have been billed, so counting it as free
+    would let the run pass the amount authorised.
+    """
+    return max(run.cost_usd, run_bound_usd(run.model)) if run.cost_unknown else run.cost_usd
 
 
 def run_bound_usd(model: str) -> Decimal:
@@ -593,12 +608,15 @@ def passed(found: Score) -> bool:
     return found.run.failure is None and bool(found.holders) and bool(found.found)
 
 
-def record(found: Score, *, rep: int, sink: Callable[[str], None] | None = None) -> dict[str, Any]:
-    """Append the run to `ART_EVAL_RECORD`, a JSON line each, when it is set; the artifact is built from these."""
+def record(found: Score, *, rep: int, at: datetime, sink: Callable[[str], None] | None = None) -> dict[str, Any]:
+    """Append the run to `ART_EVAL_RECORD`, a JSON line each, when it is set; the artifact is built from these.
+
+    `at` is the caller's: the paid run says when it really ran, and a scoring test names a moment.
+    """
     run = found.run
     resolved = {index: (entry.qid, entry.year) for index, entry in enumerate(found.resolved)}
     line: dict[str, Any] = {
-        "at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "at": at.isoformat(timespec="seconds"),
         "model": run.model,
         "search_engine": SEARCH_ENGINE,
         "intent": run.intent.id,

@@ -18,10 +18,22 @@ default and the candidates.
 
 import os
 import sys
+from datetime import UTC, datetime
 
 import httpx
 import pytest
-from discovery import client_for, models_measured, passed, plan, plan_bound_usd, record, run_bound_usd, run_phase_one, score
+from discovery import (
+    client_for,
+    counted_usd,
+    models_measured,
+    passed,
+    plan,
+    plan_bound_usd,
+    record,
+    run_bound_usd,
+    run_phase_one,
+    score,
+)
 from eval_spend import NotAuthorised, authorise
 
 from arrt.library.registry.wikidata import WikidataRegistry
@@ -70,9 +82,10 @@ def test_a_model_finds_the_intents_works_and_their_holders(ledger, registry, pla
 
     with httpx.Client() as http:
         run = run_phase_one(planned.intent, client_for(planned.model, os.environ["OPENROUTER_API_KEY"], http=http))
-    ledger.add(run.cost_usd)
+    ledger.add(counted_usd(run))
     found = score(run, registry)
-    line = record(found, rep=planned.rep)
+    # The moment the paid run really made the call: this test is never cached and never runs unasked.
+    line = record(found, rep=planned.rep, at=datetime.now(UTC))
 
     assert run.failure is None, f"phase 1 failed: {run.failure}"
     assert found.registry_unavailable is None, f"Wikidata could not be asked: {found.registry_unavailable}"

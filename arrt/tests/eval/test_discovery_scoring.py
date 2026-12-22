@@ -7,6 +7,7 @@ is given a run it must score yes and one it must score no.
 
 import json
 import re
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from discovery import (
     DiscoveryRun,
     Resolved,
     client_for,
+    counted_usd,
     holders_cited,
     in_period,
     passed,
@@ -61,6 +63,9 @@ DROWNING = RegistryWorkMatch(
     sitelinks=20,
     creator=RegistryCreator(qid=ItemId("Q151679"), name=RegistryText("Roy Lichtenstein")),
 )
+
+#: When a recorded line says it was made: the record takes its moment from its caller.
+MOMENT = datetime(2026, 12, 22, 9, 0, tzinfo=UTC)
 
 
 class Registry:
@@ -293,7 +298,7 @@ def test_the_record_carries_the_engine_the_cost_and_what_was_found():
     http, _ = recorded(completion_payload(json.dumps(ANSWER)))
     run = run_phase_one(LICHTENSTEIN, client_for("some/model", "key", http=http))
 
-    line = record(score(run, Registry([WHAAM])), rep=2, sink=lines.append)
+    line = record(score(run, Registry([WHAAM])), rep=2, at=MOMENT, sink=lines.append)
 
     assert json.loads(lines[0]) == line
     assert (line["search_engine"], line["rep"], line["cost_usd"], line["found"]) == ("parallel", 2, "0.00172", ["Q3567592"])
@@ -338,3 +343,24 @@ def test_an_authorised_run_stops_before_a_call_that_could_take_it_past_the_amoun
     ledger.add(Decimal("0.02"))
     assert ledger.refusal(Decimal("0.03")) is None
     assert "0.0200 of the $0.05 authorised" in ledger.refusal(Decimal("0.031"))
+
+
+def test_a_run_that_said_its_cost_is_counted_at_that_cost():
+    http, _ = recorded(completion_payload(json.dumps(ANSWER)))
+
+    run = run_phase_one(LICHTENSTEIN, client_for(DEFAULT_DISCOVERY_MODEL, "key", http=http))
+
+    assert not run.cost_unknown
+    assert counted_usd(run) == Decimal("0.00172")
+
+
+def test_a_run_whose_call_never_said_its_cost_is_counted_at_its_whole_bound():
+    """A call sent and not costed may have been billed, so the ledger must not read it as free."""
+    http = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, text="not an answer")))
+
+    run = run_phase_one(LICHTENSTEIN, client_for(DEFAULT_DISCOVERY_MODEL, "key", http=http))
+
+    assert run.failure is not None
+    assert run.cost_unknown
+    assert run.cost_usd == Decimal(0)
+    assert counted_usd(run) == run_bound_usd(DEFAULT_DISCOVERY_MODEL) > 0
