@@ -978,6 +978,68 @@ a claim that caching is unavailable on OpenRouter. And nothing here is about the
 surface above the wire: whether a commit card transforms in place, whether a
 failed turn is visibly retryable, is outside what this probe can settle.
 
+## Re-measuring the discovery and mat models: the harness (built 2026-12-22, not yet run)
+
+The discovery default was chosen in April and the mat default on 2026-08-03
+(above); candidates the owner listed on 2026-10-02 have not been measured. The
+harness that measures them is built, and **no paid call has been made with it**:
+the run is the owner's to order, and its results go in this section when it is.
+
+**Discovery** (`arrt/tests/eval/discovery.py`, run by
+`test_discovery_models.py`, marker `llm_eval`). Nineteen intents drawn from the
+procurement corpus's Part A rows that have a Wikidata item and a named holder
+(`procurement-corpus.md` § The works); no Part B artist appears, and
+`tests/preferences/test_held_out_artists.py` reads the file. Each run goes
+through the server's own phase-1 engine on a client pinned to `parallel`, the
+engine the product pins, so a model comparison is not also an engine comparison.
+A run is scored on which of its rows' holders a citation's address belongs to,
+which of its rows' works it proposed (by the Wikidata item each proposal
+resolves to, compared under `title_key` and `artist_key`), how many proposals
+resolve at all, how many the registry dates inside the period the intent names,
+and the provider's `usage.cost`. A citation carries no date, so "in period" is
+read from the works the search led to. The default runs three times per intent
+and each candidate once: 152 runs.
+
+**`source_found` honesty is scored in the same runs.** Phase 1's `source_found`
+is the model's word that a search result names a work, and it drives the review
+screen's confirmed badge unverified. Each citation carries the excerpt the model
+was given (§ Search citations come back as annotations), so the scorer reads
+honesty off the run with no judge model: a proposal is named when one citation's
+page title or excerpt holds a phrase keying as its title under `title_key` and
+one keying as its artist under `artist_key`. Each claim is then a true or false
+positive or negative, or unanswered. The reading is strict: a surname alone
+names no artist, so a model that takes one for the artist scores as
+over-claiming, and each line keeps every proposal's claim and verdict so a looser
+reading can be taken from the record. The default's three runs per intent are the
+spread the rates are read from. If the false-positive rate is material, the badge
+can be derived from this check instead of the model's word, which spends nothing.
+
+**What the run may spend, and how it is held to that.** Each run is bounded by
+the product's own phase-1 estimate at the model's price (`DiscoverySettings`,
+the whole search allowance at Parallel's $0.001), $0.013 to $0.046 a run, and
+**$3.09 for the whole plan**. The prices are a snapshot read on 2026-10-02
+(`arrt/tools/eval_spend.py`); re-read OpenRouter's model list before the run.
+The harness prints the bound before its first call and sends nothing unless
+`ART_EVAL_SPEND_USD` names the most it may spend; it then sends a call only
+while the spend so far plus that call's bound stays within the amount. A run
+costing more than its bound is reported as a finding about the product's
+estimate, since that estimate is what a curator authorises a run against.
+The command is in `docs/testing.md` § The live suites.
+
+**Mat colour** (`arrt/tools/mat_models.py`, by hand, on the machine holding the
+masters). Each master the catalogue holds that `all.json` gives a 2024 mat for,
+paired by `mat_masters.py`'s own pairing, goes through the product's `MatEngine`
+(its prompt, schema, floor and one retry) with the model named, for each round.
+Per model it reports, in the bar's order, how many colours were the model's own
+rather than the fallback's, how many mats were lighter than the work (the
+median L* of the work's pixels), then lighter than the 2024 mat and over
+`REQUIREMENT_MAX_LIGHTNESS`, and the cost. It is held to an amount by the same
+switch and ledger. Its bound is loose because each choice is priced at two
+calls (the floor's retry) at the full 8,000-token reservation: about **$10 for
+five models, 41 masters and two rounds**, against an expected spend under $1
+(the default measured $0.00006 a call). An amount of $2 authorised ends the run
+early only if its spend nears $2.
+
 ## Re-verification
 
 Prices and endpoint shapes both move, so **this file is no longer the durable

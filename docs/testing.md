@@ -748,6 +748,31 @@ different route next time; a non-deterministic check on a schedule either flakes
 or gets loosened until it asserts nothing. It measures, and the contract level
 gates. Run it by hand before shipping a tool-surface change — nothing else will.
 
+**The discovery evaluation is `llm_eval` too, and it refuses to spend unless told
+how much** (`arrt/tests/eval/test_discovery_models.py`): each of nineteen corpus
+intents on the discovery default (three times) and five candidates (once), 152
+runs. It prints its bound before the first call, $3.09 at the prices
+`arrt/tools/eval_spend.py` records, and sends nothing unless
+`ART_EVAL_SPEND_USD` names the most it may spend; a smaller amount ends it early.
+It reaches Wikidata, free, to resolve what was proposed, and records whether each
+proposal's `source_found` agrees with its excerpts. Re-read the prices from
+OpenRouter's model list first; the results go in `openrouter-api-findings.md`.
+
+```sh
+cd arrt && ART_EVAL_SPEND_USD=3.10 ART_EVAL_RECORD=/tmp/discovery-eval.jsonl \
+  uv run pytest tests/eval/test_discovery_models.py -m llm_eval -n0   # SPENDS UP TO $3.10
+```
+
+The mat models are measured the same way, by hand on the machine holding the
+masters, by `arrt/tools/mat_models.py` (its docstring has the options). Its
+bound is loose, about $10 for five models over 41 masters twice; the expected
+spend is under $1, and the switch ends the run early if its spend nears the amount:
+
+```sh
+cd arrt && ART_EVAL_SPEND_USD=2 uv run python tools/mat_models.py ../all.json --rounds 2 \
+  --model qwen/qwen3.7-flash --model google/gemini-3.8-flash   # SPENDS UP TO $2
+```
+
 **Every one of these tests skips itself when its dependency is missing**, which
 is right locally and a trap in CI, where a green run that made no request looks
 identical to a passing one. `.github/scripts/assert_tests_ran.py` is what closes
