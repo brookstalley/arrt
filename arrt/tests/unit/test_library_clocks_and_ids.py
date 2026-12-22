@@ -1,6 +1,6 @@
-"""The Library's two writing services stamp what they write by the clock and ids they were given.
+"""The Library's writing services stamp what they write by the clock and ids they were given.
 
-`CatalogueService` and `DiscoveryService` take a clock and an id source, each
+`CatalogueService`, `DiscoveryService` and `SpendService` take a clock and an id source, each
 defaulting to the machine's, so every construction site is unchanged and a test
 can say what time it is. Each case below is one writing method, called through
 the service with a clock that answers a different instant on every reading and
@@ -30,6 +30,7 @@ from fakes import stored_awaiting_approval
 from arrt import clock as ambient
 from arrt.library.services.catalogue import CatalogueService, FacetClaim
 from arrt.library.services.discovery import ChosenWork, DiscoveryService
+from arrt.library.services.spend import SpendService
 from arrt.persistence.catalogue import WorkQuery
 from arrt.persistence.discovery_records import InitiatedBy, RunKind, SpendCategory, Verdict
 from arrt.persistence.records import (
@@ -76,6 +77,7 @@ class NamedIds:
 class Library:
     catalogue: CatalogueService
     discovery: DiscoveryService
+    spend: SpendService
     clock: TickingClock
     ids: NamedIds
 
@@ -87,13 +89,14 @@ def library(store, discovery_store) -> Library:
     return Library(
         catalogue=catalogue,
         discovery=DiscoveryService(discovery_store, catalogue, now=clock, mint_id=ids),
+        spend=SpendService(discovery_store, catalogue, now=clock, mint_id=ids),
         clock=clock,
         ids=ids,
     )
 
 
 def _everything(lib: Library) -> dict[tuple[str, str], Any]:
-    """Every record the two services write, keyed by its kind and id, read back from the stores."""
+    """Every record the services write, keyed by its kind and id, read back from the stores."""
     catalogue, discovery = lib.catalogue._store, lib.discovery._store
     held: dict[tuple[str, str], Any] = {}
 
@@ -334,9 +337,7 @@ def _start_resolve_run(lib: Library) -> Act:
 
 def _propose_work(lib: Library) -> Act:
     run = _discovery_run(lib)
-    return lambda: lib.discovery.propose_work(
-        run_id=run, proposed_title="Automat", rationale="A night scene.", work_dedup_key="hopper::automat"
-    )
+    return lambda: lib.discovery.propose_work(run_id=run, proposed_title="Automat", rationale="A night scene.")
 
 
 def _offer_work(lib: Library) -> Act:
@@ -347,7 +348,6 @@ def _offer_work(lib: Library) -> Act:
         title="Automat",
         artist="Edward Hopper",
         rationale="By an artist you asked for.",
-        work_dedup_key="hopper::automat",
         offered_for_artist="Edward Hopper",
         offered_artist_matched=1,
         offered_by="artic",
@@ -398,7 +398,7 @@ def _want_turning_down(lib: Library) -> Act:
 
 
 def _record_spend(lib: Library) -> Act:
-    return lambda: lib.discovery.record_spend(category=SpendCategory.MAT_COLOR_VISION, cost_usd=Decimal("0.01"))
+    return lambda: lib.spend.record_spend(category=SpendCategory.MAT_COLOR_VISION, cost_usd=Decimal("0.01"))
 
 
 def _complete_run(lib: Library) -> Act:
@@ -461,7 +461,7 @@ CASES: dict[str, tuple[Callable[[Library], Act], bool, bool]] = {
     "discovery.set_verdict rejected, writing an observed affinity": (_reject_the_fifth_work_of_an_artist, True, True),
     "discovery.reject_image": (_reject_alternate, True, False),
     "discovery.want turning down": (_want_turning_down, True, False),
-    "discovery.record_spend": (_record_spend, True, True),
+    "spend.record_spend": (_record_spend, True, True),
     "discovery.complete_run": (_complete_run, True, True),
     "discovery.fail_run": (_fail_run, True, True),
     "discovery.halt_run_for_budget": (_halt_run_for_budget, True, True),
@@ -469,7 +469,7 @@ CASES: dict[str, tuple[Callable[[Library], Act], bool, bool]] = {
     "discovery.decline_run": (_decline_run, True, True),
     "discovery.reconcile": (_reconcile, True, True),
     # A reading, not a writer: what "this month" is for the ledger, by the clock it is stamped with.
-    "discovery.now": (lambda lib: lib.discovery.now, False, False),
+    "spend.now": (lambda lib: lib.spend.now, False, False),
 }
 
 
@@ -500,7 +500,7 @@ _WRITES = ("self._now", "self._mint_id", "self._ended(", "self._end_active(", "s
 
 
 def test_the_cases_cover_every_public_writer_that_mints_or_stamps():
-    """A writer added to either service that reads the clock or mints an id needs a case here.
+    """A writer added to any of these services that reads the clock or mints an id needs a case here.
 
     Read from the source of each service: a public method whose body (or a private
     helper only it reaches) calls `self._now` or `self._mint_id` is named in `CASES`.
@@ -510,7 +510,7 @@ def test_the_cases_cover_every_public_writer_that_mints_or_stamps():
 
     named = {case.split(" ")[0] for case in CASES}
     missing: list[str] = []
-    for prefix, cls in (("catalogue", CatalogueService), ("discovery", DiscoveryService)):
+    for prefix, cls in (("catalogue", CatalogueService), ("discovery", DiscoveryService), ("spend", SpendService)):
         members = dict(inspect.getmembers(cls, inspect.isfunction))
         for name, member in members.items():
             if name.startswith("_"):

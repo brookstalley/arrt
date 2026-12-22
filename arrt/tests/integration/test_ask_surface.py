@@ -30,7 +30,7 @@ from scripted_model import (
 
 from arrt.config import DEFAULT_ASK_STEP_LIMIT
 from arrt.library.registry import CommonsFile, ItemId, RegistryCreator, RegistryPerson, RegistryText, RegistryWorkMatch
-from arrt.library.services.discovery import SpendTotal
+from arrt.library.services.spend import SpendTotal
 from arrt.mcp.server import dispatch
 from arrt.persistence.discovery_records import SpendCategory
 

@@ -338,6 +338,7 @@ def test_a_get_records_the_pages_its_search_found(services, engine, settings):
     pool = ImageSourcePool([museum, WikidataFinder(registry=registry)])
     runner = DiscoveryRunner(
         services.discovery,
+        services.spend,
         engine,
         settings.discovery_settings,
         images=PhaseTwoEngine(pool, profile=settings.quality_profile),

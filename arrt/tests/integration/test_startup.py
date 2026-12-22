@@ -741,7 +741,7 @@ def test_startup_builds_the_services_over_the_plugins_it_loaded(tmp_path, monkey
             health.reading.name for health in services.health.observe().sources if health.reading.state.value == "loaded"
         ]
         seen["route"] = services.acquisition._route("https://www.artic.edu/artworks/91194").plugin
-        seen["collection"] = services.runner._collection.provider
+        seen["collection"] = services.runner._offers._collection.provider
         return object()
 
     monkeypatch.setattr(entry_point, "load_sources", lambda context, **kw: contexts.append(context) or real(context, **kw))

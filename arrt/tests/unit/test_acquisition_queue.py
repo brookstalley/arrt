@@ -133,9 +133,7 @@ def open_stream():
 
 def _accept_a_direct_work(discovery, run, title="The Persistence of Memory"):
     """Propose, find one directly fetchable image, and accept: what a curator's Accept does."""
-    work = discovery.propose_work(
-        run_id=run.id, proposed_title=title, rationale="The intent asked for it.", work_dedup_key=title.lower()
-    )
+    work = discovery.propose_work(run_id=run.id, proposed_title=title, rationale="The intent asked for it.")
     discovery.record_image(
         candidate_work_id=work.id,
         url=f"https://gallery.example.com/{title.replace(' ', '-').lower()}.jpg",

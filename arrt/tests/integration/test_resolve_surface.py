@@ -157,7 +157,7 @@ async def test_the_parent_runs_cost_includes_what_the_re_search_spent(server_url
 
     handle, _ = await call(server_url, "art_discovery", action="resolve_images", work_ids=[work.id])
     await finished(server_url, handle["run_id"])
-    services.discovery.record_spend(
+    services.spend.record_spend(
         category=SpendCategory.IMAGE_RESEARCH,
         cost_usd=Decimal("0.40"),
         discovery_run_id=handle["run_id"],

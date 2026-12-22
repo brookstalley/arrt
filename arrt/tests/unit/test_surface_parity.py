@@ -218,7 +218,7 @@ def test_the_wanted_work_projections_carry_the_same_field_names():
 HTTP_ONLY_ON_RUN = frozenset({"is_terminal"})
 
 
-def test_the_run_projections_agree_but_for_one_named_field(discovery):
+def test_the_run_projections_agree_but_for_one_named_field(spend):
     """Pinned while both surfaces were being changed at once, which is when it matters.
 
     The HTTP run listing carried a note saying the cap had to reach both
@@ -235,7 +235,7 @@ def test_the_run_projections_agree_but_for_one_named_field(discovery):
         started_at=WHEN,
     )
 
-    check_parity("DiscoveryRun", set(bindings._run_fields(run, discovery)), _fields(http_models.RunOut), HTTP_ONLY_ON_RUN)
+    check_parity("DiscoveryRun", set(bindings._run_fields(run, spend)), _fields(http_models.RunOut), HTTP_ONLY_ON_RUN)
 
 
 def test_a_field_only_the_http_model_has_is_rejected():
@@ -1069,7 +1069,7 @@ def test_the_spend_history_agrees_value_for_value():
     from decimal import Decimal
 
     from arrt.library.services import spend_history
-    from arrt.library.services.discovery import SpendTotal
+    from arrt.library.services.spend import SpendTotal
     from arrt.persistence.discovery_records import SpendCategory
 
     run = DiscoveryRun(

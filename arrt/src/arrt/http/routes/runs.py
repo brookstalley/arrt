@@ -32,9 +32,9 @@ from arrt.http.routes.common import services_of as _services
 from arrt.http.routes.shapes import candidate_card_out as _candidate_card
 from arrt.http.routes.shapes import candidate_work_out as _candidate_work
 from arrt.library.services import spend_history
-from arrt.library.services.discovery import DiscoveryService
 from arrt.library.services.review import CandidatePage
 from arrt.library.services.runner import Estimate, RunView, SpendReport
+from arrt.library.services.spend import SpendService
 from arrt.library.services.spending import CENTS_BELOW, DIMES_BELOW
 from arrt.persistence.discovery_records import DiscoveryRun, InitiatedBy
 
@@ -94,7 +94,7 @@ def start_run(request: Request, body: StartRun) -> RunOut:
             # forty Dalí candidates" is answerable from the data afterwards.
             initiated_by=InitiatedBy.WEB_UI,
         ),
-        services.discovery,
+        services.spend,
     )
 
 
@@ -115,7 +115,7 @@ def start_get(request: Request, body: StartGet) -> GetOut:
     destination = None if body.theme_id is None else services.display.get_listed_theme(body.theme_id).id
     outcome = services.get.start(body.qids, initiated_by=InitiatedBy.WEB_UI, destination_theme_id=destination)
     return GetOut(
-        run=None if outcome.run is None else _run(outcome.run, services.discovery),
+        run=None if outcome.run is None else _run(outcome.run, services.spend),
         skipped=[SkippedOut(qid=entry.qid, reason=str(entry.reason)) for entry in outcome.skipped],
     )
 
@@ -148,7 +148,7 @@ def list_runs(
     services = _services(request)
     listing = services.runner.list_runs(status=status, kind=kind, awaiting=awaiting)
     return RunListOut(
-        runs=[_run(run, services.discovery) for run in listing.runs],
+        runs=[_run(run, services.spend) for run in listing.runs],
         awaiting_works=listing.awaiting_works,
         awaiting={run.id: listing.awaiting[run.id] for run in listing.runs if run.id in listing.awaiting},
         count=len(listing.runs),
@@ -170,34 +170,35 @@ def get_run(request: Request, run_id: str) -> RunViewOut:
     again; nothing is lost but the hold.
     """
     services = _services(request)
-    return _run_view(services.runner.run_status(run_id, wait=False), services.discovery)
+    return _run_view(services.runner.run_status(run_id, wait=False), services.spend)
 
 
 @router.post("/runs/{run_id}/approve")
 def approve_run(request: Request, run_id: str) -> RunViewOut:
     """Accept the work list and its price; phase 2 begins behind the response."""
     services = _services(request)
-    return _run_view(services.runner.approve(run_id), services.discovery)
+    return _run_view(services.runner.approve(run_id), services.spend)
 
 
 @router.post("/runs/{run_id}/decline")
 def decline_run(request: Request, run_id: str) -> RunViewOut:
     """Refuse the work list. The run ends without phase 2 ever spending."""
     services = _services(request)
-    return _run_view(services.runner.decline(run_id), services.discovery)
+    return _run_view(services.runner.decline(run_id), services.spend)
 
 
 @router.post("/runs/{run_id}/cancel")
 def cancel_run(request: Request, run_id: str) -> RunViewOut:
     """Stop a run from wherever it is. Money already spent stays recorded."""
     services = _services(request)
-    return _run_view(services.runner.cancel(run_id), services.discovery)
+    return _run_view(services.runner.cancel(run_id), services.spend)
 
 
 @router.get("/spend")
 def get_spend_history(request: Request) -> SpendHistoryOut:
     """Months of spending, newest first: where it went, which Gets spent it, and the calls whose cost is unknown."""
-    return _spend_history(spend_history.read(_services(request).discovery))
+    services = _services(request)
+    return _spend_history(spend_history.read(services.spend, services.discovery))
 
 
 @router.get("/runs/{run_id}/spend")
@@ -225,7 +226,7 @@ def start_resolve_run(request: Request, body: StartResolve) -> RunOut:
             candidate_work_ids=body.work_ids,
             initiated_by=InitiatedBy.WEB_UI,
         ),
-        services.discovery,
+        services.spend,
     )
 
 
@@ -246,10 +247,10 @@ def list_candidates(
     # `pictures=False`: this surface fetches each picture by URL, so inlining
     # them here would re-encode thirty images per page and discard the output.
     services = _services(request)
-    return _candidate_page(services.review.list_works(run_id, limit=limit, offset=offset, pictures=False), services.discovery)
+    return _candidate_page(services.review.list_works(run_id, limit=limit, offset=offset, pictures=False), services.spend)
 
 
-def _run(run: DiscoveryRun, discovery: DiscoveryService) -> RunOut:
+def _run(run: DiscoveryRun, spend: SpendService) -> RunOut:
     return RunOut(
         run_id=run.id,
         kind=str(run.kind),
@@ -261,7 +262,7 @@ def _run(run: DiscoveryRun, discovery: DiscoveryService) -> RunOut:
         approval_required=run.approval_required,
         estimated_cost_usd=None if run.estimated_cost_usd is None else str(run.estimated_cost_usd),
         actual_cost_usd=None if run.actual_cost_usd is None else str(run.actual_cost_usd),
-        summary=discovery.run_summary(run),
+        summary=spend.run_summary(run),
         unresolved_work_count=run.unresolved_work_count,
         parent_run_id=run.parent_run_id,
         started_at=run.started_at.isoformat(),
@@ -272,7 +273,7 @@ def _run(run: DiscoveryRun, discovery: DiscoveryService) -> RunOut:
     )
 
 
-def _run_view(view: RunView, discovery: DiscoveryService) -> RunViewOut:
+def _run_view(view: RunView, spend: SpendService) -> RunViewOut:
     """A run with its works and both of its tallies.
 
     Every figure is read off the view's own properties rather than recomputed
@@ -282,7 +283,7 @@ def _run_view(view: RunView, discovery: DiscoveryService) -> RunViewOut:
     that counted provenance apart is exactly the defect that reached a review.
     """
     return RunViewOut(
-        run=_run(view.run, discovery),
+        run=_run(view.run, spend),
         tally=RunTallyOut(
             total=view.work_count,
             proposed=view.proposed_count,
@@ -303,9 +304,9 @@ def _run_view(view: RunView, discovery: DiscoveryService) -> RunViewOut:
     )
 
 
-def _candidate_page(page: CandidatePage, discovery: DiscoveryService) -> CandidatePageOut:
+def _candidate_page(page: CandidatePage, spend: SpendService) -> CandidatePageOut:
     return CandidatePageOut(
-        run=_run(page.run, discovery),
+        run=_run(page.run, spend),
         works=[_candidate_card(entry) for entry in page.entries],
         total=page.total,
         limit=page.limit,

@@ -54,8 +54,8 @@ from arrt.http.models import (
     WorkPageOut,
 )
 from arrt.http.routes.shapes import source_plugin_out
-from arrt.library.services.discovery import SpendTotal
 from arrt.library.services.quality import Fit
+from arrt.library.services.spend import SpendTotal
 from arrt.library.services.spending import cost_tier
 from arrt.library.sources.loading import PluginIdentity, PluginPart, PluginReading, PluginState
 from arrt.persistence.discovery_records import (
@@ -145,7 +145,7 @@ def a_facet_group(kind="movement", options=(), *, total_values=None, truncated=F
 def a_run(*, unknown_cost_calls: int = 0, **overrides) -> RunOut:
     """A run, defaulting to one stopped at the approval gate.
 
-    Its `summary` is derived as `DiscoveryService.run_summary` derives it, from
+    Its `summary` is derived as `SpendService.run_summary` derives it, from
     `actual_cost_usd` and the count of its own calls whose cost is unknown
     (`unknown_cost_calls`, none by default), so a fixture cannot word a figure
     the server would not.

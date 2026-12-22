@@ -589,6 +589,7 @@ def test_a_discovery_run_tells_one_search_per_work_asked_in_rank_order_and_nothi
     pool = ImageSourcePool(list(SourceRoster.of(finders=[parts.finder]).finders))
     runner = DiscoveryRunner(
         services.discovery,
+        services.spend,
         engine,
         settings.discovery_settings,
         images=PhaseTwoEngine(pool, profile=settings.quality_profile),

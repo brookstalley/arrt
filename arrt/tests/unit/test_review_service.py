@@ -337,12 +337,12 @@ def test_a_rejected_instance_stays_on_the_card_labelled(services, discovery, pro
 def test_a_card_for_a_work_already_acquired_names_the_artwork_it_became(services, discovery, resolved_work):
     """The card, not only the lookup: a later proposal of an accepted work says
     which artwork it already is, and a fresh proposal on the same page says nothing."""
-    first = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    first = resolved_work("Nighthawks")
     discovery.set_verdict(first.id, Verdict.ACCEPTED)
     artwork_id = discovery.get_candidate_work(first.id).artwork_id
 
-    again = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
-    fresh = resolved_work("Automat", dedup_key="hopper::automat")
+    again = resolved_work("Nighthawks")
+    fresh = resolved_work("Automat")
 
     assert services.review.get_work(again.id).held_artwork_id == artwork_id
     assert services.review.get_work(fresh.id).held_artwork_id is None
@@ -353,7 +353,7 @@ def test_a_card_for_a_work_already_acquired_names_the_artwork_it_became(services
 
 def test_a_page_names_its_place_and_what_it_left_behind(services, run, propose, add_image):
     for index in range(5):
-        add_image(propose(f"Work {index}", dedup_key=f"w{index}"))
+        add_image(propose(f"Work {index}"))
 
     page = services.review.list_works(run.id, limit=2, offset=2)
 
@@ -363,7 +363,7 @@ def test_a_page_names_its_place_and_what_it_left_behind(services, run, propose, 
 
 def test_the_last_page_is_not_reported_as_truncated(services, run, propose, add_image):
     for index in range(3):
-        add_image(propose(f"Work {index}", dedup_key=f"w{index}"))
+        add_image(propose(f"Work {index}"))
 
     page = services.review.list_works(run.id, limit=2, offset=2)
 
@@ -388,10 +388,10 @@ def test_works_with_an_image_lead_the_page(services, run, propose, add_image, di
     # A curator can act on a resolved work and can do nothing about an
     # unresolved one but re-search it, so the judgeable ones come first. The
     # order is a total one, which is what makes a page boundary reproducible.
-    found = propose("Alpha", dedup_key="alpha")
+    found = propose("Alpha")
     add_image(found)
     discovery.record_resolution(found.id)
-    missing = propose("Beta", dedup_key="beta")
+    missing = propose("Beta")
     discovery.record_resolution(missing.id)
 
     titles = [view.work.proposed_title for view in services.review.list_works(run.id).entries]
@@ -409,10 +409,10 @@ def test_within_each_group_a_work_no_source_confirms_sorts_after_the_ones_a_sour
     unresolved work is confirmed, so an order by confirmation alone would fail it too.
     """
     for title, said in (("Alpha", False), ("Beta", None), ("Gamma", True)):
-        found = propose(title, dedup_key=title.lower(), source_confirmed=said)
+        found = propose(title, source_confirmed=said)
         add_image(found)
         discovery.record_resolution(found.id)
-    missing = propose("Aardvark", dedup_key="aardvark", source_confirmed=True)
+    missing = propose("Aardvark", source_confirmed=True)
     discovery.record_resolution(missing.id)
 
     page = services.review.list_works(run.id).entries

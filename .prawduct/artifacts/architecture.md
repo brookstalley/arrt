@@ -694,12 +694,23 @@ network.
 
   **`DiscoveryRunner` and the engine seam were added 2026-08-02, and the split
   between the runner and `DiscoveryService` is the load-bearing part.**
-  `DiscoveryService` owns the *records* — both state machines, the verdicts, the
-  spend rows — and is deliberately synchronous with no notion of a process.
+  `DiscoveryService` owns the *records* — both state machines, the verdicts — and
+  is deliberately synchronous with no notion of a process.
   `DiscoveryRunner` sits above it and owns everything that has one: a worker per
   run behind the handle `start` returns, the `status` hold, the estimates and
   their tiers, and spend reporting. A record layer that also knew
   about worker threads would be untestable without them.
+
+  **The spend ledger is `SpendService`'s** (`library/services/spend.py`), apart
+  from `DiscoveryService`, because discovery is one of its writers among three:
+  a run's calls (through the runner), an Ask reply's (`app.py`) and a mat colour's
+  (`PreparationService`, through its one-method `SpendLedger` protocol) are all
+  written there, and a run's cost, a month's figure, the unattended allowance, a
+  Watch's cap and the Spend page (`spend_history.read`) are all read there.
+  `SpendTotal` and `RunCost`, the figures and their words, live beside it. It
+  holds the discovery store, to read the spend rows and the runs they name, and
+  the catalogue, to check a mat's work exists; it reaches no engine, so the two
+  paid paths above still share nothing but the transport.
 
   **`DiscoveryEngine` is a Protocol, and every call that can cost money is behind
   it.** That placement is the structural half of the ratified norm that spend
@@ -775,6 +786,16 @@ network.
   reverse is incoherent, so they are genuinely separable. They are implemented by
   two classes over the same museum, wired independently from the same
   identifier.
+
+  **What a run does with a browse is policy above the seam, beside phase 2's.**
+  `CollectionSupplement` (`library/discovery/supplement.py`) decides which
+  artists are asked about (those of the works phase 2 left unresolved, each
+  once), spreads the answers round the artists, bounds them per run, and declines
+  a work below the quality minimum, already in the run or rejected before.
+  `DiscoveryRunner` holds it and decides only *when*: after phase 2, on a
+  discovery run, with a collection wired and a bound above zero, and a
+  collection that cannot be browsed costs the run a log line, never the run. It
+  is tested without a runner (`test_collection_supplement.py`).
 
   **What is deliberately *not* behind it: the judgement.** A provider reports
   what its collection holds; whether any of it is the work that was asked for is
@@ -878,7 +899,7 @@ network.
 
   **The layer is split by concern, and the split runs all the way down.** The
   catalogue owns works already accepted; discovery owns runs, proposals, image
-  instances, spend and verdicts; display owns themes, the standing directive, and
+  instances and verdicts, and the spend ledger beside it is `SpendService`'s; display owns themes, the standing directive, and
   the manifest built from them. **Both discovery and display depend on the
   catalogue and neither is depended on by it** — acceptance is a promotion *into*
   the catalogue (a candidate becomes a work and its instances become that work's

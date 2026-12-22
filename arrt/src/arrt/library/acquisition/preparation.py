@@ -191,9 +191,8 @@ class PreparationSettings:
 class SpendLedger(Protocol):
     """Where a paid mat choice is recorded: the one method preparation needs of the ledger.
 
-    `DiscoveryService` is the ledger today. Taken through this one method rather
-    than whole, so preparation reaches accounting without reaching discovery, and
-    moving the ledger out of discovery changes the wiring and nothing here.
+    `SpendService` is the ledger. Taken through this one method rather than
+    whole, so preparation writes a cost without reaching the ledger's reads.
     """
 
     def record_spend(
