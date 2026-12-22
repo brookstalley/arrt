@@ -385,3 +385,11 @@ Each is the coordinator's or a builder's, not an owner's ruling, unless it says 
   2026-12-22 before the paid run; two rows had moved.
 - **The image's test stage carries `procurement-corpus.md`**, which chunk 11's scorer reads; the image guard found
   it on the first merged run.
+- **The boundary review's findings were all fixed in this wave** (2026-12-22), none accepted or filed. Four of the
+  fixes change behaviour a reader should know: a lowered `TILE_MAX_PIXELS` no longer lowers the process's decode
+  limit under Pillow's own default, so originals already held stay decodable; a source whose opener raises a
+  disk-full error is recorded as unreachable and no longer pauses the queue, which only this server's own disk does;
+  a work's year is the earliest of its inceptions that is believed, where it was unknown if the earliest was not;
+  and a holder's credit is split into makers only when every part is a person's name, so a joint credit that
+  begins with an article ("Le Corbusier and Pierre Jeanneret") is read whole and refused, as it was before #257.
+  Two failure kinds were added for it, `redirect_refused` and `not_written`.

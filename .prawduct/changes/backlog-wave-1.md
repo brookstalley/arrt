@@ -10,8 +10,9 @@ Built by eleven delegates, one per chunk of `build-plan-backlog-wave-1.md`, and 
 
 - **Acquisition (#68, #268, #318, #65, #180, #202, #70).** One pixel ceiling, `TILE_MAX_PIXELS`, holds originals
   from a tiled and a direct fetch: a direct JPEG over it is reduced to it, any other image over it is refused by
-  name, and the server decodes nothing over four times its square. A failure the retry schedule governs is stored
-  with its kind and grouped by kind at its plugin in Activity › Queue. The tile cache is swept at startup and after
+  name, and the server decodes nothing over four times its square or Pillow's own limit, whichever is larger. A failure the retry schedule governs is stored
+  with its kind and grouped by kind at its plugin in Activity › Queue; a fault of this server's own (its disk,
+  its wiring, a defect) is never worded as the museum's connection failing. The tile cache is swept at startup and after
   each queue pass of tiles no retry will use. A catalogue restored without its image tree queues every accepted
   work whose file is missing and fetches it again. A JPEG is drafted to twice the box it is fitted to. Every
   journal line acquisition writes names its event, and a guard holds that.
