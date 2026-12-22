@@ -8,8 +8,8 @@ bounds one run's ambition. So a run already under way may finish past it, and
 the next one is refused.
 
 **What counts is the spend of runs started unattended**, read through each
-spend row's run (`InitiatedBy.UNATTENDED`), in the UTC calendar month, the
-boundary the provider's limit resets on. A spend row with no run (a mat colour)
+spend row's run (`InitiatedBy.UNATTENDED`, `SpendService.month_spend_of`), in
+the UTC calendar month, the boundary the provider's limit resets on. A spend row with no run (a mat colour)
 is the curator's act and never counts.
 
 `initiated_by` stays an attribution, never an authorisation input: nothing
@@ -24,39 +24,9 @@ from decimal import Decimal
 from enum import StrEnum
 
 from arrt import clock as ambient
-from arrt.library.months import utc_month_of
-from arrt.library.services.discovery import SpendTotal
 from arrt.library.services.settings import UNATTENDED_ALLOWANCE, UNATTENDED_WORK, SettingsService, Switch
-from arrt.persistence.discovery import DiscoveryStore
-from arrt.persistence.discovery_records import DiscoveryRun, InitiatedBy
-
-
-def spent_in_month(store: DiscoveryStore, moment: datetime, counts: Callable[[DiscoveryRun], bool]) -> Decimal:
-    """What the runs `counts` picks are known to have been billed in the UTC month `moment` falls in."""
-    return spend_in_month(store, moment, counts).cost_usd
-
-
-def spend_in_month(store: DiscoveryStore, moment: datetime, counts: Callable[[DiscoveryRun], bool]) -> SpendTotal:
-    """What the runs `counts` picks were billed in the UTC month `moment` falls in, and their calls whose cost is unknown.
-
-    Read through each spend row's run, so a figure is never stored twice. A row
-    with no run, or whose run is gone, counts for nothing. A call whose cost is
-    unknown adds nothing to the figure and is counted beside it: the allowance
-    is measured against what is known, and its sentence says "at least".
-    """
-    since, until = utc_month_of(moment)
-    picked: dict[str, bool] = {}
-    chosen = []
-    for record in store.list_spend_records(since=since, until=until):
-        run_id = record.discovery_run_id
-        if run_id is None:
-            continue
-        if run_id not in picked:
-            run = store.get_run(run_id)
-            picked[run_id] = run is not None and counts(run)
-        if picked[run_id]:
-            chosen.append(record)
-    return SpendTotal.of(chosen)
+from arrt.library.services.spend import SpendService, SpendTotal
+from arrt.persistence.discovery_records import InitiatedBy
 
 
 class Refusal(StrEnum):
@@ -102,13 +72,13 @@ class UnattendedAllowance:
     def __init__(
         self,
         settings: SettingsService,
-        store: DiscoveryStore,
+        spend: SpendService,
         *,
         has_key: bool,
         now: Callable[[], datetime] = ambient.now,
     ) -> None:
         self._settings = settings
-        self._store = store
+        self._spend = spend
         self._has_key = has_key
         self._now = now
 
@@ -117,7 +87,7 @@ class UnattendedAllowance:
         return self._spend_this_month().cost_usd
 
     def _spend_this_month(self) -> SpendTotal:
-        return spend_in_month(self._store, self._now(), lambda run: run.initiated_by is InitiatedBy.UNATTENDED)
+        return self._spend.month_spend_of(self._now(), lambda run: run.initiated_by is InitiatedBy.UNATTENDED)
 
     def spent_by_watch_this_month(self, watch_id: str) -> Decimal:
         """What the runs one Watch's passes started are known to have been billed in this UTC calendar month."""
@@ -125,7 +95,7 @@ class UnattendedAllowance:
 
     def spend_by_watch_this_month(self, watch_id: str) -> SpendTotal:
         """What the runs one Watch's passes started were billed this UTC month, and their calls whose cost is unknown."""
-        return spend_in_month(self._store, self._now(), lambda run: run.watch_id == watch_id)
+        return self._spend.month_spend_of(self._now(), lambda run: run.watch_id == watch_id)
 
     def standing(self, estimate_usd: Decimal = Decimal(0)) -> Standing:
         """Where unattended work stands, and whether a piece expected to cost `estimate_usd` may start.

@@ -1737,7 +1737,7 @@ class RunOut(BaseModel):
     #: against, and then in a total nobody reconciles.
     estimated_cost_usd: str | None
     actual_cost_usd: str | None
-    #: `actual_cost_usd` in words (`DiscoveryService.run_summary`,
+    #: `actual_cost_usd` in words (`SpendService.run_summary`,
     #: `SpendTotal.words`): "at least" when one of the run's own calls never said
     #: what it cost. Null while the run record has no figure.
     summary: str | None

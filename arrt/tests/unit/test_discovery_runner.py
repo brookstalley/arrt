@@ -103,7 +103,7 @@ def test_estimate_with_no_run_id_prices_asking_the_question(runner, settings):
 def test_the_phase_one_estimate_prices_the_whole_allowance_not_a_typical_run(services, engine, settings):
     """Bounded, not typical: a figure a run may freely exceed is not an estimate."""
     generous = replace(settings.discovery_settings, phase1_search_allowance=100)
-    runner = DiscoveryRunner(services.discovery, engine, generous, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, generous, spawn=lambda work: work())
 
     priced = runner.estimate().cost_usd
 
@@ -115,7 +115,7 @@ def test_the_phase_one_estimate_prices_the_whole_allowance_not_a_typical_run(ser
 
 def test_estimate_with_a_run_id_returns_that_runs_stored_phase_two_figure(services, engine, settings):
     engine.result = a_work_list(4)
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
     run_id = start(runner).id
     stored = services.discovery.get_run(run_id).estimated_cost_usd
 
@@ -131,12 +131,13 @@ def test_estimate_with_a_run_id_returns_that_runs_stored_phase_two_figure(servic
 
 def test_the_stored_estimate_is_not_recomputed_under_later_prices(services, engine, settings):
     """A run reviewed later reports what it was actually authorised against."""
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
     run_id = start(runner).id
     authorised = runner.estimate(run_id).cost_usd
 
     dearer = DiscoveryRunner(
         services.discovery,
+        services.spend,
         engine,
         replace(settings.discovery_settings, search_cost_usd=Decimal("5.00")),
         spawn=lambda work: work(),
@@ -149,7 +150,7 @@ def test_estimate_refuses_a_run_that_has_no_phase_two_figure_yet_and_says_what_t
     """A run still in phase 1 has no work count, so there is nothing to price."""
     # Phase 1 is never run at all, which is what leaves the run in the state a
     # caller would find it in while the work is still going on.
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: None)
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: None)
     run_id = start(runner).id
 
     with pytest.raises(ServiceError) as refusal:
@@ -162,12 +163,12 @@ def test_estimate_refuses_a_run_that_has_no_phase_two_figure_yet_and_says_what_t
 def test_estimating_never_spends(runner, services):
     runner.estimate()
     run_id = start(runner).id
-    before = services.discovery.run_cost(run_id).total
+    before = services.spend.run_cost(run_id).total
 
     runner.estimate()
     runner.estimate(run_id)
 
-    assert services.discovery.run_cost(run_id).total == before
+    assert services.spend.run_cost(run_id).total == before
 
 
 # -- the search cap -------------------------------------------------------------
@@ -183,7 +184,7 @@ def test_the_allowance_is_handed_to_the_engine(runner, engine, settings):
 def test_a_run_that_used_its_whole_allowance_says_so_rather_than_looking_complete(services, engine, settings):
     tight = replace(settings.discovery_settings, phase1_search_allowance=3, phase2_searches_per_work=0)
     engine.result = WorkList(works=works(2), spend=spent(searches=3))
-    runner = DiscoveryRunner(services.discovery, engine, tight, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, tight, spawn=lambda work: work())
 
     view = runner.run_status(start(runner).id, wait=False)
 
@@ -208,7 +209,7 @@ def test_an_engine_that_overruns_the_allowance_fails_the_run_rather_than_keeping
     """
     tight = replace(settings.discovery_settings, phase1_search_allowance=2)
     engine.result = WorkList(works=works(3), spend=spent(searches=5))
-    runner = DiscoveryRunner(services.discovery, engine, tight, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, tight, spawn=lambda work: work())
 
     run_id = start(runner).id
 
@@ -218,13 +219,13 @@ def test_an_engine_that_overruns_the_allowance_fails_the_run_rather_than_keeping
     assert services.discovery.list_candidate_works(run_id) == []
     # The spend still lands: the searches were made and billed whether or not
     # their results were kept.
-    assert services.discovery.searches_in_run(run_id) == 5
+    assert services.spend.searches_in_run(run_id) == 5
 
 
 def test_the_search_count_comes_from_the_records_that_price_it(services, engine, settings):
     """One number, not two. A separate tally could disagree with the bill."""
     engine.result = WorkList(works=works(2), spend=spent(searches=4))
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     run_id = start(runner).id
 
@@ -234,7 +235,7 @@ def test_the_search_count_comes_from_the_records_that_price_it(services, engine,
         if record.category is SpendCategory.WEB_SEARCH
     ]
     assert [record.units for record in priced] == [4]
-    assert services.discovery.searches_in_run(run_id) == 4
+    assert services.spend.searches_in_run(run_id) == 4
 
 
 # -- what an engine's answer becomes ---------------------------------------------
@@ -257,7 +258,7 @@ def test_a_work_the_curator_already_rejected_is_not_proposed_again(services, eng
     services.discovery.set_verdict(already.id, Verdict.REJECTED)
 
     engine.result = WorkList(works=(a_work("The Elephants"), a_work("Galatea of the Spheres")), spend=spent())
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     run_id = start(runner).id
 
@@ -274,7 +275,12 @@ def test_phase_one_is_told_the_taste_and_the_works_already_rejected(services, en
     propose("Galatea of the Spheres", dedup_key="dali::galatea", proposed_artist="Salvador Dalí")
     services.taste.set_affinity(kind="movement", value="Surrealism", sentiment="declines", open_to_more=False)
     runner = DiscoveryRunner(
-        services.discovery, engine, settings.discovery_settings, spawn=lambda work: work(), taste=services.taste.brief
+        services.discovery,
+        services.spend,
+        engine,
+        settings.discovery_settings,
+        spawn=lambda work: work(),
+        taste=services.taste.brief,
     )
 
     start(runner)
@@ -313,7 +319,9 @@ def test_a_catalogue_that_cannot_be_read_for_phase_one_ends_the_run_rather_than_
     def unreadable():
         raise sqlite3.OperationalError("disk I/O error")
 
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work(), taste=unreadable)
+    runner = DiscoveryRunner(
+        services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work(), taste=unreadable
+    )
 
     run = services.discovery.get_run(start(runner).id)
 
@@ -327,7 +335,7 @@ def test_a_work_the_engine_names_twice_is_recorded_once(services, engine, settin
         works=(a_work("The Elephants"), a_work("the  elephants."), a_work("Galatea of the Spheres")),
         spend=spent(),
     )
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     run_id = start(runner).id
 
@@ -343,7 +351,7 @@ def test_the_stored_estimate_counts_the_works_actually_proposed(services, engine
     )
     services.discovery.set_verdict(already.id, Verdict.REJECTED)
     engine.result = WorkList(works=(a_work("The Elephants"), a_work("Galatea of the Spheres")), spend=spent())
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     run_id = start(runner).id
 
@@ -382,7 +390,7 @@ def test_each_proposed_work_carries_the_engines_word_on_its_source(runner, servi
 def test_a_provider_refusing_to_spend_halts_the_run_rather_than_failing_it(services, engine, settings):
     """Out of money and broken are different, and the right response differs."""
     engine.error = BudgetExhausted("Key limit exceeded (total limit).", spend=spent(tokens_usd="0.04"))
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     run_id = start(runner).id
 
@@ -392,7 +400,7 @@ def test_a_provider_refusing_to_spend_halts_the_run_rather_than_failing_it(servi
 
 def test_an_engine_error_fails_the_run(services, engine, settings):
     engine.error = EngineFailure("The model returned something unparseable.")
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     run = services.discovery.get_run(start(runner).id)
 
@@ -408,7 +416,7 @@ def test_an_unexpected_error_ends_the_run_instead_of_leaving_it_looking_alive(se
     engine bug into a run that never answers.
     """
     engine.error = ZeroDivisionError("something no engine was supposed to raise")
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     run = services.discovery.get_run(start(runner).id)
 
@@ -431,7 +439,7 @@ def test_an_ending_raised_with_no_message_still_ends_the_run_and_says_so(service
     process-held state with nothing working on it until a restart.
     """
     engine.error = error
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     run = services.discovery.get_run(start(runner).id)
 
@@ -447,12 +455,12 @@ def test_spend_incurred_before_a_failure_is_still_recorded(services, engine, set
     the failures cost, which is the spend nobody is watching.
     """
     engine.error = BudgetExhausted("Out of credit.", spend=spent(tokens_usd="0.04", searches=2))
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     run_id = start(runner).id
 
-    assert services.discovery.run_cost(run_id).direct == Decimal("0.05")
-    assert services.discovery.searches_in_run(run_id) == 2
+    assert services.spend.run_cost(run_id).direct == Decimal("0.05")
+    assert services.spend.searches_in_run(run_id) == 2
 
 
 def _timing_out_engine(model: str = "deepseek/deepseek-v4-flash"):
@@ -470,7 +478,11 @@ def _timing_out_engine(model: str = "deepseek/deepseek-v4-flash"):
 def test_a_phase_one_call_that_times_out_after_it_was_sent_records_a_row_whose_cost_is_unknown(services, settings):
     """A timeout after the call was sent, through the runner: the run fails and the ledger holds the call at $0."""
     runner = DiscoveryRunner(
-        services.discovery, _timing_out_engine("lab/the-model-asked"), settings.discovery_settings, spawn=lambda work: work()
+        services.discovery,
+        services.spend,
+        _timing_out_engine("lab/the-model-asked"),
+        settings.discovery_settings,
+        spawn=lambda work: work(),
     )
 
     run_id = start(runner).id
@@ -484,14 +496,16 @@ def test_a_phase_one_call_that_times_out_after_it_was_sent_records_a_row_whose_c
         run_id,
         SpendCategory.DISCOVERY_TOKENS,
     )
-    cost = services.discovery.run_cost(run_id)
+    cost = services.spend.run_cost(run_id)
     assert (cost.direct, cost.direct_unknown, cost.total_unknown) == (Decimal(0), 1, 1)
 
 
 def test_a_run_s_report_reads_at_least_its_figure_with_the_calls_whose_cost_is_unknown(services, settings):
-    runner = DiscoveryRunner(services.discovery, _timing_out_engine(), settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(
+        services.discovery, services.spend, _timing_out_engine(), settings.discovery_settings, spawn=lambda work: work()
+    )
     run_id = start(runner).id
-    services.discovery.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("0.0213"), discovery_run_id=run_id)
+    services.spend.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("0.0213"), discovery_run_id=run_id)
 
     report = runner.spend_report(run_id=run_id)
 
@@ -502,20 +516,20 @@ def test_a_run_s_report_reads_at_least_its_figure_with_the_calls_whose_cost_is_u
 def test_the_month_reads_at_least_its_figure_and_the_calls_whose_cost_is_unknown(services, runner):
     """ "At least $X, and N calls whose cost is unknown"."""
     july = datetime(2026, 7, 9, tzinfo=UTC)
-    services.discovery.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("1.20"), at=july)
-    services.discovery.record_spend(category=SpendCategory.ASK_TOKENS, cost_usd=Decimal("2.00"), at=july)
+    services.spend.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("1.20"), at=july)
+    services.spend.record_spend(category=SpendCategory.ASK_TOKENS, cost_usd=Decimal("2.00"), at=july)
     for category in (SpendCategory.ASK_TOKENS, SpendCategory.MAT_COLOR_VISION):
-        services.discovery.record_spend(category=category, cost_usd=Decimal(0), at=july, cost_status=CostStatus.UNKNOWN)
+        services.spend.record_spend(category=category, cost_usd=Decimal(0), at=july, cost_status=CostStatus.UNKNOWN)
 
     report = runner.spend_report(year=2026, month=7)
 
     assert (report.cost_usd, report.unknown_cost_calls) == (Decimal("3.20"), 2)
     assert report.summary == "at least $3.20, and 2 calls whose cost is unknown"
-    assert services.discovery.spend_in_month(year=2026, month=7) == Decimal("3.20")
+    assert services.spend.month_spend(year=2026, month=7).cost_usd == Decimal("3.20")
 
 
 def test_a_month_with_every_cost_known_reads_as_its_figure_alone(services, runner):
-    services.discovery.record_spend(
+    services.spend.record_spend(
         category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("1.20"), at=datetime(2026, 7, 9, tzinfo=UTC)
     )
 
@@ -527,14 +541,12 @@ def test_a_month_with_every_cost_known_reads_as_its_figure_alone(services, runne
 def test_a_call_whose_cost_is_unknown_is_refused_a_figure(services):
     """An unknown row holds 0, so no sum can read a guess as the provider's figure."""
     with pytest.raises(ServiceError, match="recorded at \\$0"):
-        services.discovery.record_spend(
-            category=SpendCategory.ASK_TOKENS, cost_usd=Decimal("0.01"), cost_status=CostStatus.UNKNOWN
-        )
+        services.spend.record_spend(category=SpendCategory.ASK_TOKENS, cost_usd=Decimal("0.01"), cost_status=CostStatus.UNKNOWN)
 
 
 def test_a_cost_status_that_is_not_one_is_refused_by_name(services):
     with pytest.raises(ServiceError, match="cost_status"):
-        services.discovery.record_spend(category=SpendCategory.ASK_TOKENS, cost_usd=Decimal(0), cost_status="maybe")
+        services.spend.record_spend(category=SpendCategory.ASK_TOKENS, cost_usd=Decimal(0), cost_status="maybe")
 
 
 def test_a_run_cancelled_while_phase_one_worked_keeps_its_spend_and_discards_its_results(services, engine, settings):
@@ -545,7 +557,7 @@ def test_a_run_cancelled_while_phase_one_worked_keeps_its_spend_and_discards_its
     nobody to raise to.
     """
     held: list = []
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=held.append)
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=held.append)
     run_id = start(runner).id
     runner.cancel(run_id)
 
@@ -562,7 +574,7 @@ def test_a_run_cancelled_while_phase_one_worked_keeps_its_spend_and_discards_its
 
 def test_an_unwired_engine_refuses_to_start_rather_than_recording_a_failed_run(services, settings):
     """Nothing was attempted, so nothing should be recorded as having been."""
-    runner = DiscoveryRunner(services.discovery, unavailable_engine(), settings.discovery_settings)
+    runner = DiscoveryRunner(services.discovery, services.spend, unavailable_engine(), settings.discovery_settings)
 
     with pytest.raises(ServiceError) as refusal:
         start(runner)
@@ -592,7 +604,7 @@ def test_spend_over_a_run_includes_what_its_re_searches_cost(runner, services):
     run_id = start(runner).id
     work = services.discovery.list_candidate_works(run_id)[0]
     child = services.discovery.start_resolve_run(candidate_work_ids=[work.id], initiated_by=InitiatedBy.WEB_UI)
-    services.discovery.record_spend(category=SpendCategory.IMAGE_RESEARCH, cost_usd=Decimal("0.30"), discovery_run_id=child.id)
+    services.spend.record_spend(category=SpendCategory.IMAGE_RESEARCH, cost_usd=Decimal("0.30"), discovery_run_id=child.id)
 
     report = runner.spend_report(run_id=run_id)
 
@@ -606,11 +618,11 @@ def test_a_re_search_s_unknown_call_counts_in_its_parent_s_total(runner, service
     run_id = start(runner).id
     work = services.discovery.list_candidate_works(run_id)[0]
     child = services.discovery.start_resolve_run(candidate_work_ids=[work.id], initiated_by=InitiatedBy.WEB_UI)
-    services.discovery.record_spend(
+    services.spend.record_spend(
         category=SpendCategory.IMAGE_RESEARCH, cost_usd=Decimal(0), discovery_run_id=child.id, cost_status=CostStatus.UNKNOWN
     )
 
-    cost = services.discovery.run_cost(run_id)
+    cost = services.spend.run_cost(run_id)
 
     assert (cost.direct_unknown, cost.total_unknown) == (0, 1)
     assert runner.spend_report(run_id=run_id).summary == "at least $0.085, and 1 call whose cost is unknown"
@@ -636,7 +648,7 @@ def test_a_work_the_engine_returns_with_no_rationale_fails_the_run_rather_than_h
     make impossible.
     """
     engine.result = WorkList(works=(ProposedWork(title="The Elephants", rationale="  "),), spend=spent())
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     run = services.discovery.get_run(start(runner).id)
 
@@ -676,7 +688,7 @@ def test_a_catalogue_fault_while_settling_ends_the_run_rather_than_hanging_it(se
     it so — ending a run is itself a record-layer call, so startup
     reconciliation is the answer there, not a wider catch.
     """
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     def locked(*args, **kwargs):
         raise sqlite3.OperationalError("database is locked")
@@ -702,7 +714,7 @@ def test_the_engines_strategy_is_stored_on_the_run(services, engine, settings):
     until the model has read it.
     """
     engine.result = replace(a_work_list(3), strategy="Read as prize winners from the past year.")
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     run = services.discovery.get_run(start(runner).id)
 
@@ -715,7 +727,7 @@ def test_a_run_in_flight_has_no_strategy_yet(services, engine, settings):
     Phase 1 is never run, which is the state a caller finds a run in while the
     work is still going on.
     """
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: None)
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: None)
 
     run_id = start(runner).id
 
@@ -726,7 +738,7 @@ def test_a_run_in_flight_has_no_strategy_yet(services, engine, settings):
 def test_an_engine_that_offered_no_strategy_leaves_the_run_without_one(services, engine, settings):
     """Absent rather than an empty string standing in for an explanation."""
     engine.result = replace(a_work_list(3), strategy=None)
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     assert services.discovery.get_run(start(runner).id).strategy is None
 
@@ -746,7 +758,7 @@ def test_a_status_that_outlives_the_run_it_read_answers_with_how_the_run_ended(s
     the order is what is tested rather than the machine's speed.
     """
     engine.gate = threading.Event()
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings)
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings)
     run_id = start(runner).id
     read = services.discovery.run_results
 

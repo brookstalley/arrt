@@ -55,6 +55,7 @@ def previews(settings, museum) -> PreviewCache:
 def runner(services, engine, settings, museum, previews, collection) -> DiscoveryRunner:
     return DiscoveryRunner(
         services.discovery,
+        services.spend,
         engine,
         settings.discovery_settings,
         images=PhaseTwoEngine(ImageSourcePool([museum]), profile=settings.quality_profile),
@@ -357,6 +358,7 @@ def test_a_deployment_with_no_collection_wired_simply_offers_nothing(services, e
     """Phase 2 without a supplement is a coherent deployment, not a broken one."""
     runner = DiscoveryRunner(
         services.discovery,
+        services.spend,
         engine,
         settings.discovery_settings,
         images=PhaseTwoEngine(ImageSourcePool([museum]), profile=settings.quality_profile),
@@ -384,6 +386,7 @@ def test_a_bound_of_zero_switches_the_supplement_off_without_unwiring_it(
 
     runner = DiscoveryRunner(
         services.discovery,
+        services.spend,
         engine,
         replace(settings.discovery_settings, offered_works_per_run=0),
         images=PhaseTwoEngine(ImageSourcePool([museum]), profile=settings.quality_profile),
@@ -599,7 +602,7 @@ def test_the_run_payload_reports_the_two_kinds_apart(services, engine, runner, c
     collection.holdings = a_collection_holding(**{"Ellsworth Kelly": ["Kelly 1", "Kelly 2"]}).holdings
 
     run_id = start(runner).id
-    payload = _run_view(runner.run_status(run_id, wait=False), services.discovery)
+    payload = _run_view(runner.run_status(run_id, wait=False), services.spend)
 
     assert payload["works"]["proposed"] == 1
     assert payload["works"]["offered"] == 2

@@ -155,7 +155,7 @@ def _the_household_at_work(services: Services, wall_id: str, ready_work, shared_
     services.watches.reading()
     services.taste.brief()
     services.runner.spend_report()
-    spend_history.read(services.discovery)
+    spend_history.read(services.spend, services.discovery)
 
 
 def test_no_service_the_shared_fixture_builds_reads_the_machines_clock_or_a_random_id(

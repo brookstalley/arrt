@@ -1,8 +1,9 @@
 """Running a discovery run, end to end: starting it, gating it, driving both
 phases, supplementing what they could not confirm, pricing it, and reporting it.
 
-`DiscoveryService` owns the *records* — the two state machines, the verdicts, the
-spend rows — and is deliberately synchronous and free of any notion of a process.
+`DiscoveryService` owns the *records* — the two state machines, the verdicts —
+and `SpendService` the spend rows; both are deliberately synchronous and free of
+any notion of a process.
 This is the concern above it: the thing that decides a run should begin, hands
 phase 1 to an engine, orchestrates phase 2 over `PhaseTwoEngine`, asks a wired
 collection for grounded alternatives when the identity gate refuses, writes what
@@ -73,9 +74,10 @@ from arrt.library.registry import ItemId
 
 #: Re-exported from `arrt.library.discovery_settings`, where they are declared: importing them from here gives the same object.
 __all__ = ["DiscoverySettings"]
-from arrt.library.services.discovery import ChosenWork, DiscoveryService, SpendTotal
+from arrt.library.services.discovery import ChosenWork, DiscoveryService
 from arrt.library.services.previews import PreviewCache
 from arrt.library.services.sightings import SightingService
+from arrt.library.services.spend import SpendService, SpendTotal
 from arrt.library.services.spending import CostTier, cost_tier
 from arrt.library.sources.loading import one_pass
 from arrt.library.sources.names import museum_name
@@ -443,6 +445,7 @@ class DiscoveryRunner:
     def __init__(
         self,
         discovery: DiscoveryService,
+        spend: SpendService,
         engine: DiscoveryEngine,
         settings: DiscoverySettings,
         *,
@@ -455,6 +458,9 @@ class DiscoveryRunner:
         taste: Callable[[], str] = lambda: "",
     ) -> None:
         self._discovery = discovery
+        #: The ledger every paid call of a run is written to, and what a run's
+        #: cost, its searches and a month's spend are read from.
+        self._spend = spend
         #: The household's taste as phase 1 is told it (`TasteService.brief`),
         #: read at each run's start. Empty by default: a runner built without it
         #: asks exactly what it asked before taste reached phase 1.
@@ -578,7 +584,7 @@ class DiscoveryRunner:
                     "spend answers about one Get or about one month, not both. Pass run_id on its own for a "
                     "Get's cost, or year and month on their own for a month's."
                 )
-            cost = self._discovery.run_cost(run_id)
+            cost = self._spend.run_cost(run_id)
             return SpendReport(
                 scope="run",
                 cost_usd=cost.total,
@@ -588,12 +594,12 @@ class DiscoveryRunner:
             )
         if (year is None) != (month is None):
             raise ServiceError("A month needs both year and month, or neither — omitting both reports the current month.")
-        now = self._discovery.now()
+        now = self._spend.now()
         # The **UTC** month, matching the boundary the provider's own credit
         # limit resets on. A report on the operator's local month would disagree
         # with the only figure that can actually stop spending.
         year, month = (year, month) if year is not None and month is not None else (now.year, now.month)
-        spent = self._discovery.month_spend(year=year, month=month)
+        spent = self._spend.month_spend(year=year, month=month)
         return SpendReport(
             scope="month",
             cost_usd=spent.cost_usd,
@@ -1431,7 +1437,7 @@ class DiscoveryRunner:
             )
             return
         try:
-            self._discovery.complete_run(run_id, actual_cost_usd=self._discovery.run_cost(run_id).direct)
+            self._discovery.complete_run(run_id, actual_cost_usd=self._spend.run_cost(run_id).direct)
         except ServiceError as exc:
             log.info("could not complete the run; it had already ended: %s", exc, extra={"event": "run.already_ended"})
             return
@@ -1458,7 +1464,7 @@ class DiscoveryRunner:
         return RunView(
             run=results.run,
             works=results.works,
-            searches_used=self._discovery.searches_in_run(run_id),
+            searches_used=self._spend.searches_in_run(run_id),
             search_allowance=self._allowance_for(results.run, _searchable(results.run, results.works)),
             image_resolution_available=self._images is not None,
         )
@@ -1489,7 +1495,7 @@ class DiscoveryRunner:
         month by exactly what the failures cost.
         """
         for entry in spend:
-            self._discovery.record_spend(
+            self._spend.record_spend(
                 category=entry.category,
                 cost_usd=entry.cost_usd,
                 discovery_run_id=run_id,
@@ -1519,7 +1525,7 @@ class DiscoveryRunner:
         """
         reason = reason.strip() or _NO_REASON
         try:
-            ending(run_id, reason=reason, actual_cost_usd=self._discovery.run_cost(run_id).direct)
+            ending(run_id, reason=reason, actual_cost_usd=self._spend.run_cost(run_id).direct)
         except ServiceError as exc:
             log.info("could not end the run; it had already ended: %s", exc, extra={"event": "run.already_ended"})
             return

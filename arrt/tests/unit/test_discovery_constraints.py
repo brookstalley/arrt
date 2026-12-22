@@ -326,10 +326,10 @@ def test_an_unresolved_work_is_reported_rather_than_dropped(discovery, run, prop
 # the spend table is attribution only.
 
 
-def test_recording_spend_never_moves_a_run(discovery, run):
+def test_recording_spend_never_moves_a_run(spend, discovery, run):
     """No amount of recorded cost decides anything, because nothing consults it."""
     for _ in range(50):
-        discovery.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("100.00"), discovery_run_id=run.id)
+        spend.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("100.00"), discovery_run_id=run.id)
 
     assert discovery.get_run(run.id).status is RunStatus.RESOLVING_WORKS
 
@@ -338,12 +338,12 @@ def test_a_run_halts_only_when_the_caller_says_the_provider_refused(discovery, r
     assert discovery.halt_run_for_budget(run.id, reason="Out of credit.").status is RunStatus.HALTED_BY_BUDGET
 
 
-def test_spend_is_still_attributed_after_the_cap_fires(discovery, run):
+def test_spend_is_still_attributed_after_the_cap_fires(spend, discovery, run):
     """The cap failing closed is not a reason to lose the record of what was spent."""
-    discovery.record_spend(category=SpendCategory.WEB_SEARCH, cost_usd=Decimal("0.25"), discovery_run_id=run.id, units=5)
+    spend.record_spend(category=SpendCategory.WEB_SEARCH, cost_usd=Decimal("0.25"), discovery_run_id=run.id, units=5)
     discovery.halt_run_for_budget(run.id, reason="Out of credit.")
 
-    assert discovery.run_cost(run.id).direct == Decimal("0.25")
+    assert spend.run_cost(run.id).direct == Decimal("0.25")
 
 
 # -- 14. A work is covered by at most one live resolve run --------------------
@@ -571,23 +571,23 @@ def test_an_absolute_preview_path_is_refused(discovery, propose, add_image):
 # -- money is money, not a float ----------------------------------------------
 
 
-def test_a_cost_survives_the_file_exactly(discovery, run):
+def test_a_cost_survives_the_file_exactly(spend, run):
     """A tenth of a cent that cannot be represented is a rounding error in a
     total nobody will ever reconcile against the provider's own figure."""
     for _ in range(10):
-        discovery.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("0.01"), discovery_run_id=run.id)
+        spend.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("0.01"), discovery_run_id=run.id)
 
-    assert discovery.run_cost(run.id).direct == Decimal("0.10")
+    assert spend.run_cost(run.id).direct == Decimal("0.10")
 
 
-def test_a_negative_cost_is_refused(discovery, run):
+def test_a_negative_cost_is_refused(spend, run):
     with pytest.raises(ServiceError, match="cannot be negative"):
-        discovery.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("-1.00"), discovery_run_id=run.id)
+        spend.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("-1.00"), discovery_run_id=run.id)
 
 
-def test_spend_against_a_run_that_does_not_exist_is_refused(discovery):
+def test_spend_against_a_run_that_does_not_exist_is_refused(spend):
     with pytest.raises(ServiceError, match="No Get with id"):
-        discovery.record_spend(
+        spend.record_spend(
             category=SpendCategory.DISCOVERY_TOKENS,
             cost_usd=Decimal("0.01"),
             discovery_run_id="not-a-run",
@@ -608,9 +608,9 @@ def test_an_unattempted_work_is_neither_resolved_nor_unresolved(discovery, run, 
     assert work.resolution_status is ResolutionStatus.PENDING
 
 
-def test_spend_against_an_artwork_that_does_not_exist_is_refused(discovery):
+def test_spend_against_an_artwork_that_does_not_exist_is_refused(spend):
     with pytest.raises(ServiceError, match="No artwork"):
-        discovery.record_spend(
+        spend.record_spend(
             category=SpendCategory.MAT_COLOR_VISION,
             cost_usd=Decimal("0.01"),
             artwork_id="not-an-artwork",

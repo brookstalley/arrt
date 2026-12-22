@@ -42,7 +42,7 @@ from arrt import clock as ambient
 from arrt.ask.cards import cards_for
 from arrt.ask.prompt import ASK_SCOPE, ask_system
 from arrt.library.discovery.openrouter import budget_spent, names_the_key_limit
-from arrt.library.services.discovery import SpendTotal
+from arrt.library.services.spend import SpendTotal
 from arrt.mcp.envelope import IMAGE_BLOCKS
 from arrt.mcp.registry import HELP_ACTION
 from arrt.mcp.server import tool_definitions

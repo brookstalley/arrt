@@ -692,12 +692,23 @@ network.
 
   **`DiscoveryRunner` and the engine seam were added 2026-08-02, and the split
   between the runner and `DiscoveryService` is the load-bearing part.**
-  `DiscoveryService` owns the *records* — both state machines, the verdicts, the
-  spend rows — and is deliberately synchronous with no notion of a process.
+  `DiscoveryService` owns the *records* — both state machines, the verdicts — and
+  is deliberately synchronous with no notion of a process.
   `DiscoveryRunner` sits above it and owns everything that has one: a worker per
   run behind the handle `start` returns, the `status` hold, the estimates and
   their tiers, and spend reporting. A record layer that also knew
   about worker threads would be untestable without them.
+
+  **The spend ledger is `SpendService`'s** (`library/services/spend.py`), apart
+  from `DiscoveryService`, because discovery is one of its writers among three:
+  a run's calls (through the runner), an Ask reply's (`app.py`) and a mat colour's
+  (`PreparationService`, through its one-method `SpendLedger` protocol) are all
+  written there, and a run's cost, a month's figure, the unattended allowance, a
+  Watch's cap and the Spend page (`spend_history.read`) are all read there.
+  `SpendTotal` and `RunCost`, the figures and their words, live beside it. It
+  holds the discovery store, to read the spend rows and the runs they name, and
+  the catalogue, to check a mat's work exists; it reaches no engine, so the two
+  paid paths above still share nothing but the transport.
 
   **`DiscoveryEngine` is a Protocol, and every call that can cost money is behind
   it.** That placement is the structural half of the ratified norm that spend
@@ -876,7 +887,7 @@ network.
 
   **The layer is split by concern, and the split runs all the way down.** The
   catalogue owns works already accepted; discovery owns runs, proposals, image
-  instances, spend and verdicts; display owns themes, the standing directive, and
+  instances and verdicts, and the spend ledger beside it is `SpendService`'s; display owns themes, the standing directive, and
   the manifest built from them. **Both discovery and display depend on the
   catalogue and neither is depended on by it** — acceptance is a promotion *into*
   the catalogue (a candidate becomes a work and its instances become that work's

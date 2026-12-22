@@ -548,7 +548,7 @@ RUN_FOR_A_GET = re.compile(
 )
 
 #: The modules whose every sentence is read for it: where a Get's own sentences are written.
-GET_MODULES = ("library/services/discovery.py", "library/services/runner.py")
+GET_MODULES = ("library/services/discovery.py", "library/services/runner.py", "library/services/spend.py")
 
 #: The packages whose every module's every sentence is read for it: what an agent reads and relays.
 GET_PACKAGES = ("mcp/",)

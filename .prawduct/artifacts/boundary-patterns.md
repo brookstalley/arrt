@@ -89,11 +89,13 @@
 
 - **Exists:** **yes**, as of 2026-07-27 — `arrt/src/arrt/services/`, split
   by concern into `CatalogueService` (works already accepted), `DiscoveryService`
-  (everything before acceptance) and, since 2026-07-31, `DisplayService` (themes,
+  (everything before acceptance), `SpendService` (the spend ledger, which
+  discovery runs, Ask and the mat write and the allowance, Watches and the Spend
+  page read) and, since 2026-07-31, `DisplayService` (themes,
   walls, the standing directive until wave 4g, and the manifest built from them), bound by a `Services`
-  container that every surface takes. Discovery and display each depend on the
-  catalogue and neither is depended on by it. Later operations join one of the
-  three, or add a fourth member.
+  container that every surface takes. Discovery, spend and display each depend
+  on the catalogue and none is depended on by it. Later operations join one of
+  these, or add a member beside them.
 - **Producer:** service methods.
 - **Consumer:** **both** the MCP tool bindings and the HTTP handlers.
 - **Contract:** method signatures and return types.

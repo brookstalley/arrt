@@ -72,6 +72,7 @@ from arrt.library.services.catalogue import CatalogueService, machine_now
 from arrt.library.services.discovery import DiscoveryService
 from arrt.library.services.look import LOOK_THREAD_NAME
 from arrt.library.services.runner import RUN_THREAD_NAME, DiscoveryRunner
+from arrt.library.services.spend import SpendService
 from arrt.library.services.thumbnails import ThumbnailService, ThumbnailSettings
 from arrt.library.sources.artic import claims as artic_claims
 from arrt.library.sources.loading import SourceRoster
@@ -691,6 +692,11 @@ def discovery(services: Services) -> DiscoveryService:
 
 
 @pytest.fixture
+def spend(services: Services) -> SpendService:
+    return services.spend
+
+
+@pytest.fixture
 def display(services: Services) -> DisplayService:
     return services.display
 
@@ -710,7 +716,7 @@ def runner(services: Services, engine: FakeEngine, settings: Settings) -> Discov
     and "wait for a thread" is how a suite acquires flakes. The threaded path is
     exercised where it matters, through a real server over real HTTP.
     """
-    return DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    return DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
 
 @pytest.fixture

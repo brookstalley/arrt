@@ -43,6 +43,7 @@ def a_run(services, engine, settings, museum, pictures, *titles: str) -> str:
     engine.result = WorkList(works=tuple(a_work(title) for title in titles))
     runner = DiscoveryRunner(
         services.discovery,
+        services.spend,
         engine,
         settings.discovery_settings,
         images=PhaseTwoEngine(ImageSourcePool([museum]), profile=settings.quality_profile),

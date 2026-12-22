@@ -2320,11 +2320,10 @@ path consults it before spending.
 > caller at a time, a second `prepare` or `regenerate` of it waiting for the first,
 > while different works do not wait for each other.)*
 >
-> **The coupling the earlier deferral named is contained, not removed.**
-> `record_spend` still lives on `DiscoveryService`, and preparation reaches it
-> through a one-method protocol (`SpendLedger`), so it holds nothing it does not use.
-> Moving the ledger out of discovery, which the backlog tracks, changes the wiring
-> in the container and nothing in preparation.
+> **The coupling the earlier deferral named is removed.**
+> `record_spend` lives on `SpendService`, the ledger's own service, and preparation
+> reaches it through a one-method protocol (`SpendLedger`), so it holds nothing it
+> does not use.
 
 > **Q4.** `category` separates `web_search` because it is billed per search rather
 > than per token, so a token-only breakdown would misattribute cost. The earlier
