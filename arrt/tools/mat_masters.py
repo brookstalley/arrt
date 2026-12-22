@@ -13,8 +13,11 @@ A flat colour has no cluster competition and no pale regions. Real paintings hav
 both. That is the whole gap, and this tool is what closes it — by hand, on the one
 machine that holds the masters.
 
-**It reads and reports; it writes nothing.** No catalogue row, no rendition, no
-file under `ART_ROOT`. Run it after any change to `library/acquisition/mat.py` or
+**It writes nothing durable.** No catalogue row, no rendition, no file under
+`ART_ROOT`: the catalogue is opened read-only. The stability half re-encodes each
+master, and those copies go into a temporary directory that is removed when the
+run ends, whether it finished or failed; `--scratch DIR` keeps them in `DIR`
+instead. Run it after any change to `library/acquisition/mat.py` or
 `library/acquisition/color.py`:
 
     cd arrt
@@ -22,15 +25,21 @@ file under `ART_ROOT`. Run it after any change to `library/acquisition/mat.py` o
 
 Works are paired to the corpus **by title**, which is what the two records share —
 `all.json` predates the catalogue's identifiers, so there is no id to join on. A
-work whose title does not match is skipped and counted, rather than silently
-dropped: a run that paired twelve of forty and said nothing would report excellent
-numbers about almost nothing.
+work that does not pair is skipped and counted, rather than silently dropped: a
+run that paired twelve of forty and said nothing would report excellent numbers
+about almost nothing. **The two ways not to pair are counted apart and the louder
+one comes first.** A catalogue row whose master is not on disk means this run was
+pointed at the wrong `ART_ROOT` or at a sync that is not finished, and every
+number below it is about fewer paintings than it looks; a work with no hand-tuned
+mat is only a work added since 2024. A work with neither problem is counted as
+missing its master, the one to fix.
 """
 
 import argparse
 import os
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 from statistics import median
 
@@ -71,18 +80,23 @@ def _say(line: str) -> None:
     print(line)
 
 
-def _pairs(art_root: Path, corpus_path: Path) -> tuple[list[Pair], list[str]]:
+def _pairs(art_root: Path, corpus_path: Path) -> tuple[list[Pair], list[str], list[str]]:
     """Each master on disk beside the hand-tuned colour for the same painting.
 
+    Returns the pairs, then the titles with no master on disk, then the titles
+    with a master but no hand-tuned mat. A work is in at most one of the two
+    lists, and a missing master wins: it is the one that makes the numbers
+    smaller than they look.
+
     **The SQL is written out here rather than taken from the repository, and that
-    is a decision.** `CatalogueRepository` owns these tables, so this duplicates
-    names it could import — but the repository opens the catalogue through the
-    the server's configuration, and this tool has to run against an `ART_ROOT` named on
-    the command line, including one that is not the configured deployment. The cost
-    is real and is stated so nobody has to guess it was considered: a column rename
-    passes both suites and breaks this tool, because nothing imports or exercises
-    it. `docs/testing.md` sends an operator here straight after touching the mat engine,
-    which is exactly when that would bite.
+    is a decision** (`boundary-patterns.md` § Catalogue schema records it for
+    hand-run tools). The store opens the catalogue by running its migrations,
+    which write, and this tool has to run read-only against an `ART_ROOT` named on
+    the command line, including one that is not the configured deployment. The
+    cost is that the tool names two tables and four columns the store owns.
+    `tests/unit/test_mat_masters.py` holds that cost: it builds its catalogue
+    with the server's own store, so a rename there fails that test rather than an
+    operator's run straight after touching the mat engine.
     """
     # Both paths are checked before either is opened, so a run that is going to
     # fail says which argument is wrong before it does any work.
@@ -117,15 +131,38 @@ def _pairs(art_root: Path, corpus_path: Path) -> tuple[list[Pair], list[str]]:
     finally:
         catalogue.close()
 
-    paired, unpaired = [], []
+    paired: list[Pair] = []
+    no_master: list[str] = []
+    no_hand_tuned: list[str] = []
     for row in rows:
-        human = by_title.get(row["title"].strip().lower())
         path = art_root / row["path"]
-        if human is None or not path.is_file():
-            unpaired.append(row["title"])
+        if not path.is_file():
+            no_master.append(row["title"])
+            continue
+        human = by_title.get(row["title"].strip().lower())
+        if human is None:
+            no_hand_tuned.append(row["title"])
             continue
         paired.append((row["title"], path, human))
-    return paired, unpaired
+    return paired, no_master, no_hand_tuned
+
+
+def _report_unpaired(no_master: list[str], no_hand_tuned: list[str]) -> None:
+    """Both ways a work fails to pair, the missing masters first and by name.
+
+    A count the reader has to decode is the one that gets skimmed: "no master on
+    disk" says the run is about fewer paintings than the catalogue holds, and the
+    titles say which, so it is listed in full. The other is a count, because a
+    work with no 2024 answer is the ordinary case of a work added since.
+    """
+    if no_master:
+        _say(f"\n!! NO MASTER ON DISK for {len(no_master)} catalogued work(s): the numbers below leave them out.")
+        _say("   Check --art-root, or that the masters have finished syncing to this machine.")
+        for title in no_master:
+            _say(f"     missing  {title[:60]}")
+    else:
+        _say("\n  no master on disk ........................ 0")
+    _say(f"  no hand-tuned mat (added since 2024) ..... {len(no_hand_tuned)}")
 
 
 def _lightness_report(paired: list[Pair], engine: MatEngine) -> None:
@@ -196,8 +233,9 @@ def main() -> int:
     parser.add_argument(
         "--scratch",
         type=Path,
-        default=Path("/tmp/mat-masters"),  # noqa: S108 -- a hand-run tool's scratch default; --scratch moves it
-        help="Where the re-encoded copies are written. Nothing under ART_ROOT is touched.",
+        default=None,
+        help="Keep the re-encoded copies in this directory. Without it they go to a temporary directory "
+        "that is removed when the run ends. Nothing under ART_ROOT is touched either way.",
     )
     arguments = parser.parse_args()
 
@@ -205,7 +243,8 @@ def main() -> int:
     if art_root is None:
         parser.error("ART_ROOT is not set and --art-root was not given; this tool needs the operator's masters.")
 
-    paired, unpaired = _pairs(art_root, arguments.corpus)
+    paired, no_master, no_hand_tuned = _pairs(art_root, arguments.corpus)
+    _report_unpaired(no_master, no_hand_tuned)
     if not paired:
         _say("No work in the catalogue paired with a hand-tuned mat — nothing to measure.")
         return 1
@@ -214,9 +253,13 @@ def main() -> int:
     # every keyless deployment and every model failure lands on.
     engine = MatEngine(None, image_max_edge=DEFAULT_MAT_IMAGE_MAX_EDGE)
     _lightness_report(paired, engine)
-    _stability_report(paired, arguments.scratch)
-    if unpaired:
-        _say(f"\n  not paired (no hand-tuned mat, or no master on disk) ... {len(unpaired)}")
+    if arguments.scratch is not None:
+        _stability_report(paired, arguments.scratch)
+        _say(f"\n  re-encoded copies kept in {arguments.scratch}")
+    else:
+        # Removed on the way out of the block, whether the report finished or raised.
+        with tempfile.TemporaryDirectory(prefix="mat-masters-") as scratch:
+            _stability_report(paired, Path(scratch))
     return 0
 
 
