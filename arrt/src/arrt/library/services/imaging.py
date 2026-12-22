@@ -47,12 +47,18 @@ UNREADABLE: Final[tuple[type[Exception], ...]] = (*UNDECODABLE, Image.Decompress
 _FORMAT: Final[str] = "JPEG"
 
 #: How many pixels this process decodes at most, as a multiple of the pixel
-#: ceiling's area (`TILE_MAX_PIXELS` squared). Four times, so a JPEG a museum
-#: served at up to twice the ceiling per side can still be opened to be reduced
-#: to it, and so every original held before the ceiling bounded direct fetches
-#: (Pillow's default refused above about 179 million) still opens: at the
-#: default ceiling this is about 268 million.
+#: ceiling's area (`TILE_MAX_PIXELS` squared), above the floor below. Four times,
+#: so a JPEG a museum served at up to twice the ceiling per side can still be
+#: opened to be reduced to it: at the default ceiling this is about 268 million.
 DECODE_LIMIT_FACTOR: Final[int] = 4
+
+#: `Image.MAX_IMAGE_PIXELS` as Pillow ships it, about 89 million: Pillow warns
+#: above it and refuses above twice it, about 179 million. The limit is never set
+#: below it, because every original held before the ceiling bounded direct
+#: fetches was decoded under it: a lower ceiling bounds new fetches, and leaves
+#: the files a work already holds decodable when its master, mat or palette is
+#: made again.
+PILLOW_DEFAULT_MAX_IMAGE_PIXELS: Final[int] = 89_478_485
 
 #: The formats an over-ceiling image may be reduced from at ingest: a JPEG decodes
 #: at a reduced DCT scale (`draft`), so reducing one never holds its full size in
@@ -84,8 +90,12 @@ def draft_with_headroom(image: Image.Image, *, max_edge: int) -> None:
 
 
 def decode_limit(max_side: int) -> int:
-    """The most pixels an image may have for this process to decode it, under a ceiling of `max_side` per side."""
-    return DECODE_LIMIT_FACTOR * max_side * max_side
+    """The most pixels an image may have for this process to decode it, under a ceiling of `max_side` per side.
+
+    Four times the ceiling's area, and never less than what Pillow's own default
+    decodes (twice `PILLOW_DEFAULT_MAX_IMAGE_PIXELS`), whatever the ceiling.
+    """
+    return max(DECODE_LIMIT_FACTOR * max_side * max_side, 2 * PILLOW_DEFAULT_MAX_IMAGE_PIXELS)
 
 
 def bound_decodes(max_side: int) -> None:
@@ -98,7 +108,8 @@ def bound_decodes(max_side: int) -> None:
 
     Pillow refuses an image above twice its limit and warns from the limit up,
     so the limit is set to half of `decode_limit`: what is refused is above this
-    server's number, never Pillow's default. The warning below it is silenced,
+    server's number, which is never below Pillow's default, so an original held
+    before a ceiling was lowered still opens. The warning below it is silenced,
     because it would print a line of prose to the journal for an image the
     refusal has already been chosen to allow.
     """

@@ -929,7 +929,9 @@ def test_the_entry_point_bounds_every_decode_by_the_configured_pixel_ceiling(tmp
 
     art_root = tmp_path / "art"
     art_root.mkdir()
-    _stub_settings(monkeypatch, art_root, tile_max_pixels=1000)
+    # Over 6,690 px, where four squares pass Pillow's default refusal point, so
+    # the limit shown is the one built from the setting rather than the floor.
+    _stub_settings(monkeypatch, art_root, tile_max_pixels=7000)
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", Image.MAX_IMAGE_PIXELS)
     seen_at_serving: list[int | None] = []
     monkeypatch.setattr(entry_point.uvicorn, "run", lambda app, **kwargs: seen_at_serving.append(Image.MAX_IMAGE_PIXELS))
@@ -937,5 +939,5 @@ def test_the_entry_point_bounds_every_decode_by_the_configured_pixel_ceiling(tmp
     with warnings.catch_warnings(), caplog.at_level("INFO"):
         entry_point.main()
 
-    assert seen_at_serving == [decode_limit(1000) // 2]
-    assert f"max_side=1000px decode_limit={decode_limit(1000)}px" in caplog.text
+    assert seen_at_serving == [decode_limit(7000) // 2] == [2 * 7000 * 7000]
+    assert f"max_side=7000px decode_limit={decode_limit(7000)}px" in caplog.text

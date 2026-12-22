@@ -48,6 +48,23 @@ from arrt.persistence.records import (
 from arrt.services.errors import ServiceError
 
 
+def _png_header_claiming(width: int, height: int) -> bytes:
+    """A PNG whose header claims `width` × `height` and whose body holds nothing.
+
+    Pillow's guard reads the size from the header as the file is opened, so this
+    stands for an image far too large to make in a test: what is refused at
+    open never gets as far as its body.
+    """
+    import struct
+    import zlib
+
+    def chunk(name: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data) & 0xFFFFFFFF)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(b"")) + chunk(b"IEND", b"")
+
+
 def _jpeg_bytes(width: int = 120, height: int = 80) -> bytes:
     """A real JPEG: the service measures what it fetched, so a stand-in would make
     every success here depend on Pillow never being asked to open it."""
@@ -1485,17 +1502,30 @@ class TestThePixelCeiling:
         assert (ceiling.art_root / original.relative_path).read_bytes() == served
 
     def test_an_image_over_the_decode_limit_is_too_large_not_unreadable(self, service, ceiling):
+        # 20,000 × 10,000 is 200 million pixels, over what Pillow's default
+        # decodes (178,956,970), which bounds decodes at a ceiling this small:
+        # Pillow refuses to open it, and the refusal is about its size.
+        work, _ = _work_with_source(service)
+
+        result = _acquisition(service, ceiling, _serves(_png_header_claiming(20_000, 10_000))).acquire(work.id)
+
+        assert result.outcome is AcquisitionOutcome.FAILED
+        assert "more pixels than this server decodes" in result.detail, result.detail
+        assert "178956970" in result.detail
+        assert "not a readable image" not in result.detail
+        assert list(ceiling.originals_path.glob("*")) == []
+
+    def test_a_jpeg_over_four_times_a_small_ceiling_s_area_is_reduced_not_refused(self, service, ceiling):
         # 200 × 100 is 20,000 pixels, over four times the 64 px ceiling's area
-        # (16,384): Pillow refuses to open it, and the refusal is about its size.
+        # (16,384) and far under Pillow's default: a lowered ceiling bounds what
+        # is held, and does not make the image undecodable.
         work, _ = _work_with_source(service)
 
         result = _acquisition(service, ceiling, _serves(_jpeg_bytes(200, 100))).acquire(work.id)
 
-        assert result.outcome is AcquisitionOutcome.FAILED
-        assert "more pixels than this server decodes" in result.detail, result.detail
-        assert "16384" in result.detail
-        assert "not a readable image" not in result.detail
-        assert list(ceiling.originals_path.glob("*")) == []
+        assert result.outcome is AcquisitionOutcome.ACQUIRED, result.detail
+        original = service.get_original(work.id)
+        assert (original.width, original.height) == (64, 32)
 
     def test_bytes_that_are_no_image_are_still_unreadable_under_the_ceiling(self, service, ceiling):
         work, _ = _work_with_source(service)
@@ -1506,27 +1536,80 @@ class TestThePixelCeiling:
 
 
 class TestBoundingDecodes:
-    """Pillow's process-wide guard is this server's number, set once at startup from the ceiling."""
+    """Pillow's process-wide guard is this server's number, set once at startup from the ceiling, never below Pillow's own."""
 
-    def test_pillow_refuses_above_four_times_the_ceiling_s_area_and_says_nothing_below_it(self, monkeypatch, tmp_path):
+    @staticmethod
+    def _opens(path: Path) -> bool:
+        try:
+            with Image.open(path):
+                return True
+        except Image.DecompressionBombError:
+            return False
+
+    def test_pillow_refuses_above_four_times_a_large_ceiling_s_area_and_says_nothing_below_it(self, monkeypatch, tmp_path):
+        # 7,000 px per side is the smallest round ceiling whose four squares
+        # (196 million) are over Pillow's default refusal point, so the number
+        # built from the ceiling is the one that shows.
         import warnings
 
         from arrt.library.services.imaging import bound_decodes, decode_limit
 
         monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", Image.MAX_IMAGE_PIXELS)
-        within, over = tmp_path / "within.jpg", tmp_path / "over.jpg"
-        within.write_bytes(_jpeg_bytes(128, 128))  # exactly the limit: 16,384 pixels
-        over.write_bytes(_jpeg_bytes(129, 128))
+        within, over = tmp_path / "within.png", tmp_path / "over.png"
+        within.write_bytes(_png_header_claiming(14_000, 14_000))  # exactly the limit: 196,000,000 pixels
+        over.write_bytes(_png_header_claiming(14_001, 14_000))
+        with warnings.catch_warnings(record=True) as said:
+            warnings.simplefilter("always")
+            bound_decodes(7_000)
+            assert (self._opens(within), self._opens(over)) == (True, False)
+
+        assert decode_limit(7_000) == 4 * 7_000 * 7_000
+        assert [warning for warning in said if issubclass(warning.category, Image.DecompressionBombWarning)] == []
+
+    def test_a_small_ceiling_leaves_every_image_pillow_s_default_opens_decodable(self, monkeypatch, tmp_path):
+        """A held original between four times a lowered ceiling's area and Pillow's default still opens and decodes.
+
+        Masters, mats and palettes are made again from the original a work
+        holds, and an original held above the ceiling is left as it is: the
+        ceiling bounds new fetches, never what is already held.
+        """
+        import warnings
+
+        from arrt.library.services.imaging import PILLOW_DEFAULT_MAX_IMAGE_PIXELS, bound_decodes, decode_limit
+
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", Image.MAX_IMAGE_PIXELS)
+        held = tmp_path / "held.jpg"
+        held.write_bytes(_jpeg_bytes(200, 100))  # 20,000 pixels: over 4 × 64², far under the floor
+        at_the_floor, over_the_floor = tmp_path / "at.png", tmp_path / "over.png"
+        at_the_floor.write_bytes(_png_header_claiming(2, PILLOW_DEFAULT_MAX_IMAGE_PIXELS))
+        over_the_floor.write_bytes(_png_header_claiming(2, PILLOW_DEFAULT_MAX_IMAGE_PIXELS + 1))
         with warnings.catch_warnings(record=True) as said:
             warnings.simplefilter("always")
             bound_decodes(_CEILING)
-            with Image.open(within) as image:
+            with Image.open(held) as image:
                 image.load()
-            with pytest.raises(Image.DecompressionBombError), Image.open(over):
-                pass
+                assert image.size == (200, 100)
+            assert (self._opens(at_the_floor), self._opens(over_the_floor)) == (True, False)
 
-        assert decode_limit(_CEILING) == 4 * _CEILING * _CEILING
+        assert decode_limit(_CEILING) == 2 * PILLOW_DEFAULT_MAX_IMAGE_PIXELS
         assert [warning for warning in said if issubclass(warning.category, Image.DecompressionBombWarning)] == []
+
+    @pytest.mark.uncacheable("reads Pillow's limit in a fresh interpreter, since this process's is set by bound_decodes")
+    def test_the_floor_is_the_limit_pillow_ships(self):
+        """Read from a fresh interpreter, where nothing has set the process-wide limit yet."""
+        import subprocess
+        import sys
+
+        from arrt.library.services.imaging import PILLOW_DEFAULT_MAX_IMAGE_PIXELS
+
+        shipped = subprocess.run(
+            [sys.executable, "-I", "-c", "from PIL import Image; print(Image.MAX_IMAGE_PIXELS)"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+
+        assert int(shipped) == PILLOW_DEFAULT_MAX_IMAGE_PIXELS
 
 
 class TestEachFailureRecordsItsKind:
@@ -1560,7 +1643,7 @@ class TestEachFailureRecordsItsKind:
         bomb, _ = _work_with_source(service, url="https://gallery.example.com/b.jpg")
 
         assert _acquisition(service, ceiling, _serves(_png_bytes(120, 80))).acquire(png.id).failure_kind is FailureKind.TOO_LARGE
-        assert _acquisition(service, ceiling, _serves(_jpeg_bytes(200, 100))).acquire(bomb.id).failure_kind is (
+        assert _acquisition(service, ceiling, _serves(_png_header_claiming(20_000, 10_000))).acquire(bomb.id).failure_kind is (
             FailureKind.TOO_LARGE
         )
 

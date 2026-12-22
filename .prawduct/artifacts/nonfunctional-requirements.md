@@ -197,9 +197,11 @@ fetch assembles no more, a direct JPEG over it is reduced at ingest (decoded at 
 reduced DCT scale with twice the fitted size in hand), and any other format over
 it is refused, since reducing it would decode it whole. The entry point sets
 Pillow's guard for the whole process to four times the ceiling's area, about 268
-million pixels (`imaging.bound_decodes`), above Pillow's default of about 179
-million so every original held before this bound still opens; an image over it is
-refused as too large before it is decoded. The worst decode is an over-ceiling JPEG
+million pixels at the default ceiling (`imaging.bound_decodes`), and never below
+Pillow's own default of about 179 million, whatever the ceiling: every original
+held before this bound was decoded under that default, so a lowered ceiling bounds
+new fetches and leaves those files decodable. An image over the limit is refused
+as too large before it is decoded. The worst decode is an over-ceiling JPEG
 just under that limit that no DCT scale reduces, about 0.8 GB in RGB, inside the
 container's `mem_limit` of 3 GB. Originals held above the ceiling before it bounded
 direct fetches are left as they are, so a non-JPEG one still decodes at full size
