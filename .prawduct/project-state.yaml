@@ -3237,6 +3237,14 @@ artifact_manifest:
       depends_on: [source-plugins]
     - file_path: .prawduct/artifacts/nga-api-findings.md
       depends_on: [source-plugins]
+    - file_path: .prawduct/artifacts/cleveland-api-findings.md
+      depends_on: [source-plugins]
+    - file_path: .prawduct/artifacts/vam-api-findings.md
+      depends_on: [source-plugins]
+    - file_path: .prawduct/artifacts/smithsonian-api-findings.md
+      depends_on: [source-plugins]
+    - file_path: .prawduct/artifacts/europeana-api-findings.md
+      depends_on: [source-plugins]
     - file_path: .prawduct/artifacts/linked-art-findings.md
       depends_on: [source-plugins]
     - file_path: .prawduct/artifacts/artist-name-identity-findings.md
