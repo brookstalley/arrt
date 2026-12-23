@@ -1,6 +1,6 @@
 ---
 schema: 1
-type: feat
+type: feature
 scope: backlog-wave-2
 date: 2026-12-23
 title: Backlog wave 2, the items that built on wave 1
