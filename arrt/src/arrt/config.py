@@ -23,6 +23,7 @@ from dotenv import load_dotenv
 
 from arrt.counting import agree
 from arrt.defaults import (
+    DEFAULT_MAT_CANDIDATES_ESTIMATE_USD,
     DEFAULT_PREVIEW_MAX_BYTES,
     DEFAULT_SOURCE_ORDER,
     DEFAULT_WALL_NAME,
@@ -483,6 +484,10 @@ class Settings:
     mat_model: str = DEFAULT_MAT_MODEL
     mat_max_output_tokens: int = DEFAULT_MAT_MAX_OUTPUT_TOKENS
     mat_image_max_edge: int = DEFAULT_MAT_IMAGE_MAX_EDGE
+    #: What *Ask for three…* is shown to cost before it is pressed
+    #: (`MAT_CANDIDATES_ESTIMATE_USD`): a bound for the configured mat model, shown
+    #: as its tier, and never a limit (`DEFAULT_MAT_CANDIDATES_ESTIMATE_USD`).
+    mat_candidates_estimate_usd: Decimal = Decimal(DEFAULT_MAT_CANDIDATES_ESTIMATE_USD)
     #: The key everything paid runs through. Optional: a deployment without one
     #: serves the whole catalogue and refuses only to *start* a discovery run,
     #: which is a far better failure than refusing to boot.
@@ -698,6 +703,7 @@ class Settings:
             # request reserving nothing is refused by the provider, not run free.
             mat_max_output_tokens=_positive_int("MAT_MAX_OUTPUT_TOKENS", DEFAULT_MAT_MAX_OUTPUT_TOKENS),
             mat_image_max_edge=_positive_int("MAT_IMAGE_MAX_EDGE", DEFAULT_MAT_IMAGE_MAX_EDGE),
+            mat_candidates_estimate_usd=_priced("MAT_CANDIDATES_ESTIMATE_USD", DEFAULT_MAT_CANDIDATES_ESTIMATE_USD),
             openrouter_api_key=os.environ.get("OPENROUTER_API_KEY") or None,
             monthly_budget_usd=monthly_budget_usd,
             source_order=_names("SOURCE_ORDER", DEFAULT_SOURCE_ORDER),

@@ -466,7 +466,9 @@ def main(argv: Sequence[str] = ()) -> None:
             # takes it as an argument, so this line is what separates a process
             # that can fetch from a suite that cannot.
             open_stream=http_stream(settings.acquisition_user_agent),
-            preparation=PreparationSettings(art_root=settings.art_root),
+            preparation=PreparationSettings(
+                art_root=settings.art_root, mat_candidates_estimate_usd=settings.mat_candidates_estimate_usd
+            ),
             mat_engine=_mat_engine(settings),
             registry=registry,
             kept=kept,

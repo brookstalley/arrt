@@ -487,6 +487,9 @@ class Services:
             preparation or _default_preparation(thumbnails.art_root),
             # The mat's cost is written to the one ledger, through its one method.
             spend=spend_service,
+            # An offer of mat colours expires by the process's clock, and is named by its ids.
+            now=now,
+            mint_id=mint_id,
         )
 
         def museum_of(plugin: str) -> str:

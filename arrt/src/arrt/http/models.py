@@ -2412,6 +2412,22 @@ class MatPresetOut(BaseModel):
     hex_rgb: str
 
 
+class MatCandidatesEstimateOut(BaseModel):
+    """What asking the vision model for three mat colours is expected to cost, and whether it can be asked.
+
+    `estimated_cost_usd` is a configured bound (`MAT_CANDIDATES_ESTIMATE_USD`),
+    not a typical figure, and `tier` is what the control shows. `available` is
+    false on a server with no OpenRouter key and for a work with no picture,
+    and `note` then says why; asking would be refused for the same reason.
+    """
+
+    estimated_cost_usd: str
+    tier: str
+    basis: str
+    available: bool
+    note: str | None
+
+
 class WorkMatOut(BaseModel):
     """A work's mat and the choices a curator has for it, before and after a choice.
 
@@ -2423,14 +2439,62 @@ class WorkMatOut(BaseModel):
     current: MatColorOut | None
     presets: list[MatPresetOut]
     derived_hex_rgb: str | None
+    #: What *Ask for three…* would cost, and whether it can be pressed.
+    candidates_estimate: MatCandidatesEstimateOut
+
+
+class MatCandidateOut(BaseModel):
+    """One colour an offer holds: its index, the colour, the model's reason, and what it was lifted from, if it was."""
+
+    index: int
+    hex_rgb: str
+    reason: str
+    #: The model's own colour when it was darker than the mat floor and was
+    #: lifted to it to be offered; null when offered as the model gave it.
+    lifted_from: str | None
+
+
+class MatCandidatesOut(BaseModel):
+    """Up to three colours the vision model offered for a work, kept for a pick until `expires_at`.
+
+    Pick one with `POST /api/works/{artwork_id}/mat` and `{offer_id, index}`;
+    the colour, its reason and the model recorded are the offer's. Nothing is
+    recorded until then. `cost_usd` is what asking cost, already recorded.
+    """
+
+    offer_id: str
+    artwork_id: str
+    candidates: list[MatCandidateOut]
+    model_id: str | None
+    cost_usd: str
+    expires_at: str
 
 
 class SetWorkMat(BaseModel):
-    """Choose a work's mat: one of the presets by its key, or `derive` for the
-    work's own dominant colour. Exactly one."""
+    """Choose a work's mat: one of the presets by its key, `derive` for the work's
+    own dominant colour, or one of an offer's colours by `offer_id` and `index`
+    (`MatCandidatesOut`). Exactly one.
+
+    **A pick carries no provenance**: what is recorded as the vision model's,
+    its reason and its model, is read from the offer the server kept, so a
+    field sent beside them is ignored.
+    """
 
     preset: str | None = None
     derive: bool = False
+    offer_id: str | None = None
+    index: int | None = None
+
+
+class SetCommentary(BaseModel):
+    """A work's commentary, the curator's own line on its label: the words, or null (or nothing but spaces) to clear it.
+
+    Required, so a body that names nothing is refused rather than read as a
+    clearing nobody asked for. Trimmed at its ends, its line breaks kept, and
+    refused over `MAX_COMMENTARY_CHARS`, by the service.
+    """
+
+    commentary: str | None
 
 
 class SetMatMode(BaseModel):

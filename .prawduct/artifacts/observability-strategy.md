@@ -286,6 +286,13 @@ between planes.
 > | `mat.asked_again` | INFO: the model answered below the lightness floor (`hex_rgb`, `lab_l`) and is asked once more, a second billed call |
 > | `mat.fell_back` | INFO: the mat is the dominant colour, not the model's (`image`, and `why`, the reason's name in lower case: `not_configured`, `unanswered`, `unreachable`, `unusable`, `too_dark_twice` and the rest of `_Why`, `library/acquisition/mat.py`). How often a mat falls back, and why, is a count of this |
 > | `mat.lifted_to_floor` / `mat.held_at_ceiling` | INFO: a derived colour was moved to the lightness floor, or held at the corpus ceiling (`derived_l`, `lab_l`), which `method` cannot say |
+> | `mat.candidates_offered` | INFO: a curator's *Ask for three…* was answered (`image`, `offered`, how many colours, and `lifted`, how many were below the floor and lifted to it) *(backlog wave 2, #379)* |
+> | `mat.candidates_unusable` / `mat.candidates_unanswered` / `mat.candidates_unreachable` | INFO: asking for three answered with nothing usable, ended with no cost said, or could not be made (`image`, and `error` for the last); the curator is told, and the spend of the first two is recorded |
+>
+> **A work's commentary written** *(backlog wave 2, 2026-12-22, #126)*: INFO
+> `catalogue.commentary_set` names the work (`artwork_id`) and the commentary's
+> length (`characters`, 0 when cleared), never its words; a write of what the work
+> already carries logs nothing.
 >
 > **Every journal line acquisition writes names its event**:
 > `arrt/tests/unit/test_acquisition_events.py` reads each `log` call under

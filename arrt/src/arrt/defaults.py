@@ -37,6 +37,15 @@ DEFAULT_PREVIEW_MAX_BYTES: Final[int] = 16 * 1024 * 1024
 #: images ranked level; every finder is asked at once.
 DEFAULT_SOURCE_ORDER: Final[tuple[str, ...]] = ("commons", "artic")
 
+#: What a curator's *Ask for three…* is shown to cost before it is pressed, in
+#: USD: a bound, not a typical figure, as phase 1's is. **One call to the mat
+#: model**, at most 2,000 input tokens (the prompt and a 768-pixel JPEG, which
+#: bills in the low hundreds) and the 8,000-token output reservation, at the
+#: default mat model's price of $0.03 and $0.13 a million: $0.00106, rounded up.
+#: A deployment that sets another `MAT_MODEL` sets `MAT_CANDIDATES_ESTIMATE_USD`
+#: from that model's price. Display only: nothing refuses a call by it.
+DEFAULT_MAT_CANDIDATES_ESTIMATE_USD: Final[str] = "0.002"
+
 #: What the deployment's one wall is called when nobody has said. Deliberately
 #: not a place — "Living room" would be a confident lie on every deployment that
 #: is not one — and deliberately not empty, because the name is the noun every

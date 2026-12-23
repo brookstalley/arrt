@@ -400,3 +400,173 @@ def test_a_method_the_client_does_not_know_is_not_passed_off_as_a_persons(ui, ma
     open_matted(ui, work)
 
     expect_mat_fact(ui, "Mat: Chosen another way")
+
+
+# -- asking the vision model for three --------------------------------------
+
+#: What the stand-in model answers: three colours, the second below the mat
+#: floor so the page shows a lifted one, the third's reason carrying markup that
+#: must reach the page as text.
+OFFERED = [
+    {"hex_rgb": "#3b2a22", "reason": "The brown of the counter, warm against the green."},
+    {"hex_rgb": "#0a0a0a", "reason": "Near black, as the night outside is."},
+    {"hex_rgb": "#2e3a33", "reason": "<b>Green</b> from the diner's walls <img src=x>."},
+]
+
+
+def _stand_in_engine(*answers):
+    """The real engine and client over `httpx.MockTransport`: each call gets the next answer, and nothing is sent."""
+    import httpx
+
+    from arrt.library.acquisition.mat import MatEngine
+    from arrt.library.discovery.openrouter import OpenRouterClient
+
+    remaining = [
+        {
+            "model": "qwen/qwen3.7-flash",
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"candidates": answer})}}],
+            "usage": {"prompt_tokens": 412, "completion_tokens": 240, "cost": 0.00041},
+        }
+        for answer in answers
+    ]
+
+    def handle(request):
+        return httpx.Response(200, json=remaining.pop(0))
+
+    client = OpenRouterClient(
+        "test-key", model="qwen/qwen3.7-flash", max_output_tokens=2000, client=httpx.Client(transport=httpx.MockTransport(handle))
+    )
+    return MatEngine(client, image_max_edge=256)
+
+
+@pytest.fixture
+def mat_engine(request):
+    """No model, the keyless server, unless a test names what the stand-in answers."""
+    answers = getattr(request, "param", None)
+    return None if answers is None else _stand_in_engine(*answers)
+
+
+def answering(*answers):
+    return pytest.mark.parametrize("mat_engine", [answers], indirect=True, ids=["a stand-in model"])
+
+
+ASK = ".mat-control button.mat-ask"
+
+
+def test_on_a_keyless_server_ask_for_three_is_shown_disabled_with_why(ui, matted):
+    from arrt.library.acquisition.preparation import NO_VISION_MODEL
+
+    open_control(ui, matted(1600, 1200))
+
+    ask = ui.page.locator(ASK)
+    expect(ask).to_have_text("Ask for three…")
+    expect(ask).to_be_disabled()
+    expect(ui.page.locator(".mat-control .mat-ask-line")).to_have_text(NO_VISION_MODEL)
+    expect(ui.page.locator(".mat-control #mat-ask-cost")).to_have_text("Cost: $")
+
+
+@answering(OFFERED)
+def test_three_offered_colours_join_the_choices_and_preview_on_the_picture(ui, service, matted, discovery_store):
+    work = matted(1600, 1200)
+    open_control(ui, work)
+    ask = ui.page.locator(ASK)
+    expect(ask).to_be_enabled()
+    expect(ask).to_have_attribute("aria-describedby", "mat-ask-cost mat-ask-line")
+    expect(ui.page.locator(".mat-control #mat-ask-cost")).to_have_text("Cost: $")
+
+    ask.click()
+
+    expect(option(ui, "Model's first colour")).to_be_visible()
+    expect(option(ui, "Model's second colour")).to_be_visible()
+    expect(option(ui, "Model's third colour")).to_be_visible()
+    assert ui.page.evaluate("() => document.activeElement.textContent") == "Model's first colour"
+    expect(ui.page.locator(".mat-status")).to_have_text(
+        "The vision model offered 3 colours. Choose one to see it on the picture."
+    )
+    assert service.current_mat_color(work.id).hex_rgb == CURRENT, "asking recorded a colour"
+    assert [row.cost_status.value for row in discovery_store.list_spend_records()] == ["known"]
+
+    option(ui, "Model's first colour").click()
+
+    assert hero_colour(ui) == rgb("#3b2a22")
+    expect(ui.page.locator(".mat-previewing")).to_have_text(
+        "Showing the model's first colour on the picture. The brown of the counter, warm against the green."
+    )
+    assert service.current_mat_color(work.id).hex_rgb == CURRENT, "a preview recorded the colour"
+
+
+@answering(OFFERED)
+def test_an_offered_colour_used_is_recorded_as_the_models_with_its_reason(ui, service, matted):
+    work = matted(1600, 1200)
+    open_control(ui, work)
+    ui.page.click(ASK)
+
+    option(ui, "Model's first colour").click()
+    ui.page.click(".mat-confirm button.mat-use")
+
+    ui.page.wait_for_selector(".mat-status:has-text('The mat is now the model')")
+    mat = service.current_mat_color(work.id)
+    assert (mat.hex_rgb, mat.method, mat.reason, mat.model_id) == (
+        "#3b2a22",
+        MatMethod.VISION_MODEL,
+        OFFERED[0]["reason"],
+        "qwen/qwen3.7-flash",
+    )
+    expect_mat_fact(ui, "Mat: Chosen by the vision model")
+    ui.page.click(MAT)
+    expect(option(ui, "Model's first colour (current)")).to_be_disabled()
+    expect(option(ui, "Model's third colour"), "the offer's other colours stay to choose from").to_be_enabled()
+
+
+@answering(OFFERED)
+def test_a_lifted_colour_says_so_and_the_models_words_are_shown_as_text(ui, matted):
+    work = matted(1600, 1200)
+    open_control(ui, work)
+    ui.page.click(ASK)
+
+    option(ui, "Model's second colour").click()
+    expect(ui.page.locator(".mat-previewing")).to_contain_text("The model chose darker; this is the darkest mat the walls show.")
+    assert hero_colour(ui) != rgb("#0a0a0a")
+
+    option(ui, "Model's third colour").click()
+    previewing = ui.page.locator(".mat-previewing")
+    expect(previewing).to_contain_text("<b>Green</b> from the diner's walls <img src=x>.")
+    expect(previewing.locator("b, img")).to_have_count(0)
+
+
+@answering(OFFERED, OFFERED)
+def test_ask_for_three_is_reached_and_pressed_from_the_keyboard(ui, matted):
+    work = matted(1600, 1200)
+    open_control(ui, work)
+    ask = ui.page.locator(ASK)
+
+    ask.focus()
+    ui.page.keyboard.press("Enter")
+
+    expect(option(ui, "Model's first colour")).to_be_focused()
+    expect(ui.page.locator(".mat-control .mat-ask-line")).to_contain_text("Asking again is a new call.")
+
+
+def test_a_refused_ask_is_said_beside_it(ui, service, matted):
+    work = matted(1600, 1200)
+    ui.page.route(
+        f"**/api/works/{work.id}/mat",
+        lambda route: route.fulfill(
+            json={
+                **route.fetch().json(),
+                "candidates_estimate": {"estimated_cost_usd": "0.002", "tier": "$", "basis": "", "available": True, "note": None},
+            }
+        ),
+    )
+    ui.page.route(
+        f"**/api/works/{work.id}/mat/candidates",
+        lambda route: route.fulfill(status=400, json={"error": "The vision model offered no colour that could be used."}),
+    )
+    open_control(ui, work)
+
+    ui.page.click(ASK)
+
+    failure = ui.page.locator(f"{ASK} + .act-failure")
+    failure.wait_for()
+    expect(failure).to_contain_text("offered no colour that could be used", use_inner_text=True)
+    assert service.current_mat_color(work.id).hex_rgb == CURRENT
