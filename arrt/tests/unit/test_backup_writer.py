@@ -8,6 +8,7 @@ catalogue; nothing here is mocked except the one fault each failure test needs.
 """
 
 import json
+import logging
 import os
 import sqlite3
 import threading
@@ -19,7 +20,9 @@ from fakes import counted_tokens
 
 from arrt import clock as ambient
 from arrt.persistence import backup
+from arrt.periodic import Outcome
 from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME, BackupFailed, CatalogueBackup, start_backups
+from arrt.services.tasks import TaskBoard
 
 NOON = datetime(2026, 10, 2, 12, 0, tzinfo=UTC)
 
@@ -238,6 +241,90 @@ def test_the_schedule_backs_up_at_once_and_keeps_going_after_a_failure(tmp_path,
 
     assert calls["n"] >= 2
     assert any((tmp_path / "backups").glob("catalogue-*.sqlite"))
+
+
+def _a_backup_that_cannot_write(tmp_path, catalogue):
+    """A job whose directory is a file: the pass fails for real, inside `run`, as a full or read-only disk fails it."""
+    blocked = tmp_path / "backups"
+    blocked.write_text("not a directory")
+    return CatalogueBackup(
+        catalogue_path=catalogue,
+        directory=blocked,
+        receipt_path=catalogue.parent / BACKUP_RECEIPT_FILENAME,
+        keep=5,
+        clock=Clock(NOON),
+    )
+
+
+def test_a_failed_pass_on_the_schedule_is_logged_once(tmp_path, catalogue, caplog):
+    """`backup.failed`, by the job, and no second line: the loop records a failure the job has already said."""
+    job = _a_backup_that_cannot_write(tmp_path, catalogue)
+    passes = threading.Semaphore(0)
+
+    with caplog.at_level(logging.DEBUG):
+        halt = start_backups(job, interval_seconds=3600, after_pass=passes.release)
+        try:
+            assert passes.acquire(timeout=10), "the start-up pass never ran"
+        finally:
+            halt()
+
+    said = [record for record in caplog.records if record.levelno >= logging.WARNING]
+    assert [getattr(record, "event", None) for record in said] == ["backup.failed"]
+
+
+def test_a_pass_that_raises_the_unexpected_is_logged_with_its_traceback(tmp_path, catalogue, caplog, monkeypatch):
+    job = _a_backup_that_cannot_write(tmp_path, catalogue)
+
+    def broken(**_kwargs):
+        raise RuntimeError("nobody anticipated this")
+
+    monkeypatch.setattr(job, "run", broken)
+    passes = threading.Semaphore(0)
+    with caplog.at_level(logging.WARNING):
+        halt = start_backups(job, interval_seconds=3600, after_pass=passes.release)
+        try:
+            assert passes.acquire(timeout=10)
+        finally:
+            halt()
+
+    (raised,) = [record for record in caplog.records if getattr(record, "event", None) == "backup.pass_raised"]
+    assert raised.exc_info is not None
+
+
+def test_the_task_board_says_what_a_pass_did_and_why_one_failed(tmp_path, catalogue):
+    board = TaskBoard()
+    passes = threading.Semaphore(0)
+
+    def one_start(job):
+        halt = start_backups(job, interval_seconds=3600, after_pass=passes.release, board=board)
+        try:
+            assert passes.acquire(timeout=10), "the start-up pass never ran"
+        finally:
+            halt()
+        (reading,) = board.readings()
+        return reading
+
+    copied = one_start(
+        CatalogueBackup(
+            catalogue_path=catalogue,
+            directory=tmp_path / "backups",
+            receipt_path=catalogue.parent / BACKUP_RECEIPT_FILENAME,
+            keep=5,
+            clock=Clock(NOON),
+        )
+    )
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    refused = one_start(_a_backup_that_cannot_write(elsewhere, catalogue))
+
+    assert (copied.task, copied.title, copied.schedule) == (
+        "backup",
+        "Catalogue backup",
+        "Every hour, and at start unless a recent backup stands",
+    )
+    assert (copied.last_outcome, copied.last_detail) == (Outcome.OK, "Copied the catalogue (0.0 MB); 1 generation kept")
+    assert refused.last_outcome is Outcome.FAILED
+    assert str(elsewhere / "backups") in refused.last_detail
 
 
 def test_keep_must_be_at_least_one(tmp_path, catalogue):

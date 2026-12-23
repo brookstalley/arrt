@@ -28,7 +28,6 @@ import contextlib
 import json
 import logging
 import sqlite3
-import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -36,8 +35,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
-from arrt import atomic, observations
+from arrt import atomic, observations, periodic
 from arrt import clock as ambient
+from arrt.counting import counted
 from arrt.persistence import migrations
 from arrt.persistence.records import BackupReading
 
@@ -117,6 +117,10 @@ MIGRATION_BEGUN: Final[int] = 0x61727274
 #: takes well under a second, so a job still running after this is wedged.
 _SHUTDOWN_JOIN_SECONDS: Final[float] = 30.0
 
+#: The backup's key on the task board, and its thread's name.
+BACKUP_TASK: Final[str] = "backup"
+BACKUP_THREAD_NAME: Final[str] = "catalogue-backup"
+
 
 @dataclass(frozen=True, slots=True)
 class BackupResult:
@@ -168,13 +172,18 @@ class CatalogueBackup:
         self._clock = clock
         self._monotonic = monotonic
 
+    @property
+    def clock(self) -> Callable[[], datetime]:
+        """What this job reads the moment from, which its schedule reports its passes by too."""
+        return self._clock
+
     def run(self, *, now: datetime | None = None) -> BackupResult:
         """Take one generation. Raises on failure, after logging it, with the previous receipt untouched."""
         started = now or self._clock()
         log.debug("backing up the catalogue", extra={"event": "backup.started", "directory": str(self._directory)})
         try:
             result = self._take(started)
-        except (OSError, sqlite3.Error, BackupFailed) as exc:
+        except KNOWN_FAILURES as exc:
             log.warning(
                 "the catalogue backup failed: %s",
                 exc,
@@ -251,6 +260,12 @@ class BackupFailed(Exception):
     """A backup pass that ran and produced nothing it could trust."""
 
 
+#: What a pass raises having logged it (`backup.failed`): a disk or a directory
+#: that refused, SQLite refusing the copy, or a copy that failed its check. The
+#: schedule records these and logs them no second time.
+KNOWN_FAILURES: Final[tuple[type[Exception], ...]] = (OSError, sqlite3.Error, BackupFailed)
+
+
 def _copy_intact(source: sqlite3.Connection, final: Path) -> None:
     """Copy what `source` holds to `final` with `VACUUM INTO`, checked and synced before it is named. Closes `source`.
 
@@ -307,6 +322,7 @@ def start_backups(
     *,
     interval_seconds: float,
     after_pass: Callable[[], None] = lambda: None,
+    board: periodic.Board | None = None,
 ) -> Callable[[], None]:
     """Back up now unless a recent generation stands, then every `interval_seconds`; return the call that stops it.
 
@@ -321,38 +337,44 @@ def start_backups(
     (a clock set back) is not trusted to stand in, and the pass runs.
 
     Decided before the thread starts, so by the time this returns the start-up
-    pass has been skipped or is under way. A failed pass is logged by the job
-    and the loop carries on — the receipt's age on the health panel is what says
-    it has been failing.
+    pass has been skipped or will run, whatever the halt that follows. The loop
+    is `arrt.periodic`'s. **A failed pass is one line**: the job logs
+    `backup.failed` and raises one of `KNOWN_FAILURES`, which the loop records
+    on the task board and does not log again; anything else is unexpected and
+    is logged with its traceback as `backup.pass_raised`. The loop carries on
+    either way, and the receipt's age on the health panel is what says it has
+    been failing.
     """
-    stop = threading.Event()
-    first_wait = _start_up_wait(job, interval_seconds)
+    return periodic.start(
+        periodic.Job(
+            task=BACKUP_TASK,
+            title="Catalogue backup",
+            schedule=f"{periodic.every(interval_seconds)}, and at start unless a recent backup stands",
+            thread_name=BACKUP_THREAD_NAME,
+            run_pass=lambda _stop: _pass_words(job.run()),
+            interval_seconds=interval_seconds,
+            first_wait_seconds=_start_up_wait(job, interval_seconds),
+            quiet=KNOWN_FAILURES,
+            failed_event="backup.pass_raised",
+            failed_message="a catalogue backup pass raised",
+            wedged_event="backup.wedged",
+            wedged_message="a catalogue backup did not stop when asked and is still running",
+            join_seconds=_SHUTDOWN_JOIN_SECONDS,
+        ),
+        board=board,
+        clock=job.clock,
+        after_pass=after_pass,
+    )
 
-    def loop() -> None:
-        if first_wait > 0 and stop.wait(first_wait):
-            return
-        while True:
-            try:
-                job.run()
-            except Exception:  # prawduct:allow prawduct/broad-except -- a dead backup loop stops protecting silently
-                log.exception("a catalogue backup pass raised", extra={"event": "backup.pass_raised"})
-            after_pass()
-            if stop.wait(interval_seconds):
-                return
 
-    thread = threading.Thread(target=loop, name="catalogue-backup", daemon=True)
-    thread.start()
+def _pass_words(result: BackupResult) -> str:
+    """What a pass did, for System › Tasks: the generation's size and how many are kept."""
+    removed = f", {counted(len(result.removed), 'older one')} removed" if result.removed else ""
+    return f"Copied the catalogue ({_megabytes(result.byte_size)}); {counted(result.kept, 'generation')} kept{removed}"
 
-    def halt() -> None:
-        stop.set()
-        thread.join(timeout=_SHUTDOWN_JOIN_SECONDS)
-        if thread.is_alive():
-            log.warning(
-                "a catalogue backup did not stop when asked and is still running",
-                extra={"event": "backup.wedged", "waited_seconds": _SHUTDOWN_JOIN_SECONDS},
-            )
 
-    return halt
+def _megabytes(size: int) -> str:
+    return f"{size / 1_000_000:.1f} MB"
 
 
 def _start_up_wait(job: CatalogueBackup, interval_seconds: float) -> float:
