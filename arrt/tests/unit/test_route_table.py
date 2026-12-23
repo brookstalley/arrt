@@ -139,6 +139,9 @@ RECORDED: tuple[tuple[str, str, str, str | None], ...] = (
     ("POST", "/api/works/{artwork_id}/commentary", "set_work_commentary", "WorkDetailOut"),
     ("GET", "/api/works/{artwork_id}/mat/candidates/estimate", "estimate_mat_candidates", "MatCandidatesEstimateOut"),
     ("POST", "/api/works/{artwork_id}/mat/candidates", "offer_mat_candidates", "MatCandidatesOut"),
+    ("GET", "/api/system/about", "get_about", "AboutOut"),
+    ("GET", "/api/system/logs", "get_logs", "LogsOut"),
+    ("GET", "/api/system/tasks", "get_tasks", "TasksOut"),
 )
 
 

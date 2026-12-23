@@ -23,12 +23,12 @@ nothing here writes a verdict (`security-model.md` § The unattended trigger fir
 """
 
 import logging
-import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final, Protocol
 
+from arrt import periodic
 from arrt.library.services.runner import DiscoveryRunner
 from arrt.library.services.settings import UNATTENDED_MODEL, SettingsService
 from arrt.library.services.unattended import UnattendedAllowance
@@ -43,8 +43,9 @@ log = logging.getLogger(__name__)
 #: due costs a read of a handful of rows.
 PASS_SECONDS: Final[float] = 300.0
 
-#: What the scheduler's thread is called, in a stack dump and in the tests.
+#: What the scheduler's thread is called, in a stack dump and in the tests, and its key on the task board.
 SCHEDULER_THREAD_NAME: Final[str] = "scheduler"
+SCHEDULER_TASK: Final[str] = "scheduler"
 
 #: How long a shutdown waits for a pass in flight. A pass only starts runs, whose
 #: work happens on threads of their own, so it is short.
@@ -163,6 +164,11 @@ class Scheduler:
     def __init__(self, jobs: Sequence[Job]) -> None:
         self._jobs = tuple(jobs)
 
+    @property
+    def job_names(self) -> tuple[str, ...]:
+        """Each job's name, in the order a pass runs them."""
+        return tuple(job.name for job in self._jobs)
+
     def run_pass(self) -> dict[str, PassResult]:
         results: dict[str, PassResult] = {}
         for job in self._jobs:
@@ -189,26 +195,42 @@ class Scheduler:
         return results
 
 
-def start_scheduler(scheduler: Scheduler, *, interval_seconds: float = PASS_SECONDS) -> Callable[[], None]:
-    """Run passes on a daemon thread, the first at once, returning the call that stops it."""
-    stop = threading.Event()
+def start_scheduler(
+    scheduler: Scheduler, *, interval_seconds: float = PASS_SECONDS, board: periodic.Board | None = None
+) -> Callable[[], None]:
+    """Run passes on a daemon thread, the first at once, returning the call that stops it.
 
-    def loop() -> None:
-        while not stop.is_set():
-            scheduler.run_pass()
-            stop.wait(interval_seconds)
-
-    thread = threading.Thread(target=loop, name=SCHEDULER_THREAD_NAME, daemon=True)
-    thread.start()
+    The loop is `arrt.periodic`'s. A job whose pass raised has been logged by
+    `run_pass` (`scheduler.pass_failed`), so the pass is recorded on the task
+    board as failed, naming it, and logged no second time.
+    """
+    halt = periodic.start(
+        periodic.Job(
+            task=SCHEDULER_TASK,
+            title="Scheduler",
+            schedule=f"{periodic.every(interval_seconds)}: the Watches that are due, and the walls' feeds",
+            thread_name=SCHEDULER_THREAD_NAME,
+            run_pass=lambda _stop: _pass_words(scheduler),
+            interval_seconds=interval_seconds,
+            failed_event="scheduler.loop_raised",
+            failed_message="a scheduler pass raised",
+            wedged_event="scheduler.wedged",
+            wedged_message="the scheduler did not stop when asked and is still running",
+            join_seconds=_SHUTDOWN_JOIN_SECONDS,
+        ),
+        board=board,
+    )
     log.info("the scheduler runs a pass every %ds", interval_seconds, extra={"event": "scheduler.started"})
-
-    def halt() -> None:
-        stop.set()
-        thread.join(timeout=_SHUTDOWN_JOIN_SECONDS)
-        if thread.is_alive():
-            log.warning(
-                "the scheduler did not stop when asked and is still running",
-                extra={"event": "scheduler.wedged", "waited_seconds": _SHUTDOWN_JOIN_SECONDS},
-            )
-
     return halt
+
+
+def _pass_words(scheduler: Scheduler) -> str:
+    """Run one pass and say what each job did; a pass in which a job raised is a failed one, naming it."""
+    results = scheduler.run_pass()
+    said = "; ".join(
+        f"{name}: {result.due} due, {result.started} started, {result.refused} refused" for name, result in results.items()
+    )
+    failed = [name for name in scheduler.job_names if name not in results]
+    if failed:
+        raise periodic.Logged("; ".join(filter(None, (said, f"{', '.join(failed)} raised (see the log)"))))
+    return said or "No job to run"

@@ -173,6 +173,13 @@ ENV ART_ROOT=/art \
 VOLUME ["/art"]
 EXPOSE 8770
 
+# The commit the image is built from, which About (System › Status) shows. A
+# deploy passes it (`--build-arg ARRT_COMMIT=$(git rev-parse HEAD)`); built
+# without it, About says the commit is not recorded. Here, after every layer
+# that installs anything, so a new commit rebuilds none of them.
+ARG ARRT_COMMIT=""
+ENV ARRT_COMMIT=$ARRT_COMMIT
+
 # The compose file may choose another user; this one owns nothing in the image,
 # which is the point: it writes only to the volumes it is given, the art root and
 # the backup directory (`BACKUP_DIR`), and to `/tmp`.

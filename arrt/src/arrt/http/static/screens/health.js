@@ -1,7 +1,7 @@
 /* Status — the observations the panel states: what needs attention, each
  * wall's state and last report, each Player's state and its outputs', the
  * failed fetches, the image sources, the Watches, the kept pictures and the
- * backup.
+ * backup; and last, About: what this server is and how long it has run.
  *
  * **One health model**: a wall's
  * state is its display state and a Player's its Player state, as the server
@@ -684,8 +684,48 @@ function spendPanel() {
   ]);
 }
 
+/* What this server is, read apart from the health reading so a server that
+ * cannot say it still paints its Status: the reading, or why it could not be
+ * read. */
+async function aboutReading() {
+  try {
+    return { about: await api("/api/system/about"), problem: null };
+  } catch (failure) {
+    return { about: null, problem: failure.message };
+  }
+}
+
+/* About, last on Status, where Sonarr and Radarr put theirs
+ * (`information-architecture.md` § The *arr layout): the server's version,
+ * the commit its image was built from, how long it has run, the Python it runs
+ * on, and the versions it serves. The art root is a path, and debug's (ruling
+ * 1 of 2026-10-11). */
+function aboutPanel({ about, problem }) {
+  if (!about) {
+    return el("div", { class: "panel about-reading" }, [
+      el("h2", { text: "About" }),
+      el("p", { class: "note", text: `This server's version and uptime could not be read: ${problem}` }),
+    ]);
+  }
+  return el("div", { class: "panel about-reading" }, [
+    el("h2", { text: "About" }),
+    facts([
+      ["Version", about.version],
+      // Said, never left out: an image built without the argument is a fact
+      // about the build, and a missing row would read as a page that forgot it.
+      ["Commit", about.commit || "Not recorded"],
+      ["Started", dated(about.started_at)],
+      ["Running for", inWords(about.uptime_seconds)],
+      ["Python", about.python_version],
+      ["Player manifest", `Schema ${about.manifest_schema}`],
+      ["Source plugins", `Interface ${about.plugin_interface}`],
+    ]),
+    DEBUG ? facts([["Art root", about.art_root]]) : null,
+  ]);
+}
+
 export async function viewHealth(generation) {
-  const [health, yields] = await Promise.all([api("/api/health"), sourceYields()]);
+  const [health, yields, about] = await Promise.all([api("/api/health"), sourceYields(), aboutReading()]);
   const titles = await showingTitles(Array.isArray(health.walls) ? health.walls : []);
   render(
     generation,
@@ -746,5 +786,6 @@ export async function viewHealth(generation) {
         reportedFacts(health.backup.reported),
       ),
     ]),
+    aboutPanel(about),
   );
 }

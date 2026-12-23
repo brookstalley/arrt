@@ -83,6 +83,8 @@ SCREEN_NAMES = {
     "taste": "Taste",
     "health": "Status",
     "spend": "Spend",
+    "tasks": "Tasks",
+    "logs": "Logs",
 }
 
 
@@ -237,6 +239,8 @@ def test_the_route_table_parses():
         "taste",
         "health",
         "spend",
+        "tasks",
+        "logs",
     ], (
         f"the sidebar's pages are {pages}. § The *arr layout places each by its *arr precedent, "
         "and the first is the home, which every *arr app makes its library"

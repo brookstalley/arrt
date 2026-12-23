@@ -3024,3 +3024,69 @@ class UpdateWatch(BaseModel):
     cadence: str | None = Field(default=None, max_length=20)
     monthly_cap_usd: str | None = Field(default=None, max_length=40)
     enabled: bool | None = None
+
+
+class AboutOut(BaseModel):
+    """What this server is and how long it has run: the end of System › Status (`services.system.About`)."""
+
+    version: str
+    #: The commit the image was built from (`ARRT_COMMIT`), or null when the build recorded none.
+    commit: str | None
+    started_at: str
+    uptime_seconds: float
+    python_version: str
+    #: The manifest schema the Player routes serve, and the source-plugin interface offered, each `major.minor`.
+    manifest_schema: str
+    plugin_interface: str
+    #: Where the server keeps the Library. The browser shows it only under `?debug`.
+    art_root: str
+
+
+class LogLineOut(BaseModel):
+    """One log line as the journal holds it: its columns, and every other field it carried."""
+
+    time: str
+    level: str
+    logger: str
+    event: str | None
+    message: str
+    fields: dict[str, Any]
+
+
+class LogsOut(BaseModel):
+    """The newest lines held since this server started, newest first (`services.system.LogsReading`)."""
+
+    lines: list[LogLineOut]
+    #: What was asked: the lowest level returned (null for every level), and at most how many lines.
+    level: str | None
+    limit: int
+    #: How many lines are held, of every level, and at most how many are.
+    held: int
+    capacity: int
+    #: Records that could not be formatted, so are not held.
+    unformatted: int
+
+
+class TaskOut(BaseModel):
+    """One background job: its last pass and its next (`services.tasks.TaskReading`)."""
+
+    task: str
+    title: str
+    schedule: str
+    interval_seconds: float
+    #: True when something can run it before `next_due_at` (an acceptance, a nudge).
+    wakes_early: bool
+    running_since: str | None
+    last_started_at: str | None
+    last_ended_at: str | None
+    last_seconds: float | None
+    #: `ok` or `failed`, or null before a pass has ended.
+    last_outcome: str | None
+    last_detail: str | None
+    next_due_at: str | None
+
+
+class TasksOut(BaseModel):
+    """Every background job that runs on this server, in the order each started."""
+
+    tasks: list[TaskOut]

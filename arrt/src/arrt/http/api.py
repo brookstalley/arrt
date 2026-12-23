@@ -48,6 +48,7 @@ from arrt.http.routes import (
     scenes,
     settings,
     sources,
+    system,
     themes,
     topics,
     walls,
@@ -72,6 +73,7 @@ _RESOURCES = (
     scenes,
     settings,
     sources,
+    system,
     themes,
     topics,
     walls,
@@ -198,6 +200,9 @@ _REGISTRATION_ORDER: tuple[str, ...] = (
     "set_work_commentary",
     "estimate_mat_candidates",
     "offer_mat_candidates",
+    "get_about",
+    "get_logs",
+    "get_tasks",
 )
 
 

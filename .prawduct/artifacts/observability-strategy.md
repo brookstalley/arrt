@@ -886,6 +886,68 @@ the act asked for on the wall republished is still done, and said as it is caugh
 |---|---|---|
 | `household.neighbour_failed` | ERROR | a neighbour's rebuild raised an error nothing expected, with its traceback, `wall_id` (the neighbour) and `beside` (the wall republished); the neighbour keeps the feed it has (`_Household.build_neighbour`, `arrt/src/arrt/programming/feeds.py`) |
 
+### What the server says of itself: About, Logs and Tasks (2026-12-22)
+
+*(`build-plan-backlog-wave-2.md` Chunk 10.)* Three readings of the server's own
+state, each one service call (`arrt/src/arrt/services/system.py`) that the route
+and the MCP action both return, so the two answers are equal value for value
+(`arrt/tests/integration/test_system_reads.py`).
+
+**About** (`GET /api/system/about`, `art_display(action='about')`, the last
+section of System › Status): the package version, the commit the image was
+built from, when the server started and its uptime, the Python it runs, the
+Player manifest's schema and the source-plugin interface. The commit is the
+image's `ARRT_COMMIT` build argument, read at start (`arrt/Dockerfile`,
+`arrt/src/arrt/__main__.py`); an image built without it says *not recorded*,
+and a value that is not a hexadecimal commit is not recorded either, with one
+WARNING `system.commit_unreadable` naming its length, never the value. The art
+root is in the answer and the browser shows it only under `?debug`. Nothing else
+in it is a host, an address, a path or a key.
+
+**Logs** (`GET /api/system/logs?level=&limit=`, `art_display(action='logs')`,
+System › Logs): the newest lines since the server started, newest first, from a
+**ring of 2,000 records held in memory** (`logs.RING`, `RING_CAPACITY`),
+installed by `logs.configure()` on the root beside the journal's handler. The
+ring formats each record with the journal's own `JsonFormatter`, so `scrub` has
+already run on a line it holds: a URL's query string is cut there exactly as in
+the journal. It is bounded and drops the oldest. **It never blocks or fails a
+logging call**: a record it cannot format is dropped and counted (`unformatted`
+in the reading), and a reader parses the held lines outside the ring's lock, so
+a slow reader holds no logger up (`arrt/tests/unit/test_log_ring.py`). A
+restart empties it; the journal keeps every line, and the page says so. A level
+narrows to that level and above, and a level or a limit outside 1 to 2,000 is
+refused by name.
+
+**Tasks** (`GET /api/system/tasks`, `art_display(action='tasks')`, System ›
+Tasks): every background job once it has started, in the order each started:
+its schedule in words, whether something can wake it early, the pass running now,
+the last pass's start, end, outcome (`ok`, `failed`) and what it did in the job's
+own sentence, and when the next is due. The four periodic jobs (the backup, the
+scheduler, the topic sweep, the acquisition queue) run on one loop,
+`arrt/src/arrt/periodic.py`, which reports each pass to the task board
+(`arrt/src/arrt/services/tasks.py`); the Heresay sender, which runs on the event
+loop, reports its own. A pass's detail is scrubbed as the journal is and bounded
+to 500 characters. **A task-board write that fails never stops a job**: it is
+logged and the job goes on (`arrt/tests/unit/test_periodic.py`,
+`arrt/tests/unit/test_task_board.py`). The board is in memory, so a restart
+lists each job afresh with no pass yet.
+
+**Each failure is logged once.** The loop logs a pass that raised something
+its job did not expect, with its traceback, at the job's own event; a failure
+the job names and logs itself (a backup's known failures, `backup.failed`) is
+not logged a second time, and the task board carries its outcome either way.
+
+| Event | Level | Says |
+|---|---|---|
+| `backup.pass_raised` | ERROR | a backup pass raised an error the writer does not name, with its traceback; the loop continues (a known failure is `backup.failed`, once) |
+| `backup.wedged` / `scheduler.wedged` | WARNING | shutdown asked the job to stop and its pass was still running after the job's join bound (`waited_seconds`); `topics.sweep_wedged` and `acquisition.queue_wedged` say the same, with the same field |
+| `scheduler.loop_raised` | ERROR | a scheduler pass raised outside the jobs it runs, with its traceback; the loop continues |
+| `topics.warm_error` | ERROR | warming the topics' read after a sweep raised, with its traceback; the sweep's own result stands |
+| `periodic.wait_raised` | ERROR | a job's wait for its next pass raised; the loop waits out its interval instead, so a broken wake cannot spin |
+| `periodic.on_failure_raised` | ERROR | what a job does after a failed pass (the queue's pause) raised; the loop continues |
+| `tasks.report_failed` | WARNING | the task board refused a job's report, with `task` and its traceback; the job goes on, and the page shows that pass as it last heard of it |
+| `system.commit_unreadable` | WARNING | `ARRT_COMMIT` held something that is not a commit, so About says it is not recorded |
+
 ### The panel shows staleness in absolute terms
 
 **Never a green dot.** The health panel displays "last heartbeat: 4 days ago", not
