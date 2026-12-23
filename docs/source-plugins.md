@@ -111,14 +111,14 @@ configured the plugin.
   also load on an older Arrt, and decline when you need it and it is `None`.
 
 `api_major` is the interface major the plugin was written for. Today that is
-`1` (`API_VERSION` is `(1, 9)`). Arrt refuses a plugin written for another major,
+`1` (`API_VERSION` is `(1, 10)`). Arrt refuses a plugin written for another major,
 by name, and loads one written for an older minor, because a minor only adds
 optional capabilities. 1.1 added `ImageQuery.pages`, 1.2 `SourceContext.data_dir`,
 1.3 the IIIF parsers (§ Reading IIIF), 1.4 `SourcePlugin.museum`, 1.5
 `SourcePlugin.api_minor` and `SourcePlugin.deadlines`, 1.6 `LinkGone`
 (§ Answers), 1.8 `JpegTiles`, `jpeg_tiles` and a tile locator's `headers` (§ Reading IIIF), 1.9
 `read_preview`, `read_image_size`, `jpeg_size`, `ImageGone`, `IMAGE_HEAD_BYTES`, `check_fetchable` and
-`UrlRefused` (§ A finder), and 1.7
+`UrlRefused` (§ A finder), 1.10 `FoundImage.culture` and `FoundImage.from_registry` (§ A finder), and 1.7
 `SourceContext.transport` and `SourcePlugin.tells`: build
 every `httpx.Client` you ask your holder with on `context.transport`, and the
 host tells Heresay what your `tells` label marks (a `TellFetch` for a GET of one
@@ -162,6 +162,16 @@ At most one of each, in `SourceParts`:
 - **`title` and `artist` are the holder's own words**, because the identity check
   judges them. Dimensions are the master's, never a preview's. Rights are
   recorded, never a reason to leave an image out.
+- **A record no named person made sets `culture`** (1.10) to the people the
+  holder names in the maker's place ("Moche"), and leaves `artist` `None`: the
+  identity check reads `artist` as a person's name, and accepts an asked artist
+  keyed equal to the culture ("Moche culture" asked, "Moche" recorded) as it
+  accepts the artist's own name. At most 2,000 characters, like `artist`.
+- **An image named by the work's Wikidata item rather than a holder's record sets
+  `from_registry = True`** (1.10): a finder that reports the item's label and
+  creator as `title` and `artist`, as Commons does, says so, and the review card
+  then says Wikidata was compared and no museum record. A plugin built for 1.9
+  sets neither field, and its images are judged and worded as before.
 - **An image read from a page the work's Wikidata item records is identified by
   that link**, under whatever title the holder gives it; the artist is still
   checked. It holds only when the image's `url` is the page exactly as the item
@@ -304,8 +314,8 @@ raise `ImageSearchFailure` when it is absent.
 
 **What you answer is checked.** An image's `estimated_width` and
 `estimated_height` are positive whole numbers or `None` (not a string, not `0`,
-not `True`); its `title` is text and its `title` and `artist` at most 2,000
-characters, as is a `FetchLocator.none` reason; a preview is at most
+not `True`); its `title` is text and its `title`, `artist` and `culture` at most
+2,000 characters, as is a `FetchLocator.none` reason; its `from_registry` is a bool; a preview is at most
 `context.preview_max_bytes`. Anything else is a fault, as below, and a preview
 past the ceiling is also the `None` of a failed preview.
 

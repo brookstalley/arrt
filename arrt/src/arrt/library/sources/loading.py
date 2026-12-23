@@ -901,12 +901,12 @@ def _check_found(found: object, plugin: str, *, pages_only: bool) -> FoundImage 
 
 
 def _check_image_fields(found: FoundImage) -> None:
-    """An image's sizes and words, checked: positive whole numbers or `None`, and bounded text."""
+    """An image's sizes and words, checked: positive whole numbers or `None`, bounded text, and a bool."""
     for name, size in (("estimated_width", found.estimated_width), ("estimated_height", found.estimated_height)):
         if size is not None and (isinstance(size, bool) or not isinstance(size, int) or size <= 0):
             raise _InterfaceBreach(f"find_images answered an image whose {name} is {size!r}, not a positive int or None")
-    for name, text in (("title", found.title), ("artist", found.artist)):
-        if text is None and name == "artist":
+    for name, text in (("title", found.title), ("artist", found.artist), ("culture", found.culture)):
+        if text is None and name != "title":
             continue
         if not isinstance(text, str):
             raise _InterfaceBreach(f"find_images answered an image whose {name} is a {type(text).__name__}, not text")
@@ -914,6 +914,9 @@ def _check_image_fields(found: FoundImage) -> None:
             raise _InterfaceBreach(
                 f"find_images answered an image whose {name} is {len(text):,} characters, past {ANSWER_TEXT_MAX_CHARS:,}"
             )
+    # Strictly a bool: the rationale reads it as a fact about where the title and artist came from.
+    if not isinstance(found.from_registry, bool):
+        raise _InterfaceBreach(f"find_images answered an image whose from_registry is {found.from_registry!r}, not a bool")
 
 
 def _preview(answer: object, max_bytes: int) -> bytes | None:
