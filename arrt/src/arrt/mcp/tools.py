@@ -107,7 +107,7 @@ _SORT = Param(
     name="sort",
     type="string",
     description=(
-        "The order the works come back in: title (the default), artist (unattributed works last) or newest (most "
+        "The order the works come back in: title (the default), artist (by surname, unattributed works last) or newest (most "
         "recently added first). Orders the page only; the total and the facet counts are the same whatever it is."
     ),
     choices=tuple(member.value for member in WorkOrder),

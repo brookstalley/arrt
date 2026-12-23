@@ -581,8 +581,8 @@ class SqliteDurableStore:
             rows = self._connection.execute(statement, tuple(values)).fetchall()
         return [dict(row) for row in rows]
 
-    def define_function(self, name: str, function: Callable[[Any], Any]) -> None:
-        """Make a one-argument Python function callable from SQL on this file.
+    def define_function(self, name: str, function: Callable[..., Any], *, arity: int = 1) -> None:
+        """Make a Python function of `arity` arguments (one by default) callable from SQL on this file.
 
         For the adapter whose statements call it, under the same reasoning as
         `select_rows`: the name and the SQL that uses it are written in one module,
@@ -592,7 +592,7 @@ class SqliteDurableStore:
         one file may each define what they call.
         """
         with self._lock:
-            self._connection.create_function(name, 1, function, deterministic=True)
+            self._connection.create_function(name, arity, function, deterministic=True)
 
     def close(self) -> None:
         """Release the underlying resources."""
