@@ -298,33 +298,78 @@ def test_every_row_is_a_screen(heading: str):
     )
 
 
-def system_pages() -> set[str]:
-    """The labels of the route table's pages that sit under System: what the sidebar lists there."""
-    return {
-        match.group(1)
-        for body in routes().values()
-        if 'section: "system"' in body and (match := re.search(r'page:\s*"([^"]+)"', body)) is not None
-    }
+def section_labels() -> dict[str, str]:
+    """`app.js`'s `SECTIONS`, as `{key: the label the sidebar shows}`."""
+    source = _without_comments(ROUTE_TABLE.read_text(encoding="utf-8"))
+    start = source.index("const SECTIONS = [")
+    literal = source[start : source.index("];", start)]
+    return dict(re.findall(r'\{\s*key:\s*"(\w+)",\s*label:\s*"([^"]+)"', literal))
 
 
-def system_rows() -> set[str]:
-    """The pages § The *arr layout's table lists under System, as `| System › **Page** |`."""
-    return set(re.findall(r"^\| System › \*\*([^*]+)\*\* \|", ARTIFACT.read_text(encoding="utf-8"), re.MULTILINE))
+def sidebar_pages() -> set[tuple[str, str]]:
+    """Every page the sidebar lists, as `(its section's label, its own label)`."""
+    labels = section_labels()
+    pages = set()
+    for body in routes().values():
+        section_key = re.search(r'section:\s*"(\w+)"', body)
+        page = re.search(r'page:\s*"([^"]+)"', body)
+        if section_key is not None and page is not None:
+            pages.add((labels.get(section_key.group(1), section_key.group(1)), page.group(1)))
+    return pages
 
 
-def test_the_layout_table_lists_every_system_page_the_sidebar_lists():
-    """Both directions, over the System section: Status, then Spend.
+def layout_rows() -> set[tuple[str, str]]:
+    """The pages § The *arr layout's table places, as `(section, page)`.
+
+    A page inside a section is written `| Section › **Page** |`; a section's own
+    page, `| **Section** |`, sometimes with a note after it (`(home)`,
+    `(its index)`), which is the section and the page at once.
+    """
+    source = ARTIFACT.read_text(encoding="utf-8")
+    match = re.search(r"^## The \*arr layout\b[^\n]*$(.*?)(?=^## )", source, re.MULTILINE | re.DOTALL)
+    assert match is not None, f"{_relative(ARTIFACT)} has no '## The *arr layout' section"
+    rows = set()
+    in_table = False
+    for line in match.group(1).splitlines():
+        if line.startswith("| Sidebar entry |"):
+            in_table = True
+            continue
+        if not in_table:
+            continue
+        if not line.startswith("|"):
+            break
+        cell = line.split("|")[1].strip()
+        if set(cell) <= {"-", ":"}:
+            continue
+        if (inside := re.fullmatch(r"(.+?) › \*\*([^*]+)\*\*", cell)) is not None:
+            rows.add((inside.group(1), inside.group(2)))
+        elif (own := re.fullmatch(r"\*\*([^*]+)\*\*(?: \([^)]*\))?", cell)) is not None:
+            rows.add((own.group(1), own.group(1)))
+        else:
+            raise AssertionError(f"§ The *arr layout has a row this parser cannot read: {cell!r}")
+    return rows
+
+
+def test_the_layout_table_lists_every_page_the_sidebar_lists():
+    """Both directions, over every section, each page under the section it sits in.
 
     The three per-screen tables are checked above by name; § The *arr layout's
     table is the one place that says where each page sits and what it follows, so
     a page added to the sidebar and left out of it is a page whose placement was
-    never stated, and a row for a page the sidebar does not list is a placement
-    of nothing.
+    never stated, a row for a page the sidebar does not list is a placement of
+    nothing, and a page the table puts in another section than the sidebar does
+    is a placement that is not the one built.
     """
-    listed = system_pages()
-    assert listed >= {"Status", "Spend"}, f"System lists {sorted(listed)}: the parser read the wrong thing"
-    assert system_rows() == listed, (
-        f"§ The *arr layout lists {sorted(system_rows())} under System; " f"{_relative(ROUTE_TABLE)} lists {sorted(listed)} there"
+    listed = sidebar_pages()
+    assert {
+        ("Artworks", "Artworks"),
+        ("System", "Status"),
+        ("System", "Spend"),
+    } <= listed, f"the sidebar parsed as {sorted(listed)}: the parser read the wrong thing"
+    rows = layout_rows()
+    assert rows == listed, (
+        f"§ The *arr layout places {sorted(rows - listed)} where the sidebar does not, "
+        f"and {_relative(ROUTE_TABLE)} lists {sorted(listed - rows)} that it does not place"
     )
 
 
@@ -378,23 +423,31 @@ class TestTheGuardCanFail:
         with pytest.raises(AssertionError, match="enumerates"):
             test_the_contextual_enumeration_matches_the_route_table()
 
-    def test_it_catches_a_system_page_the_layout_table_lacks(self, monkeypatch: pytest.MonkeyPatch):
+    def test_it_catches_a_page_the_layout_table_lacks(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(
             sys.modules[__name__],
-            "routes",
-            lambda: {
-                "health": '{ section: "system", page: "Status" }',
-                "spend": '{ section: "system", page: "Spend" }',
-                "ledger": '{ section: "system", page: "Ledger" }',
-            },
+            "sidebar_pages",
+            lambda: {*layout_rows(), ("Settings", "Ledger")},
         )
-        with pytest.raises(AssertionError, match="lists"):
-            test_the_layout_table_lists_every_system_page_the_sidebar_lists()
+        with pytest.raises(AssertionError, match=r"lists \[\('Settings', 'Ledger'\)\] that it does not place"):
+            test_the_layout_table_lists_every_page_the_sidebar_lists()
 
     def test_it_catches_a_layout_row_for_a_page_the_sidebar_lacks(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(sys.modules[__name__], "system_rows", lambda: {"Status", "Spend", "Ghost"})
-        with pytest.raises(AssertionError, match="lists"):
-            test_the_layout_table_lists_every_system_page_the_sidebar_lists()
+        monkeypatch.setattr(sys.modules[__name__], "layout_rows", lambda: {*sidebar_pages(), ("System", "Ghost")})
+        with pytest.raises(AssertionError, match=r"places \[\('System', 'Ghost'\)\] where the sidebar does not"):
+            test_the_layout_table_lists_every_page_the_sidebar_lists()
+
+    def test_it_catches_a_page_placed_in_another_section(self, monkeypatch: pytest.MonkeyPatch):
+        moved = (sidebar_pages() - {("Artworks", "Topics")}) | {("Activity", "Topics")}
+        monkeypatch.setattr(sys.modules[__name__], "sidebar_pages", lambda: moved)
+        with pytest.raises(AssertionError, match="Topics"):
+            test_the_layout_table_lists_every_page_the_sidebar_lists()
+
+    def test_the_layout_parser_reads_both_row_shapes(self):
+        """A section's own page and a page inside one, so neither shape is silently skipped."""
+        rows = layout_rows()
+        assert ("Artworks", "Artworks") in rows, f"a '**Section** (note)' row was not read: {sorted(rows)}"
+        assert ("Settings", "Taste") in rows, f"a 'Section › **Page**' row was not read: {sorted(rows)}"
 
     def test_the_comment_stripper_does_not_eat_the_code(self):
         """It runs over every read of the route table, so its own failure is silent."""
