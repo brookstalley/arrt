@@ -531,7 +531,6 @@ class WorkOut(BaseModel):
 class WorkFacetOut(BaseModel):
     """One thing a work is said to be."""
 
-    facet_id: str
     #: One of the six shared vocabulary kinds — `artist`, `movement`, `era`,
     #: `subject`, `medium`, `palette`.
     kind: str

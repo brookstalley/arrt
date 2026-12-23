@@ -1397,6 +1397,11 @@ are stored, and every kind but `artist` is one.
 > read from its image by a free rule (both below). No discovery path calls
 > `record_facet`, neither surface offers a write, and the paid-path rule above
 > still governs model inference when it lands.
+>
+> A facet's row id is not on the wire: `GET /api/works/{id}` names a facet by
+> `kind`, `value`, `derivation`, `source_note` and `value_qid`, and no route removes
+> one. `CatalogueService.remove_facet` stays for the correction act that waits on
+> the open ruling on editing facts (`re-architecture.md` § Open questions).
 
 > **The topic sweep writes `sourced` rows from Wikidata, 2026-10-02**
 > (`library/services/topic_sweep.py`; `build-plan-topics-and-destinations.md`

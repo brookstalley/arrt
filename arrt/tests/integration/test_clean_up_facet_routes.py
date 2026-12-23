@@ -299,3 +299,17 @@ async def test_the_rails_theme_counts_are_what_the_grid_holds_under_each_theme(h
     # The case must bite: each narrowing moves at least one theme's count off the unnarrowed one.
     unnarrowed = _counts(http.get("/api/works").json()["themes"])
     assert counts != unnarrowed, f"{case} changes no count, so it cannot catch a copy that forgets it"
+
+
+def test_a_works_facets_name_no_row_id(http, services, seeded_service):
+    """No route removes a facet, so its row id is not a handle a client holds."""
+    work = next(entry.artwork for entry in seeded_service.list_artworks().entries if entry.artwork.title == "Nighthawks")
+    seeded_service.record_facet(
+        artwork_id=work.id, kind=VocabularyKind.SUBJECT, value="Diner", derivation=FacetDerivation.SOURCED
+    )
+
+    facets = http.get(f"/api/works/{work.id}").json()["facets"]
+
+    assert facets, "the work holds a facet, so the dossier must list it"
+    assert all("facet_id" not in facet for facet in facets)
+    assert {frozenset(facet) for facet in facets} == {frozenset({"kind", "value", "derivation", "source_note", "value_qid"})}
