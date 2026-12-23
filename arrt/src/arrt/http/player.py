@@ -54,6 +54,19 @@ BODY_LIMIT_BYTES: Final[int] = 256 * 1024
 #: Player's reading carries (`ClientService.refused`).
 NOT_JSON: Final[str] = "its body is not JSON."
 
+
+def too_large_problem(size: int | None) -> str:
+    """Why a client heartbeat over the limit was refused, in the words its Player's reading carries.
+
+    `size` is the length the request declared; None for a body sent with none,
+    of which only the part past the limit was read.
+    """
+    limit = f"this server takes at most {BODY_LIMIT_BYTES // 1024} KiB"
+    if size is None:
+        return f"its body is over {BODY_LIMIT_BYTES // 1024} KiB, and {limit}."
+    return f"its body is {size:,} bytes, and {limit}."
+
+
 _BodyHandler = Callable[[Request], Coroutine[Any, Any, Response]]
 
 
@@ -73,22 +86,34 @@ class BoundedRoute(APIRoute):
     a check after the cost. A `Content-Length` over the limit is refused unread; a
     body with none (chunked) is read only until it passes the limit. What was read
     within the limit is handed on as the body, so the handler sees what was sent.
+
+    A client heartbeat refused this way is remembered as any refused report is
+    (`ClientService.refused`), naming its size, when its token names a Player:
+    the token is a header, so it is read without the body. The answer is `413`
+    whatever the token, and nothing is remembered for a token that names no
+    Player, nor for any other route, since none of them is a report.
     """
 
     def get_route_handler(self) -> _BodyHandler:
         handler = super().get_route_handler()
+        remembered = self.path == CLIENT_HEARTBEAT_ROUTE
+
+        async def refuse(request: Request, size: int | None) -> Response:
+            if remembered:
+                await run_in_threadpool(_remember_too_large, _services(request), _token(request), size)
+            return too_large()
 
         async def bounded(request: Request) -> Response:
             if request.method not in {"POST", "PUT", "PATCH"}:
                 return await handler(request)
             declared = request.headers.get("content-length", "")
             if declared.isdigit() and int(declared) > BODY_LIMIT_BYTES:
-                return too_large()
+                return await refuse(request, int(declared))
             body = bytearray()
             async for chunk in request.stream():
                 body += chunk
                 if len(body) > BODY_LIMIT_BYTES:
-                    return too_large()
+                    return await refuse(request, None)
             replayed = False
 
             async def replay() -> dict[str, Any]:
@@ -132,6 +157,15 @@ def _token(request: Request) -> str | None:
     if scheme.lower() != "bearer":
         return None
     return credential.strip() or None
+
+
+def _remember_too_large(services: Services, token: str | None, size: int | None) -> None:
+    """Remember a too-large client heartbeat against the Player its token names, if it names one."""
+    if token is None:
+        return
+    presenting = services.access.identify(token)
+    if presenting is not None:
+        services.clients.refused(presenting.id, too_large_problem(size))
 
 
 class Refused(Exception):

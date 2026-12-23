@@ -205,6 +205,28 @@ class OrderBy:
     descending: bool = False
 
 
+def ordering(terms: Sequence[OrderBy]) -> str:
+    """`terms` as an `ORDER BY` list: the one rendering of a sort, for `select_page` and any read sorting beside it.
+
+    One renderer, so a read written as its own statement sorts as the page it
+    stands beside rather than as a second copy of the grammar would. The
+    columns are interpolated: they must be validated, as `select_page` does,
+    or be the caller's own constants, never anything a caller was sent.
+
+    Unset values sort last as `"col" IS NULL, "col"` rather than as SQLite's
+    own `NULLS LAST`, which arrived in 3.30 (2019). The expression is
+    equivalent, and cannot make the ordering depend on which SQLite the host
+    happens to ship.
+    """
+    rendered = []
+    for term in terms:
+        sort = f'"{term.column}"' + (" COLLATE NOCASE" if term.ignore_case else "") + (" DESC" if term.descending else "")
+        # The null test stays ascending whichever way the values run: false sorts
+        # before true, so the rows that have a value come first either way.
+        rendered.append(f'"{term.column}" IS NULL, {sort}' if term.nulls_last else sort)
+    return ", ".join(rendered)
+
+
 def _refusal(exc: sqlite3.IntegrityError) -> str:
     """Why the store said no, in plain terms rather than SQL's.
 
@@ -507,7 +529,7 @@ class SqliteDurableStore:
         where, values = self._equality(table, filters or {}, as_key=False)
         clause = "" if not where else f" WHERE {where}"
         self._validate(table, [term.column for term in order_by])
-        ordering = ", ".join(self._order_term(term) for term in order_by)
+        rendered = ordering(order_by)
         # SQLite will not take OFFSET without LIMIT, and -1 is its "no limit".
         # Spelling that out beats letting a caller's offset fall on the floor.
         if limit is None and not offset:
@@ -521,7 +543,7 @@ class SqliteDurableStore:
                 f'SELECT COUNT(*) FROM "{table}"{clause}', values  # noqa: S608 -- names checked by _validate
             ).fetchone()[0]
             rows = self._connection.execute(
-                f'SELECT * FROM "{table}"{clause} ORDER BY {ordering}{window}',  # noqa: S608 -- names checked by _validate
+                f'SELECT * FROM "{table}"{clause} ORDER BY {rendered}{window}',  # noqa: S608 -- names checked by _validate
                 page_values,
             ).fetchall()
         return [dict(row) for row in rows], total
@@ -759,21 +781,6 @@ class SqliteDurableStore:
                 clauses.append(f'"{column}" = ?')
                 values.append(value)
         return " AND ".join(clauses), tuple(values)
-
-    @staticmethod
-    def _order_term(term: OrderBy) -> str:
-        """Render one sort term.
-
-        Unset values sort last as `"col" IS NULL, "col"` rather than as SQLite's
-        own `NULLS LAST`, which arrived in 3.30 (2019). The expression is
-        equivalent, is composed here from an already-validated column name rather
-        than from anything a caller wrote, and cannot make the ordering depend on
-        which SQLite the host happens to ship.
-        """
-        rendered = f'"{term.column}"' + (" COLLATE NOCASE" if term.ignore_case else "") + (" DESC" if term.descending else "")
-        # The null test stays ascending whichever way the values run: false sorts
-        # before true, so the rows that have a value come first either way.
-        return f'"{term.column}" IS NULL, {rendered}' if term.nulls_last else rendered
 
     @staticmethod
     def _conflict_clause(columns: Sequence[str], pk: Sequence[str], on_conflict: ConflictPolicy) -> str:

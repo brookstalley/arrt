@@ -409,7 +409,12 @@ a `GET` as a configuration error, and on a `POST` as that route's `400`.
   not assigned to that client, or one the server does not hold, is `403`.
   `/media/...` accepts any client's valid token, whatever walls it drives.
 - **A request body over 256 KiB is refused with `413`**, on every Player route that
-  takes one, before it is parsed, and nothing is recorded (2026-11-19).
+  takes one, before it is parsed, and nothing is recorded (2026-11-19). A client
+  heartbeat refused this way is remembered as any refused report is, naming its
+  size, when its token names a Player (since 1.4.0): the token is a header, read
+  without the body, and the Player reads `report_unreadable` until a report is
+  accepted. The answer is `413` whatever the token, and a wall heartbeat's is
+  remembered against no one.
   A heartbeat is a few kilobytes, so the limit is ten times anything valid. It is a
   limit of this server's, `http/player.py` `BODY_LIMIT_BYTES`, and not a rule of
   any schema: a Player is never asked to know it, `contract/` carries no such number,

@@ -662,6 +662,15 @@ class ClientService:
         """A client's report, aged by this service's clock: read now, or at `at`, the instant the act already read."""
         return client_heartbeat.read(self._heartbeat_path(client_id), now=self._now() if at is None else at)
 
+    def _heard(self, client_id: str, at: datetime | None = None) -> ClientHeartbeatReading:
+        """A client's report as the household is told of it (`heard`), for an act that checks what it reported.
+
+        Its refusal included, so an act on its outputs reads them as every
+        surface states them: a Player whose last report was refused has not
+        reported its outputs, whatever the file it sent before says.
+        """
+        return heard(self.read_heartbeat(client_id, at), self._refused.now().get(client_id))
+
     # -- writes: clients ------------------------------------------------------
 
     def add_client(self, *, name: str) -> Client:
@@ -1045,7 +1054,7 @@ class ClientService:
         """
         identity = place_identity(client.id, output)
         if kind is None:
-            reported = {entry.name: entry for entry in self.read_heartbeat(client.id, seen_at).outputs}.get(output)
+            reported = {entry.name: entry for entry in self._heard(client.id, seen_at).outputs}.get(output)
             kind = None if reported is None else reported.kind
         orphan = next((display for display in self._store.list_displays() if display.identity == identity), None)
         if orphan is not None:
@@ -1088,7 +1097,7 @@ class ClientService:
         return self._unconfirmed(client, display.output, at=at)
 
     def _unconfirmed(self, client: Client, output: str, *, at: datetime) -> str | None:
-        names = self.read_heartbeat(client.id, at).output_names()
+        names = self._heard(client.id, at).output_names()
         if names is None:
             return (
                 f"{client.name} has not reported its outputs yet, so whether it has one called {output!r} "
@@ -1103,7 +1112,7 @@ class ClientService:
         return None
 
     def _label_notice(self, client: Client, output: str) -> str | None:
-        names = self.read_heartbeat(client.id).label_output_names()
+        names = self._heard(client.id).label_output_names()
         if names is None:
             return (
                 f"{client.name} has not reported its outputs yet, so whether it has a label output called {output!r} "
@@ -1138,7 +1147,7 @@ class ClientService:
         """
         if output.strip():
             return output.strip()
-        names = self.read_heartbeat(client.id, at).output_names()
+        names = self._heard(client.id, at).output_names()
         if names is None:
             raise ServiceError(
                 f"{client.name} has not reported its screens yet, so there is no screen to show {wall.name} on. "

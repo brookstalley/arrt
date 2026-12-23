@@ -33,7 +33,7 @@ from typing import Any, Final
 
 from arrt.persistence.adapter import BY_ID, TableAdapter, from_iso, require_datetime, to_iso
 from arrt.persistence.catalogue import HeldFiles, SourceOfAnAcceptedWork, TopicTally, WorkQuery, WorkToAcquire
-from arrt.persistence.durable import OrderBy, SqliteDurableStore
+from arrt.persistence.durable import OrderBy, SqliteDurableStore, ordering
 from arrt.persistence.errors import StorageError
 from arrt.persistence.folding import search_fold
 from arrt.persistence.records import (
@@ -795,21 +795,6 @@ def _matching(query: WorkQuery) -> _Restriction:
 _AMONG: Final[str] = "(SELECT value FROM json_each(?))"
 
 
-def _ordering(terms: Sequence[OrderBy]) -> str:
-    """`terms` as an `ORDER BY` list, so a batch read sorts as the per-work `select_page` it stands beside.
-
-    Rendered from the same tuple the per-work read passes, so the two orders
-    have one statement. Names come from this module's own constants, never
-    from a caller.
-    """
-    rendered = []
-    for term in terms:
-        column = f'"{term.column}"'
-        sort = column + (" COLLATE NOCASE" if term.ignore_case else "") + (" DESC" if term.descending else "")
-        rendered.append(f"{column} IS NULL, {sort}" if term.nulls_last else sort)
-    return ", ".join(rendered)
-
-
 class SqliteCatalogue(TableAdapter):
     """The catalogue's own tables, mapped to its records."""
 
@@ -838,7 +823,7 @@ class SqliteCatalogue(TableAdapter):
         if not ids:
             return []
         narrowed = f" AND {also}" if also else ""
-        ordered = f" ORDER BY {_ordering(order_by)}" if order_by else ""
+        ordered = f" ORDER BY {ordering(order_by)}" if order_by else ""
         rows = self._store.select_rows(
             f'SELECT * FROM "{table}" WHERE "{column}" IN {_AMONG}{narrowed}{ordered}',  # noqa: S608 -- constants and one ? placeholder only
             (json.dumps(sorted(set(ids))),),

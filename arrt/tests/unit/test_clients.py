@@ -345,6 +345,39 @@ def test_an_unreadable_report_is_treated_as_no_report(clients, pi, wall_id, wall
     assert "has not reported its outputs yet" in clients.assign_wall(wall_id, client_id=pi.id, output="frame").notice
 
 
+#: A report naming a screen and a label panel, which a later refused report makes say nothing about now.
+_WITH_A_PANEL = {**_REPORT, "label_outputs": [{"name": "epd-0", "kind": "epaper", "connected": True, "size": [800, 480]}]}
+
+
+def test_an_act_on_a_players_outputs_after_its_report_was_refused_reads_it_as_unreported(
+    clients, access, pi, wall_id, services, store
+):
+    """Each act's check reads what every surface states: once a report is refused, the file before it says nothing.
+
+    The Player's accepted report named a screen and a panel, so before the
+    refusal each act passes its check; after it, each reads as for a Player
+    that has not reported, as Players and Status say it has. A display row
+    taken away leaves the report as the only place the screen's kind could
+    come from, which is how an act would read one the refusal superseded.
+    """
+    access.issue(pi.id)
+    clients.record_heartbeat(pi.id, _WITH_A_PANEL)
+    landing = services.display.add_wall(name="The landing").id
+    before = clients.assign_wall(landing, client_id=pi.id, output="frame")
+    assert (before.notice, clients.add_label(landing, client_id=pi.id, output="epd-0").notice) == (None, None)
+    [screen] = [display for display in store.list_displays() if display.output == "hdmi-a-1"]
+    store.remove_display(screen.id)
+
+    clients.refused(pi.id, "its body is not JSON.")
+
+    assigned = clients.assign_wall(wall_id, client_id=pi.id, output="hdmi-a-1")
+    assert "has not reported its outputs yet" in assigned.notice
+    assert assigned.display.kind is None, "a kind read from a report the refusal superseded"
+    assert "has not reported its outputs yet" in clients.add_label(wall_id, client_id=pi.id, output="epd-1").notice
+    with pytest.raises(ServiceError, match="has not reported its screens yet"):
+        clients.assign_wall(wall_id, client_id=pi.id, output="  ")
+
+
 @pytest.mark.parametrize(
     ("report", "said"),
     [
