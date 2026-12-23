@@ -34,7 +34,7 @@ from arrt.library.services.imaging import bound_decodes, decodes_at_most
 from arrt.library.services.thumbnails import ThumbnailSettings
 from arrt.library.sources import SourceContext
 from arrt.library.sources.loading import SourceRoster, environment_of, load_sources
-from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME, CatalogueBackup
+from arrt.persistence.backup import CatalogueBackup, receipt_path
 from arrt.persistence.file import open_configured_catalogue
 from arrt.persistence.heresay_outbox import Outbox
 from arrt.persistence.kept import KeptAnswers
@@ -459,7 +459,7 @@ def main(argv: Sequence[str] = ()) -> None:
                     else CatalogueBackup(
                         catalogue_path=settings.catalogue_path,
                         directory=settings.backup_dir,
-                        receipt_path=settings.art_root / BACKUP_RECEIPT_FILENAME,
+                        receipt_path=receipt_path(settings.art_root),
                         keep=settings.backup_keep,
                     )
                 ),

@@ -18,6 +18,7 @@ covers, and two things can quietly shrink it while the run still reports green:
 import fnmatch
 import importlib.util
 import pathlib
+import posixpath
 import re
 import shlex
 import subprocess
@@ -504,6 +505,84 @@ def test_an_image_test_stage_with_a_marker_expression_of_its_own_is_refused(extr
     words = _image_test_stage_pytest((ARRT / "Dockerfile").read_text(encoding="utf-8")) + shlex.split(extra)
     with pytest.raises(AssertionError, match="replaces the addopts"):
         check_the_image_test_stage(words)
+
+
+# -- the app stage ships no build tool -----------------------------------------------------
+#
+# curl fetches dezoomify-rs and uv installs Python and the packages; the server runs neither.
+# They live in `arrt/Dockerfile`'s build stage, and the app stage is built on the runtime stage
+# beneath it, copying out only what they made, so neither is on the NAS to be run by whatever
+# gets a shell in the container.
+
+#: What builds the image and is never run by the server.
+_BUILD_TOOLS = ("curl", "uv", "uvx")
+
+
+def _stages(dockerfile: str) -> dict[str, tuple[str, list[str]]]:
+    """Each stage by name: the image or stage it is built FROM, and its lines, continuations joined."""
+    stages: dict[str, tuple[str, list[str]]] = {}
+    lines: list[str] = []
+    for raw in dockerfile.replace("\\\n", " ").splitlines():
+        match = re.match(r"FROM\s+(\S+)(?:\s+AS\s+(\S+))?\s*$", raw)
+        if match:
+            lines = []
+            stages[match.group(2) or match.group(1)] = (match.group(1), lines)
+        elif not raw.lstrip().startswith("#"):
+            lines.append(raw.strip())
+    return stages
+
+
+def check_the_app_stage_ships_no_build_tool(dockerfile: str) -> None:
+    """Raise unless no stage the app is built on installs or copies in a build tool."""
+    stages = _stages(dockerfile)
+    assert "app" in stages, "arrt/Dockerfile has no stage `app`"
+    chain, at = [], "app"
+    while at in stages:
+        chain.append(at)
+        at = stages[at][0]
+    shipped = []
+    for stage in chain:
+        for line in stages[stage][1]:
+            words = line.split()
+            if "apt-get" in words and "install" in words:
+                shipped += [f"{stage}: apt-get installs {tool}" for tool in _BUILD_TOOLS if tool in words]
+            if words[:1] == ["COPY"]:
+                copied = {posixpath.basename(path.rstrip("/")) for path in words[1:] if not path.startswith("--")}
+                shipped += [f"{stage}: copies in {tool}" for tool in _BUILD_TOOLS if tool in copied]
+    assert not shipped, f"the app stage ships a build tool ({'; '.join(shipped)}): install it in the build stage instead"
+
+
+def test_the_app_stage_ships_no_build_tool():
+    check_the_app_stage_ships_no_build_tool((ARRT / "Dockerfile").read_text(encoding="utf-8"))
+
+
+_ON_ITS_OWN_BASE = "FROM debian AS base\n{base}\nFROM base AS build\nFROM base AS app\n"
+
+
+@pytest.mark.parametrize(
+    "dockerfile",
+    [
+        # The app stage built on a base that installs curl, continued over two lines as the real one is.
+        _ON_ITS_OWN_BASE.format(base="RUN apt-get update \\\n && apt-get install -y libssl3 curl \\\n && rm -rf /x"),
+        # ... or that copies uv in from its image.
+        "FROM uv:1 AS uv\n" + _ON_ITS_OWN_BASE.format(base="COPY --from=uv /uv /uvx /usr/local/bin/"),
+        # ... or the app stage copying it itself.
+        "FROM uv:1 AS uv\nFROM debian AS app\nCOPY --from=uv /uv /usr/local/bin/uv\n",
+    ],
+    ids=["curl installed beneath the app", "uv copied in beneath the app", "uv copied into the app"],
+)
+def test_an_app_stage_that_ships_a_build_tool_is_refused(dockerfile):
+    with pytest.raises(AssertionError, match="ships a build tool"):
+        check_the_app_stage_ships_no_build_tool(dockerfile)
+
+
+def test_a_build_stage_beside_the_app_may_hold_them():
+    """The shape the real file has: the tools in a stage the app copies from, never one it is built on."""
+    check_the_app_stage_ships_no_build_tool(
+        "FROM uv:1 AS uv\nFROM debian AS runtime\nRUN apt-get install -y libssl3\n"
+        "FROM runtime AS build\nRUN apt-get install -y curl\nCOPY --from=uv /uv /uvx /usr/local/bin/\n"
+        "FROM runtime AS app\nCOPY --from=build /opt/venv /opt/venv\n"
+    )
 
 
 def _header_module():

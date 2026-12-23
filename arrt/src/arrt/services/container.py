@@ -89,7 +89,7 @@ from arrt.library.services.unattended import UnattendedAllowance
 from arrt.library.services.watches import WatchService
 from arrt.library.services.wikidata_match import WikidataMatchService
 from arrt.library.sources.loading import SourceRoster
-from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME
+from arrt.persistence.backup import receipt_path
 from arrt.persistence.catalogue import CatalogueStore
 from arrt.persistence.discovery import DiscoveryStore
 from arrt.persistence.heresay_outbox import Outbox
@@ -538,7 +538,7 @@ class Services:
         # the server's own business rather than a wall's.
         health = HealthService(
             display_service,
-            backup_receipt_path=thumbnails.art_root / BACKUP_RECEIPT_FILENAME,
+            backup_receipt_path=receipt_path(thumbnails.art_root),
             sources=sources,
             yields=discovery.source_yields,
             searches=discovery.search_tallies,

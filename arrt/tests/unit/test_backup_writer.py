@@ -12,6 +12,7 @@ import os
 import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fakes import counted_tokens
@@ -113,6 +114,53 @@ def test_a_failed_pass_leaves_the_last_receipt_and_no_half_copy(job, catalogue, 
     assert receipt.read_text() == before
     names = sorted(path.name for path in (catalogue.parent.parent / "backups").iterdir())
     assert names == ["catalogue-20261002T120000Z.sqlite"], "a failed copy was kept, or kept under a generation's name"
+
+
+class _DamagedOnceWritten:
+    """The catalogue's own connection, whose copy is damaged the moment `VACUUM INTO` has written it.
+
+    What a failing disk or a torn write under the backup directory leaves: a
+    file SQLite opens, with the index's cells gone. Real bytes, overwritten, so
+    the check that refuses it is SQLite's own and nothing in the writer is stubbed.
+    """
+
+    def __init__(self, source: sqlite3.Connection) -> None:
+        self._source = source
+
+    def execute(self, sql: str, parameters: tuple[str, ...]) -> None:
+        self._source.execute(sql, parameters)
+        copy = Path(parameters[0])
+        probe = sqlite3.connect(f"file:{copy}?mode=ro", uri=True)
+        try:
+            page_size = probe.execute("PRAGMA page_size").fetchone()[0]
+            [index_root] = [row[0] for row in probe.execute("SELECT rootpage FROM sqlite_master WHERE type = 'index'")]
+        finally:
+            probe.close()
+        data = bytearray(copy.read_bytes())
+        start = (index_root - 1) * page_size
+        # The second half of the index's page, where its cells are, and not its header: still a b-tree page.
+        data[start + page_size // 2 : start + page_size] = bytes(page_size // 2)
+        copy.write_bytes(bytes(data))
+
+    def close(self) -> None:
+        self._source.close()
+
+
+def test_a_copy_damaged_on_disk_fails_its_integrity_check_and_is_never_named(job, catalogue, clock, monkeypatch):
+    """SQLite's own `integrity_check`, on a copy damaged for real, refuses it: the pass fails and the last receipt stands."""
+    job.run()
+    receipt = catalogue.parent / BACKUP_RECEIPT_FILENAME
+    before = receipt.read_text()
+    copy_intact = backup._copy_intact
+    monkeypatch.setattr(backup, "_copy_intact", lambda source, final: copy_intact(_DamagedOnceWritten(source), final))
+
+    clock.at = NOON + timedelta(days=1)
+    with pytest.raises(BackupFailed, match=r"^the copy failed its integrity check: .+"):
+        job.run()
+
+    assert receipt.read_text() == before
+    names = sorted(path.name for path in (catalogue.parent.parent / "backups").iterdir())
+    assert names == ["catalogue-20261002T120000Z.sqlite"], "the damaged copy was kept, or kept under a generation's name"
 
 
 def test_a_catalogue_that_cannot_be_read_fails_the_pass_without_a_receipt(tmp_path):

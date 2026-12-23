@@ -687,6 +687,40 @@ def test_the_entry_point_backs_up_the_catalogue_when_a_backup_directory_is_set(t
     assert (art_root / "backup-status.json").is_file()
 
 
+def test_the_health_panel_reads_the_receipt_the_entry_point_s_backup_writes(tmp_path, monkeypatch):
+    """The writer is built here and the panel's reader in the container, each naming the receipt's path itself.
+
+    A pass that wrote its receipt where the panel does not look would leave the
+    panel saying no backup was ever recorded while every pass succeeded, so the
+    pass is run and the panel read through the services this start built.
+    """
+    art_root = tmp_path / "art"
+    _stub_settings(monkeypatch, art_root, backup_dir=tmp_path / "backups")
+    built: dict = {}
+    read: list = []
+
+    def capture(services, **kwargs):
+        built.update(kwargs, services=services)
+        return object()
+
+    def serve(app, **kwargs):
+        # While serving, before the entry point closes the catalogue the panel reads.
+        result = built["backup"].run()
+        read.append((result, built["services"].health.observe().backup))
+
+    monkeypatch.setattr(entry_point, "create_app", capture)
+    monkeypatch.setattr(entry_point.uvicorn, "run", serve)
+
+    entry_point.main()
+
+    [(result, reading)] = read
+    assert reading.problem is None
+    assert reading.completed_at is not None, f"the panel read no receipt at {reading.path} after a pass succeeded"
+    assert reading.contents is not None
+    assert reading.contents["path"] == str(result.path)
+    assert reading.describe().startswith("The Library was last backed up")
+
+
 def test_the_entry_point_takes_no_backup_when_no_directory_is_set(tmp_path, monkeypatch):
     art_root = tmp_path / "art"
     _stub_settings(monkeypatch, art_root)

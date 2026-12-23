@@ -250,8 +250,12 @@ def create_app(
 
         Deliberately not `/api/health`, which reads the whole health panel — the
         wall's heartbeat, the backup's age, the queue — and so is the right page
-        for a person and the wrong probe for a supervisor that calls every few
-        seconds and restarts what does not answer. This touches nothing.
+        for a person and the wrong probe for a healthcheck that calls on a short
+        interval for as long as the container runs. This touches nothing.
+
+        When it stops answering, Docker marks the container unhealthy, and that
+        is all: nothing in this repository restarts an unhealthy container, and
+        the compose file's restart policy acts only when the process exits.
         """
         return PlainTextResponse("ok")
 
