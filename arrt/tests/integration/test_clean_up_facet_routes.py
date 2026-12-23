@@ -17,8 +17,12 @@ through any hung theme or selection. What walls have *shown* is *Last
 shown*'s (`test_last_shown_facet.py`).
 """
 
+import json
+
 import httpx
 import pytest
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
 
 from arrt.library.services.survey import FIT_BANDS
 from arrt.persistence.records import (
@@ -228,3 +232,70 @@ def test_select_all_by_a_clean_up_filter_acts_on_exactly_its_works(http, service
     # The large scan is on the wall; the seeded three hold no master.
     assert answer.json() == {"added": 2, "already": 0}
     assert set(services.display.theme_work_ids(target.id)) == {sized["A middling scan"].id, sized["A tiny scan"].id}
+
+
+# -- the rail's theme counts agree with the grid, on both surfaces ---------------
+
+
+@pytest.fixture
+def themed(services, seeded_service):
+    """Two themes over the seeded works, with narrowings that tell the themes' members apart.
+
+    Theme *A* holds the Demuth and the Dali; theme *B* holds the Nighthawks and the
+    Demuth. Nighthawks is archived, and only the Demuth carries a subject, so each
+    narrowing below changes at least one theme's count.
+    """
+    works = {entry.artwork.title: entry.artwork for entry in seeded_service.list_artworks().entries}
+    figure, dali, nighthawks = works["I Saw the Figure 5 in Gold"], works["The Persistence of Memory"], works["Nighthawks"]
+    seeded_service.record_facet(
+        artwork_id=figure.id, kind=VocabularyKind.SUBJECT, value="Industrial", derivation=FacetDerivation.SOURCED
+    )
+    seeded_service.archive_artworks([nighthawks.id])
+    a = services.display.add_theme(name="A")
+    b = services.display.add_theme(name="B")
+    for theme, members in ((a, (figure, dali)), (b, (nighthawks, figure))):
+        for member in members:
+            services.display.add_to_theme(theme_id=theme.id, artwork_id=member.id)
+    return {"a": a, "b": b, "dali_artist_id": dali.artist_id}
+
+
+#: One narrowing per case, so a hand-copied list that forgets one fails exactly its own case.
+NARROWINGS = {
+    "q": lambda themed: {"q": "figure"},
+    "a facet": lambda themed: {"subject": ["Industrial"]},
+    "status": lambda themed: {"status": "accepted"},
+    "artist_id": lambda themed: {"artist_id": themed["dali_artist_id"]},
+}
+
+
+async def _mcp_list(server_url, **arguments):
+    async with streamable_http_client(f"{server_url}/mcp") as (read, write, _), ClientSession(read, write) as session:
+        await session.initialize()
+        result = await session.call_tool("art_catalogue", {"action": "list", **arguments})
+    return json.loads(result.content[0].text)
+
+
+def _counts(options):
+    return {option["name"]: option["count"] for option in options}
+
+
+@pytest.mark.parametrize("case", NARROWINGS)
+async def test_the_rails_theme_counts_are_what_the_grid_holds_under_each_theme(http, server_url, themed, case):
+    narrowing = NARROWINGS[case](themed)
+    mcp_arguments = dict(narrowing)
+
+    page = http.get("/api/works", params=narrowing).json()
+    counts = _counts(page["themes"])
+    for theme in (themed["a"], themed["b"]):
+        under = http.get("/api/works", params={**narrowing, "theme": theme.id}).json()
+        held = under["total"]
+        assert counts[theme.name] == held, f"{case}: the rail says {counts}, the grid under {theme.name} holds {held}"
+
+    mcp_page = await _mcp_list(server_url, **mcp_arguments)
+    assert _counts(mcp_page["themes"]) == counts
+    assert {option["theme_id"]: option["count"] for option in mcp_page["themes"]} == {
+        option["theme_id"]: option["count"] for option in page["themes"]
+    }
+    # The case must bite: each narrowing moves at least one theme's count off the unnarrowed one.
+    unnarrowed = _counts(http.get("/api/works").json()["themes"])
+    assert counts != unnarrowed, f"{case} changes no count, so it cannot catch a copy that forgets it"

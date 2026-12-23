@@ -61,6 +61,7 @@ from arrt.persistence.discovery_records import (
     UnresolvedReason,
 )
 from arrt.persistence.records import Artist, Artwork, Theme
+from arrt.programming.themes import ThemeCount
 from arrt.services.health import HeresayReading, PicturesReading, SourceHealth
 
 WHEN = datetime(2026, 8, 6, 12, 0, tzinfo=UTC)
@@ -117,6 +118,13 @@ def test_the_theme_projections_carry_the_same_field_names():
     theme = Theme(id="thm_1", name="Quiet", created_at=WHEN)
 
     check_parity("Theme", set(bindings._theme_fields(theme)), _fields(http_models.ThemeOut))
+
+
+def test_the_theme_options_carry_the_same_field_names():
+    """The rail's theme option is one shape on two surfaces: a count one reads and the other cannot is a defect."""
+    option = ThemeCount(theme=Theme(id="thm_1", name="Quiet", created_at=WHEN), count=3, selected=False)
+
+    check_parity("ThemeOption", set(bindings._theme_option(option)), _fields(http_models.ThemeOptionOut))
 
 
 def test_the_artist_projections_carry_the_same_field_names():

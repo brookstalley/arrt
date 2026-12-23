@@ -335,6 +335,31 @@ class CatalogueService:
 
     # -- reads: works ---------------------------------------------------------
 
+    def _query(
+        self,
+        *,
+        status: str | None,
+        q: str | None,
+        facets: Mapping[str, Sequence[str]] | None,
+        artist_id: str | None,
+        within: Sequence[str] | frozenset[str] | None = None,
+    ) -> WorkQuery:
+        """The one place a listing's narrowings become a `WorkQuery`.
+
+        The page, the id set a theme's count is taken over and the ordered
+        ids behind *Select all* all build their query here, so a narrowing
+        added to one reaches the others. The base set and the page are still
+        read under separate scopes, so a write landing between them can skew a
+        count by one; that is accepted at household scale.
+        """
+        return WorkQuery(
+            status=self._parse_status(status),
+            terms=self._parse_terms(q),
+            facets=self._parse_facets(facets),
+            artist_id=artist_id,
+            within=None if within is None else frozenset(within),
+        )
+
     def list_artworks(
         self,
         *,
@@ -372,7 +397,6 @@ class CatalogueService:
         that is accepted on a loopback service serving one household, and
         `api-contract.md` records the measurement and the trigger for revisiting.
         """
-        resolved_status = self._parse_status(status)
         resolved_order = WorkOrder.TITLE if sort is None else require_member(sort, enum=WorkOrder, field="sort")
         resolved_limit = DEFAULT_LIST_LIMIT if limit is None else limit
         if not 1 <= resolved_limit <= MAX_LIST_LIMIT:
@@ -380,13 +404,7 @@ class CatalogueService:
         if offset < 0:
             raise ServiceError(f"offset cannot be negative, got {offset}.")
 
-        query = WorkQuery(
-            status=resolved_status,
-            terms=self._parse_terms(q),
-            facets=self._parse_facets(facets),
-            artist_id=artist_id,
-            within=None if within is None else frozenset(within),
-        )
+        query = self._query(status=status, q=q, facets=facets, artist_id=artist_id, within=within)
         # **One read scope over the page, the total and every facet count.**
         # These are four statements or more, and the response asserts they agree:
         # the counts are offered as what the grid *would* hold, so a write
@@ -436,13 +454,7 @@ class CatalogueService:
         ignores its own (`_facet_groups`). Programming counts each theme's
         members among these ids, so the Library never learns what a theme is.
         """
-        query = WorkQuery(
-            status=self._parse_status(status),
-            terms=self._parse_terms(q),
-            facets=self._parse_facets(facets),
-            artist_id=artist_id,
-        )
-        return self._store.artwork_ids_matching(query)
+        return self._store.artwork_ids_matching(self._query(status=status, q=q, facets=facets, artist_id=artist_id))
 
     def matching_ids_in_order(
         self,
@@ -463,13 +475,7 @@ class CatalogueService:
         act is on every work the filter matches and not on the ones loaded.
         """
         resolved_order = WorkOrder.TITLE if sort is None else require_member(sort, enum=WorkOrder, field="sort")
-        query = WorkQuery(
-            status=self._parse_status(status),
-            terms=self._parse_terms(q),
-            facets=self._parse_facets(facets),
-            artist_id=artist_id,
-            within=None if within is None else frozenset(within),
-        )
+        query = self._query(status=status, q=q, facets=facets, artist_id=artist_id, within=within)
         with self._store.reading():
             total = len(self._store.artwork_ids_matching(query))
             if not total:

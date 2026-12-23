@@ -84,6 +84,7 @@ from arrt.programming.display import (
     SceneView,
     SceneWall,
     SizeJudgement,
+    ThemeCount,
     ThemePlacement,
     ThemesSeen,
     WallView,
@@ -193,22 +194,23 @@ def _list_artworks(services: Services, arguments: Mapping[str, Any]) -> dict[str
         facets=[_facet_group(group) for group in listing.facets],
         # Every theme as a filter option, counted with the theme's own selection
         # ignored, as the facets are and as the browser's rail gets them.
-        themes=[
-            {
-                "theme_id": option.theme.id,
-                "name": option.theme.name,
-                "count": option.count,
-                "selected": option.selected,
-                "disabled": option.disabled,
-            }
-            for option in services.display.theme_counts(narrowing.among(but="theme"), selected=theme)
-        ],
+        themes=[_theme_option(option) for option in services.display.theme_counts(narrowing.among(but="theme"), selected=theme)],
         # The clean-up filters, counted the same way, in `GET /api/works`' shape.
         fits=[_filter_option(option) for option in narrowing.fit_options()],
         not_on_wall=_filter_option(narrowing.off_wall_option()),
         shown=[_filter_option(option) for option in narrowing.shown_options()],
         notice=_truncation_notice(listing),
     )
+
+
+def _theme_option(option: ThemeCount) -> dict[str, Any]:
+    return {
+        "theme_id": option.theme.id,
+        "name": option.theme.name,
+        "count": option.count,
+        "selected": option.selected,
+        "disabled": option.disabled,
+    }
 
 
 def _filter_option(option: FilterOption) -> dict[str, Any]:
