@@ -358,7 +358,7 @@ def test_a_search_hit_with_no_system_number_is_skipped_and_the_rest_stand():
 
 def test_a_redirect_from_the_api_is_not_followed():
     asked: list[httpx.Request] = []
-    away = httpx.Response(301, headers={"Location": "http://10.0.0.1/"})
+    away = httpx.Response(301, headers={"Location": "https://example.com/moved"})
 
     with pytest.raises(ImageSearchFailure, match="HTTP 301"):
         search(asked=asked, searches={(ASKED_TITLE, ASKED_MAKER): away})

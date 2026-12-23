@@ -315,7 +315,7 @@ def test_a_search_answer_that_is_not_a_page_of_records_could_not_be_asked(answer
 
 def test_a_redirect_from_the_api_is_not_followed():
     asked: list[httpx.Request] = []
-    away = httpx.Response(301, headers={"Location": "http://10.0.0.1/"})
+    away = httpx.Response(301, headers={"Location": "https://example.com/moved"})
 
     with pytest.raises(ImageSearchFailure, match="HTTP 301"):
         search("Stag at Sharkey's", "George Bellows", asked=asked, searches={("Stag at Sharkey's", "George Bellows"): away})
