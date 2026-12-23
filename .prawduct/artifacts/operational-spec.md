@@ -550,11 +550,13 @@ again by the next run, and a page whose record the museum says is gone is told a
 fetch once. It sends nothing: the queue it fills is sent when `HERESAY_SEND` is on, as any
 other. It marks each page it read in the queue's file (table `backfilled`) and finds a page
 whose own address is already a queued fetch through an index made on first use, so a rerun
-reads only what is new and an interrupted run resumes; both are made in a queue that
-already exists. It runs beside the server (`docker exec`), the queue being WAL: a queue
+reads only what is new and an interrupted run resumes; the first real run builds that
+index on the queue once, under the write lock, and makes the table; both are made in a
+queue that already exists. A dry run writes nothing to the file: a missing table reads as
+nothing marked, and the address is looked for without the index, slowly. It runs beside the server (`docker exec`), the queue being WAL: a queue
 write the server holds for now counts that page failed and the walk goes on. **The
-operator's run is theirs, and a dry run comes first**: `--dry-run` asks no museum and
-marks nothing, so its counts say what the real run will read and how long it takes at the
+operator's run is theirs, and a dry run comes first**: `--dry-run` asks no museum, writes
+nothing to the queue, so its counts say what the real run will read and how long it takes at the
 pace; a real run reaches the museums, and the Art Institute's request carries the
 deployment's contact (the 2026-11-30 ruling).
 

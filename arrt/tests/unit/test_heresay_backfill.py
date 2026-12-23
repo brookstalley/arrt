@@ -8,6 +8,8 @@ adds up what it was asked to wait, so no test sleeps.
 
 import io
 import json
+import shutil
+import sqlite3
 from dataclasses import dataclass, field
 
 import httpx
@@ -211,7 +213,7 @@ def test_a_dry_run_asks_no_museum_queues_nothing_and_marks_nothing(services, sto
 
     assert report.plugins["artic"].would_read == 3
     assert (museum.asked, clock.waits, outbox.counts().queued) == ([], [], 0)
-    assert not outbox.backfilled(page(1))
+    assert not outbox.backfilled(page(1), making_table=False)
     # The real run after it still reads all three.
     assert walk(store, outbox, route_of(reader), clock, pace_seconds=0).plugins["artic"].told == 3
 
@@ -347,7 +349,7 @@ def test_a_queue_that_cannot_be_used_stops_the_walk_and_says_why(services, store
     hold(services, page(1), page(2))
     outbox.put(Kind.FETCH, source="x", payload={"n": 1})  # the file exists, as one a server has written does
 
-    def broken(url):
+    def broken(url, **_):
         raise Unusable("the queue is not a database")
 
     monkeypatch.setattr(outbox, "backfilled", broken)
@@ -437,3 +439,49 @@ def test_the_marks_survive_reopening_the_queue(tmp_path):
     assert second.backfilled("https://a.test/1")
     assert not second.backfilled("https://a.test/2")
     second.close()
+
+
+# -- a dry run writes nothing ------------------------------------------------------------
+
+
+def _schema_and_bytes(path):
+    """The file's schema rows and its bytes, read after the queue is closed so its log is folded in."""
+    connection = sqlite3.connect(path)
+    schema = connection.execute("SELECT type, name, sql FROM sqlite_master ORDER BY name").fetchall()
+    connection.close()
+    return schema, path.read_bytes()
+
+
+def _reopened(path):
+    return Outbox(path, now=lambda: INSTANT)
+
+
+@pytest.mark.parametrize("marked_before", [False, True], ids=["no marker table", "a real run already marked"])
+def test_a_dry_run_writes_nothing_to_the_queue_and_counts_what_a_real_run_reads(
+    services, store, tmp_path, museum, clock, marked_before
+):
+    path = tmp_path / "heresay" / "outbox.sqlite"
+    queue = _reopened(path)
+    # A queue as the server leaves it: told fetches, and no table or index of the backfill's.
+    queue.put(Kind.FETCH, source="artic", payload={"url_requested": "https://example.test/old"})
+    hold(services, page(1), page(2))
+    if marked_before:
+        walk(store, queue, route_of(plugin_on(queue, museum.handler).reader), clock, pace_seconds=0, limit=1)
+    hold(services, page(3), page(4))
+    queue.close()
+    before = _schema_and_bytes(path)
+    assert any(name == "backfilled" for _, name, _ in before[0]) is marked_before
+
+    dry = _reopened(path)
+    dry_report = walk(store, dry, route_of(plugin_on(dry, museum.handler).reader), clock, dry_run=True)
+    dry.close()
+
+    assert _schema_and_bytes(path) == before
+    real_path = tmp_path / "real.sqlite"
+    shutil.copy(path, real_path)
+    real = _reopened(real_path)
+    real_report = walk(store, real, route_of(plugin_on(real, museum.handler).reader), clock, pace_seconds=0)
+    real.close()
+    dry_tally, real_tally = dry_report.plugins["artic"], real_report.plugins["artic"]
+    assert (dry_tally.would_read, dry_tally.already) == (real_tally.read, real_tally.already)
+    assert dry_tally.would_read == (3 if marked_before else 4)

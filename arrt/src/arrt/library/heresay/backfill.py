@@ -182,7 +182,9 @@ class Backfill:
     def _already(self, url: str) -> bool:
         if not self._outbox.path.exists():
             return False
-        return self._outbox.backfilled(url) or self._outbox.has_fetch(url)
+        # A dry run writes nothing to a queue the server is using: no table, no index.
+        writing = not self._dry_run
+        return self._outbox.backfilled(url, making_table=writing) or self._outbox.has_fetch(url, making_index=writing)
 
     def _read(self, url: str, plugin: str, reader: Reader, tally: Tally) -> None:
         last = self._last.get(plugin)

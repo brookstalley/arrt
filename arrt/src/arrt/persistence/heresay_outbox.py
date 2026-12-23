@@ -467,26 +467,36 @@ class Outbox:
     # and whether it read a source's page before; both are made lazily, in a file
     # that already exists, so the server's own opening of it changes nothing.
 
-    def has_fetch(self, url: str) -> bool:
+    def has_fetch(self, url: str, *, making_index: bool = True) -> bool:
         """Whether a fetch asked at `url` is queued, in any state (waiting, sent or refused).
 
         Read through an index on the address the fetch was asked at, made the
         first time it is needed: a queue holds a document per museum read, and
         reading each one's payload to find an address would walk every body.
+        With `making_index` false nothing is written, and an index not yet made
+        is not used: the read walks the fetches, which is slow and changes nothing.
         """
         with self._writing() as connection:
-            connection.execute(_FETCH_INDEX)
-            connection.commit()
+            if making_index:
+                connection.execute(_FETCH_INDEX)
+                connection.commit()
             row = connection.execute(
                 "SELECT 1 FROM items WHERE kind = 'fetch' AND json_extract(payload, '$.url_requested') = ? LIMIT 1", (url,)
             ).fetchone()
         return row is not None
 
-    def backfilled(self, url: str) -> bool:
-        """Whether the backfill has already read the source page at `url`, and ended it as read or gone."""
+    def backfilled(self, url: str, *, making_table: bool = True) -> bool:
+        """Whether the backfill has already read the source page at `url`, and ended it as read or gone.
+
+        With `making_table` false nothing is written: a queue the backfill has
+        not yet marked has no table, which reads as nothing marked.
+        """
         with self._writing() as connection:
-            connection.execute(_BACKFILLED_TABLE)
-            connection.commit()
+            if making_table:
+                connection.execute(_BACKFILLED_TABLE)
+                connection.commit()
+            elif not connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'backfilled'").fetchone():
+                return False
             return connection.execute("SELECT 1 FROM backfilled WHERE url = ?", (url,)).fetchone() is not None
 
     def mark_backfilled(self, url: str, outcome: str) -> None:
