@@ -576,6 +576,21 @@ Player's own default, so a channel may say nothing about presentation.
 - **A Player applies what its display can honour** and ignores the rest, which
   is why a setting is never a reason to refuse a document.
 
+### The manifest's label
+
+Each work's `label` (`$defs/label`, the same block the label document carries)
+is text only, every key present, `null` for a fact the catalogue lacks. Arrt sets
+it in one function, `label_of` (`arrt/src/arrt/library/readiness.py`), for the
+manifest and the label document alike.
+
+- **`title` is never empty from Arrt.** The catalogue refuses an empty or
+  whitespace-only title where a work is made (`CatalogueService.add_artwork`,
+  through which seeding and accepting a candidate both pass, `require_text`),
+  and no path renames a work. A work with no title carries the title its source
+  or curator gave it, often "Untitled", and Arrt never invents one: a real title
+  can be "Untitled", and an invented one would read as the source's. The schema sets no
+  `minLength`, so a renderer still survives `""` from another writer.
+
 ### Rules a schema cannot state
 
 A document that breaks any of these is malformed, and a Player refuses it and

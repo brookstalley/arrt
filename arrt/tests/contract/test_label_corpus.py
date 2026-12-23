@@ -20,9 +20,24 @@ import json
 import pytest
 from arrt_contract import root
 
+from arrt.library.facade import LibraryFacade
+from arrt.library.services.catalogue import CatalogueService
+from arrt.library.services.discovery import DiscoveryService
+from arrt.library.setting_declarations import LABEL_UNITS
+from arrt.persistence.sqlite_discovery import SqliteDiscovery
 from arrt.seed.names import SEEDED_DISPLAY_NATIONALITIES, SEEDED_NAME_PARTS
+from arrt.services.errors import ServiceError
 
 CORPUS = json.loads((root() / "vectors" / "label-corpus.json").read_text(encoding="utf-8"))["records"]
+
+
+def _labelled(store):
+    """The catalogue, and the facade a manifest reads each work's label through, at the deployment's default units."""
+    catalogue = CatalogueService(store)
+    facade = LibraryFacade(
+        catalogue, DiscoveryService(SqliteDiscovery(store._store), catalogue), label_units=lambda: LABEL_UNITS.default
+    )
+    return catalogue, facade
 
 
 def test_the_tables_and_the_corpus_were_read():
@@ -75,3 +90,23 @@ def test_every_record_quotes_the_nationality_the_manifest_would_carry():
 def test_the_records_that_defeat_each_heuristic_are_seeded(artist):
     """The records the corpus exists for, so dropping one from the table is noticed here."""
     assert artist in SEEDED_NAME_PARTS
+
+
+@pytest.mark.parametrize("title", ["", "   "])
+def test_the_catalogue_holds_no_work_without_a_title(store, title):
+    """So a label's title is never empty from this server, and the corpus's untitled record is not one."""
+    catalogue, _ = _labelled(store)
+
+    with pytest.raises(ServiceError, match="title cannot be empty"):
+        catalogue.add_artwork(title=title)
+
+
+@pytest.mark.parametrize("key", sorted(CORPUS))
+def test_every_records_title_is_one_the_catalogue_holds_and_its_label_sends(store, key):
+    """**`anonymous` is the case this is for**: an untitled work carries the title its source gave it,
+    "Untitled", and the label sends that, never an empty string and never a title the server made up."""
+    catalogue, facade = _labelled(store)
+    assert "title" in CORPUS[key], f"{key} has no title, which no label from this server lacks"
+    work = catalogue.add_artwork(title=CORPUS[key]["title"])
+
+    assert facade.labels([work.id])[work.id]["title"] == CORPUS[key]["title"]

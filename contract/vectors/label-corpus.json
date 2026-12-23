@@ -1,5 +1,5 @@
 {
-  "_about": "Label text the server produces for real works, chosen for the ways they break a label engine: a long family name set first, a name whose family part is last, a culture with no name parts, a nationality that is a place, a nearly empty record. Each record is a major 2 label block (manifest.v2 $defs/label) with its null keys left out, keyed by the name a renderer's preview tool selects it by. What is verbatim is the artist, the name split and the nationality: the server's suite holds those to the tables it seeds from, so a renderer measured against these records is measured against what the wall carries. Every renderer's suite holds its own copy of these records to this file. The other fields are the shapes an engine has to survive, not the catalogue's values.",
+  "_about": "Label text the server produces for real works, chosen for the ways they break a label engine: a long family name set first, a name whose family part is last, a culture with no name parts, a nationality that is a place, a nearly empty record (an untitled work by nobody named, whose title is the one its source gave it: the server sends no empty title). Each record is a major 2 label block (manifest.v2 $defs/label) with its null keys left out, keyed by the name a renderer's preview tool selects it by. What is verbatim is the artist, the name split and the nationality: the server's suite holds those to the tables it seeds from, so a renderer measured against these records is measured against what the wall carries. Every renderer's suite holds its own copy of these records to this file. The other fields are the shapes an engine has to survive, not the catalogue's values.",
   "records": {
     "hokusai": {
       "title": "Under the Well of the Great Wave off Kanagawa",
@@ -55,6 +55,7 @@
       "dimensions": "224.2 × 109.2 cm"
     },
     "anonymous": {
+      "title": "Untitled",
       "medium": "Albumen print",
       "date_created": "c. 1870"
     },
