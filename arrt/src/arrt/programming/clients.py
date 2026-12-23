@@ -548,6 +548,8 @@ class ClientService:
         #: Identities whose fault has been said in the journal this episode, so
         #: a fault is said once rather than at every heartbeat that meets it.
         self._faults_said: set[str] = set()
+        #: Players whose clock is off now, so it is said once an episode.
+        self._skews = heartbeat.ClockSkews()
 
     # -- reads ----------------------------------------------------------------
 
@@ -573,11 +575,12 @@ class ClientService:
         The scope holds this process's store writers off for the whole read, so
         the clients listed, the walls each shows and the wall on each of its
         displays are one instant's; each report file is read once, inside it,
-        and each Player's view is judged from that read. A report file is
-        written outside any store scope, by an atomic replace (`Reports`), so a
-        report that lands during the read is read whole, the one before or the
-        new one. A named client the
-        catalogue does not hold is refused, as `get_client` does.
+        and each Player's view is judged from that read. A Player's report
+        file is written inside the store scope of the act that records it
+        (`record_heartbeat`), so none lands during the read; a wall's is written
+        outside any, by an atomic replace (`Reports`), so one that lands during
+        the read is read whole, the one before or the new one. A named client
+        the catalogue does not hold is refused, as `get_client` does.
         """
         with self._store.reading():
             if client_id is not None:
@@ -827,12 +830,15 @@ class ClientService:
             raise ServiceError(f"That is not a client heartbeat this server can read: {problem}")
         # A dict by now: `problem_with` refuses anything else.
         report = cast("dict[str, Any]", document)
-        write_atomically(self._heartbeat_path(client_id), report)
-        self._refused.clear(client.id)
         with self._store.transaction():
             # Read once the act holds the store, so a report that waited for
             # another act is stamped after what that act wrote, never before.
+            # It is the report's receipt too, which the kept file carries and
+            # the report is aged by (`heartbeat.RECEIVED_AT_KEY`), so the file
+            # is written here, inside the act, and before the refusal is cleared.
             seen_at = self._now()
+            write_atomically(self._heartbeat_path(client_id), heartbeat.as_received(report, seen_at))
+            self._refused.clear(client.id)
             for output in report["outputs"]:
                 self._reconcile_display(client, output["name"], output["kind"], output.get("identity"), seen_at)
             for label in report.get("label_outputs", []):
@@ -841,6 +847,7 @@ class ClientService:
                         self._store.add_label_output,
                         LabelOutput(id=self._mint_id(), client_id=client.id, output=label["name"]),
                     )
+        self._say_skew(client, report, seen_at)
 
     def refused(self, client_id: str, problem: str) -> None:
         """Remember that this Player's report was refused, and say so in the journal once per run of one problem.
@@ -859,6 +866,31 @@ class ClientService:
             )
 
     # -- helpers --------------------------------------------------------------
+
+    def _say_skew(self, client: Client, report: Mapping[str, Any], received: datetime) -> None:
+        """Say once per episode that this Player's clock is wrong: its `reported_at` far from when its report arrived.
+
+        Its reports are aged by receipt either way, so a wrong clock costs the
+        Player nothing here; it is said because the same clock picks the slot
+        its screen shows (`player-contract.md` § Time).
+        """
+        skew = heartbeat.clock_skew_of(report, received)
+        if skew is not None and self._skews.starts(client.id, skew):
+            log.warning(
+                "Player %r's clock is %s this server's: its report says %s and arrived at %s. "
+                "Its reports are aged by when they arrive.",
+                client.name,
+                heartbeat.clock_words(skew),
+                report[heartbeat.REPORTED_AT_KEY],
+                received.isoformat(),
+                extra={
+                    "event": "client.clock_skew",
+                    "client_id": client.id,
+                    "skew_seconds": skew,
+                    "reported_at": report[heartbeat.REPORTED_AT_KEY],
+                    "received_at": received.isoformat(),
+                },
+            )
 
     def _reconcile_display(self, client: Client, output: str, kind: str, identity: str | None, seen_at: datetime) -> None:
         """Make the display this client reports on `output` the one recorded there.

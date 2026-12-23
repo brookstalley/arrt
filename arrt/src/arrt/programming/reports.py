@@ -220,6 +220,8 @@ class Reports:
         #: The facade's walls, whose `read_wall_reports` is the one way into the walls reading.
         self._walls = walls
         self._scenes = scenes
+        #: Walls whose Player's clock is off now, so it is said once an episode.
+        self._skews = heartbeat.ClockSkews()
 
     # -- reads: what each wall's Player says about itself -----------------------
 
@@ -264,7 +266,7 @@ class Reports:
         every reader of a wall's report opens. Refused, and nothing written, if
         the health panel could not read it.
         """
-        self._lookups.get_wall(wall_id)
+        wall = self._lookups.get_wall(wall_id)
         problem = heartbeat.problem_with(document)
         if problem is not None:
             raise ServiceError(f"That is not a heartbeat this server can read: {problem}")
@@ -275,9 +277,12 @@ class Reports:
         # writer it waited on, the instant is early by the wait, which costs
         # nothing: a size seen later is still fresh, and a preview not settled at
         # this beat is settled at the next.
+        # It is also the report's receipt, which the kept file carries and
+        # the report is aged and its showing dated by (`heartbeat.RECEIVED_AT_KEY`).
         now = self._now()
-        write_atomically(self._settings.heartbeat_path(wall_id), document)
-        self._record_showing(wall_id, document)
+        write_atomically(self._settings.heartbeat_path(wall_id), heartbeat.as_received(document, now))
+        self._say_skew(wall, document, now)
+        self._record_showing(wall_id, document, now)
         self._record_screen(wall_id, document, now)
         # A live wall's heartbeat is the clock a preview's end is noticed by,
         # as it is for the horizon's roll. Behind a bulkhead, as the showings
@@ -294,18 +299,39 @@ class Reports:
             )
         self._feeds.roll_v2(wall_id)
 
-    def _record_showing(self, wall_id: str, document: Mapping[str, Any]) -> None:
-        """Keep what a heartbeat says the wall is showing.
+    def _record_showing(self, wall_id: str, document: Mapping[str, Any], received: datetime) -> None:
+        """Keep what a heartbeat says the wall is showing, dated by when the report was received.
 
-        Before the roll, so the feed that vouches for the work is the one the
-        Player was showing from.
+        By receipt, not by the report's `reported_at`: the history is the
+        server's account of when, and a Player booted on a clock a week stale
+        would otherwise record a showing a week in the past, behind the one
+        before it. Before the roll, so the feed that vouches for the work is the
+        one the Player was showing from.
         """
-        at = observations.instant(document[heartbeat.REPORTED_AT_KEY])
-        if at is not None:
-            self.keep_showing(wall_id, reported_state(dict(document)), at=at)
+        self.keep_showing(wall_id, reported_state(dict(document)), at=received)
+
+    def _say_skew(self, wall: Wall, document: Mapping[str, Any], received: datetime) -> None:
+        """Say once per episode that a wall's Player's clock is wrong: its `reported_at` far from when the report arrived."""
+        skew = heartbeat.clock_skew_of(document, received)
+        if skew is not None and self._skews.starts(wall.id, skew):
+            log.warning(
+                "The clock of the Player showing %s is %s this server's: its report says %s and arrived at %s. "
+                "Its reports are aged, and its showings dated, by when they arrive.",
+                wall.name,
+                heartbeat.clock_words(skew),
+                document[heartbeat.REPORTED_AT_KEY],
+                received.isoformat(),
+                extra={
+                    "event": "wall.clock_skew",
+                    "wall_id": wall.id,
+                    "skew_seconds": skew,
+                    "reported_at": document[heartbeat.REPORTED_AT_KEY],
+                    "received_at": received.isoformat(),
+                },
+            )
 
     def keep_showing(self, wall_id: str, reported: ReportedState, *, at: datetime) -> None:
-        """Keep what one report made `at` says the wall's screen is doing (`showings.py`), against the feed it carries now.
+        """Keep what one report received `at` says the wall's screen is doing (`showings.py`), against the feed it carries now.
 
         Any source of a reported state feeds the record through here: the
         heartbeat today, and display state reported on change when it arrives.

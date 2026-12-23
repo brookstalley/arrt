@@ -51,13 +51,15 @@ class Observation:
     """
 
     path: Path
-    #: The instant the document carries, or None when there is nothing to age.
+    #: The instant the document is aged from, or None when there is nothing to
+    #: age: the one its reader's side wrote into it when it was kept, if it
+    #: carries one (`observe`'s `dated_by`), and otherwise its writer's own.
     at: datetime | None
     #: How long ago that was, in seconds. Negative when the document is stamped
     #: ahead of this machine's clock, which `in_words` reports as itself.
     age_seconds: float | None
-    #: The document as its writer wrote it, or None if absent or unreadable. Handed
-    #: through untouched: past the one key below, its shape is the writer's.
+    #: The document as it was kept, or None if absent or unreadable. Handed
+    #: through untouched: past the keys `observe` reads, its shape is the writer's.
     contents: dict[str, Any] | None
     #: Set when a file is present but could not be read.
     problem: str | None
@@ -68,8 +70,16 @@ class Observation:
         return self.contents is None and self.problem is None
 
 
-def observe(path: Path, *, key: str, now: datetime | None = None) -> Observation:
-    """Read the document at `path`, aging it by the instant under `key`.
+def observe(path: Path, *, key: str, dated_by: str | None = None, now: datetime | None = None) -> Observation:
+    """Read the document at `path`, aging it by the instant under `key`, or under `dated_by` when it carries one.
+
+    `key` is the writer's instant, and a document without a readable one is
+    unreadable whatever else it carries. `dated_by` names an instant the
+    reader's own side wrote into the document as it kept it, which the reading
+    is aged from instead when it is there and readable: a heartbeat is aged by
+    when the server received it, because a Player's clock can be a week wrong
+    after a boot, and a document kept before the reader wrote one falls back to
+    the writer's.
 
     Absent is an answer rather than a failure, and so is unreadable. Nothing
     raises: a surface that showed a stack trace where a heartbeat's age belongs
@@ -100,8 +110,8 @@ def observe(path: Path, *, key: str, now: datetime | None = None) -> Observation
             problem="it does not hold a JSON object.",
         )
 
-    at = instant(contents.get(key))
-    if at is None:
+    written = instant(contents.get(key))
+    if written is None:
         return Observation(
             path=path,
             at=None,
@@ -112,6 +122,7 @@ def observe(path: Path, *, key: str, now: datetime | None = None) -> Observation
             contents=contents,
             problem=f"it carries no readable {key!r} timestamp, so its age is unknown.",
         )
+    at = (instant(contents.get(dated_by)) if dated_by is not None else None) or written
     # The clock is read only here, where there is an instant to age: a reading
     # with nothing to age then depends on the file alone, and a test of one can be
     # reused from the test runner's cache.

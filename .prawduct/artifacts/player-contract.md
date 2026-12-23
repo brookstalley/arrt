@@ -347,6 +347,14 @@ written it since wave 2b Chunk 03, omitting `media` for a render whose file it c
   spelling is fixed for that reason: it is the schema's one required `date-time`
   property (`instant_key` in the package), and each side's suite holds its own
   constant to it.
+- **The server ages a report by when it received it** (since 1.4.0), the wall's
+  heartbeat and the client's alike. It writes that instant into the file it keeps,
+  as `received_at`, overwriting any a Player sent, and dates a wall's showing by
+  it; `reported_at` is the Player's own clock, still required, and the server
+  reads it beside the receipt to tell a clock fault (§ Time). So a Player booted
+  on a clock a week stale reads as reporting from its first report. Nothing a
+  Player sends, reads or requests changes; `display_state.since` stays the
+  Player's.
 - **`has_label_surface` is never null.** It separates a wall controller with no
   label surface from one whose surface has not drawn yet, a distinction `null`
   used to blur.

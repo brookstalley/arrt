@@ -811,6 +811,27 @@ search record (`data-model.md` § SourceSearch).
 | `client.report_refused` | WARNING | a Player's client heartbeat was refused, with `client_id` and `problem`; once per run of one problem, so a Player sending the same refused report every cycle writes one line (`arrt/src/arrt/programming/clients.py`). uvicorn's access line for each `400` is kept as before |
 | `feed.over_bound` | WARNING | unchanged, and now beside the trouble above: said once per wall until a feed of the wall is written again |
 
+### A heartbeat is aged by when it arrived
+
+**Every heartbeat the server keeps, the wall's and the client's, carries the
+instant the server received it**, as `received_at`, written into the kept file
+over any a Player sent (`RECEIVED_AT_KEY`,
+`arrt/src/arrt/programming/manifest/heartbeat.py`). Every age the panel states,
+every Player's `since`, a silent wall's *Not heard from since*, and every showing
+Walls and *Last shown* read is counted from it, so a Pi with no clock battery,
+booted on its last saved time a week stale and reporting before NTP corrects it,
+reads as reporting from its first report. A file kept before the server wrote
+receipts is aged from its `reported_at`, as it always was. `reported_at` stays
+the Player's, required, and is read beside the receipt to tell a clock fault, which
+`player-contract.md` § Time promises the server can: the same clock picks the slot
+the Player's screen shows. A key in the file rather than its modification time,
+because a copy or a restore of `ART_ROOT` moves the second.
+
+| Event | Level | Says |
+|---|---|---|
+| `client.clock_skew` | WARNING | a Player's client heartbeat says a `reported_at` more than 120 seconds (`CLOCK_SKEW_SECONDS`) from when it arrived, with `client_id`, `skew_seconds` (negative behind), `reported_at` and `received_at`; once per episode, which ends at the first report within the bound (`arrt/src/arrt/programming/clients.py`). Kept in memory, so a restart says a clock still wrong once more |
+| `wall.clock_skew` | WARNING | the same for a wall's heartbeat, with `wall_id` in place of `client_id` (`arrt/src/arrt/programming/reports.py`) |
+
 ### What Arrt tells Heresay (2026-11-29, #451)
 
 **Status's Heresay panel, and `heresay` on `GET /api/health` and `art_display(action='status')`**

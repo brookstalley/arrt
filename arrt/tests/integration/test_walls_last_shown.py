@@ -94,33 +94,43 @@ def _report(at, state, work_id=None, since=None):
     }
 
 
-async def test_a_dark_wall_says_what_it_showed_last_and_until_when(server_url, services, hung, wall_id, a_player_shows_the_wall):
+async def test_a_dark_wall_says_what_it_showed_last_and_until_when(
+    server_url, services, hung, wall_id, shared_clock, a_player_shows_the_wall
+):
+    """Reports a minute apart from a Player whose clock is right; a showing is seen when each report arrives."""
     first, second, _ = hung
-    now = _now()
-    services.display.record_heartbeat(wall_id, _report(now - 3 * MINUTE, "showing_art", first.id))
-    services.display.record_heartbeat(wall_id, _report(now - 2 * MINUTE, "showing_art", second.id))
-    services.display.record_heartbeat(wall_id, _report(now - MINUTE, "showing_art", second.id, since=now - 2 * MINUTE))
-    services.display.record_heartbeat(wall_id, _report(now, "dark"))
+    start = _now()
+    services.display.record_heartbeat(wall_id, _report(start, "showing_art", first.id))
+    shared_clock.advance(MINUTE)
+    services.display.record_heartbeat(wall_id, _report(start + MINUTE, "showing_art", second.id))
+    shared_clock.advance(MINUTE)
+    services.display.record_heartbeat(wall_id, _report(start + 2 * MINUTE, "showing_art", second.id, since=start + MINUTE))
+    shared_clock.advance(MINUTE)
+    services.display.record_heartbeat(wall_id, _report(start + 3 * MINUTE, "dark"))
 
     assert await _both(server_url, wall_id, "last_shown") == {
         "work_id": second.id,
-        "started_at": (now - 2 * MINUTE).isoformat(),
-        "until": now.isoformat(),
+        "started_at": (start + MINUTE).isoformat(),
+        "until": (start + 3 * MINUTE).isoformat(),
         "ended": True,
     }
 
 
 async def test_a_wall_showing_a_work_now_says_it_until_its_last_report(
-    server_url, services, hung, wall_id, a_player_shows_the_wall
+    server_url, services, hung, wall_id, shared_clock, a_player_shows_the_wall
 ):
+    """Until the last report arrived: the server's receipt, which the wall's reading is aged from."""
     first, _, _ = hung
-    now = _now()
-    services.display.record_heartbeat(wall_id, _report(now - MINUTE, "showing_art", first.id))
-    services.display.record_heartbeat(wall_id, _report(now, "showing_art", first.id, since=now - MINUTE))
+    start = _now()
+    services.display.record_heartbeat(wall_id, _report(start, "showing_art", first.id))
+    shared_clock.advance(MINUTE)
+    services.display.record_heartbeat(wall_id, _report(start + MINUTE, "showing_art", first.id, since=start))
+    [seen] = [entry for entry in services.display.survey_wall_status() if entry.wall.id == wall_id]
 
     shown = await _both(server_url, wall_id, "last_shown")
 
-    assert (shown["work_id"], shown["until"], shown["ended"]) == (first.id, now.isoformat(), False)
+    assert (shown["work_id"], shown["until"], shown["ended"]) == (first.id, seen.heartbeat.reported_at.isoformat(), False)
+    assert seen.heartbeat.reported_at > start + MINUTE
 
 
 async def test_a_wall_that_has_shown_nothing_says_so(server_url, hung, wall_id):

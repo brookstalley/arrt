@@ -1372,8 +1372,9 @@ class ObservedOut(BaseModel):
     #: unremarkable for a destination that is usually asleep, and this surface
     #: does not know which deployment it is on.
     description: str
-    #: The document as its writer wrote it, handed through untouched past the
-    #: one key this side reads.
+    #: The document as it was kept, handed through untouched past the keys this
+    #: side reads: the writer's, and a heartbeat's with the instant the server
+    #: received it beside the Player's own (`received_at`).
     reported: dict[str, Any] | None
 
 

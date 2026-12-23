@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from arrt import observations
+from arrt.programming.manifest.heartbeat import RECEIVED_AT_KEY
 
 #: One file per client, beside `display-heartbeat-{wall_id}.json`.
 CLIENT_HEARTBEAT_FILENAME_TEMPLATE: Final[str] = "client-heartbeat-{client_id}.json"
@@ -101,6 +102,9 @@ class ClientHeartbeatReading:
     """What the server can observe about one client, stated as observation."""
 
     path: Path
+    #: When the server received the report (its `received_at`, which the
+    #: server writes into the file it keeps), or for a file kept before it
+    #: wrote one, the Player's own `reported_at`; what `age_seconds` counts from.
     reported_at: datetime | None
     age_seconds: float | None
     #: Empty when nothing readable has been reported, which `absent` and
@@ -255,7 +259,7 @@ def _problem_with_output(output: object) -> str | None:  # noqa: PLR0911 -- one 
 
 def read(path: Path, *, now: datetime | None = None) -> ClientHeartbeatReading:
     """Observe a client's heartbeat file. Absent is an answer, not a failure."""
-    seen = observations.observe(path, key=REPORTED_AT_KEY, now=now)
+    seen = observations.observe(path, key=REPORTED_AT_KEY, dated_by=RECEIVED_AT_KEY, now=now)
     problem = seen.problem
     outputs: list[ReportedOutput] = []
     label_outputs: list[ReportedLabelOutput] = []
