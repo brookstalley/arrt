@@ -290,17 +290,47 @@ def test_no_two_states_of_one_axis_are_pixel_identical(axis):
     copy-pasted for a new verdict, with only the selector changed, would pass
     every other check here while making a rejection look like an acceptance in
     greyscale.
+
+    **Every block for a state is read, in the order the stylesheet declares
+    them**, and a later declaration of a property replaces an earlier one, as the
+    cascade does for two rules of one selector. A state may be declared in more
+    than one place (`.badge-wanted` is: once beside the other catalogue states,
+    once beside the acquisition states), and comparing its first block alone
+    compared part of what it paints.
     """
     seen = {}
     for state in BADGE_AXES[axis]:
-        match = re.search(rf"\.badge-{re.escape(state)}\s*\{{([^}}]*)\}}", COMPONENT_RULES)
-        assert match, f".badge-{state} has no block"
-        #: Declarations as a set, so reordering them is not a difference.
-        declarations = frozenset(part.strip() for part in match.group(1).split(";") if part.strip())
+        declarations = _painted(state, COMPONENT_RULES)
+        assert declarations is not None, f".badge-{state} has no block"
         assert declarations, f".badge-{state} is an empty block, which paints as the base badge"
         clash = seen.get(declarations)
         assert clash is None, f"{axis}: .badge-{state} and .badge-{clash} are pixel-identical"
         seen[declarations] = state
+
+
+def _painted(state: str, rules: str) -> frozenset[tuple[str, str]] | None:
+    """What every `.badge-<state>` block in `rules` paints, later blocks winning; `None` when there is none.
+
+    Declarations as a set, so reordering them is not a difference.
+    """
+    blocks = [match.group(1) for match in re.finditer(rf"\.badge-{re.escape(state)}\s*\{{([^}}]*)\}}", rules)]
+    if not blocks:
+        return None
+    painted: dict[str, str] = {}
+    for block in blocks:
+        for part in block.split(";"):
+            if part.strip():
+                name, _, value = part.partition(":")
+                painted[name.strip()] = value.strip()
+    return frozenset(painted.items())
+
+
+def test_a_state_declared_twice_is_read_as_the_cascade_paints_it():
+    """The second block counts, and a property it repeats replaces the first block's."""
+    rules = ".badge-x { border-style: dashed; border-color: red }\n.badge-y { }\n.badge-x { border-style: solid; }"
+
+    assert _painted("x", rules) == {("border-style", "solid"), ("border-color", "red")}
+    assert _painted("z", rules) is None
 
 
 def test_the_stylesheet_the_test_read_is_the_one_the_server_serves():
