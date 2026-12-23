@@ -6,6 +6,7 @@ own store built, so the tool fails here rather than at the operator's terminal
 when `mat_masters.py` changes what its pairing returns.
 """
 
+import functools
 import json
 import sys
 from datetime import UTC, datetime
@@ -13,6 +14,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import httpx
+import pytest
 from fakes import open_catalogue
 from PIL import Image
 
@@ -143,6 +145,35 @@ def test_a_call_that_never_said_its_cost_is_counted_at_a_calls_bound(tmp_path):
     assert entry.unknown_cost_calls >= 1
     call_bound = mat_models.choice_bound_usd("qwen/qwen3.7-flash") / mat_models.CALLS_PER_CHOICE
     assert ledger.spent_usd == entry.unknown_cost_calls * call_bound > 0
+
+
+def test_a_run_cut_short_has_already_recorded_each_choice_it_paid_for(tmp_path):
+    """The record is written a choice at a time: an interrupted run keeps the answers it had."""
+    calls: list[dict] = []
+    answers = answering("#3a3a50", calls)
+
+    class Interrupted(MatEngine):
+        def choose(self, image_path):
+            if len(calls) == 2:
+                raise KeyboardInterrupt
+            return super().choose(image_path)
+
+    client = OpenRouterClient("key", model="qwen/qwen3.7-flash", max_output_tokens=8000, client=answers)
+    paired = [("Night", master(tmp_path / "a.jpg", DARK), "#202030"), ("Day", master(tmp_path / "b.jpg", LIGHT), "#404040")]
+    record = tmp_path / "choices.jsonl"
+
+    with pytest.raises(KeyboardInterrupt):
+        mat_models.measure(
+            [Interrupted(client, image_max_edge=DEFAULT_MAT_IMAGE_MAX_EDGE)],
+            paired,
+            rounds=2,
+            ledger=Ledger(authorised_usd=Decimal(1)),
+            say=print,
+            keep=functools.partial(mat_models.append_record, record),
+        )
+
+    kept = [json.loads(line) for line in record.read_text(encoding="utf-8").splitlines()]
+    assert [(line["title"], line["round"], line["cost_usd"]) for line in kept] == [("Night", 1, "0.00006"), ("Day", 1, "0.00006")]
 
 
 def test_a_run_sends_nothing_once_the_next_choice_could_pass_the_amount_authorised(tmp_path):

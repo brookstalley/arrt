@@ -27,6 +27,7 @@ built from.
 """
 
 import argparse
+import functools
 import json
 import os
 import sys
@@ -164,8 +165,13 @@ def measure(
     rounds: int,
     ledger: Ledger,
     say: Callable[[str], None],
+    keep: Callable[[Judged], None] | None = None,
 ) -> tuple[list[Judged], str | None]:
-    """Every choice, each model in turn, round by round; and why the run stopped early, if it did."""
+    """Every choice, each model in turn, round by round; and why the run stopped early, if it did.
+
+    `keep` is handed each choice as it is made, so a run that is interrupted has
+    recorded what it had already paid for.
+    """
     judged: list[Judged] = []
     for engine in engines:
         model = engine.model_id or ""
@@ -177,8 +183,17 @@ def measure(
                 choice = engine.choose(pair[1])
                 ledger.add(counted_usd(model, choice))
                 judged.append(judge(model, round_, pair, choice))
+                if keep is not None:
+                    keep(judged[-1])
         say(f"  {model}: {sum(1 for entry in judged if entry.model == model)} choices")
     return judged, None
+
+
+def append_record(path: Path, entry: Judged) -> None:
+    """One JSON line for one choice, written and closed at once: a paid answer is kept the moment it is had."""
+    line = {**asdict(entry), "cost_usd": str(entry.cost_usd), "lighter_than_the_work": entry.lighter_than_the_work}
+    with path.open("a", encoding="utf-8") as sink:
+        sink.write(json.dumps(line, ensure_ascii=False) + "\n")
 
 
 def report(judged: Sequence[Judged], say: Callable[[str], None]) -> None:
@@ -253,14 +268,10 @@ def main() -> int:
         )
         for model in models
     ]
-    judged, stopped = measure(engines, paired, rounds=arguments.rounds, ledger=ledger, say=_say)
+    keep = None if arguments.record is None else functools.partial(append_record, arguments.record)
+    judged, stopped = measure(engines, paired, rounds=arguments.rounds, ledger=ledger, say=_say, keep=keep)
     report(judged, _say)
     _say(f"\nspent ${ledger.spent_usd:.6f} of ${ledger.authorised_usd}")
-    if arguments.record is not None:
-        with arguments.record.open("a", encoding="utf-8") as sink:
-            for entry in judged:
-                line = {**asdict(entry), "cost_usd": str(entry.cost_usd), "lighter_than_the_work": entry.lighter_than_the_work}
-                sink.write(json.dumps(line, ensure_ascii=False) + "\n")
     if stopped:
         _say(f"\nThe run ended early: {stopped}")
         return 3
