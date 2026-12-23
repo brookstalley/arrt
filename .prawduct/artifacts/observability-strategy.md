@@ -914,7 +914,12 @@ the journal. It is bounded and drops the oldest. **It never blocks or fails a
 logging call**: a record it cannot format is dropped and counted (`unformatted`
 in the reading), and a reader parses the held lines outside the ring's lock, so
 a slow reader holds no logger up (`arrt/tests/unit/test_log_ring.py`). A
-restart empties it; the journal keeps every line, and the page says so. A level
+restart empties it; the journal keeps every line, and the page says so. **The
+access line of a request the server answered (a status below 400) is left to the
+journal alone** (`logs.QuietAnsweredRequests`, a filter on the ring): the browser
+client's own requests for its scripts and readings were otherwise every line the
+page showed, as the UX walk of 2026-12-23 found; a refused or failed request
+keeps its line in both. A level
 narrows to that level and above, and a level or a limit outside 1 to 2,000 is
 refused by name.
 

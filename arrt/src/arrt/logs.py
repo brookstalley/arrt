@@ -43,7 +43,10 @@ because those are the ones somebody reads the log for.
 `JsonFormatter`, so what the page shows is what the journal holds, scrubbed
 alike. Since this server started, and bounded: the oldest goes first. The
 journal stays the record; the ring is the last few thousand lines of it, for
-someone who cannot reach the container's output.
+someone who cannot reach the container's output. **One kind of line is left
+to the journal alone**: the access line of a request that was answered
+(`QuietAnsweredRequests`), because the browser client's own requests would
+otherwise be most of what the ring holds.
 """
 
 import json
@@ -136,6 +139,36 @@ class QuietPlayerPolls(logging.Filter):
             return True
         path = target.partition("?")[0]
         return not any(pattern.fullmatch(path) for pattern in _PLAYER_ROUTES)
+
+
+#: The first status that is a refusal or a failure, which keeps its line everywhere.
+_BAD_REQUEST: Final[int] = 400
+
+#: The logger uvicorn writes one line per request on.
+_ACCESS_LOGGER: Final[str] = "uvicorn.access"
+
+
+class QuietAnsweredRequests(logging.Filter):
+    """Keep an answered request's access line out of the ring; a refused or failed one stays.
+
+    On the ring alone, never on the journal. Opening a page of the browser
+    client asks for its scripts, its stylesheet and its readings, each an
+    access line at INFO, so with those held the ring's newest lines were the
+    requests of whoever was reading it, and the lines a person opens Logs for
+    were pushed out behind them. A request answered below 400 is left to the
+    journal, which keeps it. A record in any other shape, or from any other
+    logger, is kept: a filter that dropped what it did not understand would
+    make a missing line mean two things.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.name != _ACCESS_LOGGER:
+            return True
+        args = record.args
+        if not isinstance(args, tuple) or len(args) != _ACCESS_ARGUMENTS:
+            return True
+        status = args[4]
+        return not isinstance(status, int) or status >= _BAD_REQUEST
 
 
 #: A URL's query string, which is where a paid source's key usually travels.
@@ -253,8 +286,8 @@ def _scrubbed(value: object) -> object:
     return scrub(str(value))
 
 
-#: How many lines the ring keeps: a busy day's lines at INFO, with the polls
-#: dropped, in a few megabytes. Fixed, not a setting: the journal is the record.
+#: How many lines the ring keeps: a busy day's lines at INFO, with answered
+#: requests' access lines left out, in a few megabytes. Fixed, not a setting: the journal is the record.
 RING_CAPACITY: Final[int] = 2_000
 
 
@@ -276,6 +309,7 @@ class LogRing(logging.Handler):
         self.capacity = capacity
         self.setFormatter(JsonFormatter())
         self.addFilter(RunCorrelationFilter())
+        self.addFilter(QuietAnsweredRequests())
         self._held: deque[str] = deque(maxlen=capacity)
         self._guard = threading.Lock()
         self._unformatted = 0

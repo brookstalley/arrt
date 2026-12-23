@@ -8,8 +8,9 @@
  *
  * **What is here is what the journal holds**, formatted by the server's own
  * formatter, so every URL's query string is already cut. The server keeps the
- * newest lines in memory only; the container's own output keeps every one, and
- * the page says so.
+ * newest lines in memory only, without the access line of a request it
+ * answered (the page's own requests would otherwise be most of it); the
+ * container's own output keeps every one, and the page says so.
  *
  * The level is an address (`#logs?level=WARNING`), a link per choice, as
  * History's kinds are, so a narrowed page is one a person can keep.
@@ -82,7 +83,7 @@ export async function viewLogs(generation) {
     }),
     el("p", {
       class: "muted",
-      text: "Kept in memory, so a restart starts them again; the container's own output keeps every line.",
+      text: "Kept in memory, so a restart starts them again. A request this server answered is not listed; one it refused or failed is. The container's own output keeps every line.",
     }),
     levelFilter(current),
     lines.length

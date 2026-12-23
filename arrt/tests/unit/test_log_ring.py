@@ -185,3 +185,84 @@ def test_a_level_or_a_limit_outside_what_is_held_is_refused_by_name(logger, aske
         a_reading_of(attached(logger)).logs(**asked)
 
     assert str(refused.value) == refusal
+
+
+# -- an answered request's access line is not held -------------------------------------
+
+
+def _access(logger, target: str, status: int) -> None:
+    """One access line as uvicorn writes it: `(client address, method, target, HTTP version, status)`."""
+    logger.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:50000", "GET", target, "1.1", status)
+
+
+@pytest.fixture
+def access():
+    """uvicorn's access logger, writing to nothing but the ring a test attaches."""
+    named = logging.getLogger("uvicorn.access")
+    before = (named.level, named.propagate, list(named.handlers), list(named.filters))
+    named.setLevel(logging.INFO)
+    named.propagate = False
+    for handler in before[2]:
+        named.removeHandler(handler)
+    for kept in before[3]:
+        named.removeFilter(kept)
+    yield named
+    for handler in list(named.handlers):
+        named.removeHandler(handler)
+    named.level, named.propagate = before[0], before[1]
+    for handler in before[2]:
+        named.addHandler(handler)
+    for kept in before[3]:
+        named.addFilter(kept)
+
+
+@pytest.mark.parametrize("status", [200, 204, 206, 301, 304, 399])
+def test_an_answered_request_s_access_line_is_not_held(access, status):
+    """Opening Logs asks for the page's own scripts: held, those lines were every line the page showed."""
+    ring = attached(access)
+
+    _access(access, "/static/screens/logs.js", status)
+    _access(access, "/api/system/logs?level=WARNING", status)
+
+    assert ring.lines() == ()
+
+
+@pytest.mark.parametrize("status", [400, 404, 413, 500, 503])
+def test_a_refused_or_failed_request_s_access_line_is_held(access, status):
+    ring = attached(access)
+
+    _access(access, "/api/works/none-such", status)
+
+    (line,) = ring.lines()
+    assert line["logger"] == "uvicorn.access"
+    assert f'"GET /api/works/none-such HTTP/1.1" {status}' in line["message"]
+
+
+def test_an_access_line_in_a_shape_the_ring_does_not_know_is_held(access):
+    """A filter that dropped what it did not understand would make a missing line mean two things."""
+    ring = attached(access)
+
+    access.info("served %s", "/static/app.js")
+    access.info('%s - "%s %s HTTP/%s" %s', "127.0.0.1:50000", "GET", "/static/app.js", "1.1", "200")
+
+    assert [line["message"] for line in ring.lines()] == [
+        '127.0.0.1:50000 - "GET /static/app.js HTTP/1.1" 200',
+        "served /static/app.js",
+    ]
+
+
+def test_another_logger_s_line_that_reads_like_an_access_line_is_held(logger):
+    ring = attached(logger)
+
+    _access(logger, "/static/app.js", 200)
+
+    assert len(ring.lines()) == 1
+
+
+def test_the_journal_still_writes_an_answered_request_s_access_line(access):
+    """Only the ring leaves it out: the container's output keeps every line but a Player's answered poll."""
+    logs.configure()
+    journal = next(handler for handler in logging.getLogger().handlers if getattr(handler, logs._INSTALLED, False))
+
+    assert not any(isinstance(kept, logs.QuietAnsweredRequests) for kept in journal.filters)
+    assert any(isinstance(kept, logs.QuietAnsweredRequests) for kept in RING.filters)
