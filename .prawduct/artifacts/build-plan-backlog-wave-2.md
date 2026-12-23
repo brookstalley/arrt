@@ -834,3 +834,42 @@ every changed screen.
   2024 index.
 - **#211 changed two tests' expected order** (Dalí before Demuth, by surname): the required behaviour, not a
   weakened assertion.
+- **Europeana (#227) is measured and not built** (Chunk 06, 2026-12-23). Two of the three holders asked refuse a
+  plain request for their images, the API echoes its key in every answer, and a maker search misses a holder that
+  writes surname first. `europeana-api-findings.md` holds the measurement; #227 stays open for a measurement of
+  which holders serve their images.
+- **Two builders built on shapes nobody had asked the museum for, and the live checks refused both** (2026-12-23).
+  The Art Institute names a culture it keeps as an agent ("Moche") as the record's maker, so #140's rule now
+  accepts an asked artist that differs from the record's maker, or from a makerless record's printed line, only by
+  a trailing "culture". Wikidata gives the Smithsonian's page on the bare host, so #231's plugin claims `si.edu`
+  and `www.si.edu`. A plugin chunk's live check runs before its merge from here on.
+- **Commons (#221, #282):** when the search for a work's reproduction files fails the whole answer fails, and one
+  rationale sentence covers the item's image and a file marked as its reproduction (the plan's sample named P18;
+  one flag cannot tell them apart).
+- **The source plugins (#235, #228, #231):** a search with no maker is refused; the V&A's type filter applies to
+  search only and it ships at its server's 2,500-pixel cap; Cleveland reports the size its record states; the
+  Smithsonian's High-resolution JPEG, reached through a redirect that is asked for and not followed, is the original.
+- **The Hearsay backfill (#454)** marks the pages it has read in a table of its own in the queue file, because a
+  told fetch is filed under the museum's record address and not the page's; it paces per plugin, two seconds by
+  default; a dry run writes nothing to the queue.
+- **Sightings (#214)** keep a page an installed plugin claims, and count it apart; two assertions that said such a
+  page is not stored now say it is stored and never counted as unread.
+- **The heartbeat (#97, #475, #315, #458):** a client's receipt is taken inside the store's transaction; a clock
+  skew is said once per episode and the episode is kept in memory; the two observed answers list their timestamp
+  last, their keys and values unchanged; tests that aged a report through `reported_at` age it through its receipt.
+- **Dark hours (#425):** `TIME_ZONE` has no default and hours are refused while it is unset; a changed zone takes
+  effect at a wall's next republish; an edge at a time the clocks skip or repeat falls at the first moment the
+  clock reads that time or later; a scene is cut where every publish path meets. The MCP surface guard now allows
+  an argument's choices to gain a member and still refuses one taken away (`time_zone` joined `art_settings`).
+- **Commentary and the mat offer (#126, #379):** offers are held in memory for thirty minutes, sixty-four at most,
+  and may be picked more than once; asking again is a new paid call whose colours replace the last; the Work page's
+  toolbar gains *Edit…*, which one test that said there is none now expects.
+- **Discovery (#150, #210):** a runaway is named from the answer's own shape (200 blank characters at the end of a
+  cut answer, or a string left open for 1,000); the citation filter runs in the runner; listed works are proposed
+  after the model's. The evaluation plan's worst-case bound is $9.26 at the measured search fee, where $3.18 was
+  quoted at the old one; the run of 2026-12-22 cost $1.24.
+- **The image (#186, #433):** four test modules run node, not five; the image ignores `tests/live`; the backup
+  schedule's settings are proven by a system test that starts the server.
+- **Contract 1.4.0 is written and not cut.** The package's suite holds its own version to a tag and a frozen copy
+  (`contract/tests/test_released.py`), so Chunk 13's "version now, tag later" cannot be done: the version, the tag
+  and the copy move together on the owner's word, and § Releases says so.
