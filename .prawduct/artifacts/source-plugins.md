@@ -577,6 +577,20 @@ label only says which of its reads to copy.
   `ImageGone` (an `ImageSearchFailure`) for a 404 or 410. `arrt/tests/unit/test_preview_reads.py`
   holds it: it drives each installed built-in's `fetch_preview` through its own
   factory, and finds no `fetch_preview` reading a body itself. A plugin built for 1.8 reads its own previews and loads unchanged.
+- **1.10 (2026-12-22) added two defaulted fields of `FoundImage`**, appended after the
+  1.9 fields so an image built positionally still builds. `culture` is the people a
+  record no named person made names in the maker's place, as the holder writes it
+  ("Moche"; the Art Institute's `artist_display` first line when `artist_title` is
+  null); phase 2 scores an asked artist keyed equal to it, less a trailing "culture",
+  `CONFIDENT`, where a makerless record is otherwise `UNATTRIBUTED_RECORD`, and the
+  rationale says "records it as Moche, with no named maker". It is kept out of
+  `artist`, which the identity check reads as a person's name. No culture is minted
+  as an Artist. `from_registry` says the title and artist are the work's Wikidata
+  item's, not a holder's record; Commons sets it on every instance, and the rationale
+  then says Wikidata's item was compared and no museum record. The loader checks both
+  (`culture` text of at most 2,000 characters or `None`, `from_registry` a bool). A
+  plugin built for 1.9 sets neither, loads unchanged, and its images are judged and
+  worded as before (`test_a_plugin_written_for_1_9_loads_and_its_images_are_judged_and_worded_as_before`).
 - **`arrt.library.sources` is the only import path a plugin may use.** It lives
   under `arrt.library` rather than at the top level because the Library/Programming
   import guard (`tests/preferences/test_seam_imports.py`) walks `arrt.library` (and

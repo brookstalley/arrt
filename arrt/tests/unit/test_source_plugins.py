@@ -898,6 +898,10 @@ def _image(provider: str, **fields) -> object:
         ({"title": "T" * 2001}, "title is 2,001 characters, past 2,000"),
         ({"artist": "A" * 2001}, "artist is 2,001 characters, past 2,000"),
         ({"title": None}, "title is a NoneType, not text"),
+        ({"culture": "C" * 2001}, "culture is 2,001 characters, past 2,000"),
+        ({"culture": 7}, "culture is a int, not text"),
+        ({"from_registry": 1}, "from_registry is 1, not a bool"),
+        ({"from_registry": "yes"}, "from_registry is 'yes', not a bool"),
     ],
 )
 def test_an_image_whose_size_or_words_break_the_interface_is_a_contained_fault(fields, said):
@@ -912,7 +916,7 @@ def test_an_image_whose_size_or_words_break_the_interface_is_a_contained_fault(f
 
 def test_an_image_at_the_bounds_passes():
     """The edges the checks above refuse past: a 1 px side, no size at all, and exactly the longest text."""
-    found = _image("tidy", estimated_width=1, estimated_height=None, title="T" * 2000, artist="A" * 2000)
+    found = _image("tidy", estimated_width=1, estimated_height=None, title="T" * 2000, artist="A" * 2000, culture="C" * 2000)
     roster = SourceRoster.of(finders=[Answers("tidy", [found])])
 
     assert list(roster.finders[0].find_images(ImageQuery(title="Nighthawks"))) == [found]
@@ -986,12 +990,13 @@ def test_one_plugin_claiming_a_url_says_nothing_of_overlap(caplog):
 # -- 1.5: a plugin says which minor it needs ------------------------------------------
 
 
-def test_the_interface_is_1_9():
-    assert API_VERSION == (1, 9)
+def test_the_interface_is_1_10():
+    assert API_VERSION == (1, 10)
 
 
 @pytest.mark.parametrize(
-    ("minor", "loads"), [(0, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, True), (10, False)]
+    ("minor", "loads"),
+    [(0, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, True), (10, True), (11, False)],
 )
 def test_a_plugin_needing_a_newer_minor_is_refused_naming_both_versions(minor, loads):
     plugin = SourcePlugin(api_major=1, create=plugin_fakes._good, api_minor=minor)
@@ -1003,8 +1008,38 @@ def test_a_plugin_needing_a_newer_minor_is_refused_naming_both_versions(minor, l
         assert (state, reason) == (PluginState.LOADED, None)
     else:
         assert state is PluginState.FAILED
-        assert reason == "it needs source interface 1.10, and this Arrt is 1.9"
+        assert reason == "it needs source interface 1.11, and this Arrt is 1.10"
         assert roster.finders == ()
+
+
+def test_a_plugin_written_for_1_9_loads_and_its_images_are_judged_and_worded_as_before():
+    """1.10 only appended two defaulted fields to `FoundImage`, so a 1.9 plugin's image, built positionally
+    with every field 1.9 had, still builds; it carries no culture and is a holder's record."""
+    from arrt.library.discovery.phase_two import UNATTRIBUTED_RECORD, PhaseTwoEngine
+    from arrt.library.services.quality import QualityProfile
+    from arrt.library.sources import AcquisitionMethod, FoundImage, RightsStatus, SourceClass
+
+    written_for_1_9 = FoundImage(
+        "https://older.example/1",
+        "older",
+        SourceClass.INSTITUTIONAL,
+        AcquisitionMethod.DIRECT_HTTP,
+        "Stirrup Spout Vessel",
+        None,
+        None,
+        4044,
+        5055,
+        RightsStatus.PUBLIC_DOMAIN,
+    )
+    plugin = SourcePlugin(api_major=1, api_minor=9, create=lambda _c: SourceParts(finder=Answers("older", [written_for_1_9])))
+    roster = load_sources(context(), entry_points=[_Fixed(entry("older", "GOOD"), plugin)], order=())
+
+    assert states(roster)["older"] == (PluginState.LOADED, None)
+    engine = PhaseTwoEngine(ImageSourcePool(roster.finders), profile=QualityProfile(minimum_long_edge_px=1000))
+    (entry_,) = engine.resolve(ImageQuery(title="Stirrup Spout Vessel", artist="Moche culture")).instances
+    assert (entry_.found.culture, entry_.found.from_registry) == (None, False)
+    assert entry_.confidence == UNATTRIBUTED_RECORD
+    assert entry_.rationale.startswith("older holds this as 'Stirrup Spout Vessel', with no artist recorded, ")
 
 
 @pytest.mark.parametrize("minor", ["5", -1, True])
@@ -1030,7 +1065,7 @@ def test_a_plugin_passing_a_keyword_this_arrt_does_not_take_is_told_it_may_need_
     assert state is PluginState.FAILED
     assert reason.startswith("it could not be imported: TypeError")
     assert "unexpected keyword argument 'api_wish'" in reason
-    assert reason.endswith("; it may need a newer Arrt than this one, which provides source interface 1.9")
+    assert reason.endswith("; it may need a newer Arrt than this one, which provides source interface 1.10")
 
 
 def test_a_plugin_that_cannot_be_imported_for_another_reason_is_not_told_about_versions():

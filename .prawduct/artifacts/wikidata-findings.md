@@ -325,6 +325,66 @@ source asks the API for the file's own URL instead. The API's URLs carry
 The recorded answers the source's tests run against are in
 `arrt/tests/fixtures/commons/`.
 
+### The files marked as a work's reproductions (P6243), 2026-12-22
+
+Measured for `build-plan-backlog-wave-2.md` Chunk 07 with nine requests, each
+logged with its time and status, paced at least two seconds apart, under the
+User-Agent above: two to the query service and seven to the Commons API. W1, Robert
+Delaunay's works by sitelinks with their images (15 rows, 14 items); W2, every
+work with an image by nine artists of the owner's catalogue (4,425 rows), from
+which the sample below was drawn; C1, one search for all 14 items' statements;
+C2, `imageinfo` with all of `extmetadata` and the categories of 31 sampled
+files; C3, the structured data of 44 files (C1's and C2's); C4 and C5, the
+source's own search for two works; C6 and C7, those works' files at 3840 and
+960 px.
+
+**The search is CirrusSearch, not the Commons query service.** `list=search` or
+`generator=search` with `gsrsearch=haswbstatement:P6243=<item>` in namespace 6
+answers with no login on the API host the source already asks; the Commons query
+service (WCQS) needs an OAuth login, a new account the deployment would have to
+hold. As a generator, one request gives each file's `imageinfo` too. Three
+shapes the source depends on: **a search matching nothing is answered
+`{"batchcomplete":true}`, with no `query` at all** (C5, L'Équipe de Cardiff,
+Q3205427); **the pages come back out of rank** (C4 listed the second-ranked file
+first) and each carries an `index`, its rank; and statements combine with `|`,
+so `haswbstatement:P6243=Q1|P6243=Q2` asks for either (C1, 14 files for 14
+items).
+
+**Over Delaunay's 14 items, 4 have two files marked, 6 have one, and 4 none**
+(the 2026-10-05 count was 4, 7 and 4 of 15). The item's image (P18) is one of
+the marked files for 9 of the 14, and the search adds one file to each of 5
+items: for Still Life with a Parrot (Q28065502) a 3,648 x 2,736 photograph (CC
+BY-SA 4.0, `Copyrighted` true) beside its 812 x 1,024 image, which is the source's
+recorded double. For the other 9 it adds nothing, and the item's image is offered
+alone. The
+source asks for at most 10 (`REPRODUCTIONS_ASKED`) and offers a file that is both
+once, the image first.
+
+**Neither a P6243 statement nor a PD-Art tag tells a reproduction from a gallery
+photograph.** A sample of 31 items' images (P18) from W2, chosen by file name to
+hold photographs taken in galleries ("IMG", "DSC", Flickr numbers, a museum or
+exhibition in the name) as well as museums' own scans, and sorted by what each
+file's own description, categories and uploader say (no picture was looked at):
+
+| What the file is, by its description and categories | Files | Structured data says P6243 = the work | A PD-Art category |
+| --- | --- | --- | --- |
+| A museum's or Google Art Project's scan | 14 | 12 | 13 |
+| A photograph taken in a gallery or an exhibition, the work on its wall | 15 | 12 | 6 |
+| A photograph of visitors in a room | 1 | 0 | 0 |
+| An auction house's image, not sorted | 1 | 1 | 1 |
+
+P6243 marks scans and gallery photographs alike (12 of 14, 12 of 15): an editor
+records that a file shows the work, not how. PD-Art, the tag for a faithful
+reproduction of a two-dimensional work, leans to scans but marks 6 of 15 gallery
+photographs, some taken with a phone ("Taken with iPhone 6 Plus") in an
+exhibition, and misses one museum scan (a CC0 file from the Met). The one
+photograph of visitors carries neither, as does that Met scan, so absence
+separates nothing either. **So no instance is re-ranked or labelled by either
+signal**, and the review card says only what was compared: the item's title and
+creator, with no museum record (`phase_two._rationale` for `from_registry`). The
+categories `Artworks digital representation of 2D work` and `Artworks missing
+digital representation of for 2D work` follow the P6243 statement and say no more.
+
 ## Topics (Topics and destinations, 2026-10-02)
 
 Three rules here changed on the owner's answers the same day; what each changed
