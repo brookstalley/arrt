@@ -110,6 +110,14 @@ COMMONS_INFO = (
     "&iiurlwidth={width}&titles=File%3AVan+Gogh+-+Starry+Night+-+Google+Art+Project.jpg"
 )
 
+#: The search for the files marked as the work's reproductions (P6243), answered as
+#: Commons answers one matching nothing. It names no file, so it is asked and not told.
+COMMONS_REPRODUCTIONS = (
+    "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search"
+    "&gsrsearch=haswbstatement%3AP6243%3DQ45585&gsrnamespace=6&gsrlimit=10&prop=imageinfo"
+    "&iiprop=size%7Curl%7Cmime%7Cextmetadata&iiextmetadatafilter=Copyrighted%7CLicenseShortName&iiurlwidth=3840"
+)
+
 MET_OBJECT = "https://collectionapi.metmuseum.org/public/collection/v1/objects/436535"
 SMK_OBJECT = "https://api.smk.dk/api/v1/art/?object_number=KMS1&lang=en"
 NAVIGART_RECORD = "https://api.navigart.fr/14/artworks/140000000027457"
@@ -155,6 +163,7 @@ SCENARIOS: Mapping[str, Scenario] = {
         routes={
             COMMONS_INFO.format(width=3840): lambda: recorded("commons/starry_night_3840.json"),
             COMMONS_INFO.format(width=960): lambda: recorded("commons/starry_night_960.json"),
+            COMMONS_REPRODUCTIONS: lambda: recorded("commons/p6243_none.json"),
         },
         read=lambda parts: parts.finder.find_images(ImageQuery(title="The Starry Night", qid=ItemId("Q45585"))),
         told=[(COMMONS_INFO.format(width=3840), "world"), (COMMONS_INFO.format(width=960), "world")],
