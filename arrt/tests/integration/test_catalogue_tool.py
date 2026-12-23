@@ -864,10 +864,10 @@ async def test_the_list_can_be_sorted_as_the_browser_sorts_it(server_url):
 
     assert not error
     assert [work["title"] for work in payload["artworks"]] == [
-        "I Saw the Figure 5 in Gold",
         "The Persistence of Memory",
+        "I Saw the Figure 5 in Gold",
         "Nighthawks",
-    ], "by artist, with the unattributed work last"
+    ], "by artist's surname (Dalí before Demuth), with the unattributed work last"
 
 
 async def test_an_order_nobody_offers_is_refused_under_the_name_the_caller_sent(server_url):

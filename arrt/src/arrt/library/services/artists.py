@@ -34,7 +34,7 @@ from arrt.library.services.identity import open_to_match, years_agree
 from arrt.library.services.remembered import NOT_CONFIGURED_NOTE, REMEMBERED, checked_qid
 from arrt.library.services.twins import AwaitingReview, InReview, Twins
 from arrt.persistence.catalogue import CatalogueStore, WorkQuery
-from arrt.persistence.folding import search_fold
+from arrt.persistence.folding import search_fold, surname_fold
 from arrt.persistence.kept import JsonCodec, Kept, KeptAnswers
 from arrt.persistence.records import Artist, ArtworkStatus, IdentitySetBy
 from arrt.services.errors import NotFound
@@ -361,11 +361,6 @@ class ArtistService:
         return known
 
 
-#: What follows a name and is not its surname: "the Younger" in Hans Holbein
-#: the Younger. Matched as whole trailing words, folded.
-GENERATIONAL_SUFFIXES: Final = (("the", "elder"), ("the", "younger"), ("jr",), ("sr",), ("jr.",), ("sr.",))
-
-
 def surname_key(artist: Artist) -> tuple[str, str, str]:
     """Where an artist sorts on a surname shelf: by surname, then whole name, then id.
 
@@ -376,17 +371,7 @@ def surname_key(artist: Artist) -> tuple[str, str, str]:
     the last word, so it never decides), and a single name such as *Moche*
     under itself. Folded, so accents and case do not move anyone.
     """
-    folded = search_fold(artist.name)
-    if artist.family_name:
-        surname = search_fold(artist.family_name)
-    else:
-        words = folded.replace(",", " ").split()
-        for suffix in GENERATIONAL_SUFFIXES:
-            if tuple(words[-len(suffix) :]) == suffix:
-                words = words[: -len(suffix)]
-                break
-        surname = words[-1] if words else folded
-    return (surname, folded, artist.id)
+    return (surname_fold(artist.name, artist.family_name), search_fold(artist.name), artist.id)
 
 
 def artist_ids_by_qid(store: CatalogueStore) -> dict[str, str]:

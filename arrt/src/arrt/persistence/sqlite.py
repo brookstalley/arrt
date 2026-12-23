@@ -35,7 +35,7 @@ from arrt.persistence.adapter import BY_ID, TableAdapter, from_iso, require_date
 from arrt.persistence.catalogue import HeldFiles, SourceOfAnAcceptedWork, TopicTally, WorkQuery, WorkToAcquire
 from arrt.persistence.durable import OrderBy, SqliteDurableStore
 from arrt.persistence.errors import StorageError
-from arrt.persistence.folding import search_fold
+from arrt.persistence.folding import search_fold, surname_fold
 from arrt.persistence.records import (
     AcquisitionMethod,
     Artist,
@@ -632,12 +632,31 @@ _WORKS_ORDER: Final[str] = 'a."title" COLLATE NOCASE, a."id"'
 #: `_JOIN_ARTISTS`, which the statement carries only when a search needs it.
 _ARTIST_NAME: Final[str] = '(SELECT ar2."name" FROM artists ar2 WHERE ar2."id" = a."artist_id")'
 
+#: What SQL calls `search_fold` by, on both sides of every searched `LIKE`.
+_FOLD: Final[str] = "search_fold"
+
+#: What SQL calls `surname_fold` by, in the artist order.
+_SURNAME: Final[str] = "surname_fold"
+
+#: The artist's surname, folded, by `surname_fold`: the key Library › Artists
+#: shelves by, so one artist sorts to one place on both screens.
+_ARTIST_SURNAME: Final[str] = (
+    f'(SELECT {_SURNAME}(ar2."name", ar2."family_name") FROM artists ar2 WHERE ar2."id" = a."artist_id")'  # noqa: S608 -- constants only
+)
+
+#: The artist's whole name folded, the tie-break inside one surname.
+_ARTIST_FOLDED_NAME: Final[str] = (
+    f'(SELECT {_FOLD}(ar2."name") FROM artists ar2 WHERE ar2."id" = a."artist_id")'  # noqa: S608 -- constants only
+)
+
 #: Every order the toolbar's Sort offers, each ending in a tie-break so a page
 #: boundary falls in the same place on every request.
 _WORKS_ORDERS: Final[dict[WorkOrder, str]] = {
     WorkOrder.TITLE: _WORKS_ORDER,
-    # Unattributed last: `IS NULL` sorts false before true.
-    WorkOrder.ARTIST: f"{_ARTIST_NAME} IS NULL, {_ARTIST_NAME} COLLATE NOCASE, {_WORKS_ORDER}",
+    # By surname, as Library › Artists shelves them. Unattributed last: `IS NULL`
+    # sorts false before true. The folded strings compare as bytes, as the
+    # Artists index compares them in Python, so no collation is named.
+    WorkOrder.ARTIST: f"{_ARTIST_NAME} IS NULL, {_ARTIST_SURNAME}, {_ARTIST_FOLDED_NAME}, {_WORKS_ORDER}",
     # `rowid` breaks a tie between works added within one clock tick, in the
     # order they were inserted; the id, a random uuid, would not.
     WorkOrder.NEWEST: 'a."created_at" DESC, a.rowid DESC',
@@ -657,8 +676,6 @@ _SEARCHED: Final[tuple[str, ...]] = (
     "ar.name",
 )
 
-#: What SQL calls `search_fold` by, on both sides of every searched `LIKE`.
-_FOLD: Final[str] = "search_fold"
 
 #: The searched columns as one string, so the fold is one call and one
 #: remembered entry per work rather than six (see `_FOLDS_REMEMBERED` in `folding.py`). They are
@@ -818,6 +835,7 @@ class SqliteCatalogue(TableAdapter):
         # Defined by the adapter whose search calls it rather than where the file
         # is opened, so every way of reaching this adapter can search.
         store.define_function(_FOLD, search_fold)
+        store.define_function(_SURNAME, surname_fold, arity=2)
 
     def _among[R](
         self,

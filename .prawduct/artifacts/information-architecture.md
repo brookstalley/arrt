@@ -574,7 +574,7 @@ listed below so it can be disputed.
   last (confirmed by the owner, ruling 6 of 2026-11-19; `core/toolbar.js` decides
   the order once, for every list page). View offers Posters, Overview and Table
   (Posters was the contact sheet and Overview the catalogue; `?density=` keeps
-  its spellings). Sort offers Title, Artist (unattributed last) and Recently
+  its spellings). Sort offers Title, Artist (by surname, the order Library › Artists keeps; unattributed last) and Recently
   added, and applies to a theme filtered here as to any filter (a theme's
   curated order is its own page's; #169). **Filter shows and hides the rails rather than replacing
   them with a dropdown**, so the facet counts stay in view while browsing

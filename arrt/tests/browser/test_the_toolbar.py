@@ -23,7 +23,8 @@ pytest.importorskip(
 from playwright.sync_api import expect
 
 BY_TITLE = ["I Saw the Figure 5 in Gold", "Nighthawks", "The Persistence of Memory"]
-BY_ARTIST = ["I Saw the Figure 5 in Gold", "The Persistence of Memory", "Nighthawks"]
+#: By surname: Dalí before Demuth, though Charles sorts before Salvador.
+BY_ARTIST = ["The Persistence of Memory", "I Saw the Figure 5 in Gold", "Nighthawks"]
 
 
 def choose(ui, menu: str, item: str) -> None:

@@ -357,7 +357,6 @@ def _dossier(dossier: WorkDossier, brought: HistoryEvent | None) -> WorkDetailOu
 
 def _facet(facet: WorkFacet) -> WorkFacetOut:
     return WorkFacetOut(
-        facet_id=facet.id,
         kind=str(facet.kind),
         value=facet.value,
         derivation=str(facet.derivation),
