@@ -48,8 +48,8 @@ Each released version's fixtures and routes are kept frozen in
 `contract/released/<version>/`, and the package's suite holds HEAD to them
 (`contract/tests/test_released.py`). The label corpus
 (`vectors/label-corpus.json`, real records chosen for the ways they break a
-label engine) is held by Arrt's suite to the name splits and nationalities it
-seeds, and each renderer's suite holds its own copy of the records to it. Every suite reads the files
+label engine) is held by Arrt's suite to what it seeds and sends (§ The manifest's
+label), and each renderer's suite holds its own copy of the records to it. Every suite reads the files
 through the package, never by a path of its own, so the version a Player
 depends on is the contract it is tested against. Arrt owns the contract, and a Player that needs a field asks
 for it here.
@@ -575,6 +575,42 @@ Player's own default, so a channel may say nothing about presentation.
   to the label definition.
 - **A Player applies what its display can honour** and ignores the rest, which
   is why a setting is never a reason to refuse a document.
+
+### The manifest's label
+
+Each work's `label` (`$defs/label`, the same block the label document carries)
+is text only, every key present, `null` for a fact the catalogue lacks. Arrt sets
+it in one function, `label_of` (`arrt/src/arrt/library/readiness.py`), for the
+manifest and the label document alike.
+
+- **`title` is never empty from Arrt.** The catalogue refuses an empty or
+  whitespace-only title where a work is made (`CatalogueService.add_artwork`,
+  through which seeding and accepting a candidate both pass, `require_text`),
+  and no path renames a work. A work with no title carries the title its source
+  or curator gave it, often "Untitled", and Arrt never invents one: a real title
+  can be "Untitled", and an invented one would read as the source's. The schema sets no
+  `minLength`, so a renderer still survives `""` from another writer.
+- **`dimensions` is one line: the first measurement only.** `for_label`
+  (`arrt/src/arrt/library/dimensions.py`) states the first part of the stored
+  string (up to a semicolon or a line break) in the deployment's units
+  (`LABEL_UNITS`), or, when it does not wholly read that part, sends the part as
+  the source wrote it; the parts after it are dropped either way, so no
+  `dimensions` Arrt sends carries a line break.
+- **Any other text key may carry a line break.** A title, a medium or a
+  commentary keeps the line breaks it was stored with, so a renderer counts one as
+  a row break, not as one character of a row.
+- **The label corpus** (`contract/vectors/label-corpus.json`) is label text Arrt
+  produces for real works, chosen for the ways they break a label engine. In
+  every record the artist, the name split and the nationality are what Arrt
+  seeds, and every record's title is one the catalogue holds. The records its
+  `_verbatim` map names are, field by field but the fields each excepts, the
+  label Arrt sends for the work it seeds from the named row of its 2024 index:
+  `wright-panels` is the longest title the index holds and its longest stored
+  dimensions (two lines) as sent, and
+  `multi-line` carries a line break in its commentary. Arrt's suite holds all of
+  this (`arrt/tests/contract/test_label_corpus.py`); the package's suite holds
+  the records to the schema and the map to the records; each renderer's suite
+  holds its copy of the records to the file.
 
 ### Rules a schema cannot state
 

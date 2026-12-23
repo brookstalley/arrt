@@ -727,7 +727,12 @@ tier against a 1382 px measure: `O'KEEFFE, Georgia` 1290 and `KANDINSKY, Vasily`
 1323 hold one line; `WRIGHT, Frank Lloyd` 1422 and `KATSUSHIKA, Hokusai` 1531 take
 the break. Every biography line fits at the floor with room to spare —
 `Japanese, 1760–1849` 993, `American, 1887–1986` 1015 — with one exception, which
-is the next entry.
+is the next entry. The corpus's real worst cases, `wright-panels` (the longest
+title the wall's catalogue sends, and its longest stored dimensions, two lines, as
+they are sent) and `multi-line` (a line break
+inside a field), are not among the records any figure in this section was taken
+against (`player-contract.md` § The manifest's label); taking them is Arrt
+Player's, on the panel's machine.
 
 **Measure at the wall, not at a workstation.** The numbers in the paragraphs above
 this amendment were taken through Pango on a development Mac, and the wall
