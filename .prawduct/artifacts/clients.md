@@ -98,8 +98,9 @@ removed, and the journal says `client.report_refused` once per run of one proble
 A restart forgets it, so the Player reads as its last accepted report says until
 its next report is refused, which a Player at 1.3.0 sends only when its report
 changes or it restarts, so possibly never; accepted for the contract's sentence
-(`RefusedReports`). A body refused with `413` is not remembered, and neither is a refused wall
-heartbeat.
+(`RefusedReports`). A report refused with `413` is remembered the same way when its token
+names a Player, read from the header without the body; a refused wall heartbeat is not
+remembered (`player-contract.md` § Transport).
 
 ## The Player
 
