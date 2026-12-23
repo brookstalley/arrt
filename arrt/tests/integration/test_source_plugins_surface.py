@@ -60,7 +60,11 @@ async def test_the_route_lists_each_plugin_with_its_distribution_version_and_par
     # 1.4: every plugin carries the name a curator knows it by.
     assert by_name["met"]["museum"] == "Metropolitan Museum of Art"
     assert all(source["museum"] for source in listing["sources"])
-    assert [source["name"] for source in listing["sources"]][:3] == ["commons", "artic", "getty"]
+    # Named by the default order first, then the rest by name, so a plugin added later moves no assertion.
+    names = [source["name"] for source in listing["sources"]]
+    assert names[:2] == ["commons", "artic"]
+    assert names[2:] == sorted(names[2:])
+    assert len(names) > 3
     assert by_name["met"] | {"description": None} == {
         "name": "met",
         "museum": "Metropolitan Museum of Art",
