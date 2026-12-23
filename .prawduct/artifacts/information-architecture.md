@@ -103,7 +103,7 @@ inside an existing section, not a section of its own.
 > give Wanted its own section, and this statement names Wanted as the precedent
 > for one. The owner chose the precedent over ruling 9 for this page. Activity
 > keeps Queue and History. Built by `build-plan-norm-sweep-2026-10.md`, which
-> brings the tables below to match.
+> brought the tables below to match.
 
 <!-- Ratified by the owner 2026-10-07. Enforcement row in project-preferences.md. -->
 

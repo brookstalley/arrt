@@ -12,8 +12,14 @@ the leak has to be caught statically: nothing about a discovery run reveals it.
 intent set (`arrt/tests/eval/discovery.py`), whose intents are sent to phase 1
 as a curator's would be. It cannot see the live library on a deployment, which
 grows with every acceptance, nor anything a run is told at runtime; an artist
-accepted into the library leaves the held-out list by hand. Other tests under
-`arrt/tests` are not scanned: a fixture does not reach a model.
+accepted into the library leaves the held-out list by hand. Other files under
+`arrt/tests` are not scanned. A fixture reaches no model; the Ask evaluation's
+requests (`arrt/tests/eval/ask.py`) do reach Ask's model, which is not
+discovery's, and one of them names a held-out artist. Whether they belong in the
+scan is a question put to the owner by the December 2026 Norm Health sweep, and
+until it is answered they are left out. The curator's recorded taste and the
+works they turned down, which phase 1 is shown at runtime, are channels no static
+scan can see.
 
 **Names come from the artifact's own tables**, so an artist added to the list is
 checked without touching this file, and a table this cannot find fails by name

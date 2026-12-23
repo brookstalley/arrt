@@ -23,7 +23,8 @@ process without appearing in any Programming file.
 **The Library's storage is Library.** Half of the Library lives outside
 `arrt.library`: its two contracts (`persistence.catalogue`, `persistence.discovery`)
 and the adapters over them (`persistence.sqlite`, `persistence.sqlite_discovery`),
-with the discovery records behind them (`persistence.discovery_records`). None
+with the discovery records behind them (`persistence.discovery_records`), and
+the queue of what the Library tells Heresay (`persistence.heresay_outbox`). None
 imports `arrt.library`, so a guard keyed on that package alone passes
 `from arrt.persistence.sqlite import SqliteCatalogue` in a Programming module.
 `LIBRARY_STORAGE` names them, and they are forbidden to Programming as the
@@ -36,7 +37,7 @@ Programming module could use `Artwork` from there and pass. Programming's store
 protocol, which hands it only its own tables, is what stands in the way of that
 until then. Nor does it see a new module in `arrt.persistence` that holds Library
 storage: `LIBRARY_STORAGE` is a list kept by hand, and a storage module added
-beside those five passes until it is named there. And it reads imports, not SQL:
+beside those six passes until it is named there. And it reads imports, not SQL:
 a Programming statement that reads a Library table through a connection it was
 handed crosses the seam without an import (`test_seam_foreign_keys.py` holds only
 the foreign keys).
@@ -63,7 +64,14 @@ LIBRARY_STORAGE = (
     "arrt.persistence.discovery",
     "arrt.persistence.sqlite_discovery",
     "arrt.persistence.discovery_records",
+    "arrt.persistence.heresay_outbox",
 )
+# `arrt.persistence.kept` is not named, deliberately. It holds no Library table:
+# it is a disposable file of answers that any service may keep under a namespace
+# of its own (its docstring), so Programming importing it to keep its own slow
+# answers would not cross the seam. Every namespace it holds today is a Library
+# service's, and Programming reading one of those would cross; an import does not
+# tell the two apart, so that is the Critic's, as rule 3's plain-text ids are.
 
 
 def test_the_library_storage_modules_exist():
@@ -351,6 +359,7 @@ def _tree(tmp_path: pathlib.Path, files: dict[str, str]) -> pathlib.Path:
         "persistence/discovery.py": "",
         "persistence/sqlite_discovery.py": "",
         "persistence/discovery_records.py": "",
+        "persistence/heresay_outbox.py": "",
         "programming/__init__.py": "",
         "programming/display.py": "",
         "programming/manifest.py": "",

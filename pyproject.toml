@@ -69,8 +69,9 @@ ignore = [
 # invisible in the summary.
 ".github/scripts/*.py" = ["T20"]
 
-# The hand-run operator tools are not here: each lives in its plane's `tools/`,
-# whose `pyproject.toml` lets `print()` be their output.
+# The hand-run operator tools are not here: the server's live in `arrt/tools/`,
+# whose `pyproject.toml` lets `print()` be their output, and the contract
+# package's waive it per line.
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

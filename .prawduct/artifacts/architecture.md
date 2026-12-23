@@ -74,7 +74,7 @@ database. Adding a second channel is a departure requiring a recorded decision.
 > mount that hangs on a NAS reboot is exactly the failure the norm prevents |
 > user can veto/override]`
 >
-> **Status:** `in-transition`. The tracking ref is `re-architecture.md` (waves
+> **Status from 2026-09-30 to 2026-10-02:** `in-transition`. The tracking ref is `re-architecture.md` (waves
 > 2–3; the backlog items are not yet filed). **Interim rule:** until wave 2 lands,
 > the file channel as built is the only channel, and
 > `tests/preferences/test_plane_isolation.py` keeps enforcing it unchanged. Wave 2
@@ -106,10 +106,12 @@ database. Adding a second channel is a departure requiring a recorded decision.
 > **AMENDED 2026-10-05 (the owner, at the Norm Health sweep).** The target
 > statement's "exactly three kinds of request" was written before the client
 > routes existed. It now reads: **the Player makes only the requests
-> `contract/routes.json` names** (today the manifest, media by hash, the wall
-> heartbeat, `GET /client` and `POST /client/heartbeat`). The contract file is
-> the list, so a sixth route is a contract change rather than an edit to this
-> sentence. **Status: steady-state.** The transition ended when the Player
+> `contract/routes.json` names** (today six: the manifest, media by hash, a
+> label by its id, the wall heartbeat, `GET /client` and `POST /client/heartbeat`;
+> the label route joined them on 2026-10-08). The contract file is the list, so
+> another route is a contract change rather than an edit to this sentence.
+>
+> **Status:** steady-state. The transition ended when the Player
 > retired the file channel on 2026-10-02; `arrt-player:tests/test_plane_isolation.py`
 > holds the statement as amended.
 
@@ -227,6 +229,14 @@ result. A handler that validates, orders, or decides is the violation.
 > anything, so "call one service method" had stopped describing the norm the Why
 > protects, while the Player's token gate, which did branch, was the one shape
 > the Why is about. The handlers' departures row is retired with this amendment.
+>
+> **The same sweep drew the import boundary beneath it (the owner, 2026-10-05, on
+> issue #24; recorded in `project-state.yaml`, that sweep's `rulings`).** A surface
+> (`arrt.http`, `arrt.mcp`) may import persistence's record types and enums, and
+> never a store, the backup writer or the storage driver, which it reaches through
+> a service. Unlike the rest of this norm that half is structural, and
+> `arrt/tests/unit/test_persistence_boundary.py::test_the_surfaces_import_persistence_records_and_never_a_store`
+> holds it; its row is in `project-preferences.md` § Enforcement.
 
 **The Library/Programming seam: four norms, born 2026-09-30 and `in-transition`.**
 They come from the owner's ruling to "collapse the first two [roles], design with
@@ -266,7 +276,8 @@ convenience would otherwise make that split a migration.
 > `programming/display.py` / `programming/manifest/builder.py` reading catalogue records
 > directly. Rules 1, 2 and 4 migrate in wave 2, ahead of the HTTP manifest
 > endpoint, which is the facade's first consumer. Rule 3, the store split,
-> migrates at the start of wave 3, so the data moves to the NAS once.
+> was to migrate at the start of wave 3, so that the data would move to the NAS
+> once; it has had no wave since ruling 9 of 2026-11-19, below.
 >
 > **Rules 1 and 2 migrated 2026-09-30** (wave 2b Chunk 01). The packages are
 > `arrt.library` and `arrt.programming`. Programming reads the Library
@@ -355,20 +366,24 @@ convenience would otherwise make that split a migration.
 > `retire_directives` migration (`persistence/migrations.py`) drops the
 > `directives` table, which removes `directives.pinned_work_id` from the
 > inventory above, and with it the pin withdrawal named in rule 4's handler. The
-> one cross-seam foreign key left is `theme_memberships.artwork_id`, and the
-> store split that removes it is #216. The `mark_the_default_theme` migration's
+> one cross-seam foreign key left is `theme_memberships.artwork_id`. The store
+> split that would have removed it was #216, which was closed on 2026-12-22
+> without the split (ruling 9 of 2026-11-19, below). The `mark_the_default_theme` migration's
 > read of `artworks` is unchanged. Rules 1, 2 and 4 are as migrated above;
 > readiness now rests on the presentation master, still answered only through
 > the facade.
 >
-> **Enforcement:** Critic until each rule migrates. Wave 2 adds a static import
-> guard in the style of `tests/preferences/test_plane_isolation.py` for rule 1.
-> Rule 3's schema test arrives with its store split (#216). Rows are in `project-preferences.md`
+> **Enforcement:** `tests/preferences/test_seam_imports.py` holds rule 1, a static
+> import guard added in wave 2. Rule 3's schema test,
+> `tests/preferences/test_seam_foreign_keys.py`, holds the count of foreign keys
+> that cross; it landed on 2026-11-19 without the store split, and #216 was closed
+> on 2026-12-22 without it. Rules 2 and 4 are held by the tests named above, and
+> what no test reads is the Critic's. Rows are in `project-preferences.md`
 > § Enforcement.
 >
 > *(2026-11-19: both guards are stricter than that paragraph says. The import
 > guard counts the Library's five storage modules in `arrt.persistence` as the
-> Library's, which it had not, so Programming importing a storage adapter is now
+> Library's (six since 2026-12-22, with the Heresay outbox), which it had not, so Programming importing a storage adapter is now
 > reported. A test of rule 3 exists ahead of the store split:
 > `tests/preferences/test_seam_foreign_keys.py` builds the file's schema, asks
 > SQLite for every table's foreign keys, requires every table to be classified as
