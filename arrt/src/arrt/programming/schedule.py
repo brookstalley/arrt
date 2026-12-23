@@ -244,11 +244,24 @@ def movable_walls(wall_id: str, neighbours: Collection[str], works: Mapping[str,
     """
     movable = set(neighbours)
     while True:
-        fixed = {work_id for other, held in works.items() if other != wall_id and other not in movable for work_id in held}
-        still = {neighbour for neighbour in movable if len(set(works.get(neighbour, ())) - fixed) > 1}
+        still = {neighbour for neighbour in movable if _room(neighbour, wall_id, movable, works) > 1}
         if still == movable:
             return frozenset(movable)
         movable = still
+
+
+def _room(wall: str, wall_id: str, movable: Collection[str], works: Mapping[str, Collection[str]]) -> int:
+    """How many of a wall's works no fixed wall holds: its works to go to, `movable_walls`'s measure.
+
+    Fixed is every wall but this one and the wall republished (`wall_id`) that
+    is not in `movable`. The one measure both `movable_walls` and
+    `household_pass` count by, so the walls a pass lets step aside and the
+    order it builds them in cannot be judged two ways.
+    """
+    fixed = {
+        work_id for other, held in works.items() if other not in (wall_id, wall) and other not in movable for work_id in held
+    }
+    return len(set(works.get(wall, ())) - fixed)
 
 
 @dataclass(frozen=True, slots=True)
@@ -308,13 +321,7 @@ def household_pass(
     is those of them still to come.
     """
 
-    def free(wall: str) -> int:
-        fixed = {
-            work_id for other, held in works.items() if other not in (wall_id, wall) and other not in movable for work_id in held
-        }
-        return len(set(works.get(wall, ())) - fixed)
-
-    room = {wall: free(wall) for wall in (wall_id, *neighbours)}
+    room = {wall: _room(wall, wall_id, movable, works) for wall in (wall_id, *neighbours)}
 
     def rank(wall: str) -> tuple[int, int, bool, str]:
         return (-slot_seconds[wall], room[wall], wall != wall_id, wall)
@@ -354,7 +361,6 @@ def run_household_pass(
     neighbours: Collection[str],
     *,
     start: Start,
-    movable: Collection[str],
     slot_seconds: Mapping[str, int],
     works: Mapping[str, Collection[str]],
     published: Mapping[str, Sequence[Slot]],
@@ -368,7 +374,8 @@ def run_household_pass(
     `build_republished(view, start, also_showable)` builds the wall republished;
     `build_neighbour(wall, view)` builds a neighbour keeping its slot now, or
     returns None when it cannot be rebuilt, and that wall then counts by its
-    published slots.
+    published slots. Which neighbours are movable is chosen here, once, from
+    `works` (`movable_walls`), and every step is counted by that one answer.
 
     The wall republished is built first against only the slot now on each
     movable neighbour, which fixes its first slot. When `household_pass` puts
@@ -381,6 +388,7 @@ def run_household_pass(
     comes first in what is returned, so a caller that writes in this order
     writes no neighbour around a first slot that was never published.
     """
+    movable = movable_walls(wall_id, neighbours, works)
     steps = household_pass(wall_id, neighbours, movable=movable, slot_seconds=slot_seconds, works=works)
     current = dict(published)
     first_build = build_republished(PassView(dict(current), frozenset(movable), ()), start, frozenset())

@@ -994,11 +994,11 @@ def test_a_neighbour_with_a_work_to_spare_leaves_the_shared_one_to_the_neighbour
 ):
     """Case B: the hall holds `x` and `y`; one neighbour `x`, `w` and `v`; the other `y` and `w`.
 
-    The neighbours are rebuilt one after the other, in id order. When the one
-    with three works came first, it took `w` while the hall showed `y`, which
-    left the other nothing it could show then. Whichever comes first by id, the
-    neighbour with fewer works is built first, and the one with three keeps to
-    `v` when the other needs `w`.
+    Built in the order of their ids with the one with three works first, it
+    would take `w` while the hall showed `y`, and leave the other nothing it
+    could show then. The pass builds the neighbour with fewer works to go to
+    first, whichever comes first by id (`schedule.household_pass`), and the one
+    with three keeps to `v` when the other needs `w`.
     """
     x, y, w, v = mastered("X"), mastered("Y"), mastered("W"), mastered("V")
     one, two = sorted(display.add_wall(name=name).id for name in ("Kitchen", "Study"))

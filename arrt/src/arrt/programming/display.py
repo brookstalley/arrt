@@ -486,9 +486,10 @@ class DisplayService:
         applies, narrowed to the works named, so the running server and a
         restarted one cannot disagree. **One reconciliation for the whole
         announcement**: a bulk archive names every work it archived
-        (`library/events.py`), so each wall is rebuilt and written once for the
-        act. The offer is made once per work, so an acceptance announced for a
-        restore offers nothing (`offer_destinations`).
+        (`library/events.py`), so each wall's feed is written once for the act
+        (`FeedPublisher.publishing`), however many of its works it names. The
+        offer is made once per work, so an acceptance announced for a restore
+        offers nothing (`offer_destinations`).
         """
         self.reconcile(event.work_ids, cause=event.change.value)
         if event.change is WorkChange.ACCEPTED:

@@ -456,7 +456,6 @@ def _household_pass(walls, *, target, now, published, start=None, refused=()):
         target,
         neighbours,
         start=start or Keep(),
-        movable=movable_walls(target, neighbours, works),
         slot_seconds={wall_id: seconds for wall_id, (_, seconds) in walls.items()},
         works=works,
         published=published,
@@ -668,7 +667,7 @@ def _case_b(three):
 @pytest.mark.parametrize(
     "offsets",
     [
-        # Published together, and four households found clashing when built in id order.
+        # Published together, and four households that clash when built in the order of their ids.
         {"a": 0, "n1": 0, "n2": 0},
         {"a": 1857, "n1": 3034, "n2": 3075},
         {"a": 1351, "n1": 3424, "n2": 5650},
@@ -677,10 +676,10 @@ def _case_b(three):
     ],
 )
 def test_a_neighbour_with_a_work_to_spare_leaves_the_shared_one_to_the_neighbour_without(offsets, three):
-    """Rebuilt in id order, the neighbour with three works could take `w` while `a` showed `y`, leaving the other nothing.
+    """Built in id order, the neighbour with three works could take `w` while `a` showed `y`, leaving the other nothing.
 
-    Whichever comes first by id, the neighbour with fewer works to go to is
-    built first. Not a property over every offset: see the case below.
+    The pass builds the neighbour with fewer works to go to first, whichever
+    comes first by id. Not a property over every offset: see the case below.
     """
     walls = _case_b(three)
 

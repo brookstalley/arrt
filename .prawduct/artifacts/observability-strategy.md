@@ -846,6 +846,17 @@ never fail a read; the sender's say what it did with the queue:
 | `heresay.stopped` | ERROR | the sender has stopped, with `problem`: Heresay refused the sender (the key, its role, its readers, the contract, the environment) or answered a code that is not retryable and not the caller's; nothing more goes until that is mended and the server restarted |
 | `heresay.sender_raised` | ERROR | the sender raised, with its traceback, and has stopped; Status says so as for `heresay.stopped` |
 
+### A household pass's neighbours (2026-12-22)
+
+A wall republished rebuilds every wall sharing a work with it (`FeedPublisher._write_v2`). A
+neighbour whose rebuild is refused (a `ServiceError`) keeps its feed and is said at WARNING
+after the pass, as before. One whose rebuild raises anything else is refused the same way, so
+the act asked for on the wall republished is still done, and said as it is caught:
+
+| Event | Level | Says |
+|---|---|---|
+| `household.neighbour_failed` | ERROR | a neighbour's rebuild raised an error nothing expected, with its traceback, `wall_id` (the neighbour) and `beside` (the wall republished); the neighbour keeps the feed it has (`_Household.build_neighbour`, `arrt/src/arrt/programming/feeds.py`) |
+
 ### The panel shows staleness in absolute terms
 
 **Never a green dot.** The health panel displays "last heartbeat: 4 days ago", not
