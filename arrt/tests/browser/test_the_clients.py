@@ -200,6 +200,8 @@ PAINTED = {
     "sources": "#view li.source-entry",
     # System › Spend is in the sidebar, and a page missing here fails the check below.
     "spend": "#view .spend-month",
+    "logs": "#view :is(.empty, table)",
+    "tasks": "#view :is(.empty, table)",
     "clients": "#view tr[data-player]",
     "watches": "#view .watches-standing",
     "general": "#view .settings-general",

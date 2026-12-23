@@ -44,6 +44,9 @@ EMPTY_WHEN_NOTHING_IS_HELD = {
     "taste",
     "clients",
     "watches",
+    # Empty on this suite's server, which keeps no log ring and starts no background job.
+    "logs",
+    "tasks",
 }
 
 
