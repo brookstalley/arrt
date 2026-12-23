@@ -43,7 +43,7 @@ SOURCES = Path(__file__).resolve().parents[2] / "src" / "arrt" / "library" / "so
 
 ENTRY_POINTS = {entry.name: entry for entry in importlib.metadata.entry_points(group="arrt.sources")}
 
-ENVIRON = {"ARTIC_USER_AGENT": "arrt-tests/0", "WIKIDATA_USER_AGENT": "arrt-tests/0"}
+ENVIRON = {"ARTIC_USER_AGENT": "arrt-tests/0", "WIKIDATA_USER_AGENT": "arrt-tests/0", "SMITHSONIAN_API_KEY": "arrt-tests-key"}
 
 #: The preview ceiling every plugin below is built with. Small, so a body past it is cheap to serve.
 CEILING = 64
@@ -62,6 +62,7 @@ PREVIEW_URLS: Mapping[str, str | None] = {
     "navigart": "https://images.navigart.fr/400/5E/76/5E76440.JPG",
     "nga": "https://api.nga.gov/iiif/099e8599-3242-46f4-bf5d-1a2e6032eb13/full/!400,400/0/default.jpg",
     "rijksmuseum": "https://iiif.micr.io/NYkLJ/full/!400,400/0/default.jpg",
+    "smithsonian": "https://ids.si.edu/ids/deliveryService?id=SAAM-1977.107.1_2",
     "smk": "https://iip-thumb.smk.dk/iiif/jp2/5712m747g_KMS8010.tif.jp2/full/!1024,/0/default.jpg",
     "vam": "https://framemark.vam.ac.uk/collections/2015HW5093/full/!400,400/0/default.jpg",
     "wikidata": None,
@@ -146,7 +147,10 @@ def test_a_preview_one_byte_past_the_ceiling_is_refused_with_the_ceiling_logged(
 
     (refused,) = events(caplog, "phase_two.preview_too_large")
     said = (refused.provider, refused.museum, refused.ceiling_bytes, refused.preview_url)
-    assert said == (name, importlib.import_module(ENTRY_POINTS[name].module).MUSEUM, CEILING, url)
+    # The log names the address without its query, where a holder's key may travel;
+    # for a preview whose address has no query, that is the URL itself.
+    address = urlunsplit(urlsplit(url)._replace(query="", fragment=""))
+    assert said == (name, importlib.import_module(ENTRY_POINTS[name].module).MUSEUM, CEILING, address)
 
 
 @pytest.mark.parametrize("name", READS_PREVIEWS)

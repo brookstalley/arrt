@@ -419,6 +419,7 @@ def test_this_distribution_registers_the_built_in_plugins_as_entry_points():
         "rijksmuseum",
         "cleveland",
         "vam",
+        "smithsonian",
     } <= set(installed)
     for name in (
         "commons",
@@ -433,6 +434,7 @@ def test_this_distribution_registers_the_built_in_plugins_as_entry_points():
         "rijksmuseum",
         "cleveland",
         "vam",
+        "smithsonian",
     ):
         assert isinstance(installed[name].load(), SourcePlugin), name
 
@@ -474,6 +476,7 @@ def test_each_installed_plugin_says_which_distribution_and_version_it_came_from(
     assert identity["wikidata"].provides == (PluginPart.FINDS_PAGES,)
     # Declined: where it came from is known, and it provides nothing here.
     assert identity["artic"] == PluginIdentity(distribution="arrt", version=version, api_major=1, provides=())
+    assert identity["smithsonian"] == PluginIdentity(distribution="arrt", version=version, api_major=1, provides=())
 
 
 def test_a_plugin_registered_by_hand_or_unimportable_says_what_could_be_read():
@@ -525,6 +528,7 @@ def test_a_package_whose_metadata_cannot_be_read_costs_its_origin_and_not_startu
     ("name", "environ", "said"),
     [
         ("artic", {}, "ARTIC_USER_AGENT is unset"),
+        ("smithsonian", {}, "SMITHSONIAN_API_KEY is unset"),
         ("commons", {"WIKIDATA_USER_AGENT": "arrt-tests/0"}, "no registry is configured"),
         ("commons", {}, "WIKIDATA_USER_AGENT is unset"),
         ("wikidata", {"WIKIDATA_USER_AGENT": "arrt-tests/0"}, "no registry is configured"),
@@ -565,6 +569,7 @@ def test_the_built_in_plugin_modules_are_read_from_the_entry_points():
         "navigart.py",
         "nga.py",
         "rijksmuseum.py",
+        "smithsonian.py",
         "smk.py",
         "vam.py",
         "wikidata.py",

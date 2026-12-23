@@ -46,7 +46,11 @@ FIXTURES = Path(__file__).parent.parent / "fixtures"
 #: Every variable a built-in reads, set to a value no request may carry, so a
 #: label that told a request carrying one would show in the queue.
 MARKER = "marker-7f3a9c"
-ENVIRON = {"ARTIC_USER_AGENT": f"arrt-test ({MARKER}@example.org)", "WIKIDATA_USER_AGENT": f"arrt-test ({MARKER})"}
+ENVIRON = {
+    "ARTIC_USER_AGENT": f"arrt-test ({MARKER}@example.org)",
+    "WIKIDATA_USER_AGENT": f"arrt-test ({MARKER})",
+    "SMITHSONIAN_API_KEY": f"{MARKER}-smithsonian",
+}
 
 ENTRY_POINTS = {entry.name: entry for entry in importlib.metadata.entry_points(group="arrt.sources")}
 
@@ -130,6 +134,7 @@ GETTY_INFO = "https://media.getty.edu/iiif/image/8c255d80-7382-46db-9fa8-892c0d3
 RIJKS_RECORDS = ("https://id.rijksmuseum.nl/200100873", "https://id.rijksmuseum.nl/202100873")
 RIJKS_DIGITAL = "https://id.rijksmuseum.nl/500658470110110757597"
 RIJKS_INFO = "https://iiif.micr.io/NYkLJ/info.json"
+SMITHSONIAN_RECORD = "https://api.si.edu/openaccess/api/v1.0/content/edanmdm:hmsg_83.96"
 ARTIC_INFO = "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/info.json"
 CLEVELAND_RECORD = "https://openaccess-api.clevelandart.org/api/artworks/1922.1133"
 VAM_RECORD = "https://api.vam.ac.uk/v2/object/O56227"
@@ -250,6 +255,11 @@ SCENARIOS: Mapping[str, Scenario] = {
         read=lambda parts: parts.reader.read("https://collections.vam.ac.uk/item/O56227/"),
         told=[(VAM_RECORD, "world")],
         untold={VAM_INFO: "an image service's description"},
+    ),
+    "smithsonian": Scenario(
+        routes={SMITHSONIAN_RECORD: lambda: recorded("smithsonian/content_hmsg_83_96_wrestlers.json")},
+        read=lambda parts: parts.reader.read("https://www.si.edu/object/hmsg_83.96"),
+        told=[(SMITHSONIAN_RECORD, "world")],
     ),
 }
 
@@ -471,6 +481,34 @@ def test_a_search_answering_whole_records_is_told_with_each_titled_result_under_
     left_out = (told.payload["degradation"] or {}).get("arrt_left_out", {})
     assert left_out.get("untitled", 0) == len(hits) - len(expected)
     assert MARKER not in json.dumps([item.payload for item in queued(outbox)])
+
+
+def test_the_smithsonians_search_is_told_with_its_rows_and_never_its_key(outbox, tmp_path, monkeypatch):
+    """Its key travels in a header, so the search's address is told whole and carries none."""
+    bucket = "https://smithsonian-open-access.s3-us-west-2.amazonaws.com/media/saam/SAAM-1977.107.1_2.jpg"
+    museum = Recorded(
+        {
+            "https://api.si.edu/openaccess/api/v1.0/search": lambda: recorded(
+                "smithsonian/search_saam_among_the_sierra_nevada.json"
+            ),
+            # The download route's redirect to the original, as recorded.
+            "https://ids.si.edu/ids/download": lambda: httpx.Response(307, headers={"Location": bucket}),
+        }
+    )
+    parts = built_on_a_tap("smithsonian", outbox, museum, tmp_path, monkeypatch)
+
+    parts.finder.find_images(ImageQuery(title="Among the Sierra Nevada, California", artist="Albert Bierstadt"))
+
+    [item] = [item for item in queued(outbox) if item.kind is Kind.SEARCH]
+    [sent] = [r for r in museum.received if r.url.path.endswith("/search")]
+    assert item.payload["query"] == sent.url.params["q"]
+    assert item.payload["scope"] == {"rows": "10"}
+    assert [(r["rank"], r["url"], r["title"]) for r in item.payload["results"]] == [
+        (0, "https://www.si.edu/object/saam_1977.107.1", "Among the Sierra Nevada, California")
+    ]
+    assert sent.headers["X-Api-Key"] == ENVIRON["SMITHSONIAN_API_KEY"]
+    assert MARKER not in json.dumps([item.payload for item in queued(outbox)])
+    assert bucket in museum.images, "the original's head was read, so its being untold proves something"
 
 
 # -- the registry -------------------------------------------------------------------

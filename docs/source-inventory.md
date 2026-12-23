@@ -23,6 +23,7 @@ How a source plugin works is `docs/source-plugins.md`.
 | `rijksmuseum` | Rijksmuseum | [#226](https://github.com/brookstalley/arrt/issues/226) |
 | `cleveland` | Cleveland Museum of Art | [#235](https://github.com/brookstalley/arrt/issues/235) |
 | `vam` | Victoria and Albert Museum | [#228](https://github.com/brookstalley/arrt/issues/228) |
+| `smithsonian` | Smithsonian Open Access (its art museums), with a key | [#231](https://github.com/brookstalley/arrt/issues/231) |
 
 ## Planned
 
@@ -31,7 +32,6 @@ In roughly the backlog's order, highest priority first.
 | Holder | Item |
 |---|---|
 | Europeana | [#227](https://github.com/brookstalley/arrt/issues/227) |
-| Smithsonian Open Access (its art museums) | [#231](https://github.com/brookstalley/arrt/issues/231) |
 | Harvard Art Museums | [#236](https://github.com/brookstalley/arrt/issues/236) |
 | RKDimages, POP (measure first) | [#239](https://github.com/brookstalley/arrt/issues/239) |
 | Cultural Heritage Agency of the Netherlands, National Gallery of Modern Art New Delhi, National Gallery of Australia, Mu.ZEE, Berlinische Galerie, Slovak galleries (measure first) | [#269](https://github.com/brookstalley/arrt/issues/269) |

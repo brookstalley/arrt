@@ -400,7 +400,8 @@ since; nothing back-fills it.
   the host can tell Heresay what it reads (§ Trust). A plugin documents its own
   environment variables,
   and the built-ins keep the names deployments already set (`ARTIC_USER_AGENT`,
-  `WIKIDATA_USER_AGENT`).
+  `WIKIDATA_USER_AGENT`); a built-in that needs a key reads its own
+  (`SMITHSONIAN_API_KEY`) and declines without it.
 - **Order.** Every finder is asked at once, and order only breaks ties, as the
   pool does today. The built-in order stands (Commons, then the Art Institute,
   the owner's ruling of 2026-10-01). *Mine:* `SOURCE_ORDER`, a comma-separated

@@ -938,7 +938,15 @@ one, which has the access above, they are not:
   number, never fetching it, and reads image services, returns an image and
   reads previews only under `https://framemark.vam.ac.uk/collections/`, from a
   service of the one shape it checks (one asset id), refusing a record naming a
-  service anywhere else, again the plugin's checks. The IIIF parsers
+  service anywhere else, again the plugin's checks.
+  The Smithsonian's plugin asks `api.si.edu` only its Open
+  Access search, with a title and a maker in one query parameter, and records
+  only by an art unit's record id it checks, sending its key in a header and
+  never in an address; it returns an image only on `ids.si.edu`'s download and
+  delivery routes, reads previews only from the delivery route, and reads an
+  original's head only in the `smithsonian-open-access` bucket, after asking the
+  download route with no redirect followed and checking the `Location` it
+  answers; the key goes to no image host, and all of it is the plugin's checks. The IIIF parsers
   (interface 1.3) fetch nothing, so they add no request a plugin did not make. A
   third-party reader's locator gets bound 2 only: any public address.
 - **A plugin's call ends at a deadline, and an answer is checked beyond its

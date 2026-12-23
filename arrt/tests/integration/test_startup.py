@@ -628,6 +628,7 @@ def test_startup_with_no_image_source_says_which_settings_would_add_one(tmp_path
         "work's Wikidata item; artic: ARTIC_USER_AGENT is unset, and the Art Institute is never asked anonymously; "
         "navigart: loaded, and finds no image; "
         "nga: loaded, and finds no image; "
+        "smithsonian: SMITHSONIAN_API_KEY is unset, and the Smithsonian's Open Access API answers nothing without a key; "
         "wikidata: no registry is configured (WIKIDATA_USER_AGENT is unset), and pages are read from a work's item; "
         "yale: loaded, and finds no image) "
         f"pictures={art_root / 'pictures'} fetching=off"

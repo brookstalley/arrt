@@ -121,6 +121,7 @@ getty = "arrt.library.sources.getty:PLUGIN"
 rijksmuseum = "arrt.library.sources.rijksmuseum:PLUGIN"
 cleveland = "arrt.library.sources.cleveland:PLUGIN"
 vam = "arrt.library.sources.vam:PLUGIN"
+smithsonian = "arrt.library.sources.smithsonian:PLUGIN"
 
 [dependency-groups]
 # httpx appears here *and* in `[project].dependencies`, deliberately. It is a

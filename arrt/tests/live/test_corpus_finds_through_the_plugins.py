@@ -63,6 +63,7 @@ def test_the_built_in_plugins_load_from_their_entry_points(roster):
         "navigart": PluginState.LOADED,
         "nga": PluginState.LOADED,
         "rijksmuseum": PluginState.LOADED,
+        "smithsonian": PluginState.DECLINED,
         "smk": PluginState.LOADED,
         "vam": PluginState.LOADED,
         "wikidata": PluginState.LOADED,
