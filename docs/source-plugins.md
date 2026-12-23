@@ -162,11 +162,13 @@ At most one of each, in `SourceParts`:
 - **`title` and `artist` are the holder's own words**, because the identity check
   judges them. Dimensions are the master's, never a preview's. Rights are
   recorded, never a reason to leave an image out.
-- **A record no named person made sets `culture`** (1.10) to the people the
-  holder names in the maker's place ("Moche"), and leaves `artist` `None`: the
-  identity check reads `artist` as a person's name, and accepts an asked artist
-  keyed equal to the culture ("Moche culture" asked, "Moche" recorded) as it
-  accepts the artist's own name. At most 2,000 characters, like `artist`.
+- **A record that names no maker sets `culture`** (1.10) to the place or people
+  the holder prints in the maker's place ("Japan"), and leaves `artist` `None`.
+  A holder that names a culture as the maker itself ("Moche") sets `artist` to it
+  as it would a person's name. The identity check accepts an asked artist keyed
+  equal to either, less a trailing "culture" ("Moche culture" asked, "Moche"
+  recorded), as it accepts the artist's own name. At most 2,000 characters, like
+  `artist`.
 - **An image named by the work's Wikidata item rather than a holder's record sets
   `from_registry = True`** (1.10): a finder that reports the item's label and
   creator as `title` and `artist`, as Commons does, says so, and the review card

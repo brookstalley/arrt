@@ -28,6 +28,7 @@ USER_AGENT = "arrt test suite (+https://github.com/brookstalley/arrt) bot"
 #: The Starry Night, read from the 2026-10-02 probe: its original is 44,567 px
 #: wide and 696,195,208 bytes, past the acquisition ceiling.
 STARRY_NIGHT = ItemId("Q45585")
+STARRY_NIGHT_FILE = "Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg"
 
 
 @pytest.fixture(scope="module")
@@ -38,8 +39,12 @@ def source():
 
 
 def test_a_file_too_large_to_fetch_is_offered_as_a_rendering_that_is_served(source):
-    (image,) = source.find_images(ImageQuery(title="The Starry Night", qid=STARRY_NIGHT))
+    images = source.find_images(ImageQuery(title="The Starry Night", qid=STARRY_NIGHT))
 
+    # The item's image comes first; the files marked as its reproductions follow it.
+    assert images, "Commons no longer offers The Starry Night"
+    image = images[0]
+    assert STARRY_NIGHT_FILE in image.url, f"the item's image is no longer the file the probe read: {image.url}"
     assert image.estimated_width == DOWNLOAD_WIDTH
     with httpx.Client(headers={"User-Agent": USER_AGENT}, follow_redirects=False) as http:
         response = http.get(image.url, headers={"Range": "bytes=0-0"})

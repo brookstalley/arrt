@@ -279,7 +279,10 @@ def test_the_artist_still_reaches_the_judgement_that_refuses_a_near_match():
 
 # -- a record no named person made ------------------------------------------------
 
-MAKERLESS = json.loads((Path(__file__).parent.parent / "fixtures" / "artic" / "makerless_moche_9090.json").read_text())
+_ARTIC_FIXTURES = Path(__file__).parent.parent / "fixtures" / "artic"
+#: The two ways the museum records a work no named person made, each recorded.
+MAKERLESS = json.loads((_ARTIC_FIXTURES / "makerless_japan_111380.json").read_text())
+CULTURE_AS_MAKER = json.loads((_ARTIC_FIXTURES / "culture_as_maker_moche_9090.json").read_text())
 
 
 def _projecting(*records, capture: list | None = None):
@@ -298,11 +301,29 @@ def _projecting(*records, capture: list | None = None):
     return handler
 
 
-def test_a_makerless_record_carries_the_culture_the_museum_prints_in_the_makers_place():
-    """`artist_title` is null and `artist_display` leads with the culture; the place after it is not the culture."""
-    (instance,) = _client(_projecting(MAKERLESS["hit"])).find_images(ImageQuery(title="Jar in the Form of a Phallus"))
+@pytest.mark.parametrize(
+    ("printed", "culture"),
+    [
+        # Each as the museum's API answered it for a record with no `artist_title`.
+        pytest.param("Japan", "Japan", id="one line"),
+        pytest.param("India\nNagapattinam, Tamil Nadu", "India", id="the place after it is not the culture"),
+        pytest.param("Central Ethiopia\nEastern and Southern Africa", "Central Ethiopia", id="two lines of place"),
+    ],
+)
+def test_a_makerless_record_carries_what_the_museum_prints_in_the_makers_place(printed, culture):
+    """`artist_title` is null and `artist_display` leads with the attribution, on its first line."""
+    record = {**MAKERLESS["hit"], "artist_display": printed}
 
-    assert (instance.artist, instance.culture) == (None, "Moche")
+    (instance,) = _client(_projecting(record)).find_images(ImageQuery(title="Seated Bodhisattva"))
+
+    assert (instance.artist, instance.culture) == (None, culture)
+
+
+def test_a_culture_the_museum_names_as_the_maker_arrives_as_the_maker():
+    """The museum keeps "Moche" as an agent, so it is the record's `artist_title` and no culture is read beside it."""
+    (instance,) = _client(_projecting(CULTURE_AS_MAKER["hit"])).find_images(ImageQuery(title="Jar in the Form of a Phallus"))
+
+    assert (instance.artist, instance.culture) == ("Moche", None)
 
 
 def test_a_record_naming_its_maker_carries_no_culture():
@@ -313,32 +334,59 @@ def test_a_record_naming_its_maker_carries_no_culture():
 
 
 @pytest.mark.parametrize(
-    ("asked", "confidence", "said"),
+    ("record", "title", "asked", "confidence", "said"),
     [
         pytest.param(
+            CULTURE_AS_MAKER,
+            "Jar in the Form of a Phallus",
             "Moche culture",
             CONFIDENT,
-            ", and records it as Moche, with no named maker, matching the requested title and culture",
-            id="the culture asked",
+            "holds this as 'Jar in the Form of a Phallus' by Moche, matching the requested title and culture",
+            id="the culture asked, of a record naming it as the maker",
         ),
-        pytest.param("Moche", CONFIDENT, "matching the requested title and culture", id="its bare name"),
         pytest.param(
-            "Inca culture",
+            CULTURE_AS_MAKER,
+            "Jar in the Form of a Phallus",
+            "Moche",
+            CONFIDENT,
+            "by Moche, matching the requested title and artist",
+            id="its bare name, of a record naming it as the maker",
+        ),
+        pytest.param(
+            MAKERLESS,
+            "Seated Bodhisattva",
+            "Japan",
+            CONFIDENT,
+            ", and records it as Japan, with no named maker, matching the requested title and culture",
+            id="what a makerless record prints",
+        ),
+        pytest.param(
+            MAKERLESS,
+            "Seated Bodhisattva",
+            "China",
             UNATTRIBUTED_RECORD,
-            ", and records it as Moche, with no named maker, matching the requested title; the record names no artist",
-            id="another culture",
+            ", and records it as Japan, with no named maker, matching the requested title; the record names no artist",
+            id="another place, of a makerless record",
         ),
     ],
 )
-def test_a_makerless_record_of_the_culture_asked_for_is_confident_through_the_engine(asked, confidence, said):
-    """The Art Institute's record of a Moche vessel, judged as a run judges it."""
+def test_a_record_of_the_culture_asked_for_is_confident_through_the_engine(record, title, asked, confidence, said):
+    """The Art Institute's two recorded shapes, each judged as a run judges it."""
     profile = QualityProfile(minimum_long_edge_px=DEFAULT_QUALITY_MINIMUM_PX)
-    engine = PhaseTwoEngine(ImageSourcePool([_client(_projecting(MAKERLESS["hit"]))]), profile=profile)
+    engine = PhaseTwoEngine(ImageSourcePool([_client(_projecting(record["hit"]))]), profile=profile)
 
-    (entry,) = engine.resolve(ImageQuery(title="Jar in the Form of a Phallus", artist=asked)).instances
+    (entry,) = engine.resolve(ImageQuery(title=title, artist=asked)).instances
 
     assert entry.confidence == confidence
     assert said in entry.rationale
+
+
+def test_another_culture_than_the_one_a_record_names_as_its_maker_is_refused_through_the_engine():
+    """A named maker that disagrees is a different work, culture or person."""
+    profile = QualityProfile(minimum_long_edge_px=DEFAULT_QUALITY_MINIMUM_PX)
+    engine = PhaseTwoEngine(ImageSourcePool([_client(_projecting(CULTURE_AS_MAKER["hit"]))]), profile=profile)
+
+    assert engine.resolve(ImageQuery(title="Jar in the Form of a Phallus", artist="Inca culture")).instances == []
 
 
 def test_the_museum_is_told_who_is_calling():

@@ -546,7 +546,8 @@ def _confidence(query: ImageQuery, found: FoundImage) -> float | None:
     work's Wikidata item records — the caller checks that first so it can tell a
     title nobody holds apart from a title held under another name, which are
     different facts about the collection. So the `None`
-    here means exactly one thing: the two names disagree.
+    here means exactly one thing: the two names disagree, and not merely by the
+    word "culture" after a people's name.
 
     `None` is deliberately not a low score. A near-match kept at low confidence
     is still selected the moment nothing better exists, which is exactly the
@@ -558,7 +559,7 @@ def _confidence(query: ImageQuery, found: FoundImage) -> float | None:
     if asked and holds:
         agreement = _agreement(query.artist, found.artist)
         if agreement is None:
-            return None
+            return CONFIDENT if _by_culture(query.artist, found) else None
         return REORDERED_NAME if agreement == "reordered" else CONFIDENT
     if not asked:
         return TITLE_ONLY
@@ -566,18 +567,26 @@ def _confidence(query: ImageQuery, found: FoundImage) -> float | None:
 
 
 def _by_culture(asked: str | None, found: FoundImage) -> bool:
-    """Whether a record naming no person attributes the work to the culture that was asked for.
+    """Whether the record attributes the work to the culture that was asked for, where the names differ only by that word.
 
-    **Keyed as an artist is, less a trailing "culture"**, so "Moche culture"
-    asked is "Moche" recorded. Nothing looser: "Japanese" asked is not "Japan"
-    recorded, and stays a record that cannot confirm the artist. Only a record
-    with no artist is read this way, because a person's name, when the record
-    gives one, is what the identity check compares.
+    A holder writes a people in the maker's place one of two ways: as the
+    record's maker, when it keeps the culture as an agent (the Art Institute's
+    "Moche"), or, naming no maker, as the line it prints there (`culture`).
+    Either is compared with what was asked.
+
+    **Keyed as an artist is, less a trailing "culture" on either side**, so
+    "Moche culture" asked is "Moche" recorded. Nothing looser: "Japanese" asked
+    is not "Japan" recorded, and "Inca culture" is not "Moche". A maker whose
+    name already agrees as written is not this case, and a culture printed
+    beside a named maker is never read: the maker is what was compared.
     """
-    if found.artist or not found.culture or not asked:
+    recorded = found.artist or found.culture
+    if not asked or not recorded:
+        return False
+    if found.artist and _agreement(asked, found.artist) is not None:
         return False
     asked_key = _culture_key(asked)
-    return bool(asked_key) and asked_key == _culture_key(found.culture)
+    return bool(asked_key) and asked_key == _culture_key(recorded)
 
 
 def _culture_key(name: str) -> str:

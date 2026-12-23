@@ -98,3 +98,7 @@ recorded answers the unit suite reads are `arrt/tests/fixtures/cleveland/`.
   copyright, and a qualifier before the maker's name.
 - Records a searched work under its API record URL, and a work found by item under
   the page as the item spells it; claims both shapes.
+
+**Live check 3/3, by hand on 2026-12-23** (`arrt/tests/live/test_cleveland_shapes_are_still_real.py`): the
+search, the record and the work found through its Wikidata item all answered as recorded here, so the item the
+test reads is no longer recalled only.

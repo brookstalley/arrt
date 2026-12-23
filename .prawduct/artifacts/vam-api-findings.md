@@ -121,3 +121,7 @@ two-dimensional type, and the plan keeps them unless these counts say otherwise.
 - Reports the original's size from `info.json`, asks for it in one `full/full`
   request when nothing declared is below it, and as tiles otherwise; rights as
   unknown.
+
+**Live check 5/5, by hand on 2026-12-23** (`arrt/tests/live/test_vam_shapes_are_still_real.py`): it asks Wikidata
+for a work carrying the V&A's item ID and resolves it, so P3929 and the page it gives are measured as far as that
+test reads them.
