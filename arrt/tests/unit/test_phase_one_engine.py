@@ -8,6 +8,7 @@ provider rather than the provider's measured shapes.
 
 import json
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
 import pytest
@@ -370,6 +371,156 @@ def test_an_answer_cut_off_mid_json_is_reported_as_truncation_not_as_bad_json():
     assert "'length'" in str(raised.value), "the reason it stopped is what makes this diagnosable"
     assert "cut off rather than malformed" in str(raised.value)
     assert sum(entry.cost_usd for entry in raised.value.spend) == Decimal("0.002"), "a truncated answer was still billed"
+
+
+def cut_off(content: str, *, output_tokens: int = 8000):
+    """A provider whose answer stopped on `length` with `content`, billed as such."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "model": "deepseek/deepseek-v4-flash",
+                "choices": [{"finish_reason": "length", "message": {"content": content}}],
+                "usage": {"prompt_tokens": 7000, "completion_tokens": output_tokens, "cost": 0.0059, "cost_details": {}},
+            },
+        )
+
+    return handler
+
+
+def failure_for(content: str) -> str:
+    with pytest.raises(EngineFailure) as raised:
+        engine_over(cut_off(content)).enumerate_works(asked())
+    return str(raised.value)
+
+
+#: The recency probe's answer of 2026-12-22, cut on `length` at an 8,000-token
+#: reservation (`openrouter-api-findings.md` § The paid drift probes, by hand). The
+#: log keeps its head, its tail and where the decoder stopped: 5,017 characters,
+#: 2,274 line breaks, `\n\r` repeated to the end. The characters between the head
+#: and the tail are not in the log, and are placeholders here; that the strategy
+#: string closed before the blank run is what "Expecting ',' delimiter" says.
+RECORDED_HEAD = (
+    '{"strategy":"We need to produce a list of specific recent award-winning artworks, each with its artist and a sentence'
+)
+RECORDED_TAIL = "\n" + "\r\n" * 2273
+RECORDED_RUNAWAY = RECORDED_HEAD + "-" * (5017 - len(RECORDED_TAIL) - len(RECORDED_HEAD) - 1) + '"' + RECORDED_TAIL
+
+#: A cut at the place one of the default's three cuts of 2026-12-22 fell: a
+#: string opened at character 408 and never closed, at the full 8,000 tokens.
+#: Only where it opened is recorded; its length here is an assumption, a few
+#: thousand words of one field, which is what the full reservation spells.
+OPENED_AT_408 = '{"strategy":"' + "s" * 346 + '","works":[{"title":"T","artist":"A","rationale":"'
+OPEN_STRING_RUNAWAY = OPENED_AT_408 + "and so on " * 2000
+
+CORPUS = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "phase_one_proposals.json").read_text())
+
+
+def a_long_list_cut_inside_its_last_rationale() -> str:
+    """Twenty-nine works phase 1 really proposed (`phase_one_proposals.json`), cut mid-sentence.
+
+    The corpus keeps each work's title and artist as the model gave them, not its
+    rationale, so each carries one plain sentence; the cut falls twenty
+    characters into the last one, where a list that ran past the reservation
+    stops.
+    """
+    works = [
+        {"title": row["title"], "artist": row["artist"], "rationale": "It matches the request.", "source_found": True}
+        for row in CORPUS["rows"]
+        if row["intent"] == "modern_abstract"
+    ]
+    whole = json.dumps({"strategy": "Searched for modern abstract paintings.", "works": works}, indent=2)
+    return whole[: whole.rindex('"rationale": "') + len('"rationale": "') + 20]
+
+
+def test_the_recorded_runaway_is_the_answer_the_log_recorded():
+    """The reconstruction fails exactly where the recorded answer did, so the case below is that answer's shape."""
+    with pytest.raises(json.JSONDecodeError) as decoded:
+        json.loads(RECORDED_RUNAWAY)
+
+    assert str(decoded.value) == "Expecting ',' delimiter: line 2275 column 1 (char 5017)"
+    with pytest.raises(json.JSONDecodeError) as opened:
+        json.loads(OPEN_STRING_RUNAWAY)
+    assert str(opened.value).startswith("Unterminated string starting at: line 1 column 409 (char 408)")
+
+
+@pytest.mark.parametrize(
+    ("content", "how"),
+    [
+        (RECORDED_RUNAWAY, "an unbroken run of 4,547 whitespace characters"),
+        (OPEN_STRING_RUNAWAY, "one string, opened at character 408, runs 20,000 characters without closing"),
+    ],
+    ids=["blank-run", "string-never-closed"],
+)
+def test_an_answer_cut_off_by_a_runaway_says_so_and_does_not_blame_the_reservation(content, how):
+    """A runaway is the model emitting one thing until the reservation ran out.
+
+    A larger reservation buys more of the same, so the message that sends the
+    reader to `DISCOVERY_MAX_OUTPUT_TOKENS` sends them to the wrong setting. It
+    says what the answer did instead, and that asking again is the remedy.
+    """
+    said = failure_for(content)
+
+    assert "'length'" in said
+    assert "runaway" in said
+    assert how in said, "it says what ran away, so the reader can see it is not a list"
+    assert "run the Get again" in said
+    assert "reservation is too small" not in said
+
+
+def test_a_long_list_cut_inside_an_ordinary_field_still_names_the_reservation():
+    """The other half: a list that really did run past the reservation keeps the message it always had."""
+    content = a_long_list_cut_inside_its_last_rationale()
+    with pytest.raises(json.JSONDecodeError) as decoded:
+        json.loads(content)
+
+    said = failure_for(content)
+
+    assert said == (
+        f"Phase 1's answer was not the JSON its schema required (the model stopped on 'length'): {decoded.value}. "
+        "If it stopped on 'length', the answer was cut off rather than malformed, and the output "
+        "reservation is too small for a work list of this size."
+    )
+
+
+def test_a_blank_run_that_finished_normally_is_not_called_a_runaway():
+    """Only a cut answer runs away: one that stopped on its own and still did not parse is malformed."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "model": "deepseek/deepseek-v4-flash",
+                "choices": [{"finish_reason": "stop", "message": {"content": RECORDED_RUNAWAY}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "cost": 0.001, "cost_details": {}},
+            },
+        )
+
+    with pytest.raises(EngineFailure) as raised:
+        engine_over(handler).enumerate_works(asked())
+
+    assert "runaway" not in str(raised.value)
+    assert "'stop'" in str(raised.value)
+
+
+def test_an_answer_of_nothing_but_blank_space_cut_off_is_a_runaway():
+    """Empty once stripped, so it reaches the empty-answer path; a reservation spent on blank space is a runaway there too."""
+    said = failure_for("\n\r" * 3000)
+
+    assert "runaway" in said
+    assert "an unbroken run of 6,000 whitespace characters" in said
+    assert "reservation is too small" not in said
+
+
+def test_an_empty_answer_cut_off_still_names_the_reservation():
+    """Nothing at all came back, so there is nothing to call a runaway, and the message is the one it was."""
+    said = failure_for("")
+
+    assert said == (
+        "Phase 1 returned an empty answer (the model stopped on 'length'). If it stopped on 'length', "
+        "the output reservation is too small for a work list of this size."
+    )
 
 
 def test_genuinely_malformed_json_does_not_claim_it_was_truncated():

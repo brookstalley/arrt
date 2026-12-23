@@ -193,6 +193,8 @@ class OpenRouterEngine:
         # spend — including the parsing failures below. A run that paid for an
         # answer it could not read still paid.
         spend = _spend_of(completion)
+        if (ran_away := _runaway(completion)) is not None:
+            raise EngineFailure(_runaway_message(completion, ran_away), spend=spend)
         if not completion.content.strip():
             # Usually the output reservation being reached before anything was
             # emitted. Named rather than reported as a bare parse failure,
@@ -205,6 +207,8 @@ class OpenRouterEngine:
         try:
             parsed = json.loads(completion.content)
         except json.JSONDecodeError as exc:
+            if (ran_away := _runaway(completion, exc)) is not None:
+                raise EngineFailure(_runaway_message(completion, ran_away), spend=spend) from exc
             # A truncated answer is well-formed right up to where it was cut, so
             # it arrives as a decode error at the final character — which reads as
             # the model emitting bad JSON when in fact it emitted good JSON and
@@ -353,6 +357,48 @@ def _read_works(raw: object) -> tuple[ProposedWork, ...]:
             )
         )
     return tuple(works)
+
+
+#: Blank space this long at the end of an answer cut off is the model emitting
+#: it until the reservation ran out: no work list, however it is laid out,
+#: indents by this much. The recency probe's of 2026-12-22 was 4,547 characters.
+RUNAWAY_BLANK_CHARS: Final[int] = 200
+
+#: A string left open this long when the answer was cut off is no field of a
+#: work list, whose strings are a title, a name and a sentence each.
+RUNAWAY_STRING_CHARS: Final[int] = 1_000
+
+
+def _runaway(completion: Completion, error: json.JSONDecodeError | None = None) -> str | None:
+    """How an answer cut off on `length` ran away, in words; `None` when it did not, or was not cut off.
+
+    Read off the answer's own shape, never off its token count: an answer that
+    finished can use nearly the whole reservation, because the count includes
+    the model's reasoning (`openrouter-api-findings.md` § The paid drift probes,
+    by hand), so a count says nothing of which kind of cut this was. A list cut
+    inside an ordinary field is a list the reservation was too small for, and
+    says so where this returns `None`.
+    """
+    if completion.finish_reason != "length":
+        return None
+    content = completion.content
+    blank = len(content) - len(content.rstrip())
+    if blank >= RUNAWAY_BLANK_CHARS:
+        return f"it ends in an unbroken run of {blank:,} whitespace characters"
+    if error is not None and error.msg.startswith("Unterminated string"):
+        # `pos` is the opening quote's, so the string's own characters start after it.
+        open_for = len(content) - error.pos - 1
+        if open_for >= RUNAWAY_STRING_CHARS:
+            return f"one string, opened at character {error.pos:,}, runs {open_for:,} characters without closing"
+    return None
+
+
+def _runaway_message(completion: Completion, how: str) -> str:
+    """The failure a runaway answer gives: what ran away, and that asking again, not a larger reservation, is the remedy."""
+    return (
+        f"Phase 1's answer was cut off ({_why_it_stopped(completion)}) by a runaway, not by a long work list: {how}. "
+        "A larger output reservation buys more of the same; run the Get again."
+    )
 
 
 def _why_it_stopped(completion: Completion) -> str:

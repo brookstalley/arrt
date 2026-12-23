@@ -321,9 +321,10 @@ def main(argv: Sequence[str] = ()) -> None:
     # numbers behind it — and those are the ones most likely to be stale.
     discovery = settings.discovery_settings
     # The engine and its per-request price on the same line as the estimate they
-    # produce. They are one decision — parallel bills $0.001 and the other
-    # back-ends $0.005 — and a deployment that pins the price without the engine
-    # puts a five-fold error into the only figure a curator authorises against.
+    # produce. They are one decision: each back-end bills its own fee (parallel
+    # billed $0.005 when measured on 2026-12-22, and the others were last
+    # measured in August), so a deployment that pins the price without the engine
+    # can put a wrong figure into the only one a curator authorises against.
     # Nothing refuses to boot over it: two optional settings disagreeing is not
     # worth failing a household product to start. But it is not silent either,
     # because the test that reads as the guard here deliberately cannot see a
