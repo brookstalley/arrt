@@ -385,6 +385,10 @@ _ROOT_COPIES = {
     ".prawduct/artifacts/procurement-corpus.md": (
         "COPY --from=repo .prawduct/artifacts/procurement-corpus.md /.prawduct/artifacts/procurement-corpus.md"
     ),
+    ".prawduct/artifacts/openrouter-api-findings.md": (
+        "COPY --from=repo .prawduct/artifacts/openrouter-api-findings.md "
+        "/.prawduct/artifacts/openrouter-api-findings.md"
+    ),
 }
 
 
