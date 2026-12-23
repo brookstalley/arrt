@@ -870,6 +870,12 @@ every changed screen.
   quoted at the old one; the run of 2026-12-22 cost $1.24.
 - **The image (#186, #433):** four test modules run node, not five; the image ignores `tests/live`; the backup
   schedule's settings are proven by a system test that starts the server.
+- **System and the periodic loop (#320, #186):** About is a section of System › Status, not a page; "contract
+  version" there is the manifest schema, since the contract package is a development dependency; the commit comes
+  from a build argument and reads "Not recorded" without one; a level filter on Logs returns that level and above;
+  a job is listed on Tasks once it has started. The backup's job is declared in `persistence/backup.py` and run by
+  `arrt.periodic`, so #186 (d)'s "scheduling outside persistence" is met for the loop and not for the declaration.
+  A job's first pass runs even if a stop arrives in the instant after its start. *Run now* is not built.
 - **Contract 1.4.0 is written and not cut.** The package's suite holds its own version to a tag and a frozen copy
   (`contract/tests/test_released.py`), so Chunk 13's "version now, tag later" cannot be done: the version, the tag
   and the copy move together on the owner's word, and § Releases says so.
