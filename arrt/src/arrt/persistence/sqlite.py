@@ -268,7 +268,14 @@ CREATE TABLE IF NOT EXISTS walls (
     -- widest. NULL on either is no limit on that side, which is every wall
     -- that has chosen nothing.
     min_aspect_ratio REAL,
-    max_aspect_ratio REAL
+    max_aspect_ratio REAL,
+    -- The wall's dark hours, each 'HH:MM' in the household's local time, or
+    -- NULL on both for a wall lit all day. Both or neither, checked by the
+    -- service for the reason `mat_mode` gives. Widened onto an older file, where
+    -- both read NULL: an older release ignoring them lights the wall at night,
+    -- which is the wall as it was before it had dark hours.
+    dark_from        TEXT,
+    dark_until       TEXT
 );
 
 -- One wall per display, since one screen shows one picture. The service refuses
@@ -1724,6 +1731,8 @@ def _wall_row(wall: Wall) -> dict[str, Any]:
         "shuffle": None if wall.shuffle is None else int(wall.shuffle),
         "min_aspect_ratio": wall.min_aspect_ratio,
         "max_aspect_ratio": wall.max_aspect_ratio,
+        "dark_from": wall.dark_from,
+        "dark_until": wall.dark_until,
     }
 
 
@@ -1917,6 +1926,8 @@ def _wall(row: Mapping[str, Any]) -> Wall:
         shuffle=None if row["shuffle"] is None else bool(row["shuffle"]),
         min_aspect_ratio=row["min_aspect_ratio"],
         max_aspect_ratio=row["max_aspect_ratio"],
+        dark_from=row["dark_from"],
+        dark_until=row["dark_until"],
     )
 
 

@@ -1027,6 +1027,8 @@ operator's ruling that themes are created globally and assigned per wall.)*
 | `shuffle` | boolean? | optional | *(Added 2026-10-13, #353; § Rotation.)* Whether the wall plays its theme in a fresh random order each cycle rather than in `ThemeMembership.position` order. Null ⇒ the deployment default. |
 | `min_aspect_ratio` | real? | optional, > 0, ≤ `max_aspect_ratio` (checked by the service) | *(Added 2026-10-13, #370; § The wall's shapes.)* The tallest shape the wall shows, as width ÷ height. Null ⇒ no limit. |
 | `max_aspect_ratio` | real? | optional, > 0 (checked by the service) | *(Added 2026-10-13, #370; § The wall's shapes.)* The widest shape the wall shows, as width ÷ height. Null ⇒ no limit. |
+| `dark_from` | text? | optional, `HH:MM`; with `dark_until` or neither, never equal to it (checked by the service) | *(Added 2026-12-22, #425; § Wall settings.)* When the wall goes dark each night, a local time of day read in the household's `TIME_ZONE`. Null ⇒ lit all day. Widened onto older files as a null column, with no migration step. |
+| `dark_until` | text? | optional, `HH:MM`; with `dark_from` or neither (checked by the service) | *(Added 2026-12-22, #425; § Wall settings.)* When it is lit again. Before `dark_from`, the dark hours cross midnight. |
 
 *Removed 2026-10-08:* `client_id` and `output` (added 2026-10-02), which named the
 client showing the wall and its output. A wall names a display now, and the
@@ -3460,6 +3462,23 @@ a fact about the room, and the Player uses it with its own geometry to size
 label type. Wave 4. *(Built 2026-10-09, wave 4e: the mat mode, as `mat_mode`
 above. The label settings wait for a display that can draw text, the caption
 in the mat, wave 6+.)*
+
+**Dark hours** *(2026-12-22, #425)*: `dark_from` and `dark_until` above, local
+times of day read in the household's time zone (the `TIME_ZONE` setting, which
+has no default). Not sent as a setting: Programming leaves each night's span with
+no slot when it builds the wall's schedule (§ Schedule entry), placing its edges
+at their local times on that night, the night of a clock change included, so a
+span is eleven hours the night the clocks go back and nine the night they go
+forward. An edge at a time the clocks skip falls when they go forward; one at a
+time they repeat falls the first time it is reached. The slot on the wall when
+the hours are set is cut at the next dark start, and the cycle carries on after
+the gap with the next work. A scene is cut to its stretch outside them when the
+wall's feed is built, by the one function every publish path's control layer
+calls (`FeedPublisher.scene_stretch`), and stays live in Arrt; a heartbeat
+carries its next stretch once the published one has ended. Setting them is refused, naming `TIME_ZONE`, until a zone is set;
+hours set before the zone was removed are kept but not applied, so the wall is
+lit all day, and the wall's reading says why. No per-weekday hours and no
+"skip tonight".
 
 ### Schedule entry *(Programming)*
 

@@ -18,6 +18,8 @@ the state every deployment with no display attached is actually in.
 
 import json
 import re
+from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -32,8 +34,10 @@ pytest.importorskip(
 from playwright.sync_api import expect
 
 from arrt import clock as ambient
+from arrt.persistence.discovery_records import InitiatedBy
 from arrt.persistence.records import MatMethod, RenditionKind
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
+from arrt.programming.walls import NO_TIME_ZONE
 
 #: The phrase each reason states, keyed by the reason. Two for the silent one,
 #: because "nothing has reported" and "something reported and cannot be read"
@@ -331,6 +335,7 @@ def test_an_empty_theme_still_states_the_walls_standing_facts(ui, services, a_th
             "How it rotates",
             "Shapes it shows",
             "Mat",
+            "Dark hours",
             "Delete",
         ]
     )
@@ -553,6 +558,74 @@ def test_a_wall_that_has_reported_shows_the_pictures_and_names_no_reason_at_all(
     # it, so the four absences are not met by a card still on its way.
     expect(_skip(ui, a_reporting_wall.name)).to_have_count(1)
     _expect_reasons_named(ui)
+
+
+# -- a wall dark by its dark hours ---------------------------------------------
+
+#: Fourteen hours ahead of UTC, so no runner's own zone reads its times alike:
+#: a card that wrote the time in the browser's zone would say another hour.
+FAR_EAST = "Pacific/Kiritimati"
+
+
+@pytest.fixture
+def a_reading_wall(services, a_hung_wall, a_player_shows):
+    """The hung wall on a Player that reads this server's feed: a card with no notice of its own."""
+    a_player_shows(a_hung_wall.id)
+    _reads(services, a_hung_wall, [2, 1])
+    return a_hung_wall
+
+
+def _dark_around_now(services, wall):
+    """Dark hours on `wall` from half an hour ago to two hours from now, in `FAR_EAST`; the instant it is lit again."""
+    services.settings.set("time_zone", FAR_EAST, surface=InitiatedBy.WEB_UI)
+    local = ambient.now().astimezone(ZoneInfo(FAR_EAST))
+    lit = (local + timedelta(hours=2)).replace(second=0, microsecond=0)
+    services.display.set_dark_hours(wall.id, dark_from=f"{local - timedelta(minutes=30):%H:%M}", dark_until=f"{lit:%H:%M}")
+    return lit
+
+
+def test_a_wall_dark_by_its_hours_says_until_when_in_the_households_zone_and_names_no_fault(ui, services, a_reading_wall):
+    lit = _dark_around_now(services, a_reading_wall)
+    written = "([iso, zone]) => new Date(iso).toLocaleTimeString(undefined, {timeStyle: 'short', timeZone: zone || undefined})"
+    in_the_zone = ui.page.evaluate(written, [lit.isoformat(), FAR_EAST])
+    in_the_browsers = ui.page.evaluate(written, [lit.isoformat(), None])
+    assert in_the_zone != in_the_browsers, "the browser's own zone reads the household's alike, so the zone is not shown used"
+
+    ui.open("#walls")
+    card = ui.page.locator(f"section.wall[data-wall='{a_reading_wall.id}']")
+    card.locator(".wall-controls").wait_for()
+
+    expect(card.locator(".wall-dark-by-schedule")).to_have_text(f"Dark by schedule until {in_the_zone}.", use_inner_text=True)
+    expect(card.locator(".note.wall-notice")).to_have_count(0)
+
+
+def test_a_wall_lit_now_says_nothing_of_its_dark_hours_on_its_card(ui, services, a_reading_wall):
+    """The paired case: hours set for later in the day leave the card as it was."""
+    services.settings.set("time_zone", FAR_EAST, surface=InitiatedBy.WEB_UI)
+    later = ambient.now().astimezone(ZoneInfo(FAR_EAST)) + timedelta(hours=3)
+    services.display.set_dark_hours(
+        a_reading_wall.id, dark_from=f"{later:%H:%M}", dark_until=f"{later + timedelta(hours=1):%H:%M}"
+    )
+    ui.open("#walls")
+    card = ui.page.locator(f"section.wall[data-wall='{a_reading_wall.id}']")
+    card.locator(".wall-controls").wait_for()
+
+    expect(card.locator(".wall-dark-by-schedule")).to_have_count(0)
+
+
+def test_dark_hours_whose_time_zone_was_removed_are_the_cards_one_notice_saying_why(ui, services, a_reading_wall):
+    _dark_around_now(services, a_reading_wall)
+    services.settings.set("time_zone", "", surface=InitiatedBy.WEB_UI)
+    services.display.set_playback(a_reading_wall.id, rotation_interval_seconds=3600)
+
+    ui.open("#walls")
+    card = ui.page.locator(f"section.wall[data-wall='{a_reading_wall.id}']")
+    notices = card.locator(".note.wall-notice")
+
+    expect(notices).to_have_count(1)
+    expect(notices).to_have_attribute("data-notice", "dark-hours")
+    expect(notices).to_contain_text(NO_TIME_ZONE, use_inner_text=True)
+    expect(card.locator(".wall-dark-by-schedule")).to_have_count(0)
 
 
 # -- reason four: a reading this screen could not reach ------------------------

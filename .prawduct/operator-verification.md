@@ -10,6 +10,21 @@ each entry, which is the durable form.
 
 ## Pending
 
+### A wall's dark hours, on the deployment — added 2026-12-22
+
+**`build-plan-backlog-wave-2.md`**, Chunk 04 (#425). On the NAS's Arrt, at a browser:
+
+- **The zone.** In Settings › General, set *Time zone* to the household's zone. It should
+  read back as set, and a name the zone database does not hold (try `Mars/Olympus`) should
+  be refused beside the field.
+- **The office wall's hours.** In the office wall's *Edit…*, set *Dark hours* from 21:00 to
+  07:00. The panel should name the zone, and say the hours each night.
+- **That evening.** After 21:00, Walls should say "Dark by schedule until" 07:00 on the
+  office card, and the office screen should be dark, or, where its Player cannot darken it,
+  keep showing the last work. Say which it did.
+- **The morning.** After 07:00 the office wall should be showing art again, with the work
+  after the one it showed last evening.
+
 ### Display state on the Frame — added 2026-12-22
 
 **`build-plan-display-state.md`**, Chunk 05, which was never walked: the HDMI half was

@@ -9,9 +9,11 @@ here publishes is also checked against the contract as it is built
 
 import json
 import logging
+import re
 import sqlite3
 from dataclasses import replace
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from feed_guard import problems
@@ -19,6 +21,7 @@ from feed_guard import problems
 from arrt.library.facade import UnplayableReason
 from arrt.library.services import catalogue as catalogue_module
 from arrt.library.services.catalogue import CatalogueService
+from arrt.persistence.discovery_records import InitiatedBy
 from arrt.persistence.file import open_catalogue_file
 from arrt.persistence.records import MatMethod, RenditionKind, ThemeAssignment, ThemeMembership
 from arrt.persistence.sqlite import SqliteCatalogue
@@ -26,6 +29,7 @@ from arrt.programming import feeds as feeds_module
 from arrt.programming.display import Unjudged
 from arrt.programming.manifest.builder import KeptOff
 from arrt.programming.manifest.v2 import read_published
+from arrt.programming.walls import NO_TIME_ZONE
 from arrt.services.errors import ServiceError
 
 #: Long enough that no test here can cross a slot boundary while it runs, so a
@@ -1211,6 +1215,154 @@ def test_a_patched_entry_keeps_the_walls_settings(services, display, mastered, t
 
     assert feed(wall_id).settings == {"mat": {"mode": "full"}}
     assert feed(wall_id).works[b.id]["mat_color"] == "#3b2f2a"
+
+
+# -- a wall's dark hours ----------------------------------------------------------------
+#
+# The suite's clock starts at noon on 1 January 2026, when London is on UTC, so
+# a London time here reads the same as its instant.
+
+LONDON = ZoneInfo("Europe/London")
+
+
+def _in_london(services):
+    services.settings.set("time_zone", "Europe/London", surface=InitiatedBy.WEB_UI)
+
+
+def _local(instant):
+    return f"{instant.astimezone(LONDON):%H:%M}"
+
+
+def _dark_spans(feed, wall):
+    """The gaps between the feed's slots."""
+    return [
+        (earlier.until, later.start)
+        for earlier, later in zip(feed.slots, feed.slots[1:], strict=False)
+        if earlier.until != later.start
+    ]
+
+
+def test_dark_hours_with_no_time_zone_set_are_refused_by_its_name_and_nothing_changes(display, mastered, theme_of, wall_id, feed):
+    display.activate_theme(theme_of(mastered("A"), mastered("B")).id, wall_id=wall_id)
+    before = feed(wall_id).slots
+
+    with pytest.raises(ServiceError, match=r"none is set.*TIME_ZONE"):
+        display.set_dark_hours(wall_id, dark_from="21:00", dark_until="07:00")
+
+    assert (display.get_wall(wall_id).dark_from, display.get_wall(wall_id).dark_until) == (None, None)
+    assert feed(wall_id).slots == before
+
+
+@pytest.mark.parametrize(
+    ("dark_from", "dark_until", "said"),
+    [
+        ("21:00", None, "both a start and an end"),
+        (None, "07:00", "both a start and an end"),
+        ("21:00", "21:00", "no time at all, or all day"),
+        ("9pm", "07:00", "HH:MM, such as 21:00, not '9pm'"),
+        ("21:00", "24:00", "not '24:00'"),
+        ("21:00", "7:00", "not '7:00'"),
+    ],
+)
+def test_dark_hours_that_say_no_span_are_refused_and_nothing_changes(
+    display, services, mastered, theme_of, wall_id, feed, dark_from, dark_until, said
+):
+    _in_london(services)
+    display.activate_theme(theme_of(mastered("A"), mastered("B")).id, wall_id=wall_id)
+    before = feed(wall_id).slots
+
+    with pytest.raises(ServiceError, match=re.escape(said)):
+        display.set_dark_hours(wall_id, dark_from=dark_from, dark_until=dark_until)
+
+    assert display.get_wall(wall_id).dark_from is None
+    assert feed(wall_id).slots == before
+
+
+def test_dark_hours_leave_each_night_with_no_slot_and_the_work_up_now_finishes_before_them(
+    display, services, mastered, theme_of, wall_id, feed
+):
+    """Dark from half an hour from now for two hours: the slot up now ends at the dark start; the cycle carries on after."""
+    _in_london(services)
+    a, b, c = mastered("A"), mastered("B"), mastered("C")
+    display.activate_theme(theme_of(a, b, c).id, wall_id=wall_id)
+    up = feed(wall_id).on_the_wall(_now())
+    begins = (_now() + timedelta(minutes=30)).replace(second=0, microsecond=0)
+    ends = begins + timedelta(hours=2)
+
+    display.set_dark_hours(wall_id, dark_from=_local(begins), dark_until=_local(ends))
+
+    published = feed(wall_id)
+    assert published.slots[0] == replace(up, until=begins)
+    gaps = _dark_spans(published, wall_id)
+    assert gaps == [(begins + timedelta(days=day), ends + timedelta(days=day)) for day in range(3)][: len(gaps)]
+    assert len(gaps) >= 2
+    after_the_first_night = next(slot for slot in published.slots if slot.start == ends)
+    before_it = next(slot for slot in published.slots if slot.until == begins)
+    order = [a.id, b.id, c.id]
+    assert after_the_first_night.work_id == order[(order.index(before_it.work_id) + 1) % 3]
+    assert display.get_wall(wall_id).dark_from == _local(begins)
+
+
+def test_clearing_dark_hours_lights_the_wall_all_day_and_needs_no_time_zone(display, services, mastered, theme_of, wall_id, feed):
+    _in_london(services)
+    display.activate_theme(theme_of(mastered("A"), mastered("B")).id, wall_id=wall_id)
+    display.set_dark_hours(wall_id, dark_from=_local(_now() + timedelta(hours=1)), dark_until=_local(_now() + timedelta(hours=3)))
+    services.settings.set("time_zone", "", surface=InitiatedBy.WEB_UI)
+
+    display.set_dark_hours(wall_id, dark_from=None, dark_until=None)
+
+    assert _dark_spans(feed(wall_id), wall_id) == []
+    assert display.dark_hours_of(display.get_wall(wall_id)) is None
+
+
+def test_dark_hours_whose_time_zone_was_removed_are_not_applied_and_walls_says_why(
+    display, services, mastered, theme_of, wall_id, feed
+):
+    _in_london(services)
+    display.activate_theme(theme_of(mastered("A"), mastered("B")).id, wall_id=wall_id)
+    display.set_dark_hours(wall_id, dark_from=_local(_now() + timedelta(hours=1)), dark_until=_local(_now() + timedelta(hours=3)))
+    assert _dark_spans(feed(wall_id), wall_id) != []
+    services.settings.set("time_zone", "", surface=InitiatedBy.WEB_UI)
+
+    display.set_playback(wall_id, rotation_interval_seconds=HOUR)
+
+    assert _dark_spans(feed(wall_id), wall_id) == []
+    reading = display.dark_hours_of(display.get_wall(wall_id))
+    assert reading is not None
+    assert (reading.time_zone, reading.not_applied) == (None, NO_TIME_ZONE)
+
+
+def test_walls_says_a_wall_is_dark_by_schedule_until_its_next_slot(display, services, mastered, theme_of, wall_id, shared_clock):
+    _in_london(services)
+    display.activate_theme(theme_of(mastered("A"), mastered("B")).id, wall_id=wall_id)
+    ends = (_now() + timedelta(hours=2)).replace(second=0, microsecond=0)
+    display.set_dark_hours(wall_id, dark_from=_local(_now() - timedelta(minutes=30)), dark_until=_local(ends))
+
+    assert display.get_wall_view(wall_id).dark_until == ends
+    shared_clock.advance(timedelta(hours=2, minutes=1))
+    assert display.get_wall_view(wall_id).dark_until is None
+
+
+def test_a_neighbour_with_dark_hours_keeps_them_when_rebuilt_beside_another_wall(
+    display, services, mastered, theme_of, wall_id, wall_settings, feed
+):
+    """A neighbour is scheduled by the builder the wall republished is (`FeedPublisher._schedule`), its own hours with it."""
+    _in_london(services)
+    x, y = mastered("X"), mastered("Y")
+    study = display.add_wall(name="Study").id
+    display.set_playback(study, rotation_interval_seconds=HOUR, shuffle=False)
+    display.activate_theme(theme_of(x, y, name="Study's").id, wall_id=study)
+    begins = (_now() + timedelta(hours=3)).replace(second=0, microsecond=0)
+    display.set_dark_hours(study, dark_from=_local(begins), dark_until=_local(begins + timedelta(hours=4)))
+    written = json.loads(wall_settings.manifest_v2_path(study).read_text(encoding="utf-8"))["generated_at"]
+
+    display.activate_theme(theme_of(x, y, name="Hall's").id, wall_id=wall_id)
+
+    rebuilt = feed(study)
+    again = json.loads(wall_settings.manifest_v2_path(study).read_text(encoding="utf-8"))["generated_at"]
+    assert again != written, "the study was not rebuilt beside the hall"
+    assert _dark_spans(rebuilt, study)[0] == (begins, begins + timedelta(hours=4))
+    assert _dark_spans(feed(wall_id), wall_id) == []
 
 
 # -- a wall's mat mode -------------------------------------------------------------------

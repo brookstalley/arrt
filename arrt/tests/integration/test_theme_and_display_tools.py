@@ -229,6 +229,44 @@ async def test_a_walls_shapes_survive_the_round_trip_and_any_removes_a_bound(ser
     assert reopened["wall"]["rotation_interval_seconds"] == 931
 
 
+async def test_a_walls_dark_hours_survive_the_round_trip_once_the_household_has_a_time_zone(server_url, wall):
+    """Refused by the setting's name until it is set; then set, read back on the walls answer, and cleared by word."""
+    refused, refused_flag = await call(
+        server_url, "art_display", action="set_dark_hours", wall_id=wall, dark_from="21:00", dark_until="07:00"
+    )
+    await call(server_url, "art_settings", action="set", key="time_zone", value="Europe/London")
+
+    payload, errored = await call(
+        server_url, "art_display", action="set_dark_hours", wall_id=wall, dark_from="21:00", dark_until="07:00"
+    )
+    listed, _ = await call(server_url, "art_display", action="walls")
+    cleared, _ = await call(server_url, "art_display", action="set_dark_hours", wall_id=wall, clear=True)
+
+    assert refused_flag is True
+    assert "TIME_ZONE" in refused["error"]
+    assert errored is False
+    hours = {"dark_from": "21:00", "dark_until": "07:00", "time_zone": "Europe/London", "not_applied": None}
+    assert payload["wall"]["dark_hours"] == hours
+    assert listed["walls"][0]["dark_hours"] == hours
+    assert cleared["wall"]["dark_hours"] is None
+
+
+@pytest.mark.parametrize(
+    ("arguments", "said"),
+    [
+        ({"dark_from": "21:00"}, "Give both dark_from and dark_until"),
+        ({"dark_from": "21:00", "dark_until": "07:00", "clear": True}, "not both"),
+    ],
+)
+async def test_dark_hours_half_given_or_given_with_clear_are_refused(server_url, wall, arguments, said):
+    await call(server_url, "art_settings", action="set", key="time_zone", value="Europe/London")
+
+    payload, errored = await call(server_url, "art_display", action="set_dark_hours", wall_id=wall, **arguments)
+
+    assert errored is True
+    assert said in payload["error"]
+
+
 async def test_an_interval_and_the_default_interval_together_are_refused(server_url, wall):
     await call(server_url, "art_display", action="set_playback", wall_id=wall, rotation_interval_seconds=931)
 

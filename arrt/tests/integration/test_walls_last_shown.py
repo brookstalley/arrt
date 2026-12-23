@@ -175,3 +175,33 @@ def test_a_change_to_the_wall_reads_back_the_same_last_shown_and_next_three(
     assert answered["last_shown"] == listed["last_shown"]
     assert len(answered["upcoming"]) == 3
     assert answered["upcoming"] == listed["upcoming"]
+
+
+def _dark_hours_put(server_url, wall_id, body):
+    return httpx.put(f"{server_url}/api/walls/{wall_id}/dark-hours", json=body, timeout=30.0)
+
+
+def _time_zone_set(server_url, zone):
+    httpx.post(f"{server_url}/api/settings/time_zone", json={"value": zone}, timeout=30.0).raise_for_status()
+
+
+async def test_a_wall_dark_by_schedule_says_until_when_on_both_surfaces_once_its_hours_are_put(
+    server_url, services, hung, wall_id
+):
+    """Dark hours put through `PUT /api/walls/{id}/dark-hours` around now: both walls answers say when it is lit again."""
+    hours = {"dark_from": "11:00", "dark_until": "13:00"}
+    refused = _dark_hours_put(server_url, wall_id, hours)
+    _time_zone_set(server_url, "Europe/London")
+    # The suite's clock is noon on 1 January 2026, so London's 13:00 is 13:00 UTC.
+    lit = datetime.fromisoformat("2026-01-01T13:00:00+00:00")
+
+    answered = _dark_hours_put(server_url, wall_id, hours)
+
+    assert refused.status_code == 400
+    assert "TIME_ZONE" in refused.json()["error"]
+    assert answered.status_code == 200
+    assert answered.json()["dark_hours"] == {**hours, "time_zone": "Europe/London", "not_applied": None}
+    over_http = _http_walls(server_url)[wall_id]["dark_by_schedule_until"]
+    over_mcp = (await _mcp_walls(server_url))[wall_id]["dark_by_schedule_until"]
+    assert datetime.fromisoformat(over_http) == datetime.fromisoformat(over_mcp) == lit
+    assert answered.json()["dark_by_schedule_until"] == over_http

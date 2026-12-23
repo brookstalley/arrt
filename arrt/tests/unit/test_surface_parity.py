@@ -1415,6 +1415,7 @@ WRITE_ROUTE_TWINS: dict[str, tuple[str, str]] = {
     "DELETE /api/walls/{wall_id}": ("art_display", "delete_wall"),
     "PUT /api/walls/{wall_id}/mat": ("art_display", "set_mat_mode"),
     "PUT /api/walls/{wall_id}/playback": ("art_display", "set_playback"),
+    "PUT /api/walls/{wall_id}/dark-hours": ("art_display", "set_dark_hours"),
     "DELETE /api/walls/{wall_id}/theme": ("art_display", "unhang"),
     "POST /api/walls/{wall_id}/selection": ("art_display", "hang_selection"),
     "POST /api/walls/{wall_id}/not-again": ("art_display", "not_again"),

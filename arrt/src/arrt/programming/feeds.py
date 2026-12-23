@@ -23,9 +23,10 @@ import threading
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 from arrt import atomic
 from arrt.library.facade import LibraryFacade, PlayableWork, Unplayable
@@ -37,6 +38,7 @@ from arrt.programming.manifest.v2 import Feed, Published, SceneEntry, published_
 from arrt.programming.manifest.v2 import as_document as as_v2_document
 from arrt.programming.manifest.v2 import read_published as read_published_v2
 from arrt.programming.schedule import (
+    DarkHours,
     Keep,
     PassView,
     Schedule,
@@ -55,6 +57,18 @@ from arrt.services.store import ActState
 #: on, and the feed's events (`scene.work_dropped`, a wall's published, withdrawn
 #: and rolled lines) are read beside the rest of what a wall did.
 log = logging.getLogger("arrt.programming.display")
+
+#: The household's time zone, which a wall's dark hours are read in, or None
+#: while none is set. Read at every build, as the setting it comes from is
+#: (`TIME_ZONE`), and handed in by the container that composes the Library's
+#: settings with Programming, never imported: Programming reaches the Library
+#: only through its facade (`architecture.md` § Direction).
+type ZoneSource = Callable[[], ZoneInfo | None]
+
+
+def no_time_zone() -> ZoneInfo | None:
+    """A household with no time zone set: what a collaborator reads when it was handed no source."""
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,12 +273,15 @@ class FeedPublisher:
         lookups: Lookups,
         *,
         now: Clock = machine_now,
+        time_zone: ZoneSource = no_time_zone,
     ) -> None:
         self._store = store
         self._library = library
         self._settings = settings
         #: The clock every feed is decided and stamped by, read once an act (`_now`).
         self._clock = now
+        #: The household's time zone, read at each build a wall's dark hours reach (`dark_hours`).
+        self._time_zone = time_zone
         #: The facade's one set of lookups, over the same store (`lookups.py`).
         self._lookups = lookups
         #: The open publishing transaction's feeds, decided by wall and written
@@ -429,6 +446,25 @@ class FeedPublisher:
             ),
             wall.shuffle if wall.shuffle is not None else self._settings.shuffle,
         )
+
+    def dark_hours(self, wall: Wall) -> DarkHours | None:
+        """The wall's dark hours as its feed is built with them, or None: none set, or no time zone to read them in.
+
+        Dark hours set before the household's time zone was removed are not
+        applied: read in a zone nobody chose, they would darken the wall at
+        the wrong hours, and a wall lit at night is the wall as it was before
+        it had any (Walls says why, `Walls.dark_hours_of`).
+        """
+        if wall.dark_from is None or wall.dark_until is None:
+            return None
+        zone = self._time_zone()
+        if zone is None:
+            return None
+        return DarkHours(starts=time.fromisoformat(wall.dark_from), ends=time.fromisoformat(wall.dark_until), zone=zone)
+
+    def time_zone(self) -> ZoneInfo | None:
+        """The household's time zone now, or None while none is set."""
+        return self._time_zone()
 
     # -- the manifest ---------------------------------------------------------
 
@@ -806,7 +842,11 @@ class FeedPublisher:
         try:
             with self.publishing():
                 previous = self.published(wall_id)
-                if previous is None or previous.horizon_until - self._now() >= ROLL_WHEN_LEFT:
+                if previous is None:
+                    return
+                if previous.horizon_until - self._now() >= ROLL_WHEN_LEFT:
+                    if self._scene_carried_past(previous):
+                        self.patch_v2_works(wall_id, previous, {})
                     return
                 build = self.republish(wall_id, previous)
         except FeedTooLarge as refused:
@@ -828,6 +868,22 @@ class FeedPublisher:
                 len(build.entries),
                 build.considered,
             )
+
+    def _scene_carried_past(self, feed: Published) -> bool:
+        """Whether the feed's scene ended while the scene goes on: a stretch cut at a dark start, now over.
+
+        A scene's entry is cut to outside the wall's dark hours (`_control_layer`),
+        so a held scene's entry ends at the first dark start, and nothing but a
+        republish carries its next stretch: the heartbeat that rolls the horizon
+        is the clock that notices, as it is a preview's end. With no dark hours an
+        entry ends when its scene does, so this is never true.
+        """
+        scene = feed.scene
+        now = self._now()
+        if scene is None or scene.until is None or scene.until > now:
+            return False
+        live = self._store.get_scene(scene.id)
+        return live is not None and live.status_at(now) is SceneStatus.LIVE
 
     def _rebuild_v2(
         self,
@@ -981,6 +1037,7 @@ class FeedPublisher:
             also_showable={*plan.works, *also} - set(cycle),
             movable=view.movable,
             align_to=view.align_to,
+            dark=self.dark_hours(self._lookups.get_wall(plan.wall_id)),
         )
 
     def _hold_back_refused(self, household: _Household) -> None:
@@ -1308,9 +1365,31 @@ class FeedPublisher:
         scene = None
         if pinned is not None and pinned[1].work_id in works:
             applied, pin = pinned
-            scene = SceneEntry(id=applied.id, work_id=pin.work_id, starts_at=applied.starts_at or now, until=applied.until)
+            stretch = self.scene_stretch(applied, self._lookups.get_wall(wall_id), now)
+            if stretch is not None:
+                scene = SceneEntry(id=applied.id, work_id=pin.work_id, starts_at=stretch[0], until=stretch[1])
         staging = tuple(dict.fromkeys(work_id for work_id in staged if work_id in works))
+        # A pinned work with no scene to show it in (all of it dark) is carried
+        # by nothing: the document holds only the works it names (`as_document`).
         return _Control(scene=scene, staging=staging, works=works)
+
+    def scene_stretch(self, scene: Scene, wall: Wall, now: datetime) -> tuple[datetime, datetime | None] | None:
+        """When a wall's feed shows this scene: its own span, cut to outside the wall's dark hours, or None.
+
+        **The one cut** (`player-contract.md` § Scenes): every feed's scene
+        layer is derived here, so the feed staged for an act and the one
+        written at its end, a preview and a hold, cannot be cut two ways. The
+        scene's own state is untouched: it stays live in Arrt while the wall is
+        dark, which is the owner's word ("it's OK if the wall is conceptually on
+        a scene during dark hours, but the rpi should not light the wall").
+        The stretch is the one under way at `now`, or the next; None when none
+        of the scene is outside the dark hours.
+        """
+        starts = scene.starts_at or now
+        dark = self.dark_hours(wall)
+        if dark is None:
+            return (starts, scene.until)
+        return dark.lit(starts, scene.until, after=now)
 
     def _control_pins(self, wall_id: str, now: datetime) -> tuple[tuple[Scene, ScenePin] | None, list[str]]:
         """The live scene's pin on this wall, if any, and the works the current draft stages on it."""

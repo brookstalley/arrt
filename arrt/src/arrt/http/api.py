@@ -130,6 +130,7 @@ _REGISTRATION_ORDER: tuple[str, ...] = (
     "set_work_mat",
     "set_mat_mode",
     "set_playback",
+    "set_dark_hours",
     "add_label",
     "remove_label",
     "unassign_wall",
