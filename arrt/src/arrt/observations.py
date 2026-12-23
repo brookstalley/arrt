@@ -14,6 +14,16 @@ decode, which in this repository has already produced a real defect: one copy
 caught a Pillow `ValueError` its sibling did not, and the difference was
 invisible until someone read them side by side.
 
+**One reading above the parse, too.** `HeartbeatReading` and `BackupReading`
+are each an `Observation`, adding only the sentence a person reads and the
+document's own name for the instant (`reported_at`, `completed_at`), and the
+health route projects both through one helper into answers that share one base
+(`ObservedOut`). A fact added to what an observed document reports is then added
+once, here, and reaches both readings and both answers; kept as two copies, a
+fact one copy missed would reach the panel from one document and silently not
+from the other. The sentences stay two because they say different things: a
+heartbeat is a Player speaking, a receipt is a job that finished.
+
 **Absent and unreadable are held apart on purpose.** Nothing has ever run is a
 normal state on a fresh deployment; a file that exists and will not parse is a
 fault. Collapsing them hides the second behind the first.
@@ -34,7 +44,11 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class Observation:
-    """What was found at a path, and how old it is. Never whether that is good."""
+    """What was found at a path, and how old it is. Never whether that is good.
+
+    The base of each observed document's reading, which adds only its own
+    sentence and its document's name for `at`.
+    """
 
     path: Path
     #: The instant the document carries, or None when there is nothing to age.

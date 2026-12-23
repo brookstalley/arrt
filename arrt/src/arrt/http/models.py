@@ -1351,54 +1351,20 @@ class ManifestOut(BaseModel):
     summary: str
 
 
-class HeartbeatOut(BaseModel):
-    """What the server can observe about a Player, stated as observation.
+class ObservedOut(BaseModel):
+    """What the server found of a document a job wrote to say it ran, stated as observation (`observations.Observation`).
 
-    Never a verdict. `absent` and `problem` are different answers on purpose:
-    nothing has ever run is normal on a fresh deployment, and a file that will
-    not parse is a fault.
+    Never a verdict. The base of the heartbeat's answer and the backup's, which
+    add only the instant under their own document's name, so a fact added to
+    what an observed document reports is added here once and reaches both.
     """
 
     path: str
-    reported_at: str | None
+    #: How long ago the document's instant was, in seconds; null when there is nothing to age.
     age_seconds: float | None
-    absent: bool
-    problem: str | None
-    #: One sentence stating what was observed, never a judgement about it.
-    description: str
-    #: The document as the Player wrote it, handed through untouched.
-    #:
-    #: **This is what gives the failure table a reader.** TV connectivity, e-paper
-    #: state and the last error are all mapped onto this document by
-    #: `observability-strategy.md`, and until it reached the panel those rows named
-    #: a signal nothing displayed — a monitoring plan whose evidence existed only
-    #: in a file no surface opened.
-    #:
-    #: Passed through rather than unpacked into named fields, because
-    #: `reported_at` is the *only* key that artifact makes contract and the rest is
-    #: explicitly the writer's to shape. Naming them here would invent a second
-    #: contract the writer never agreed to, and a writer that spelled one
-    #: differently would go silently unreported — the exact failure the one named
-    #: key exists to prevent, reintroduced for every other field.
-    reported: dict[str, Any] | None
-
-
-class BackupOut(BaseModel):
-    """When the catalogue was last safely copied, or that nothing has copied it.
-
-    The catalogue is the irreplaceable asset — the image tree is deliberately not
-    backed up, because every file in it can be fetched again. A backup that
-    silently stopped succeeding a month ago is the failure this reading exists to
-    make visible, and it is the same silent-failure class as everything else here.
-    """
-
-    path: str
-    completed_at: str | None
-    age_seconds: float | None
-    #: True when no backup has ever recorded itself. Held apart from `problem`
-    #: for the reason the heartbeat holds them apart: never run is normal on a
-    #: deployment whose backup is not yet scheduled, and a receipt that will not
-    #: parse is a fault.
+    #: True when nothing has ever written the document. Held apart from
+    #: `problem` on purpose: never run is normal on a fresh deployment, and a
+    #: document that will not parse is a fault.
     absent: bool
     problem: str | None
     #: One sentence stating what was observed, never a judgement about it. There
@@ -1406,9 +1372,38 @@ class BackupOut(BaseModel):
     #: unremarkable for a destination that is usually asleep, and this surface
     #: does not know which deployment it is on.
     description: str
-    #: The receipt as the backup job wrote it, past the one key this side reads.
-    #: Where the copy went and how large it was are the job's to record.
+    #: The document as its writer wrote it, handed through untouched past the
+    #: one key this side reads.
     reported: dict[str, Any] | None
+
+
+class HeartbeatOut(ObservedOut):
+    """What the server can observe about a Player, stated as observation.
+
+    **`reported` is what gives the failure table a reader.** TV connectivity,
+    e-paper state and the last error are all mapped onto the heartbeat by
+    `observability-strategy.md`, and until it reached the panel those rows named
+    a signal nothing displayed. It is passed through rather than unpacked into
+    named fields, because `reported_at` is the *only* key that artifact makes
+    contract and the rest is explicitly the writer's to shape: naming them here
+    would invent a second contract the writer never agreed to, and a writer that
+    spelled one differently would go silently unreported.
+    """
+
+    reported_at: str | None
+
+
+class BackupOut(ObservedOut):
+    """When the catalogue was last safely copied, or that nothing has copied it.
+
+    The catalogue is the irreplaceable asset — the image tree is deliberately not
+    backed up, because every file in it can be fetched again. A backup that
+    silently stopped succeeding a month ago is the failure this reading exists to
+    make visible, and it is the same silent-failure class as everything else here.
+    Where the copy went and how large it was are the job's to record, in `reported`.
+    """
+
+    completed_at: str | None
 
 
 class WallWaitOut(BaseModel):

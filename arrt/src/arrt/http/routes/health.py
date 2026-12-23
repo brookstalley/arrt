@@ -1,5 +1,7 @@
 """The route for the health panel."""
 
+from typing import Any
+
 from fastapi import APIRouter, Request
 
 from arrt.http.models import (
@@ -113,25 +115,21 @@ def _heresay(reading: HeresayReading) -> HeresayOut:
     )
 
 
+def _observed(reading: HeartbeatReading | BackupReading) -> dict[str, Any]:
+    """The facts every observed document's answer carries (`ObservedOut`), from its reading: one projection for both."""
+    return {
+        "path": str(reading.path),
+        "age_seconds": reading.age_seconds,
+        "absent": reading.absent,
+        "problem": reading.problem,
+        "description": reading.describe(),
+        "reported": reading.contents,
+    }
+
+
 def _heartbeat(reading: HeartbeatReading) -> HeartbeatOut:
-    return HeartbeatOut(
-        path=str(reading.path),
-        reported_at=None if reading.reported_at is None else reading.reported_at.isoformat(),
-        age_seconds=reading.age_seconds,
-        absent=reading.absent,
-        problem=reading.problem,
-        description=reading.describe(),
-        reported=reading.contents,
-    )
+    return HeartbeatOut(**_observed(reading), reported_at=instant_out(reading.reported_at))
 
 
 def _backup(reading: BackupReading) -> BackupOut:
-    return BackupOut(
-        path=str(reading.path),
-        completed_at=None if reading.completed_at is None else reading.completed_at.isoformat(),
-        age_seconds=reading.age_seconds,
-        absent=reading.absent,
-        problem=reading.problem,
-        description=reading.describe(),
-        reported=reading.contents,
-    )
+    return BackupOut(**_observed(reading), completed_at=instant_out(reading.completed_at))

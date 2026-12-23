@@ -612,7 +612,12 @@ network.
         │                                     │          because two would drift. Absent, unreadable
         │                                     │          and aged are three answers, never an
         │                                     │          exception — a panel that raised where an age
-        │                                     │          belongs would be an outage of its own
+        │                                     │          belongs would be an outage of its own.
+        │                                     │          `Observation` is the base of both readings,
+        │                                     │          and `ObservedOut` of both answers, each
+        │                                     │          adding only its sentence and its instant's
+        │                                     │          name, so a fact either document reports is
+        │                                     │          added once and reaches both
   Discovery ── ReviewService                  │          the pre-acceptance twin of SurveyService
   Service      │                              │          answered from the PictureStore, never a museum
         │       │   AcquisitionService        │          fetches the master a work was accepted for.

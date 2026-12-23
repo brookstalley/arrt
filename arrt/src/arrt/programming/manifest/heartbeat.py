@@ -70,28 +70,19 @@ _INSTANT: Final[re.Pattern[str]] = re.compile(
 
 
 @dataclass(frozen=True, slots=True)
-class HeartbeatReading:
+class HeartbeatReading(observations.Observation):
     """What the server can observe about a wall's Player, stated as observation.
 
-    `absent` and `unreadable` are different answers on purpose. Nothing has ever
-    run is a normal state on a fresh deployment; a file that exists and will not
-    parse is a fault, and collapsing the two would hide it.
+    An `Observation`, whose `absent` and `problem` are different answers on
+    purpose: nothing has ever run is a normal state on a fresh deployment; a
+    file that exists and will not parse is a fault, and collapsing the two would
+    hide it. What is this reading's own is the sentence, and the instant's name.
     """
 
-    path: Path
-    #: None when no heartbeat file exists at all.
-    reported_at: datetime | None
-    #: How long ago it was written, in seconds. None when there is nothing to age.
-    age_seconds: float | None
-    #: The document as the Player sent it, or None if absent or unreadable.
-    contents: dict[str, Any] | None
-    #: Set when a file is present but could not be read as a heartbeat.
-    problem: str | None
-
     @property
-    def absent(self) -> bool:
-        """True when no Player has ever reported for this wall."""
-        return self.contents is None and self.problem is None
+    def reported_at(self) -> datetime | None:
+        """When the Player reported, the instant the reading is aged from; None when there is nothing to age."""
+        return self.at
 
     def describe(self) -> str:
         """One sentence stating what was observed, never a verdict about it.
@@ -210,7 +201,7 @@ def read(path: Path, *, now: datetime | None = None) -> HeartbeatReading:
     problem = seen.problem or (problem_with(seen.contents) if seen.contents is not None else None)
     return HeartbeatReading(
         path=seen.path,
-        reported_at=seen.at,
+        at=seen.at,
         age_seconds=seen.age_seconds,
         contents=seen.contents,
         problem=problem,

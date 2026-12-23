@@ -30,7 +30,9 @@ candidate-work summary are not that: they are one shape written twice.
 
 import json
 import re
+from dataclasses import fields as dataclass_fields
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from fakes import an_image
@@ -38,7 +40,7 @@ from fakes import an_image
 from arrt import clock as ambient
 from arrt.http import models as http_models
 from arrt.http.routes.candidates import _verdict_notice
-from arrt.http.routes.health import _health, _heresay, _pictures
+from arrt.http.routes.health import _backup, _health, _heartbeat, _heresay, _pictures
 from arrt.http.routes.registry import _look
 from arrt.http.routes.runs import _spend, _spend_history
 from arrt.http.routes.shapes import acquisition_out, candidate_card_out, display_state_out, player_state_out, source_plugin_out
@@ -51,6 +53,7 @@ from arrt.library.services.quality import Fit
 from arrt.library.services.review import WantedView
 from arrt.library.sources.loading import PluginIdentity, PluginPart, PluginReading, PluginState
 from arrt.mcp import bindings
+from arrt.observations import Observation
 from arrt.persistence.discovery_records import (
     CandidateWork,
     DiscoveryRun,
@@ -60,7 +63,8 @@ from arrt.persistence.discovery_records import (
     SearchTally,
     UnresolvedReason,
 )
-from arrt.persistence.records import Artist, Artwork, Theme
+from arrt.persistence.records import Artist, Artwork, BackupReading, Theme
+from arrt.programming.manifest.heartbeat import HeartbeatReading
 from arrt.services.health import HeresayReading, PicturesReading, SourceHealth
 
 WHEN = datetime(2026, 8, 6, 12, 0, tzinfo=UTC)
@@ -643,6 +647,49 @@ def test_the_heresay_readings_agree_value_for_value(reading):
     assert tool["last_sent_at"] == (None if reading.last_sent_at is None else WHEN.isoformat())
     assert tool["retry_at"] == (None if reading.retry_at is None else WHEN.isoformat())
     assert (tool["sent_bytes"], tool["retry_in_seconds"]) == (reading.sent_bytes, reading.retry_in_seconds)
+
+
+#: Each fact an `Observation` holds, by the name both observed answers give it.
+#: `at` is the one each answer names apart, under its own document's key.
+OBSERVED_FACTS: dict[str, str] = {"path": "path", "age_seconds": "age_seconds", "contents": "reported", "problem": "problem"}
+
+#: The facts each observed answer derives rather than holds: `absent` from the
+#: reading's state, `description` from its sentence.
+OBSERVED_DERIVED: frozenset[str] = frozenset({"absent", "description"})
+
+
+@pytest.mark.parametrize(
+    ("reading_of", "project", "own"),
+    [(HeartbeatReading, _heartbeat, "reported_at"), (BackupReading, _backup, "completed_at")],
+    ids=["heartbeat", "backup"],
+)
+def test_every_fact_an_observation_holds_reaches_both_observed_answers(reading_of, project, own):
+    """A fact added to the observed base reaches the heartbeat's answer and the backup's, set by their one projection.
+
+    Derived from `Observation`'s own fields, so a fact added there fails here
+    until both answers carry it, and from each answer's model, so a field
+    added to `ObservedOut` that one projection leaves at its default fails too.
+    Each answer adds only its own name for the instant.
+    """
+    assert {field.name for field in dataclass_fields(Observation)} == set(OBSERVED_FACTS) | {"at"}
+    assert _fields(http_models.ObservedOut) == set(OBSERVED_FACTS.values()) | OBSERVED_DERIVED
+    reading = reading_of(
+        path=Path("/art/document.json"), at=WHEN, age_seconds=61.0, contents={"written_by": "a job"}, problem=None
+    )
+
+    answer = project(reading)
+
+    assert isinstance(answer, http_models.ObservedOut)
+    assert _fields(type(answer)) == _fields(http_models.ObservedOut) | {own}
+    assert answer.model_fields_set == _fields(type(answer)), "a field of the observed answer its projection never set"
+    shown = answer.model_dump()
+    assert {name: shown[name] for name in OBSERVED_FACTS.values()} == {
+        "path": "/art/document.json",
+        "age_seconds": 61.0,
+        "reported": {"written_by": "a job"},
+        "problem": None,
+    }
+    assert (shown["absent"], shown["description"], shown[own]) == (False, reading.describe(), WHEN.isoformat())
 
 
 def check_not_yet_on_mcp(record: str, mcp: set[str], http: set[str], not_yet: frozenset[str]) -> None:
