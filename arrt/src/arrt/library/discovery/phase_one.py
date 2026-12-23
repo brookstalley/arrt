@@ -36,6 +36,7 @@ from arrt.library.discovery.engine import (
     BudgetExhausted,
     EngineFailure,
     EngineSpend,
+    GalleryTarget,
     ProposedWork,
     RejectedWork,
     WorkList,
@@ -49,6 +50,7 @@ from arrt.library.discovery.openrouter import (
     OpenRouterClient,
     OpenRouterError,
 )
+from arrt.logs import scrub
 from arrt.persistence.discovery_records import CostStatus, SpendCategory
 
 log = logging.getLogger(__name__)
@@ -56,7 +58,8 @@ log = logging.getLogger(__name__)
 #: The shape the provider is made to enforce. `strict` mode requires every
 #: property to be listed as required, so `artist` is asked for as a string and an
 #: empty one is read as "unattributed" — a schema that made it nullable would be
-#: rejected before the call rather than after it.
+#: rejected before the call rather than after it. `galleries` is required for the
+#: same reason, and "none" is an empty list.
 WORK_LIST_SCHEMA: Final[Mapping[str, Any]] = {
     "type": "object",
     "properties": {
@@ -84,8 +87,24 @@ WORK_LIST_SCHEMA: Final[Mapping[str, Any]] = {
                 "additionalProperties": False,
             },
         },
+        "galleries": {
+            "type": "array",
+            "description": (
+                "Each gallery page a search result gave you that lists an artist's works but whose excerpt "
+                "names none of them. Empty when there is none."
+            ),
+            "items": {
+                "type": "object",
+                "properties": {
+                    "artist": {"type": "string", "description": "The artist whose works the page lists."},
+                    "page_url": {"type": "string", "description": "The page's address, exactly as the search result gave it."},
+                },
+                "required": ["artist", "page_url"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["strategy", "works"],
+    "required": ["strategy", "works", "galleries"],
     "additionalProperties": False,
 }
 
@@ -110,6 +129,11 @@ point to a source for.
 Include only works you are confident actually exist. Do not pad the list to a
 length: a short list of real works is worth more than a long one containing
 plausible titles, because every work here will be shown to the curator to judge.
+
+If a search result is a gallery's page of an artist's works and its excerpt
+names none of the works, do not guess titles for it. Put the artist and the
+page's address, exactly as the result gave it, in galleries, and the gallery's
+own list will be read. Leave galleries empty otherwise.
 """
 
 #: The household's taste, below the request. What was asked for comes first: a
@@ -227,6 +251,7 @@ class OpenRouterEngine:
             raise EngineFailure(f"Phase 1 answered with {type(parsed).__name__}, not an object.", spend=spend)
 
         works = _read_works(parsed.get("works"))
+        galleries = _read_galleries(parsed.get("galleries"))
         log.info(
             "phase 1 called the model",
             extra={
@@ -235,6 +260,7 @@ class OpenRouterEngine:
                 "searched": completion.searched,
                 "citations": len(completion.citations),
                 "works_returned": len(works),
+                "galleries_returned": len(galleries),
                 "taste_lines_told": len(request.taste.splitlines()),
                 "rejected_told": len(request.rejected),
                 "cost_usd": str(completion.cost_usd),
@@ -247,6 +273,7 @@ class OpenRouterEngine:
             spend=spend,
             strategy=_read_strategy(parsed.get("strategy")),
             citations=_cited_pages(completion.citations),
+            galleries=galleries,
         )
 
 
@@ -399,6 +426,31 @@ def _runaway_message(completion: Completion, how: str) -> str:
         f"Phase 1's answer was cut off ({_why_it_stopped(completion)}) by a runaway, not by a long work list: {how}. "
         "A larger output reservation buys more of the same; run the Get again."
     )
+
+
+def _read_galleries(raw: object) -> tuple[GalleryTarget, ...]:
+    """The answer's artists at galleries, each once, dropping an entry with no artist or no page.
+
+    Whether a page is one the search cited is the runner's to check, against
+    the citations this answer travels with, so the check holds whatever engine
+    produced the list.
+    """
+    if not isinstance(raw, list):
+        return ()
+    targets: dict[tuple[str, str], GalleryTarget] = {}
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        artist = _clean_name(str(entry.get("artist") or ""))
+        page = str(entry.get("page_url") or "").strip()
+        if not artist or not page:
+            log.warning(
+                "dropping a gallery that names no artist or no page",
+                extra={"event": "engine.gallery_dropped", "page_url": scrub(page), "has_artist": bool(artist)},
+            )
+            continue
+        targets.setdefault((artist, page), GalleryTarget(artist=artist, page_url=page))
+    return tuple(targets.values())
 
 
 def _why_it_stopped(completion: Completion) -> str:

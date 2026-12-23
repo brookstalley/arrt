@@ -522,6 +522,9 @@ class Services:
             collection=sources.collection,
             sightings=sighting_service,
             taste=taste_service.brief,
+            # An artist at a gallery phase 1 names is listed by the plugin that
+            # claims the page, as acquisition would route it.
+            list_works=sources.list_works,
             # The pages a run's search cited reach a plugin only past the fetch
             # policy, resolving names the way acquisition does: a suite's stated
             # answers, or the system's.

@@ -118,7 +118,7 @@ optional capabilities. 1.1 added `ImageQuery.pages`, 1.2 `SourceContext.data_dir
 `SourcePlugin.api_minor` and `SourcePlugin.deadlines`, 1.6 `LinkGone`
 (§ Answers), 1.8 `JpegTiles`, `jpeg_tiles` and a tile locator's `headers` (§ Reading IIIF), 1.9
 `read_preview`, `read_image_size`, `jpeg_size`, `ImageGone`, `IMAGE_HEAD_BYTES`, `check_fetchable` and
-`UrlRefused` (§ A finder), 1.10 `FoundImage.culture` and `FoundImage.from_registry` (§ A finder), and 1.7
+`UrlRefused` (§ A finder), 1.10 `FoundImage.culture`, `FoundImage.from_registry` and `Finder.list_works` (§ A finder), and 1.7
 `SourceContext.transport` and `SourcePlugin.tells`: build
 every `httpx.Client` you ask your holder with on `context.transport`, and the
 host tells Heresay what your `tells` label marks (a `TellFetch` for a GET of one
@@ -177,6 +177,17 @@ At most one of each, in `SourceParts`:
   checked. It holds only when the image's `url` is the page exactly as the item
   spells it (`Registry.pages_about`), so a finder working from those pages records
   that address, not one of its own spelling. Anything else falls back to the title.
+- **A finder that reads a holder's page of an artist's works may list it**
+  (1.10), with a method `list_works(page, artist)` answering the `FoundImage`s
+  the page shows for that artist, in the holder's own words, or raising
+  `ImageSearchFailure` when the page could not be read. Arrt asks it only of the
+  plugin whose `claims` takes the page, and only for a page a run's search cited
+  that phase 1 named as an artist's page at a gallery whose excerpt named no
+  works. It takes at most 24 of them, in the page's order, proposes each by its
+  title and artist, and phase 2 then asks the finders for each as for any
+  proposed work, with the page among `query.pages`, so your `find_images` should
+  find a listed work on the page it was listed on. 1.10 also added this method;
+  a finder without it, as one written for 1.9, is never asked.
 - `fetch_preview(url)` returns the preview's bytes or `None`, and **must stop
   reading at `context.preview_max_bytes`**: the URL is a foreign service's
   choice. **Call `read_preview(client, url, max_bytes=context.preview_max_bytes,

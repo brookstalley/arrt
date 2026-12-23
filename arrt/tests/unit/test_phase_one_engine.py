@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from arrt.library.discovery.engine import BudgetExhausted, EngineFailure, RejectedWork, WorkListRequest
+from arrt.library.discovery.engine import BudgetExhausted, EngineFailure, GalleryTarget, RejectedWork, WorkListRequest
 from arrt.library.discovery.openrouter import OpenRouterClient
 from arrt.library.discovery.phase_one import OpenRouterEngine
 from arrt.persistence.discovery_records import CostStatus, SpendCategory
@@ -838,3 +838,69 @@ def test_a_request_naming_a_model_is_sent_to_that_model_and_one_naming_none_to_t
     engine.enumerate_works(asked())
 
     assert sent == ["some-lab/a-cheaper-model", "deepseek/deepseek-v4-flash"]
+
+
+# -- an artist at a gallery ------------------------------------------------------
+
+#: A gallery's artist page a search cited, whose excerpt was its cookie banner.
+GALLERY_PAGE = "https://gallery.example.org/artists/7-iris-fennimore/works/"
+
+
+def test_the_schema_requires_galleries_and_every_property_at_every_level():
+    """Strict structured outputs require every property, so "no gallery" is an empty list, never an absent key."""
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return responding(ANSWER)(request)
+
+    engine_over(handler).enumerate_works(asked())
+
+    schema = sent[0]["response_format"]["json_schema"]["schema"]
+    assert "galleries" in schema["required"]
+    assert schema["properties"]["galleries"]["items"]["required"] == ["artist", "page_url"]
+
+    def objects(node):
+        if isinstance(node, dict):
+            if node.get("type") == "object":
+                yield node
+            for value in node.values():
+                yield from objects(value)
+
+    for each in objects(schema):
+        assert sorted(each["required"]) == sorted(each["properties"]), each
+        assert each["additionalProperties"] is False
+
+
+def test_the_prompt_tells_the_model_to_name_a_gallery_rather_than_guess_titles():
+    prompt = prompt_sent(asked())
+
+    assert "do not guess titles" in prompt
+    assert "galleries" in prompt
+
+
+def test_an_answer_naming_a_gallery_carries_it_with_its_page_and_drops_one_with_no_artist():
+    """A completion in the schema's shape: the search cited the page, and its excerpt named no works."""
+    answer = {
+        "strategy": "Searched for the artist's harbour paintings; the gallery page's excerpt was a cookie banner.",
+        "works": [],
+        "galleries": [
+            {"artist": "Iris Fennimore", "page_url": GALLERY_PAGE},
+            {"artist": "Iris Fennimore", "page_url": GALLERY_PAGE},
+            {"artist": "  ", "page_url": "https://gallery.example.org/artists/"},
+        ],
+    }
+
+    produced = engine_over(responding(answer, cited=(GALLERY_PAGE,))).enumerate_works(asked())
+
+    assert produced.works == ()
+    assert produced.galleries == (GalleryTarget(artist="Iris Fennimore", page_url=GALLERY_PAGE),)
+    assert produced.citations == (GALLERY_PAGE,)
+
+
+def test_an_answer_without_galleries_is_read_as_naming_none():
+    """A provider that drops the key (strict mode is honoured, not guaranteed) costs nothing but the galleries."""
+    produced = engine_over(responding(ANSWER)).enumerate_works(asked())
+
+    assert produced.galleries == ()
+    assert [work.title for work in produced.works] == ["Landscape", "Marmelade"]
