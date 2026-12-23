@@ -168,3 +168,73 @@ def test_a_plugin_that_names_its_museum_is_called_by_it_on_every_page(ui, a_sour
     expect(obtained).to_contain_text("The Museum of Modern Art", use_inner_text=True)
     # The id on a line of its own is the plugin's name shown raw: a pattern, which sees the line break.
     expect(obtained).not_to_contain_text(re.compile("moma\n"), use_inner_text=True)
+
+
+def sections(ui):
+    ui.page.wait_for_selector("h1:has-text('Sources')")
+    return ui.page.locator("section[aria-labelledby='sightings-heading']")
+
+
+def test_the_pages_no_source_reads_are_counted_by_host_beneath_the_plugins(ui):
+    ui.serve("**/api/sources", a_listing([]))
+    ui.serve(
+        "**/api/sightings/hosts",
+        {
+            "hosts": [{"host": "www.moma.org", "works": 7}, {"host": "www.tate.org.uk", "works": 2}],
+            "claimed": [{"host": "www.artic.edu", "plugin": "artic", "works": 3}],
+        },
+    )
+
+    ui.open("#sources")
+    section = sections(ui)
+
+    expect(section.locator("h2")).to_have_text("Pages no source reads", use_inner_text=True)
+    expect(section.locator("tbody tr").nth(0)).to_have_text(re.compile(r"www\.moma\.org\s+7"), use_inner_text=True)
+    expect(section.locator("tbody tr").nth(1)).to_have_text(re.compile(r"www\.tate\.org\.uk\s+2"), use_inner_text=True)
+    expect(section.locator("tbody tr").nth(2)).to_have_text(
+        re.compile(r"www\.artic\.edu\s+Art Institute of Chicago\s+3"), use_inner_text=True
+    )
+    # The section is the last thing on the page, after the inventory.
+    expect(ui.page.locator("#view > :last-child")).to_have_attribute("aria-labelledby", "sightings-heading")
+
+
+def test_hosts_in_the_counts_are_text_and_never_a_link(ui):
+    ui.serve("**/api/sources", a_listing([]))
+    ui.serve(
+        "**/api/sightings/hosts",
+        {
+            "hosts": [{"host": "<img src=x onerror=window.__ran=1>", "works": 1}],
+            "claimed": [{"host": "<b>bold</b>", "plugin": "<i>p</i>", "works": 1}],
+        },
+    )
+
+    ui.open("#sources")
+    section = sections(ui)
+
+    expect(section).to_contain_text("<img src=x onerror=window.__ran=1>", use_inner_text=True)
+    expect(section).to_contain_text("<b>bold</b>", use_inner_text=True)
+    assert ui.page.evaluate("window.__ran") is None
+    expect(section.locator("a, img, b, i")).to_have_count(0)
+
+
+def test_no_pages_is_said_in_a_muted_line_under_the_heading(ui):
+    ui.serve("**/api/sources", a_listing([]))
+    ui.serve("**/api/sightings/hosts", {"hosts": [], "claimed": []})
+
+    ui.open("#sources")
+    section = sections(ui)
+
+    expect(section.locator("h2")).to_have_text("Pages no source reads", use_inner_text=True)
+    expect(section).to_contain_text("No open work has a page on a host that no source reads.", use_inner_text=True)
+    expect(section).to_contain_text("No open work has a page that a source claims.", use_inner_text=True)
+    expect(section.locator("table")).to_have_count(0)
+
+
+def test_a_count_that_cannot_be_read_leaves_the_plugins_standing(ui, a_source_reading):
+    ui.serve("**/api/sources", a_listing([a_source_reading(name="commons")]))
+    ui.serve("**/api/sightings/hosts", (500, {"error": "no"}))
+
+    ui.open("#sources")
+
+    expect(panels(ui)).to_have_count(1)
+    expect(sections(ui)).to_contain_text("The count could not be read just now.", use_inner_text=True)
