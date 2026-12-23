@@ -1624,6 +1624,67 @@ def _wall_status(services: Services, _arguments: Mapping[str, Any]) -> dict[str,
     )
 
 
+def _about(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The server's version, build and uptime, in `GET /api/system/about`'s names (`test_system_reads.py`)."""
+    about = services.system.about()
+    return ok(
+        version=about.version,
+        commit=about.commit,
+        started_at=_moment(about.started_at),
+        uptime_seconds=about.uptime_seconds,
+        python_version=about.python_version,
+        manifest_schema=about.manifest_schema,
+        plugin_interface=about.plugin_interface,
+        art_root=about.art_root,
+    )
+
+
+def _logs(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The newest log lines, in `GET /api/system/logs`' names; level and limit refuse by name as there."""
+    reading = services.system.logs(level=arguments.get("level"), limit=arguments.get("limit"))
+    return ok(
+        lines=[
+            {
+                "time": line.time,
+                "level": line.level,
+                "logger": line.logger,
+                "event": line.event,
+                "message": line.message,
+                "fields": dict(line.fields),
+            }
+            for line in reading.lines
+        ],
+        level=reading.level,
+        limit=reading.limit,
+        held=reading.held,
+        capacity=reading.capacity,
+        unformatted=reading.unformatted,
+    )
+
+
+def _tasks(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """Each background job's last pass and its next, in `GET /api/system/tasks`' names."""
+    return ok(
+        tasks=[
+            {
+                "task": reading.task,
+                "title": reading.title,
+                "schedule": reading.schedule,
+                "interval_seconds": reading.interval_seconds,
+                "wakes_early": reading.wakes_early,
+                "running_since": _moment(reading.running_since),
+                "last_started_at": _moment(reading.last_started_at),
+                "last_ended_at": _moment(reading.last_ended_at),
+                "last_seconds": reading.last_seconds,
+                "last_outcome": None if reading.last_outcome is None else str(reading.last_outcome),
+                "last_detail": reading.last_detail,
+                "next_due_at": _moment(reading.next_due_at),
+            }
+            for reading in services.system.tasks()
+        ]
+    )
+
+
 def _wall_wait_fields(wait: WallWait | None) -> dict[str, Any] | None:
     """The Player a wall waits for, in `WallWaitOut`'s names (`test_surface_parity.py`), or None."""
     if wait is None:
@@ -2309,6 +2370,9 @@ BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
     ("art_display", "set_mat_mode"): _set_mat_mode,
     ("art_display", "set_playback"): _set_playback,
     ("art_display", "status"): _wall_status,
+    ("art_display", "about"): _about,
+    ("art_display", "logs"): _logs,
+    ("art_display", "tasks"): _tasks,
     ("art_display", "preview"): _preview,
     ("art_display", "sync"): _sync,
     ("art_display", "show_now"): _show_now,

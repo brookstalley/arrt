@@ -72,9 +72,11 @@ def test_a_pass_that_raises_the_unexpected_is_logged_once_with_its_traceback_and
 
     assert len(seen) == 2, "the loop ended after a pass raised"
     (raised,) = [record for record in caplog.records if getattr(record, "event", None) == "probe.raised"]
-    assert raised.exc_info is not None and "something nobody anticipated" in str(raised.exc_info[1])
+    assert raised.exc_info is not None
+    assert "something nobody anticipated" in str(raised.exc_info[1])
     (reading,) = board.readings()
-    assert reading.last_outcome is Outcome.OK and reading.last_detail == "fine"
+    assert reading.last_outcome is Outcome.OK
+    assert reading.last_detail == "fine"
 
 
 def test_a_failure_the_job_has_logged_is_recorded_as_failed_and_logged_no_second_time(caplog):
@@ -186,7 +188,8 @@ def test_a_pass_in_flight_shows_as_running_on_the_board():
     try:
         assert inside.wait(GATE_SECONDS)
         (reading,) = board.readings()
-        assert reading.running_since is not None and reading.last_outcome is None
+        assert reading.running_since is not None
+        assert reading.last_outcome is None
     finally:
         release.set()
         halt()
@@ -206,7 +209,8 @@ def test_what_the_board_says_a_pass_did_has_its_query_strings_cut_and_is_one_bou
     assert "sk-secret-123" not in reading.last_detail
     assert "https://museum.example/api?…" in reading.last_detail
     assert "\n" not in reading.last_detail
-    assert len(reading.last_detail) == periodic.DETAIL_CHARACTERS and reading.last_detail.endswith("…")
+    assert len(reading.last_detail) == periodic.DETAIL_CHARACTERS
+    assert reading.last_detail.endswith("…")
 
 
 def test_the_halt_waits_for_the_pass_in_flight_before_it_returns():
@@ -317,7 +321,8 @@ def test_a_wait_that_raises_is_logged_and_the_loop_passes_again(caplog):
 
     assert len(seen) == 2
     (failed,) = [record for record in caplog.records if getattr(record, "event", None) == "periodic.wait_raised"]
-    assert failed.task == "probe" and failed.exc_info is not None
+    assert failed.task == "probe"
+    assert failed.exc_info is not None
 
 
 def test_a_job_that_can_be_woken_is_registered_as_one():

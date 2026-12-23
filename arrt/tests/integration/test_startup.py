@@ -976,3 +976,31 @@ def test_the_entry_point_bounds_every_decode_by_the_configured_pixel_ceiling(tmp
 
     assert seen_at_serving == [decode_limit(7000) // 2] == [2 * 7000 * 7000]
     assert f"max_side=7000px decode_limit={decode_limit(7000)}px" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        ("0a8727ca5b1e9f0c3d2e4f60718293a4b5c6d7e8", "0a8727ca5b1e9f0c3d2e4f60718293a4b5c6d7e8"),
+        ("  0A8727CA  ", "0a8727ca"),
+        (None, None),
+        ("", None),
+        ("https://example.invalid/not-a-commit", None),
+    ],
+)
+def test_about_says_the_commit_the_image_was_built_with_and_nothing_else(tmp_path, monkeypatch, given, said):
+    """`ARG ARRT_COMMIT` reaches About through the entry point; a value that is not a commit is not recorded."""
+    art_root = tmp_path / "art"
+    _stub_settings(monkeypatch, art_root)
+    if given is None:
+        monkeypatch.delenv(entry_point.BUILD_COMMIT_VARIABLE, raising=False)
+    else:
+        monkeypatch.setenv(entry_point.BUILD_COMMIT_VARIABLE, given)
+    built: list = []
+    monkeypatch.setattr(entry_point, "create_app", lambda services, **kwargs: built.append(services) or object())
+    monkeypatch.setattr(entry_point.uvicorn, "run", lambda app, **kwargs: None)
+
+    entry_point.main()
+
+    (services,) = built
+    assert services.system.about().commit == said

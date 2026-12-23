@@ -34,12 +34,14 @@ import { viewClients } from "./screens/clients.js";
 import { viewCollection } from "./screens/collection.js";
 import { viewDiscover } from "./screens/discover.js";
 import { viewHealth } from "./screens/health.js";
+import { viewLogs } from "./screens/logs.js";
 import { viewReview } from "./screens/review.js";
 import { RUN_POLL_MAX_FAILURES, viewRun } from "./screens/run.js";
 import { viewSearch } from "./screens/search.js";
 import { viewSettings } from "./screens/settings.js";
 import { viewSources } from "./screens/sources.js";
 import { viewSpend } from "./screens/spend.js";
+import { viewTasks } from "./screens/tasks.js";
 import { viewGeneral } from "./screens/general.js";
 import { viewWatches } from "./screens/watches.js";
 import { viewTaste } from "./screens/taste.js";
@@ -155,6 +157,12 @@ const ROUTES = {
   // What was spent, by month, and the calls nobody could price: listed under
   // System beside Status, and reached from the sidebar's budget line and from Status.
   spend: { render: viewSpend, section: "system", page: "Spend" },
+  // Sonarr's and Radarr's System › Tasks: the jobs the server runs on its own,
+  // when each last ran and runs next. Read-only: no job starts from here.
+  tasks: { render: viewTasks, section: "system", page: "Tasks" },
+  // Sonarr's and Radarr's System › Logs, after Tasks as theirs is: the newest
+  // lines since the server started.
+  logs: { render: viewLogs, section: "system", page: "Logs" },
   work: { render: viewWork, detail: true, opensFrom: "collection", title: "Work", thing: "work", returnLabel: "Work", returnFor: ["artist", "theme", "topic", "search"] },
   // Everything a few words find, the library's and Wikidata's (ruling 2), as
   // Sonarr's search results are a page of their own. Reached by Enter in the

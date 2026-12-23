@@ -50,7 +50,7 @@ PAGES = {
     "Activity": ["To review", "Queue", "History"],
     "Wanted": [],
     "Settings": ["Players", "Sources", "Watches", "General", "Taste"],
-    "System": ["Status", "Spend"],
+    "System": ["Status", "Spend", "Tasks", "Logs"],
 }
 
 #: Every sidebar page: its route, and a heading that proves it painted.
@@ -75,6 +75,8 @@ SIDEBAR_PAGES = [
     ("wanted", "Wanted"),
     ("health", "Status"),
     ("spend", "Spend"),
+    ("tasks", "Tasks"),
+    ("logs", "Logs"),
 ]
 
 SECTION_LINKS = "nav.sidebar a.section-link"

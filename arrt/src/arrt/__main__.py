@@ -188,6 +188,9 @@ def _registry(settings: Settings, outbox: Outbox) -> Registry | None:
     )
 
 
+#: Where the image records the commit it was built from (`ARG ARRT_COMMIT` in `arrt/Dockerfile`).
+BUILD_COMMIT_VARIABLE = "ARRT_COMMIT"
+
 #: The one command beside the server: what is queued for Heresay (`arrt.library.heresay.command`).
 HERESAY_COMMAND = "heresay"
 
@@ -472,6 +475,9 @@ def main(argv: Sequence[str] = ()) -> None:
             kept=kept,
             heresay=outbox,
             heresay_sending=(lambda: HERESAY_OFF) if heresay_sender is None else heresay_sender.status,
+            # The image's build argument, for About: a fact about the build,
+            # not a setting, so it is read here rather than by `Settings`.
+            build_commit=os.environ.get(BUILD_COMMIT_VARIABLE),
         )
         # The catalogue file outlives any single version of this code, so rules
         # added since it was written are brought to it here rather than assumed

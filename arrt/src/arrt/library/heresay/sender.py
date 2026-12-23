@@ -67,6 +67,8 @@ from heresay_client import (
 )
 
 from arrt import clock as ambient
+from arrt import periodic
+from arrt.counting import counted
 from arrt.persistence.heresay_outbox import Busy, Item, Kind, Outbox, SearchState, Unusable
 
 log = logging.getLogger(__name__)
@@ -102,6 +104,9 @@ ITEM_CLASS: Final[str] = "caller"
 #: says nothing of the item, and a bug on Heresay's side the client has already
 #: tried once more. The item's key makes a later attempt safe.
 TRY_AGAIN: Final[frozenset[str]] = frozenset({"unreachable", "unexpected_response", "internal"})
+
+#: The sender's key on the task board.
+HERESAY_TASK: Final[str] = "heresay"
 
 #: How long the sender waits when the queue is empty before it looks again.
 IDLE_SECONDS: Final[float] = 30.0
@@ -186,25 +191,56 @@ class Sender:
         self._wait = FIRST_WAIT_SECONDS
         self._readers: dict[tuple[str, str], str] = {}
         self._status = SenderStatus(Sending.STARTING)
+        #: How many items the last pass over the queue sent, for the task board.
+        self._last_sent = 0
 
     def status(self) -> SenderStatus:
         return self._status
 
-    async def run(self) -> None:
-        """Send until cancelled, or until the sender must stop."""
+    async def run(self, *, board: periodic.Board | None = None) -> None:
+        """Send until cancelled, or until the sender must stop, reporting each pass over the queue to `board`.
+
+        The board (`services.tasks`) is a reading for System › Tasks; its
+        reports are guarded (`periodic.Reporter`), so one that raises never
+        stops the sender.
+        """
+        reporter = periodic.Reporter(board, HERESAY_TASK, clock=self._now)
+        reporter.register(
+            title="Heresay sender",
+            schedule=(
+                f"{periodic.every(self._idle)} while nothing waits; after a send that could not go, "
+                f"a wait from {periodic.every(FIRST_WAIT_SECONDS).removeprefix('Every ')} doubling to "
+                f"{periodic.every(LONGEST_WAIT_SECONDS).removeprefix('Every ')}"
+            ),
+            interval_seconds=self._idle,
+            wakes_early=False,
+        )
         try:
             while True:
+                reporter.begun()
                 try:
                     drained = await self.drain()
                 except Exception as exc:  # prawduct:allow prawduct/broad-except -- a dead sender stops telling in silence
                     log.exception("Heresay's sender raised, so it has stopped", extra={"event": "heresay.sender_raised"})
                     self._status = SenderStatus(Sending.STOPPED, f"the sender raised {type(exc).__name__}; see the log")
+                    reporter.ended(periodic.Outcome.FAILED, f"Stopped: {self._status.problem}", next_in_seconds=None)
                     return
                 if drained is Drained.STOPPED:
+                    reporter.ended(periodic.Outcome.FAILED, f"Stopped: {self._status.problem}", next_in_seconds=None)
                     return
-                await self._sleep(self._idle if drained is Drained.EMPTY else self._waited())
+                wait = self._idle if drained is Drained.EMPTY else self._waited()
+                if drained is Drained.EMPTY:
+                    reporter.ended(periodic.Outcome.OK, self._sent_words(), next_in_seconds=wait)
+                else:
+                    reporter.ended(periodic.Outcome.FAILED, f"Waiting: {self._status.problem}", next_in_seconds=wait)
+                await self._sleep(wait)
         finally:
             await self.close()
+
+    def _sent_words(self) -> str:
+        if self._last_sent:
+            return f"Told Heresay {counted(self._last_sent, 'item')}; nothing more waits"
+        return "Nothing waited"
 
     async def close(self) -> None:
         if self._client is not None:
@@ -251,6 +287,7 @@ class Sender:
             self._status = SenderStatus(Sending.WAITING, str(later), retry_at)
             return Drained.WAITING
         finally:
+            self._last_sent = sent
             if sent:
                 log.info("Heresay was told %d item(s)", sent, extra={"event": "heresay.sent", "count": sent})
 

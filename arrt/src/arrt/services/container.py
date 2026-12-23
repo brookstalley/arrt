@@ -89,6 +89,7 @@ from arrt.library.services.unattended import UnattendedAllowance
 from arrt.library.services.watches import WatchService
 from arrt.library.services.wikidata_match import WikidataMatchService
 from arrt.library.sources.loading import SourceRoster
+from arrt.logs import RING, LogRing
 from arrt.persistence.backup import receipt_path
 from arrt.persistence.catalogue import CatalogueStore
 from arrt.persistence.discovery import DiscoveryStore
@@ -100,6 +101,8 @@ from arrt.programming.display import DisplayService, DisplaySettings
 from arrt.programming.feeds import SCHEDULED
 from arrt.programming.store import ProgrammingStore
 from arrt.services.health import HealthService
+from arrt.services.system import SystemService
+from arrt.services.tasks import TaskBoard
 
 log = logging.getLogger(__name__)
 
@@ -305,6 +308,11 @@ class Services:
     #: (`FeedsJob`). Started by the app's lifespan when it is asked to schedule,
     #: as the topic sweep is.
     scheduler: Scheduler
+    #: What each background job last did and does next: the loops report to
+    #: it (`arrt.periodic`), and System › Tasks reads it.
+    tasks: TaskBoard
+    #: About, Logs and Tasks, as System's pages and `art_display` read them.
+    system: SystemService
     #: The clock every service here was built over (`bind`'s `now`), for a
     #: composition across them that needs an instant of its own: the Library's
     #: *Last shown* narrowing (`works_filter.narrowing`).
@@ -364,6 +372,11 @@ class Services:
         #: health line. None states none: most suites have no queue.
         heresay: Outbox | None = None,
         heresay_sending: Callable[[], SenderStatus] = lambda: HERESAY_OFF,
+        #: The lines System › Logs shows: the process's ring, which `logs.configure`
+        #: installs; a suite passes one of its own to read what it logged.
+        log_ring: LogRing = RING,
+        #: The commit the image was built from (`ARRT_COMMIT`), for About; None when the build gave none.
+        build_commit: str | None = None,
         #: The one clock every service built here reads, and the one source of
         #: every identity they mint. A deployment passes neither and gets the
         #: machine's; a suite passes its own, so what one service stamps and
@@ -384,6 +397,7 @@ class Services:
         museum uses.
         """
         catalogue_service = CatalogueService(catalogue, art_root=thumbnails.art_root, now=now, mint_id=mint_id)
+        tasks = TaskBoard()
         kept = kept or KeptAnswers.in_memory()
         # The quality profile reaches discovery for one reason: automatic
         # selection must withhold an instance below its minimum.
@@ -607,6 +621,8 @@ class Services:
                     FeedsJob(display_service),
                 ]
             ),
+            tasks=tasks,
+            system=SystemService(tasks=tasks, ring=log_ring, art_root=thumbnails.art_root, commit=build_commit, now=now),
             now=now,
         )
 

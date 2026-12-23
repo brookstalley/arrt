@@ -19,8 +19,8 @@ import pytest
 from fakes import counted_tokens
 
 from arrt import clock as ambient
-from arrt.persistence import backup
 from arrt.periodic import Outcome
+from arrt.persistence import backup
 from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME, BackupFailed, CatalogueBackup, start_backups
 from arrt.services.tasks import TaskBoard
 

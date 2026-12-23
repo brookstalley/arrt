@@ -46,6 +46,7 @@ from arrt.programming.display import (
     MatMode,
 )
 from arrt.programming.shape import ANY as ANY_SHAPE
+from arrt.services.system import DEFAULT_LOG_LIMIT, LOG_LEVELS, RING_CAPACITY
 from arrt.services.works_filter import SHOWN_PERIODS
 
 _STATUS = Param(
@@ -1759,7 +1760,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="add_wall",
-            description="Record a wall, a place where art hangs, with nothing on it.",
+            description="Record a new, empty wall: a place where art hangs.",
             example="art_display(action='add_wall', name='Living room')",
             params=(_NAME,),
             tips=(
@@ -1800,7 +1801,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="set_mat_mode",
-            description="Choose how a named wall's mat is drawn, or leave it to its Player.",
+            description="Choose how a named wall's mat is drawn, or let its Player.",
             example="art_display(action='set_mat_mode', wall_id='<a wall_id>', mode='full')",
             params=(
                 _WALL_ID,
@@ -1824,7 +1825,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="set_playback",
-            description="Set a named wall's pace, order and the shapes of work it shows.",
+            description="Set a named wall's pace, order and the shapes it shows.",
             example="art_display(action='set_playback', wall_id='<a wall_id>', widest='1:1')",
             params=(
                 _WALL_ID,
@@ -1899,6 +1900,57 @@ ART_DISPLAY: Final = ToolRecord(
             ),
         ),
         Action(
+            name="about",
+            description="Report the server's version, build and uptime.",
+            example="art_display(action='about')",
+            tips=(
+                (
+                    "commit is the one the image was built from, or null when the build recorded none. manifest_schema "
+                    "is what the Player routes serve and plugin_interface what source plugins are offered, each "
+                    "major.minor. art_root is where the Library is kept."
+                ),
+            ),
+        ),
+        Action(
+            name="logs",
+            description="Return recent log lines.",
+            example="art_display(action='logs', level='WARNING', limit=50)",
+            params=(
+                Param(
+                    name="level",
+                    type="string",
+                    description="Only lines at this level or above. Omit for every level.",
+                    choices=LOG_LEVELS,
+                ),
+                Param(
+                    name="limit",
+                    type="integer",
+                    description=f"How many lines to return, 1 to {RING_CAPACITY}; {DEFAULT_LOG_LIMIT} when omitted.",
+                    minimum=1,
+                    maximum=RING_CAPACITY,
+                ),
+            ),
+            tips=(
+                (
+                    f"Only lines since this server started, at most the newest {RING_CAPACITY} of them; the "
+                    "container's own output keeps every one. Each line is as the journal holds it, with every "
+                    "URL's query string cut; fields carries what the line said beyond its columns."
+                ),
+            ),
+        ),
+        Action(
+            name="tasks",
+            description="Report background jobs' last and next runs.",
+            example="art_display(action='tasks')",
+            tips=(
+                (
+                    "Only the jobs this server runs, since it started. last_outcome is ok or failed, and last_detail "
+                    "says what the pass did or why it failed. A job that wakes_early can run before next_due_at, "
+                    "which is then the latest it runs. Nothing here starts a job."
+                ),
+            ),
+        ),
+        Action(
             name="preview",
             description="Show what a theme would put on a named wall. Writes nothing.",
             example="art_display(action='preview', wall_id='<a wall_id>', theme_id='<a theme_id>')",
@@ -1917,7 +1969,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="activate",
-            description="Hang a theme on a named wall in place of what hung there.",
+            description="Hang a theme on a named wall, replacing what hung there.",
             example="art_display(action='activate', theme_id='<a theme_id>', wall_id='<a wall_id>')",
             params=(
                 Param(
@@ -1949,7 +2001,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="hang_selection",
-            description="Hang chosen works on a named wall until something else is hung.",
+            description="Hang chosen works on a named wall until another hang.",
             example="art_display(action='hang_selection', wall_id='<a wall_id>', artwork_ids=['<an artwork_id>'])",
             params=(
                 _WALL_ID,
@@ -1974,7 +2026,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="unhang",
-            description="Take down what hangs on a named wall, leaving it holding nothing.",
+            description="Take down what hangs on a named wall, leaving it empty.",
             example="art_display(action='unhang', wall_id='<a wall_id>')",
             params=(_WALL_ID,),
             tips=(
@@ -1988,7 +2040,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="sync",
-            description="Republish what is hanging on a named wall.",
+            description="Republish what hangs on a named wall.",
             example="art_display(action='sync', wall_id='<a wall_id>')",
             params=(_WALL_ID,),
             tips=(
@@ -2072,7 +2124,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="allow_again",
-            description="Let a work kept off every wall go on walls again.",
+            description="Let a work kept off every wall back on walls.",
             example="art_display(action='allow_again', artwork_id='<an artwork_id>')",
             params=(Param(name="artwork_id", type="string", description="The work to allow again.", required=True),),
             retired=_WORK_ID_IS_ARTWORK_ID,
@@ -2085,7 +2137,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="scenes",
-            description="Return the live scene and the one being assembled.",
+            description="Return the live scene and the draft.",
             example="art_display(action='scenes')",
             tips=(
                 (
@@ -2097,13 +2149,13 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="draft_scene",
-            description="Start assembling a scene, or return the one in progress.",
+            description="Start a draft scene, or return the one in progress.",
             example="art_display(action='draft_scene')",
             tips=("The answer's scene_id is what every other scene action takes. There is one draft at a time.",),
         ),
         Action(
             name="pin_scene",
-            description="Put a work on a named wall in the scene being assembled.",
+            description="Put a work on a named wall in the draft scene.",
             example=(
                 "art_display(action='pin_scene', scene_id='<a scene_id>', wall_id='<a wall_id>', artwork_id='<an artwork_id>')"
             ),
@@ -2131,13 +2183,13 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="unpin_scene",
-            description="Take a named wall out of the scene being assembled.",
+            description="Take a named wall out of the draft scene.",
             example="art_display(action='unpin_scene', scene_id='<a scene_id>', wall_id='<a wall_id>')",
             params=(_SCENE_ID, _WALL_ID),
         ),
         Action(
             name="discard_scene",
-            description="Forget the scene being assembled.",
+            description="Forget the draft scene.",
             example="art_display(action='discard_scene', scene_id='<a scene_id>')",
             params=(_SCENE_ID,),
         ),
@@ -2169,7 +2221,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="release_scene",
-            description="End the live scene; each wall returns to its schedule.",
+            description="End the live scene; walls return to their schedules.",
             example="art_display(action='release_scene', scene_id='<a scene_id>')",
             params=(_SCENE_ID,),
         ),

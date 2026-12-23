@@ -48,6 +48,7 @@ from arrt.http.routes import (
     scenes,
     settings,
     sources,
+    system,
     themes,
     topics,
     walls,
@@ -72,6 +73,7 @@ _RESOURCES = (
     scenes,
     settings,
     sources,
+    system,
     themes,
     topics,
     walls,
@@ -194,6 +196,9 @@ _REGISTRATION_ORDER: tuple[str, ...] = (
     "create_watch",
     "update_watch",
     "delete_watch",
+    "get_about",
+    "get_logs",
+    "get_tasks",
 )
 
 

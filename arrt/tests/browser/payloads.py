@@ -46,6 +46,7 @@ from arrt.http.models import (
     SpendMonthOut,
     SpendOnGetOut,
     SpendOut,
+    TasksOut,
     ThemeDetailOut,
     ThemeOut,
     UnknownCostCallOut,
@@ -54,10 +55,12 @@ from arrt.http.models import (
     WorkPageOut,
 )
 from arrt.http.routes.shapes import source_plugin_out
+from arrt.http.routes.system import about_out, logs_out, task_out
 from arrt.library.services.quality import Fit
 from arrt.library.services.spend import SpendTotal
 from arrt.library.services.spending import cost_tier
 from arrt.library.sources.loading import PluginIdentity, PluginPart, PluginReading, PluginState
+from arrt.periodic import Outcome
 from arrt.persistence.discovery_records import (
     AffinityDerivation,
     AffinitySentiment,
@@ -72,6 +75,8 @@ from arrt.persistence.discovery_records import (
 )
 from arrt.persistence.records import ArtworkStatus, VocabularyKind
 from arrt.services.health import SourceHealth
+from arrt.services.system import About, LogLine, LogsReading
+from arrt.services.tasks import TaskReading
 
 
 def a_catalogue_work(**overrides) -> WorkOut:
@@ -616,3 +621,78 @@ def a_searched_source(
     )
     health = SourceHealth(reading=reading, last_fault_age_seconds=12.0 if faults else None, searches=tally)
     return source_plugin_out(health).model_dump()
+
+
+def an_about(*, commit=None, uptime_seconds=3 * 3600 + 120, art_root="/art") -> dict:
+    """`GET /api/system/about`, through the route's own projection (`about_out`) over the service's `About`."""
+    about = About(
+        version="0.11.0",
+        commit=commit,
+        started_at=datetime(2026, 12, 22, 6, 0, tzinfo=UTC),
+        uptime_seconds=float(uptime_seconds),
+        python_version="3.14.2",
+        manifest_schema="2.0",
+        plugin_interface="1.10",
+        art_root=art_root,
+    )
+    return about_out(about).model_dump(mode="json")
+
+
+def a_log_line(
+    message="Backed up the catalogue", *, level="INFO", logger="arrt.persistence.backup", event=None, fields=None, at=None
+):
+    """One line as `GET /api/system/logs` carries it: the service's `LogLine`, for `a_logs_reading`."""
+    when = at or datetime(2026, 12, 22, 9, 0, tzinfo=UTC)
+    return LogLine(time=when.isoformat(), level=level, logger=logger, event=event, message=message, fields=fields or {})
+
+
+def a_logs_reading(*lines, level=None, limit=200, held=None, capacity=2000, unformatted=0) -> dict:
+    """`GET /api/system/logs`, newest first as given, through the route's own projection (`logs_out`)."""
+    reading = LogsReading(
+        lines=tuple(lines),
+        level=level,
+        limit=limit,
+        held=len(lines) if held is None else held,
+        capacity=capacity,
+        unformatted=unformatted,
+    )
+    return logs_out(reading).model_dump(mode="json")
+
+
+def a_task(
+    task="backup",
+    *,
+    title="Catalogue backup",
+    schedule="Every day, and at start unless a recent backup stands",
+    interval_seconds=86_400.0,
+    wakes_early=False,
+    outcome=None,
+    detail=None,
+    seconds=2.0,
+    running=False,
+    next_due_at=None,
+):
+    """One job as the task board reads it (`TaskReading`), for `a_tasks_reading`.
+
+    With no outcome it has not run a pass; `running` starts one that has not ended.
+    """
+    started = datetime(2026, 12, 22, 8, 0, tzinfo=UTC)
+    ended = None if outcome is None else datetime.fromtimestamp(started.timestamp() + seconds, tz=UTC)
+    return TaskReading(
+        task=task,
+        title=title,
+        schedule=schedule,
+        interval_seconds=interval_seconds,
+        wakes_early=wakes_early,
+        running_since=started if running else None,
+        last_started_at=started if (outcome is not None or running) else None,
+        last_ended_at=ended,
+        last_outcome=None if outcome is None else Outcome(outcome),
+        last_detail=detail,
+        next_due_at=next_due_at,
+    )
+
+
+def a_tasks_reading(*tasks) -> dict:
+    """`GET /api/system/tasks`, through the route's own projection (`task_out`)."""
+    return TasksOut(tasks=[task_out(each) for each in tasks]).model_dump(mode="json")
