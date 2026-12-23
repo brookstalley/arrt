@@ -251,6 +251,36 @@ field asks for it as a change to the package.
     to them (§ The package). `freeze_release.py`, `py.typed`, and `released()`'s
     docstring corrected to say what a copy holds.
 
+- **1.4.0** (backlog wave 2, 2026-12-23; not yet cut: the package's version, the
+  tag and the frozen copy move together, on the owner's word): every change
+  additive, nothing removed, no document's meaning changed, no bounded exception.
+  - `client-heartbeat.v1`: each label output may carry `problem`, 1 to 500
+    characters of text, why the panel cannot be used (§ Transport). Two valid
+    fixtures (`label-panel-that-would-not-open`, `label-panel-with-no-usable-area`)
+    and four invalid ones (`label-output-problem-not-text`, `-null`, `-empty`,
+    `-over-the-bound`). None is `server_must_refuse`: the server drops a problem
+    it cannot read and keeps the rest of the report.
+  - `contract/transport.json`: the client heartbeat's `too_large` row says a
+    report refused for its size is remembered as refused, naming the size, when
+    its token names a Player (§ Transport). The answer is still `413` whatever
+    the token.
+  - `contract/vectors/label-corpus.json`: the `anonymous` record's title is
+    "Untitled", the title a server sends for an untitled work, and two records
+    join it: `wright-panels` (the longest title and the longest stored dimensions
+    the 2024 index holds, as sent) and `multi-line` (a line break inside its
+    commentary). A `_verbatim` map names the records that are, field by field,
+    the label Arrt sends for a named row of that index (§ The manifest's label).
+  - `contract/vectors/schedule.json`: one feed,
+    `dark-hours-across-a-clock-change`, and seven vectors over it (§ Time).
+  - Sentences this file gained, each saying what was already so or what the
+    server newly does, none changing what a Player must do: § The heartbeat (the
+    server ages a report by when it received it), § The manifest's label (new: a
+    title is never empty from Arrt, dimensions are one line, any other text key
+    may carry a line break), § Time (the dark hours are a wall's, read in the
+    household's time zone; a Player that can darken its screen does so in a gap,
+    and one that cannot keeps showing the last slot's work) and § Scenes (a scene
+    is cut at a wall's dark hours).
+
 ### What a Player does at 1.2.0
 
 **Nothing a Player reads, writes or requests must change.** Every document a
@@ -298,6 +328,26 @@ something other than `reported_at` (§ Transport). A Player moving its pin may:
 - replay the corrected `not_an_object` row (`400`, the error shape) in its server
   double; a double answering from 1.2.0's row answers `422`, and both rows say a
   Player reacts as for `400`, so nothing it does changes.
+
+### What a Player does at 1.4.0
+
+**Nothing a Player reads, writes or requests must change.** Every document a
+1.3.0 Player writes is still valid, every document a 1.3.0 server sends still
+is, and no route moved (`contract/tests/test_released.py`). A Player whose suite
+holds every invalid fixture to a stated reason gives one to each of the four new
+client-heartbeat fixtures; none is must-refuse, and its writer simply never sends
+a `problem` that is empty, null, not text or over 500 characters. A Player moving
+its pin to `contract-v1.4.0`:
+
+- may send `problem` on a label output whose panel would not open or has no
+  usable area, in its own words, and leaves the key out when the panel is fine;
+- takes the corpus's new and changed records into its own copy, and so must
+  typeset a line break inside a title, a medium or a commentary as a row break,
+  and must still survive an empty title from a writer other than Arrt;
+- runs the new schedule feed's vectors, which hold a dark gap whose edges keep
+  their local times across a clock change;
+- darkens its screen in a gap if it can, and otherwise keeps showing the last
+  slot's work, as § Time now says in words.
 
 ## Major 1
 
