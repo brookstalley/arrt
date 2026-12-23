@@ -8,9 +8,10 @@ better with one system and round numbers, so this turns the first measurement
 into the units the deployment asks for, at the moment the label's text is set,
 and never writes anything back.
 
-**What it cannot read, it leaves alone.** A string with no measurement this
-recognises comes back unchanged: the source's own words are a better label than
-nothing, and a better one than a guess.
+**What it cannot read, it leaves alone.** A first measurement this does not
+wholly read comes back as the source wrote it: the source's own words are a
+better label than nothing, and a better one than a guess. Only the first part
+comes back, read or not, so no dimensions a label is sent carry a line break.
 """
 
 import math
@@ -64,14 +65,16 @@ def for_label(dimensions: str | None, units: Units) -> str | None:
 
     **A part this does not wholly read is left as the source wrote it**: two
     measurements in one system ("30 cm × 40 cm"), or a figure outside any
-    measurement, would otherwise lose a dimension without saying so.
+    measurement, would otherwise lose a dimension without saying so. The parts
+    after it are dropped as they are after a part that is read, so a line break
+    between two measurements never reaches a label.
     """
     if dimensions is None:
         return None
     first = _first_part(dimensions)
     found = list(_MEASUREMENT.finditer(first))
     if not found or not _wholly_read(first, found):
-        return dimensions
+        return first
     qualifier = first[: found[0].start()].strip()
     measurements = [(match.group("values"), _unit(match.group("unit"))) for match in found]
     target = "in" if units is Units.IMPERIAL else "cm"
@@ -104,11 +107,16 @@ def _wholly_read(part: str, found: list[re.Match[str]]) -> bool:
 
 
 def _first_part(dimensions: str) -> str:
-    """The first measurement's stretch of the string: up to a semicolon or a line break."""
-    for part in re.split(r"[;\n]", dimensions):
-        if part.strip():
-            return part.strip()
-    return dimensions.strip()
+    """The first measurement's stretch of the string: up to a semicolon or a line break.
+
+    Any line break `str.splitlines` knows, not only a line feed: a renderer breaks a
+    row at a carriage return or a line separator too. Empty when no part has text.
+    """
+    for piece in dimensions.split(";"):
+        for part in piece.splitlines():
+            if part.strip():
+                return part.strip()
+    return ""
 
 
 def _unit(spelled: str) -> str:
