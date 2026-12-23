@@ -198,6 +198,18 @@ class Finder(Protocol):
     as when no source can be asked, instead of being recorded as held by nobody.
     An attribute rather than a member of this protocol, so a finder written
     before it needs no change.
+
+    **A finder that reads a holder's page of an artist's works says so with a
+    method `list_works(page, artist)`** (interface 1.10), optional for the same
+    reason. Arrt asks it only of the plugin whose `claims` takes the page, and
+    only for a page a run's search cited that phase 1 named as an artist's page
+    at a gallery whose excerpt named no works. It answers the `FoundImage`s the
+    page shows for that artist, in the holder's own words, as `find_images`
+    answers, or raises `ImageSearchFailure` when the page could not be read.
+    Arrt takes at most `LISTED_WORKS_PER_GALLERY` of them, in the page's order,
+    and proposes each by its title and artist; phase 2 then searches for it as
+    for any proposed work, with the page among the query's `pages`. A finder
+    without the method, as every one written for 1.9 is, is never asked.
     """
 
     @property

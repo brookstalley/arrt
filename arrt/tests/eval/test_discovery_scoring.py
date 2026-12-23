@@ -316,11 +316,15 @@ def test_the_plan_runs_the_default_three_times_and_each_candidate_once_per_inten
 
 
 def test_a_runs_bound_is_the_products_estimate_at_the_models_price_and_is_above_a_measured_run():
-    # A real phase-1 run on the default model billed about $0.0016 on the pinned
-    # engine (`openrouter-api-findings.md` § What one real phase-1 run actually costs).
-    assert run_bound_usd(DEFAULT_DISCOVERY_MODEL) > Decimal("0.0016")
+    # A real phase-1 run on the default model billed about $0.0060 on the pinned
+    # engine (`openrouter-api-findings.md` § What the discovery run found).
+    assert run_bound_usd(DEFAULT_DISCOVERY_MODEL) > Decimal("0.0060")
     assert run_bound_usd("google/gemini-3.8-flash") > run_bound_usd(DEFAULT_DISCOVERY_MODEL)
-    assert plan_bound_usd(plan(CANDIDATES)) < Decimal(5), "the whole plan's bound is what the owner was quoted"
+    # $9.26 at the pinned engine's fee as measured on 2026-12-22 ($0.005 a
+    # search); the run of that day was quoted $3.18, at the $0.001 recorded then.
+    # The bound is what an owner ordering the plan is quoted, so a change to it is
+    # one they hear of.
+    assert Decimal(9) < plan_bound_usd(plan(CANDIDATES)) < Decimal(10), "the whole plan's bound is what the owner is quoted"
 
 
 def test_a_model_with_no_recorded_price_is_refused_before_anything_is_sent():
