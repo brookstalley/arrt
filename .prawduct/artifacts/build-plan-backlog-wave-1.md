@@ -398,5 +398,8 @@ Each is the coordinator's or a builder's, not an owner's ruling, unless it says 
   seam `test_persistence_boundary.py` holds; the first whole run of the fixes caught it. `transport.py` now raises
   `SourceUnreachable` and `BodyUndecodable`, declared beside `HttpRefused`, and `direct.py` matches only what an
   opener promises. The guard's list of modules that may reach the network is unchanged.
+- **The owner ordered the paid runs** (2026-12-22, `owner-rulings.md`), so the harness did not ship unrun as
+  § Goals says. The discovery run is measured and written into `openrouter-api-findings.md`; it changes no default.
+  The mat run was interrupted, so #170 stays open for that half and the change record does not close it.
 - **The mat tool writes its record a choice at a time** (2026-12-23). The first paid mat-model run was interrupted
   after three of six models and kept nothing, because the record was written after the last choice.

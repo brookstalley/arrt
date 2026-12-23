@@ -978,12 +978,13 @@ a claim that caching is unavailable on OpenRouter. And nothing here is about the
 surface above the wire: whether a commit card transforms in place, whether a
 failed turn is visibly retryable, is outside what this probe can settle.
 
-## Re-measuring the discovery and mat models: the harness (built 2026-12-22, not yet run)
+## Re-measuring the discovery and mat models (harness built and discovery run 2026-12-22)
 
 The discovery default was chosen in April and the mat default on 2026-08-03
-(above); candidates the owner listed on 2026-10-02 have not been measured. The
-harness that measures them is built, and **no paid call has been made with it**:
-the run is the owner's to order, and its results go in this section when it is.
+(above); the owner listed newer candidates on 2026-10-02. The harness below
+measures them. The owner ordered its runs on 2026-12-22: the discovery run is
+measured (§ What the discovery run found), and **the mat run has no result
+yet** (§ The mat run was interrupted).
 
 **Discovery** (`arrt/tests/eval/discovery.py`, run by
 `test_discovery_models.py`, marker `llm_eval`). Nineteen intents drawn from the
@@ -1039,6 +1040,67 @@ calls (the floor's retry) at the full 8,000-token reservation: about **$10 for
 five models, 41 masters and two rounds**, against an expected spend under $1
 (the default measured $0.00006 a call). An amount of $2 authorised ends the run
 early only if its spend nears $2.
+
+### What the discovery run found (measured 2026-12-22)
+
+152 runs, 22:01 to 23:12 UTC, for **$1.24** against a bound of $3.18; no run
+cost more than its bound, and Wikidata answered every lookup. The records are
+one JSON line a run, kept outside the repository by whoever ran it; the figures
+below are sums over those lines. "Passed" is the test's verdict: the run
+finished, cited one of its rows' holders and proposed one of its rows' works.
+"Found" counts the rows' works proposed, of 40 a pass over the 19 intents.
+"Unsupported" is `source_found: true` on a proposal no citation names, under
+the strict reading above.
+
+| Model | Runs | Passed | Cut off | Found | Proposals resolved | Unsupported claims | Cost a run |
+|---|---|---|---|---|---|---|---|
+| `deepseek/deepseek-v4-flash`, first pass | 19 | 9 | 1 | 13 | 48 of 134 | 41 of 133 (31%) | $0.0061 |
+| the same, second pass | 19 | 12 | 1 | 18 | 60 of 124 | 26 of 124 (21%) | $0.0060 |
+| the same, third pass | 19 | 9 | 1 | 12 | 39 of 110 | 25 of 100 (25%) | $0.0060 |
+| `deepseek/deepseek-v4.1-flash` | 19 | 10 | 3 | 13 | 69 of 165 | 54 of 165 (33%) | $0.0078 |
+| `qwen/qwen3.8-flash` | 19 | 4 | 13 | 5 | 9 of 22 | 4 of 22 (18%) | $0.0095 |
+| `google/gemini-3.8-flash` | 19 | 13 | 0 | 19 | 65 of 121 | 28 of 119 (24%) | $0.0150 |
+| `google/gemini-3.5-flash-lite` | 19 | 12 | 0 | 17 | 41 of 74 | 11 of 74 (15%) | $0.0084 |
+| `openai/gpt-6-luna` | 19 | 9 | 0 | 15 | 54 of 117 | 27 of 117 (23%) | $0.0065 |
+
+- **The default's own three passes are the yardstick, and they differ by as
+  much as the candidates do.** It passed 9, 12 and 9 of 19 and found 13, 18 and
+  12 of 40. Every candidate but `qwen/qwen3.8-flash` falls inside that range or
+  one above it, on one pass each, so this run shows no candidate finding more
+  than the default does. A candidate's three-pass spread would be needed to say
+  so, and was not bought.
+- **The intent decides more than the model.** Six intents passed for no model
+  on any pass and three passed for every model on every pass. A comparison of
+  models is read from the ten in between.
+- **A cut-off answer is the difference that showed.** "Cut off" is a phase-1
+  answer that stopped on `length`, empty or with its JSON unclosed, which fails
+  the run. The default did it once in each pass, `deepseek-v4.1-flash` three
+  times in 19, and `qwen3.8-flash` 13 times in 19, which rules it out. The two
+  Gemini models and `gpt-6-luna` never did. The drift probes of the same day
+  (§ Re-verification) met the same fault on the default, which #150 tracks.
+- **`source_found` over-claims on every model.** Between 15% and 33% of the
+  claims that a source names the work have no citation naming both the work and
+  its artist. The default's three passes put it at 21% to 31%; only
+  `gemini-3.5-flash-lite`, at 15%, sits below that range. The reading is strict
+  and a looser one would lower every figure, but none of these is a rate at
+  which the model's word should set the review screen's confirmed badge.
+  Deriving the badge from this check is filed as its own item. A model almost
+  never says false: 4 true negatives and 9 false negatives in 867 claims,
+  so the field carries nearly no information as the models set it.
+- **Nearly every proposal the registry dates falls in the period asked for**:
+  311 inside and 5 outside across all runs.
+
+**No default changes on this evidence.** The candidates that never cut an
+answer off cost 8% to 150% more a run than the default and did not find more
+than its best pass.
+
+### The mat run was interrupted
+
+The mat run of 2026-12-22 (six models, 40 paired masters, two rounds, held to
+$1.80) was interrupted during its fourth model, and the tool then wrote its
+record only after the last choice, so nothing of it was kept. The tool now
+writes each choice as it is made. The mat default is still the one measured on
+2026-08-03, and #170 stays open for this half.
 
 ## Re-verification
 

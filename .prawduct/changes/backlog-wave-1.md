@@ -4,7 +4,7 @@ type: fix
 scope: backlog-wave-1
 date: 2026-12-22
 title: Backlog wave 1, twenty-seven items that depended on nothing else
-closes: [brookstalley/arrt#48, brookstalley/arrt#65, brookstalley/arrt#68, brookstalley/arrt#70, brookstalley/arrt#79, brookstalley/arrt#80, brookstalley/arrt#119, brookstalley/arrt#170, brookstalley/arrt#180, brookstalley/arrt#199, brookstalley/arrt#202, brookstalley/arrt#215, brookstalley/arrt#244, brookstalley/arrt#249, brookstalley/arrt#255, brookstalley/arrt#257, brookstalley/arrt#259, brookstalley/arrt#263, brookstalley/arrt#268, brookstalley/arrt#299, brookstalley/arrt#300, brookstalley/arrt#301, brookstalley/arrt#308, brookstalley/arrt#318, brookstalley/arrt#438, brookstalley/arrt#459]
+closes: [brookstalley/arrt#48, brookstalley/arrt#65, brookstalley/arrt#68, brookstalley/arrt#70, brookstalley/arrt#79, brookstalley/arrt#80, brookstalley/arrt#119, brookstalley/arrt#180, brookstalley/arrt#199, brookstalley/arrt#202, brookstalley/arrt#215, brookstalley/arrt#244, brookstalley/arrt#249, brookstalley/arrt#255, brookstalley/arrt#257, brookstalley/arrt#259, brookstalley/arrt#263, brookstalley/arrt#268, brookstalley/arrt#299, brookstalley/arrt#300, brookstalley/arrt#301, brookstalley/arrt#308, brookstalley/arrt#318, brookstalley/arrt#438, brookstalley/arrt#459]
 ---
 Built by eleven delegates, one per chunk of `build-plan-backlog-wave-1.md`, and integrated by the coordinator.
 
@@ -34,7 +34,9 @@ Built by eleven delegates, one per chunk of `build-plan-backlog-wave-1.md`, and 
   and leaves no scratch behind. The drift jobs retry a probe once for a transport fault and name it unreachable,
   and a refused Art Institute probe prints the refusing body; #110 stays open for the cause.
 - **Measurement harness (#170, #300).** Discovery models, `source_found` honesty and mat models are scored by a
-  harness that refuses to spend unless told how much.
+  harness that refuses to spend unless told how much. The discovery run is measured and in
+  `openrouter-api-findings.md`: no candidate found more than the default, and every model says a source names a
+  work more often than its citations do. The mat run was interrupted, so #170 stays open for it.
 - **Records (#308).** History events are kept, none pruned, and `data-model.md` says so.
 
 ## Consumer note
