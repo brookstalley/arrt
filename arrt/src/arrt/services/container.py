@@ -24,6 +24,7 @@ from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from typing import Final, Protocol, TypedDict
+from zoneinfo import ZoneInfo
 
 # Module scope, and the three `_default_*` helpers below used to import this at
 # function scope instead, explained as breaking a cycle: "config reads this
@@ -76,7 +77,7 @@ from arrt.library.services.registry_works import RegistryWorkService
 from arrt.library.services.review import ReviewService
 from arrt.library.services.runner import DiscoveryRunner, DiscoverySettings
 from arrt.library.services.scheduler import PassResult, Scheduler, WatchJob
-from arrt.library.services.settings import LABEL_UNITS, Limits, SettingsService
+from arrt.library.services.settings import LABEL_UNITS, TIME_ZONE, Limits, SettingsService
 from arrt.library.services.sightings import SightingService
 from arrt.library.services.spend import SpendService
 from arrt.library.services.spending import BudgetService
@@ -174,6 +175,11 @@ class FeedsJob:
         done = self._display.reconcile(cause=SCHEDULED)
         self._since = 1
         return PassResult(due=done.walls, started=len(done.republished), refused=len(done.refused))
+
+
+def _zone_named(name: str) -> ZoneInfo | None:
+    """The household's zone from `TIME_ZONE`'s value, None while it is empty: the setting checked it names a zone."""
+    return ZoneInfo(name) if name else None
 
 
 class _RunnerOptions(TypedDict, total=False):
@@ -418,7 +424,18 @@ class Services:
         )
         # The same open file passed as Programming's store: one object serves
         # both protocols until Programming's tables get a file of their own.
-        display_service = DisplayService(catalogue, library, display_settings, now=now, mint_id=mint_id)
+        # The household's time zone reaches Programming as a callable, as the
+        # label units reach the facade: read at each build, so a zone set in
+        # Settings reaches a wall's next feed without a restart, and never an
+        # import of the Library's settings from Programming.
+        display_service = DisplayService(
+            catalogue,
+            library,
+            display_settings,
+            now=now,
+            mint_id=mint_id,
+            time_zone=lambda: _zone_named(settings.value(TIME_ZONE)),
+        )
         # Programming hears the Library's changes here, where both are composed,
         # rather than subscribing itself: the subscription is wiring, and a
         # service that wired itself could not be built for a test without it.

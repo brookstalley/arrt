@@ -71,6 +71,7 @@ RECORDED: tuple[tuple[str, str, str, str | None], ...] = (
     ("POST", "/api/works/{artwork_id}/mat", "set_work_mat", "WorkMatOut"),
     ("PUT", "/api/walls/{wall_id}/mat", "set_mat_mode", "WallOut"),
     ("PUT", "/api/walls/{wall_id}/playback", "set_playback", "WallOut"),
+    ("PUT", "/api/walls/{wall_id}/dark-hours", "set_dark_hours", "WallOut"),
     ("POST", "/api/walls/{wall_id}/labels", "add_label", "LabelAssignmentOut"),
     ("DELETE", "/api/walls/{wall_id}/labels/{label_id}", "remove_label", "WallOut"),
     ("DELETE", "/api/walls/{wall_id}/client", "unassign_wall", "WallOut"),

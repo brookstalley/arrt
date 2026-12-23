@@ -20,7 +20,8 @@ And the publisher's two promises:
 - **One instant per act**: a step, its schedule and every wall's scene layer
   are decided for one reading of the clock.
 - **A neighbour that cannot be rebuilt is one the wall republished steps aside
-  from**, whether it was refused before the wall was built, after, or at staging.
+  from**, whether it was refused before the wall was built, after, or at staging,
+  and whether by a refusal or by an error nothing expected.
 """
 
 import json
@@ -423,6 +424,84 @@ def test_a_neighbour_at_the_walls_pace_that_cannot_be_rebuilt_is_stepped_aside_f
     assert feed(study).slots == before
     said = [r for r in caplog.records if "Study" in r.getMessage() and "could not be rebuilt" in r.getMessage()]
     assert len(said) == 1, "the study's refusal was said once per run of the pass, not once"
+    assert _overlaps_after(feed(wall_id), feed(study), _now()) == []
+
+
+@pytest.mark.parametrize("pace", ["slower, so built before the hall", "the hall's, so built after it"])
+def test_a_neighbour_whose_rebuild_fails_unexpectedly_costs_the_act_nothing_and_is_said_as_an_error(
+    display, themed, ready_work, wall_id, wall_settings, feed, monkeypatch, caplog, pace
+):
+    """Not a refusal but a defect in the study's rebuild: the hall's hang is still done, and the study keeps its feed.
+
+    The study is refused as a refusal refuses it, from either side of the hall
+    in the pass, and the error is said once, at ERROR, with the study's id.
+    """
+    x, y = ready_work("X"), ready_work("Y")
+    study = display.add_wall(name="Study").id
+    themed(study, works=[x, y], name="Study's", interval=2 * HOUR if pace.startswith("slower") else HOUR)
+    _age(wall_settings, study, by=timedelta(seconds=97))
+    before = feed(study).slots
+    hall = display.add_theme(name="Hall's")
+    for position, work in enumerate([x, y]):
+        display.add_to_theme(theme_id=hall.id, artwork_id=work.id, position=position)
+    display.set_playback(wall_id, rotation_interval_seconds=HOUR, shuffle=False)
+    built = display._feeds.build_manifest
+
+    def failing(wall, theme_id=None):
+        if wall == study:
+            raise KeyError("a defect in the study's rebuild")
+        return built(wall, theme_id)
+
+    monkeypatch.setattr(display._feeds, "build_manifest", failing)
+    with caplog.at_level(logging.WARNING, logger="arrt.programming.display"):
+        display.activate_theme(hall.id, wall_id=wall_id)
+
+    assert feed(wall_id).playlist_id == hall.id
+    assert feed(study).slots == before
+    failed = [r for r in caplog.records if getattr(r, "event", None) == "household.neighbour_failed"]
+    assert [(r.levelno, r.wall_id) for r in failed] == [(logging.ERROR, study)]
+    assert failed[0].exc_info is not None
+    assert isinstance(failed[0].exc_info[1], KeyError)
+    assert _overlaps_after(feed(wall_id), feed(study), _now()) == []
+
+
+def test_a_neighbour_whose_feed_alone_cannot_be_staged_keeps_its_feed_and_the_hall_steps_aside_from_it(
+    display, themed, ready_work, wall_id, wall_settings, feed, monkeypatch, caplog
+):
+    """The study is rebuilt, and refused only when its feed is staged, for a refusal that is not its size.
+
+    The case the bound's test leaves: a refusal at staging other than
+    `FeedTooLarge` (its scene's works cannot be asked about) is a neighbour
+    refused as any other is.
+    """
+    x, y, z = ready_work("X"), ready_work("Y"), ready_work("Z")
+    study = display.add_wall(name="Study").id
+    themed(study, works=[x, y], name="Study's", interval=HOUR // 2)
+    _age(wall_settings, study, by=timedelta(seconds=97))
+    study_before = wall_settings.manifest_v2_path(study).read_bytes()
+    hall = display.add_theme(name="Hall's")
+    for position, work in enumerate([x, y, z]):
+        display.add_to_theme(theme_id=hall.id, artwork_id=work.id, position=position)
+    display.set_playback(wall_id, rotation_interval_seconds=HOUR, shuffle=False)
+    staged = display._feeds._publish_feed
+    rebuilt: list[str] = []
+
+    def refusing(wall, **keywords):
+        if wall == study:
+            rebuilt.append(wall)
+            raise ServiceError("the study's scene's works cannot be asked about")
+        return staged(wall, **keywords)
+
+    monkeypatch.setattr(display._feeds, "_publish_feed", refusing)
+    with caplog.at_level(logging.WARNING, logger="arrt.programming.display"):
+        display.activate_theme(hall.id, wall_id=wall_id)
+
+    assert rebuilt, "the study was never staged, so no refusal at staging was reached"
+    assert feed(wall_id).playlist_id == hall.id
+    assert wall_settings.manifest_v2_path(study).read_bytes() == study_before
+    said = [r for r in caplog.records if "Study" in r.getMessage() and "could not be rebuilt" in r.getMessage()]
+    assert len(said) == 1
+    assert "cannot be asked about" in said[0].getMessage()
     assert _overlaps_after(feed(wall_id), feed(study), _now()) == []
 
 

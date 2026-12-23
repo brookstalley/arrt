@@ -864,6 +864,13 @@ class Wall:
     #: The widest shape this wall shows, as width over height, or None for no
     #: limit. A portrait wall showing "nothing wider than 1:1" holds 1.0 here.
     max_aspect_ratio: float | None = None
+    #: The wall's dark hours, each `HH:MM` in the household's local time
+    #: (`TIME_ZONE`), or both None for a wall lit all day. Both or neither, and
+    #: never equal; a start after its end crosses midnight. The curator's choice
+    #: for the room, like its pace: its feed leaves each night's span with no
+    #: slot (`programming/schedule.py`, `DarkHours`).
+    dark_from: str | None = None
+    dark_until: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

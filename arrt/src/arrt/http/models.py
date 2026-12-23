@@ -1107,6 +1107,24 @@ class WallOut(BaseModel):
     #: when it can be read or none was written. A wall made `silent` by an
     #: unreadable report is told apart from one never reported for by this.
     report_problem: str | None = None
+    #: The wall's dark hours, or null for a wall lit all day.
+    dark_hours: DarkHoursOut | None = None
+    #: While the wall's published feed has it dark by schedule now, the instant
+    #: it is lit again (RFC 3339); null otherwise. The server's reading of its own
+    #: feed, apart from `display_state`'s `dark`, which is the screen's report.
+    dark_by_schedule_until: str | None = None
+
+
+class DarkHoursOut(BaseModel):
+    """A wall's dark hours: local times of day, the zone they are read in, and whether its feed honours them."""
+
+    #: `HH:MM`, local; a start after its end crosses midnight.
+    dark_from: str
+    dark_until: str
+    #: The household's time zone (`TIME_ZONE`), an IANA name, or null while none is set.
+    time_zone: str | None
+    #: Why the wall's feed does not leave these hours dark, or null while it does.
+    not_applied: str | None = None
 
 
 class LastShownOut(BaseModel):
@@ -2520,6 +2538,17 @@ class SetPlayback(BaseModel):
     shuffle: bool | None = None
     tallest: str | None = None
     widest: str | None = None
+
+
+class SetDarkHours(BaseModel):
+    """A wall's daily dark hours, each `HH:MM` in the household's local time, or both null to light it all day.
+
+    Both or neither, and never equal; a start after its end crosses midnight.
+    Refused while the household has no time zone (`TIME_ZONE`), except to clear.
+    """
+
+    dark_from: str | None
+    dark_until: str | None
 
 
 class AssignDisplay(BaseModel):

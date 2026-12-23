@@ -1759,6 +1759,18 @@ def _set_playback(services: Services, arguments: Mapping[str, Any]) -> dict[str,
     return ok(wall=_wall_fields(services, wall))
 
 
+def _set_dark_hours(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    # A word rather than null for "light it all day", for the reason `_set_playback` gives.
+    times = {name: arguments.get(name) for name in ("dark_from", "dark_until")}
+    if arguments.get("clear"):
+        if any(value is not None for value in times.values()):
+            raise ServiceError("Give dark_from and dark_until, or clear=true, not both.")
+    elif any(value is None for value in times.values()):
+        raise ServiceError("Give both dark_from and dark_until as HH:MM, or clear=true to light the wall all day.")
+    wall = services.display.set_dark_hours(arguments["wall_id"], dark_from=times["dark_from"], dark_until=times["dark_until"])
+    return ok(wall=_wall_fields(services, wall))
+
+
 def _list_clients(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
     """Every Player, from one reading taken now (`ClientService.read_clients`), as `GET /api/clients` is."""
     reading = services.clients.read_clients()
@@ -2364,6 +2376,7 @@ BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
     ("art_display", "delete_wall"): _delete_wall,
     ("art_display", "set_mat_mode"): _set_mat_mode,
     ("art_display", "set_playback"): _set_playback,
+    ("art_display", "set_dark_hours"): _set_dark_hours,
     ("art_display", "status"): _wall_status,
     ("art_display", "preview"): _preview,
     ("art_display", "sync"): _sync,
@@ -2585,6 +2598,7 @@ def _wall_fields(
         "widest": None if wall.max_aspect_ratio is None else shape.spoken(wall.max_aspect_ratio),
         "shapes": shape.described(wall.min_aspect_ratio, wall.max_aspect_ratio) or None,
         **_size_fields(services.display.judge_sizes_of(wall) if sizes is None else sizes),
+        "dark_hours": _dark_hours_fields(services, wall),
         "display": None if placement.display is None else _display_fields(placement.display, survey),
         "labels": [
             {
@@ -2672,6 +2686,21 @@ def _wall_view_fields(services: Services, view: WallView, now: WallsNow) -> dict
         "waiting_for": _wall_wait_fields(now.waiting.get(view.wall.id)),
         # Why its last report cannot be read, from the read its state is; null when it can.
         "report_problem": now.report_problems.get(view.wall.id),
+        # When it is lit again, while its feed has it dark by schedule now; null otherwise.
+        "dark_by_schedule_until": None if view.dark_until is None else _moment(view.dark_until),
+    }
+
+
+def _dark_hours_fields(services: Services, wall: Wall) -> dict[str, Any] | None:
+    """A wall's dark hours, in `DarkHoursOut`'s shape, or None for a wall lit all day."""
+    reading = services.display.dark_hours_of(wall)
+    if reading is None:
+        return None
+    return {
+        "dark_from": reading.dark_from,
+        "dark_until": reading.dark_until,
+        "time_zone": reading.time_zone,
+        "not_applied": reading.not_applied,
     }
 
 

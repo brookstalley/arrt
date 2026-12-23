@@ -58,13 +58,23 @@ schedule would not: each wall is built looking no further ahead than the slot
 now on the walls still to come, so it can take a work a wall built after it
 needed, and that wall's clash is named. Ruling that out needs the walls'
 schedules searched together, not built one at a time.
+
+**A wall's dark hours are gaps** (`DarkHours`). The one local time a schedule
+keeps: each night's span is placed at its local times in the household's zone on
+that night, so the night the clocks go back it is an hour longer and the night
+they go forward an hour shorter, and a Player, which keeps no zone, is given
+instants. A slot that would run into a span ends at its start, and the cycle
+carries on after it with the next work, never the one cut short. `Keep` keeps
+nothing while the wall is dark, and a kept slot runs no further than the next
+dark start. A scene is cut by the same spans (`DarkHours.lit`).
 """
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Collection, Mapping, MutableSequence, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Final
+from zoneinfo import ZoneInfo
 
 from arrt import clock as ambient
 
@@ -89,6 +99,99 @@ class Slot:
 
     def overlaps(self, start: datetime, until: datetime) -> bool:
         return self.start < until and start < self.until
+
+
+@dataclass(frozen=True, slots=True)
+class DarkHours:
+    """A wall's daily dark span, in the household's local time: dark from `starts`, lit again at `ends`.
+
+    A start after its end crosses midnight (21:00 to 07:00). The two are never
+    equal: the service refuses that, since it says neither "always dark" nor
+    "never" plainly.
+    """
+
+    starts: time
+    ends: time
+    zone: ZoneInfo
+
+    def spans(self, start: datetime, until: datetime) -> tuple[tuple[datetime, datetime], ...]:
+        """Every dark span reaching into [start, until), as absolute instants in UTC, in order.
+
+        **Each night's edges are read in the zone on that night's own dates**,
+        so a night the clocks change on is an hour longer or shorter than the
+        others, with both its local edges right. An edge is the first instant
+        whose local time on its date is that time or later (`_first_instant_at`):
+        where the clocks go back over it, its first occurrence; where they go
+        forward past it, the moment they do. A night whose two edges meet (dark
+        02:00 to 02:30 on the night the clocks skip both) has no dark span.
+        """
+        found: list[tuple[datetime, datetime]] = []
+        crosses_midnight = self.starts > self.ends
+        # A day either side: a span begun the evening before `start` in local
+        # time reaches into it, and local dates run up to a day from UTC's.
+        day = start.astimezone(self.zone).date() - timedelta(days=1)
+        last = until.astimezone(self.zone).date()
+        while day <= last:
+            begins = _first_instant_at(datetime.combine(day, self.starts), self.zone)
+            morning = day + timedelta(days=1) if crosses_midnight else day
+            ends = _first_instant_at(datetime.combine(morning, self.ends), self.zone)
+            if begins < ends and begins < until and start < ends:
+                found.append((begins, ends))
+            day += timedelta(days=1)
+        return tuple(found)
+
+    def dark_at(self, instant: datetime) -> tuple[datetime, datetime] | None:
+        """The dark span covering `instant`, or None while the wall is lit then."""
+        return next((span for span in self.spans(instant, instant + _INSTANT) if span[0] <= instant < span[1]), None)
+
+    def lit(self, start: datetime, until: datetime | None, *, after: datetime) -> tuple[datetime, datetime | None] | None:
+        """The first stretch of [start, until) outside the dark hours that is not over by `after`, or None.
+
+        What a scene on this wall is cut to (`player-contract.md` § Scenes): it
+        begins where the span begins, or where the dark hours covering that end,
+        and ends at the next dark start or at its own end, whichever is sooner.
+        An open end (a held scene) always meets a dark start within a day. The
+        stretch is the one under way at `after`, or the next, so a feed built
+        on the second evening of a held scene carries that evening's, never the
+        first's.
+        """
+        at = start
+        while until is None or at < until:
+            dark = self.dark_at(at)
+            if dark is not None:
+                at = dark[1]
+                continue
+            following = self.spans(at, at + timedelta(days=2))
+            next_dark = next((begins for begins, _ in following if begins > at), None)
+            ends = next_dark if until is None else min(until, next_dark) if next_dark is not None else until
+            if ends is None or ends > after:
+                return (at, ends)
+            at = ends
+        return None
+
+
+def _first_instant_at(local: datetime, zone: ZoneInfo) -> datetime:
+    """The first instant whose local time in `zone` is `local` or later, in UTC.
+
+    A local time the clocks pass once is that instant; one they pass twice (they
+    go back) is its first, which is what `fold=0` reads. One they never show
+    (they go forward past it) is the moment they go forward: the instant the
+    zone's two readings of it bracket, found by halving, since the database
+    says when a transition is only through the offsets either side of it.
+    """
+    first = local.replace(tzinfo=zone, fold=0).astimezone(UTC)
+    if first.astimezone(zone).replace(tzinfo=None) == local:
+        return first
+    # Skipped: `fold=1` reads it by the offset after the change, an instant
+    # before the clocks go forward; `fold=0`, by the one before, an instant after.
+    lo, hi = local.replace(tzinfo=zone, fold=1).astimezone(UTC), first
+    while hi - lo > _INSTANT:
+        mid = lo + (hi - lo) / 2
+        if mid.astimezone(zone).replace(tzinfo=None) >= local:
+            hi = mid
+        else:
+            lo = mid
+    return hi.replace(microsecond=0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +246,7 @@ def build(
     also_showable: Collection[str] = (),
     movable: Collection[str] = (),
     align_to: Sequence[datetime] = (),
+    dark: DarkHours | None = None,
 ) -> Schedule:
     """One wall's schedule from `now` (or from the kept slot) to the end of the horizon.
 
@@ -165,15 +269,15 @@ def build(
     The last slot ends at the horizon even when that cuts it short: every slot
     must lie inside the horizon (`player-contract.md` § Rules a schema cannot
     state), and a replayed horizon starts again from its first slot anyway.
+
+    **`dark` is the wall's dark hours**, and each night's span is left with no
+    slot: a slot that would run into one ends at its start, and the cycle
+    carries on at its end, from the work after the last one shown, so a
+    morning does not always open on the same work. `Keep` keeps nothing while
+    the wall is dark, and a kept slot is cut at the next dark start. A work a
+    `StartFresh` names while the wall is dark goes up when it is lit again.
     """
-    if slot_seconds <= 0:
-        raise ValueError(f"A slot must last a positive number of seconds, not {slot_seconds}.")
-    if now.tzinfo is None:
-        raise ValueError("The schedule's instants are absolute, so now must carry a time zone.")
-    if len(set(work_ids)) != len(work_ids):
-        # A theme holds a work once (its memberships' key), so a repeat here is a
-        # caller's bug, and a cycle built from it would show that work twice a turn.
-        raise ValueError("A wall's works are each named once.")
+    _refuse_a_callers_bug(work_ids, slot_seconds, now)
     # Whole seconds: the document is compared by its bytes, and microseconds would
     # make two builds of the same schedule differ.
     now = now.replace(microsecond=0)
@@ -188,9 +292,11 @@ def build(
 
     slots: list[Slot] = []
     clashes: list[Clash] = []
-    kept = _kept(published.get(wall_id, ()), now, {*work_ids, *also_showable}) if isinstance(start, Keep) else None
+    kept = None
+    if isinstance(start, Keep):
+        kept = _kept_now(published.get(wall_id, ()), now, {*work_ids, *also_showable}, dark)
     if kept is not None:
-        kept = _lengthened(kept, align_to, length, busy)
+        kept = _cut_at_dark(_lengthened(kept, align_to, length, busy), dark)
         horizon_from = kept.start
         slots.append(kept)
         # Checked again, not trusted: the other walls may have been rebuilt since
@@ -199,22 +305,25 @@ def build(
     else:
         horizon_from = now
     horizon_until = horizon_from + HORIZON
+    lit = _Lit(() if dark is None else dark.spans(horizon_from, horizon_until))
 
     order = _Order(work_ids, shuffle=shuffle, seed=seed)
     if kept is not None:
         order.after(kept.work_id)
     elif isinstance(start, StartFresh) and start.first_work_id is not None:
         first = start.first_work_id
-        until = min(now + length, horizon_until)
-        slots.append(Slot(first, now, until))
-        clashes.extend(busy.clashes(first, now, until))
+        # A night's span is under a day, so the wall is lit again inside the horizon.
+        begins = lit.from_(now)
+        until = min(begins + length, horizon_until, lit.next_dark(begins))
+        slots.append(Slot(first, begins, until))
+        clashes.extend(busy.clashes(first, begins, until))
         order.after(first)
 
     cursor = slots[-1].until if slots else horizon_from
     if not work_ids:
         return Schedule(horizon_from, horizon_until, tuple(slots), tuple(clashes))
-    while cursor < horizon_until:
-        until = min(cursor + length, horizon_until)
+    while (cursor := lit.from_(cursor)) < horizon_until:
+        until = min(cursor + length, horizon_until, lit.next_dark(cursor))
 
         # The slot's bounds are bound as defaults, now: the loop moves both on. A `def`
         # rather than a lambda only so the defaults can be annotated, which mypy
@@ -227,6 +336,18 @@ def build(
         clashes.extend(busy.clashes(work_id, cursor, until))
         cursor = until
     return Schedule(horizon_from, horizon_until, tuple(slots), tuple(clashes))
+
+
+def _refuse_a_callers_bug(work_ids: Sequence[str], slot_seconds: int, now: datetime) -> None:
+    """What `build` refuses before it builds anything, each a caller's bug rather than a household's state."""
+    if slot_seconds <= 0:
+        raise ValueError(f"A slot must last a positive number of seconds, not {slot_seconds}.")
+    if now.tzinfo is None:
+        raise ValueError("The schedule's instants are absolute, so now must carry a time zone.")
+    if len(set(work_ids)) != len(work_ids):
+        # A theme holds a work once (its memberships' key), so a repeat here is a
+        # caller's bug, and a cycle built from it would show that work twice a turn.
+        raise ValueError("A wall's works are each named once.")
 
 
 def movable_walls(wall_id: str, neighbours: Collection[str], works: Mapping[str, Collection[str]]) -> frozenset[str]:
@@ -244,11 +365,24 @@ def movable_walls(wall_id: str, neighbours: Collection[str], works: Mapping[str,
     """
     movable = set(neighbours)
     while True:
-        fixed = {work_id for other, held in works.items() if other != wall_id and other not in movable for work_id in held}
-        still = {neighbour for neighbour in movable if len(set(works.get(neighbour, ())) - fixed) > 1}
+        still = {neighbour for neighbour in movable if _room(neighbour, wall_id, movable, works) > 1}
         if still == movable:
             return frozenset(movable)
         movable = still
+
+
+def _room(wall: str, wall_id: str, movable: Collection[str], works: Mapping[str, Collection[str]]) -> int:
+    """How many of a wall's works no fixed wall holds: its works to go to, `movable_walls`'s measure.
+
+    Fixed is every wall but this one and the wall republished (`wall_id`) that
+    is not in `movable`. The one measure both `movable_walls` and
+    `household_pass` count by, so the walls a pass lets step aside and the
+    order it builds them in cannot be judged two ways.
+    """
+    fixed = {
+        work_id for other, held in works.items() if other not in (wall_id, wall) and other not in movable for work_id in held
+    }
+    return len(set(works.get(wall, ())) - fixed)
 
 
 @dataclass(frozen=True, slots=True)
@@ -308,13 +442,7 @@ def household_pass(
     is those of them still to come.
     """
 
-    def free(wall: str) -> int:
-        fixed = {
-            work_id for other, held in works.items() if other not in (wall_id, wall) and other not in movable for work_id in held
-        }
-        return len(set(works.get(wall, ())) - fixed)
-
-    room = {wall: free(wall) for wall in (wall_id, *neighbours)}
+    room = {wall: _room(wall, wall_id, movable, works) for wall in (wall_id, *neighbours)}
 
     def rank(wall: str) -> tuple[int, int, bool, str]:
         return (-slot_seconds[wall], room[wall], wall != wall_id, wall)
@@ -354,7 +482,6 @@ def run_household_pass(
     neighbours: Collection[str],
     *,
     start: Start,
-    movable: Collection[str],
     slot_seconds: Mapping[str, int],
     works: Mapping[str, Collection[str]],
     published: Mapping[str, Sequence[Slot]],
@@ -368,7 +495,8 @@ def run_household_pass(
     `build_republished(view, start, also_showable)` builds the wall republished;
     `build_neighbour(wall, view)` builds a neighbour keeping its slot now, or
     returns None when it cannot be rebuilt, and that wall then counts by its
-    published slots.
+    published slots. Which neighbours are movable is chosen here, once, from
+    `works` (`movable_walls`), and every step is counted by that one answer.
 
     The wall republished is built first against only the slot now on each
     movable neighbour, which fixes its first slot. When `household_pass` puts
@@ -381,6 +509,7 @@ def run_household_pass(
     comes first in what is returned, so a caller that writes in this order
     writes no neighbour around a first slot that was never published.
     """
+    movable = movable_walls(wall_id, neighbours, works)
     steps = household_pass(wall_id, neighbours, movable=movable, slot_seconds=slot_seconds, works=works)
     current = dict(published)
     first_build = build_republished(PassView(dict(current), frozenset(movable), ()), start, frozenset())
@@ -416,6 +545,49 @@ def run_household_pass(
     for step in steps[mine + 1 :]:
         neighbour(step)
     return {wall_id: republished, **{step.wall_id: built[step.wall_id] for step in steps if step.wall_id in built}}
+
+
+class _Lit:
+    """The dark spans over one horizon, for the two questions the build asks: when is it lit next, and dark next."""
+
+    def __init__(self, spans: Sequence[tuple[datetime, datetime]]) -> None:
+        self._spans = list(spans)
+        self._starts = [begins for begins, _ in self._spans]
+
+    def from_(self, instant: datetime) -> datetime:
+        """`instant`, or the end of the dark span covering it."""
+        at = bisect_right(self._starts, instant)
+        if at and self._spans[at - 1][1] > instant:
+            return self._spans[at - 1][1]
+        return instant
+
+    def next_dark(self, instant: datetime) -> datetime:
+        """The first dark start after `instant`, or the far future when there is none."""
+        at = bisect_right(self._starts, instant)
+        return self._starts[at] if at < len(self._starts) else datetime.max.replace(tzinfo=UTC)
+
+
+def _kept_now(previous: Sequence[Slot], now: datetime, held: Collection[str], dark: DarkHours | None) -> Slot | None:
+    """The slot `Keep` keeps (`_kept`), or None while the wall is dark now or the slot spans a night already past.
+
+    A slot published before these dark hours were set can run across a night:
+    one begun inside tonight's span is no slot to keep, and one begun before
+    last night's, cut at its dark start, ends before now.
+    """
+    kept = _kept(previous, now, held)
+    if kept is None or dark is None:
+        return kept
+    if dark.dark_at(now) is not None or _cut_at_dark(kept, dark).until <= now:
+        return None
+    return kept
+
+
+def _cut_at_dark(kept: Slot, dark: DarkHours | None) -> Slot:
+    """A kept slot, ended at the first dark start inside it, if one is."""
+    if dark is None:
+        return kept
+    starts = [begins for begins, _ in dark.spans(kept.start, kept.until) if kept.start < begins < kept.until]
+    return kept if not starts else Slot(kept.work_id, kept.start, starts[0])
 
 
 def _kept(previous: Sequence[Slot], now: datetime, held: Collection[str]) -> Slot | None:

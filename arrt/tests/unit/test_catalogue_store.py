@@ -115,6 +115,9 @@ _EXPECTED_SCHEMA = {
         "shuffle",
         "min_aspect_ratio",
         "max_aspect_ratio",
+        # The wall's dark hours, widened onto an older file as NULL (2026-12-22).
+        "dark_from",
+        "dark_until",
     },
     # An installed Player: a name and the verifier of its one token, nothing
     # about the device.

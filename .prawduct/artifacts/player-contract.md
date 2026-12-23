@@ -654,17 +654,17 @@ is the reference statement, and each rule has an invalid fixture.
 
 ### Time
 
-- **Every instant is absolute** (RFC 3339 with an offset). Programming turns the
-  household's local times ("dark from 23:00") into instants when it builds the
-  schedule, so the Player never needs a time zone.
+- **Every instant is absolute** (RFC 3339 with an offset). The one local time
+  Arrt keeps is a wall's dark hours ("dark from 21:00 to 07:00"), read in the
+  household's time zone (the `TIME_ZONE` setting); Programming turns them into
+  instants when it builds the schedule, so the Player never needs a time zone.
 - **The Player's clock is kept by NTP.** A Player with a wrong clock shows the
   wrong slot. It cannot detect that itself, so its heartbeat's `reported_at`
   is how the server can: a heartbeat stamped far from the server's own time is a
   clock fault.
-- **A time no slot covers is dark.** The dark hours are gaps, not a flag. Until
-  Arrt Player power control exists (wave 6+), a Player that reaches a gap keeps
-  showing the last slot's work, because it cannot yet send the set to sleep. The
-  gap still means dark; the Player just cannot act on it.
+- **A time no slot covers is dark.** The dark hours are gaps, not a flag. A
+  Player that can darken its screen does so in a gap; one that cannot keeps
+  showing the last slot's work. The gap still means dark.
 - **Every span is half-open.** A slot or a scene covers its `from` and not its
   `until`, so the slot that ends at an instant is over at it and the next has
   begun.
@@ -679,9 +679,13 @@ is the reference statement, and each rule has an invalid fixture.
   off from the server for a week goes on keeping its household's hours. It never
   goes dark because it has not heard from the server.
 - **Clock changes.** Days here are 24 hours of absolute time, not calendar days
-  in the household's zone. Programming computes slots in local time and
-  publishes them as instants, so a published schedule is right across a clock
-  change: the `across-a-clock-change` fixture spans one. The one cost is in
+  in the household's zone. A slot is a length of absolute time; a dark gap's
+  edges are placed at their local times on each night, the night of a clock
+  change included, and published as instants, so a published schedule is right
+  across a clock change: the `dark-hours-across-a-clock-change` feed has a gap
+  eleven hours long the night the clocks go back. An edge at a time the clocks
+  skip falls when they go forward, and one at a time they repeat falls the first
+  time it is reached. The one cost is in
   replay. A Player replaying its schedule across a clock change, because the
   server has been out of reach that long, keeps the dark hours an hour off local
   time until it hears from the server again. That was chosen over putting a
@@ -742,6 +746,12 @@ from wave 2, retired with major 1, and its check with it.)*
   scene it is waiting on as not yet shown.
 - **Keeping a scene** is not a Player concern. The server turns it into ordinary
   Programming state and republishes the schedule.
+- **A wall's dark hours are cut out of its scene** before it is published. A
+  scene running into them ends at their start, one applied while they hold begins
+  at their end, and a hold ends at the next one's start; a scene wholly inside
+  them is not published to that wall. The scene stays live in Arrt, which
+  publishes its next stretch once the one published has ended. A Player needs no
+  rule for this: it shows the scene at the times it is given.
 
 ### Staging
 

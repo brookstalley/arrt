@@ -1858,7 +1858,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="set_mat_mode",
-            description="Choose how a named wall's mat is drawn, or leave it to its Player.",
+            description="Choose how a wall's mat is drawn, or leave it to its Player.",
             example="art_display(action='set_mat_mode', wall_id='<a wall_id>', mode='full')",
             params=(
                 _WALL_ID,
@@ -1882,7 +1882,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="set_playback",
-            description="Set a named wall's pace, order and the shapes of work it shows.",
+            description="Set a wall's pace, order and the shapes it shows.",
             example="art_display(action='set_playback', wall_id='<a wall_id>', widest='1:1')",
             params=(
                 _WALL_ID,
@@ -1926,6 +1926,43 @@ ART_DISPLAY: Final = ToolRecord(
                     "A work outside the wall's shapes is left off it and listed with why. Shapes that leave "
                     "nothing are honoured: the wall goes dark, and the summary says so. On a wall with nothing "
                     "hung, the shapes apply when a theme is next hung."
+                ),
+            ),
+        ),
+        Action(
+            name="set_dark_hours",
+            description="Set or clear a wall's nightly dark hours.",
+            example="art_display(action='set_dark_hours', wall_id='<a wall_id>', dark_from='21:00', dark_until='07:00')",
+            params=(
+                _WALL_ID,
+                Param(
+                    name="dark_from",
+                    type="string",
+                    description="When the wall goes dark, HH:MM in the household's time zone. With dark_until.",
+                ),
+                Param(
+                    name="dark_until",
+                    type="string",
+                    description="When it is lit again, HH:MM. Before dark_from, the dark hours cross midnight.",
+                ),
+                Param(
+                    name="clear",
+                    type="boolean",
+                    description="true lights the wall all day. Not with dark_from or dark_until.",
+                ),
+            ),
+            tips=(
+                (
+                    "The wall's feed is republished at once and leaves each night's span with no slot, the clock "
+                    "changes included. The two times may not be equal."
+                ),
+                (
+                    "Refused until the household's time zone is set: art_settings(action='set', key='time_zone', "
+                    "value='Europe/London'). The walls action says when dark hours are not applied, and why."
+                ),
+                (
+                    "A Player that can darken its screen does so; one that cannot, a Frame among them, keeps the "
+                    "last work up through the hours. A scene stays live but is not shown in them."
                 ),
             ),
         ),
@@ -2060,7 +2097,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="show_now",
-            description="Ask a named wall to jump to one work, then rotate on.",
+            description="Ask a wall to jump to one work, then rotate on.",
             example="art_display(action='show_now', wall_id='<a wall_id>', artwork_id='<an artwork_id>')",
             params=(_WALL_ID, Param(name="artwork_id", type="string", description="The work to jump to.", required=True)),
             retired=_WORK_ID_IS_ARTWORK_ID,
@@ -2082,7 +2119,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="next",
-            description="Ask a named wall to step to its next work.",
+            description="Ask a wall to step to its next work.",
             example="art_display(action='next', wall_id='<a wall_id>')",
             params=(_WALL_ID,),
             tips=(

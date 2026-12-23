@@ -875,6 +875,17 @@ never fail a read; the sender's say what it did with the queue:
 | `heresay.sender_raised` | ERROR | the sender raised, with its traceback, and has stopped; Status says so as for `heresay.stopped` |
 | `heresay.backfill_plugin` | INFO | one line per plugin at the end of `python -m arrt heresay backfill`: `plugin`, `dry_run`, and the counts `read`, `told`, `not_told`, `gone`, `failed`, `already`, `unreadable`, `would_read` (`library/heresay/backfill.py`) |
 
+### A household pass's neighbours (2026-12-22)
+
+A wall republished rebuilds every wall sharing a work with it (`FeedPublisher._write_v2`). A
+neighbour whose rebuild is refused (a `ServiceError`) keeps its feed and is said at WARNING
+after the pass, as before. One whose rebuild raises anything else is refused the same way, so
+the act asked for on the wall republished is still done, and said as it is caught:
+
+| Event | Level | Says |
+|---|---|---|
+| `household.neighbour_failed` | ERROR | a neighbour's rebuild raised an error nothing expected, with its traceback, `wall_id` (the neighbour) and `beside` (the wall republished); the neighbour keeps the feed it has (`_Household.build_neighbour`, `arrt/src/arrt/programming/feeds.py`) |
+
 ### The panel shows staleness in absolute terms
 
 **Never a green dot.** The health panel displays "last heartbeat: 4 days ago", not
