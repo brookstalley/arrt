@@ -1778,8 +1778,8 @@ is no network between planes.
 | 9 | **Registry** *(2026-10-01)* | HTTPS to two constant endpoints, no redirects followed: POST to the query service, and since 2026-10-05 GET to the Commons API for a picture's pixel size | curation → Wikidata's query service; Commons | sync | `wikidata-findings.md`; `library/registry/` |
 
 **Trust boundaries.** Channels 3 and 4 are the only inbound ones, and both are
-reached over an overlay network (Tailscale/VPN) rather than public exposure — the
-network layer carries the trust boundary, which is what keeps
+reached on the LAN, through the house's LAN-only reverse proxy, rather than by
+public exposure — the network layer carries the trust boundary, which is what keeps
 `security-model.md` short. Channel 5 crosses onto the LAN. Channels 7 and 8 reach
 the open internet and are where prompt-injection content enters; bounds are in
 `security-model.md`. Channel 9 reaches it too, and what comes back is

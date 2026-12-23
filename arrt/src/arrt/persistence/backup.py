@@ -52,6 +52,18 @@ log = logging.getLogger(__name__)
 #: whatever the destination actually holds.
 BACKUP_RECEIPT_FILENAME: Final[str] = "backup-status.json"
 
+
+def receipt_path(art_root: Path) -> Path:
+    """Where the receipt of the art root's catalogue is: the one answer the writer and the health panel both use.
+
+    Asked in one place because the two ends are built apart, the writer by the
+    entry point and the reader by the container, and a receipt written to one
+    path and read from another would leave the panel saying no backup was ever
+    recorded while every pass succeeded.
+    """
+    return art_root / BACKUP_RECEIPT_FILENAME
+
+
 #: The key carrying the instant the backup finished. Named for the fact the panel
 #: states — when the catalogue was last safely copied — rather than for when the
 #: document was written, because a writer that stamps an attempt and a writer that

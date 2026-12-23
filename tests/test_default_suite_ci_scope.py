@@ -18,6 +18,7 @@ covers, and two things can quietly shrink it while the run still reports green:
 import fnmatch
 import importlib.util
 import pathlib
+import posixpath
 import re
 import shlex
 import subprocess
@@ -391,11 +392,81 @@ def test_an_image_trigger_other_than_a_release_and_by_hand_is_refused(on, refusa
         check_the_image_triggers(workflow)
 
 
+def _reads_a_report(step: dict) -> bool:
+    return "assert_tests_ran.py" in str(step.get("run", ""))
+
+
 def test_the_image_job_builds_on_every_run_it_starts():
-    """With the trigger narrowed, no step may decide not to build: a release builds whatever it changes."""
+    """With the trigger narrowed, no step may decide not to build: a release builds whatever it changes.
+
+    The report check is the one step that may be conditional, and must be (below): it reads what the build
+    wrote, and runs only when there is something to read.
+    """
     job = yaml.safe_load(IMAGE_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["image"]
-    conditional = [step.get("name") or step.get("uses") for step in job["steps"] if step.get("if", "always()") != "always()"]
+    building = [step for step in job["steps"] if not _reads_a_report(step)]
+    conditional = [step.get("name") or step.get("uses") for step in building if step.get("if", "always()") != "always()"]
+    assert len(building) < len(job["steps"]), "the image job has no report check, so the exemption above exempted nothing"
     assert "if" not in job and not conditional, f"the image job's build is conditional: {conditional}"
+
+
+def check_each_report_check_runs_only_when_its_report_was_written(workflow: dict) -> None:
+    """Raise unless each step reading a report with `assert_tests_ran.py` is conditional on the step that writes it.
+
+    A red build or test step that writes no report would otherwise be followed by the check's own "never produced
+    a report", under the real failure. The writer is the step before it that names the report's directory.
+    """
+    checked = 0
+    for name, job in workflow["jobs"].items():
+        steps = job["steps"]
+        for at, step in enumerate(steps):
+            if not _reads_a_report(step):
+                continue
+            checked += 1
+            report = shlex.split(step["run"])[-1]
+            directory = report.split("/", 1)[0]
+            writers = [
+                earlier for earlier in steps[:at] if directory in yaml.safe_dump({k: earlier.get(k) for k in ("with", "run")})
+            ]
+            assert writers, f"{name}: nothing before `{step['name']}` writes {report}"
+            writer = writers[-1]
+            condition = str(step.get("if", ""))
+            assert "id" in writer, f"{name}: `{writer.get('name')}` writes {report} and has no id for its check to name"
+            assert f"steps.{writer['id']}.outcome" in condition, (
+                f"{name}: `{step['name']}` runs on `{condition or 'success()'}`, not on whether `{writer.get('name')}` "
+                f"(id {writer['id']}) wrote {report}: name `steps.{writer['id']}.outcome` in its `if`"
+            )
+            assert "always()" in condition, f"{name}: `{step['name']}` is skipped after any earlier failure, not on its writer"
+    assert checked, "no step reads a report, so nothing was checked"
+
+
+def test_each_report_check_in_the_image_workflow_runs_only_when_its_report_was_written():
+    check_each_report_check_runs_only_when_its_report_was_written(yaml.safe_load(IMAGE_WORKFLOW.read_text(encoding="utf-8")))
+
+
+def _with_report_condition(job: str, condition: str | None) -> dict:
+    workflow = yaml.safe_load(IMAGE_WORKFLOW.read_text(encoding="utf-8"))
+    check = next(step for step in workflow["jobs"][job]["steps"] if _reads_a_report(step))
+    if condition is None:
+        check.pop("if", None)
+    else:
+        check["if"] = condition
+    return workflow
+
+
+@pytest.mark.parametrize(
+    ("job", "condition", "refusal"),
+    [
+        ("image", "always()", "not on whether"),
+        ("player", "always()", "not on whether"),
+        ("image", None, "not on whether"),
+        ("image", "steps.build.outcome == 'success'", "skipped after any earlier failure"),
+        ("player", "always() && steps.build.outcome == 'success'", r"not on whether `A real Arrt Player"),
+    ],
+    ids=["image: always", "player: always", "image: no condition", "image: no always()", "player: keyed on the build"],
+)
+def test_a_report_check_not_keyed_on_its_writer_is_refused(job, condition, refusal):
+    with pytest.raises(AssertionError, match=refusal):
+        check_each_report_check_runs_only_when_its_report_was_written(_with_report_condition(job, condition))
 
 
 def test_the_required_check_and_the_browsers_mark_keep_their_names():
@@ -504,6 +575,159 @@ def test_an_image_test_stage_with_a_marker_expression_of_its_own_is_refused(extr
     words = _image_test_stage_pytest((ARRT / "Dockerfile").read_text(encoding="utf-8")) + shlex.split(extra)
     with pytest.raises(AssertionError, match="replaces the addopts"):
         check_the_image_test_stage(words)
+
+
+#: pytest's options that take their value as the next word, so that word is not read as a path.
+_PYTEST_VALUED = {"-p", "-c", "-m", "-k", "-o", "-n", "-W", "--basetemp", "--junitxml", "--rootdir", "--deselect"}
+
+
+def image_collects(words: list[str], tests: pathlib.Path = CURATION_TESTS) -> set[str]:
+    """What the image's pytest collects, as repository paths: each test path under `arrt/tests` it does not ignore.
+
+    The stage names no path, so pytest collects `testpaths` (`tests`, from `/app`), less each
+    `--ignore`. A path named on the line, or another `testpaths`, would change that, and is refused.
+    """
+    testpaths = tomllib.loads((ARRT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["pytest"]["ini_options"]
+    assert testpaths["testpaths"] == ["tests"], f"arrt/pyproject.toml's testpaths is {testpaths['testpaths']}, not tests"
+    after = words[words.index("pytest") + 1 :]
+    ignored, named, values = set(), [], iter(after)
+    for word in values:
+        if word == "&&":
+            break
+        if word.startswith("--ignore="):
+            ignored.add(word.split("=", 1)[1].rstrip("/"))
+        elif word == "--ignore":
+            ignored.add(next(values).rstrip("/"))
+        elif word in _PYTEST_VALUED:
+            next(values)
+        elif not word.startswith("-"):
+            named.append(word)
+    assert not named, f"the image's pytest names {named}, which this check does not read: it reads testpaths less --ignore"
+    unknown = sorted(path for path in ignored if not (tests.parent / path).exists())
+    assert not unknown, f"the image's pytest ignores {unknown}, which is not under arrt/: a misspelt ignore ignores nothing"
+    return {
+        f"arrt/tests/{entry.name}" for entry in tests.iterdir() if _holds_tests(entry) and f"tests/{entry.name}" not in ignored
+    }
+
+
+def check_the_image_collects_the_curation_selection(words: list[str], manifest: dict) -> None:
+    """Raise unless the image's test stage collects exactly what the pool's curation suite selects."""
+    selected = set(manifest["suites"]["curation"]["default_selection"])
+    collected = image_collects(words)
+    assert collected == selected, (
+        f"arrt/Dockerfile's test stage collects {sorted(collected)}, and .testament.toml's curation suite selects "
+        f"{sorted(selected)}: the image misses {sorted(selected - collected)} and adds {sorted(collected - selected)}; "
+        "give its pytest the curation suite's selection with one --ignore per path the suite leaves out"
+    )
+
+
+def _manifest() -> dict:
+    return tomllib.loads((REPO / ".testament.toml").read_text(encoding="utf-8"))
+
+
+def test_the_image_collects_what_the_pools_curation_suite_selects():
+    words = _image_test_stage_pytest((ARRT / "Dockerfile").read_text(encoding="utf-8"))
+    check_the_image_collects_the_curation_selection(words, _manifest())
+
+
+def _with(*added: str):
+    """The image's pytest words with `added` right after `pytest`, before the removal that follows it."""
+    return lambda words: [*words[: words.index("pytest") + 1], *added, *words[words.index("pytest") + 1 :]]
+
+
+@pytest.mark.parametrize(
+    ("edit", "refusal"),
+    [
+        (_with("--ignore=tests/system"), r"misses \['arrt/tests/system'\]"),
+        (lambda words: [word for word in words if word != "--ignore=tests/live"], r"adds \['arrt/tests/live'\]"),
+        (_with("--ignore", "tests/eval"), r"misses \['arrt/tests/eval'\]"),
+        (_with("--ignore=tests/sytem"), "a misspelt ignore"),
+        (_with("tests/unit"), r"names \['tests/unit'\]"),
+    ],
+    ids=["a directory more ignored", "one fewer ignored", "an ignore in two words", "a misspelt ignore", "a path named"],
+)
+def test_an_image_that_collects_otherwise_is_refused(edit, refusal):
+    words = _image_test_stage_pytest((ARRT / "Dockerfile").read_text(encoding="utf-8"))
+    with pytest.raises(AssertionError, match=refusal):
+        check_the_image_collects_the_curation_selection(edit(words), _manifest())
+
+
+# -- the app stage ships no build tool -----------------------------------------------------
+#
+# curl fetches dezoomify-rs and uv installs Python and the packages; the server runs neither.
+# They live in `arrt/Dockerfile`'s build stage, and the app stage is built on the runtime stage
+# beneath it, copying out only what they made, so neither is on the NAS to be run by whatever
+# gets a shell in the container.
+
+#: What builds the image and is never run by the server.
+_BUILD_TOOLS = ("curl", "uv", "uvx")
+
+
+def _stages(dockerfile: str) -> dict[str, tuple[str, list[str]]]:
+    """Each stage by name: the image or stage it is built FROM, and its lines, continuations joined."""
+    stages: dict[str, tuple[str, list[str]]] = {}
+    lines: list[str] = []
+    for raw in dockerfile.replace("\\\n", " ").splitlines():
+        match = re.match(r"FROM\s+(\S+)(?:\s+AS\s+(\S+))?\s*$", raw)
+        if match:
+            lines = []
+            stages[match.group(2) or match.group(1)] = (match.group(1), lines)
+        elif not raw.lstrip().startswith("#"):
+            lines.append(raw.strip())
+    return stages
+
+
+def check_the_app_stage_ships_no_build_tool(dockerfile: str) -> None:
+    """Raise unless no stage the app is built on installs or copies in a build tool."""
+    stages = _stages(dockerfile)
+    assert "app" in stages, "arrt/Dockerfile has no stage `app`"
+    chain, at = [], "app"
+    while at in stages:
+        chain.append(at)
+        at = stages[at][0]
+    shipped = []
+    for stage in chain:
+        for line in stages[stage][1]:
+            words = line.split()
+            if "apt-get" in words and "install" in words:
+                shipped += [f"{stage}: apt-get installs {tool}" for tool in _BUILD_TOOLS if tool in words]
+            if words[:1] == ["COPY"]:
+                copied = {posixpath.basename(path.rstrip("/")) for path in words[1:] if not path.startswith("--")}
+                shipped += [f"{stage}: copies in {tool}" for tool in _BUILD_TOOLS if tool in copied]
+    assert not shipped, f"the app stage ships a build tool ({'; '.join(shipped)}): install it in the build stage instead"
+
+
+def test_the_app_stage_ships_no_build_tool():
+    check_the_app_stage_ships_no_build_tool((ARRT / "Dockerfile").read_text(encoding="utf-8"))
+
+
+_ON_ITS_OWN_BASE = "FROM debian AS base\n{base}\nFROM base AS build\nFROM base AS app\n"
+
+
+@pytest.mark.parametrize(
+    "dockerfile",
+    [
+        # The app stage built on a base that installs curl, continued over two lines as the real one is.
+        _ON_ITS_OWN_BASE.format(base="RUN apt-get update \\\n && apt-get install -y libssl3 curl \\\n && rm -rf /x"),
+        # ... or that copies uv in from its image.
+        "FROM uv:1 AS uv\n" + _ON_ITS_OWN_BASE.format(base="COPY --from=uv /uv /uvx /usr/local/bin/"),
+        # ... or the app stage copying it itself.
+        "FROM uv:1 AS uv\nFROM debian AS app\nCOPY --from=uv /uv /usr/local/bin/uv\n",
+    ],
+    ids=["curl installed beneath the app", "uv copied in beneath the app", "uv copied into the app"],
+)
+def test_an_app_stage_that_ships_a_build_tool_is_refused(dockerfile):
+    with pytest.raises(AssertionError, match="ships a build tool"):
+        check_the_app_stage_ships_no_build_tool(dockerfile)
+
+
+def test_a_build_stage_beside_the_app_may_hold_them():
+    """The shape the real file has: the tools in a stage the app copies from, never one it is built on."""
+    check_the_app_stage_ships_no_build_tool(
+        "FROM uv:1 AS uv\nFROM debian AS runtime\nRUN apt-get install -y libssl3\n"
+        "FROM runtime AS build\nRUN apt-get install -y curl\nCOPY --from=uv /uv /uvx /usr/local/bin/\n"
+        "FROM runtime AS app\nCOPY --from=build /opt/venv /opt/venv\n"
+    )
 
 
 def _header_module():

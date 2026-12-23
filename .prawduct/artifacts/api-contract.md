@@ -64,8 +64,8 @@ Three surfaces, and they are not the same kind of thing:
 ### Transport: streamable HTTP, not stdio
 
 **Decided, and effectively forced.** Claude Code runs on the operator's laptop
-while the catalogue and `ART_ROOT` live on the curation host, reached over an
-overlay network. stdio transport requires the client to *spawn* the server locally,
+while the catalogue and `ART_ROOT` live on the curation host, reached over the
+network. stdio transport requires the client to *spawn* the server locally,
 which cannot work across that boundary. So the MCP server is an ASGI application
 served over streamable HTTP.
 
@@ -767,7 +767,7 @@ emits an image block.
 **That pattern does not transfer, because both of those servers are local.**
 cordyceps binds `127.0.0.1`; hallucinote is stdio. A returned path works because
 client and server share a filesystem. Ours do not — the curation host is reached
-over an overlay network, so a path it returns is meaningless on the client. Worse,
+over the network, so a path it returns is meaningless on the client. Worse,
 it fails by returning a plausible-looking result the client cannot act on.
 
 This requirement is not a preference. `product-brief.md` makes "a curator never
@@ -2380,7 +2380,8 @@ logic in the binding, which the norm above forbids.
 ## Security
 
 **Trust model:** the network layer carries it. The MCP server is LAN-only, reached
-remotely via an overlay network (Tailscale/VPN). No authentication, no TLS
+through the house's LAN-only reverse proxy (`security-model.md` § Trust Boundary).
+No authentication, no TLS
 termination, no rate limiting in the application — proportionate for a
 single-principal household tool, and recorded as a decision in
 `project-state.yaml` → `technical_decisions.integrations`.

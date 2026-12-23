@@ -110,8 +110,8 @@ before this norm, and this norm is that rule made binding.
 ## Trust Boundary
 
 **The network layer carries the entire trust boundary.** Both surfaces — the MCP
-endpoint and the UI's HTTP API — are LAN-only, reached remotely over an overlay
-network (Tailscale/VPN). The application performs no authentication, no
+endpoint and the UI's HTTP API — are LAN-only, reached through the house's
+LAN-only reverse proxy. The application performs no authentication, no
 authorisation, no TLS termination, and no rate limiting.
 
 > **Amended by the owner, 2026-10-02 (`build-plan-nas.md`):** on the NAS the
@@ -131,7 +131,7 @@ This is a recorded decision, not an omission
 (`technical_decisions.integrations`, 2026-07-19). For a single-principal household
 tool it is the proportionate answer, and it is what keeps this document short.
 
-**What it means concretely:** anyone who is on the overlay network is the curator,
+**What it means concretely:** anyone who is on the house's LAN is the curator,
 with full authority over every operation. There is no lesser role, no read-only
 mode, and no audit distinction between principals because there is only one.
 
@@ -552,7 +552,7 @@ can cause one authenticated-as-nobody GET to a public host of their choosing, fr
 the operator's network, and can have the response written to `ART_ROOT` as an
 image. That is a worse position than before this chunk and it is not reduced to
 nothing by any of the three properties above. It stays acceptable for the same
-reason the rest of this section does — one principal, a private overlay network,
+reason the rest of this section does — one principal, a LAN-only surface,
 no PII, no tenancy, no payment surface — and it is recorded here rather than
 implied so that a future reader weighing a fourth trigger starts from the real
 baseline.
@@ -788,8 +788,7 @@ for one the model names on its own, and a Get is the curator's press on it.
 
 ## Abuse Prevention
 
-**Not applicable, deliberately.** There is one principal on a private overlay
-network. There is no registration, no untrusted user input, no shared resource to
+**Not applicable, deliberately.** There is one principal, on the house's LAN. There is no registration, no untrusted user input, no shared resource to
 exhaust on anyone else's behalf, and no rate limiting because there is nobody to
 limit. The only "abuse" vector is an unbounded agent loop spending money, which is
 handled as a cost control (`nonfunctional-requirements.md` § Direction), not as an

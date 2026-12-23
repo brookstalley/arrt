@@ -570,8 +570,9 @@ many bytes they hold.
 ## Backup and Restore
 
 **What is backed up: the catalogue, and nothing else.** The image tree is
-deliberately excluded — every source image is re-fetchable from its source URL,
-while the curatorial layer (verdicts, canonical-instance choices and their
+deliberately excluded — it is the storage's own snapshots' to keep, and a restore
+without it fetches each image again from the source it came from, wherever that
+source still serves it (below) — while the curatorial layer (verdicts, canonical-instance choices and their
 reasons, hand-approved mat colours, theme membership, suppression scopes) is not
 reproducible at any price except re-running discovery and re-asking the curator
 every judgement they have already made.
@@ -622,8 +623,8 @@ every judgement they have already made.
 > figure to keep under the container's memory limit (`nga.catalogue_loaded` and
 > `nga.catalogue_released` in the journal mark both ends).
 
-**Destination: another machine on the network** (desktop or NAS, over LAN or the
-overlay network). Decided 2026-07-20. No third party, no cost, no credential on
+**Destination: another machine on the network** (desktop or NAS, over the LAN).
+Decided 2026-07-20. No third party, no cost, no credential on
 the Pi beyond what already exists.
 
 **Accepted limitation:** it only protects you if the destination is awake when the
@@ -701,7 +702,12 @@ that will actually get run rather than skipped.
 > integrity_check` before naming it, keeps the newest `BACKUP_KEEP` (default
 > 14), and writes `backup-status.json` beside the catalogue only when all of that
 > succeeded, which is what the health panel's age reads. Each pass logs
-> `backup.completed` or `backup.failed`. **What a restore does:** the
+> `backup.completed` or `backup.failed`. Both settings are held through a server
+> started as a process with them in its environment
+> (`arrt/tests/system/test_the_backup_schedule.py`), the check on a copy damaged
+> on disk (`arrt/tests/unit/test_backup_writer.py`), and the panel's reading of
+> the receipt the entry point's writer leaves (`arrt/tests/integration/test_startup.py`).
+> **What a restore does:** the
 > walk-through above is what the code does. Readiness reads each master's file,
 > so a work whose master is missing is refused by name (`no_rendition`) rather
 > than published, and the start queues every work whose Original or master file
