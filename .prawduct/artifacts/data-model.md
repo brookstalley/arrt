@@ -285,6 +285,7 @@ to serve, elicited from the Product Brief's core flows:
 | Q41 | What outputs did this client last report, and when? Asked by the curator choosing an output for a wall. | Owner 2026-10-02 (clients) |
 | Q42 | Was this television canvas drawn with the mat, panel and drawing rule this deployment composes with now? Asked by preparation before it calls a canvas current, and at startup to queue the ones that are not. *(Retired with the canvas in wave 4g, 2026-10-10. Its successor on the server is whether a presentation master was made by today's `MASTER_RULE`; the canvas question is now the Player's.)* | Owner 2026-10-02 (#189, #74) |
 | Q43 | Which hosts have pages for works still open (wanted, or unresolved with no verdict) that no installed source plugin reads, and for how many works each? Asked by `GET /api/sightings/hosts` and `art_review(action='sighting_hosts')`, to choose the next reader. | Agent 2026-10-03, in the owner's sources-are-plugins plan (`source-plugins.md` § Sightings) |
+| Q43b | Which hosts have pages that an installed source plugin claims, for works still open, and which plugin claims them? Asked by the same route and action as Q43, as its `claimed` list, to see where a reader that exists falls short. Open stands in for "the plugin found nothing usable". Rows from before claimed pages were stored are missing, so it fills from new runs. | Owner 2026-10-05 (#214) |
 | Q44 | When a source plugin is installed, which works' pages can it read now? Not asked yet: the upgrade loop will. | Agent 2026-10-03 (same) |
 | Q45 | Where else has this work been seen? Not asked yet: a work's page will. | Agent 2026-10-03 (same) |
 | Q46 | Which pages did this run's web search read, in its order? Asked by phase 2 whenever it searches a work the run proposed: on approval, on a re-search, and after a restart. | Owner 2026-10-05 (gallery works found through Ask's search, `build-plan-ask-pages.md`) |
@@ -2489,7 +2490,7 @@ reachable (`source-plugins.md` § Sightings). Written when a search finds a page
 | | | PK (`wikidata_qid`, `url`) | A page found again is the same sighting. |
 
 > **Two columns, because Q43 to Q45 need no more.** Q43 counts hosts, read from the
-> URL, over the works still open, read from `CandidateWork` and `Artwork` by item.
+> URL, and Q43b groups the pages a plugin claims by host and plugin, from the same rows, over the works still open, read from `CandidateWork` and `Artwork` by item.
 > Q44 gives each URL to the installed plugins' claims, and Q45 is a read by item.
 > A host column would be a second copy of part of the URL. *Mine, 2026-10-03.*
 >
@@ -2497,7 +2498,9 @@ reachable (`source-plugins.md` § Sightings). Written when a search finds a page
 > every run that proposed it, and the only finder that offers pages answers only by
 > item. A page found for a work with no item is not stored. Rows are never
 > deleted: a page seen stays seen, and a plugin installed later is what Q44 asks
-> about.
+> about. Every page is stored, claimed by a plugin or not, since the plugins are
+> asked when the rows are read; pages a run saw before claimed ones were stored
+> were dropped, so Q43b fills from new runs only.
 
 ### RunCitation
 

@@ -14,6 +14,13 @@
  * registered by no installed package, one that failed before saying which
  * interface it was written for, one that did not load and so provides nothing.
  *
+ * **The last section counts where no reader reaches**, from `/api/sightings/hosts`:
+ * the hosts that hold a page for an open work no installed plugin reads, and the
+ * plugins that claim such a page without the work being found. They choose the
+ * next plugin to write, so they sit beside the inventory of those that exist.
+ * Hosts and counts only, as text: the server sends no address, and none is
+ * built into a link here (`security-model.md` § Direction).
+ *
  * TEXT IS SET WITH textContent, NEVER innerHTML — the rule is at `core/render.js`,
  * and a plugin's name, package and reason are text somebody else wrote.
  */
@@ -36,6 +43,7 @@ export async function viewSources(generation) {
   const listing = await api("/api/sources");
   const sources = Array.isArray(listing.sources) ? listing.sources : [];
   const interfaceMajor = String(listing.interface_version).split(".")[0];
+  const sightings = await readSightings();
   render(
     generation,
     el("h1", { text: "Sources" }),
@@ -52,7 +60,72 @@ export async function viewSources(generation) {
           "Arrt ships with built-in plugins, so none listed means the package was installed without its entry points.",
         )
       : el("ol", { class: "source-inventory" }, sources.map((source, index) => sourcePanel(source, index, sources.length, interfaceMajor))),
+    sightingsSection(sightings),
   );
+}
+
+/* The counts are a second question beside the inventory: a failure to answer it
+ * leaves the inventory standing and says so in the section, rather than
+ * replacing the whole page with an error. */
+async function readSightings() {
+  try {
+    const answer = await api("/api/sightings/hosts");
+    return {
+      hosts: Array.isArray(answer.hosts) ? answer.hosts : [],
+      claimed: Array.isArray(answer.claimed) ? answer.claimed : [],
+    };
+  } catch (failure) {
+    return null;
+  }
+}
+
+function sightingsSection(sightings) {
+  const heading = el("h2", { id: "sightings-heading", text: "Pages no source reads" });
+  const note = el("p", {
+    class: "muted",
+    text:
+      "Where a new source would reach the most works you want: each host holds a page for works still open " +
+      "that no installed source reads, counted by work.",
+  });
+  if (sightings === null) {
+    return el("section", { class: "panel", "aria-labelledby": "sightings-heading" }, [
+      heading,
+      note,
+      el("p", { class: "muted", text: "The count could not be read just now. Reload the page to try again." }),
+    ]);
+  }
+  const unread =
+    sightings.hosts.length === 0
+      ? el("p", { class: "muted", text: "No open work has a page on a host that no source reads." })
+      : countTable("Hosts no source reads", ["Host", "Open works"], sightings.hosts.map((entry) => [entry.host, entry.works]));
+  const claimed =
+    sightings.claimed.length === 0
+      ? el("p", { class: "muted", text: "No open work has a page that a source claims. Counts start with the next search." })
+      : countTable(
+          "Pages a source claims for works still open",
+          ["Host", "Source", "Open works"],
+          sightings.claimed.map((entry) => [entry.host, museumName(entry.plugin), entry.works]),
+        );
+  return el("section", { class: "panel", "aria-labelledby": "sightings-heading" }, [
+    heading,
+    note,
+    unread,
+    el("h3", { text: "Where a source falls short" }),
+    el("p", {
+      class: "muted",
+      text: "A source claims these pages and the work is still open, so it found nothing it could use. Only searches made since this was added are counted.",
+    }),
+    claimed,
+  ]);
+}
+
+/* A table of names and counts; every cell is text. */
+function countTable(caption, headings, rows) {
+  return el("table", {}, [
+    el("caption", { class: "visually-hidden", text: caption }),
+    el("thead", {}, [el("tr", {}, headings.map((h) => el("th", { scope: "col", text: h })))]),
+    el("tbody", {}, rows.map((cells) => el("tr", {}, cells.map((cell) => el("td", { text: String(cell) }))))),
+  ]);
 }
 
 function sourcePanel(source, index, count, interfaceMajor) {

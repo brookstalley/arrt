@@ -1370,6 +1370,10 @@ ART_REVIEW: Final = ToolRecord(
                     "only: no page's address is returned."
                 ),
                 "Not every host holds the work: encyclopedias and search links are counted too.",
+                (
+                    "claimed lists host, plugin and works for open works whose page a plugin claims: where an "
+                    "installed reader falls short. It fills from new runs."
+                ),
             ),
         ),
         Action(

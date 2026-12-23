@@ -12,6 +12,7 @@ from arrt.http.models import (
     SelectedImageOut,
     SelectImage,
     SetVerdict,
+    SightingClaimedOut,
     SightingHostOut,
     SightingHostsOut,
     VerdictOut,
@@ -76,9 +77,13 @@ def list_wanted(request: Request) -> WantedListingOut:
 
 @router.get("/sightings/hosts")
 def sighting_hosts(request: Request) -> SightingHostsOut:
-    """Which hosts have pages for open works that no installed source plugin reads, by how many works. Names only."""
+    """Which hosts have pages for open works no installed source plugin reads, and which a plugin claims. Names only."""
+    sightings = services_of(request).sightings
     return SightingHostsOut(
-        hosts=[SightingHostOut(host=entry.host, works=entry.works) for entry in services_of(request).sightings.hosts()]
+        hosts=[SightingHostOut(host=entry.host, works=entry.works) for entry in sightings.hosts()],
+        claimed=[
+            SightingClaimedOut(host=entry.host, plugin=entry.plugin, works=entry.works) for entry in sightings.claimed_short()
+        ],
     )
 
 

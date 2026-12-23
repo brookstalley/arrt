@@ -10,15 +10,22 @@ the owner says Heresay's production store was reset (`Outbox.replay`). The
 sender then sends each again in its original order under its original key,
 and a fetch goes with its search's new event id. Against a Heresay that was not
 reset, every item is answered as a replay and nothing is stored twice.
+
+`python -m arrt heresay backfill [--dry-run] [--limit N] [--pace SECONDS]` reads each
+museum record the Library holds once more, so the queue holds what Arrt already
+holds (`arrt.library.heresay.backfill`); it is bound in `__main__`, which loads
+the plugins, and this module only reads its arguments.
 """
 
 import argparse
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TextIO
 
 from arrt.counting import in_bytes
+from arrt.library.heresay.backfill import DEFAULT_PACE_SECONDS
 from arrt.persistence.heresay_outbox import Item, Outbox, Summary, Unusable
 
 
@@ -41,6 +48,43 @@ def parser() -> argparse.ArgumentParser:
         help="Also print the next N waiting items, in the order they will be sent, exactly as they will be sent.",
     )
     return command
+
+
+@dataclass(frozen=True, slots=True)
+class BackfillOptions:
+    dry_run: bool
+    limit: int | None
+    pace_seconds: float
+
+
+def backfill_options(arguments: Sequence[str]) -> BackfillOptions:
+    """The arguments after `backfill`. Exits with usage on a negative limit or pace."""
+    command = argparse.ArgumentParser(
+        prog="python -m arrt heresay backfill",
+        description=(
+            "Read each museum record the Library holds once more through its plugin, so the queue holds it for Heresay. "
+            "Whether the queue is sent is HERESAY_SEND's. Start with --dry-run."
+        ),
+    )
+    command.add_argument(
+        "--dry-run", action="store_true", help="Count the pages a run would read; ask no museum and mark nothing."
+    )
+    command.add_argument(
+        "--limit", type=int, default=None, metavar="N", help="Read at most N pages, then stop; a later run goes on."
+    )
+    command.add_argument(
+        "--pace",
+        type=float,
+        default=DEFAULT_PACE_SECONDS,
+        metavar="SECONDS",
+        help=f"Seconds between two reads of one plugin's museum (default {DEFAULT_PACE_SECONDS:g}).",
+    )
+    asked = command.parse_args(arguments)
+    if asked.limit is not None and asked.limit < 0:
+        command.error("--limit takes a number of pages, zero or more")
+    if asked.pace < 0:
+        command.error("--pace takes a number of seconds, zero or more")
+    return BackfillOptions(dry_run=asked.dry_run, limit=asked.limit, pace_seconds=asked.pace)
 
 
 def run(arguments: Sequence[str], *, outbox: Outbox, out: TextIO) -> int:

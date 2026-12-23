@@ -99,6 +99,19 @@ CREATE INDEX items_summary ON items (state, source, kind, queued_at, size, sent_
 """
 
 
+#: Made when the backfill first asks (`Outbox.has_fetch`), never at open.
+_FETCH_INDEX: Final[str] = (
+    "CREATE INDEX IF NOT EXISTS items_fetch_by_url ON items (json_extract(payload, '$.url_requested')) WHERE kind = 'fetch'"
+)
+
+#: The source pages the backfill has read, apart from `items`: the address a
+#: museum was asked at is not the page's, so a fetch cannot say which page it was
+#: read for. Made when the backfill first asks (`Outbox.backfilled`).
+_BACKFILLED_TABLE: Final[str] = (
+    "CREATE TABLE IF NOT EXISTS backfilled (url TEXT PRIMARY KEY, outcome TEXT NOT NULL, at TEXT NOT NULL) WITHOUT ROWID"
+)
+
+
 class Kind(StrEnum):
     """What an item tells: one of Heresay's tell calls."""
 
@@ -446,6 +459,56 @@ class Outbox:
             connection.commit()
             self._waiting_bytes = self._summed(connection)
         return count
+
+    # -- the backfill's reads and marks -----------------------------------------
+    #
+    # `python -m arrt heresay backfill` re-reads each museum record once. What it
+    # asks the queue is whether a record's address is already queued as a fetch,
+    # and whether it read a source's page before; both are made lazily, in a file
+    # that already exists, so the server's own opening of it changes nothing.
+
+    def has_fetch(self, url: str, *, making_index: bool = True) -> bool:
+        """Whether a fetch asked at `url` is queued, in any state (waiting, sent or refused).
+
+        Read through an index on the address the fetch was asked at, made the
+        first time it is needed: a queue holds a document per museum read, and
+        reading each one's payload to find an address would walk every body.
+        With `making_index` false nothing is written, and an index not yet made
+        is not used: the read walks the fetches, which is slow and changes nothing.
+        """
+        with self._writing() as connection:
+            if making_index:
+                connection.execute(_FETCH_INDEX)
+                connection.commit()
+            row = connection.execute(
+                "SELECT 1 FROM items WHERE kind = 'fetch' AND json_extract(payload, '$.url_requested') = ? LIMIT 1", (url,)
+            ).fetchone()
+        return row is not None
+
+    def backfilled(self, url: str, *, making_table: bool = True) -> bool:
+        """Whether the backfill has already read the source page at `url`, and ended it as read or gone.
+
+        With `making_table` false nothing is written: a queue the backfill has
+        not yet marked has no table, which reads as nothing marked.
+        """
+        with self._writing() as connection:
+            if making_table:
+                connection.execute(_BACKFILLED_TABLE)
+                connection.commit()
+            elif not connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'backfilled'").fetchone():
+                return False
+            return connection.execute("SELECT 1 FROM backfilled WHERE url = ?", (url,)).fetchone() is not None
+
+    def mark_backfilled(self, url: str, outcome: str) -> None:
+        """Record that the backfill read the source page at `url`, so a later run leaves it alone."""
+        with self._writing() as connection:
+            connection.execute(_BACKFILLED_TABLE)
+            connection.execute(
+                "INSERT INTO backfilled (url, outcome, at) VALUES (?, ?, ?) "
+                "ON CONFLICT (url) DO UPDATE SET outcome = excluded.outcome, at = excluded.at",
+                (url, outcome, self._now().isoformat()),
+            )
+            connection.commit()
 
     def recount(self) -> None:
         """Sum the waiting items' bytes again, from the file: another process may have changed it."""

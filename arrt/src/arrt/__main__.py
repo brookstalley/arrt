@@ -5,6 +5,7 @@ import logging
 import os
 import shutil
 import sys
+import time
 from collections.abc import Callable, Sequence
 
 import uvicorn
@@ -24,6 +25,8 @@ from arrt.library.discovery.images import offers_images
 from arrt.library.discovery.openrouter import KeyStatus, OpenRouterClient
 from arrt.library.discovery.phase_one import build_engine
 from arrt.library.heresay import command as heresay_command
+from arrt.library.heresay.backfill import Backfill, source_pages
+from arrt.library.heresay.backfill import describe as describe_backfill
 from arrt.library.heresay.sender import OFF as HERESAY_OFF
 from arrt.library.heresay.sender import Sender
 from arrt.library.heresay.wiring import registry_transport, tap_over
@@ -217,11 +220,46 @@ def _heresay_line(settings: Settings) -> str:
 
 def _heresay(arguments: Sequence[str]) -> int:
     """`python -m arrt heresay`: the deployment's queue, read through the command's own binding."""
+    if list(arguments[:1]) == ["backfill"]:
+        return _backfill(arguments[1:])
     settings = Settings.from_env()
     outbox = Outbox.under(settings.art_root)
     try:
         return heresay_command.run(arguments, outbox=outbox, out=sys.stdout)
     finally:
+        outbox.close()
+
+
+def _backfill(arguments: Sequence[str]) -> int:
+    """`python -m arrt heresay backfill`: every source page read once more, through the plugins loaded as the server loads them.
+
+    Only the pace and the dry run are the operator's to set. What the readers
+    queue goes where the server's reads go, and whether it is sent is
+    `HERESAY_SEND`'s, which this never reads.
+    """
+    options = heresay_command.backfill_options(arguments)
+    settings = Settings.from_env()
+    logs.configure(level=logging.INFO)
+    if not settings.catalogue_path.exists():
+        sys.stdout.write(f"There is no catalogue at {settings.catalogue_path}, so there are no source pages to read.\n")
+        return 1
+    outbox = Outbox.under(settings.art_root)
+    catalogue_file = open_configured_catalogue(settings)
+    try:
+        sources = _sources(settings, _registry(settings, outbox), outbox)
+        report = Backfill(
+            outbox,
+            route=sources.route,
+            sleep=time.sleep,
+            monotonic=time.monotonic,
+            pace_seconds=options.pace_seconds,
+            limit=options.limit,
+            dry_run=options.dry_run,
+        ).run(source_pages(SqliteCatalogue(catalogue_file)))
+        describe_backfill(report, dry_run=options.dry_run, out=sys.stdout)
+        return 1 if report.stopped is not None else 0
+    finally:
+        catalogue_file.close()
         outbox.close()
 
 
@@ -241,7 +279,9 @@ def main(argv: Sequence[str] = ()) -> None:
         description="Run the Arrt server.",
         epilog=(
             f"python -m arrt {HERESAY_COMMAND} [replay] [--show N]: what is queued for Heresay, what a send would make, "
-            "and, after Heresay's store was reset, every sent item marked to go again."
+            "and, after Heresay's store was reset, every sent item marked to go again. "
+            f"python -m arrt {HERESAY_COMMAND} backfill [--dry-run] [--limit N] [--pace SECONDS]: read each museum record "
+            "the Library holds once more, so the queue holds it."
         ),
     )
     parser.add_argument(

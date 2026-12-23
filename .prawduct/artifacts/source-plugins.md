@@ -272,8 +272,8 @@ For a work with a QID, Arrt itself finds the holders' pages, with no search:
 A page is known only by its address, and whether it shows the work, how large and
 under what title is what phase 2 judges, so a page with none of that cannot be an
 image. Arrt gives each page to the installed plugins' `claims`: a page none
-claims is a sighting (§ Sightings), and a page a plugin claims is journalled and
-left to that plugin, whose own finder is how its images are found. Turning a
+claims is a sighting (§ Sightings), and a page a plugin claims is journalled, stored
+all the same, and left to that plugin, whose own finder is how its images are found. Turning a
 claimed page into an image needs a reader that reports the image's size and the
 holder's words, which is the paste-URL addition (§ Not in version 1).
 
@@ -336,9 +336,9 @@ reader and Arrt's own guarded fetch; the client is shown its host, by name.
 
 ## Sightings
 
-A page the Wikidata finder found and no installed reader claimed is a
-**sighting**: evidence that the holder has a page for the work, which no plugin
-here can read yet.
+A page the Wikidata finder found is a **sighting**: evidence that the holder has
+a page for the work. Whether an installed reader claims it is asked when the rows
+are read, so a page no plugin reads yet and one a plugin claims are stored alike.
 
 They are stored because of the questions they answer:
 
@@ -351,7 +351,7 @@ They are stored because of the questions they answer:
 3. **Where else has this work been seen?** For a work's own page: other holders,
    as upgrade candidates.
 
-The first plan stores sightings and answers question 1. Questions 2 and 3 are
+The first plan stores sightings and answers question 1, with its sibling 1b below. Questions 2 and 3 are
 readings the stored rows allow. Acting on question 2 waits for the upgrade loop
 (the parked spike on `feature/upgrades`, #177 and #178), and for a reader that
 reports an image's size (§ The Wikidata finder).
@@ -372,6 +372,13 @@ verdict still pending; a work the catalogue holds is left out, and so is a page
 an installed plugin claims now. A sighting is recorded from a search attempt that
 answered. Phase 2 raises for one that could not be asked, and that attempt's
 pages are lost with it; a later search of the work records them.
+
+**Question 1b, as built** (the same route and action, as `claimed`): each host and
+plugin with a page that plugin claims for a work still open, with how many works,
+most first. *Mine:* the plugin claimed the page and the work is still open, which
+is the nearest the stored rows come to "it found nothing usable". Pages a plugin
+claims were dropped before this reading existed, so it fills from the runs made
+since; nothing back-fills it.
 
 ## Loading
 
