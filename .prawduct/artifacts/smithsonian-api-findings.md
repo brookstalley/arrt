@@ -113,8 +113,11 @@ A search row and a `content/<url>` record share one shape (requests 1, 11):
 ## The museums' pages
 
 - The units' pages sit behind a challenge (issue #231), so none is read.
-- Wikidata's Smithsonian ID (P7851) gives `https://www.si.edu/object/$1`.
-  **Inferred, not measured:** its values are the record ids above, as NPG's own
+- Wikidata's Smithsonian ID (P7851) gives `https://si.edu/object/$1`, on the bare
+  host (measured 2026-12-23: item Q109537473 carries `saam_1999.27.81` and the
+  property's formatter is that address), so the plugin claims the page on
+  `si.edu` and on `www.si.edu`. Its values are the record ids above (measured
+  on that item; inferred for the other units), as NPG's own
   `record_link` (`npg.si.edu/object/npg_NPG.76.106`) spells one, possibly after a
   title slug and a colon. The plugin maps either to `content/edanmdm:<record_ID>`,
   which request 12 shows is the form the content route takes. The live test reads
@@ -122,3 +125,9 @@ A search row and a `content/<url>` record share one shape (requests 1, 11):
 - The art units, and the record-id prefixes the reader claims: `SAAM` (`saam_`),
   `NPG` (`npg_`), `HMSG` (`hmsg_`), `CHNDM` (`chndm_`), all measured; `FSG`
   (`fsg_`) is **inferred** (no Freer row was answered).
+
+**Live check, by hand on 2026-12-23** (`arrt/tests/live/test_smithsonian_shapes_are_still_real.py`): the search
+and the reader passed, 2 of 3. The third, the page Wikidata gives, failed because the plugin claimed only
+`www.si.edu`; that is corrected above. Its re-run was refused with HTTP 429, the demonstration key's hourly
+limit, so the corrected claim is proven by the unit test and by the claim reaching the record read, and the live
+re-run is owed.

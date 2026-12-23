@@ -295,6 +295,24 @@ def test_a_makerless_record_is_confident_only_for_the_culture_it_records(asked, 
     assert entry.confidence == expected
 
 
+@pytest.mark.parametrize(
+    ("asked", "maker", "expected"),
+    [
+        pytest.param("Moche culture", "Moche", CONFIDENT, id="the culture asked, with the word after it"),
+        pytest.param("Moche", "Moche culture", CONFIDENT, id="the word on the record's side"),
+        pytest.param("Inca culture", "Moche", None, id="another culture"),
+        pytest.param("Wood culture", "Grant Wood", None, id="a person is not the culture of their surname"),
+    ],
+)
+def test_a_record_naming_a_culture_as_its_maker_agrees_with_that_culture_asked_for(asked, maker, expected):
+    """A museum that keeps a culture as an agent names it where a person's name goes; "culture" after it is the same people."""
+    judged = resolve(an_instance("Stirrup Spout Vessel", artist=maker), title="Stirrup Spout Vessel", artist=asked)
+
+    assert [entry.confidence for entry in judged] == ([] if expected is None else [expected])
+    for entry in judged:
+        assert f"by {maker}, matching the requested title and culture." in entry.rationale
+
+
 def test_a_record_naming_a_person_is_judged_on_the_person_whatever_culture_it_carries():
     """A culture beside a maker never stands in for the maker: the asked artist must still agree with the person."""
     found = an_instance("Stirrup Spout Vessel", artist="Grant Wood", culture="Moche")

@@ -1107,6 +1107,24 @@ class WallOut(BaseModel):
     #: when it can be read or none was written. A wall made `silent` by an
     #: unreadable report is told apart from one never reported for by this.
     report_problem: str | None = None
+    #: The wall's dark hours, or null for a wall lit all day.
+    dark_hours: DarkHoursOut | None = None
+    #: While the wall's published feed has it dark by schedule now, the instant
+    #: it is lit again (RFC 3339); null otherwise. The server's reading of its own
+    #: feed, apart from `display_state`'s `dark`, which is the screen's report.
+    dark_by_schedule_until: str | None = None
+
+
+class DarkHoursOut(BaseModel):
+    """A wall's dark hours: local times of day, the zone they are read in, and whether its feed honours them."""
+
+    #: `HH:MM`, local; a start after its end crosses midnight.
+    dark_from: str
+    dark_until: str
+    #: The household's time zone (`TIME_ZONE`), an IANA name, or null while none is set.
+    time_zone: str | None
+    #: Why the wall's feed does not leave these hours dark, or null while it does.
+    not_applied: str | None = None
 
 
 class LastShownOut(BaseModel):
@@ -1159,6 +1177,9 @@ class ReportedLabelOutputOut(BaseModel):
     connected: bool
     #: [width, height] in pixels, or null when the client does not know it.
     size: list[int] | None
+    #: Why the panel cannot be used, in the Player's words, or null when the
+    #: Player says nothing is wrong. Text, never markup.
+    problem: str | None
 
 
 class LabelOutputOut(BaseModel):
@@ -1203,6 +1224,10 @@ class OutputStateOut(BaseModel):
     state: str
     #: As the current report says, only while `state` is `reporting`; null otherwise.
     connected: bool | None
+    #: Why a label panel cannot be used, in the Player's words, as the current
+    #: report says, only while `state` is `reporting`; null otherwise, and
+    #: always for a screen. Text, never markup.
+    problem: str | None
 
 
 class PlayerStateOut(BaseModel):
@@ -1350,54 +1375,20 @@ class ManifestOut(BaseModel):
     summary: str
 
 
-class HeartbeatOut(BaseModel):
-    """What the server can observe about a Player, stated as observation.
+class ObservedOut(BaseModel):
+    """What the server found of a document a job wrote to say it ran, stated as observation (`observations.Observation`).
 
-    Never a verdict. `absent` and `problem` are different answers on purpose:
-    nothing has ever run is normal on a fresh deployment, and a file that will
-    not parse is a fault.
+    Never a verdict. The base of the heartbeat's answer and the backup's, which
+    add only the instant under their own document's name, so a fact added to
+    what an observed document reports is added here once and reaches both.
     """
 
     path: str
-    reported_at: str | None
+    #: How long ago the document's instant was, in seconds; null when there is nothing to age.
     age_seconds: float | None
-    absent: bool
-    problem: str | None
-    #: One sentence stating what was observed, never a judgement about it.
-    description: str
-    #: The document as the Player wrote it, handed through untouched.
-    #:
-    #: **This is what gives the failure table a reader.** TV connectivity, e-paper
-    #: state and the last error are all mapped onto this document by
-    #: `observability-strategy.md`, and until it reached the panel those rows named
-    #: a signal nothing displayed — a monitoring plan whose evidence existed only
-    #: in a file no surface opened.
-    #:
-    #: Passed through rather than unpacked into named fields, because
-    #: `reported_at` is the *only* key that artifact makes contract and the rest is
-    #: explicitly the writer's to shape. Naming them here would invent a second
-    #: contract the writer never agreed to, and a writer that spelled one
-    #: differently would go silently unreported — the exact failure the one named
-    #: key exists to prevent, reintroduced for every other field.
-    reported: dict[str, Any] | None
-
-
-class BackupOut(BaseModel):
-    """When the catalogue was last safely copied, or that nothing has copied it.
-
-    The catalogue is the irreplaceable asset — the image tree is deliberately not
-    backed up, because every file in it can be fetched again. A backup that
-    silently stopped succeeding a month ago is the failure this reading exists to
-    make visible, and it is the same silent-failure class as everything else here.
-    """
-
-    path: str
-    completed_at: str | None
-    age_seconds: float | None
-    #: True when no backup has ever recorded itself. Held apart from `problem`
-    #: for the reason the heartbeat holds them apart: never run is normal on a
-    #: deployment whose backup is not yet scheduled, and a receipt that will not
-    #: parse is a fault.
+    #: True when nothing has ever written the document. Held apart from
+    #: `problem` on purpose: never run is normal on a fresh deployment, and a
+    #: document that will not parse is a fault.
     absent: bool
     problem: str | None
     #: One sentence stating what was observed, never a judgement about it. There
@@ -1405,9 +1396,39 @@ class BackupOut(BaseModel):
     #: unremarkable for a destination that is usually asleep, and this surface
     #: does not know which deployment it is on.
     description: str
-    #: The receipt as the backup job wrote it, past the one key this side reads.
-    #: Where the copy went and how large it was are the job's to record.
+    #: The document as it was kept, handed through untouched past the keys this
+    #: side reads: the writer's, and a heartbeat's with the instant the server
+    #: received it beside the Player's own (`received_at`).
     reported: dict[str, Any] | None
+
+
+class HeartbeatOut(ObservedOut):
+    """What the server can observe about a Player, stated as observation.
+
+    **`reported` is what gives the failure table a reader.** TV connectivity,
+    e-paper state and the last error are all mapped onto the heartbeat by
+    `observability-strategy.md`, and until it reached the panel those rows named
+    a signal nothing displayed. It is passed through rather than unpacked into
+    named fields, because `reported_at` is the *only* key that artifact makes
+    contract and the rest is explicitly the writer's to shape: naming them here
+    would invent a second contract the writer never agreed to, and a writer that
+    spelled one differently would go silently unreported.
+    """
+
+    reported_at: str | None
+
+
+class BackupOut(ObservedOut):
+    """When the catalogue was last safely copied, or that nothing has copied it.
+
+    The catalogue is the irreplaceable asset — the image tree is deliberately not
+    backed up, because every file in it can be fetched again. A backup that
+    silently stopped succeeding a month ago is the failure this reading exists to
+    make visible, and it is the same silent-failure class as everything else here.
+    Where the copy went and how large it was are the job's to record, in `reported`.
+    """
+
+    completed_at: str | None
 
 
 class WallWaitOut(BaseModel):
@@ -2412,6 +2433,22 @@ class MatPresetOut(BaseModel):
     hex_rgb: str
 
 
+class MatCandidatesEstimateOut(BaseModel):
+    """What asking the vision model for three mat colours is expected to cost, and whether it can be asked.
+
+    `estimated_cost_usd` is a configured bound (`MAT_CANDIDATES_ESTIMATE_USD`),
+    not a typical figure, and `tier` is what the control shows. `available` is
+    false on a server with no OpenRouter key and for a work with no picture,
+    and `note` then says why; asking would be refused for the same reason.
+    """
+
+    estimated_cost_usd: str
+    tier: str
+    basis: str
+    available: bool
+    note: str | None
+
+
 class WorkMatOut(BaseModel):
     """A work's mat and the choices a curator has for it, before and after a choice.
 
@@ -2423,14 +2460,62 @@ class WorkMatOut(BaseModel):
     current: MatColorOut | None
     presets: list[MatPresetOut]
     derived_hex_rgb: str | None
+    #: What *Ask for three…* would cost, and whether it can be pressed.
+    candidates_estimate: MatCandidatesEstimateOut
+
+
+class MatCandidateOut(BaseModel):
+    """One colour an offer holds: its index, the colour, the model's reason, and what it was lifted from, if it was."""
+
+    index: int
+    hex_rgb: str
+    reason: str
+    #: The model's own colour when it was darker than the mat floor and was
+    #: lifted to it to be offered; null when offered as the model gave it.
+    lifted_from: str | None
+
+
+class MatCandidatesOut(BaseModel):
+    """Up to three colours the vision model offered for a work, kept for a pick until `expires_at`.
+
+    Pick one with `POST /api/works/{artwork_id}/mat` and `{offer_id, index}`;
+    the colour, its reason and the model recorded are the offer's. Nothing is
+    recorded until then. `cost_usd` is what asking cost, already recorded.
+    """
+
+    offer_id: str
+    artwork_id: str
+    candidates: list[MatCandidateOut]
+    model_id: str | None
+    cost_usd: str
+    expires_at: str
 
 
 class SetWorkMat(BaseModel):
-    """Choose a work's mat: one of the presets by its key, or `derive` for the
-    work's own dominant colour. Exactly one."""
+    """Choose a work's mat: one of the presets by its key, `derive` for the work's
+    own dominant colour, or one of an offer's colours by `offer_id` and `index`
+    (`MatCandidatesOut`). Exactly one.
+
+    **A pick carries no provenance**: what is recorded as the vision model's,
+    its reason and its model, is read from the offer the server kept, so a
+    field sent beside them is ignored.
+    """
 
     preset: str | None = None
     derive: bool = False
+    offer_id: str | None = None
+    index: int | None = None
+
+
+class SetCommentary(BaseModel):
+    """A work's commentary, the curator's own line on its label: the words, or null (or nothing but spaces) to clear it.
+
+    Required, so a body that names nothing is refused rather than read as a
+    clearing nobody asked for. Trimmed at its ends, its line breaks kept, and
+    refused over `MAX_COMMENTARY_CHARS`, by the service.
+    """
+
+    commentary: str | None
 
 
 class SetMatMode(BaseModel):
@@ -2453,6 +2538,17 @@ class SetPlayback(BaseModel):
     shuffle: bool | None = None
     tallest: str | None = None
     widest: str | None = None
+
+
+class SetDarkHours(BaseModel):
+    """A wall's daily dark hours, each `HH:MM` in the household's local time, or both null to light it all day.
+
+    Both or neither, and never equal; a start after its end crosses midnight.
+    Refused while the household has no time zone (`TIME_ZONE`), except to clear.
+    """
+
+    dark_from: str | None
+    dark_until: str | None
 
 
 class AssignDisplay(BaseModel):

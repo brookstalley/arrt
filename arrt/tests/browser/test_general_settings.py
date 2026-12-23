@@ -15,7 +15,7 @@ from arrt import clock as ambient
 from arrt.http.models import SettingListOut, SettingOut
 from arrt.library.dimensions import Units
 from arrt.library.discovery.openrouter import KeyStatus
-from arrt.library.services.settings import LABEL_UNITS
+from arrt.library.services.settings import LABEL_UNITS, TIME_ZONE
 
 expect = pytest.importorskip(
     "playwright.sync_api",
@@ -133,6 +133,41 @@ def test_a_refused_change_is_said_beside_the_picker_which_returns_to_what_it_was
     assert said.endswith("Nothing was changed.")
     expect(picker).to_have_value("imperial")
     assert services.settings.value(LABEL_UNITS) is Units.IMPERIAL
+
+
+# -- the household's time zone ------------------------------------------------------
+
+ZONE = "#setting-time_zone"
+
+
+def test_the_time_zone_reads_not_set_until_one_is_typed_and_then_holds_it(ui, services):
+    ui.open("#general")
+    zone = ui.page.locator(ZONE)
+    expect(zone).to_have_value("")
+    expect(zone).to_have_attribute("placeholder", "Not set")
+    expect(ui.page.locator("label[for='setting-time_zone']")).to_have_text("Time zone", use_inner_text=True)
+
+    zone.fill("America/New_York")
+    zone.press("Enter")
+    ui.page.wait_for_selector("[data-setting=time_zone] .setting-source time")
+
+    assert services.settings.value(TIME_ZONE) == "America/New_York"
+    expect(ui.page.locator(ZONE)).to_have_value("America/New_York")
+
+
+def test_a_time_zone_the_zone_database_does_not_name_is_refused_beside_the_field_which_puts_it_back(ui, services):
+    ui.open("#general")
+    zone = ui.page.locator(ZONE)
+    zone.wait_for()
+
+    zone.fill("Mars/Olympus")
+    zone.press("Enter")
+
+    said = ui.said_beside(zone)
+    assert said.startswith("Couldn't set time zone to Mars/Olympus: TIME_ZONE must be a time zone such as Europe/London")
+    assert said.endswith("Nothing was changed.")
+    expect(zone).to_have_value("")
+    assert services.settings.value(TIME_ZONE) == ""
 
 
 # -- unattended work --------------------------------------------------------------

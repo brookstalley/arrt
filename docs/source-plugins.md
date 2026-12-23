@@ -118,7 +118,7 @@ optional capabilities. 1.1 added `ImageQuery.pages`, 1.2 `SourceContext.data_dir
 `SourcePlugin.api_minor` and `SourcePlugin.deadlines`, 1.6 `LinkGone`
 (§ Answers), 1.8 `JpegTiles`, `jpeg_tiles` and a tile locator's `headers` (§ Reading IIIF), 1.9
 `read_preview`, `read_image_size`, `jpeg_size`, `ImageGone`, `IMAGE_HEAD_BYTES`, `check_fetchable` and
-`UrlRefused` (§ A finder), 1.10 `FoundImage.culture` and `FoundImage.from_registry` (§ A finder), and 1.7
+`UrlRefused` (§ A finder), 1.10 `FoundImage.culture`, `FoundImage.from_registry` and `Finder.list_works` (§ A finder), and 1.7
 `SourceContext.transport` and `SourcePlugin.tells`: build
 every `httpx.Client` you ask your holder with on `context.transport`, and the
 host tells Heresay what your `tells` label marks (a `TellFetch` for a GET of one
@@ -162,11 +162,13 @@ At most one of each, in `SourceParts`:
 - **`title` and `artist` are the holder's own words**, because the identity check
   judges them. Dimensions are the master's, never a preview's. Rights are
   recorded, never a reason to leave an image out.
-- **A record no named person made sets `culture`** (1.10) to the people the
-  holder names in the maker's place ("Moche"), and leaves `artist` `None`: the
-  identity check reads `artist` as a person's name, and accepts an asked artist
-  keyed equal to the culture ("Moche culture" asked, "Moche" recorded) as it
-  accepts the artist's own name. At most 2,000 characters, like `artist`.
+- **A record that names no maker sets `culture`** (1.10) to the place or people
+  the holder prints in the maker's place ("Japan"), and leaves `artist` `None`.
+  A holder that names a culture as the maker itself ("Moche") sets `artist` to it
+  as it would a person's name. The identity check accepts an asked artist keyed
+  equal to either, less a trailing "culture" ("Moche culture" asked, "Moche"
+  recorded), as it accepts the artist's own name. At most 2,000 characters, like
+  `artist`.
 - **An image named by the work's Wikidata item rather than a holder's record sets
   `from_registry = True`** (1.10): a finder that reports the item's label and
   creator as `title` and `artist`, as Commons does, says so, and the review card
@@ -177,6 +179,17 @@ At most one of each, in `SourceParts`:
   checked. It holds only when the image's `url` is the page exactly as the item
   spells it (`Registry.pages_about`), so a finder working from those pages records
   that address, not one of its own spelling. Anything else falls back to the title.
+- **A finder that reads a holder's page of an artist's works may list it**
+  (1.10), with a method `list_works(page, artist)` answering the `FoundImage`s
+  the page shows for that artist, in the holder's own words, or raising
+  `ImageSearchFailure` when the page could not be read. Arrt asks it only of the
+  plugin whose `claims` takes the page, and only for a page a run's search cited
+  that phase 1 named as an artist's page at a gallery whose excerpt named no
+  works. It takes at most 24 of them, in the page's order, proposes each by its
+  title and artist, and phase 2 then asks the finders for each as for any
+  proposed work, with the page among `query.pages`, so your `find_images` should
+  find a listed work on the page it was listed on. 1.10 also added this method;
+  a finder without it, as one written for 1.9, is never asked.
 - `fetch_preview(url)` returns the preview's bytes or `None`, and **must stop
   reading at `context.preview_max_bytes`**: the URL is a foreign service's
   choice. **Call `read_preview(client, url, max_bytes=context.preview_max_bytes,

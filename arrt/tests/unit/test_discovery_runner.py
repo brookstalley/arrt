@@ -10,22 +10,53 @@ threaded path is exercised where its behaviour actually matters, against a real
 server over real HTTP.
 """
 
+import importlib
+import importlib.metadata
+import logging
+import re
 import sqlite3
+import sys
 import threading
 import time
-from dataclasses import replace
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
+from types import ModuleType
 
 import httpx
 import pytest
 from fakes import a_work, a_work_list, spent, stored_awaiting_approval, works
 
-from arrt.library.discovery.engine import BudgetExhausted, EngineFailure, ProposedWork, WorkList, unavailable_engine
+from arrt.library.acquisition.urls import UrlRefused
+from arrt.library.discovery.engine import (
+    BudgetExhausted,
+    EngineFailure,
+    GalleryTarget,
+    ProposedWork,
+    WorkList,
+    unavailable_engine,
+)
+from arrt.library.discovery.images import DEFAULT_PREVIEW_MAX_BYTES, ImageSearchFailure
 from arrt.library.discovery.openrouter import OpenRouterClient
 from arrt.library.discovery.phase_one import OpenRouterEngine
+from arrt.library.discovery.phase_two import PhaseTwoEngine
+from arrt.library.discovery.pool import ImageSourcePool
+from arrt.library.services.pictures import PictureStore
+from arrt.library.services.previews import PreviewCache
 from arrt.library.services.runner import RUN_THREAD_NAME, DiscoveryRunner
-from arrt.persistence.discovery_records import CostStatus, InitiatedBy, RunStatus, SpendCategory, Verdict
+from arrt.library.sources.loading import PluginState, SourceRoster, load_sources
+from arrt.library.sources.plugin import SourceContext
+from arrt.persistence.discovery_records import (
+    CostStatus,
+    InitiatedBy,
+    ResolutionStatus,
+    RunStatus,
+    SpendCategory,
+    Verdict,
+)
+from arrt.services.container import Services
 from arrt.services.errors import ServiceError
 
 
@@ -769,3 +800,266 @@ def test_a_status_that_outlives_the_run_it_read_answers_with_how_the_run_ended(s
     assert engine.gate.is_set(), "the window was never reached, so this proved nothing"
     assert view.run.status is RunStatus.RESOLVING_IMAGES
     assert view.run.estimated_cost_usd == runner.estimate(run_id).cost_usd
+
+
+# -- an artist at a gallery ------------------------------------------------------
+#
+# Phase 1 names a cited gallery page whose excerpt named no works (`GalleryTarget`),
+# and the plugin that claims the page lists them. Driven through real plugins
+# loaded by the real loader (`tests/fixtures/plugins/gallery/`) and phase 2 over
+# their finders, because the claims are about which plugin is asked, what its
+# answer becomes, and that phase 2 judges each listed work as any other.
+
+GALLERY_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "plugins" / "gallery"
+#: A page the search also cited, which no plugin here claims.
+PRESS = "https://press.example.net/review-of-iris-fennimore"
+
+
+@pytest.fixture
+def gallery() -> Iterator[ModuleType]:
+    """The fixture distribution's module, freshly imported."""
+    sys.path.insert(0, str(GALLERY_FIXTURE))
+    sys.modules.pop("arrt_gallery", None)
+    try:
+        yield importlib.import_module("arrt_gallery")
+    finally:
+        sys.modules.pop("arrt_gallery", None)
+        sys.path.remove(str(GALLERY_FIXTURE))
+
+
+@pytest.fixture
+def roster(gallery) -> SourceRoster:
+    """Both fixture plugins, loaded from their entry points as an installed distribution's are."""
+    entries = [
+        importlib.metadata.EntryPoint(name=name, value=f"arrt_gallery:{name.upper()}", group="arrt.sources")
+        for name in ("gallery", "unlisting")
+    ]
+    context = SourceContext(environ={}, user_agent="arrt-tests", preview_max_bytes=DEFAULT_PREVIEW_MAX_BYTES)
+    return load_sources(context, entry_points=entries, order=("gallery", "unlisting"))
+
+
+@dataclass
+class Policy:
+    """The fetch policy with its answers stated: a page under `refused` resolves to the LAN."""
+
+    refused: tuple[str, ...] = ()
+
+    def __call__(self, url: str) -> str:
+        if url.startswith(self.refused):
+            raise UrlRefused(f"{url!r} resolves to a private address, which is not a public one.")
+        return url
+
+
+def listing_runner(services, engine, settings, roster, policy=None) -> DiscoveryRunner:
+    pool = ImageSourcePool(roster.finders)
+    return DiscoveryRunner(
+        services.discovery,
+        services.spend,
+        engine,
+        settings.discovery_settings,
+        images=PhaseTwoEngine(pool, profile=settings.quality_profile),
+        previews=PreviewCache(PictureStore(settings.pictures_path, art_root=settings.art_root, sources=pool)),
+        spawn=lambda work: work(),
+        check_page=policy or Policy(),
+        list_works=roster.list_works,
+    )
+
+
+def listed_run(services, runner, engine, *, galleries, citations, works=()):
+    engine.result = WorkList(works=works, citations=citations, galleries=galleries)
+    run_id = start(runner, "Iris Fennimore's harbour paintings").id
+    return services.discovery.get_run(run_id), services.discovery.list_candidate_works(run_id)
+
+
+def events(caplog, name: str) -> list[logging.LogRecord]:
+    return [record for record in caplog.records if getattr(record, "event", None) == name]
+
+
+def test_a_cited_gallery_page_that_named_no_works_proposes_the_works_the_gallery_lists_at_most_24(
+    services, engine, settings, roster, gallery
+):
+    """The page lists thirty; the run proposes the first twenty-four, by the holder's titles, and phase 2 finds each."""
+    runner = listing_runner(services, engine, settings, roster)
+
+    run, proposed = listed_run(
+        services,
+        runner,
+        engine,
+        galleries=(GalleryTarget(artist="Iris Fennimore", page_url=gallery.GALLERY_PAGE),),
+        citations=(gallery.GALLERY_PAGE, PRESS),
+    )
+
+    on_the_page = re.findall(r'<span class="title">([^<]+)</span>', gallery.PAGE)
+    assert len(on_the_page) == 30, "the recorded page lists more than the bound, so the bound is what this measures"
+    assert gallery.CONTROL.listed == [(gallery.GALLERY_PAGE, "Iris Fennimore")]
+    assert sorted(work.proposed_title for work in proposed) == sorted(on_the_page[:24])
+    assert {work.proposed_artist for work in proposed} == {"Iris Fennimore"}
+    assert all(work.source_confirmed is True for work in proposed), "the holder's own page names each"
+    assert {work.rationale for work in proposed} == {
+        "Listed on gallery.example.org's page for Iris Fennimore, which the search cited and whose excerpt named no works."
+    }
+    # Judged by phase 2 as any proposed work: asked of the finders with the run's pages, and found on the page.
+    assert sorted(gallery.CONTROL.found["gallery"]) == sorted(on_the_page[:24])
+    assert {work.resolution_status for work in proposed} == {ResolutionStatus.RESOLVED}
+    assert run.status is RunStatus.COMPLETED
+
+
+def test_a_gallery_page_that_is_not_one_the_search_cited_is_dropped_by_name(services, engine, settings, roster, gallery, caplog):
+    """`page_url` is the model's word; an address the search did not read never reaches a plugin."""
+    runner = listing_runner(services, engine, settings, roster)
+
+    with caplog.at_level(logging.INFO, logger="arrt.library.services.runner"):
+        _, proposed = listed_run(
+            services,
+            runner,
+            engine,
+            galleries=(GalleryTarget(artist="Iris Fennimore", page_url=gallery.GALLERY_PAGE),),
+            citations=(PRESS,),
+        )
+
+    assert proposed == []
+    assert gallery.CONTROL.listed == []
+    assert [record.page_url for record in events(caplog, "discovery.gallery_not_cited")] == [gallery.GALLERY_PAGE]
+    assert gallery.GALLERY_PAGE in events(caplog, "discovery.gallery_not_cited")[0].getMessage()
+
+
+def test_a_run_lists_at_most_three_artists_at_galleries(services, engine, settings, roster, gallery, caplog):
+    pages = tuple(f"https://{gallery.GALLERY_HOST}/artists/{n}-another/works/" for n in range(4))
+    runner = listing_runner(services, engine, settings, roster)
+
+    with caplog.at_level(logging.INFO, logger="arrt.library.services.runner"):
+        listed_run(
+            services,
+            runner,
+            engine,
+            galleries=tuple(GalleryTarget(artist="Iris Fennimore", page_url=page) for page in pages),
+            citations=pages,
+        )
+
+    assert [page for page, _ in gallery.CONTROL.listed] == list(pages[:3])
+    assert [record.page_url for record in events(caplog, "discovery.gallery_over_bound")] == [pages[3]]
+
+
+def test_a_plugin_written_for_1_9_loads_and_is_never_asked_to_list(services, engine, settings, roster, gallery, caplog):
+    """It has no `list_works`: its page is not listed, and it is still asked to find works on it."""
+    runner = listing_runner(services, engine, settings, roster)
+
+    with caplog.at_level(logging.INFO, logger="arrt.library.services.runner"):
+        _, proposed = listed_run(
+            services,
+            runner,
+            engine,
+            galleries=(GalleryTarget(artist="Iris Fennimore", page_url=gallery.UNLISTING_PAGE),),
+            citations=(gallery.UNLISTING_PAGE,),
+            works=(a_work("Low Tide 1", artist="Iris Fennimore"),),
+        )
+
+    unlisting = next(reading for reading in roster.observe() if reading.name == "unlisting")
+    assert unlisting.state is PluginState.LOADED
+    assert gallery.CONTROL.listed == []
+    assert [record.page_url for record in events(caplog, "discovery.gallery_unlisted")] == [gallery.UNLISTING_PAGE]
+    assert [work.proposed_title for work in proposed] == ["Low Tide 1"]
+    assert gallery.CONTROL.found["unlisting"] == ["Low Tide 1"]
+    assert proposed[0].resolution_status is ResolutionStatus.RESOLVED
+
+
+def test_a_cited_gallery_page_the_fetch_policy_refuses_is_never_listed(services, engine, settings, roster, gallery):
+    runner = listing_runner(services, engine, settings, roster, policy=Policy(refused=(gallery.GALLERY_PAGE,)))
+
+    _, proposed = listed_run(
+        services,
+        runner,
+        engine,
+        galleries=(GalleryTarget(artist="Iris Fennimore", page_url=gallery.GALLERY_PAGE),),
+        citations=(gallery.GALLERY_PAGE,),
+    )
+
+    assert proposed == []
+    assert gallery.CONTROL.listed == []
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(ImageSearchFailure("the gallery answered 503"), id="could-not-be-asked"),
+        pytest.param(RuntimeError("no 'li' on the page"), id="fault", marks=pytest.mark.plugin_fault_expected),
+    ],
+)
+def test_a_gallery_that_cannot_be_asked_costs_the_run_only_its_listed_works(services, engine, settings, roster, gallery, failure):
+    gallery.CONTROL.list_fails = failure
+    runner = listing_runner(services, engine, settings, roster)
+
+    run, proposed = listed_run(
+        services,
+        runner,
+        engine,
+        galleries=(GalleryTarget(artist="Iris Fennimore", page_url=gallery.GALLERY_PAGE),),
+        citations=(gallery.GALLERY_PAGE,),
+        works=(a_work("Low Tide 1", artist="Iris Fennimore"),),
+    )
+
+    assert gallery.CONTROL.listed == [(gallery.GALLERY_PAGE, "Iris Fennimore")]
+    assert [work.proposed_title for work in proposed] == ["Low Tide 1"]
+    assert run.status is RunStatus.COMPLETED
+
+
+def test_a_listed_work_the_engine_also_named_is_proposed_once_as_named_and_a_rejected_one_not_at_all(
+    services, engine, settings, roster, gallery
+):
+    runner = listing_runner(services, engine, settings, roster)
+    _, first = listed_run(
+        services,
+        runner,
+        engine,
+        galleries=(),
+        citations=(),
+        works=(a_work("Grey Pier 1", artist="Iris Fennimore"),),
+    )
+    services.discovery.set_verdict(first[0].id, Verdict.REJECTED)
+
+    _, proposed = listed_run(
+        services,
+        runner,
+        engine,
+        galleries=(GalleryTarget(artist="Iris Fennimore", page_url=gallery.GALLERY_PAGE),),
+        citations=(gallery.GALLERY_PAGE,),
+        works=(ProposedWork(title="Harbour Study 1", artist="Iris Fennimore", rationale="Named by the model."),),
+    )
+
+    titles = [work.proposed_title for work in proposed]
+    assert titles.count("Harbour Study 1") == 1
+    assert next(work for work in proposed if work.proposed_title == "Harbour Study 1").rationale == "Named by the model."
+    assert "Grey Pier 1" not in titles, "a work the curator turned down is not proposed again by being listed"
+    assert len(proposed) == 1 + 24 - 2
+
+
+def test_the_container_s_runner_lists_a_cited_gallery_page_through_the_roster_it_was_given(
+    store, discovery_store, wall_settings, thumbnail_settings, settings, engine, roster, gallery, shared_clock, shared_ids
+):
+    """The shipped wiring, not a runner built here: the container hands the runner its roster's lister."""
+    bound = Services.bind(
+        catalogue=store,
+        discovery=discovery_store,
+        display_settings=wall_settings,
+        thumbnails=thumbnail_settings,
+        quality_profile=settings.quality_profile,
+        engine=engine,
+        discovery_settings=settings.discovery_settings,
+        resolve=lambda _host: ["93.184.216.34"],
+        sources=roster,
+        now=shared_clock,
+        mint_id=shared_ids,
+    )
+    engine.result = WorkList(
+        works=(),
+        citations=(gallery.GALLERY_PAGE,),
+        galleries=(GalleryTarget(artist="Iris Fennimore", page_url=gallery.GALLERY_PAGE),),
+    )
+
+    run = bound.runner.start(intent_text="Iris Fennimore's harbour paintings", initiated_by=InitiatedBy.MCP_CLIENT)
+    ends = time.monotonic() + 10
+    while not bound.runner.run_status(run.id, wait=False).run.status.is_terminal and time.monotonic() < ends:
+        time.sleep(0.01)
+
+    assert gallery.CONTROL.listed == [(gallery.GALLERY_PAGE, "Iris Fennimore")]
+    assert len(bound.discovery.list_candidate_works(run.id)) == 24

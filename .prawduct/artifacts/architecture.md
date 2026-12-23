@@ -281,8 +281,9 @@ convenience would otherwise make that split a migration.
 > naming a Library record type. Programming's store hands it only its own
 > tables, which is what prevents that in practice until rule 3 moves the records.
 > **Rule 4 migrated 2026-09-30** (wave 2b Chunk 02). The Library announces
-> `work.accepted`, `work.archived`, `work.image_changed` and `work.mat_changed`
-> through `library/events.py`, only after the change commits
+> `work.accepted`, `work.archived`, `work.image_changed`, `work.mat_changed` and,
+> since backlog wave 2 (2026-12-22, #126), `work.label_changed` (a commentary
+> written) through `library/events.py`, only after the change commits
 > (`CatalogueStore.after_commit`). *(Since 2026-11-19 an announcement names every
 > work one commit changed the same way, `WorkChanged.work_ids`, so a bulk archive of
 > fifty works reaches Programming once: it reconciles every wall once and writes
@@ -612,7 +613,12 @@ network.
         │                                     │          because two would drift. Absent, unreadable
         │                                     │          and aged are three answers, never an
         │                                     │          exception — a panel that raised where an age
-        │                                     │          belongs would be an outage of its own
+        │                                     │          belongs would be an outage of its own.
+        │                                     │          `Observation` is the base of both readings,
+        │                                     │          and `ObservedOut` of both answers, each
+        │                                     │          adding only its sentence and its instant's
+        │                                     │          name, so a fact either document reports is
+        │                                     │          added once and reaches both
   Discovery ── ReviewService                  │          the pre-acceptance twin of SurveyService
   Service      │                              │          answered from the PictureStore, never a museum
         │       │   AcquisitionService        │          fetches the master a work was accepted for.

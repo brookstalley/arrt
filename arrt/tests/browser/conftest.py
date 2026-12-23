@@ -464,7 +464,7 @@ def _served(walls, *, backup, sources, watches, player, failed):
         beat = wall["heartbeat"]
         reading = HeartbeatReading(
             path=pathlib.Path(beat["path"]),
-            reported_at=None if beat["reported_at"] is None else datetime.fromisoformat(beat["reported_at"]),
+            at=None if beat["reported_at"] is None else datetime.fromisoformat(beat["reported_at"]),
             age_seconds=beat["age_seconds"],
             contents=None if beat["problem"] is not None else beat["reported"],
             problem=beat["problem"],
@@ -474,7 +474,7 @@ def _served(walls, *, backup, sources, watches, player, failed):
         walls=seen,
         backup=BackupReading(
             path=pathlib.Path(backup["path"]),
-            completed_at=None if backup["completed_at"] is None else datetime.fromisoformat(backup["completed_at"]),
+            at=None if backup["completed_at"] is None else datetime.fromisoformat(backup["completed_at"]),
             age_seconds=backup["age_seconds"],
             contents=None if backup["problem"] is not None else backup["reported"],
             problem=backup["problem"],
@@ -523,7 +523,7 @@ def _a_wall(*, wall_id="wall-1", name="The living room", absent=False, problem=N
             # The server's own sentence for this reading (`HeartbeatReading.describe`).
             "description": HeartbeatReading(
                 path=pathlib.Path(f"/art/display-heartbeat-{wall_id}.json"),
-                reported_at=None if absent else datetime.fromisoformat("2026-08-12T09:14:02+00:00"),
+                at=None if absent else datetime.fromisoformat("2026-08-12T09:14:02+00:00"),
                 age_seconds=None if absent else age_seconds,
                 contents=None if absent or problem is not None else {},
                 problem=problem,
@@ -548,7 +548,7 @@ def _a_backup(*, absent=False, problem=None):
         # as `_a_wall`'s is the heartbeat's, never written here.
         "description": BackupReading(
             path=pathlib.Path(path),
-            completed_at=None if absent else datetime.fromisoformat(completed_at),
+            at=None if absent else datetime.fromisoformat(completed_at),
             age_seconds=age_seconds,
             contents=None if absent or problem is not None else reported,
             problem=problem,

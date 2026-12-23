@@ -395,6 +395,11 @@ Panel geometry was briefly listed as a second shared value; it is not, because
   every mat will come from the dominant colour — which is a supported deployment,
   not a failure, but one worth reading in the journal rather than inferring from
   forty rows.)*
+
+  *(`MAT_CANDIDATES_ESTIMATE_USD` sits beside them: the bound the Work page and
+  the `mat` action show, as a tier, before a curator asks the mat model for
+  three colours to pick from. It is shown and never enforced, so a deployment
+  that sets another `MAT_MODEL` sets this to that model's price for one call.)*
 - **E-paper panel geometry** (1448×1072) — **display only**, for label typesetting.
 
   *(**Became configuration on 2026-08-06**, with the display plane's first

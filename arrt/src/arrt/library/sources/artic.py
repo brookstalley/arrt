@@ -102,8 +102,9 @@ _OBJECT_ID: Final[re.Pattern[str]] = re.compile(r"/artworks/(\d+)(?:/|$|\?|#)")
 #: The fields asked for. Explicit rather than taking the default projection: the
 #: default omits `image_id` and the dimensions, which are the two things an
 #: instance cannot be recorded without. `artist_display` is the maker as the
-#: museum prints it, which for a work no named person made is the culture
-#: (`museum-label-findings.md` § Where each source puts the maker).
+#: museum prints it, which for a record naming no maker is the place or people
+#: it attributes the work to (`artic-api-findings.md` § A record no named
+#: person made).
 _FIELDS: Final[str] = "id,title,artist_title,artist_display,date_display,image_id,is_public_domain,thumbnail,api_link"
 
 #: Where the IIIF service lives if a response does not say. Every measured
@@ -826,12 +827,13 @@ def _instance(entry: object, *, iiif: str, scored: bool = True) -> FoundImage | 
 
 
 def _culture(display: object) -> str | None:
-    """The people a makerless record names, from the first line of its printed maker, or None.
+    """What a makerless record prints where a maker goes, from the first line of it, or None.
 
-    With no `artist_title`, the museum prints the culture where the maker goes:
-    "Moche\nNorth coast, Peru", "Japan", "Greek; possibly Apulia or Campania,
-    Italy". The first line is the attribution and the rest is where, so only
-    the first is the culture.
+    With no `artist_title`, the museum prints a place or a people there:
+    "Japan", "India\nNagapattinam, Tamil Nadu", "Greek; possibly Apulia or
+    Campania, Italy". The first line is the attribution and the rest is where
+    within it, so only the first is reported. A culture the museum keeps as an
+    agent ("Moche") is the record's `artist_title` instead, and never reaches here.
     """
     text = _text(display)
     if not text:

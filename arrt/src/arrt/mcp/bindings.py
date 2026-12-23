@@ -19,7 +19,14 @@ from datetime import datetime
 from typing import Any, Final
 
 from arrt.counting import agree, agree_partitive, counted
-from arrt.library.acquisition.preparation import ASK_THE_MODEL, MatRequest, MatWay, PreparationOutcome, PreparationResult
+from arrt.library.acquisition.preparation import (
+    ASK_THE_MODEL,
+    MatCandidatesEstimate,
+    MatRequest,
+    MatWay,
+    PreparationOutcome,
+    PreparationResult,
+)
 from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState, FailureCause, QueueEntry
 from arrt.library.registry import RegistryCreator
 from arrt.library.services import spend_history
@@ -463,6 +470,8 @@ def _set_mat_color(services: Services, arguments: Mapping[str, Any]) -> dict[str
             hex_rgb=arguments.get("hex_rgb"),
             preset=None if preset == MatWay.DERIVED else preset,
             derived=preset == MatWay.DERIVED,
+            offer_id=arguments.get("offer_id"),
+            index=arguments.get("index"),
             otherwise=ASK_THE_MODEL,
         ),
     )
@@ -1811,6 +1820,18 @@ def _set_playback(services: Services, arguments: Mapping[str, Any]) -> dict[str,
     return ok(wall=_wall_fields(services, wall))
 
 
+def _set_dark_hours(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    # A word rather than null for "light it all day", for the reason `_set_playback` gives.
+    times = {name: arguments.get(name) for name in ("dark_from", "dark_until")}
+    if arguments.get("clear"):
+        if any(value is not None for value in times.values()):
+            raise ServiceError("Give dark_from and dark_until, or clear=true, not both.")
+    elif any(value is None for value in times.values()):
+        raise ServiceError("Give both dark_from and dark_until as HH:MM, or clear=true to light the wall all day.")
+    wall = services.display.set_dark_hours(arguments["wall_id"], dark_from=times["dark_from"], dark_until=times["dark_until"])
+    return ok(wall=_wall_fields(services, wall))
+
+
 def _list_clients(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
     """Every Player, from one reading taken now (`ClientService.read_clients`), as `GET /api/clients` is."""
     reading = services.clients.read_clients()
@@ -1953,6 +1974,7 @@ def _client_view_fields(view: ClientView, survey: PlacementSurvey) -> dict[str, 
                     "kind": label.kind,
                     "connected": label.connected,
                     "size": None if label.size is None else list(label.size),
+                    "problem": label.problem,
                 }
                 for label in reading.label_outputs
             ],
@@ -1971,7 +1993,13 @@ def _player_state_fields(reading: PlayerReading) -> dict[str, Any]:
         "state": str(reading.state),
         "since": _moment(reading.since),
         "outputs": [
-            {"kind": str(output.kind), "name": output.name, "state": str(output.state), "connected": output.connected}
+            {
+                "kind": str(output.kind),
+                "name": output.name,
+                "state": str(output.state),
+                "connected": output.connected,
+                "problem": output.problem,
+            }
             for output in reading.outputs
         ],
     }
@@ -2221,6 +2249,44 @@ def _work_mat(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any
         current=None if offer.current is None else _mat_color_fields(offer.current),
         presets=[{"key": preset.key, "label": preset.label, "hex_rgb": preset.hex_rgb} for preset in offer.presets],
         derived_hex_rgb=offer.derived_hex_rgb,
+        candidates_estimate=_candidates_estimate_fields(offer.candidates_estimate),
+    )
+
+
+def _candidates_estimate_fields(estimate: MatCandidatesEstimate) -> dict[str, Any]:
+    """What asking for three mat colours would cost, as `MatCandidatesEstimateOut` carries it."""
+    return {
+        "estimated_cost_usd": str(estimate.cost_usd),
+        "tier": estimate.tier.value,
+        "basis": estimate.basis,
+        "available": estimate.available,
+        "note": estimate.note,
+    }
+
+
+def _offer_mat_candidates(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`POST /api/works/{artwork_id}/mat/candidates`: three colours the vision model offers, kept for a pick."""
+    offer = services.preparation.offer_mat_candidates(arguments["artwork_id"])
+    return ok(
+        offer_id=offer.offer_id,
+        artwork_id=offer.artwork_id,
+        candidates=[
+            {"index": index, "hex_rgb": c.hex_rgb, "reason": c.reason, "lifted_from": c.lifted_from}
+            for index, c in enumerate(offer.candidates)
+        ],
+        model_id=offer.model_id,
+        cost_usd=str(offer.cost_usd),
+        expires_at=offer.expires_at.isoformat(),
+    )
+
+
+def _set_commentary(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`POST /api/works/{artwork_id}/commentary`: the work's own label line, written or cleared."""
+    artwork_id = arguments["artwork_id"]
+    services.catalogue.set_commentary(artwork_id, arguments.get("commentary"))
+    return ok(
+        artwork=_full(services.catalogue.get_artwork(artwork_id)),
+        notice="Every wall carrying the work is sent its label as it now reads.",
     )
 
 
@@ -2340,6 +2406,8 @@ BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
     ("art_catalogue", "artists"): _list_artists,
     ("art_catalogue", "artist"): _get_artist,
     ("art_catalogue", "mat"): _work_mat,
+    ("art_catalogue", "set_commentary"): _set_commentary,
+    ("art_catalogue", "mat_candidates"): _offer_mat_candidates,
     ("art_theme", "list"): _list_themes,
     ("art_theme", "get"): _get_theme,
     ("art_theme", "create"): _create_theme,
@@ -2369,6 +2437,7 @@ BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
     ("art_display", "delete_wall"): _delete_wall,
     ("art_display", "set_mat_mode"): _set_mat_mode,
     ("art_display", "set_playback"): _set_playback,
+    ("art_display", "set_dark_hours"): _set_dark_hours,
     ("art_display", "status"): _wall_status,
     ("art_display", "about"): _about,
     ("art_display", "logs"): _logs,
@@ -2593,6 +2662,7 @@ def _wall_fields(
         "widest": None if wall.max_aspect_ratio is None else shape.spoken(wall.max_aspect_ratio),
         "shapes": shape.described(wall.min_aspect_ratio, wall.max_aspect_ratio) or None,
         **_size_fields(services.display.judge_sizes_of(wall) if sizes is None else sizes),
+        "dark_hours": _dark_hours_fields(services, wall),
         "display": None if placement.display is None else _display_fields(placement.display, survey),
         "labels": [
             {
@@ -2680,6 +2750,21 @@ def _wall_view_fields(services: Services, view: WallView, now: WallsNow) -> dict
         "waiting_for": _wall_wait_fields(now.waiting.get(view.wall.id)),
         # Why its last report cannot be read, from the read its state is; null when it can.
         "report_problem": now.report_problems.get(view.wall.id),
+        # When it is lit again, while its feed has it dark by schedule now; null otherwise.
+        "dark_by_schedule_until": None if view.dark_until is None else _moment(view.dark_until),
+    }
+
+
+def _dark_hours_fields(services: Services, wall: Wall) -> dict[str, Any] | None:
+    """A wall's dark hours, in `DarkHoursOut`'s shape, or None for a wall lit all day."""
+    reading = services.display.dark_hours_of(wall)
+    if reading is None:
+        return None
+    return {
+        "dark_from": reading.dark_from,
+        "dark_until": reading.dark_until,
+        "time_zone": reading.time_zone,
+        "not_applied": reading.not_applied,
     }
 
 

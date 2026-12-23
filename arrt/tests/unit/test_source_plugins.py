@@ -1272,3 +1272,102 @@ def test_the_guide_s_outcomes_table_is_the_queue_s_rules_and_the_coarse_status_b
 
     tabled = {outcome.strip("`"): (status.strip("`"), rule.strip("`")) for outcome, _from, status, rule in rows}
     assert tabled == {str(outcome): (str(outcome.fetch_status), str(RETRY_RULES[outcome])) for outcome in FetchOutcome}
+
+
+# -- 1.10: a finder that lists a page's works ----------------------------------------
+
+
+class ListingFinder(StubFinder):
+    """A `StubFinder` with `list_works`, answering whatever `answer` makes of the call."""
+
+    def __init__(self, provider: str, answer) -> None:
+        super().__init__(provider)
+        self._answer = answer
+        self.asked: list[tuple[str, str]] = []
+
+    def list_works(self, page: str, artist: str):
+        self.asked.append((page, artist))
+        return self._answer(page, artist)
+
+
+def listed_image(provider: str, n: int) -> sources_interface.FoundImage:
+    return sources_interface.FoundImage(
+        url=f"https://example.org/works/{n}",
+        provider=provider,
+        source_class=sources_interface.SourceClass.CONTEMPORARY_WEB,
+        acquisition_method=sources_interface.AcquisitionMethod.DIRECT_HTTP,
+        title=f"Work {n}",
+        artist="An Artist",
+    )
+
+
+def listing_roster(finder) -> SourceRoster:
+    return SourceRoster.of(finders=[finder], readers={finder.provider: (claims_example, StubReader())}, now=lambda: MOMENT)
+
+
+PAGE = "https://example.org/artists/an-artist/works/"
+
+
+def test_the_plugin_that_claims_a_page_is_asked_what_it_lists_there():
+    finder = ListingFinder("gallery", lambda page, artist: [listed_image("gallery", 1), listed_image("gallery", 2)])
+
+    listed = listing_roster(finder).list_works(PAGE, "An Artist", at_most=24)
+
+    assert finder.asked == [(PAGE, "An Artist")]
+    assert [found.title for found in listed or ()] == ["Work 1", "Work 2"]
+
+
+def test_a_page_no_plugin_claims_or_whose_finder_cannot_list_is_answered_none():
+    """`None` is "nobody here can be asked", apart from an empty list, which is a plugin saying the page lists nothing."""
+    finder = ListingFinder("gallery", lambda page, artist: [])
+
+    assert listing_roster(finder).list_works("https://elsewhere.example.net/artists/x/", "An Artist", at_most=24) is None
+    assert listing_roster(StubFinder("gallery")).list_works(PAGE, "An Artist", at_most=24) is None
+    assert listing_roster(finder).list_works(PAGE, "An Artist", at_most=24) == ()
+
+
+def test_a_listing_is_read_no_further_than_asked():
+    """A plugin answering without end costs a bounded read, not the process."""
+    pulled = []
+
+    def endless(page, artist):
+        n = 0
+        while True:
+            n += 1
+            pulled.append(n)
+            yield listed_image("gallery", n)
+
+    listed = listing_roster(ListingFinder("gallery", endless)).list_works(PAGE, "An Artist", at_most=25)
+
+    assert len(listed or ()) == 25
+    assert len(pulled) <= 26
+
+
+@pytest.mark.plugin_fault_expected
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(lambda page, artist: [sources_interface.FoundPage(PAGE)], id="a-page"),
+        pytest.param(lambda page, artist: [listed_image("another", 1)], id="another-plugin-s-image"),
+        pytest.param(lambda page, artist: None, id="not-a-list"),
+    ],
+)
+def test_a_listing_outside_the_interface_is_a_fault_and_could_not_be_asked(answer):
+    roster = listing_roster(ListingFinder("gallery", answer))
+
+    with pytest.raises(ImageSearchFailure):
+        roster.list_works(PAGE, "An Artist", at_most=24)
+
+    assert {r.name: r.faults for r in roster.observe()} == {"gallery": 1}
+
+
+def test_a_plugin_s_own_failure_to_list_is_could_not_be_asked_and_no_fault():
+    def down(page, artist):
+        raise ImageSearchFailure("the gallery answered 503")
+
+    roster = listing_roster(ListingFinder("gallery", down))
+
+    with pytest.raises(ImageSearchFailure, match="503"):
+        roster.list_works(PAGE, "An Artist", at_most=24)
+
+    assert {r.name: (r.faults, r.unasked) for r in roster.observe()} == {"gallery": (0, 1)}

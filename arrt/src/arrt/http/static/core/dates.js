@@ -73,11 +73,13 @@ export function readable(iso) {
 }
 
 /* The time of day alone, "14:20", for an instant within the next hours: a
- * scene's end. An instant that will not parse is said to be unknown. */
-export function clockTime(iso) {
+ * scene's end. In this browser's time zone, or in `timeZone` (an IANA name)
+ * where the time is one a setting is read in, as a wall's dark hours are in the
+ * household's. An instant that will not parse is said to be unknown. */
+export function clockTime(iso, timeZone = undefined) {
   const at = new Date(iso);
   if (iso === null || iso === undefined || Number.isNaN(at.getTime())) return "an unknown time";
-  return at.toLocaleTimeString(undefined, { timeStyle: "short" });
+  return at.toLocaleTimeString(undefined, { timeStyle: "short", ...(timeZone ? { timeZone } : {}) });
 }
 
 /* The readable date and how long ago it was, together: "5 Oct 2026, 14:46

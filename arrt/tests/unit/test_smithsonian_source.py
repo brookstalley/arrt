@@ -203,6 +203,8 @@ def pages(*urls: str, qid: ItemId = SIERRA_ITEM) -> FakeRegistry:
         "https://www.si.edu/object/among-sierra-nevada-california:saam_1977.107.1",
         "https://www.si.edu/object/npg_NPG.76.106",
         "https://www.si.edu/object/chndm_1912-12-204-b",
+        # As Wikidata's formatter spells it: the bare host.
+        "https://si.edu/object/saam_1999.27.81",
     ],
 )
 def test_the_plugin_claims_an_art_units_object_page(url):
@@ -219,7 +221,7 @@ def test_the_plugin_claims_an_art_units_object_page(url):
         "https://www.si.edu/object/saam_1977.107.1#top",
         "https://www.si.edu/object/saam_1977.107.1/more",
         "https://www.si.edu.example.com/object/saam_1977.107.1",
-        "https://si.edu/object/saam_1977.107.1",
+        "https://collections.si.edu/object/saam_1977.107.1",
         "https://www.si.edu/object/nmah_825961",
         "https://www.si.edu/object/nmnhbotany_13088560",
         "https://npg.si.edu/object/npg_NPG.76.106",

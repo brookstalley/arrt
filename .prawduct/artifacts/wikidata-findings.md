@@ -385,6 +385,10 @@ creator, with no museum record (`phase_two._rationale` for `from_registry`). The
 categories `Artworks digital representation of 2D work` and `Artworks missing
 digital representation of for 2D work` follow the P6243 statement and say no more.
 
+**Live check 4/4, by hand on 2026-12-23** (`arrt/tests/live/test_commons_shapes_are_still_real.py`). The Starry
+Night's item now offers ten files, its image first and nine marked as its reproduction, so the check that read
+exactly one reads the first.
+
 ## Topics (Topics and destinations, 2026-10-02)
 
 Three rules here changed on the owner's answers the same day; what each changed

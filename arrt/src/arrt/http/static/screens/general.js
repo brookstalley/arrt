@@ -44,6 +44,7 @@ const CHOICE_WORDS = {
 /* What an empty value means, where a setting takes one. */
 const EMPTY_WORDS = {
   unattended_model: "Discovery model",
+  time_zone: "Not set",
 };
 
 /* The section whose settings sit under the page's own name, with no heading of their own. */

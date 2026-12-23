@@ -124,6 +124,9 @@ COPY --from=repo docs/source-plugins.md /docs/source-plugins.md
 # The procurement corpus, whose rows the discovery measurement's intents are held
 # to (`tests/eval/test_discovery_scoring.py`); read the same way.
 COPY --from=repo .prawduct/artifacts/procurement-corpus.md /.prawduct/artifacts/procurement-corpus.md
+# The OpenRouter findings, whose measured search fee the shipped price is held to
+# (`tests/unit/test_config.py`); read the same way.
+COPY --from=repo .prawduct/artifacts/openrouter-api-findings.md /.prawduct/artifacts/openrouter-api-findings.md
 # As the app stage's user, not root: root reads a file whatever its mode, so the
 # tests that make a file unreadable to prove it is reported would fail here, and
 # a suite run as root would vouch for permissions the app never has. It owns

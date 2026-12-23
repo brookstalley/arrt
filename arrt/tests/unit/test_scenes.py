@@ -14,11 +14,13 @@ import json
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from feed_guard import problems
 
 from arrt import observations
+from arrt.persistence.discovery_records import InitiatedBy
 from arrt.persistence.file import open_catalogue_file
 from arrt.persistence.records import MatMethod, RenditionKind, SceneLifetime, SceneStatus
 from arrt.persistence.sqlite import SqliteCatalogue
@@ -31,6 +33,13 @@ from arrt.services.errors import ServiceError
 
 #: Long enough that no test here crosses a slot boundary while it runs.
 HOUR = 3600
+
+LONDON = ZoneInfo("Europe/London")
+
+
+def _in_london(services):
+    """The household's time zone set, as a curator sets it in Settings, so dark hours can be."""
+    services.settings.set("time_zone", "Europe/London", surface=InitiatedBy.WEB_UI)
 
 
 @pytest.fixture
@@ -481,6 +490,22 @@ def _beside(display, hall, study, mastered, wall_settings, services):
     display.activate_theme(theme.id, wall_id=study)
 
 
+def _dark_hours(display, hall, study, mastered, wall_settings, services):
+    """Dark hours set on the hall later in the day, so the held scene is still on it now."""
+    _in_london(services)
+    local = _now().astimezone(LONDON)
+    display.set_dark_hours(hall, dark_from=f"{(local.hour + 6) % 24:02}:00", dark_until=f"{(local.hour + 8) % 24:02}:00")
+
+
+def _scene_carried_on(display, hall, study, mastered, wall_settings, services):
+    """The hall's feed's scene ended at a dark start while the scene goes on: its next heartbeat carries the next stretch."""
+    path = wall_settings.manifest_v2_path(hall)
+    published = json.loads(path.read_text(encoding="utf-8"))
+    published["scene"]["until"] = (_now() - timedelta(minutes=1)).isoformat()
+    path.write_text(json.dumps(published), encoding="utf-8")
+    display.record_heartbeat(hall, {"schema": {"major": 1, "minor": 1}, "reported_at": _now().isoformat()})
+
+
 def _mat_mode(display, hall, study, mastered, wall_settings, services):
     display.set_mat_mode(hall, "full")
 
@@ -492,8 +517,8 @@ def _mat_colour(display, hall, study, mastered, wall_settings, services):
 
 #: Each function that hands a schedule to `_publish_feed`, with the acts that reach it.
 WRITERS = {
-    "_write_v2": [_sync, _step, _show_now, _pace, _roll, _withdraw, _beside],
-    "patch_v2_works": [_mat_mode, _mat_colour],
+    "_write_v2": [_sync, _step, _show_now, _pace, _roll, _withdraw, _beside, _dark_hours],
+    "patch_v2_works": [_mat_mode, _mat_colour, _scene_carried_on],
 }
 
 
@@ -1002,3 +1027,77 @@ def test_a_scenes_walls_keep_the_order_of_its_pins(display, staged):
     assert listed != [pin.wall_id for pin in applied.pins], "the case itself: listing and pins in different orders"
 
     assert [wall.wall_id for wall in display.scene_walls(applied)] == [pin.wall_id for pin in applied.pins] == by_id
+
+
+# -- a scene on a wall with dark hours -----------------------------------------------
+#
+# The scene stays live in Arrt while the wall is dark, and the feed never
+# carries it into a dark span (`FeedPublisher.scene_stretch`).
+
+
+def _dark_soon(display, services, wall, *, starts_in, lasts):
+    """Dark hours on `wall` from `starts_in` from now, for `lasts`, in London time, which is UTC in January."""
+    _in_london(services)
+    begins = _now().astimezone(LONDON) + starts_in
+    ends = begins + lasts
+    display.set_dark_hours(wall, dark_from=f"{begins:%H:%M}", dark_until=f"{ends:%H:%M}")
+    return begins.replace(second=0, microsecond=0), ends.replace(second=0, microsecond=0)
+
+
+@pytest.mark.parametrize(("lifetime", "minutes"), [("preview", 120), ("hold", None)])
+def test_a_scene_running_into_the_walls_dark_hours_ends_at_their_start_and_stays_live(
+    display, services, staged, document, lifetime, minutes
+):
+    scene, works = staged
+    hall = next(iter(works))
+    begins, _ = _dark_soon(display, services, hall, starts_in=timedelta(minutes=30), lasts=timedelta(hours=2))
+
+    display.apply_scene(scene.id, lifetime=lifetime, minutes=minutes)
+
+    published = document(hall)["scene"]
+    assert datetime.fromisoformat(published["until"]) == begins
+    assert display.live_scene().scene.id == scene.id
+    study = next(wall for wall in works if wall != hall)
+    # The study has no dark hours, so its scene is the scene's own span.
+    assert document(study)["scene"]["until"] == (None if minutes is None else display.live_scene().scene.until.isoformat())
+
+
+def test_a_scene_applied_while_the_wall_is_dark_begins_when_it_is_lit_again(display, services, staged, document):
+    scene, works = staged
+    hall = next(iter(works))
+    _, ends = _dark_soon(display, services, hall, starts_in=timedelta(minutes=-30), lasts=timedelta(hours=2))
+
+    display.apply_scene(scene.id, lifetime="hold")
+
+    assert datetime.fromisoformat(document(hall)["scene"]["from"]) == ends
+
+
+def test_a_preview_wholly_inside_the_dark_hours_leaves_the_walls_feed_without_a_scene(display, services, staged, document):
+    scene, works = staged
+    hall = next(iter(works))
+    _dark_soon(display, services, hall, starts_in=timedelta(minutes=-30), lasts=timedelta(hours=2))
+
+    display.apply_scene(scene.id, lifetime="preview", minutes=30)
+
+    published = document(hall)
+    assert "scene" not in published
+    assert works[hall].id not in published["works"], "the feed carries the entry of a work nothing names"
+    assert problems(published) == []
+
+
+def test_a_held_scene_cut_at_the_dark_start_is_carried_into_the_next_morning_by_a_heartbeat(
+    display, services, staged, document, shared_clock, a_player_shows_the_wall
+):
+    """Nothing else republishes the feed overnight: the heartbeat that rolls the horizon notices its scene has ended."""
+    scene, works = staged
+    hall = next(iter(works))
+    begins, ends = _dark_soon(display, services, hall, starts_in=timedelta(minutes=30), lasts=timedelta(hours=2))
+    display.apply_scene(scene.id, lifetime="hold")
+    shared_clock.advance(timedelta(hours=1))
+    heartbeat = {"schema": {"major": 1, "minor": 1}, "reported_at": _now().isoformat()}
+
+    display.record_heartbeat(hall, heartbeat)
+
+    published = document(hall)["scene"]
+    assert (published["id"], datetime.fromisoformat(published["from"])) == (scene.id, ends)
+    assert datetime.fromisoformat(published["until"]) == begins + timedelta(days=1)

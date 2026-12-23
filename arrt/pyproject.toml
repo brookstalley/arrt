@@ -76,6 +76,11 @@ dependencies = [
     # HTTPS and hashes it in `uv.lock`. Where it comes from is
     # `[tool.uv.sources]`, since hatchling refuses a URL here.
     "heresay-client==0.9.0",
+    # The zone database a wall's dark hours are read in (`zoneinfo`). The
+    # standard library reads the system's, which a slim container need not
+    # carry; this package is zoneinfo's own fallback, so the household's zone
+    # opens the same wherever the server runs.
+    "tzdata",
 ]
 
 # 3tears core arrives with the pins above (3tears-langgraph depends on it, and it

@@ -182,6 +182,12 @@ paintings cites the gallery's artist page, not a page per work
   plugin's own requests are unguarded, so this is the one check these addresses
   get (`security-model.md` § Source plugins).
 - **A Get has none.** It searches nothing on the web.
+- **A cited artist's page whose excerpt named no works is listed, not guessed
+  from** (1.10, `Finder.list_works`, § Versioning and errors). Phase 1 names such
+  a page in `galleries`, with the artist; the address there is the model's word
+  for which citation it means, so a page that is not one of the run's citations
+  is dropped by name (`discovery.gallery_not_cited`), and one that is still
+  passes `check_fetchable` before the plugin claiming it is asked.
 
 ### Four answers, plus a fault
 
@@ -579,19 +585,34 @@ label only says which of its reads to copy.
   holds it: it drives each installed built-in's `fetch_preview` through its own
   factory, and finds no `fetch_preview` reading a body itself. A plugin built for 1.8 reads its own previews and loads unchanged.
 - **1.10 (2026-12-22) added two defaulted fields of `FoundImage`**, appended after the
-  1.9 fields so an image built positionally still builds. `culture` is the people a
-  record no named person made names in the maker's place, as the holder writes it
-  ("Moche"; the Art Institute's `artist_display` first line when `artist_title` is
+  1.9 fields so an image built positionally still builds. `culture` is the place or
+  people a record naming no maker prints in the maker's place, as the holder writes
+  it ("Japan"; the Art Institute's `artist_display` first line when `artist_title` is
   null); phase 2 scores an asked artist keyed equal to it, less a trailing "culture",
   `CONFIDENT`, where a makerless record is otherwise `UNATTRIBUTED_RECORD`, and the
-  rationale says "records it as Moche, with no named maker". It is kept out of
-  `artist`, which the identity check reads as a person's name. No culture is minted
-  as an Artist. `from_registry` says the title and artist are the work's Wikidata
+  rationale says "records it as Japan, with no named maker". A culture the holder
+  keeps as the maker itself ("Moche", at the Art Institute) arrives as `artist`, and
+  the same rule accepts "Moche culture" asked of it. No culture is minted as an
+  Artist. `from_registry` says the title and artist are the work's Wikidata
   item's, not a holder's record; Commons sets it on every instance, and the rationale
   then says Wikidata's item was compared and no museum record. The loader checks both
   (`culture` text of at most 2,000 characters or `None`, `from_registry` a bool). A
   plugin built for 1.9 sets neither, loads unchanged, and its images are judged and
   worded as before (`test_a_plugin_written_for_1_9_loads_and_its_images_are_judged_and_worded_as_before`).
+  1.10 also added `Finder.list_works(page, artist)`, an optional method, as
+  `offers_images` is an optional attribute: a finder with it answers the
+  `FoundImage`s a holder's page of an artist's works shows for that artist. Arrt
+  asks it only of the plugin whose `claims` takes the page (`SourceRoster.route`,
+  as acquisition routes a URL), only for a page phase 1 named in its `galleries`
+  (an artist at a gallery whose cited page's excerpt named no works) and the
+  search really cited, past the fetch policy, at most three pages a run and 24
+  works a page (`LISTED_WORKS_PER_GALLERY`, `GALLERIES_PER_RUN` in `runner.py`).
+  The call is contained as `find_images` is, under the finder's deadline. Each
+  listed work is proposed by the holder's title and artist, source-confirmed, with
+  a rationale naming the page's host, and phase 2 searches for it as for any
+  proposed work. A finder without the method is never asked, and a plugin built
+  for 1.9 loads unchanged (`test_a_plugin_written_for_1_9_loads_and_is_never_asked_to_list`).
+  No built-in plugin lists works; the gallery plugins live outside this repository.
 - **`arrt.library.sources` is the only import path a plugin may use.** It lives
   under `arrt.library` rather than at the top level because the Library/Programming
   import guard (`tests/preferences/test_seam_imports.py`) walks `arrt.library` (and

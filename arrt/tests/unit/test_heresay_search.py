@@ -35,7 +35,7 @@ from arrt.persistence.discovery_records import InitiatedBy
 from arrt.persistence.heresay_outbox import Kind, Outbox, Put
 
 SEARCH_URL = "https://api.artic.edu/api/v1/artworks/search"
-FIELDS = "id,title,artist_title,date_display,image_id,is_public_domain,thumbnail,api_link"
+FIELDS = "id,title,artist_title,artist_display,date_display,image_id,is_public_domain,thumbnail,api_link"
 TITLE = "A Sunday on La Grande Jatte"
 
 

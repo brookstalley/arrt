@@ -89,7 +89,12 @@ class SightingService:
                 log.info(
                     "a page found for a work is claimed by the %s plugin, and left to it",
                     claimant,
-                    extra={"event": "sightings.claimed", "plugin": claimant, "host": _host(page.url), "work_title": work_title},
+                    extra={
+                        "event": "sightings.claimed",
+                        "plugin": claimant,
+                        "host": page_host(page.url),
+                        "work_title": work_title,
+                    },
                 )
             new += self._store.add_sighting(Sighting(wikidata_qid=qid, url=page.url))
         log.info(
@@ -111,7 +116,7 @@ class SightingService:
         for sighting in self._store.list_open_sightings():
             if sighting.wikidata_qid in held or self._route(sighting.url).plugin is not None:
                 continue
-            host = _host(sighting.url)
+            host = page_host(sighting.url)
             if host is not None:
                 works.setdefault(host, set()).add(sighting.wikidata_qid)
         counted = [HostCount(host=host, works=len(items)) for host, items in works.items()]
@@ -130,7 +135,7 @@ class SightingService:
         works: dict[tuple[str, str], set[str]] = {}
         for sighting in self._store.list_open_sightings():
             plugin = self._route(sighting.url).plugin
-            host = _host(sighting.url)
+            host = page_host(sighting.url)
             if sighting.wikidata_qid in held or plugin is None or host is None:
                 continue
             works.setdefault((host, plugin), set()).add(sighting.wikidata_qid)
@@ -138,8 +143,12 @@ class SightingService:
         return sorted(counted, key=lambda entry: (-entry.works, entry.host, entry.plugin))
 
 
-def _host(url: str) -> str | None:
-    """The host a page is on, as a name, lowercased; None for a URL with none."""
+def page_host(url: str) -> str | None:
+    """The host a page is on, as a name, lowercased; None for a URL with none.
+
+    Also what names the gallery in a listed work's rationale (`runner.py`), so
+    the lifecycle module reads a host without importing a URL library itself.
+    """
     try:
         return urlsplit(url).hostname
     except ValueError:

@@ -452,10 +452,15 @@ only entity the curator thinks of as "a piece of art".
 > would put several hundred words on a 6-inch panel read from 7 feet, so a label
 > that wants a sentence has to have one written for it. It is the label's
 > lowest-priority line — the only one that identifies nothing, so the first thing
-> a surface too small for everything gives up. **Nothing writes it yet**: works
+> a surface too small for everything gives up. **The curator writes it**: works
 > enter this catalogue by seeding and by acquisition, and neither has a
-> commentary to supply. A writer belongs to the curation surface, which has no
-> plan yet.
+> commentary to supply, so its one writer is the Work page's *Edit…*
+> (`POST /api/works/{id}/commentary`, `art_catalogue(action='set_commentary')`),
+> through `CatalogueService.set_commentary`. The text is trimmed at its ends,
+> nothing left after trimming clears it, a line break inside it is kept (`\r\n`
+> and a lone `\r` stored as `\n`, each break one character), and more than 280
+> characters (`MAX_COMMENTARY_CHARS`), counted after that, is refused by name. A change is announced as `work.label_changed`, so every
+> wall carrying the work is sent its new label.
 >
 > **An Artwork only exists once accepted.** This entity previously carried
 > `candidate` and `rejected` statuses, which duplicated what `CandidateWork.verdict`
@@ -1028,6 +1033,8 @@ operator's ruling that themes are created globally and assigned per wall.)*
 | `shuffle` | boolean? | optional | *(Added 2026-10-13, #353; § Rotation.)* Whether the wall plays its theme in a fresh random order each cycle rather than in `ThemeMembership.position` order. Null ⇒ the deployment default. |
 | `min_aspect_ratio` | real? | optional, > 0, ≤ `max_aspect_ratio` (checked by the service) | *(Added 2026-10-13, #370; § The wall's shapes.)* The tallest shape the wall shows, as width ÷ height. Null ⇒ no limit. |
 | `max_aspect_ratio` | real? | optional, > 0 (checked by the service) | *(Added 2026-10-13, #370; § The wall's shapes.)* The widest shape the wall shows, as width ÷ height. Null ⇒ no limit. |
+| `dark_from` | text? | optional, `HH:MM`; with `dark_until` or neither, never equal to it (checked by the service) | *(Added 2026-12-22, #425; § Wall settings.)* When the wall goes dark each night, a local time of day read in the household's `TIME_ZONE`. Null ⇒ lit all day. Widened onto older files as a null column, with no migration step. |
+| `dark_until` | text? | optional, `HH:MM`; with `dark_from` or neither (checked by the service) | *(Added 2026-12-22, #425; § Wall settings.)* When it is lit again. Before `dark_from`, the dark hours cross midnight. |
 
 *Removed 2026-10-08:* `client_id` and `output` (added 2026-10-02), which named the
 client showing the wall and its output. A wall names a display now, and the
@@ -1700,7 +1707,7 @@ artworks.
 | `artwork_id` | UUID | FK → Artwork, nullable | Set on acceptance. |
 | `proposed_title` | string | required | As phase 1 named it; may be wrong or invented. |
 | `proposed_artist` | string | nullable | |
-| `rationale` | text | required | Why the model matched this work to the intent — **for a proposed work.** On an offered one no model reasoned about it, and this carries a fixed sentence saying the collection volunteered it. It deliberately holds no fact about the browse query: that is per-*query*, and folding it in here is what made one run print the same thirty-word sentence on twelve cards (issue #95). **Q5.** |
+| `rationale` | text | required | Why the model matched this work to the intent — **for a proposed work.** On an offered one no model reasoned about it, and this carries a fixed sentence saying the collection volunteered it. **A work a gallery listed** (phase 1 named an artist at a gallery whose cited page's excerpt named no works, and the plugin claiming the page listed it, `source-plugins.md` § Versioning and errors, 1.10) is a `proposed` work whose title and artist are the gallery's, with `source_confirmed` true, and this says where it was listed: "Listed on `<host>`'s page for `<artist>`, which the search cited and whose excerpt named no works." No column marks one; the rationale is the record. It deliberately holds no fact about the browse query: that is per-*query*, and folding it in here is what made one run print the same thirty-word sentence on twelve cards (issue #95). **Q5.** |
 | `offered_for_artist` | string | nullable | The browse query that produced an offered work — the **run's** spelling of the artist, which is what `proposed_artist` carries on the works the run named, so the two halves of a group can be counted against each other. Null on a proposed work, which no query produced. **Null does not mean proposed**: an offered row written before this column carries null too, and `provenance` remains the only thing that says which a work is. |
 | `offered_artist_matched` | integer | nullable | How many works that query matched in the collection. **The collection's holdings, never capped by `offered_works_per_run`** — the per-run bound is what a reader reconciles it against, so capping it here would collapse the comparison `product-brief.md` requires (telling one-of-four-hundred from one-of-one). Null under the same conditions as `offered_for_artist`. |
 | `offered_by` | string | nullable | The source (provider id) that offered an offered work, recorded at the offer. Kept on the work rather than read off its scans, because the scan an offer arrives with can be turned down and another museum's found. Null on proposed and chosen works, and on offers recorded before 2026-10-08. |
@@ -1712,7 +1719,7 @@ artworks.
 | `verdict` | enum | required | `pending` \| `accepted` \| `rejected` \| `wanted`. See State Machines. `wanted` was `awaiting_better_image` until 2026-10-02 (`build-plan-after-review.md` Chunk 03); a migration on open rewrites stored rows, and nothing reads the old spelling. **Q36, Q37.** |
 | `rejected_reason` | text | nullable | Optional curator note. |
 | `decided_at` | datetime | nullable | |
-| `source_confirmed` | boolean | nullable | Phase 1's word on a work it **proposed**: true when a search result it was given names the work by its artist, false when none does (the structured output's `source_found`). Null when it said nothing, on every work proposed before it was asked (widened without backfill), and on every chosen or offered work, which no model named. Read through the derived **`confirmation`** (`confirmed` \| `unconfirmed` \| `unknown`): a chosen or offered work is `confirmed` by where it came from, a proposed one only on phase 1's true, and a null is `unknown`, never confirmed. The review listing orders confirmed, unknown, unconfirmed within each resolution group (#276, `build-plan-walls-work-and-trust.md` Chunk 08). |
+| `source_confirmed` | boolean | nullable | Phase 1's word on a work it **proposed**: true when a search result it was given names the work by its artist, false when none does (the structured output's `source_found`). True on a work a gallery listed, whose own page names it (see `rationale`). Null when it said nothing, on every work proposed before it was asked (widened without backfill), and on every chosen or offered work, which no model named. Read through the derived **`confirmation`** (`confirmed` \| `unconfirmed` \| `unknown`): a chosen or offered work is `confirmed` by where it came from, a proposed one only on phase 1's true, and a null is `unknown`, never confirmed. The review listing orders confirmed, unknown, unconfirmed within each resolution group (#276, `build-plan-walls-work-and-trust.md` Chunk 08). |
 
 > **`confidence` has a fourth derivation, and it is not a comparison result.**
 > The three tiers below this table grade *how much of an identity was
@@ -3468,6 +3475,23 @@ a fact about the room, and the Player uses it with its own geometry to size
 label type. Wave 4. *(Built 2026-10-09, wave 4e: the mat mode, as `mat_mode`
 above. The label settings wait for a display that can draw text, the caption
 in the mat, wave 6+.)*
+
+**Dark hours** *(2026-12-22, #425)*: `dark_from` and `dark_until` above, local
+times of day read in the household's time zone (the `TIME_ZONE` setting, which
+has no default). Not sent as a setting: Programming leaves each night's span with
+no slot when it builds the wall's schedule (§ Schedule entry), placing its edges
+at their local times on that night, the night of a clock change included, so a
+span is eleven hours the night the clocks go back and nine the night they go
+forward. An edge at a time the clocks skip falls when they go forward; one at a
+time they repeat falls the first time it is reached. The slot on the wall when
+the hours are set is cut at the next dark start, and the cycle carries on after
+the gap with the next work. A scene is cut to its stretch outside them when the
+wall's feed is built, by the one function every publish path's control layer
+calls (`FeedPublisher.scene_stretch`), and stays live in Arrt; a heartbeat
+carries its next stretch once the published one has ended. Setting them is refused, naming `TIME_ZONE`, until a zone is set;
+hours set before the zone was removed are kept but not applied, so the wall is
+lit all day, and the wall's reading says why. No per-weekday hours and no
+"skip tonight".
 
 ### Schedule entry *(Programming)*
 

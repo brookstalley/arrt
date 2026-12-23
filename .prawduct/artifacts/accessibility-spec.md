@@ -975,17 +975,16 @@ drop it. **The paragraph this replaced reasoned to the same conclusion by
 arithmetic against a 131 px figure**, and is not kept, because the measurement it
 was standing in for now exists.
 
-**The field exists and nothing writes to it yet, which is stated here rather than
-discovered later.** 13B-3 added `commentary` to the work, carried it through the
-manifest and made the panel read it — but works enter this catalogue only by
-seeding and, later, by acquisition, and neither has a commentary to supply: the
-2024 index carries the holding institution's `description`, which is paragraphs
-long and is emphatically not this. So every work on the wall today has a null
-commentary and the line simply does not appear. A writer for it belongs to the
-curation surface, which has no plan yet; building one here would have been a
-requirement nobody stated. **What the field buys before it has a writer** is that
-the panel's last-and-first-dropped candidate exists for 13B-4 to model against,
-rather than being added after the fill rule was tuned without it.
+**The curator writes it, on the Work page.** 13B-3 added `commentary` to the
+work, carried it through the manifest and made the panel read it; works enter this
+catalogue only by seeding and by acquisition, and neither has a commentary to
+supply (the 2024 index carries the holding institution's `description`, which is
+paragraphs long and is emphatically not this). Its writer is the Work page's
+*Edit…*: one labelled field, *Commentary*, with a help line saying it is one
+sentence read from across the room and the line a small label leaves off first,
+and a count of its characters against the server's cap of 280, which says in
+words, not only in colour, when the text is too long to save. A work with none
+carries a null commentary and the line does not appear.
 
 ### The four provisional numbers, and what became of them
 

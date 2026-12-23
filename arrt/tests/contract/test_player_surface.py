@@ -29,6 +29,7 @@ from arrt.mcp.tools import TOOLS
 from arrt.persistence.records import RenditionKind
 from arrt.programming.access import REFUSAL_LOG_INTERVAL_SECONDS
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
+from arrt.programming.manifest.heartbeat import RECEIVED_AT_KEY
 
 CONTRACT = root()
 ROUTES = routes()
@@ -275,7 +276,8 @@ def test_a_posted_heartbeat_is_read_back_by_the_health_surface(server_url, servi
     assert response.status_code == 204
     reading = next(entry for entry in services.display.survey_wall_status() if entry.wall.id == wall_id).heartbeat
     assert reading.problem is None
-    assert reading.contents == document
+    # As the Player sent it, with the instant the server received it, which the reading is aged from.
+    assert reading.contents == {**document, RECEIVED_AT_KEY: reading.reported_at.isoformat()}
     health = httpx.get(server_url + "/api/health").json()
     assert any(wall["wall_id"] == wall_id and wall["heartbeat"]["problem"] is None for wall in health["walls"])
 

@@ -23,9 +23,10 @@ import threading
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 from arrt import atomic
 from arrt.library.facade import LibraryFacade, PlayableWork, Unplayable
@@ -37,12 +38,12 @@ from arrt.programming.manifest.v2 import Feed, Published, SceneEntry, published_
 from arrt.programming.manifest.v2 import as_document as as_v2_document
 from arrt.programming.manifest.v2 import read_published as read_published_v2
 from arrt.programming.schedule import (
+    DarkHours,
     Keep,
     PassView,
     Schedule,
     Start,
     StartFresh,
-    movable_walls,
     run_household_pass,
 )
 from arrt.programming.schedule import build as build_schedule
@@ -57,31 +58,57 @@ from arrt.services.store import ActState
 #: and rolled lines) are read beside the rest of what a wall did.
 log = logging.getLogger("arrt.programming.display")
 
+#: The household's time zone, which a wall's dark hours are read in, or None
+#: while none is set. Read at every build, as the setting it comes from is
+#: (`TIME_ZONE`), and handed in by the container that composes the Library's
+#: settings with Programming, never imported: Programming reaches the Library
+#: only through its facade (`architecture.md` § Direction).
+type ZoneSource = Callable[[], ZoneInfo | None]
+
+
+def no_time_zone() -> ZoneInfo | None:
+    """A household with no time zone set: what a collaborator reads when it was handed no source."""
+    return None
+
 
 @dataclass(frozen=True, slots=True)
-class _Held:
-    """A neighbour's feed as a household pass rebuilt it, held until the wall republished is written."""
+class _Plan:
+    """What a wall's next feed is built from, before it is scheduled: its theme, its cycle, its works, its pace.
+
+    One shape for every path that rebuilds a feed (`_sync_v2`, `_rebuild_v2`),
+    so a wall republished and a neighbour rebuilt beside it (`_rebuild_beside`)
+    are scheduled by one builder (`FeedPublisher._schedule`).
+    """
+
+    wall_id: str
+    playlist: tuple[str, str]
+    #: The theme's order; any other work in `works` may only finish the slot it
+    #: is in now, or be the one a `StartFresh` names.
+    order: Sequence[str]
+    works: Mapping[str, Mapping[str, Any]]
+    slot_seconds: int
+    shuffle: bool
+    start: Start
+
+    @property
+    def cycle(self) -> list[str]:
+        return [work_id for work_id in self.order if work_id in self.works]
+
+
+@dataclass(frozen=True, slots=True)
+class _Rebuilt:
+    """A neighbour's feed as a household pass rebuilt it, unwritten until the wall republished is staged.
+
+    Built from the act's one instant (`FeedPublisher._now`), as every wall of
+    the pass is, so every wall of one pass is scheduled for one moment however
+    long the pass takes; staged only once the wall republished has been, so no
+    wall is left scheduled round a first slot that was never published.
+    """
 
     wall_id: str
     playlist: tuple[str, str]
     schedule: Schedule
     works: Mapping[str, Mapping[str, Any]]
-
-
-@dataclass(frozen=True, slots=True)
-class _Beside:
-    """A wall rebuilt in a household pass beside the wall republished (`schedule.run_household_pass`).
-
-    `view` is what it is built against. It is built from the act's one instant
-    (`FeedPublisher._now`), as every wall of the pass is, so every wall of one
-    pass is scheduled for one moment however long the pass takes. Its feed is
-    not written there: what would be written goes into `held`, and the pass
-    writes it once the wall republished has been, so no wall is left scheduled
-    round a first slot that was never published.
-    """
-
-    view: PassView
-    held: list[_Held] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -118,22 +145,25 @@ class _Household:
     """
 
     act: _Act
-    rebuild_beside: Callable[[str, _Beside], None]
+    #: The wall republished, which every neighbour is rebuilt beside.
+    wall_id: str
+    rebuild_beside: Callable[[str, PassView], _Rebuilt | None]
     walls: Mapping[str, Wall]
     #: Every wall's feed as the act had it when the pass began.
     feeds: Mapping[str, Published]
     #: Every wall whose feed shares a work with the wall republished.
     neighbours: Sequence[str]
     #: The works each wall's feed names, the wall republished's to come for it.
-    held: Mapping[str, Collection[str]]
+    works: Mapping[str, Collection[str]]
     #: The act's staged feeds before the pass, put back before a run again.
     before: Mapping[str, dict[str, Any]]
     #: Each neighbour rebuilt in the current run.
-    rebuilt: dict[str, _Held] = field(default_factory=dict)
+    rebuilt: dict[str, _Rebuilt] = field(default_factory=dict)
     #: The neighbours staged in the current run, in the order staged.
     staged: list[str] = field(default_factory=list)
-    #: Each neighbour that could not be rebuilt or staged, with why.
-    refused: dict[str, ServiceError] = field(default_factory=dict)
+    #: Each neighbour that could not be rebuilt or staged, with why: a
+    #: refusal, or an error nothing expected (`build_neighbour`).
+    refused: dict[str, Exception] = field(default_factory=dict)
     #: Neighbours refused after the wall republished was built counting them by
     #: their slot now alone, left out of the next run so they count as walls
     #: outside the pass, by their whole published schedule.
@@ -151,19 +181,34 @@ class _Household:
         return [other for other in self.neighbours if other not in self.outside]
 
     def build_neighbour(self, neighbour: str, view: PassView) -> Schedule | None:
-        """`run_household_pass`'s builder of a neighbour: None for one that cannot be rebuilt, or was refused before."""
+        """`run_household_pass`'s builder of a neighbour: None for one that cannot be rebuilt, or was refused before.
+
+        **Whatever its rebuild raises refuses that neighbour**, as a
+        `ServiceError` does: the act asked for is on the wall republished, and
+        one neighbour's failure must not cost it. The neighbour keeps the feed
+        it has, which is what a wall outside the pass does. A refusal is said
+        after the pass (`_say_pass`); an error nothing expected is said here, at
+        ERROR with its traceback, since it is a defect and not a refusal.
+        """
         if neighbour in self.refused:
             return None
-        beside = _Beside(view)
         try:
-            self.rebuild_beside(neighbour, beside)
-        except ServiceError as error:
+            rebuilt = self.rebuild_beside(neighbour, view)
+        except Exception as error:  # prawduct:allow prawduct/broad-except -- a neighbour's fault must not cost the act
+            if not isinstance(error, ServiceError):
+                log.exception(
+                    "Wall %r: its slots to come could not be rebuilt beside wall %r for an error nothing expected; "
+                    "it keeps the feed it has.",
+                    self.walls[neighbour].name,
+                    self.walls[self.wall_id].name,
+                    extra={"event": "household.neighbour_failed", "wall_id": neighbour, "beside": self.wall_id},
+                )
             self.refused[neighbour] = error
             return None
-        if not beside.held:
+        if rebuilt is None:
             return None
-        self.rebuilt[neighbour] = beside.held[-1]
-        return self.rebuilt[neighbour].schedule
+        self.rebuilt[neighbour] = rebuilt
+        return rebuilt.schedule
 
     def rebuilt_in(self, built: Mapping[str, Schedule]) -> list[str]:
         """The neighbours a run rebuilt, in the order to stage them, with the run's staged list begun afresh."""
@@ -228,12 +273,15 @@ class FeedPublisher:
         lookups: Lookups,
         *,
         now: Clock = machine_now,
+        time_zone: ZoneSource = no_time_zone,
     ) -> None:
         self._store = store
         self._library = library
         self._settings = settings
         #: The clock every feed is decided and stamped by, read once an act (`_now`).
         self._clock = now
+        #: The household's time zone, read at each build a wall's dark hours reach (`dark_hours`).
+        self._time_zone = time_zone
         #: The facade's one set of lookups, over the same store (`lookups.py`).
         self._lookups = lookups
         #: The open publishing transaction's feeds, decided by wall and written
@@ -398,6 +446,25 @@ class FeedPublisher:
             ),
             wall.shuffle if wall.shuffle is not None else self._settings.shuffle,
         )
+
+    def dark_hours(self, wall: Wall) -> DarkHours | None:
+        """The wall's dark hours as its feed is built with them, or None: none set, or no time zone to read them in.
+
+        Dark hours set before the household's time zone was removed are not
+        applied: read in a zone nobody chose, they would darken the wall at
+        the wrong hours, and a wall lit at night is the wall as it was before
+        it had any (Walls says why, `Walls.dark_hours_of`).
+        """
+        if wall.dark_from is None or wall.dark_until is None:
+            return None
+        zone = self._time_zone()
+        if zone is None:
+            return None
+        return DarkHours(starts=time.fromisoformat(wall.dark_from), ends=time.fromisoformat(wall.dark_until), zone=zone)
+
+    def time_zone(self) -> ZoneInfo | None:
+        """The household's time zone now, or None while none is set."""
+        return self._time_zone()
 
     # -- the manifest ---------------------------------------------------------
 
@@ -673,8 +740,12 @@ class FeedPublisher:
     # or keep what is carried when nothing is hung). Each reads the wall's published feed back rather than
     # a copy of its own, for the reason `manifest/v2.py` gives.
 
-    def _sync_v2(self, build: ManifestBuild, *, beside: _Beside | None = None) -> None:
-        """Publish the wall's feed from a build.
+    def _sync_v2(self, build: ManifestBuild) -> None:
+        """Publish the wall's feed from a build."""
+        self._write_v2(self._plan_of_build(build))
+
+    def _plan_of_build(self, build: ManifestBuild) -> _Plan:
+        """What the wall's feed is built from when a theme's build is published.
 
         The same theme as the feed already carries keeps the slot on the wall now
         (re-hanging it is how a curator republishes); another theme starts fresh.
@@ -691,7 +762,7 @@ class FeedPublisher:
             # master, would otherwise finish its slot on a superseded entry.
             members = {work.work_id for work in build.entries} | {exclusion.work_id for exclusion in build.exclusions}
             guests = {work_id: entry for work_id, entry in previous.works.items() if work_id not in members}
-        self._write_v2(
+        return _Plan(
             build.wall.id,
             playlist=(build.theme.id, build.theme.name),
             order=list(works),
@@ -699,7 +770,6 @@ class FeedPublisher:
             slot_seconds=build.rotation_interval_seconds,
             shuffle=build.shuffle,
             start=start,
-            beside=beside,
         )
 
     def restart(self, wall_id: str, *, pinned: PlayableWork | None) -> str:
@@ -772,7 +842,11 @@ class FeedPublisher:
         try:
             with self.publishing():
                 previous = self.published(wall_id)
-                if previous is None or previous.horizon_until - self._now() >= ROLL_WHEN_LEFT:
+                if previous is None:
+                    return
+                if previous.horizon_until - self._now() >= ROLL_WHEN_LEFT:
+                    if self._scene_carried_past(previous):
+                        self.patch_v2_works(wall_id, previous, {})
                     return
                 build = self.republish(wall_id, previous)
         except FeedTooLarge as refused:
@@ -795,6 +869,22 @@ class FeedPublisher:
                 build.considered,
             )
 
+    def _scene_carried_past(self, feed: Published) -> bool:
+        """Whether the feed's scene ended while the scene goes on: a stretch cut at a dark start, now over.
+
+        A scene's entry is cut to outside the wall's dark hours (`_control_layer`),
+        so a held scene's entry ends at the first dark start, and nothing but a
+        republish carries its next stretch: the heartbeat that rolls the horizon
+        is the clock that notices, as it is a preview's end. With no dark hours an
+        entry ends when its scene does, so this is never true.
+        """
+        scene = feed.scene
+        now = self._now()
+        if scene is None or scene.until is None or scene.until > now:
+            return False
+        live = self._store.get_scene(scene.id)
+        return live is not None and live.status_at(now) is SceneStatus.LIVE
+
     def _rebuild_v2(
         self,
         wall_id: str,
@@ -802,7 +892,6 @@ class FeedPublisher:
         *,
         works: Mapping[str, Mapping[str, Any]],
         start: Start,
-        beside: _Beside | None = None,
     ) -> Schedule:
         """Rebuild a wall's feed from what it carries now: no work arrives that is not already in it.
 
@@ -810,17 +899,19 @@ class FeedPublisher:
         already published, in the theme's order and at the wall's pace. A work joining
         the hung theme arrives by `_publish_additions`, which builds the theme.
         """
-        order = self._v2_order(previous.playlist_id, works)
+        return self._write_v2(self._plan_of_feed(wall_id, previous, works=works, start=start))
+
+    def _plan_of_feed(self, wall_id: str, previous: Published, *, works: Mapping[str, Mapping[str, Any]], start: Start) -> _Plan:
+        """What the wall's feed is built from when it is rebuilt from what it carries (`_rebuild_v2`)."""
         slot_seconds, shuffle = self.pace(self._lookups.get_wall(wall_id))
-        return self._write_v2(
+        return _Plan(
             wall_id,
             playlist=(previous.playlist_id, previous.playlist_name),
-            order=order,
+            order=self._v2_order(previous.playlist_id, works),
             works=works,
             slot_seconds=slot_seconds,
             shuffle=shuffle,
             start=start,
-            beside=beside,
         )
 
     def _v2_order(self, playlist_id: str, works: Mapping[str, Any]) -> list[str]:
@@ -836,22 +927,8 @@ class FeedPublisher:
         members = [membership.artwork_id for membership in self._store.list_memberships(theme.id)]
         return [work_id for work_id in members if work_id in works]
 
-    def _write_v2(
-        self,
-        wall_id: str,
-        *,
-        playlist: tuple[str, str],
-        order: Sequence[str],
-        works: Mapping[str, Mapping[str, Any]],
-        slot_seconds: int,
-        shuffle: bool,
-        start: Start,
-        beside: _Beside | None = None,
-    ) -> Schedule:
+    def _write_v2(self, plan: _Plan) -> Schedule:
         """Schedule the wall against every other wall's published feed, and publish it.
-
-        `order` is the cycle; any other work in `works` may only finish the slot
-        it is in now, or be the one a `StartFresh` names.
 
         **Every wall whose feed shares a work with this one is rebuilt beside
         it** (the owner, 2026-10-13), as one pass in the order
@@ -859,12 +936,13 @@ class FeedPublisher:
         others' whole schedules, two walls sharing two works lock, each showing
         one of them for a whole horizon (`schedule` module docstring). The pass's
         builds are `schedule.run_household_pass`'s; this says how one wall is
-        built. **This wall is written first**, then each neighbour the pass
-        rebuilt, each once: a neighbour built before this wall is held until
-        this wall's feed is written, so if this wall's build or write fails no
-        neighbour has been rewritten round it. A wall rebuilt `beside` another
-        is one step of that pass: it is built against the pass's view, handed
-        back unwritten, and rebuilds no neighbours of its own.
+        built. **This wall is staged first**, then each neighbour the pass
+        rebuilt, each once: a neighbour built before this wall is held
+        (`_Rebuilt`) until this wall's feed is staged, so if this wall's build
+        or staging fails no neighbour has been rewritten round it. A wall
+        rebuilt beside another is one step of that pass (`_rebuild_beside`): it
+        is built against the pass's view, handed back unwritten, and rebuilds
+        no neighbours of its own.
 
         **A neighbour that cannot be rebuilt keeps its published feed, and this
         wall is built against that.** One refused while the pass builds it, if
@@ -881,8 +959,7 @@ class FeedPublisher:
         second run costs builds, never a second write. Each refusal is said
         once, after the last run.
         """
-        now = self._now()
-        cycle = [work_id for work_id in order if work_id in works]
+        wall_id = plan.wall_id
         #: The walls that were still to come, and so counted by their slot now
         #: alone, when this wall was last built: the ones a refusal can catch out.
         discounted: set[str] = set()
@@ -890,27 +967,10 @@ class FeedPublisher:
         #: neighbour's published slot starts, which this wall lines up with.
         outside: list[datetime] = []
 
-        def build(view: PassView, start: Start, also: Collection[str]) -> Schedule:
-            return build_schedule(
-                wall_id=wall_id,
-                work_ids=cycle,
-                slot_seconds=slot_seconds,
-                shuffle=shuffle,
-                now=now,
-                start=start,
-                published=view.published,
-                seed=f"{wall_id}:{now.isoformat()}",
-                also_showable={*works, *also} - set(cycle),
-                movable=view.movable,
-                align_to=view.align_to,
-            )
-
         def scheduled(view: PassView, start: Start, also: Collection[str]) -> Schedule:
-            if beside is not None:
-                return build(view, start, also)
             discounted.clear()
             discounted.update(view.movable)
-            schedule = build(view, start, also)
+            schedule = self._schedule(plan, view, start, also)
             if not outside or view.align_to:
                 return schedule
             # Lined up with the neighbour left out of the pass, as with one
@@ -920,36 +980,31 @@ class FeedPublisher:
             # two works the walls share.
             first = schedule.slots[0]
             again = PassView({**view.published, wall_id: (first,)}, view.movable, tuple(outside))
-            return build(again, Keep(), {*also, first.work_id})
+            return self._schedule(plan, again, Keep(), {*also, first.work_id})
 
-        if beside is not None:
-            schedule = scheduled(beside.view, start, ())
-            beside.held.append(_Held(wall_id, playlist, schedule, works))
-            return schedule
-        household = self._household(wall_id, works, cycle)
+        household = self._household(wall_id, plan.works, plan.cycle)
         while True:
             outside[:] = household.outside_starts(lambda other: self.pace(household.walls[other])[0])
             built = run_household_pass(
                 wall_id,
                 household.among(),
-                start=start,
-                movable=movable_walls(wall_id, household.among(), household.held),
+                start=plan.start,
                 slot_seconds={
-                    wall_id: slot_seconds,
+                    wall_id: plan.slot_seconds,
                     **{other: self.pace(household.walls[other])[0] for other in household.among()},
                 },
-                works=household.held,
+                works=household.works,
                 published={other: feed.slots for other, feed in household.feeds.items()},
                 build_republished=scheduled,
                 build_neighbour=household.build_neighbour,
             )
             schedule = built[wall_id]
-            self._publish_feed(wall_id, playlist=playlist, schedule=schedule, works=works)
+            self._publish_feed(wall_id, playlist=plan.playlist, schedule=schedule, works=plan.works)
             refused_at_staging = False
             for neighbour in household.rebuilt_in(built):
-                feed = household.rebuilt[neighbour]
+                rebuilt = household.rebuilt[neighbour]
                 try:
-                    self._publish_feed(neighbour, playlist=feed.playlist, schedule=feed.schedule, works=feed.works)
+                    self._publish_feed(neighbour, playlist=rebuilt.playlist, schedule=rebuilt.schedule, works=rebuilt.works)
                 except ServiceError as error:
                     household.refused[neighbour] = error
                     refused_at_staging = True
@@ -960,6 +1015,30 @@ class FeedPublisher:
         self._hold_back_refused(household)
         self._say_pass(household, wall_id, schedule)
         return schedule
+
+    def _schedule(self, plan: _Plan, view: PassView, start: Start, also: Collection[str]) -> Schedule:
+        """One wall's schedule, from its plan, against one view of a household pass: the one builder of every feed's slots.
+
+        From the act's one instant (`_now`), so every wall of one pass is
+        scheduled for one moment. `also` names works a kept slot may hold
+        beside the plan's own.
+        """
+        now = self._now()
+        cycle = plan.cycle
+        return build_schedule(
+            wall_id=plan.wall_id,
+            work_ids=cycle,
+            slot_seconds=plan.slot_seconds,
+            shuffle=plan.shuffle,
+            now=now,
+            start=start,
+            published=view.published,
+            seed=f"{plan.wall_id}:{now.isoformat()}",
+            also_showable={*plan.works, *also} - set(cycle),
+            movable=view.movable,
+            align_to=view.align_to,
+            dark=self.dark_hours(self._lookups.get_wall(plan.wall_id)),
+        )
 
     def _hold_back_refused(self, household: _Household) -> None:
         """Each neighbour of a pass refused for its size keeps its feed: held back, for Status, since nobody acted on it."""
@@ -974,17 +1053,18 @@ class FeedPublisher:
             raise RuntimeError(f"Wall {wall_id}'s feed was built outside `publishing`, where nothing would write it.")
         walls = {wall.id: wall for wall in self._store.list_walls()}
         feeds = {other: current for other in walls if (current := self.published(other)) is not None}
-        held: dict[str, Collection[str]] = {other: feed.works.keys() for other, feed in feeds.items()}
-        held[wall_id] = cycle
+        named: dict[str, Collection[str]] = {other: feed.works.keys() for other, feed in feeds.items()}
+        named[wall_id] = cycle
         return _Household(
             act=act,
+            wall_id=wall_id,
             rebuild_beside=self._rebuild_beside,
             walls=walls,
             feeds=feeds,
             neighbours=sorted(
                 other for other, feed in feeds.items() if other != wall_id and not feed.works.keys().isdisjoint(works)
             ),
-            held=held,
+            works=named,
             before=dict(act.staged),
         )
 
@@ -992,7 +1072,9 @@ class FeedPublisher:
         """Say what a household pass did: each neighbour it could not rebuild, each clash, each neighbour rebuilt."""
         walls = household.walls
         for neighbour, refusal in household.refused.items():
-            self._say_not_rebuilt(walls[neighbour], walls[wall_id], refusal)
+            # An error nothing expected was said as it was caught (`build_neighbour`).
+            if isinstance(refusal, ServiceError):
+                self._say_not_rebuilt(walls[neighbour], walls[wall_id], refusal)
         self._say_clashes(walls[wall_id], schedule)
         for neighbour in household.staged:
             self._say_clashes(walls[neighbour], household.rebuilt[neighbour].schedule)
@@ -1034,21 +1116,23 @@ class FeedPublisher:
             error,
         )
 
-    def _rebuild_beside(self, wall_id: str, beside: _Beside) -> None:
-        """Rebuild a wall's slots to come in a household pass, keeping the work on it now, into `beside.held`.
+    def _rebuild_beside(self, wall_id: str, view: PassView) -> _Rebuilt | None:
+        """Rebuild a wall's slots to come in a household pass, keeping the work on it now, unwritten.
 
-        As its roll would: from its hung theme when its feed carries that theme,
-        so a theme with more works than one horizon names is not narrowed to the
-        ones it named; else from what its feed carries. Never a fresh start, which
-        would change the picture on a wall nobody touched. The work on it now
-        changes only when that work has left the wall, as at any rebuild.
+        As its roll would (`republish`), against the pass's view, with one
+        difference: a feed not of the hung theme is rebuilt from what it
+        carries, since publishing the hung theme would start it fresh and change
+        the picture on a wall nobody touched. None for a wall with no feed.
         """
         feed = self.published(wall_id)
         if feed is None:
-            return
-        self.republish(wall_id, feed, beside=beside)
+            return None
+        _, plan = self._republishing(wall_id, feed, beside=True)
+        if plan is None:
+            return None
+        return _Rebuilt(wall_id, plan.playlist, self._schedule(plan, view, plan.start, ()), plan.works)
 
-    def republish(self, wall_id: str, feed: Published | None, *, beside: _Beside | None = None) -> ManifestBuild | None:
+    def republish(self, wall_id: str, feed: Published | None) -> ManifestBuild | None:
         """Republish a wall keeping the work on it now: from its hung theme, else from what its feed carries.
 
         Returns the build when it built the theme. From the theme so one with
@@ -1056,19 +1140,28 @@ class FeedPublisher:
         **A feed not of the hung theme** (its files renamed into place, then the
         hang's commit failed, `publishing`) is put right at the next start or
         scheduled pass (`reconcile`) or by the wall's own roll or setting change, which publish
-        the hung theme and so start it fresh; a pass `beside` another wall
-        leaves it as it is, since that would change the picture on a wall
-        nobody touched.
+        the hung theme and so start it fresh; a pass beside another wall
+        leaves it as it is (`_rebuild_beside`).
+        """
+        build, plan = self._republishing(wall_id, feed, beside=False)
+        if plan is not None:
+            self._write_v2(plan)
+        return build
+
+    def _republishing(self, wall_id: str, feed: Published | None, *, beside: bool) -> tuple[ManifestBuild | None, _Plan | None]:
+        """What a republish keeping the work on the wall builds from: the hung theme's build, else the feed's works.
+
+        `beside` is a pass beside another wall, which builds the hung theme
+        only when the feed already carries it (`_rebuild_beside`).
         """
         assignment = self._store.get_assignment(wall_id)
         carries_it = feed is not None and assignment is not None and feed.playlist_id == assignment.theme_id
-        if assignment is not None and (beside is None or carries_it):
+        if assignment is not None and (not beside or carries_it):
             build = self.build_manifest(wall_id, assignment.theme_id)
-            self._sync_v2(build, beside=beside)
-            return build
+            return build, self._plan_of_build(build)
         if feed is not None:
-            self._rebuild_v2(wall_id, feed, works=dict(feed.works), start=Keep(), beside=beside)
-        return None
+            return None, self._plan_of_feed(wall_id, feed, works=dict(feed.works), start=Keep())
+        return None, None
 
     def _reconcile_v2(
         self,
@@ -1272,9 +1365,31 @@ class FeedPublisher:
         scene = None
         if pinned is not None and pinned[1].work_id in works:
             applied, pin = pinned
-            scene = SceneEntry(id=applied.id, work_id=pin.work_id, starts_at=applied.starts_at or now, until=applied.until)
+            stretch = self.scene_stretch(applied, self._lookups.get_wall(wall_id), now)
+            if stretch is not None:
+                scene = SceneEntry(id=applied.id, work_id=pin.work_id, starts_at=stretch[0], until=stretch[1])
         staging = tuple(dict.fromkeys(work_id for work_id in staged if work_id in works))
+        # A pinned work with no scene to show it in (all of it dark) is carried
+        # by nothing: the document holds only the works it names (`as_document`).
         return _Control(scene=scene, staging=staging, works=works)
+
+    def scene_stretch(self, scene: Scene, wall: Wall, now: datetime) -> tuple[datetime, datetime | None] | None:
+        """When a wall's feed shows this scene: its own span, cut to outside the wall's dark hours, or None.
+
+        **The one cut** (`player-contract.md` § Scenes): every feed's scene
+        layer is derived here, so the feed staged for an act and the one
+        written at its end, a preview and a hold, cannot be cut two ways. The
+        scene's own state is untouched: it stays live in Arrt while the wall is
+        dark, which is the owner's word ("it's OK if the wall is conceptually on
+        a scene during dark hours, but the rpi should not light the wall").
+        The stretch is the one under way at `now`, or the next; None when none
+        of the scene is outside the dark hours.
+        """
+        starts = scene.starts_at or now
+        dark = self.dark_hours(wall)
+        if dark is None:
+            return (starts, scene.until)
+        return dark.lit(starts, scene.until, after=now)
 
     def _control_pins(self, wall_id: str, now: datetime) -> tuple[tuple[Scene, ScenePin] | None, list[str]]:
         """The live scene's pin on this wall, if any, and the works the current draft stages on it."""

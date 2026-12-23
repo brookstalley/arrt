@@ -4176,6 +4176,36 @@ table.select-column:not(:has(input[type="checkbox"]:not([hidden]))) :is(th, td):
   overflow-wrap: anywhere;
 }
 
+/* The Work page's *Edit…*: its one field, the commentary, with what the line
+   is for above the box and how long it is below. Past the cap the count says
+   so in words, and its colour only repeats them. */
+.field-help,
+.commentary-count {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.commentary-over {
+  color: var(--warn);
+}
+
+/* A commentary's own line breaks, shown where the label keeps them. */
+.commentary-text {
+  white-space: pre-line;
+}
+
+/* The mat's *Ask for three…*, set apart from the free swatches above it, with
+   its cost beside it and what it does, or why it cannot, under it. */
+.mat-ask-row {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.mat-ask-line {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
 /* -- System › Logs and System › Tasks ---------------------------------------- */
 
 /* The level a reading narrows to, a link per choice, as History's kinds are. */

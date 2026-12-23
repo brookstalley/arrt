@@ -33,7 +33,7 @@ from typing import Any, Final
 
 from arrt.persistence.adapter import BY_ID, TableAdapter, from_iso, require_datetime, to_iso
 from arrt.persistence.catalogue import HeldFiles, SourceOfAnAcceptedWork, TopicTally, WorkQuery, WorkToAcquire
-from arrt.persistence.durable import OrderBy, SqliteDurableStore
+from arrt.persistence.durable import OrderBy, SqliteDurableStore, ordering
 from arrt.persistence.errors import StorageError
 from arrt.persistence.folding import search_fold, surname_fold
 from arrt.persistence.records import (
@@ -268,7 +268,14 @@ CREATE TABLE IF NOT EXISTS walls (
     -- widest. NULL on either is no limit on that side, which is every wall
     -- that has chosen nothing.
     min_aspect_ratio REAL,
-    max_aspect_ratio REAL
+    max_aspect_ratio REAL,
+    -- The wall's dark hours, each 'HH:MM' in the household's local time, or
+    -- NULL on both for a wall lit all day. Both or neither, checked by the
+    -- service for the reason `mat_mode` gives. Widened onto an older file, where
+    -- both read NULL: an older release ignoring them lights the wall at night,
+    -- which is the wall as it was before it had dark hours.
+    dark_from        TEXT,
+    dark_until       TEXT
 );
 
 -- One wall per display, since one screen shows one picture. The service refuses
@@ -812,21 +819,6 @@ def _matching(query: WorkQuery) -> _Restriction:
 _AMONG: Final[str] = "(SELECT value FROM json_each(?))"
 
 
-def _ordering(terms: Sequence[OrderBy]) -> str:
-    """`terms` as an `ORDER BY` list, so a batch read sorts as the per-work `select_page` it stands beside.
-
-    Rendered from the same tuple the per-work read passes, so the two orders
-    have one statement. Names come from this module's own constants, never
-    from a caller.
-    """
-    rendered = []
-    for term in terms:
-        column = f'"{term.column}"'
-        sort = column + (" COLLATE NOCASE" if term.ignore_case else "") + (" DESC" if term.descending else "")
-        rendered.append(f"{column} IS NULL, {sort}" if term.nulls_last else sort)
-    return ", ".join(rendered)
-
-
 class SqliteCatalogue(TableAdapter):
     """The catalogue's own tables, mapped to its records."""
 
@@ -856,7 +848,7 @@ class SqliteCatalogue(TableAdapter):
         if not ids:
             return []
         narrowed = f" AND {also}" if also else ""
-        ordered = f" ORDER BY {_ordering(order_by)}" if order_by else ""
+        ordered = f" ORDER BY {ordering(order_by)}" if order_by else ""
         rows = self._store.select_rows(
             f'SELECT * FROM "{table}" WHERE "{column}" IN {_AMONG}{narrowed}{ordered}',  # noqa: S608 -- constants and one ? placeholder only
             (json.dumps(sorted(set(ids))),),
@@ -1742,6 +1734,8 @@ def _wall_row(wall: Wall) -> dict[str, Any]:
         "shuffle": None if wall.shuffle is None else int(wall.shuffle),
         "min_aspect_ratio": wall.min_aspect_ratio,
         "max_aspect_ratio": wall.max_aspect_ratio,
+        "dark_from": wall.dark_from,
+        "dark_until": wall.dark_until,
     }
 
 
@@ -1935,6 +1929,8 @@ def _wall(row: Mapping[str, Any]) -> Wall:
         shuffle=None if row["shuffle"] is None else bool(row["shuffle"]),
         min_aspect_ratio=row["min_aspect_ratio"],
         max_aspect_ratio=row["max_aspect_ratio"],
+        dark_from=row["dark_from"],
+        dark_until=row["dark_until"],
     )
 
 

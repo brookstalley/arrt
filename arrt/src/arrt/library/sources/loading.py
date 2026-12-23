@@ -1101,6 +1101,50 @@ class _ContainedFinder:
             raise failure
         return _Said(said, failure)
 
+    @property
+    def lists_works(self) -> bool:
+        """Whether the plugin's finder has `list_works` (1.10): one without it is never asked."""
+        return callable(getattr(self._inner, "list_works", None))
+
+    def list_works(self, page: str, artist: str, *, at_most: int) -> tuple[FoundImage, ...]:
+        """The works the finder lists on `page` for `artist`, checked, the first `at_most` of them.
+
+        Contained as `find_images` is: an answer outside the interface, or one
+        past the finder's deadline, is "could not be asked", raised as
+        `ImageSearchFailure`, and the plugin's own `ImageSearchFailure` passes
+        on scrubbed. Read no further than `at_most`, so a plugin answering
+        without end costs a bounded read.
+        """
+        listed: list[FoundImage] = []
+
+        def ask() -> None:
+            answer = self._inner.list_works(page, artist)  # type: ignore[attr-defined]  # checked by `lists_works`
+            if isinstance(answer, str | bytes) or not isinstance(answer, Iterable):
+                raise _InterfaceBreach(f"list_works answered a {type(answer).__name__}, not a list of FoundImage")
+            for found in answer:
+                if len(listed) >= at_most:
+                    break
+                checked = _check_found(found, self._plugin, pages_only=not self.offers_images)
+                if not isinstance(checked, FoundImage):
+                    raise _InterfaceBreach("list_works answered a FoundPage; a listed work is an image")
+                listed.append(checked)
+
+        try:
+            self._calls.run("list_works", self._deadlines.finder, lambda: searching(ask))
+        except _DeadlinePassed as passed:
+            raise ImageSearchFailure(
+                _past_deadline(self._plugin, self._calls.museum, "list_works", passed, self._tally)
+            ) from None
+        except ImageSearchFailure as exc:
+            raise _heard_failure(exc, self._plugin, self._tally) from None
+        except Exception as exc:  # prawduct:allow prawduct/broad-except -- a plugin fault must not fail a run
+            self._tally.fault(self._plugin, "list_works", exc)
+            raise PluginFaulted(
+                f"the {museum_name(self._plugin, self._calls.museum)} plugin faulted: {type(exc).__name__}"
+            ) from exc
+        self._tally.answered(self._plugin)
+        return tuple(listed)
+
     def fetch_preview(self, url: str) -> bytes | None:
         try:
             return self._calls.run(
@@ -1417,6 +1461,23 @@ class SourceRoster:
                 ),
             )
         return Route()
+
+    def list_works(self, page: str, artist: str, *, at_most: int) -> tuple[FoundImage, ...] | None:
+        """What the plugin that claims `page` lists there for `artist` (`Finder.list_works`, 1.10), at most `at_most`.
+
+        `None` when no plugin here can be asked: none claims the page, the one
+        that does is not loaded or has no finder, or its finder has no
+        `list_works`. The page is routed as acquisition routes a source's URL
+        (`route`), so the plugin asked is the one that would read it. Raises
+        `ImageSearchFailure` when the plugin could not be asked.
+        """
+        claimant = self.route(page).plugin
+        if claimant is None:
+            return None
+        finder = next((f for f in self._finders if f.provider == claimant), None)
+        if not isinstance(finder, _ContainedFinder) or not finder.lists_works:
+            return None
+        return finder.list_works(page, artist, at_most=at_most)
 
     def _overlap(self, first: str, second: str, url: str) -> None:
         """Say once per pair that two plugins claim one URL, naming both and the one that reads it."""

@@ -21,7 +21,7 @@ import json
 import logging
 import threading
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -29,9 +29,6 @@ from arrt.persistence.catalogue import StorageError
 from arrt.persistence.records import ThemeAssignment
 from arrt.programming import feeds as feeds_module
 from arrt.services.errors import ServiceError
-
-#: Long before the services' clock starts (`fakes.CLOCK_STARTS_AT`), so a report that says nothing about now.
-_OLD_REPORT_AT = "2025-10-02T14:00:05+00:00"
 
 
 def _services_clock() -> datetime:
@@ -153,7 +150,7 @@ def _between_read_and_write(monkeypatch, store, method: str, act: Callable[[], o
 
 
 @pytest.fixture
-def moved_frame(services, store, wall_id):
+def moved_frame(services, store, wall_id, shared_clock):
     """A wall on a new Pi's frame output, recorded by place, and a heartbeat that merges it into the Frame's record.
 
     The Frame was last reported by an old Pi, long ago, so the new Pi's report of
@@ -165,7 +162,9 @@ def moved_frame(services, store, wall_id):
     old = clients.add_client(name="The old Pi")
     # A Player reports only with a token, and one with none is `no_token` whatever it reports (`player_state.py`).
     services.access.issue(old.id)
-    clients.record_heartbeat(old.id, _frame_report("FRAME-SERIAL", at=_OLD_REPORT_AT))
+    clients.record_heartbeat(old.id, _frame_report("FRAME-SERIAL", at=_now()))
+    # A report is aged by when it arrived, so "long ago" is time passing after it.
+    shared_clock.advance(timedelta(days=365))
     frame = next(display for display in store.list_displays() if display.identity == "FRAME-SERIAL")
     new = clients.add_client(name="The new Pi")
     services.access.issue(new.id)

@@ -6,16 +6,20 @@ stability. Each example below pins a case the properties reach only by luck, so
 none of them is left undefended by a run that happened not to draw it.
 """
 
-from datetime import UTC, datetime, timedelta
+import json
+from datetime import UTC, datetime, time, timedelta
 from itertools import pairwise
+from zoneinfo import ZoneInfo
 
 import pytest
+from arrt_contract import root
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from arrt import clock as ambient
 from arrt.programming.schedule import (
     HORIZON,
+    DarkHours,
     Keep,
     Slot,
     StartFresh,
@@ -116,7 +120,7 @@ def _contract_rules_hold(schedule):
         assert schedule.horizon_from <= slot.start
         assert slot.until <= schedule.horizon_until
     for earlier, later in pairwise(schedule.slots):
-        # Abutting, not merely ordered: the schedule has no dark hours yet, and a
+        # Abutting, not merely ordered: these walls have no dark hours, and a
         # gap would tell a Player with power control to send the set to sleep.
         assert earlier.until == later.start
 
@@ -456,7 +460,6 @@ def _household_pass(walls, *, target, now, published, start=None, refused=()):
         target,
         neighbours,
         start=start or Keep(),
-        movable=movable_walls(target, neighbours, works),
         slot_seconds={wall_id: seconds for wall_id, (_, seconds) in walls.items()},
         works=works,
         published=published,
@@ -668,7 +671,7 @@ def _case_b(three):
 @pytest.mark.parametrize(
     "offsets",
     [
-        # Published together, and four households found clashing when built in id order.
+        # Published together, and four households that clash when built in the order of their ids.
         {"a": 0, "n1": 0, "n2": 0},
         {"a": 1857, "n1": 3034, "n2": 3075},
         {"a": 1351, "n1": 3424, "n2": 5650},
@@ -677,10 +680,10 @@ def _case_b(three):
     ],
 )
 def test_a_neighbour_with_a_work_to_spare_leaves_the_shared_one_to_the_neighbour_without(offsets, three):
-    """Rebuilt in id order, the neighbour with three works could take `w` while `a` showed `y`, leaving the other nothing.
+    """Built in id order, the neighbour with three works could take `w` while `a` showed `y`, leaving the other nothing.
 
-    Whichever comes first by id, the neighbour with fewer works to go to is
-    built first. Not a property over every offset: see the case below.
+    The pass builds the neighbour with fewer works to go to first, whichever
+    comes first by id. Not a property over every offset: see the case below.
     """
     walls = _case_b(three)
 
@@ -1062,3 +1065,253 @@ def test_a_neighbour_is_movable_only_with_two_works_no_fixed_wall_holds(works, m
     neighbours = {wall for wall in works if wall not in ("here", "c")}
 
     assert movable_walls("here", neighbours, works) == movable
+
+
+# -- dark hours ------------------------------------------------------------------------
+#
+# A wall's dark hours are a daily span in the household's local time; the
+# schedule leaves each night's span uncovered (`player-contract.md` § Time).
+# What makes them hard is that the instants are absolute and the edges are
+# local, so a night the clocks change on is nine or eleven hours long.
+
+#: Zones whose clocks change by an hour, by half an hour (Lord Howe), on the far
+#: side of the date line (Chatham), in the southern hemisphere, or never.
+_ZONES = st.sampled_from(
+    [
+        "America/New_York",
+        "Europe/London",
+        "Europe/Berlin",
+        "America/Sao_Paulo",
+        "Australia/Lord_Howe",
+        "Pacific/Chatham",
+        "Asia/Kolkata",
+        "America/Havana",
+        "UTC",
+    ]
+)
+
+#: Nights a clock changes on, in the zones above, and ordinary ones beside them.
+_CLOCK_CHANGES = [
+    datetime(2026, 3, 8, tzinfo=UTC),  # New York and Havana go forward
+    datetime(2026, 3, 29, tzinfo=UTC),  # London and Berlin go forward
+    datetime(2026, 4, 5, tzinfo=UTC),  # Lord Howe and Chatham go back
+    datetime(2026, 9, 27, tzinfo=UTC),  # Chatham goes forward
+    datetime(2026, 10, 4, tzinfo=UTC),  # Lord Howe goes forward
+    datetime(2026, 10, 25, tzinfo=UTC),  # London and Berlin go back
+    datetime(2026, 11, 1, tzinfo=UTC),  # New York and Havana go back
+]
+
+_TIMES = st.builds(time, hour=st.integers(0, 23), minute=st.sampled_from([0, 15, 30, 45]))
+
+
+@st.composite
+def _dark_hours(draw):
+    starts = draw(_TIMES)
+    ends = draw(_TIMES.filter(lambda t: t != starts))
+    return DarkHours(starts=starts, ends=ends, zone=ZoneInfo(draw(_ZONES)))
+
+
+@st.composite
+def _nows(draw):
+    """An instant up to three days before a night the clocks change, or any instant in a year."""
+    near = draw(st.sampled_from(_CLOCK_CHANGES)) - timedelta(seconds=draw(st.integers(0, 3 * 86400)))
+    anywhere = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=draw(st.integers(0, 365 * 86400)))
+    return draw(st.sampled_from([near, anywhere]))
+
+
+def _is_the_first_instant_at(instant, edge, day, zone):
+    """Whether `instant` is the first one whose local time on `day` is `edge` or later.
+
+    That is what an edge means on every night: where `edge` happens twice (the
+    clocks go back) its first time, and where it never happens (they go
+    forward past it) the moment they go forward.
+    """
+    here = instant.astimezone(zone)
+    before = (instant - timedelta(seconds=1)).astimezone(zone)
+    return (
+        here.date() == day
+        and here.time().replace(tzinfo=None) >= edge
+        and (before.date() != day or before.time().replace(tzinfo=None) < edge)
+    )
+
+
+def _night_of(span_start, dark):
+    """The local date a span's night begins on."""
+    return span_start.astimezone(dark.zone).date()
+
+
+@property_test
+@settings(max_examples=300, deadline=None)
+@given(dark=_dark_hours(), now=_nows())
+def test_every_dark_span_starts_and_ends_at_its_local_times_on_every_night(dark, now):
+    """Each span's edges are the dark hours read in the household's zone, clock changes or none; one span a night."""
+    spans = dark.spans(now, now + HORIZON)
+
+    assert spans, "three days with dark hours and no dark span"
+    for begins, ends in spans:
+        assert begins < ends
+        night = _night_of(begins, dark)
+        assert _is_the_first_instant_at(begins, dark.starts, night, dark.zone), (begins, dark)
+        morning = night + timedelta(days=1) if dark.starts > dark.ends else night
+        assert _is_the_first_instant_at(ends, dark.ends, morning, dark.zone), (ends, dark)
+    nights = [_night_of(begins, dark) for begins, _ in spans]
+    assert len(set(nights)) == len(nights)
+    for (_, ended), (began, _) in pairwise(spans):
+        assert ended < began
+    assert spans[0][0] < now + HORIZON
+    assert spans[-1][1] > now
+
+
+def test_the_office_s_dark_hours_are_nine_hours_the_night_new_york_goes_forward_and_eleven_the_night_it_goes_back():
+    office = DarkHours(starts=time(21, 0), ends=time(7, 0), zone=ZoneInfo("America/New_York"))
+
+    forward = office.spans(datetime(2026, 3, 7, 23, tzinfo=UTC), datetime(2026, 3, 8, 23, tzinfo=UTC))
+    back = office.spans(datetime(2026, 10, 31, 23, tzinfo=UTC), datetime(2026, 11, 1, 23, tzinfo=UTC))
+
+    assert [(b.isoformat(), e - b) for b, e in forward] == [("2026-03-08T02:00:00+00:00", timedelta(hours=9))]
+    assert [(b.isoformat(), e - b) for b, e in back] == [("2026-11-01T01:00:00+00:00", timedelta(hours=11))]
+
+
+def test_a_dark_start_the_clocks_skip_begins_when_they_go_forward_and_one_they_repeat_at_its_first_time():
+    """London: 01:30 never happens on 29 March 2026, and happens twice on 25 October."""
+    london = ZoneInfo("Europe/London")
+    skipped = DarkHours(starts=time(1, 30), ends=time(6, 0), zone=london)
+    repeated = DarkHours(starts=time(1, 30), ends=time(6, 0), zone=london)
+
+    [(begins, _)] = skipped.spans(datetime(2026, 3, 29, 0, tzinfo=UTC), datetime(2026, 3, 29, 4, tzinfo=UTC))
+    [(again, _)] = repeated.spans(datetime(2026, 10, 25, 0, tzinfo=UTC), datetime(2026, 10, 25, 4, tzinfo=UTC))
+
+    assert begins == datetime(2026, 3, 29, 1, 0, tzinfo=UTC), "not the moment the clocks went forward"
+    assert again == datetime(2026, 10, 25, 0, 30, tzinfo=UTC), "not the first of the two 01:30s"
+
+
+def _dark_wall(work_ids, dark, *, now, slot_seconds=HOUR, start=None, previous=(), shuffle=False):
+    return build(
+        wall_id="here",
+        work_ids=work_ids,
+        slot_seconds=slot_seconds,
+        shuffle=shuffle,
+        now=now,
+        start=start if start is not None else StartFresh(),
+        published={"here": previous},
+        seed="w",
+        dark=dark,
+    )
+
+
+def _lit_and_dark_tile_the_horizon(schedule, spans):
+    """No slot reaches into a dark span, and every instant of the horizon after the first slot is in one or the other."""
+    for slot in schedule.slots:
+        assert not any(slot.overlaps(begins, ends) for begins, ends in spans), (slot, spans)
+    for earlier, later in pairwise(schedule.slots):
+        assert earlier.until <= later.start
+        if earlier.until != later.start:
+            assert (earlier.until, later.start) in spans, ("a lit gap", earlier, later)
+
+
+@property_test
+@settings(max_examples=200, deadline=None)
+@given(dark=_dark_hours(), now=_nows(), work_ids=works, slot_seconds=seconds, shuffle=st.booleans())
+def test_a_wall_with_dark_hours_has_no_slot_in_them_and_is_lit_the_rest_of_the_horizon(
+    dark, now, work_ids, slot_seconds, shuffle
+):
+    schedule = _dark_wall(work_ids, dark, now=now, slot_seconds=slot_seconds, shuffle=shuffle)
+    spans = dark.spans(schedule.horizon_from, schedule.horizon_until)
+
+    assert schedule.horizon_until - schedule.horizon_from == HORIZON
+    for slot in schedule.slots:
+        assert schedule.horizon_from <= slot.start < slot.until <= schedule.horizon_until
+    _lit_and_dark_tile_the_horizon(schedule, spans)
+    first = schedule.slots[0]
+    assert first.start == schedule.horizon_from or (schedule.horizon_from, first.start) in [
+        (max(begins, schedule.horizon_from), ends) for begins, ends in spans
+    ]
+
+
+def test_the_cycle_carries_on_after_a_dark_night_and_a_slot_ends_at_the_dark_start():
+    office = DarkHours(starts=time(21, 0), ends=time(7, 0), zone=ZoneInfo("America/New_York"))
+    # 19:30 in New York: an hour and a half before the dark.
+    now = datetime(2026, 3, 7, 0, 30, tzinfo=UTC)
+
+    schedule = _dark_wall(["a", "b", "c"], office, now=now)
+
+    first, second, third = schedule.slots[:3]
+    assert (first.work_id, first.start, first.until) == ("a", now, now + timedelta(hours=1))
+    assert (second.work_id, second.until) == ("b", datetime(2026, 3, 7, 2, 0, tzinfo=UTC))
+    # The next morning at 07:00 local, EST still: 12:00 UTC, with the work after b.
+    assert (third.work_id, third.start) == ("c", datetime(2026, 3, 7, 12, 0, tzinfo=UTC))
+
+
+def test_keep_keeps_nothing_while_the_wall_is_dark_and_cuts_a_kept_slot_at_the_dark_start():
+    office = DarkHours(starts=time(21, 0), ends=time(7, 0), zone=ZoneInfo("UTC"))
+    on_the_wall = Slot("b", datetime(2026, 3, 7, 20, 0, tzinfo=UTC), datetime(2026, 3, 7, 23, 0, tzinfo=UTC))
+
+    in_the_dark = _dark_wall(
+        ["a", "b"], office, now=datetime(2026, 3, 7, 22, 0, tzinfo=UTC), start=Keep(), previous=[on_the_wall]
+    )
+    before_it = _dark_wall(["a", "b"], office, now=datetime(2026, 3, 7, 20, 30, tzinfo=UTC), start=Keep(), previous=[on_the_wall])
+
+    # Published before the dark hours were set, a slot begun inside them: no dark start falls within it to cut it at.
+    begun_in_the_dark = Slot("b", datetime(2026, 3, 7, 21, 30, tzinfo=UTC), datetime(2026, 3, 7, 23, 0, tzinfo=UTC))
+    still_dark = _dark_wall(
+        ["a", "b"], office, now=datetime(2026, 3, 7, 22, 0, tzinfo=UTC), start=Keep(), previous=[begun_in_the_dark]
+    )
+
+    assert in_the_dark.horizon_from == datetime(2026, 3, 7, 22, 0, tzinfo=UTC)
+    assert in_the_dark.slots[0].start == datetime(2026, 3, 8, 7, 0, tzinfo=UTC)
+    assert still_dark.slots[0].start == datetime(2026, 3, 8, 7, 0, tzinfo=UTC)
+    # Twelve hours long and published before the dark hours were set, it spans the night just past.
+    overnight = Slot("b", datetime(2026, 3, 7, 20, 0, tzinfo=UTC), datetime(2026, 3, 8, 8, 0, tzinfo=UTC))
+    morning = _dark_wall(["a", "b"], office, now=datetime(2026, 3, 8, 7, 30, tzinfo=UTC), start=Keep(), previous=[overnight])
+    assert morning.horizon_from == morning.slots[0].start == datetime(2026, 3, 8, 7, 30, tzinfo=UTC)
+    assert before_it.slots[0] == Slot("b", on_the_wall.start, datetime(2026, 3, 7, 21, 0, tzinfo=UTC))
+    assert before_it.slots[1].start == datetime(2026, 3, 8, 7, 0, tzinfo=UTC)
+
+
+def test_a_work_shown_now_while_the_wall_is_dark_goes_up_when_it_is_lit_again():
+    office = DarkHours(starts=time(21, 0), ends=time(7, 0), zone=ZoneInfo("UTC"))
+
+    schedule = _dark_wall(["a", "b"], office, now=datetime(2026, 3, 7, 23, 0, tzinfo=UTC), start=StartFresh("b"))
+
+    assert (schedule.slots[0].work_id, schedule.slots[0].start) == ("b", datetime(2026, 3, 8, 7, 0, tzinfo=UTC))
+    assert schedule.slots[1].work_id == "a"
+
+
+def _at(day, hour, minute=0):
+    return datetime(2026, 3, day, hour, minute, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("span", "after", "lit"),
+    [
+        # A preview running into the dark ends at its start.
+        ((_at(7, 20), _at(7, 22)), _at(7, 20), (_at(7, 20), _at(7, 21))),
+        # Applied in the dark, it begins when the wall is lit again.
+        ((_at(7, 23), _at(8, 9)), _at(7, 23), (_at(8, 7), _at(8, 9))),
+        # Wholly inside the dark, it is never shown.
+        ((_at(7, 22), _at(7, 23)), _at(7, 22), None),
+        # Held, applied one evening: built that evening, the evening's stretch.
+        ((_at(7, 18), None), _at(7, 19), (_at(7, 18), _at(7, 21))),
+        # Built the next morning, the day's stretch, not the evening's already over.
+        ((_at(7, 18), None), _at(8, 8), (_at(8, 7), _at(8, 21))),
+    ],
+)
+def test_a_scene_is_cut_to_the_stretch_outside_the_dark_hours_under_way_or_next(span, after, lit):
+    office = DarkHours(starts=time(21, 0), ends=time(7, 0), zone=ZoneInfo("UTC"))
+
+    assert office.lit(*span, after=after) == lit
+
+
+def test_the_contract_s_dark_hours_feed_has_the_gap_and_scene_cut_this_builder_gives_it():
+    """The contract's dark-hours vectors are what Arrt publishes, not a feed written by hand that could drift from it."""
+    feeds = json.loads((root() / "vectors" / "schedule.json").read_text(encoding="utf-8"))["feeds"]
+    feed = feeds["dark-hours-across-a-clock-change"]
+    dark = DarkHours(starts=time(21), ends=time(7), zone=ZoneInfo("America/Los_Angeles"))
+    horizon = [datetime.fromisoformat(feed["schedule"]["horizon"][key]) for key in ("from", "until")]
+    slots = [(datetime.fromisoformat(slot["from"]), datetime.fromisoformat(slot["until"])) for slot in feed["schedule"]["slots"]]
+    gaps = [(earlier[1], later[0]) for earlier, later in pairwise(slots) if earlier[1] != later[0]]
+    # The scene as applied: two hours from 20:00, of which Arrt carries the hour before dark.
+    starts, cut = (datetime.fromisoformat(feed["scene"][key]) for key in ("from", "until"))
+
+    assert gaps == list(dark.spans(*horizon))
+    assert dark.lit(starts, starts + timedelta(hours=2), after=horizon[0]) == (starts, cut)
