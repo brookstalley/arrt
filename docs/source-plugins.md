@@ -318,7 +318,8 @@ by it, and Activity › Queue groups failed works by it and the plugin:
 `held`: not a failure. `settled`: not again until Retry, or until the work's
 Wikidata item is another. `next_pass`: on the acquisition queue's next pass,
 never given up. `next_load`: once Arrt next starts and loads its plugins.
-`schedule`: after an hour, a day and three days, then given up until Retry.
+`schedule`: after each wait `RETRY_AFTER` holds
+(`arrt/src/arrt/library/acquisition/queue.py`), then given up until Retry.
 
 **A page that is not the page you expected is "could not be asked", never
 "holds nothing."** A site that answers HTTP 200 with "This site is unavailable"

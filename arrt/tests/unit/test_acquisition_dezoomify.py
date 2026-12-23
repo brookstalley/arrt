@@ -490,6 +490,10 @@ class TestSweepingTheTileCache:
         assert whole_schedule < TILE_CACHE_MAX_AGE
         assert (at_the_last_retry.is_dir(), past_the_limit.exists()) == (True, False)
 
+    def test_the_age_limit_is_the_week_an_operator_is_told(self):
+        """The operator is told the cache reclaims anything unchanged for a week; a longer limit holds disk it promised back."""
+        assert timedelta(days=7) == TILE_CACHE_MAX_AGE
+
     def test_a_cache_that_cannot_be_listed_is_an_empty_sweep_and_is_logged(self, tmp_path, monkeypatch, caplog):
         cache = tmp_path / "tile-cache"
         _cached(cache, "source", age=timedelta(days=30))

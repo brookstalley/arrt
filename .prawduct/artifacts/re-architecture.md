@@ -719,7 +719,7 @@ rebuilt in this program:
 | 13A, 13B | The label on the panel, and the wall surviving a television power-cycle unattended | Arrt Player. The label code is built and is carried as it stands. The unattended power-cycle check becomes an acceptance check on the Player once it pulls over HTTP (wave 3). |
 | 24 | Measure what the set's power keys do, before any code presses them | Arrt Player power control (wave 6+). `arrt-player:tools/power_probe.py` already exists and is the instrument. |
 | 25, 27 | A three-way power reading, a channel that can press, and a heartbeat that says why | Arrt Player power control (wave 6+). The heartbeat's reason travels in the HTTP heartbeat. |
-| 26 | When the wall may wake and must go dark, and the guardrails against fighting the household | Split: the dark hours are gaps in Programming's schedule (wave 4); the guardrails are Arrt Player power control (wave 6+). |
+| 26 | When the wall may wake and must go dark, and the guardrails against fighting the household | Split: the dark hours are gaps in Programming's schedule, built 2026-12-23 (a wall's dark hours in the household's time zone, `player-contract.md` § Time); the guardrails are Arrt Player power control (wave 6+). |
 | 20 | Backup and restore, and retiring legacy | Backup and restore: wave 3, on NAS storage. Legacy retirement: wave 5. |
 
 `nonfunctional-requirements.md`'s power norm (§ The television belongs to
