@@ -91,9 +91,11 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --frozen --no-dev
 
-# The suite, in the image it tests: `--target test`. The browser group is not
-# installed (it needs a downloaded Chromium), so the browser suite stays where
-# it runs today and `tests/browser` is not collected.
+# The suite, in the image it tests: `--target test`. It collects what the pool's
+# curation suite selects, which is `tests/` less `tests/browser` (the browser
+# group needs a downloaded Chromium, which this stage does not install) and
+# `tests/live` (run by hand, on a machine that may reach museums);
+# `tests/test_default_suite_ci_scope.py` holds the two sets equal.
 FROM build AS test
 # Node, for the tests that run the client's own modules (they skip without it).
 # The test stage only: the app never runs JavaScript.
@@ -125,10 +127,16 @@ COPY --from=repo .prawduct/artifacts/procurement-corpus.md /.prawduct/artifacts/
 # As the app stage's user, not root: root reads a file whatever its mode, so the
 # tests that make a file unreadable to prove it is reported would fail here, and
 # a suite run as root would vouch for permissions the app never has. It owns
-# nothing in the image, as the app owns nothing outside the art root, so a test
-# that writes beside itself fails here as it would in the app; HOME points at
-# the one place it may write. `--no-sync` because the environment was synced
-# above, and a sync as this user could not write to it.
+# nothing in the image, so this suite is stricter than the same tests on the pool
+# or in a checkout, where the user owns the tree: a test that writes beside
+# itself fails here and passes there. HOME points at the one place it may
+# write. `--no-sync` because the environment was synced above, and a sync as
+# this user could not write to it.
+#
+# pytest's temporary directories go under `--basetemp` and are removed in the
+# same RUN, so they are not committed into the layer the CI cache uploads; the
+# report beside them stays for `test-report` to copy. A red suite fails the RUN
+# before the removal, and the build with it.
 #
 # **`player_e2e` is deselected here, by `pyproject.toml`'s addopts, and is not run.**
 # `tests/system/test_a_real_player.py` installs Arrt Player from GitHub with git, and
@@ -137,7 +145,7 @@ COPY --from=repo .prawduct/artifacts/procurement-corpus.md /.prawduct/artifacts/
 # addopts' `-n auto` pytest prints no "deselected" count, so this line is where it is said.
 USER 568:568
 ENV HOME=/tmp
-RUN uv run --no-sync pytest -q -p no:cacheprovider --ignore=tests/browser --junitxml=/tmp/results.xml
+RUN uv run --no-sync pytest -q -p no:cacheprovider --ignore=tests/browser --ignore=tests/live --basetemp=/tmp/pytest-image --junitxml=/tmp/results.xml && rm -rf /tmp/pytest-image
 
 # The test stage's JUnit report, alone, for CI to read with
 # `.github/scripts/assert_tests_ran.py`: `--target test-report` with a local

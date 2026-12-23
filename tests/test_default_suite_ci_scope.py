@@ -392,11 +392,81 @@ def test_an_image_trigger_other_than_a_release_and_by_hand_is_refused(on, refusa
         check_the_image_triggers(workflow)
 
 
+def _reads_a_report(step: dict) -> bool:
+    return "assert_tests_ran.py" in str(step.get("run", ""))
+
+
 def test_the_image_job_builds_on_every_run_it_starts():
-    """With the trigger narrowed, no step may decide not to build: a release builds whatever it changes."""
+    """With the trigger narrowed, no step may decide not to build: a release builds whatever it changes.
+
+    The report check is the one step that may be conditional, and must be (below): it reads what the build
+    wrote, and runs only when there is something to read.
+    """
     job = yaml.safe_load(IMAGE_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["image"]
-    conditional = [step.get("name") or step.get("uses") for step in job["steps"] if step.get("if", "always()") != "always()"]
+    building = [step for step in job["steps"] if not _reads_a_report(step)]
+    conditional = [step.get("name") or step.get("uses") for step in building if step.get("if", "always()") != "always()"]
+    assert len(building) < len(job["steps"]), "the image job has no report check, so the exemption above exempted nothing"
     assert "if" not in job and not conditional, f"the image job's build is conditional: {conditional}"
+
+
+def check_each_report_check_runs_only_when_its_report_was_written(workflow: dict) -> None:
+    """Raise unless each step reading a report with `assert_tests_ran.py` is conditional on the step that writes it.
+
+    A red build or test step that writes no report would otherwise be followed by the check's own "never produced
+    a report", under the real failure. The writer is the step before it that names the report's directory.
+    """
+    checked = 0
+    for name, job in workflow["jobs"].items():
+        steps = job["steps"]
+        for at, step in enumerate(steps):
+            if not _reads_a_report(step):
+                continue
+            checked += 1
+            report = shlex.split(step["run"])[-1]
+            directory = report.split("/", 1)[0]
+            writers = [
+                earlier for earlier in steps[:at] if directory in yaml.safe_dump({k: earlier.get(k) for k in ("with", "run")})
+            ]
+            assert writers, f"{name}: nothing before `{step['name']}` writes {report}"
+            writer = writers[-1]
+            condition = str(step.get("if", ""))
+            assert "id" in writer, f"{name}: `{writer.get('name')}` writes {report} and has no id for its check to name"
+            assert f"steps.{writer['id']}.outcome" in condition, (
+                f"{name}: `{step['name']}` runs on `{condition or 'success()'}`, not on whether `{writer.get('name')}` "
+                f"(id {writer['id']}) wrote {report}: name `steps.{writer['id']}.outcome` in its `if`"
+            )
+            assert "always()" in condition, f"{name}: `{step['name']}` is skipped after any earlier failure, not on its writer"
+    assert checked, "no step reads a report, so nothing was checked"
+
+
+def test_each_report_check_in_the_image_workflow_runs_only_when_its_report_was_written():
+    check_each_report_check_runs_only_when_its_report_was_written(yaml.safe_load(IMAGE_WORKFLOW.read_text(encoding="utf-8")))
+
+
+def _with_report_condition(job: str, condition: str | None) -> dict:
+    workflow = yaml.safe_load(IMAGE_WORKFLOW.read_text(encoding="utf-8"))
+    check = next(step for step in workflow["jobs"][job]["steps"] if _reads_a_report(step))
+    if condition is None:
+        check.pop("if", None)
+    else:
+        check["if"] = condition
+    return workflow
+
+
+@pytest.mark.parametrize(
+    ("job", "condition", "refusal"),
+    [
+        ("image", "always()", "not on whether"),
+        ("player", "always()", "not on whether"),
+        ("image", None, "not on whether"),
+        ("image", "steps.build.outcome == 'success'", "skipped after any earlier failure"),
+        ("player", "always() && steps.build.outcome == 'success'", r"not on whether `A real Arrt Player"),
+    ],
+    ids=["image: always", "player: always", "image: no condition", "image: no always()", "player: keyed on the build"],
+)
+def test_a_report_check_not_keyed_on_its_writer_is_refused(job, condition, refusal):
+    with pytest.raises(AssertionError, match=refusal):
+        check_each_report_check_runs_only_when_its_report_was_written(_with_report_condition(job, condition))
 
 
 def test_the_required_check_and_the_browsers_mark_keep_their_names():
@@ -505,6 +575,81 @@ def test_an_image_test_stage_with_a_marker_expression_of_its_own_is_refused(extr
     words = _image_test_stage_pytest((ARRT / "Dockerfile").read_text(encoding="utf-8")) + shlex.split(extra)
     with pytest.raises(AssertionError, match="replaces the addopts"):
         check_the_image_test_stage(words)
+
+
+#: pytest's options that take their value as the next word, so that word is not read as a path.
+_PYTEST_VALUED = {"-p", "-c", "-m", "-k", "-o", "-n", "-W", "--basetemp", "--junitxml", "--rootdir", "--deselect"}
+
+
+def image_collects(words: list[str], tests: pathlib.Path = CURATION_TESTS) -> set[str]:
+    """What the image's pytest collects, as repository paths: each test path under `arrt/tests` it does not ignore.
+
+    The stage names no path, so pytest collects `testpaths` (`tests`, from `/app`), less each
+    `--ignore`. A path named on the line, or another `testpaths`, would change that, and is refused.
+    """
+    testpaths = tomllib.loads((ARRT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["pytest"]["ini_options"]
+    assert testpaths["testpaths"] == ["tests"], f"arrt/pyproject.toml's testpaths is {testpaths['testpaths']}, not tests"
+    after = words[words.index("pytest") + 1 :]
+    ignored, named, values = set(), [], iter(after)
+    for word in values:
+        if word == "&&":
+            break
+        if word.startswith("--ignore="):
+            ignored.add(word.split("=", 1)[1].rstrip("/"))
+        elif word == "--ignore":
+            ignored.add(next(values).rstrip("/"))
+        elif word in _PYTEST_VALUED:
+            next(values)
+        elif not word.startswith("-"):
+            named.append(word)
+    assert not named, f"the image's pytest names {named}, which this check does not read: it reads testpaths less --ignore"
+    unknown = sorted(path for path in ignored if not (tests.parent / path).exists())
+    assert not unknown, f"the image's pytest ignores {unknown}, which is not under arrt/: a misspelt ignore ignores nothing"
+    return {
+        f"arrt/tests/{entry.name}" for entry in tests.iterdir() if _holds_tests(entry) and f"tests/{entry.name}" not in ignored
+    }
+
+
+def check_the_image_collects_the_curation_selection(words: list[str], manifest: dict) -> None:
+    """Raise unless the image's test stage collects exactly what the pool's curation suite selects."""
+    selected = set(manifest["suites"]["curation"]["default_selection"])
+    collected = image_collects(words)
+    assert collected == selected, (
+        f"arrt/Dockerfile's test stage collects {sorted(collected)}, and .testament.toml's curation suite selects "
+        f"{sorted(selected)}: the image misses {sorted(selected - collected)} and adds {sorted(collected - selected)}; "
+        "give its pytest the curation suite's selection with one --ignore per path the suite leaves out"
+    )
+
+
+def _manifest() -> dict:
+    return tomllib.loads((REPO / ".testament.toml").read_text(encoding="utf-8"))
+
+
+def test_the_image_collects_what_the_pools_curation_suite_selects():
+    words = _image_test_stage_pytest((ARRT / "Dockerfile").read_text(encoding="utf-8"))
+    check_the_image_collects_the_curation_selection(words, _manifest())
+
+
+def _with(*added: str):
+    """The image's pytest words with `added` right after `pytest`, before the removal that follows it."""
+    return lambda words: [*words[: words.index("pytest") + 1], *added, *words[words.index("pytest") + 1 :]]
+
+
+@pytest.mark.parametrize(
+    ("edit", "refusal"),
+    [
+        (_with("--ignore=tests/system"), r"misses \['arrt/tests/system'\]"),
+        (lambda words: [word for word in words if word != "--ignore=tests/live"], r"adds \['arrt/tests/live'\]"),
+        (_with("--ignore", "tests/eval"), r"misses \['arrt/tests/eval'\]"),
+        (_with("--ignore=tests/sytem"), "a misspelt ignore"),
+        (_with("tests/unit"), r"names \['tests/unit'\]"),
+    ],
+    ids=["a directory more ignored", "one fewer ignored", "an ignore in two words", "a misspelt ignore", "a path named"],
+)
+def test_an_image_that_collects_otherwise_is_refused(edit, refusal):
+    words = _image_test_stage_pytest((ARRT / "Dockerfile").read_text(encoding="utf-8"))
+    with pytest.raises(AssertionError, match=refusal):
+        check_the_image_collects_the_curation_selection(edit(words), _manifest())
 
 
 # -- the app stage ships no build tool -----------------------------------------------------

@@ -10,11 +10,11 @@
 
 FROM ghcr.io/astral-sh/uv:0.11.32@sha256:df4cae8f3a96d175e2e5f992e597550000edbe78fdc2594d5cd8de1a217f504c AS uv
 
-# Node only for its binary: the curation suite parses the browser client's
-# modules with it (`test_client_vocabulary.py`, `test_ages.py`,
-# `test_one_date_formatter.py`), and without it those checks skip as
-# "opportunistic" and read as covered when they never ran. Debian's own nodejs
-# (18) is older than the syntax the client is written in.
+# Node only for its binary: the curation suite runs the browser client's own
+# modules with it, and without it those checks skip as "opportunistic" and read
+# as covered when they never ran (`tests/preferences/test_test_image.py` finds
+# the modules that run it, and holds this image to carrying it). Debian's own
+# nodejs (18) is older than the syntax the client is written in.
 FROM node:22-bookworm-slim@sha256:5ec23b7c622b00547753bc6ffd78085dd868a68aeb41c8e0a1418f033e13d96d AS node
 
 FROM debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251
