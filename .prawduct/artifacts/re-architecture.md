@@ -160,7 +160,8 @@ a ruling under the existing thin-binding norm, not a norm of its own.
    ones that no longer resolve. Today two foreign keys cross it:
    `theme_memberships.artwork_id` and `directives.pinned_work_id`, both pointing
    at `artworks`. *(Wave 4g, 2026-10-10: the directives table is dropped; the
-   one left is `theme_memberships.artwork_id`, for #216.)*
+   one left is `theme_memberships.artwork_id`. #216, the store split that would
+   have removed it, was closed on 2026-12-22 without it, by ruling 9 of 2026-11-19.)*
 4. **The Library announces changes, and Programming never polls Library tables.**
    In-process events such as `work.accepted`, `work.archived`,
    `work.image_changed` and `work.mat_changed` drive manifest rebuilds and pin

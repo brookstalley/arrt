@@ -616,7 +616,8 @@ label only says which of its reads to copy.
 - **`arrt.library.sources` is the only import path a plugin may use.** It lives
   under `arrt.library` rather than at the top level because the Library/Programming
   import guard (`tests/preferences/test_seam_imports.py`) walks `arrt.library` (and
-  the Library's five storage modules, since 2026-11-19), and a plugin importing
+  the Library's storage modules in `arrt.persistence`, five since 2026-11-19 and
+  six since 2026-12-22), and a plugin importing
   Programming must be inside what it walks. It re-exports the
   types above. Anything a plugin imports from elsewhere in `arrt` is not part of
   the interface and may break in any release. A test holds the built-in plugins to
