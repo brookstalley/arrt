@@ -17,7 +17,14 @@ import pytest
 from fakes import FakeRegistry
 
 from arrt.library.discovery.images import FoundImage, ImageQuery, ImageSearchFailure
-from arrt.library.discovery.phase_two import CONFIDENT, TITLE_ONLY, UNATTRIBUTED_RECORD, JudgedImage, PhaseTwoEngine
+from arrt.library.discovery.phase_two import (
+    CONFIDENT,
+    REORDERED_NAME,
+    TITLE_ONLY,
+    UNATTRIBUTED_RECORD,
+    JudgedImage,
+    PhaseTwoEngine,
+)
 from arrt.library.discovery.pool import ImageSourcePool
 from arrt.library.registry import RegistryUnavailable
 from arrt.library.services.quality import PRESENTATION_MASTER_LONG_EDGE_PX, Fit, QualityProfile
@@ -784,10 +791,208 @@ def test_one_creators_two_names_on_a_two_maker_work_pass():
 
 
 def test_a_name_wikidata_does_not_record_is_refused():
-    """`Sir Muirhead Bone` and `Robert Havell after John James Audubon` stay refused: no name of theirs says so."""
-    resolution = lowry_resolution(an_artuk_record(artist="Sir L. S. Lowry RA"), registry=lowry_registry())
+    """ "Laurence Lowry" is none of the names Wikidata records for him, so nothing says it is him."""
+    resolution = lowry_resolution(an_artuk_record(artist="Laurence Lowry"), registry=lowry_registry())
 
     assert resolution.refusals == {UnresolvedReason.IDENTITY_REFUSED}
+
+
+@pytest.mark.parametrize(
+    ("held", "asked"),
+    [("Gillian Ayres CBE RA", "Gillian Ayres"), ("Sir Christopher Le Brun PRA", "Christopher Le Brun")],
+)
+def test_a_holders_name_with_honours_is_the_artist_without_asking_wikidata(held, asked):
+    """Tate writes its artists with their honours, and Wikidata records neither of these forms as a name."""
+    registry = FakeRegistry()
+    (entry,) = (
+        PhaseTwoEngine(ImageSourcePool([StubSearch(an_instance("Lure", artist=held))]), profile=PROFILE, registry=registry)
+        .resolve(ImageQuery(title="Lure", artist=asked, qid="Q28548032"))
+        .instances
+    )
+
+    assert entry.confidence == CONFIDENT
+    assert "matching the requested title and artist" in entry.rationale
+    assert (registry.pages_asked, registry.names_asked) == ([], [])
+
+
+CONSTABLE_WORK = "Q1198563"
+CONSTABLE = "Q159758"
+HAY_WAIN_PAGE = "https://artuk.org/discover/artworks/the-hay-wain-1"
+
+
+@pytest.mark.parametrize("qid", [None, CONSTABLE_WORK], ids=["on_its_title", "on_the_items_page"])
+def test_a_copy_after_the_artist_is_refused_for_the_artist(qid):
+    """Art UK writes a copy as "John Constable (after)", and the qualifier is not an alias.
+
+    On the item's own page too, where Wikidata's names for Constable are asked:
+    neither the bare name nor the copy's credit is one of them under the key.
+    """
+    registry = FakeRegistry(
+        pages={CONSTABLE_WORK: [HAY_WAIN_PAGE]}, names={CONSTABLE_WORK: {CONSTABLE: {"John Constable", "Constable"}}}
+    )
+    copy = an_artuk_record("The Hay Wain", artist="John Constable (after)", url=HAY_WAIN_PAGE)
+    resolution = PhaseTwoEngine(ImageSourcePool([StubSearch(copy)]), profile=PROFILE, registry=registry).resolve(
+        ImageQuery(title="The Hay Wain", artist="John Constable", qid=qid)
+    )
+
+    assert resolution.instances == []
+    assert resolution.refusals == {UnresolvedReason.IDENTITY_REFUSED}
+
+
+@pytest.mark.parametrize(
+    ("credit", "asked"),
+    [
+        ("Robert Havell after John James Audubon", "Robert Havell"),
+        ("Willem de Passe and Magdalena de Passe", "Willem de Passe"),
+        ("Willem de Passe and Magdalena de Passe", "Magdalena de Passe"),
+        ("Pierre Bonnard, Ambroise Vollard (publisher)", "Pierre Bonnard"),
+    ],
+)
+def test_a_record_crediting_the_artist_beside_another_is_the_artists(credit, asked):
+    """NGA's credits name the maker inside a longer string; on a title match, with no Wikidata asked."""
+    (entry,) = resolve(an_instance("Plate 1", artist=credit), title="Plate 1", artist=asked)
+
+    assert entry.confidence == CONFIDENT
+    assert "matching the requested title, by the requested artist among the makers the museum credits" in entry.rationale
+
+
+@pytest.mark.parametrize(
+    ("credit", "asked"),
+    [
+        # Whose design a print copies is not its maker.
+        ("Robert Havell after John James Audubon", "John James Audubon"),
+        # A copy after Constable stays refused for Constable, however the credit is written.
+        ("Robert Havell after John Constable", "John Constable"),
+        ("John Constable (after)", "John Constable"),
+        ("Copy after John Constable", "John Constable"),
+        ("Circle of John Constable, Jane Doe", "John Constable"),
+        # The publisher is credited with a role, not as a maker.
+        ("Pierre Bonnard, Ambroise Vollard (publisher)", "Ambroise Vollard"),
+        # One family name shared, or a generation: one person's name, read whole.
+        ("Bernd and Hilla Becher", "Bernd Becher"),
+        ("Lucas Cranach, the Elder", "Lucas Cranach"),
+        ("Hans Holbein, The Younger", "Hans Holbein"),
+        ("Hans Holbein, Active 1515-1543", "Hans Holbein"),
+        # A firm credited beside its founder is not the founder as a maker.
+        ("Louis Comfort Tiffany, Tiffany Studios", "Louis Comfort Tiffany"),
+    ],
+)
+def test_a_record_naming_the_artist_but_not_as_its_maker_is_refused(credit, asked):
+    assert refusals(an_instance("Plate 1", artist=credit), title="Plate 1", artist=asked) == {UnresolvedReason.IDENTITY_REFUSED}
+
+
+def test_a_credit_read_whole_is_accepted_when_the_whole_name_is_the_artists():
+    """Read whole, "Hans Holbein, The Younger" is compared as one name: his, and not his father's."""
+    (entry,) = resolve(
+        an_instance("Plate 1", artist="Hans Holbein, The Younger"), title="Plate 1", artist="Hans Holbein the Younger"
+    )
+
+    assert entry.confidence == CONFIDENT
+    assert "matching the requested title and artist" in entry.rationale
+
+
+HAVELL_PRINT = "Q107000001"
+HAVELL = "Q2157366"
+AUDUBON = "Q182882"
+NGA_PAGE = "https://www.nga.gov/collection/art-object-page.32000.html"
+
+
+@pytest.mark.parametrize(
+    ("asked", "accepted"), [("Robert Havell Jr.", True), ("John James Audubon", False), ("J. J. Audubon", False)]
+)
+def test_on_the_items_page_a_maker_is_tried_against_wikidatas_names_and_never_the_designer(asked, accepted):
+    """ "R. Havell" is one of Havell's names; Audubon is a creator too, but the credit names him as whose design it is after."""
+    registry = FakeRegistry(
+        pages={HAVELL_PRINT: [NGA_PAGE]},
+        names={
+            HAVELL_PRINT: {
+                HAVELL: {"Robert Havell Jr.", "R. Havell", "Robert Havell"},
+                AUDUBON: {"John James Audubon", "J. J. Audubon"},
+            }
+        },
+    )
+    record = an_artuk_record("Wild Turkey", artist="R. Havell after John James Audubon", url=NGA_PAGE)
+    resolution = PhaseTwoEngine(ImageSourcePool([StubSearch(record)]), profile=PROFILE, registry=registry).resolve(
+        ImageQuery(title="Wild Turkey", artist=asked, qid=HAVELL_PRINT)
+    )
+
+    assert bool(resolution.instances) is accepted
+    assert resolution.refusals == (frozenset() if accepted else {UnresolvedReason.IDENTITY_REFUSED})
+
+
+BECHER_WORK = "Q107000002"
+BERND_BECHER = "Q66106"
+
+
+@pytest.mark.parametrize(("names", "accepted"), [({"Bernd Becher", "Bernd and Hilla Becher"}, True), ({"Bernd Becher"}, False)])
+def test_a_shared_family_name_is_one_persons_only_where_wikidata_records_the_credit_for_them(names, accepted):
+    """ "Bernd and Hilla Becher" is read whole: it is his only on the item's page, and only as a name Wikidata records."""
+    registry = FakeRegistry(pages={BECHER_WORK: [MOMA_PAGE]}, names={BECHER_WORK: {BERND_BECHER: names}})
+    resolution = linked_resolution(
+        a_moma_page("Water Towers", artist="Bernd and Hilla Becher"), registry=registry, qid=BECHER_WORK, artist="Bernd Becher"
+    )
+
+    assert bool(resolution.instances) is accepted
+
+
+@pytest.mark.parametrize(
+    ("held", "asked"),
+    [
+        # The Art Institute files Japanese names family-name-first; the model wrote it given-name-first.
+        ("Funasaka Yoshisuke", "Yoshisuke Funasaka"),
+        # The comma form arrives as a bare reversal once punctuation is dropped.
+        ("Holbein, Hans", "Hans Holbein"),
+        ("Ayres, Gillian, CBE RA", "Gillian Ayres"),
+        # A maker of a several-maker credit, in the other order.
+        ("Funasaka Yoshisuke and Jane Doe", "Yoshisuke Funasaka"),
+    ],
+)
+def test_the_artists_name_in_another_order_is_accepted_below_an_exact_match(held, asked):
+    """Two painters can be token-anagrams of each other ("Wang Li", "Li Wang"), so a reorder never ties with an exact name."""
+    (entry,) = resolve(an_instance("Black night-Ginza", artist=held), title="Black night-Ginza", artist=asked)
+
+    assert entry.confidence == REORDERED_NAME
+    assert REORDERED_NAME < CONFIDENT
+    assert "matching the requested title, by the requested artist with the name written in another order" in entry.rationale
+
+
+def test_an_exact_name_from_another_record_outranks_a_reordered_one():
+    reordered = an_instance("Black night-Ginza", artist="Funasaka Yoshisuke", width=9000, height=9000)
+    exact = an_instance("Black night-Ginza (1930)", artist="Yoshisuke Funasaka", width=3000, height=3000)
+
+    judged = resolve(reordered, exact, title="Black night-Ginza", artist="Yoshisuke Funasaka")
+
+    assert [entry.found.artist for entry in judged] == ["Yoshisuke Funasaka", "Funasaka Yoshisuke"]
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        # A token more or a token fewer is another name, not another order.
+        "Funasaka Yoshisuke II",
+        "Funasaka",
+        # A copy stays refused in any order.
+        "Funasaka Yoshisuke (after)",
+        "Jane Doe after Funasaka Yoshisuke",
+    ],
+)
+def test_a_name_that_is_not_the_same_tokens_is_still_refused(held):
+    assert refusals(an_instance("Black night-Ginza", artist=held), title="Black night-Ginza", artist="Yoshisuke Funasaka") == {
+        UnresolvedReason.IDENTITY_REFUSED
+    }
+
+
+def test_a_reordered_name_wikidata_records_for_the_creator_on_the_items_page_is_kept_confident():
+    """Where Wikidata records both orders as one person's names, the item vouches for more than the tokens do."""
+    registry = FakeRegistry(
+        pages={"Q19884054": [MOMA_PAGE]}, names={"Q19884054": {"Q1": {"Yoshisuke Funasaka", "Funasaka Yoshisuke"}}}
+    )
+    (entry,) = linked_resolution(
+        a_moma_page(LONG_TITLE, artist="Funasaka Yoshisuke"), registry=registry, artist="Yoshisuke Funasaka"
+    ).instances
+
+    assert entry.confidence == CONFIDENT
+    assert "under another name Wikidata records for them" in entry.rationale
 
 
 def test_names_wikidata_could_not_be_asked_refuse_and_say_so(caplog):

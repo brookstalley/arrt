@@ -167,6 +167,11 @@ dev = [
     # when a sweep targets a broad slice, where each run pays the full-suite cost
     # the `(mutations + 1) x suite time` budget is written against.
     "pytest-xdist>=3.6",
+    # The weekly drift jobs retry a probe once when a museum did not answer
+    # (`.github/workflows/api-drift.yml`). Installed with the group the jobs' `uv run`
+    # installs, and inert until a run passes `--reruns`: no `addopts` does, so no
+    # other suite retries a test.
+    "pytest-rerunfailures>=16",
     # Property tests for the schedule, whose rules (no overlap, inside the
     # horizon, one work on two walls only as a named clash) are invariants over
     # every set of walls rather than a handful of examples. The Player's suite

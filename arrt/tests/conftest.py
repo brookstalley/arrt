@@ -64,7 +64,6 @@ from arrt.config import (
 )
 from arrt.library.acquisition.direct import StreamOpener
 from arrt.library.acquisition.preparation import PreparationSettings
-from arrt.library.discovery.dedup import work_dedup_key
 from arrt.library.discovery.openrouter import KeyStatus
 from arrt.library.facade import LibraryFacade
 from arrt.library.registry import Registry
@@ -101,6 +100,7 @@ if TYPE_CHECKING:
     # Named only for the fixtures' types; the fixtures import what they run, so
     # a test that never asks for them does not depend on Heresay's modules.
     from arrt.library.heresay.sender import SenderStatus
+    from arrt.library.services.spend import SpendService
     from arrt.persistence.heresay_outbox import Outbox
 # prawduct:allow prawduct/test-scope -- every test runs the autouse report guard, which wraps these writers
 from arrt.programming.reports import Reports
@@ -178,7 +178,7 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, config: p
     terminalreporter.write_line(player_e2e_header.after_collection(player_e2e_header.merged(seen) if seen else None))
 
 
-# A suite's reads of the clock and the random source go to one owner (`arrt/clock.py`),
+# A suite's reads of the clock, the random source and free space go to one owner (`arrt/clock.py`),
 # and the owner answers from `fakes.pinned_sources` for every test. Production code then
 # makes no ambient read under test, so what a test returns is a function of what the test
 # does, and testament can reuse a result it has already seen.
@@ -691,6 +691,11 @@ def discovery(services: Services) -> DiscoveryService:
 
 
 @pytest.fixture
+def spend(services: Services) -> SpendService:
+    return services.spend
+
+
+@pytest.fixture
 def display(services: Services) -> DisplayService:
     return services.display
 
@@ -710,7 +715,7 @@ def runner(services: Services, engine: FakeEngine, settings: Settings) -> Discov
     and "wait for a thread" is how a suite acquires flakes. The threaded path is
     exercised where it matters, through a real server over real HTTP.
     """
-    return DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    return DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
 
 @pytest.fixture
@@ -891,14 +896,12 @@ def propose(discovery: DiscoveryService, run: DiscoveryRun):
     buries the one field the test is actually about.
     """
 
-    def _propose(title="The Persistence of Memory", *, run_id=None, dedup_key=None, **fields):
+    def _propose(title="The Persistence of Memory", *, run_id=None, **fields):
+        # No key: the service derives it from the title and artist it stores.
         return discovery.propose_work(
             run_id=run_id or run.id,
             proposed_title=title,
             rationale="The intent asked for Surrealism and this is its best-known example.",
-            # The key every writer derives from the title and artist it stores,
-            # so a test that restarts the server does not watch its rows re-keyed.
-            work_dedup_key=dedup_key or work_dedup_key(title=title, artist=fields.get("proposed_artist")),
             **fields,
         )
 

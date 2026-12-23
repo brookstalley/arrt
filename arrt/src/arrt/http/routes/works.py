@@ -1,6 +1,5 @@
 """The routes for works: the listing, one work's detail, identity, archive and restore, its mat, placements and pictures."""
 
-from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -26,11 +25,9 @@ from arrt.http.models import (
     WorkPageOut,
     WorkPlacementsOut,
     WorkSelection,
-    WorksFilter,
 )
-from arrt.http.routes.acquisitions import _acquisition
-from arrt.http.routes.common import API_PREFIX, THUMBNAIL_CACHE_CONTROL, _services
-from arrt.http.routes.shapes import _placement, _work
+from arrt.http.routes.common import API_PREFIX, THUMBNAIL_CACHE_CONTROL, selected_ids, services_of
+from arrt.http.routes.shapes import acquisition_out, placement_out, work_out
 from arrt.library.acquisition.preparation import MatRequest
 from arrt.library.services.catalogue import FacetGroup, RenditionView
 from arrt.library.services.survey import WorkDossier
@@ -38,7 +35,6 @@ from arrt.persistence.records import HistoryEvent, MatColor, Original, Source, W
 from arrt.programming.display import ThemeCount
 from arrt.services import works_filter
 from arrt.services.container import Services
-from arrt.services.errors import ServiceError
 from arrt.services.works_filter import FilterOption
 
 router = APIRouter(prefix=API_PREFIX)
@@ -92,7 +88,7 @@ def list_works(
     own selection, and every other count narrows by them
     (`services/works_filter.py`).
     """
-    services = _services(request)
+    services = services_of(request)
     chosen = {"artist": artist, "movement": movement, "era": era, "subject": subject, "medium": medium, "palette": palette}
     facets = {kind: values for kind, values in chosen.items() if values}
     narrowing = works_filter.narrowing(
@@ -120,7 +116,7 @@ def list_works(
     # selection ignored: the Library names what the other filters select, and
     # Programming counts each theme's members among them.
     return WorkPageOut(
-        works=[_work(entry) for entry in page.entries],
+        works=[work_out(entry) for entry in page.entries],
         total=page.total,
         limit=page.limit,
         offset=page.offset,
@@ -137,56 +133,6 @@ def _option(option: FilterOption) -> FacetOptionOut:
     return FacetOptionOut(value=option.value, count=option.count, selected=option.selected, disabled=option.disabled)
 
 
-def _filtered_ids(services: Services, narrowing: WorksFilter) -> Sequence[str]:
-    """Every work `narrowing` selects, in the order its listing shows them.
-
-    Composed exactly as `list_works` composes it (`works_filter.narrowing`), so *Select all*
-    acts on the works the grid beside it is counting.
-    """
-    chosen = {
-        "artist": narrowing.artist,
-        "movement": narrowing.movement,
-        "era": narrowing.era,
-        "subject": narrowing.subject,
-        "medium": narrowing.medium,
-        "palette": narrowing.palette,
-    }
-    facets = {kind: values for kind, values in chosen.items() if values}
-    composed = works_filter.narrowing(
-        services,
-        status=narrowing.status,
-        q=narrowing.q,
-        facets=facets,
-        artist_id=narrowing.artist_id,
-        theme=narrowing.theme,
-        fit=narrowing.fit,
-        not_on_wall=narrowing.not_on_wall,
-        shown=narrowing.shown,
-    )
-    return services.catalogue.matching_ids_in_order(
-        status=narrowing.status,
-        q=narrowing.q,
-        facets=facets,
-        artist_id=narrowing.artist_id,
-        within=composed.within(),
-        sort=narrowing.sort,
-    )
-
-
-def _selected_ids(services: Services, selection: WorkSelection) -> Sequence[str]:
-    """The works a selection means, by id, with the ones it leaves out taken away."""
-    if (selection.artwork_ids is None) == (selection.filter is None):
-        raise ServiceError("Name the works either by their ids or by a filter, and not both.")
-    named: Sequence[str]
-    if selection.artwork_ids is not None:
-        named = selection.artwork_ids
-    else:
-        assert selection.filter is not None  # noqa: S101 -- the check at the top refused ids and filter both unset
-        named = _filtered_ids(services, selection.filter)
-    leaving = set(selection.except_ids)
-    return [artwork_id for artwork_id in dict.fromkeys(named) if artwork_id not in leaving]
-
-
 @router.post("/works/archive")
 def archive_works(request: Request, body: WorkSelection) -> ArchivedWorksOut:
     """Archive a selection: by id, or every work a filter matches.
@@ -196,8 +142,8 @@ def archive_works(request: Request, body: WorkSelection) -> ArchivedWorksOut:
     One transaction: an id the catalogue does not hold refuses the whole act.
     A work already archived is passed over and counted.
     """
-    services = _services(request)
-    ids = _selected_ids(services, body)
+    services = services_of(request)
+    ids = selected_ids(services, body)
     archived = services.catalogue.archive_artworks(ids)
     return ArchivedWorksOut(archived=list(archived), already=len(ids) - len(archived))
 
@@ -205,7 +151,7 @@ def archive_works(request: Request, body: WorkSelection) -> ArchivedWorksOut:
 @router.get("/works/{artwork_id}")
 def get_work(request: Request, artwork_id: str) -> WorkDetailOut:
     """One work in full — metadata, artist, sources, renditions and mats, and the Get it came from."""
-    services = _services(request)
+    services = services_of(request)
     return _work_detail(services, artwork_id)
 
 
@@ -216,7 +162,7 @@ def set_work_identity(request: Request, artwork_id: str, body: SetIdentity) -> W
     Answers with the dossier, the shape every act on the Work screen repaints
     from. The matcher never overwrites what is set here (`identity.py`).
     """
-    services = _services(request)
+    services = services_of(request)
     services.identity.set_work_identity(artwork_id, body.qid)
     return _work_detail(services, artwork_id)
 
@@ -242,7 +188,7 @@ def archive_work(request: Request, artwork_id: str) -> WorkDetailOut:
     screen straight back for the rest. The read-back-after-mutate departure the
     theme routes take, for the same reason.
     """
-    services = _services(request)
+    services = services_of(request)
     services.catalogue.archive_artwork(artwork_id)
     return _work_detail(services, artwork_id)
 
@@ -255,7 +201,7 @@ def restore_work(request: Request, artwork_id: str) -> WorkDetailOut:
     ordinary act rather than a destructive one. Every wall hanging a theme that
     holds the work takes it back as the restore lands, if it can be shown.
     """
-    services = _services(request)
+    services = services_of(request)
     services.catalogue.restore_artwork(artwork_id)
     return _work_detail(services, artwork_id)
 
@@ -263,7 +209,7 @@ def restore_work(request: Request, artwork_id: str) -> WorkDetailOut:
 @router.get("/works/{artwork_id}/mat")
 def get_work_mat(request: Request, artwork_id: str) -> WorkMatOut:
     """The Work page's mat control: the current mat, the presets, and what re-deriving would give."""
-    return _work_mat(_services(request), artwork_id)
+    return _work_mat(services_of(request), artwork_id)
 
 
 @router.post("/works/{artwork_id}/mat")
@@ -273,7 +219,7 @@ def set_work_mat(request: Request, artwork_id: str, body: SetWorkMat) -> WorkMat
 
     Read-back-after-mutate, so the control repaints from what was recorded.
     """
-    services = _services(request)
+    services = services_of(request)
     services.preparation.set_work_mat(artwork_id, MatRequest.named(preset=body.preset, derived=body.derive))
     return _work_mat(services, artwork_id)
 
@@ -296,12 +242,12 @@ def work_placements(request: Request, artwork_id: str) -> WorkPlacementsOut:
     agent reaches the same facts through `art_theme`'s `list`, `get` and
     `kept_off`. Refused for a work the catalogue does not hold.
     """
-    services = _services(request)
+    services = services_of(request)
     services.catalogue.get_artwork(artwork_id)
     placements = services.display.placements_of(artwork_id)
     return WorkPlacementsOut(
         artwork_id=artwork_id,
-        themes=[_placement(placement) for placement in placements.themes],
+        themes=[placement_out(placement) for placement in placements.themes],
         excluded_at=None if placements.exclusion is None else placements.exclusion.excluded_at.isoformat(),
     )
 
@@ -321,13 +267,13 @@ def get_thumbnail(
     Any other value is refused rather than read as the default, so a misspelt
     request is not quietly answered small.
     """
-    return _revalidated_file(request, _services(request).thumbnails.thumbnail(artwork_id, large=size == "large"))
+    return _revalidated_file(request, services_of(request).thumbnails.thumbnail(artwork_id, large=size == "large"))
 
 
 @router.get("/works/{artwork_id}/wall-preview", response_class=FileResponse)
 def get_wall_preview(request: Request, artwork_id: str) -> Response:
     """The work at a size the Work page's column draws sharply, drawn from its master."""
-    return _revalidated_file(request, _services(request).thumbnails.wall_preview(artwork_id))
+    return _revalidated_file(request, services_of(request).thumbnails.wall_preview(artwork_id))
 
 
 def _revalidated_file(request: Request, path: Path) -> Response:
@@ -394,13 +340,13 @@ def _work_detail(services: Services, artwork_id: str) -> WorkDetailOut:
 
 def _dossier(dossier: WorkDossier, brought: HistoryEvent | None) -> WorkDetailOut:
     return WorkDetailOut(
-        work=_work(dossier.survey),
+        work=work_out(dossier.survey),
         original=None if dossier.original is None else _original(dossier.original),
         sources=[_source(source) for source in dossier.sources],
         renditions=[_rendition(view) for view in dossier.renditions],
         mat_colors=[_mat_color(mat) for mat in dossier.mat_colors],
         facets=[_facet(facet) for facet in dossier.facets],
-        acquisition=None if dossier.acquisition is None else _acquisition(dossier.acquisition),
+        acquisition=None if dossier.acquisition is None else acquisition_out(dossier.acquisition),
         get=(
             None
             if brought is None or brought.run_id is None

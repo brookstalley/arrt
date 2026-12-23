@@ -4,6 +4,23 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-22: the backlog program's seven asks, "Yes to all"
+
+Asked to "address all backlog items that are worth fixing, and close the rest", the builder ended its turns with seven
+numbered asks, each with a recommendation where it had one. The owner: "Yes to all". Read as the recommendation of
+each:
+
+1. Git tidy: yes. One finished worktree and one merged local branch are removed (`prawduct-hook git-tidy`).
+2. `.gitignore` reconcile: go (`prawduct-hook update-gitignore`).
+3. Norm health sweep: go, after the backlog's first wave merges, as recommended. It reads and reports.
+4. Paid evaluation runs: the builder may spend up to about $6 of OpenRouter credit, once, on the discovery and
+   `source_found` measurement (#170, #300; bound $3.09), the mat-model measurement (#170) and the paid drift probes
+   (#150). The amount is a ceiling for these runs, not a standing allowance.
+5. #396 (edit catalogue fields in the browser) and #424 (moving media in the feed) are closed, not built.
+6. #233 (Paris Musées) is closed. This replaces "demote, don't drop" of 2026-10-07 for that source.
+7. #236 (Harvard) was put as "needs a key only you can supply", which a yes does not answer: it stays open until a
+   key exists. That reading is the builder's.
+
 ## 2026-12-14: the palette facet is computed from the image, offline, first
 
 Asked what a palette is and what computes it (computed from the image, labelled by a model, or left off the rail),

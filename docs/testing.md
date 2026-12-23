@@ -47,18 +47,21 @@ Player's test is another marker of the same directory
 (§ The real-Player test).
 
 **The curation suite reads no clock and draws no identity of its own.** Production reads
-the moment, a file's wall-clock age, and every new identity, staging name and secret through
-`arrt/clock.py`, which answers from the machine as a direct read did. `arrt/tests/conftest.py`
+the moment, a file's wall-clock age, every new identity, staging name and secret, and the
+free space on a disk through `arrt/clock.py`, which answers from the machine as a direct read did. `arrt/tests/conftest.py`
 installs `fakes.pinned_sources` for every test (a session fixture for what a module-scoped
 fixture builds, a function fixture so each test counts from the start): the moment starts at
 `fakes.PINNED_AT` and steps a microsecond a call, and identities are counted, differing in
-their first eight characters as a real one does. So a test's result depends on what the test
+their first eight characters as a real one does, and every disk has `fakes.PINNED_FREE_BYTES`
+free, so the acquisition guard passes on the same figure in every run and refuses only where a
+test raises the floor or answers the read itself (`the_sources_are(free_bytes=…)`). A test
+whose subject is the production read of free space is marked `uncacheable`. So a test's result depends on what the test
 does, which is what lets testament reuse it (`testament cacheability`). **A test that needs a
 moment of its own asks for `the_moment_is`**, never for a patch of a module's `datetime`, and a
 test that builds a roster passes `now=` only for a moment of its own: the roster's default is the owner's.
 `tests/unit/test_clock_owner.py` fails a production module that reads the machine directly. It walks each
 module's syntax for the name of any read (a call, a default such as `clock=time.time`, a `default_factory`, an
-imported name, `secrets`, the module-level `random` functions), and `arrt/clock.py` is the module it exempts, with `library/sources/nga.py`, a built-in plugin that may import nothing from
+imported name, `secrets`, the module-level `random` functions, `shutil.disk_usage` and `os.statvfs`), and `arrt/clock.py` is the module it exempts, with `library/sources/nga.py`, a built-in plugin that may import nothing from
 `arrt` but its interface.
 The browser suite keeps the machine's moment and wall clock (its page ages what the server
 stamps by its own `Date.now()`) and the rest of the pinned owner, and the served application's
@@ -74,7 +77,9 @@ so no test draws at test time. A size with no file is refused with the command t
 (`cd arrt && uv run python tests/large_corpus.py <size>`); `TestTheFrozenFiles` in `test_large_corpus.py` holds each file to
 its generator, so a table edited without a rebuild fails by name. **The schedule's property tests** are marked
 `uncacheable`: hypothesis reads the clock and draws its own numbers, and the search is the point.
-**The causes declared expected** (a process is the test's subject, or git's index is) are in
+The palette's claim that every colour has a name is a grid over the whole RGB cube instead, the
+same colours every run.
+**The causes declared expected** (a process is the test's subject, or git's view of the checkout is) are in
 `.testament.toml`, each with its reason.
 
 ### The shared fixtures' clock and ids
@@ -136,7 +141,10 @@ pool).
 `tests/preferences/`, where this repo's artifact-versus-code contracts
 live — the Library/Programming seam, the norm index, deployment values, and the
 screen tables — and the repository-wide scans, which cover every project its
-tracked `pyproject.toml` files name. Agreements with Arrt Player (the
+`pyproject.toml` files name. The scans read one listing of the checkout
+(`checkout_files` in `tests/repository.py`): every tracked file and every untracked
+one git does not ignore, because the next `git add` commits a file nobody staged
+and CI then checks it. Agreements with Arrt Player (the
 heartbeat, the timing, the label corpus) are held by each side's own suite
 against the contract package, never by a test that reads both. The screen tables
 span two homes by design: `test_screen_tables.py` reads
@@ -722,11 +730,56 @@ rows, and checks every row's expiry on each push to `main`.
 `tests/test_known_blocked.py`, `tests/test_judge_drift_probes.py` and
 `tests/test_check_drift_freshness.py` hold this at the repository root.
 
+**A museum that did not answer is not a museum that moved.** Each free drift job
+retries a probe once, after a minute, when it failed for a transport fault: the
+workflow passes pytest-rerunfailures `--reruns 1 --reruns-delay 60 --only-rerun
+'<pattern>'`, and the pattern is `TRANSPORT_FAULTS` in `judge_drift_probes.py` (a
+connect or read timeout, a failed name lookup, a dropped connection, an HTTP 5xx),
+which a test holds the workflow to. The flags are on the two jobs' command lines and
+in no `addopts`, so no other suite retries a test, and a run on a person's machine
+does not either. The plugin is in `arrt/pyproject.toml`'s `dev` group, which the
+jobs' `uv run` installs. A probe that passes on the retry is green, and the job's
+summary names it. A probe still red after the retry fails the job, because a host
+that stays gone is a finding; the judge reads the final attempt's own failure, and
+names the probe **unreachable** when only a transport fault failed it, apart from a
+probe whose assertion failed, which has moved or broken. A listed row excuses an
+unreachable probe like any other red one. A failing probe's message carries the
+refusing body where it can: the Art Institute's image-host probes print the host's
+status, content type and the start of its body, so a red says which refusal it was.
+The retry waits a minute per retried probe, which is why the jobs' time limits are
+longer than a clean run needs. `tests/test_judge_drift_probes.py` holds the reading
+of a retried report and the workflow's flags.
+
 **`llm_eval` is not in that workflow and is not meant to be.** It drives the
 surface with a real model, so it spends and it can reach the same goal by a
 different route next time; a non-deterministic check on a schedule either flakes
 or gets loosened until it asserts nothing. It measures, and the contract level
 gates. Run it by hand before shipping a tool-surface change — nothing else will.
+
+**The discovery evaluation is `llm_eval` too, and it refuses to spend unless told
+how much** (`arrt/tests/eval/test_discovery_models.py`): each of nineteen corpus
+intents on the discovery default (three times) and five candidates (once), 152
+runs. It prints its bound before the first call, $3.18 at the prices
+`arrt/tools/eval_spend.py` records, and sends nothing unless
+`ART_EVAL_SPEND_USD` names the most it may spend; a smaller amount ends it early.
+It reaches Wikidata, free, to resolve what was proposed, and records whether each
+proposal's `source_found` agrees with its excerpts. Re-read the prices from
+OpenRouter's model list first; the results go in `openrouter-api-findings.md`.
+
+```sh
+cd arrt && ART_EVAL_SPEND_USD=3.20 ART_EVAL_RECORD=/tmp/discovery-eval.jsonl \
+  uv run pytest tests/eval/test_discovery_models.py -m llm_eval -n0   # SPENDS UP TO $3.20
+```
+
+The mat models are measured the same way, by hand on the machine holding the
+masters, by `arrt/tools/mat_models.py` (its docstring has the options). Its
+bound is loose, about $10 for five models over 41 masters twice; the expected
+spend is under $1, and the switch ends the run early if its spend nears the amount:
+
+```sh
+cd arrt && ART_EVAL_SPEND_USD=2 uv run python tools/mat_models.py ../all.json --rounds 2 \
+  --model qwen/qwen3.7-flash --model google/gemini-3.8-flash   # SPENDS UP TO $2
+```
 
 **Every one of these tests skips itself when its dependency is missing**, which
 is right locally and a trap in CI, where a green run that made no request looks
@@ -757,7 +810,12 @@ hand** — `cd arrt && uv run python tools/mat_masters.py ../all.json`. The
 corpus's colours are in the repo but the paintings are the operator's masters, so
 every test here uses synthetic flats, which have no cluster competition and no
 pale regions; a near-white mat over a Mondrian shipped green for exactly that.
-Needs `ART_ROOT`, spends nothing, writes nothing.
+Needs `ART_ROOT` and spends nothing. It writes nothing durable: the catalogue is opened
+read-only, and the re-encoded copies the stability half makes go into a temporary
+directory it removes when the run ends (`--scratch DIR` keeps them). It prints the works
+with no master on disk, by name, before anything else, because every figure after that is
+about fewer paintings than the catalogue holds. `tests/unit/test_mat_masters.py` runs it
+over a catalogue the server's own store builds, so a renamed column fails that test.
 
 **A green suite says nothing about a branch no test reaches.** Before believing
 new branches are covered, break them on purpose:

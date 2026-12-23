@@ -438,7 +438,19 @@ These are findings about the product, not predictions. Each carries my ruling.
    `plausible_size` in `library/services/registry_works.py` withholds a size whose
    sides no work has, or whose shape disagrees with its picture's; rows 12 and 33
    are its test cases. Row 52's size has no picture to check against, so only the
-   bounds apply to it. Dates are still unchecked (#215).
+   bounds apply to it.
+   *Since 2026-12-22* each of a work's inception years is checked as the
+   Wikidata client reads it (`plausible_year` in `library/registry/wikidata.py`),
+   before the Work, Artist and Topic pages show it, a period's list holds the
+   work, or the topic sweep records its century: a year after this one, more
+   than a year before its earliest maker's birth, or more than 50 years after its
+   latest maker's death is passed over. The work's year is the earliest
+   inception left, and unknown only when none is. **Row 46's wrong date is not caught, and
+   cannot be by any such check**: Wikidata's 1979 against SFMOMA's 1974/1984
+   falls inside a living Richter's life, so it is a year he could have made it
+   in. The check catches gross errors (a future year, a work before its maker,
+   a photograph's date long after their death), never a wrong year inside a
+   life; row 46 is the test that it lets that through.
 5. **Sources vanish.** gerhard-richter.com has been offline since about January
    2026 after a security breach (reported 2026-04-29; still down 2026-10-03). A
    foundation or gallery source needs a "this source is gone" state that is not

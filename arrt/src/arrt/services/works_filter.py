@@ -15,6 +15,11 @@ Four restrictions on top of the Library's own: the theme, the fit bands, *Not on
 any wall* and *Last shown*. Each is counted with its own selection dropped and
 the others kept, as a facet is (`CatalogueService._facet_groups`), so an option
 offered as enabled cannot lead to an empty grid.
+
+An act on a selection resolves it here too (`selected_ids`): by id, or by a filter
+less the works unticked since, composed as the listing composes it, so *Select
+all* acts on the works the grid beside it is counting. Only the browser names a
+selection by filter; the tools name works by id.
 """
 
 from collections import Counter
@@ -155,3 +160,68 @@ def narrowing(
         not_on_wall=not_on_wall,
         chosen_period=shown,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class ChosenFilter:
+    """An Artworks filter as an act on a whole filter names it: the listing's narrowings, and the order to act in.
+
+    The same narrowings `GET /api/works` takes, so *Select all* acts on exactly the
+    works the grid beside it is counting, including the ones not yet loaded. `sort`
+    decides only the order the works are acted on in, which is the order a theme
+    they join keeps.
+    """
+
+    status: str | None
+    q: str | None
+    facets: Mapping[str, Sequence[str]]
+    artist_id: str | None
+    theme: str | None
+    fit: Sequence[str]
+    not_on_wall: bool
+    shown: str | None
+    sort: str | None
+
+
+def filtered_ids(services: Services, chosen: ChosenFilter) -> Sequence[str]:
+    """Every work `chosen` selects, in the order its listing shows them, composed exactly as the listing composes it."""
+    composed = narrowing(
+        services,
+        status=chosen.status,
+        q=chosen.q,
+        facets=chosen.facets,
+        artist_id=chosen.artist_id,
+        theme=chosen.theme,
+        fit=chosen.fit,
+        not_on_wall=chosen.not_on_wall,
+        shown=chosen.shown,
+    )
+    return services.catalogue.matching_ids_in_order(
+        status=chosen.status,
+        q=chosen.q,
+        facets=chosen.facets,
+        artist_id=chosen.artist_id,
+        within=composed.within(),
+        sort=chosen.sort,
+    )
+
+
+def selected_ids(
+    services: Services, *, artwork_ids: Sequence[str] | None, chosen: ChosenFilter | None, except_ids: Sequence[str]
+) -> Sequence[str]:
+    """The works a selection means, by id, with the ones it leaves out taken away.
+
+    A selection names its works by id or by a filter, exactly one of the two; one
+    naming both, or neither, is refused. Each work is named once, in the order it
+    was first named.
+    """
+    if (artwork_ids is None) == (chosen is None):
+        raise ServiceError("Name the works either by their ids or by a filter, and not both.")
+    named: Sequence[str]
+    if artwork_ids is not None:
+        named = artwork_ids
+    else:
+        assert chosen is not None  # noqa: S101 -- the check at the top refused ids and filter both unset
+        named = filtered_ids(services, chosen)
+    leaving = set(except_ids)
+    return [artwork_id for artwork_id in dict.fromkeys(named) if artwork_id not in leaving]

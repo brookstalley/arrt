@@ -332,7 +332,7 @@ def test_a_preview_that_downloads_comes_back_as_bytes():
 def test_a_preview_over_the_ceiling_is_refused_rather_than_returned():
     """An oversized body is not a smaller preview; it is a refusal.
 
-    The URL comes out of the museum's own JSON with redirects followed, so its
+    The URL comes out of the museum's own JSON, so its
     size is the provider's choice and the bytes land in memory before any
     caller can look. Refusing costs a review card its thumbnail; reading
     costs whatever the far end decided to send.

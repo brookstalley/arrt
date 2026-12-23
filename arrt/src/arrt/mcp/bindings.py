@@ -25,7 +25,7 @@ from arrt.library.registry import RegistryCreator
 from arrt.library.services import spend_history
 from arrt.library.services.artists import HeldArtist
 from arrt.library.services.catalogue import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, ArtworkDetail, ArtworkListing, FacetGroup
-from arrt.library.services.discovery import DiscoveryService, SpendTotal, VerdictOutcome
+from arrt.library.services.discovery import VerdictOutcome
 from arrt.library.services.look import INLINED, Inlined, LookPicture, LookView, SourceLook
 from arrt.library.services.previews import InlinePreview
 from arrt.library.services.quality import Fit
@@ -39,6 +39,7 @@ from arrt.library.services.review import (
 )
 from arrt.library.services.runner import RunListing, RunView
 from arrt.library.services.settings import SettingState
+from arrt.library.services.spend import SpendService, SpendTotal
 from arrt.library.services.spending import CENTS_BELOW, DIMES_BELOW
 from arrt.library.services.twins import InReview
 from arrt.library.services.unattended import Standing
@@ -408,6 +409,7 @@ def _failure_cause_fields(group: FailureCause, museum_of: Callable[[str], str]) 
         "outcome": None if group.outcome is None else str(group.outcome),
         "plugin": group.plugin,
         "museum": None if group.plugin is None else museum_of(group.plugin),
+        "kind": None if group.kind is None else str(group.kind),
     }
 
 
@@ -808,7 +810,7 @@ def _start_discovery(services: Services, arguments: Mapping[str, Any]) -> dict[s
         initiated_by=InitiatedBy.MCP_CLIENT,
     )
     return ok(
-        **_run_fields(run, services.discovery),
+        **_run_fields(run, services.spend),
         notice=(
             "The Get is under way; this is a handle, not a result. Call "
             f"art_discovery(action='status', run_id='{run.id}'), which holds until something changes."
@@ -817,19 +819,19 @@ def _start_discovery(services: Services, arguments: Mapping[str, Any]) -> dict[s
 
 
 def _run_status(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    return _run_view(services.runner.run_status(arguments["run_id"]), services.discovery)
+    return _run_view(services.runner.run_status(arguments["run_id"]), services.spend)
 
 
 def _approve_run(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    return _run_view(services.runner.approve(arguments["run_id"]), services.discovery)
+    return _run_view(services.runner.approve(arguments["run_id"]), services.spend)
 
 
 def _decline_run(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    return _run_view(services.runner.decline(arguments["run_id"]), services.discovery)
+    return _run_view(services.runner.decline(arguments["run_id"]), services.spend)
 
 
 def _cancel_run(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    return _run_view(services.runner.cancel(arguments["run_id"]), services.discovery)
+    return _run_view(services.runner.cancel(arguments["run_id"]), services.spend)
 
 
 def _resolve_images(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
@@ -838,7 +840,7 @@ def _resolve_images(services: Services, arguments: Mapping[str, Any]) -> dict[st
         initiated_by=InitiatedBy.MCP_CLIENT,
     )
     return ok(
-        **_run_fields(run, services.discovery),
+        **_run_fields(run, services.spend),
         notice=(
             "The re-search is under way; this is a handle, not a result. Call "
             f"art_discovery(action='status', run_id='{run.id}'), which holds until something changes. "
@@ -862,7 +864,7 @@ def _start_get(services: Services, arguments: Mapping[str, Any]) -> dict[str, An
             notice="Every item was skipped, so no Get started; `skipped` says why for each.",
         )
     return ok(
-        **_run_fields(outcome.run, services.discovery),
+        **_run_fields(outcome.run, services.spend),
         skipped=skipped,
         notice=(
             "The Get is under way; this is a handle, not a result. Call "
@@ -967,7 +969,7 @@ def _list_runs(services: Services, arguments: Mapping[str, Any]) -> dict[str, An
         status=arguments.get("status"), kind=arguments.get("kind"), awaiting=bool(arguments.get("awaiting"))
     )
     return ok(
-        runs=[_run_summary(run, services.discovery) for run in listing.runs],
+        runs=[_run_summary(run, services.spend) for run in listing.runs],
         # What is left to review: works with an image and no verdict, in all and
         # by listed run, as the HTTP listing carries them.
         awaiting_works=listing.awaiting_works,
@@ -1256,7 +1258,7 @@ def _spend(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
 
 def _spend_history(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
     """`GET /api/spend`: the months of spending, in `SpendHistoryOut`'s names (`test_surface_parity.py`)."""
-    return ok(**_spend_history_fields(spend_history.read(services.discovery)))
+    return ok(**_spend_history_fields(spend_history.read(services.spend, services.discovery)))
 
 
 def _spend_history_fields(history: spend_history.SpendHistory) -> dict[str, Any]:
@@ -2656,7 +2658,7 @@ def _republished_fields(wall_id: str, artwork_id: str) -> dict[str, Any]:
     }
 
 
-def _run_fields(run: DiscoveryRun, discovery: DiscoveryService) -> dict[str, Any]:
+def _run_fields(run: DiscoveryRun, spend: SpendService) -> dict[str, Any]:
     """One run as a caller sees it.
 
     The terminal state is returned as itself and never collapsed into an
@@ -2681,8 +2683,8 @@ def _run_fields(run: DiscoveryRun, discovery: DiscoveryService) -> dict[str, Any
         "approval_required": run.approval_required,
         "estimated_cost_usd": None if run.estimated_cost_usd is None else str(run.estimated_cost_usd),
         "actual_cost_usd": None if run.actual_cost_usd is None else str(run.actual_cost_usd),
-        # The figure in words, the service's (`DiscoveryService.run_summary`).
-        "summary": discovery.run_summary(run),
+        # The figure in words, the service's (`SpendService.run_summary`).
+        "summary": spend.run_summary(run),
         "unresolved_work_count": run.unresolved_work_count,
         "parent_run_id": run.parent_run_id,
         "started_at": _moment(run.started_at),
@@ -2718,7 +2720,7 @@ def _run_fields(run: DiscoveryRun, discovery: DiscoveryService) -> dict[str, Any
 _RUN_DETAIL_ONLY: Final[frozenset[str]] = frozenset({"strategy"})
 
 
-def _run_summary(run: DiscoveryRun, discovery: DiscoveryService) -> dict[str, Any]:
+def _run_summary(run: DiscoveryRun, spend: SpendService) -> dict[str, Any]:
     """One run as a *listing* row shows it.
 
     Derived from `_run_fields` by subtraction rather than written out, so a field
@@ -2728,7 +2730,7 @@ def _run_summary(run: DiscoveryRun, discovery: DiscoveryService) -> dict[str, An
     the candidate-work projections took four coordinated edits to maintain before
     they were collapsed into one.
     """
-    return {key: value for key, value in _run_fields(run, discovery).items() if key not in _RUN_DETAIL_ONLY}
+    return {key: value for key, value in _run_fields(run, spend).items() if key not in _RUN_DETAIL_ONLY}
 
 
 def _runs_truncation_notice(listing: RunListing) -> str | None:
@@ -3141,11 +3143,11 @@ def _instance_fields(instance: InstanceView, pictures: _Pictures) -> dict[str, A
     }
 
 
-def _run_view(view: RunView, discovery: DiscoveryService) -> dict[str, Any]:
+def _run_view(view: RunView, spend: SpendService) -> dict[str, Any]:
     """One run in full, with its works and what it has used of its search cap."""
     listed = list(view.works[:MAX_WORKS_LISTED])
     return ok(
-        **_run_fields(view.run, discovery),
+        **_run_fields(view.run, spend),
         works={
             "total": view.work_count,
             # The curator asked for a work list of a stated size, and a supplement

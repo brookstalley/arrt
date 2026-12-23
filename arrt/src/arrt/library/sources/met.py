@@ -31,8 +31,7 @@ of *Wheat Field with Cypresses* sat at byte 40,798, behind its metadata.
 
 import logging
 import re
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Mapping, Sequence
 from typing import Any, Final
 from urllib.parse import urlsplit
 
@@ -43,6 +42,7 @@ from arrt.library.sources import (
     AcquisitionMethod,
     FetchLocator,
     FoundImage,
+    ImageGone,
     ImageQuery,
     ImageSearchFailure,
     ItemId,
@@ -57,6 +57,9 @@ from arrt.library.sources import (
     SourcePlugin,
     TellFetch,
     TellSearch,
+    jpeg_size,  # noqa: F401 -- a public name of this module, which callers outside it import
+    read_image_size,
+    read_preview,
 )
 
 log = logging.getLogger(__name__)
@@ -104,32 +107,12 @@ _RESULT_LIMIT: Final[int] = 10
 #: hold the other's members.
 _SEARCH_LIMIT: Final[int] = 500
 
-#: The most of an image read to find its size. Generous against the 40,798 bytes
-#: measured, because the metadata ahead of the frame varies by photograph.
-_HEAD_BYTES: Final[int] = 256 * 1024
-
 #: The Met's own words for an id it does not have, with HTTP 404. Any other 404
 #: is an answer this plugin does not recognise.
 _NOT_FOUND: Final[str] = "ObjectID not found"
 
 _CONNECT_TIMEOUT_SECONDS: Final[float] = 5.0
 _READ_TIMEOUT_SECONDS: Final[float] = 20.0
-
-#: Start-of-frame markers: every SOFn except DHT (C4), JPG (C8) and DAC (CC),
-#: which share the range and carry no frame size.
-_START_OF_FRAME: Final[frozenset[int]] = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
-
-#: Markers that stand alone, with no length after them.
-_STANDALONE: Final[frozenset[int]] = frozenset({0x01, *range(0xD0, 0xD9)})
-
-#: The byte every marker starts with, and that may repeat as fill before one.
-_MARKER: Final[int] = 0xFF
-
-#: A segment's length counts its own two length bytes, so none is shorter.
-_SHORTEST_SEGMENT: Final[int] = 2
-
-#: A frame header's precision byte, then its height and width, two bytes each.
-_FRAME_HEADER: Final[int] = 5
 
 
 def object_url(object_id: int) -> str:
@@ -199,21 +182,29 @@ class _Api:
         # 2026-10-06), so an image is asked for as one.
         self._image_headers = {"User-Agent": user_agent, "Accept": "image/*"}
 
-    @contextmanager
-    def image(self, url: str, *, first_bytes: int | None = None) -> Iterator[httpx.Response]:
-        """A streamed read of an image on the Met's image host, and of nothing anywhere else.
+    def preview(self, url: str, *, max_bytes: int) -> bytes | None:
+        """A preview on the Met's image host, read through the interface's bounded read, and nothing anywhere else.
 
-        The one place this plugin reads an image, so the host check
-        `security-model.md` § Source plugins claims has one owner. Transport
-        errors propagate as `httpx.HTTPError`; each caller says what one means.
+        With `size`, the one place this plugin reads an image, so the host check
+        `security-model.md` § Source plugins claims has one owner.
         """
-        if not _on_image_host(url):
-            raise ImageSearchFailure(f"{url!r} is not on the Met's image host, so it is not read.")
-        headers = dict(self._image_headers)
-        if first_bytes is not None:
-            headers["Range"] = f"bytes=0-{first_bytes - 1}"
-        with self._http.stream("GET", url, headers=headers) as response:
-            yield response
+        return read_preview(
+            self._http,
+            url,
+            max_bytes=max_bytes,
+            allowed=_on_image_host,
+            provider=PROVIDER,
+            museum=MUSEUM,
+            headers=self._image_headers,
+        )
+
+    def size(self, url: str) -> tuple[int, int] | None:
+        """An original's pixel size, read from a ranged head of it on the Met's image host and nowhere else.
+
+        Raises `ImageGone` when the host says the image is not there, and
+        `ImageSearchFailure` for any other refusal or a transport failure.
+        """
+        return read_image_size(self._http, url, allowed=_on_image_host, headers=self._image_headers)
 
     def object(self, object_id: int) -> Mapping[str, Any] | None:
         """The object's record, or None when the Met says it has no such object."""
@@ -272,17 +263,6 @@ def _json(response: httpx.Response) -> Mapping[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
-#: What the image host answers for an image it no longer has. The record named
-#: it, and the host says it is gone: this object offers nothing, and the rest of
-#: the work's search stands. Any other refusal (403, 429, 5xx) says nothing about
-#: the image, so it fails the search as could-not-be-asked.
-_GONE: Final[frozenset[int]] = frozenset({httpx.codes.NOT_FOUND, httpx.codes.GONE})
-
-
-class _ImageGone(Exception):
-    """The image host says the image a record names is not there."""
-
-
 class MetFinder:
     """The Met's public-domain originals of a work, found by Wikidata item or by search."""
 
@@ -330,41 +310,8 @@ class MetFinder:
         return found
 
     def fetch_preview(self, url: str) -> bytes | None:
-        """The preview bytes, read against the preview ceiling, or `None`."""
-        try:
-            with self._api.image(url) as response:
-                if response.status_code != httpx.codes.OK:
-                    log.warning(
-                        "could not cache a Met preview",
-                        extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "status": response.status_code},
-                    )
-                    return None
-                chunks: list[bytes] = []
-                received = 0
-                for chunk in response.iter_bytes():
-                    received += len(chunk)
-                    if received > self._preview_max_bytes:
-                        log.warning(
-                            "a preview exceeded the size ceiling and was refused",
-                            extra={"event": "phase_two.preview_too_large", "provider": PROVIDER, "preview_url": url},
-                        )
-                        return None
-                    chunks.append(chunk)
-        except ImageSearchFailure as exc:
-            # Off the image host: refused before any request, and said, as every
-            # other preview that does not arrive is.
-            log.warning(
-                "refused a Met preview off its image host",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        except httpx.HTTPError as exc:
-            log.warning(
-                "could not cache a Met preview",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        return b"".join(chunks)
+        """The preview bytes, read against the preview ceiling, or `None` (`read_preview`)."""
+        return self._api.preview(url, max_bytes=self._preview_max_bytes)
 
     def _recorded_ids(self, qid: ItemId) -> list[int]:
         """The Met objects the work's Wikidata item names, or none when it names none or no registry is configured."""
@@ -420,7 +367,11 @@ class MetFinder:
         preview = record.get("primaryImageSmall")
         try:
             size = self._size(original)
-        except _ImageGone:
+        except ImageGone:
+            # The record named it, and the host says it is gone: this object
+            # offers nothing, and the rest of the work's search stands. Any other
+            # refusal says nothing about the image, so it fails the search as
+            # could-not-be-asked.
             log.warning(
                 "skipping a Met object whose image the image host says is gone",
                 extra={"event": "met.image_gone", "provider": PROVIDER, "object_id": object_id},
@@ -447,21 +398,7 @@ class MetFinder:
         read is could-not-be-asked, because the image was named and nothing
         was learned about it.
         """
-        head = bytearray()
-        try:
-            with self._api.image(url, first_bytes=_HEAD_BYTES) as response:
-                if response.status_code in _GONE:
-                    raise _ImageGone(url)
-                if response.status_code not in (httpx.codes.OK, httpx.codes.PARTIAL_CONTENT):
-                    raise ImageSearchFailure(f"The Met's image host answered HTTP {response.status_code} for {url}.")
-                for chunk in response.iter_bytes():
-                    head.extend(chunk[: _HEAD_BYTES - len(head)])
-                    size = jpeg_size(bytes(head))
-                    if size is not None or len(head) >= _HEAD_BYTES:
-                        return size
-        except httpx.HTTPError as exc:
-            raise ImageSearchFailure(f"Could not read the head of {url}: {exc}") from exc
-        return jpeg_size(bytes(head))
+        return self._api.size(url)
 
 
 class MetReader:
@@ -483,41 +420,6 @@ class MetReader:
         if not _on_image_host(original):
             raise ImageSearchFailure(f"The Met named an image for object {object_id} off its image host.")
         return FetchLocator.direct(original)
-
-
-def jpeg_size(head: bytes) -> tuple[int, int] | None:
-    """The (width, height) in a JPEG's start-of-frame segment, or `None` when `head` holds none.
-
-    `None` covers a body that is not a JPEG and a head cut short before the
-    frame, which the caller cannot tell apart and need not: either way the size
-    is unknown.
-    """
-    if head[:2] != b"\xff\xd8":
-        return None
-    position = 2
-    while position + 4 <= len(head):
-        if head[position] != _MARKER:
-            return None
-        marker = head[position + 1]
-        if marker == _MARKER:
-            # Fill bytes before a marker are allowed.
-            position += 1
-            continue
-        if marker in _STANDALONE:
-            position += 2
-            continue
-        length = int.from_bytes(head[position + 2 : position + 4], "big")
-        if length < _SHORTEST_SEGMENT:
-            return None
-        if marker in _START_OF_FRAME:
-            frame = head[position + 4 : position + 4 + _FRAME_HEADER]
-            if len(frame) < _FRAME_HEADER:
-                return None
-            height = int.from_bytes(frame[1:3], "big")
-            width = int.from_bytes(frame[3:5], "big")
-            return (width, height) if width and height else None
-        position += 2 + length
-    return None
 
 
 def _create(context: SourceContext) -> SourceParts:

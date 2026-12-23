@@ -17,8 +17,9 @@ from arrt.http.models import (
     RetryCause,
     RetryCauseOut,
 )
-from arrt.http.routes.common import API_PREFIX, _services
-from arrt.library.acquisition.queue import AcquisitionState, FailureCause, QueueEntry, QueuePause
+from arrt.http.routes.common import API_PREFIX, services_of
+from arrt.http.routes.shapes import acquisition_out
+from arrt.library.acquisition.queue import FailureCause, QueueEntry, QueuePause
 from arrt.library.services.catalogue import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT
 from arrt.services.errors import ServiceError
 
@@ -32,7 +33,7 @@ def retry_acquisition(request: Request, artwork_id: str) -> AcquisitionStateOut:
     Fetches nothing in the request: a tiled fetch may take half an hour, and the
     queue fetches one work at a time. Answers with where the work now stands.
     """
-    return _acquisition(_services(request).acquisition_queue.retry(artwork_id))
+    return acquisition_out(services_of(request).acquisition_queue.retry(artwork_id))
 
 
 @router.get("/acquisitions")
@@ -47,7 +48,7 @@ def list_acquisitions(
     (`/acquisitions/causes`), so thousands of works failing for one reason are
     one row there rather than thousands here; this answer counts them.
     """
-    listing = _services(request).acquisition_queue.listing()
+    listing = services_of(request).acquisition_queue.listing()
     in_line = listing.in_line
     limit, page = _queue_page(in_line, limit, offset)
     return AcquisitionQueueOut(
@@ -72,7 +73,7 @@ def list_failure_causes(
     Grouped by the reason's words with the work's own name taken out, so works
     that failed the same way share a row whatever they are called.
     """
-    services = _services(request)
+    services = services_of(request)
     causes = services.acquisition_queue.listing().causes
     limit, page = _queue_page(causes, limit, offset)
     return FailureCausesOut(
@@ -92,7 +93,7 @@ def list_cause_works(
     A cause no work holds any more answers with no works rather than a refusal:
     the group emptied because the queue tried them again, which is not an error.
     """
-    group = next((each for each in _services(request).acquisition_queue.listing().causes if each.cause == cause), None)
+    group = next((each for each in services_of(request).acquisition_queue.listing().causes if each.cause == cause), None)
     entries = () if group is None else group.entries
     limit, page = _queue_page(entries, limit, offset)
     return CauseWorksOut(
@@ -107,27 +108,11 @@ def retry_failure_cause(request: Request, body: RetryCause) -> RetryCauseOut:
     Each is put back in line as its own Retry would put it; one the queue
     refuses (no source, being fetched now) is counted under why, naming no work.
     """
-    result = _services(request).acquisition_queue.retry_cause(body.cause)
+    result = services_of(request).acquisition_queue.retry_cause(body.cause)
     return RetryCauseOut(
         cause=result.cause,
         retried=result.retried,
         refused=[RefusedRetryOut(reason=reason, works=count) for reason, count in result.refused.items()],
-    )
-
-
-def _acquisition(state: AcquisitionState) -> AcquisitionStateOut:
-    return AcquisitionStateOut(
-        artwork_id=state.artwork_id,
-        phase=str(state.phase),
-        failures=state.failures,
-        detail=state.detail,
-        next_try_at=None if state.next_try_at is None else state.next_try_at.isoformat(),
-        since=None if state.since is None else state.since.isoformat(),
-        condition=state.condition,
-        remedy=state.remedy,
-        outcome=None if state.outcome is None else str(state.outcome),
-        plugin=state.plugin,
-        failed_at=None if state.failed_at is None else state.failed_at.isoformat(),
     )
 
 
@@ -136,7 +121,7 @@ def _queue_pause(pause: QueuePause) -> QueuePauseOut:
 
 
 def _queued_work(entry: QueueEntry) -> QueuedWorkOut:
-    return QueuedWorkOut(title=entry.title, acquisition=_acquisition(entry.state))
+    return QueuedWorkOut(title=entry.title, acquisition=acquisition_out(entry.state))
 
 
 def _failure_cause(group: FailureCause, museum_of: Callable[[str], str]) -> FailureCauseOut:
@@ -148,6 +133,7 @@ def _failure_cause(group: FailureCause, museum_of: Callable[[str], str]) -> Fail
         outcome=None if group.outcome is None else str(group.outcome),
         plugin=group.plugin,
         museum=None if group.plugin is None else museum_of(group.plugin),
+        kind=None if group.kind is None else str(group.kind),
     )
 
 

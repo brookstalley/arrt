@@ -297,8 +297,8 @@ MUSEUM_MODULES = "library/sources/"
 
 #: One sentence at a time: (module, the start of its text) to why it may say what the words refuse.
 OUTSIDE_SENTENCES: dict[tuple[str, str], str] = {
-    ("library/services/runner.py", "Offered by the collection"): "the collection a run browsed is a museum's",
-    ("library/services/runner.py", "The collection's own record"): "the collection a run browsed is a museum's",
+    ("library/discovery/supplement.py", "Offered by the collection"): "the collection a run browsed is a museum's",
+    ("library/discovery/supplement.py", "The collection's own record"): "the collection a run browsed is a museum's",
     (
         "library/sources/plugin.py",
         "A plugin's parts need a finder",
@@ -548,7 +548,7 @@ RUN_FOR_A_GET = re.compile(
 )
 
 #: The modules whose every sentence is read for it: where a Get's own sentences are written.
-GET_MODULES = ("library/services/discovery.py", "library/services/runner.py")
+GET_MODULES = ("library/services/discovery.py", "library/services/runner.py", "library/services/spend.py")
 
 #: The packages whose every module's every sentence is read for it: what an agent reads and relays.
 GET_PACKAGES = ("mcp/",)

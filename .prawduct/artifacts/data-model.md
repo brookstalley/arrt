@@ -718,6 +718,7 @@ prepared. So the table holds only the works still owing something:
 | `plugin` | string | nullable | Which plugin said `outcome`. |
 | `settled_qid` | string | nullable | The work's Wikidata item when an answer settled it (`none_held`, `link_gone`): the settled rule reads it against the work's item now. |
 | `failed_at` | datetime | nullable | When the last failure was recorded, the give-up included; cleared by a Retry; the row goes with a success. Null on a row written before the column, which the health model reads as "not recorded" and never guesses (`failed_fetches.age_unknown`). |
+| `failure_kind` | enum | nullable | *Widened onto an older file, shape generation unchanged.* What kind of failure the last one was (`FailureKind`, `arrt/src/arrt/persistence/records.py`: the source could not be reached, refused, had nothing there or failed (HTTP 4xx, 404/410, 5xx), the image was too large, empty or unreadable, its address was refused, it redirected in a way the transport does not follow, the bytes could not be written to this server's own folder, its tiles failed or timed out, no fetch path or source or primary, preparation failed, or something unexpected). A direct fetch's kind is named only by a match on what was raised and where (`direct.py`): a failure no rule names, a fault of this server's own code or wiring among them, is `unexpected`, never `unreachable`). Set only when `outcome` is null or `failed`, the failures the schedule retries: a classified outcome is its own group already. Activity › Queue groups such failures by kind and `plugin` (`KIND_CAUSES`, `queue.py`), so works whose words differ only in an address or a size are one cause. It never decides when a work is tried again; `outcome` does. Null on a row from before the column, or one a later release wrote a kind into that this one does not know: grouped by its words, as before. A release older than the column, run after a rollback, leaves the value of a failure it rewrites as it was, since its upsert names the columns it knows; the value is read only for grouping. |
 
 > **What counts as a failure.** A fetch that records one (`Source.last_fetch_status
 > = failed`), a refusal about the work itself (no source, or several and none
@@ -1000,8 +1001,10 @@ a wall at an hour. Nothing prunes it.
 > longer than `STALE_AFTER_SECONDS`.
 >
 > **Accuracy.** As good as the heartbeat: an HDMI wall reports a change within
-> seconds, and a Frame can be up to 60 s late and wrong after a remote-control
-> change until #309's Frame half lands, which feeds this same record.
+> seconds. A Frame's controller also reads the set's power state and feeds this
+> same record; that half is built in Arrt Player and has not been checked on a
+> wall (`.prawduct/operator-verification.md`, "Display state on the Frame"), so
+> how late or wrong a Frame can be after a remote-control change is not measured.
 >
 > **Not per-device state** (§ Direction): a showing names a place and a work,
 > never a display, client or screen, and survives replacing the television.
@@ -2091,8 +2094,34 @@ selected. Produced by phase 2.
 > match alone an alias would accept a son's copy under his father's name. Measured
 > on NGA, Pompidou and Art UK in `artist-name-identity-findings.md`. A page the
 > item records does not vouch for the artist on its own: the name is still
-> checked (the owner, 2026-10-06). Prints after another's design and works with
-> several makers stay refused (#257).
+> checked (the owner, 2026-10-06).
+>
+> **A credit naming several people is read into its makers, for the comparison
+> only.** NGA writes "Robert Havell after John James Audubon" and "Willem de Passe
+> and Magdalena de Passe"; the holder names the asked artist outright, so on a
+> title match as on the item's page the record is accepted at full confidence when
+> the asked artist is one of the makers (`dedup.credited_makers`). For "X after Y"
+> only X is a maker, so a copy after the asked artist stays refused. A part
+> carrying a role in a parenthesis ("Ambroise Vollard (publisher)") is not a
+> maker. A credit whose parts are not each a person's name is read whole, and so
+> compared whole, as the stored key is: one carrying an attribution qualifier, or
+> with a part of one token ("Bernd and Hilla Becher"), not beginning with a
+> capital ("Lucas Cranach, the Elder"), holding a digit ("Hans Holbein, Active
+> 1515-1543"), naming a generation or a dynasty's numeral in any case ("Hans
+> Holbein, The Younger"; `dedup.NOT_A_PERSON`), made of an article and one word
+> ("Le Jeune", and so "Le Corbusier"), or carrying a firm's word ("Tiffany
+> Studios") or one saying no name is known ("Unknown Artist"). Taken alone, the name beside such a part could be another person's:
+> Holbein's father for Holbein the Younger. The stored key stays the whole
+> credit's.
+>
+> **The same name in another order is accepted below an exact name**, at 0.75
+> (`phase_two.REORDERED_NAME`): the Art Institute files "Funasaka Yoshisuke" for
+> the Library's "Yoshisuke Funasaka", and a comma form ("Holbein, Hans") arrives
+> as a bare reversal. Two painters can be token-anagrams ("Wang Li", "Li Wang"),
+> so an exact match from another record always outranks a reorder, a reorder
+> that Wikidata records as one creator's two names on the item's page is kept at
+> full confidence, and `work_dedup_key` stays ordered: a rejection never
+> suppresses the other painter's work.
 >
 > Nothing that fails the comparison is recorded at all: a near-match kept at low confidence is still selected the moment nothing
 > better exists, which is precisely the case a work no museum holds produces, so
@@ -2224,7 +2253,11 @@ veto/override]`
 **Two properties this inherits from `artist_key()` rather than restating.** It
 normalises casefolding, accents, punctuation and parenthesised aliases, so
 `El Greco (Domenikos Theotokopoulos)` and `El Greco` are one painter without any
-work here. And it returns **empty** for a name that normalises to nothing — which
+work here. A parenthesised attribution qualifier is not an alias (`dedup.ATTRIBUTION_QUALIFIERS`),
+so `John Constable (after)` mints an artist of its own rather than matching
+Constable's row. Honours at the ends of a name leave the key (a leading `Sir` or
+`Dame`, and a closed list of post-nominal letters in capitals), so `Gillian Ayres
+CBE RA` matches the row for Gillian Ayres. And it returns **empty** for a name that normalises to nothing — which
 a matcher must read as *unattributed*, never as a key. Two unattributed works
 share that empty string, so a lookup that keyed on it would merge every
 unattributed work in the catalogue into a single artist named nothing: the
@@ -2320,11 +2353,10 @@ path consults it before spending.
 > caller at a time, a second `prepare` or `regenerate` of it waiting for the first,
 > while different works do not wait for each other.)*
 >
-> **The coupling the earlier deferral named is contained, not removed.**
-> `record_spend` still lives on `DiscoveryService`, and preparation reaches it
-> through a one-method protocol (`SpendLedger`), so it holds nothing it does not use.
-> Moving the ledger out of discovery, which the backlog tracks, changes the wiring
-> in the container and nothing in preparation.
+> **The coupling the earlier deferral named is removed.**
+> `record_spend` lives on `SpendService`, the ledger's own service, and preparation
+> reaches it through a one-method protocol (`SpendLedger`), so it holds nothing it
+> does not use.
 
 > **Q4.** `category` separates `web_search` because it is billed per search rather
 > than per token, so a token-only breakdown would misattribute cost. The earlier
@@ -2496,6 +2528,14 @@ One row per act, written where the act happens, inside its transaction where it
 has one. **From now on**: nothing before the table existed is recovered, and past
 hangs cannot be. Read newest first (`occurred_at`, then `rowid`), filtered by kind
 and by wall (`GET /api/history`, `art_catalogue(action='history')`).
+
+**Retention: every event is kept and nothing prunes the table.** It grows with acts, not with time: an
+estimate (not measured on a deployed catalogue) is tens of rows on a busy day and a few megabytes a year,
+far below `showings`, which the owner chose to keep as a log. A history outlives what it names, so a pruned
+one would stop answering the question it exists for. The rule is the coordinator's inference of 2026-12-22
+from the product's other logs (`showings`, scenes, kept pictures and Heresay's sent items are all kept), not
+an owner's ruling. What would reopen it: the catalogue file's size on the health panel, or a history read
+measured slow; a pruning pass would then run on the scheduler the feeds job uses.
 
 | Field | Type | Constraints | Description |
 |---|---|---|---|

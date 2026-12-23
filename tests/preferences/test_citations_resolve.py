@@ -1,4 +1,4 @@
-"""Every file a live record cites is a file in this tree, or says which tree it is in.
+"""Every file a live record cites is a file in this checkout, or says which tree it is in.
 
 Deleting or moving a file leaves every sentence that names it pointing at nothing,
 and nothing about such a sentence looks wrong: it reads as an instruction
@@ -22,7 +22,7 @@ import re
 import subprocess
 
 import pytest
-from repository import ROOT, git_in, tracked_files
+from repository import ROOT, checkout_files, git_in
 
 #: Files whose prose is a record of its day rather than a description of now.
 _RECORDS = re.compile(
@@ -76,7 +76,8 @@ _NOT_FILES_HERE = {
 
 
 def _tracked() -> list[str]:
-    return list(tracked_files())
+    """The files a commit of this checkout would carry: tracked, or untracked and not ignored (`checkout_files`)."""
+    return list(checkout_files())
 
 
 def _live_records(tracked: list[str]) -> list[str]:
@@ -84,7 +85,7 @@ def _live_records(tracked: list[str]) -> list[str]:
 
 
 def dangling(text: str, tracked: list[str]) -> list[str]:
-    """Each citation in `text` that names no tracked file or directory, as `line: citation`."""
+    """Each citation in `text` that names no file or directory in `tracked`, as `line: citation`."""
     paths = set(tracked)
     directories = {str(parent) for name in tracked for parent in pathlib.PurePosixPath(name).parents}
     names = {pathlib.PurePosixPath(name).name for name in tracked}
@@ -118,9 +119,9 @@ def _live_records_present() -> list[str]:
     """The live records in the tree, read from the files alone.
 
     For parametrising at collection, where a git call would run outside any test
-    and count against every test in the process. A file here that git does not
-    track is skipped by its case, and `test_the_scan_has_records_to_read` checks
-    that every tracked record has a case.
+    and count against every test in the process. A file here that git ignores is
+    skipped by its case, and `test_the_scan_has_records_to_read` checks that every
+    record in the checkout has a case.
     """
     present = [path for path in ROOT.iterdir() if path.is_file()]
     for home in _LIVE_HOMES:
@@ -162,18 +163,38 @@ def test_the_scan_has_records_to_read(tracked: list[str]):
     records = _live_records(tracked)
     assert len(records) > 20, records
     uncovered = sorted(set(records) - set(_live_records_present()))
-    assert not uncovered, f"tracked live records with no case below: {uncovered}"
+    assert not uncovered, f"live records in the checkout with no case below: {uncovered}"
 
 
 @pytest.mark.parametrize("record", _live_records_present())
 def test_every_file_a_live_record_cites_is_in_this_tree(record: str, tracked: list[str]):
     if record not in tracked:
-        pytest.skip(f"{record} is not tracked, so no clone carries it")
-    faults = [fault for fault in dangling((ROOT / record).read_text(encoding="utf-8"), tracked) if not _gitignored(fault)]
+        pytest.skip(f"{record} is ignored, so no clone carries it")
+    faults = faults_in(record, tracked)
     assert not faults, (
         f"{record} cites files that are not in this tree: {faults}. If the file moved to another "
         "repository, cite it as `<repository>:<path>` or by URL; if it was deleted, say what replaced it."
     )
+
+
+def faults_in(record: str, tracked: list[str], root: pathlib.Path = ROOT) -> list[str]:
+    """Each citation in `record` that names nothing in `tracked` and is not a path `root` ignores."""
+    text = (root / record).read_text(encoding="utf-8")
+    return [fault for fault in dangling(text, tracked) if not _gitignored(fault, root)]
+
+
+def test_a_record_nobody_has_staged_is_read_and_may_cite_a_file_nobody_has_staged(tmp_path: pathlib.Path):
+    """CI reads both once they are committed, so the scan reads them before; an ignored record is never committed."""
+    git_in(tmp_path, "init", "-q")
+    (tmp_path / ".gitignore").write_text("docs/scratch/\n", encoding="utf-8")
+    (tmp_path / "docs" / "scratch").mkdir(parents=True)
+    (tmp_path / "docs" / "unstaged.md").write_text("See `docs/gone.md` and `docs/also-unstaged.md`.\n", encoding="utf-8")
+    (tmp_path / "docs" / "also-unstaged.md").write_text("present\n", encoding="utf-8")
+    (tmp_path / "docs" / "scratch" / "ignored.md").write_text("See `docs/gone.md`.\n", encoding="utf-8")
+    files = list(checkout_files(tmp_path))
+
+    assert sorted(_live_records(files)) == ["docs/also-unstaged.md", "docs/unstaged.md"]
+    assert faults_in("docs/unstaged.md", files, tmp_path) == ["1: docs/gone.md"]
 
 
 TRACKED_FIXTURE = [".prawduct/artifacts/kept-findings.md", "deploy/nas/compose.example.yaml", "docs/testing.md"]

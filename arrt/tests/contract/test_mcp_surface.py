@@ -716,7 +716,7 @@ async def test_the_spend_history_over_mcp_is_get_api_spend(server_url, services)
     now = _now()
     run = services.discovery.start_discovery_run(intent_text="Dalí", initiated_by=InitiatedBy.MCP_CLIENT)
     for cost, status in ((Decimal("0.0213"), CostStatus.KNOWN), (Decimal(0), CostStatus.UNKNOWN)):
-        services.discovery.record_spend(
+        services.spend.record_spend(
             category=SpendCategory.DISCOVERY_TOKENS,
             cost_usd=cost,
             discovery_run_id=run.id,

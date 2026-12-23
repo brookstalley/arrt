@@ -78,6 +78,7 @@ from arrt.library.services.runner import DiscoveryRunner, DiscoverySettings
 from arrt.library.services.scheduler import PassResult, Scheduler, WatchJob
 from arrt.library.services.settings import LABEL_UNITS, Limits, SettingsService
 from arrt.library.services.sightings import SightingService
+from arrt.library.services.spend import SpendService
 from arrt.library.services.spending import BudgetService
 from arrt.library.services.survey import SurveyService
 from arrt.library.services.taste import TasteService
@@ -201,6 +202,11 @@ class Services:
     #: The installed Players the server knows, and which walls each shows.
     clients: ClientService
     discovery: DiscoveryService
+    #: The spend ledger: what every paid call cost, and the sums read from it.
+    #: Its own service rather than part of discovery, because discovery runs,
+    #: Ask and the mat all write to it, and the unattended allowance, Watches
+    #: and the Spend page read it.
+    spend: SpendService
     display: DisplayService
     thumbnails: ThumbnailService
     #: Works composed the way a surface showing them to a human needs them. It is
@@ -391,6 +397,7 @@ class Services:
             now=now,
             mint_id=mint_id,
         )
+        spend_service = SpendService(discovery, catalogue_service, now=now, mint_id=mint_id)
         # Discovery before the facade, because the facade answers where a Get
         # sent its accepted works, and only the run knows.
         settings = SettingsService(
@@ -398,7 +405,7 @@ class Services:
         )
         library = LibraryFacade(catalogue_service, discovery_service, label_units=lambda: settings.value(LABEL_UNITS))
         # A key is what `key_status` exists for: None is the keyless deployment.
-        unattended = UnattendedAllowance(settings, discovery, has_key=key_status is not None, now=now)
+        unattended = UnattendedAllowance(settings, spend_service, has_key=key_status is not None, now=now)
         # Late-bound through the lambda: the runner is built below, and a Watch's
         # run is in flight only while the runner has it in hand.
         watches = WatchService(
@@ -478,8 +485,8 @@ class Services:
             # it was made — the same reason `open_stream` defaults to refusing.
             mat_engine or _default_mat_engine(),
             preparation or _default_preparation(thumbnails.art_root),
-            # The ledger is discovery's today, reached through its one method.
-            spend=discovery_service,
+            # The mat's cost is written to the one ledger, through its one method.
+            spend=spend_service,
         )
 
         def museum_of(plugin: str) -> str:
@@ -504,6 +511,7 @@ class Services:
         runner_options: _RunnerOptions = {} if resolve is None else {"check_page": partial(check_fetchable, resolve=resolve)}
         runner_service = DiscoveryRunner(
             discovery_service,
+            spend_service,
             engine,
             discovery_settings,
             images=judge,
@@ -552,6 +560,7 @@ class Services:
             access=PlayerAccess(catalogue, clients.placements, now=now),
             clients=clients,
             discovery=discovery_service,
+            spend=spend_service,
             display=display_service,
             thumbnails=thumbnail_service,
             survey=SurveyService(catalogue_service, thumbnail_service, quality_profile, acquisition=acquisition_queue),
@@ -641,6 +650,13 @@ class Services:
         # And every work with a master but no palette read by today's rule: free,
         # read from the master by the same `prepare`.
         self.acquisition_queue.owe_palettes()
+        # And every work whose image or master the rows name and the disk lacks,
+        # which a catalogue restored without its image tree leaves: the queue
+        # fetches the image again and remakes the master.
+        self.acquisition_queue.owe_missing_files()
+        # And the tile cache loses the tiles of every source the queue will not
+        # fetch from again on its own, before the queue's thread starts writing.
+        self.acquisition_queue.sweep_tile_cache()
         # Before the walls, and outside their `OSError` guard: it writes no
         # manifest, only the catalogue, and a failure here is one to see.
         self.display.catch_up_offers()

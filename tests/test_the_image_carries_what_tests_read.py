@@ -381,6 +381,9 @@ _ROOT_COPIES = {
     ".env.example": "COPY --from=repo .env.example /.env.example",
     "docs/source-plugins.md": "COPY --from=repo docs/source-plugins.md /docs/source-plugins.md",
     "all.json": "COPY --from=repo all.json /all.json",
+    ".prawduct/artifacts/procurement-corpus.md": (
+        "COPY --from=repo .prawduct/artifacts/procurement-corpus.md /.prawduct/artifacts/procurement-corpus.md"
+    ),
 }
 
 

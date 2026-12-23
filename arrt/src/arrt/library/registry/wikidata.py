@@ -22,17 +22,28 @@ service.** Asking whether an item sits under *visual artwork* walked the class
 tree downwards from the root and took three to fourteen seconds; asking for the
 item's own ancestors among a handful of roots takes half a second
 (`wikidata-findings.md` § Topics).
+
+**A work's inception year is handed on only where it is plausible**
+(`plausible_year`), as the owner ruled for anything read from Wikidata
+(`procurement-corpus.md` § Gaps, 4): every question that reads a work's year asks
+for its makers' years of birth and death in the same query, and every inception
+the work carries, each judged alone. A year outside what they allow is passed
+over; the work's year is the earliest left, and unknown, logged as
+`registry.year_implausible`, only when none is. So a century, a period's list
+and a shown year never rest on one, and one wrong inception does not take a
+believed one with it.
 """
 
 import json
 import logging
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any, Final
 from urllib.parse import quote, unquote, urlsplit
 
 import httpx
 
+from arrt import clock as ambient
 from arrt.library.registry import (
     QID,
     RASTER_TYPES,
@@ -206,6 +217,39 @@ _PAGE_URL_MAX: Final[int] = 2048
 #: The only image URLs passed on: a Commons file, by name.
 _COMMONS_FILE: Final[re.Pattern[str]] = re.compile(r"^https?://commons\.wikimedia\.org/wiki/Special:FilePath/([^?#\s]+)$")
 
+#: How many years before its earliest maker's birth a work's year may fall and
+#: still be believed: a birth or a work recorded a year off.
+BEFORE_BIRTH_YEARS: Final[int] = 1
+
+#: How many years after its latest maker's death a work's year may fall and still
+#: be believed. Long enough for a posthumous cast or edition; short enough to
+#: catch an acquisition or photograph date standing in for an older work's
+#: inception.
+AFTER_DEATH_YEARS: Final[int] = 50
+
+#: Wikidata's precision for a date known to the year (`wikibase:timePrecision`;
+#: a decade is 8, a century 7). A birth or death known only to its decade or
+#: century is stored as one year of it, which can stand decades from the real
+#: one, so only a date at least this precise bounds a work's year.
+_YEAR_PRECISION: Final[int] = 9
+
+
+def plausible_year(year: int | None, *, born: int | None, died: int | None, this_year: int) -> int | None:
+    """A work's year, or None when its makers' lives and the calendar say it cannot be.
+
+    Implausible after `this_year`, before `born` (the earliest maker's birth) less
+    `BEFORE_BIRTH_YEARS`, or more than `AFTER_DEATH_YEARS` after `died` (the latest
+    maker's death). With neither known only the calendar applies. A wrong year
+    inside a maker's life passes: this catches a gross error, not a wrong one.
+    """
+    if year is None or year > this_year:
+        return None
+    if born is not None and year < born - BEFORE_BIRTH_YEARS:
+        return None
+    if died is not None and year > died + AFTER_DEATH_YEARS:
+        return None
+    return year
+
 
 class WikidataRegistry:
     """The `Registry` over Wikidata's query service."""
@@ -300,23 +344,23 @@ class WikidataRegistry:
               OPTIONAL {{ ?item wdt:P570 ?died }}
               SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABELS}". }}
             }} GROUP BY ?itemLabel""")
-        listed = self._select(
-            f"""SELECT ?work ?workLabel ?links (MIN(YEAR(?inception)) AS ?year) (SAMPLE(?image) AS ?img) WHERE {{
+        listed = self._select(f"""SELECT ?work ?workLabel ?links {_INCEPTIONS} (SAMPLE(?image) AS ?img) {_LIVES} WHERE {{
               ?work wdt:P170 wd:{item} ; wikibase:sitelinks ?links .
               OPTIONAL {{ ?work wdt:P571 ?inception }}
               OPTIONAL {{ ?work wdt:P18 ?image }}
+              {_makers_lived("?work")}
               SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABELS}". }}
-            }} GROUP BY ?work ?workLabel ?links ORDER BY DESC(?links) ?workLabel LIMIT {int(works)}"""
-        )
+            }} GROUP BY ?work ?workLabel ?links ORDER BY DESC(?links) ?workLabel LIMIT {int(works)}""")
         listed_qids = {_qid(row, "work") for row in listed}
         wanted = sorted({_require_qid(extra) for extra in include} - listed_qids)
         if wanted:
             listed = listed + self._select(
-                f"""SELECT ?work ?workLabel ?links (MIN(YEAR(?inception)) AS ?year) (SAMPLE(?image) AS ?img) WHERE {{
+                f"""SELECT ?work ?workLabel ?links {_INCEPTIONS} (SAMPLE(?image) AS ?img) {_LIVES} WHERE {{
                   VALUES ?work {{ {" ".join(f"wd:{extra}" for extra in wanted)} }}
                   ?work wikibase:sitelinks ?links .
                   OPTIONAL {{ ?work wdt:P571 ?inception }}
                   OPTIONAL {{ ?work wdt:P18 ?image }}
+                  {_makers_lived("?work")}
                   SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABELS}". }}
                 }} GROUP BY ?work ?workLabel ?links ORDER BY DESC(?links) ?workLabel"""
             )
@@ -345,7 +389,7 @@ class WikidataRegistry:
                     qid=_qid(row, "work"),
                     title=RegistryText(_value(row, "workLabel")),
                     sitelinks=_integer(row, "links") or 0,
-                    year=_integer(row, "year"),
+                    year=_earliest(_row_years(_qid(row, "work"), row)),
                     image=_commons_file(row.get("img", {}).get("value")),
                 )
                 for row in listed
@@ -364,10 +408,13 @@ class WikidataRegistry:
         # One query whose rows are every combination of the work's creators,
         # media, collections and inventory numbers: a single work has few of each,
         # and one round trip beats four. Read back into sets below.
+        # Its makers' lives are one row joined to every combination, so they
+        # multiply none of them.
         rows = self._select(f"""SELECT ?workLabel ?links ?year ?img ?creator ?creatorLabel ?mediumLabel
-                   ?collection ?collectionLabel ?inventory ?inventoryAt ?height ?width WHERE {{
+                   ?collection ?collectionLabel ?inventory ?inventoryAt ?height ?width ?bornYear ?diedYear WHERE {{
               VALUES ?work {{ wd:{item} }}
               ?work wikibase:sitelinks ?links .
+              OPTIONAL {{ SELECT {_LIVES} WHERE {{ {_makers_lived(f"wd:{item}")} }} }}
               OPTIONAL {{ ?work wdt:P571 ?inception . BIND(YEAR(?inception) AS ?year) }}
               OPTIONAL {{ ?work wdt:P18 ?img }}
               OPTIONAL {{ ?work wdt:P170 ?creator }}
@@ -409,7 +456,8 @@ class WikidataRegistry:
             qid=item,
             title=RegistryText(_value(first, "workLabel")),
             sitelinks=_integer(first, "links") or 0,
-            year=min(years) if years else None,
+            # The earliest believed, as the lists read theirs, so a page and a list agree.
+            year=_earliest(_believed_years(item, years, _integer(first, "bornYear"), _integer(first, "diedYear"))),
             image=min(images) if images else None,
             creators=tuple(RegistryCreator(qid=qid, name=name) for qid, name in sorted(creators.items())),
             media=tuple(sorted(media)),
@@ -566,22 +614,34 @@ class WikidataRegistry:
         # service and the optional facts, run over every work in a century, are
         # what would make this slow. One row per work, however many made it.
         rows = self._select(
-            f"""SELECT ?work ?workLabel ?links (MIN(YEAR(?inception)) AS ?year) (SAMPLE(?image) AS ?img) WHERE {{
+            f"""SELECT ?work ?workLabel ?links {_INCEPTIONS} (SAMPLE(?image) AS ?img) {_LIVES} WHERE {{
               {{ SELECT DISTINCT ?work ?links WHERE {{
                   {where}
                   ?work wikibase:sitelinks ?links .
                 }} ORDER BY DESC(?links) STR(?work) LIMIT {int(limit)} }}
               OPTIONAL {{ ?work wdt:P571 ?inception }}
               OPTIONAL {{ ?work wdt:P18 ?image }}
+              {_makers_lived("?work")}
               SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABELS}" . ?work rdfs:label ?workLabel . }}
             }} GROUP BY ?work ?workLabel ?links ORDER BY DESC(?links) ?workLabel""",
             timeout=SECTION_TIMEOUT_SECONDS,
         )
-        works = [(_qid(row, "work"), row) for row in rows]
+        ranked = [(_qid(row, "work"), row) for row in rows]
+        believed = {work: _row_years(work, row) for work, row in ranked}
+        works = [
+            (work, row)
+            for work, row in ranked
+            # A period's works are found by their inception, so one is in the
+            # period only if an inception it was found by is believed: found by
+            # a wrong year beside a believed one elsewhere, it is not of this
+            # period, though its believed year stands on its own page.
+            if topic.kind is not TopicKind.PERIOD or any(_within(topic, year) for year in believed[work])
+        ]
+        years = {work: _earliest(believed[work]) for work, _ in works}
         if not works:
             yield RegistryTopicWorksStage(works=(), complete=True)
             return
-        yield RegistryTopicWorksStage(works=tuple(_topic_work(work, row) for work, row in works), complete=False)
+        yield RegistryTopicWorksStage(works=tuple(_topic_work(work, row, years[work]) for work, row in works), complete=False)
         made = self._select(f"""SELECT ?work ?maker ?makerLabel WHERE {{
               VALUES ?work {{ {" ".join(f"wd:{work}" for work, _ in works)} }}
               ?work wdt:P170 ?maker .
@@ -602,6 +662,7 @@ class WikidataRegistry:
                 _topic_work(
                     work,
                     row,
+                    years[work],
                     creators=tuple(RegistryCreator(qid=qid, name=name) for qid, name in sorted(makers.get(work, {}).items())),
                     creator_unknown=work in unknown,
                 )
@@ -707,12 +768,19 @@ class WikidataRegistry:
             # A work's century is the Gregorian century item whose years hold
             # its inception's (two, where the registry's centuries before 1000
             # overlap by a year); its kind of work is a class it is an instance
-            # of that sits under visual artwork (painting, woodcut print).
-            rows = self._select(f"""SELECT ?item ?period ?periodLabel ?subject ?subjectLabel ?medium ?mediumLabel WHERE {{
+            # of that sits under visual artwork (painting, woodcut print). The
+            # century is chosen here and its year sent back with it, beside the
+            # makers' lives, so a century whose year is not believed is dropped
+            # (`_believed_centuries`).
+            rows = self._select(f"""SELECT ?item ?period ?periodLabel ?year ?bornYear ?diedYear ?subject ?subjectLabel
+                       ?medium ?mediumLabel WHERE {{
                   VALUES ?item {{ {" ".join(f"wd:{qid}" for qid in batch)} }}
                   {{ ?item wdt:P571 ?inception .
                      ?period wdt:P31 wd:{_CENTURY} ; wdt:P361/wdt:P31 wd:{_MILLENNIUM} ; wdt:P580 ?s ; wdt:P582 ?e .
-                     FILTER(YEAR(?inception) >= YEAR(?s) && YEAR(?inception) <= YEAR(?e)) }}
+                     FILTER(YEAR(?inception) >= YEAR(?s) && YEAR(?inception) <= YEAR(?e))
+                     BIND(YEAR(?inception) AS ?year) }}
+                  UNION {{ {_lived("?item", "P569", "born")} BIND(YEAR(?born) AS ?bornYear) }}
+                  UNION {{ {_lived("?item", "P570", "died")} BIND(YEAR(?died) AS ?diedYear) }}
                   UNION {{ ?item wdt:P180|wdt:P136 ?subject }}
                   UNION {{ ?item wdt:P31 ?medium . ?medium wdt:P279* ?root . FILTER(?root IN (wd:{_VISUAL_ARTWORK})) }}
                   SERVICE wikibase:label {{
@@ -720,7 +788,7 @@ class WikidataRegistry:
                     ?period rdfs:label ?periodLabel . ?subject rdfs:label ?subjectLabel . ?medium rdfs:label ?mediumLabel .
                   }}
                 }}""")
-            _collect(rows, set(batch), works, _WORK_ROUTES)
+            _collect(_believed_centuries(rows), set(batch), works, _WORK_ROUTES)
         artists: dict[ItemId, set[RegistryTopicRef]] = {}
         for batch in _batches(sorted({_require_qid(qid) for qid in artist_qids})):
             rows = self._select(f"""SELECT ?item ?movement ?movementLabel WHERE {{
@@ -887,14 +955,19 @@ _ARTWORK: Final[str] = f"?work wdt:P31 ?class . VALUES ?class {{ {' '.join(f'wd:
 
 
 def _topic_work(
-    work: ItemId, row: Mapping[str, Any], *, creators: tuple[RegistryCreator, ...] = (), creator_unknown: bool = False
+    work: ItemId,
+    row: Mapping[str, Any],
+    year: int | None,
+    *,
+    creators: tuple[RegistryCreator, ...] = (),
+    creator_unknown: bool = False,
 ) -> RegistryTopicWork:
-    """One ranked work from its row; its makers are a second answer's, so a first stage has none."""
+    """One ranked work from its row and its checked year; its makers are a second answer's, so a first stage has none."""
     return RegistryTopicWork(
         qid=work,
         title=RegistryText(_value(row, "workLabel")),
         sitelinks=_integer(row, "links") or 0,
-        year=_integer(row, "year"),
+        year=year,
         image=_commons_file(row.get("img", {}).get("value")),
         creators=creators,
         creator_unknown=creator_unknown,
@@ -927,10 +1000,129 @@ def _works_in(topic: RegistryTopic) -> str | None:
             return f"{{ ?work wdt:P180 wd:{item} }} UNION {{ ?work wdt:P136 wd:{item} }} {_ARTWORK}"
 
 
+def _within(topic: RegistryTopic, year: int) -> bool:
+    """Whether `year` is one of the period's, as `_works_in` reads its range of the inception index."""
+    return topic.start is not None and topic.end is not None and topic.start <= year <= topic.end
+
+
 def _instant(year: int) -> str:
     """The first moment of `year` as a SPARQL dateTime, the form the inception index holds."""
     year = int(year)
     return f'"{"-" if year < 0 else ""}{abs(year):04d}-01-01T00:00:00Z"^^xsd:dateTime'
+
+
+#: The years of a work's makers' lives, aggregated over its rows from `_makers_lived`.
+_LIVES: Final[str] = "(MIN(YEAR(?born)) AS ?bornYear) (MAX(YEAR(?died)) AS ?diedYear)"
+
+#: Every distinct inception year of a work, joined into its one row (`_years`
+#: reads them back). Not their MIN: the earliest may be the implausible one, and
+#: a later one the year to believe, so each is judged in Python. As strings,
+#: because SPARQL 1.1 joins literals.
+_INCEPTIONS: Final[str] = f'(GROUP_CONCAT(DISTINCT STR(YEAR(?inception)); separator="{_SEPARATOR}") AS ?year)'
+
+
+def _lived(work: str, prop: str, name: str) -> str:
+    """Binds `?<name>` to a maker of `work`'s date of `prop` (birth or death), where it is known to the year."""
+    return (
+        f"{work} wdt:P170/p:{prop}/psv:{prop} ?{name}At . "
+        f"?{name}At wikibase:timePrecision ?{name}Precision ; wikibase:timeValue ?{name} . "
+        f"FILTER(?{name}Precision >= {_YEAR_PRECISION})"
+    )
+
+
+def _makers_lived(work: str) -> str:
+    """Binds `?born` and `?died` to each of `work`'s makers' dates, where known, for `_LIVES` to aggregate."""
+    return f'OPTIONAL {{ {_lived(work, "P569", "born")} }} OPTIONAL {{ {_lived(work, "P570", "died")} }}'
+
+
+def _believed_years(work: ItemId, years: Iterable[int], born: int | None, died: int | None) -> frozenset[int]:
+    """Those of a work's inception `years` that are plausible against its makers' lives.
+
+    A work can carry several inceptions, and the earliest is no likelier to be
+    the right one, so each is judged. What is passed over is logged with the
+    work's QID: as `registry.year_implausible` when nothing is left, so the
+    work's year is unknown, and as `registry.inception_passed_over` when a
+    believed year still stands.
+    """
+    asked = set(years)
+    this_year = ambient.now().year
+    believed = frozenset(year for year in asked if plausible_year(year, born=born, died=died, this_year=this_year) is not None)
+    rejected = sorted(asked - believed)
+    if rejected and believed:
+        log.info(
+            "an implausible inception from Wikidata is passed over for a believed one",
+            extra={
+                "event": "registry.inception_passed_over",
+                "qid": work,
+                "kept": min(believed),
+                "rejected": rejected,
+                "born": born,
+                "died": died,
+            },
+        )
+    elif rejected:
+        log.info(
+            "an implausible inception year from Wikidata is treated as unknown",
+            extra={
+                "event": "registry.year_implausible",
+                "qid": work,
+                "year": rejected[0],
+                "rejected": rejected,
+                "born": born,
+                "died": died,
+            },
+        )
+    return believed
+
+
+def _earliest(years: frozenset[int]) -> int | None:
+    """A work's year: the earliest of its believed inceptions, or unknown when none is."""
+    return min(years) if years else None
+
+
+def _row_years(work: ItemId, row: Mapping[str, Any]) -> frozenset[int]:
+    """A row's believed inceptions (`_INCEPTIONS`), checked against the makers' lives the same row aggregates (`_LIVES`)."""
+    return _believed_years(work, _years(row, "year"), _integer(row, "bornYear"), _integer(row, "diedYear"))
+
+
+def _years(row: Mapping[str, Any], name: str) -> set[int]:
+    """The years `_INCEPTIONS` joined into one value; a part that is not a year is left out, as `_integer` leaves it."""
+    found: set[int] = set()
+    for part in row.get(name, {}).get("value", "").split(_SEPARATOR):
+        try:
+            found.add(int(float(part)))
+        except ValueError:
+            continue
+    return found
+
+
+def _believed_centuries(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """`topics_of`'s rows without a century reached from an implausible year.
+
+    A work's makers' lives arrive as rows of their own, one date each, and each
+    century row carries the year that chose it, so lives and years are gathered
+    per work before any century row is judged: once per work, as a work's own
+    page judges its inceptions (`_believed_years`).
+    """
+    born: dict[ItemId, int] = {}
+    died: dict[ItemId, int] = {}
+    years: dict[ItemId, set[int]] = {}
+    for row in rows:
+        item = ItemId(_entity(row, "item"))
+        if (year := _integer(row, "bornYear")) is not None:
+            born[item] = min(year, born.get(item, year))
+        if (year := _integer(row, "diedYear")) is not None:
+            died[item] = max(year, died.get(item, year))
+        if "period" in row and (year := _integer(row, "year")) is not None:
+            years.setdefault(item, set()).add(year)
+    believed = {item: _believed_years(item, its, born.get(item), died.get(item)) for item, its in years.items()}
+    kept: list[Mapping[str, Any]] = []
+    for row in rows:
+        year = _integer(row, "year")
+        if "period" in row and year is not None and year not in believed[ItemId(_entity(row, "item"))]:
+            continue
+        kept.append(row)
+    return kept
 
 
 #: The variables `topics_of` binds for a work, and the kind each route gives.

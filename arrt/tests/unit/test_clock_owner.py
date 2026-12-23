@@ -1,8 +1,8 @@
-"""The clock and the random source have one owner, and the suite answers from it without the machine.
+"""The clock, the random source and the disk's free space have one owner, and the suite answers from it without the machine.
 
-`arrt/clock.py` is where production reads the moment and draws an identity, so the
-suite replaces one place (`conftest.py` installs `fakes.pinned_sources` for every
-test) and a test's result depends on what it does, not on when it ran. Three things
+`arrt/clock.py` is where production reads the moment, draws an identity and asks how
+much disk is free, so the suite replaces one place (`conftest.py` installs
+`fakes.pinned_sources` for every test) and a test's result depends on what it does, not on when it ran. Three things
 are held here, because each can break without a test noticing:
 
 - a service built with no clock or id source stamps by whatever the owner answers,
@@ -71,17 +71,20 @@ def test_every_read_goes_to_the_installed_sources():
         new_token=lambda: "a-token",
         new_secret=lambda: "a-secret",
         shuffler=lambda seed: lambda items: items.reverse(),
+        free_bytes=lambda path: len(path.parts),
     )
     previous = ambient.install(sources)
     try:
         answers = (ambient.now(), ambient.wall_seconds(), ambient.new_id(), ambient.new_token(), ambient.new_secret())
         shuffled = ["a", "b", "c"]
         ambient.shuffler("any seed")(shuffled)
+        free = ambient.free_bytes(Path("a", "b", "c"))
     finally:
         ambient.install(previous)
 
     assert answers == (PINNED_AT, 12.5, "an-id", "a-token", "a-secret")
     assert shuffled == ["c", "b", "a"]
+    assert free == 3, "the path asked about reaches the installed answer"
 
 
 def test_the_machines_sources_are_what_runs_when_nothing_is_installed():
@@ -245,10 +248,11 @@ def test_the_suites_wall_clock_holds_still_at_the_pinned_moment():
     assert sources.wall_seconds() == sources.wall_seconds() == PINNED_AT.timestamp()
 
 
-#: What a module reads the machine with, as a dotted name: the clock, the random source and the
-#: identity draws. A name counts **called or not**: `clock=time.time` as a default reads the machine
-#: on every call just as `time.time()` does. Interval clocks (`time.monotonic`, `time.perf_counter`)
-#: are not on it, since nothing is stamped with them.
+#: What a module reads the machine with, as a dotted name: the clock, the random source, the
+#: identity draws and the file system's free space. A name counts **called or not**:
+#: `clock=time.time` as a default reads the machine on every call just as `time.time()` does.
+#: Interval clocks (`time.monotonic`, `time.perf_counter`) are not on it, since nothing is
+#: stamped with them.
 _MACHINE_READS = frozenset(
     {
         "datetime.now", "datetime.utcnow", "datetime.today", "date.today",
@@ -257,6 +261,7 @@ _MACHINE_READS = frozenset(
         "os.urandom", "urandom",
         "random.random", "random.choice", "random.choices", "random.shuffle", "random.sample", "random.randint",
         "random.randrange", "random.uniform", "random.getrandbits", "random.seed", "random.Random",
+        "shutil.disk_usage", "disk_usage", "os.statvfs", "statvfs",
     }
 )  # fmt: skip
 
@@ -267,7 +272,8 @@ _ENTROPY_MODULES = frozenset({"secrets"})
 _IMPORTED_READS = {
     "time": {"time", "time_ns"},
     "uuid": {"uuid1", "uuid4"},
-    "os": {"urandom"},
+    "os": {"urandom", "statvfs"},
+    "shutil": {"disk_usage"},
     "random": {
         "random", "choice", "choices", "shuffle", "sample", "randint", "randrange", "uniform", "getrandbits", "seed",
         "Random",
@@ -334,6 +340,9 @@ _SPELLINGS = {
     "from random import shuffle": "from random import shuffle\n",
     "secrets.token_urlsafe": "import secrets\nx = secrets.token_urlsafe(32)\n",
     "secrets.choice": "import secrets\nx = secrets.choice([1])\n",
+    "shutil.disk_usage called": "import shutil\nx = shutil.disk_usage(path).free\n",
+    "from shutil import disk_usage": "from shutil import disk_usage\n",
+    "os.statvfs": "import os\nx = os.statvfs(path).f_bavail\n",
 }  # fmt: skip
 
 _NOT_READS = {
@@ -341,6 +350,8 @@ _NOT_READS = {
     "a comment naming uuid4": "# a fresh uuid4, drawn at random, as time.time() is read\nx = 1\n",
     "a docstring naming datetime.now": 'def f():\n    """Read from the machine (`datetime.now`, `uuid4`)."""\n',
     "the owner's own calls": "from arrt import clock as ambient\nx = ambient.now() + ambient.wall_seconds() + ambient.new_id()\n",
+    "the owner's free space": "from arrt import clock as ambient\nx = ambient.free_bytes(path)\n",
+    "a file's own size": "import os\nx = os.stat(path).st_size + shutil.copyfile(a, b)\n",
     "an annotation naming random.Random": "import random\ndef f(rng: 'random.Random'):\n    pass\n",
 }  # fmt: skip
 
@@ -373,7 +384,7 @@ def _direct_reads_in(path: Path) -> list[str]:
 
 
 def test_production_reads_the_moment_and_draws_identities_through_the_owner():
-    """Every module under `arrt/src/arrt` but the owner: no call, default or reference reads the machine."""
+    """Every module under `arrt/src/arrt` but the owner: no call, default or reference reads the machine, free space included."""
     reads = [
         read
         for path in sorted(SOURCE.rglob("*.py"))

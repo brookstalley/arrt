@@ -3409,6 +3409,12 @@ coverage_required: false
 test_commands:
   - testament run --junit-xml {junit_xml}
 
+# How `test-evidence record --rerun-failed` retries only a run's failing tests: by
+# id, through testament, which routes each id to the suite that owns it. Paired by
+# position with `test_commands`.
+test_rerun_commands:
+  - testament run --junit-xml {junit_xml} -- {pytest_node_ids}
+
 tests_dirs: tests arrt/tests contract/tests
 
 # =============================================================================
@@ -3464,7 +3470,7 @@ api_versioning_decided: "none — no version negotiation. MCP tool names frozen,
 # backlog_prefixes: []
 # backlog_external_imports: []
 
-backlog_last_groomed_at: 2026-12-14
+backlog_last_groomed_at: 2026-12-22
 
 # -----------------------------------------------------------------------------
 # BACKLOG SERVICE CUTOVER (API §2.4)

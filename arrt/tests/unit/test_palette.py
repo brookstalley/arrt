@@ -5,11 +5,10 @@ thresholds themselves were judged against the owner's catalogue copy
 (`palette.py`'s module docstring). Each case below is one a threshold exists for.
 """
 
+import itertools
 from pathlib import Path
 
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
 from PIL import Image, ImageDraw
 
 from arrt.library.acquisition.color import rgb_to_lab
@@ -65,9 +64,16 @@ class TestColourNames:
     def test_cream_paper_is_white_not_yellow(self) -> None:
         assert _name((245, 238, 215)) == "White"
 
-    @given(st.tuples(st.integers(0, 255), st.integers(0, 255), st.integers(0, 255)))
-    def test_every_colour_has_a_name_in_the_vocabulary(self, rgb: RGB) -> None:
-        assert _name(rgb) in COLOUR_NAMES
+    def test_every_colour_has_a_name_in_the_vocabulary(self) -> None:
+        """The whole RGB cube, on a grid of 15 a side that holds its corners, edges and faces.
+
+        A grid rather than a random search, so every run asks about the same colours and a
+        colour the rule cannot name fails on every run, not on the one that happened to draw it.
+        """
+        grid = range(0, 256, 15)
+        unnamed = {rgb: _name(rgb) for rgb in itertools.product(grid, repeat=3) if _name(rgb) not in COLOUR_NAMES}
+
+        assert not unnamed, f"colours named outside the vocabulary: {dict(itertools.islice(unnamed.items(), 10))}"
 
 
 class TestPalette:

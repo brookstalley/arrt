@@ -256,7 +256,7 @@ convenience would otherwise make that split a migration.
 > **Status:** `in-transition`, tracked by `re-architecture.md` § Order of work,
 > except rule 3, which has no wave and is not being built toward: a
 > Library/Programming split is not a requirement now (ruling 9 of 2026-11-19,
-> `.prawduct/owner-rulings.md`), so its store split (#216) is not scheduled.
+> `.prawduct/owner-rulings.md`), so its store split is not scheduled and no item tracks it (#216 was closed on 2026-12-22, citing that ruling).
 > **Interim rule:** new code that touches themes,
 > walls, directives (until wave 4g) or manifests is written against the rules above wherever it
 > can be without the package split: no new cross-seam foreign keys, no new direct
@@ -497,7 +497,9 @@ network.
   sides**, which neither side imports: `container.py` wires every service;
   `health.py` states the health panel from Library and Programming readings;
   `works_filter.py` joins the Library's narrowings with Programming's theme
-  members, walls and showings, as sets of opaque ids. The compositions are how
+  members, walls and showings, as sets of opaque ids, and resolves a selection
+  (by id, or a filter less the works unticked) to the works it means, refusing
+  one that names both or neither. The compositions are how
   the thin-binding norm's "a composition both surfaces need lives in a service"
   is met without either role importing the other: they stand on the surfaces'
   side of the seam, with `arrt.http` and `arrt.mcp`, and the seam's rule that
@@ -692,12 +694,23 @@ network.
 
   **`DiscoveryRunner` and the engine seam were added 2026-08-02, and the split
   between the runner and `DiscoveryService` is the load-bearing part.**
-  `DiscoveryService` owns the *records* — both state machines, the verdicts, the
-  spend rows — and is deliberately synchronous with no notion of a process.
+  `DiscoveryService` owns the *records* — both state machines, the verdicts — and
+  is deliberately synchronous with no notion of a process.
   `DiscoveryRunner` sits above it and owns everything that has one: a worker per
   run behind the handle `start` returns, the `status` hold, the estimates and
   their tiers, and spend reporting. A record layer that also knew
   about worker threads would be untestable without them.
+
+  **The spend ledger is `SpendService`'s** (`library/services/spend.py`), apart
+  from `DiscoveryService`, because discovery is one of its writers among three:
+  a run's calls (through the runner), an Ask reply's (`app.py`) and a mat colour's
+  (`PreparationService`, through its one-method `SpendLedger` protocol) are all
+  written there, and a run's cost, a month's figure, the unattended allowance, a
+  Watch's cap and the Spend page (`spend_history.read`) are all read there.
+  `SpendTotal` and `RunCost`, the figures and their words, live beside it. It
+  holds the discovery store, to read the spend rows and the runs they name, and
+  the catalogue, to check a mat's work exists; it reaches no engine, so the two
+  paid paths above still share nothing but the transport.
 
   **`DiscoveryEngine` is a Protocol, and every call that can cost money is behind
   it.** That placement is the structural half of the ratified norm that spend
@@ -773,6 +786,16 @@ network.
   reverse is incoherent, so they are genuinely separable. They are implemented by
   two classes over the same museum, wired independently from the same
   identifier.
+
+  **What a run does with a browse is policy above the seam, beside phase 2's.**
+  `CollectionSupplement` (`library/discovery/supplement.py`) decides which
+  artists are asked about (those of the works phase 2 left unresolved, each
+  once), spreads the answers round the artists, bounds them per run, and declines
+  a work below the quality minimum, already in the run or rejected before.
+  `DiscoveryRunner` holds it and decides only *when*: after phase 2, on a
+  discovery run, with a collection wired and a bound above zero, and a
+  collection that cannot be browsed costs the run a log line, never the run. It
+  is tested without a runner (`test_collection_supplement.py`).
 
   **What is deliberately *not* behind it: the judgement.** A provider reports
   what its collection holds; whether any of it is the work that was asked for is
@@ -876,7 +899,7 @@ network.
 
   **The layer is split by concern, and the split runs all the way down.** The
   catalogue owns works already accepted; discovery owns runs, proposals, image
-  instances, spend and verdicts; display owns themes, the standing directive, and
+  instances and verdicts, and the spend ledger beside it is `SpendService`'s; display owns themes, the standing directive, and
   the manifest built from them. **Both discovery and display depend on the
   catalogue and neither is depended on by it** — acceptance is a promotion *into*
   the catalogue (a candidate becomes a work and its instances become that work's

@@ -10,16 +10,12 @@ from arrt.http.models import (
     ClientWallOut,
     LabelOutputOut,
     NameClient,
-    OutputStateOut,
-    PlayerStateOut,
     ReportedLabelOutputOut,
     ReportedOutputOut,
 )
-from arrt.http.routes.common import API_PREFIX, _services
-from arrt.http.routes.shapes import _instant
-from arrt.http.routes.walls import _display, _fault
+from arrt.http.routes.common import API_PREFIX, services_of
+from arrt.http.routes.shapes import display_out, fault_out, player_state_out
 from arrt.programming.clients import ClientView, PlacementSurvey
-from arrt.programming.player_state import PlayerReading
 from arrt.services.container import Services
 
 router = APIRouter(prefix=API_PREFIX)
@@ -28,13 +24,13 @@ router = APIRouter(prefix=API_PREFIX)
 @router.get("/clients")
 def list_clients(request: Request) -> ClientListOut:
     """Every client, with its walls and what it last reported about its outputs."""
-    return _clients(_services(request))
+    return _clients(services_of(request))
 
 
 @router.post("/clients")
 def add_client(request: Request, body: NameClient) -> ClientOut:
     """Record a client. It has no token until one is issued."""
-    services = _services(request)
+    services = services_of(request)
     added = services.clients.add_client(name=body.name)
     return _one_client(services, added.id)
 
@@ -42,7 +38,7 @@ def add_client(request: Request, body: NameClient) -> ClientOut:
 @router.post("/clients/{client_id}")
 def rename_client(request: Request, client_id: str, body: NameClient) -> ClientOut:
     """Rename a client. Its token and its walls are unchanged."""
-    services = _services(request)
+    services = services_of(request)
     services.clients.rename_client(client_id, name=body.name)
     return _one_client(services, client_id)
 
@@ -50,7 +46,7 @@ def rename_client(request: Request, client_id: str, body: NameClient) -> ClientO
 @router.delete("/clients/{client_id}")
 def remove_client(request: Request, client_id: str) -> ClientListOut:
     """Forget a client. Its token stops working and its walls become unassigned."""
-    services = _services(request)
+    services = services_of(request)
     services.clients.remove_client(client_id)
     return _clients(services)
 
@@ -62,7 +58,7 @@ def issue_client_token(request: Request, client_id: str) -> ClientTokenOut:
     Nothing can read it back afterwards, because only a verifier is kept. The
     host puts it in the Player's environment file.
     """
-    issued = _services(request).access.issue(client_id)
+    issued = services_of(request).access.issue(client_id)
     return ClientTokenOut(client_id=issued.client_id, token=issued.token, token_issued_at=issued.issued_at.isoformat())
 
 
@@ -89,11 +85,11 @@ def _client(view: ClientView, survey: PlacementSurvey) -> ClientOut:
         created_at=client.created_at.isoformat(),
         token_issued_at=None if client.token_issued_at is None else client.token_issued_at.isoformat(),
         walls=[ClientWallOut(wall_id=shown.wall.id, name=shown.wall.name, output=shown.display.output) for shown in view.walls],
-        displays=[_display(display, survey) for display in view.displays],
+        displays=[display_out(display, survey) for display in view.displays],
         label_outputs=[
             LabelOutputOut(label_id=label.id, output=label.output, wall_id=label.wall_id) for label in view.label_outputs
         ],
-        faults=[_fault(fault) for fault in view.faults],
+        faults=[fault_out(fault) for fault in view.faults],
         heartbeat=ClientHeartbeatOut(
             reported_at=None if reading.reported_at is None else reading.reported_at.isoformat(),
             age_seconds=reading.age_seconds,
@@ -120,17 +116,6 @@ def _client(view: ClientView, survey: PlacementSurvey) -> ClientOut:
                 for label in reading.label_outputs
             ],
         ),
-        state=_player_state(view.player),
+        state=player_state_out(view.player),
         settings_url=reading.settings_url,
-    )
-
-
-def _player_state(reading: PlayerReading) -> PlayerStateOut:
-    return PlayerStateOut(
-        state=str(reading.state),
-        since=_instant(reading.since),
-        outputs=[
-            OutputStateOut(kind=str(output.kind), name=output.name, state=str(output.state), connected=output.connected)
-            for output in reading.outputs
-        ],
     )

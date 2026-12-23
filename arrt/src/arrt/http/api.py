@@ -54,17 +54,7 @@ from arrt.http.routes import (
     watches,
     works,
 )
-from arrt.http.routes.acquisitions import _acquisition
-from arrt.http.routes.candidates import _candidate_card, _verdict_notice
-from arrt.http.routes.clients import _player_state
 from arrt.http.routes.common import API_PREFIX, service_error_response
-from arrt.http.routes.health import _failed_fetches, _health, _heresay, _pictures
-from arrt.http.routes.registry import LOOK_AGAIN, _look
-from arrt.http.routes.runs import _spend, _spend_history
-from arrt.http.routes.sources import _source_plugin
-from arrt.http.routes.walls import _display_state, _last_shown, _wall, _wall_wait, _walls
-from arrt.http.routes.watches import _watch
-from arrt.http.routes.works import list_works, set_work_mat
 
 #: The resource modules, each holding the routes of one resource.
 _RESOURCES = (
@@ -227,28 +217,6 @@ def _assembled() -> list[BaseRoute]:
 router = APIRouter(prefix=API_PREFIX)
 router.routes.extend(_assembled())
 
-__all__ = [
-    "LOOK_AGAIN",
-    "_acquisition",
-    "_candidate_card",
-    "_display_state",
-    "_failed_fetches",
-    "_health",
-    "_heresay",
-    "_last_shown",
-    "_look",
-    "_pictures",
-    "_player_state",
-    "_source_plugin",
-    "_spend",
-    "_spend_history",
-    "_verdict_notice",
-    "_wall",
-    "_wall_wait",
-    "_walls",
-    "_watch",
-    "list_works",
-    "router",
-    "service_error_response",
-    "set_work_mat",
-]
+#: What the application reads here: the assembled router, and the error shape it answers a refusal with.
+#: A test that reads a route module's shaping imports it from that module, never through this one.
+__all__ = ["router", "service_error_response"]

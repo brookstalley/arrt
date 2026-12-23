@@ -452,7 +452,7 @@ Panel geometry was briefly listed as a second shared value; it is not, because
 > capabilities flow up" (`re-architecture.md` § What is showing, and how it is
 > shown). The label mode (e-ink panel, caption in the mat, or none) is a wall
 > setting, chosen from what the Player reports. **Still open:** the caption mode,
-> Player work in wave 6+ (#217), which is exactly the "device drawing its label
+> Player work in wave 6+ (brookstalley/arrt-player#55), which is exactly the "device drawing its label
 > into the mat area" the `EPD_MARGIN_PX` note above anticipated.
 >
 > *(Wave 4g, 2026-10-10: built. The server holds no screen geometry. The Player
@@ -628,7 +628,12 @@ empty image tree, and:
   master, since wave 4g)*,
 - it excludes them all *and reports why*, per work,
 - the health panel shows a theme with everything excluded and the reason,
-- re-acquisition refills the tree, and works reappear as they complete.
+- re-acquisition refills the tree, and works reappear as they complete: at
+  start the acquisition queue takes every accepted work whose Original's file or
+  current master's file is missing (`AcquisitionQueue.owe_missing_files`, logging
+  `acquisition.missing_files_queued`), fetches each missing image again from the
+  source its Original came from, and remakes each master. The rows are kept, so
+  if the tree comes back after all, nothing is fetched.
 
 The system self-heals **visibly**. Verifying a restore therefore does not require
 staging gigabytes of imagery — which is exactly what makes the exercise something
@@ -651,10 +656,9 @@ that will actually get run rather than skipped.
 > - **`presentation/` holds one master per work from wave 4b (2026-10-08)**,
 >   excluded from backups like every derived class. At startup every accepted
 >   work with no master *recorded* from its Original by today's rule (cap and
->   quality, `MASTER_RULE`) is queued to have one made. **A recorded master
->   whose file is gone is not found at startup**, since that is a query over rows;
->   it is remade the next time the work is prepared, which is the shape of #180
->   (a restored catalogue does not heal) and is tracked there. **Measured 2026-10-08** over the 46
+>   quality, `MASTER_RULE`) is queued to have one made, and so is every work
+>   whose recorded master's file is gone, which the start finds by looking at
+>   the disk for each row's file. **Measured 2026-10-08** over the 46
 >   originals in the owner's local 2024 tree (574 MB on disk): masters totalled
 >   225 MB, about 4.9 MB a work on average (median 3.3 MB, largest 15.9 MB), 37%
 >   of the originals; one original exceeded the 7,680 px cap. Making each took
@@ -666,27 +670,27 @@ that will actually get run rather than skipped.
 >   render" becomes "no presentation master", and a Player whose cache is empty
 >   re-pulls once the server has regenerated the masters.
 
-> **The backup writer is built, and a restore is not self-healing (2026-10-02,
-> `build-plan-nas.md` Chunk 02).** With `BACKUP_DIR` set, the server takes a
+> **The backup writer is built (2026-10-02, `build-plan-nas.md` Chunk 02), and a
+> restore without the image tree heals.** With `BACKUP_DIR` set, the server takes a
 > generation with `VACUUM INTO` at start (*since 2026-11-19, only when the
 > newest generation is at least `BACKUP_INTERVAL_SECONDS` old; see below*) and
 > then every `BACKUP_INTERVAL_SECONDS` (default daily), checks it with `PRAGMA
 > integrity_check` before naming it, keeps the newest `BACKUP_KEEP` (default
 > 14), and writes `backup-status.json` beside the catalogue only when all of that
 > succeeded, which is what the health panel's age reads. Each pass logs
-> `backup.completed` or `backup.failed`. **What a restore does, measured:** the
-> walk-through above ("excludes them all and reports why", "re-acquisition
-> refills the tree") is not what the code does today. Readiness checks a
-> render's row, not its file, so a catalogue restored without its image tree
-> publishes works whose renders are missing; and nothing re-fetches a master
-> whose row survives its file. So a restore is **the catalogue plus the image
-> tree**: the newest generation from `BACKUP_DIR` as `catalogue.sqlite`, and
-> `raw/`, `ready/` and `thumbs/` from the art root's own snapshot. Making the
-> partial restore self-heal is backlog. *(Wave 4g, 2026-10-10: readiness rests on
-> the presentation master now and reads its file, so a master whose file is
-> missing is refused by name (`no_rendition`) rather than published. The tree to
-> restore is `raw/`, `presentation/` and `thumbs/`; nothing writes `ready/` any
-> more.)* The exercise:
+> `backup.completed` or `backup.failed`. **What a restore does:** the
+> walk-through above is what the code does. Readiness reads each master's file,
+> so a work whose master is missing is refused by name (`no_rendition`) rather
+> than published, and the start queues every work whose Original or master file
+> is missing, fetches the image again and remakes the master
+> (`arrt/tests/system/test_restore.py`, the restore without its image tree). So a
+> restore is **the catalogue plus, when the snapshot has it, the image tree**:
+> the newest generation from `BACKUP_DIR` as `catalogue.sqlite`, and `raw/`,
+> `presentation/` and `thumbs/` from the art root's own snapshot. Without the
+> tree it heals, at the cost of downloading every image again from its museum,
+> one work at a time, and of the walls showing only what has healed so far; a
+> work whose museum no longer serves its image stays off, under its failure's
+> cause on Activity › Queue. The exercise:
 >
 >     # into a scratch art root, never the live one
 >     mkdir -p /tmp/restore && cp "$(ls -1 "$BACKUP_DIR"/catalogue-*Z.sqlite | tail -1)" /tmp/restore/catalogue.sqlite
@@ -842,7 +846,7 @@ that will actually get run rather than skipped.
 | Rollback | **The previous image alone, when the rollback crosses no change to the catalogue's shape** (2026-11-19): point the server's container at the image it ran before (`arrt:<commit>`, as `deploy/README.md` § The server on the NAS builds it; the compose file that names it is in the operator's homelab repository) and recreate the container. A release that carries the `catalogue_opened` record opens a file recorded at its own catalogue shape generation or a lower one, whatever release last opened it (§ Backup and Restore, the note on that record). **Across a raised generation it is a restore**: the older release refuses the file by name, changing nothing, and names the copies beside it that it opens (the `pre-migration-*Z.sqlite` the newer release's first start wrote, and any backup generation from before that start), or says there are none. Restore one by the numbered steps in § Backup and Restore, which `deploy/README.md` § The way back across such a migration gives too: they remove the journal before the copy goes in, without which the restore is silently undone. Then start the previous image. **A release from before the record (v0.11.0 and older) checks nothing**: it opens a file a newer release migrated without a word, so a rollback to one across a migration restores the copy first, every time. *(Until 2026-11-19 this row said `git checkout` the previous commit, restore, and restart both planes: a checkout is not how a container is rolled back, and its restore had no journal step. Until 2026-08-12 it was `git checkout` plus two restarts, which stopped being true the first time the schema dropped something.)* |
 | Restart one plane | Safe at any time, in either order. The other is unaffected by design |
 | **Cut a release** *(steps added in audit wave 2b, 2026-11-20)* | Two steps the tests hold, beside the release tooling's own: **(1) in the release's own commit**, add its tag to `RELEASES` in `arrt/tools/old_catalogue.py` and run `uv run python tools/old_catalogue.py` from `arrt/` in a checkout with the tags fetched; it makes the newest release from `HEAD`, since its tag does not exist yet, and writes its dump and its row in `arrt/tests/fixtures/catalogues/releases.json` (`tests/preferences/test_catalogue_release_dumps.py` is red until the row is there, Chunk 49). **(2) after a contract tag is cut**, `python3 contract/tools/freeze_release.py <version>` writes its frozen copy, `contract/released/<version>/` (`player-contract.md` § The package, Chunk 59); the next plan's first commit carries it. |
-| Add disk headroom | **`tile-cache/` reclaims itself since 2026-08-03** and is no longer an operator chore: tiles are cached under the id of the source being fetched, and that directory is removed the moment the work holds a complete image. What survives a pass is exactly the tiles of a **partial** fetch, which is the one case they are worth their disk — they are what lets `art_catalogue(action='retry_acquisition')` finish the image without re-downloading what already arrived. So a `tile-cache/` that is large is a report that works are sitting partially fetched, and the remedy is to retry them rather than to delete the directory; deleting it is safe and costs those retries their head start. `temp/` belongs to the 2024 modules and is still pruned by hand until they are retired. **`api-cache/` needs no rule: the curation plane never creates one** — phase 2 asks museums over HTTP with no on-disk cache, and the directory exists only in the 2024 `config.py`. **`pictures/` is never reclaimed, by norm** (`data-model.md` § Direction, 2026-10-06): every picture fetched from outside is kept, two files each, and the store has no ceiling. Its files and bytes are on the health panel, counted at most ten minutes ago, so its growth is a figure to watch rather than a chore. **`previews/` is debris since the same day**: the startup import moves every file a row names into the store, logging `pictures.imported` with its counts; once that line reports `done`, `rm -rf previews/` loses nothing, including files no row ever named (#62). It matters here because § Risks opens with the SD card as the top operational risk |
+| Add disk headroom | **`tile-cache/` reclaims itself** and is no operator chore. Tiles are cached under the id of the source being fetched; that directory is removed the moment the work holds a complete image, and the whole cache is swept at every start and after every pass of the acquisition queue (`AcquisitionQueue.sweep_tile_cache`, logging `acquisition.tile_cache_swept` with what it kept and removed, in directories and bytes). A sweep keeps a source's tiles only while they could still be used: the queue will fetch from that source again on its own (a work holding no image, or one a Retry named that source for, which the queue has not given up on or settled), or the work's partial image came from it, which a Retry can finish. It removes the rest: tiles of a source no accepted work has (rejected, archived, deleted), of a work that holds its complete image (its other sources' too), and of a work the queue gave up on or settled. And it removes **anything unchanged for seven days**, kept or not (`TILE_CACHE_MAX_AGE`), which outlasts the retry schedule (an hour, a day, three days): a Retry after that downloads the whole image again. So `tile-cache/` holds at most a week of fetches still in progress; a large one means many works are failing part-way through, and the Activity screen's Queue says why. Deleting it by hand is safe and costs those retries their head start. `temp/` belongs to the 2024 modules and is still pruned by hand until they are retired. **`api-cache/` needs no rule: the curation plane never creates one** — phase 2 asks museums over HTTP with no on-disk cache, and the directory exists only in the 2024 `config.py`. **`pictures/` is never reclaimed, by norm** (`data-model.md` § Direction, 2026-10-06): every picture fetched from outside is kept, two files each, and the store has no ceiling. Its files and bytes are on the health panel, counted at most ten minutes ago, so its growth is a figure to watch rather than a chore. **`previews/` is debris since the same day**: the startup import moves every file a row names into the store, logging `pictures.imported` with its counts; once that line reports `done`, `rm -rf previews/` loses nothing, including files no row ever named (#62). It matters here because § Risks opens with the SD card as the top operational risk |
 | **Verify the spend ceiling** | In the OpenRouter console, confirm the key in `OPENROUTER_API_KEY` still carries a **USD 20 credit limit with a monthly reset**. **This setting is the entire cap** — nothing in this repository enforces one, by ratified decision, because an application-side meter that fails open is indistinguishable from one that works. A key whose limit was cleared, or a key swapped for an uncapped one, looks identical on every surface the product exposes right up to the bill. `cd arrt && uv run pytest -m live_api` asserts it mechanically (`test_the_key_reports_a_monthly_ceiling`) and costs a few cents to run |
 | Bound the journal | On the Pi, install `arrt-player:deploy/journald.conf.d/10-bound-the-journal.conf` and restart `systemd-journald`. **`SystemMaxUse=` alone is not enough** — Raspberry Pi OS ships `Storage=volatile`, so the journal is in RAM and `RuntimeMaxUse=` is the directive that binds; the drop-in sets both. Verify with journald's own `Journal ... max` startup line, not `systemd-analyze cat-config`, which only proves the file parses — see § Risks |
 | **Decide on a TV firmware update** | Auto-update is **off** (2026-08-04) and the set is held at 1310 with 1400 offered. Nothing arrives on its own, so this recurs whenever there is a reason to update. Default answer is stay: the update is one-way and every measured fact about this set is firmware-scoped. If one is ever taken, re-run `arrt-player:tools/tv_api_check.py --image <a 4K composite>` (`uv run python tools/tv_api_check.py` in an arrt-player checkout) — it is what says which behaviours moved |

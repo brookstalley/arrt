@@ -25,8 +25,8 @@ plugin that faulted once Arrt next loads its plugins, since asking the same
 plugin again cannot help; a page that shows no image or is gone (`none_held`,
 `link_gone`) not at all, until a Retry or until the work's Wikidata item is
 another; and every other failure, those recorded before outcomes were included,
-after an hour, a day and three days, giving up after the fourth in a row until
-someone asks again (`retry`). The schedule counts only its own failures: one
+on the schedule `RETRY_AFTER` holds, giving up after `GIVE_UP_AFTER` in a row
+until someone asks again (`retry`). The schedule counts only its own failures: one
 under another rule starts its count again (`_record_failure`). A preparation that failed after a good fetch is
 retried by preparing alone: the image is held, and fetching it again would cost
 a museum a gigapixel to repeat what already worked.
@@ -61,17 +61,24 @@ from typing import Final, Protocol
 
 from arrt import atomic
 from arrt import clock as ambient
+from arrt.library.acquisition.dezoomify import TileCacheSweep
 from arrt.library.acquisition.master import MASTER_RULE
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR, below_the_floor
 from arrt.library.acquisition.palette import PALETTE_RULE
 from arrt.library.acquisition.preparation import PreparationResult
-from arrt.library.acquisition.service import DEPLOYMENT_FAULTS, AcquisitionOutcome, AcquisitionResult, remedy_for
+from arrt.library.acquisition.service import (
+    DEPLOYMENT_FAULTS,
+    AcquisitionOutcome,
+    AcquisitionResult,
+    SourceRefused,
+    remedy_for,
+)
 from arrt.library.services.catalogue import CatalogueService
 from arrt.library.sources.loading import NotAskedThisPass, StillAsking, one_pass
 from arrt.library.sources.names import museum_name
 from arrt.persistence.catalogue import CatalogueStore, WorkToAcquire
 from arrt.persistence.errors import StorageFault
-from arrt.persistence.records import ArtworkStatus, FetchOutcome, QueuedAcquisition
+from arrt.persistence.records import ArtworkStatus, FailureKind, FetchOutcome, QueuedAcquisition
 from arrt.services.errors import ServiceError
 
 log = logging.getLogger(__name__)
@@ -151,6 +158,97 @@ if _unworded := {
     raise RuntimeError(f"Fetch outcomes with no cause to list their works under: {', '.join(sorted(_unworded))}.")
 
 
+#: What a group of works is listed under when each failed on the schedule for one
+#: kind of reason (`FailureKind`) at one plugin, in words naming no work, whatever
+#: per-work detail each one's own sentence carries (an address, a size, an
+#: exception's words). `{source}` is the plugin's museum, or "its source" for a
+#: fetch no plugin read. Every kind has words, checked at import below. Each
+#: sentence is followed by when the group is tried again (`SCHEDULE_WORDS`).
+KIND_CAUSES: Final[Mapping[FailureKind, str]] = {
+    FailureKind.UNREACHABLE: "The image could not be downloaded from {source}: the connection failed, stalled or was cut off.",
+    FailureKind.HTTP_REFUSED: "The request for the image was refused by {source} (an HTTP refusal, such as 403 or 429).",
+    FailureKind.HTTP_MISSING: "The image's address at {source} answered that nothing is there (HTTP 404 or 410).",
+    FailureKind.HTTP_SERVER: "The server at {source} failed while sending the image (an HTTP 5xx error).",
+    FailureKind.TOO_LARGE: (
+        "The image from {source} is larger than this server keeps: too many bytes, or too many pixels to reduce."
+    ),
+    FailureKind.EMPTY: "The download from {source} arrived empty.",
+    FailureKind.UNREADABLE: "What arrived from {source} is not an image this server can read.",
+    FailureKind.URL_REFUSED: (
+        "The image's address at {source} was refused before anything was fetched: it is not a public web address."
+    ),
+    FailureKind.REDIRECT_REFUSED: (
+        "The image's address at {source} redirected in a way this server does not follow: too many times in a row, "
+        "or to no address."
+    ),
+    FailureKind.NOT_WRITTEN: (
+        "The image from {source} could not be written to this server's art folder: the fault is this server's disk "
+        "or folder, not the source."
+    ),
+    FailureKind.TILES_FAILED: "The tiles of the image at {source} could not be assembled into a picture.",
+    FailureKind.TIMED_OUT: "Fetching the image's tiles from {source} did not finish in the time allowed.",
+    FailureKind.NO_FETCH_PATH: "The work's source names a way of fetching that this server does not have.",
+    FailureKind.NO_SOURCE: "The work has no source to fetch its image from, or the one named is not the work's.",
+    FailureKind.NO_PRIMARY: "The work has several sources and none is the one to fetch from; name one with Retry.",
+    FailureKind.NOT_PREPARED: "The image was fetched, and preparing it for the walls failed.",
+    FailureKind.UNEXPECTED: (
+        "Something this server did not expect went wrong while fetching or preparing the work; the journal has the details."
+    ),
+}
+
+#: The units a wait of the schedule is said in, largest first, each with its one.
+_WAIT_UNITS: Final[tuple[tuple[timedelta, str, str], ...]] = (
+    (timedelta(days=1), "day", "a day"),
+    (timedelta(hours=1), "hour", "an hour"),
+    (timedelta(minutes=1), "minute", "a minute"),
+)
+
+#: Counts said in words; a larger one is said in figures.
+_COUNT_WORDS: Final[tuple[str, ...]] = (
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+)
+
+
+def _a_wait(wait: timedelta) -> str:
+    """One wait in words, in the largest unit it is a whole number of: "an hour", "three days", "36 hours"."""
+    for unit, name, one in _WAIT_UNITS:
+        count, rest = divmod(wait, unit)
+        if count and not rest:
+            if count == 1:
+                return one
+            said = _COUNT_WORDS[count - 2] if count - 2 < len(_COUNT_WORDS) else str(count)
+            return f"{said} {name}s"
+    raise ValueError(f"A wait of {wait} is no whole number of minutes, so it has no words.")
+
+
+def schedule_words(retry_after: Sequence[timedelta]) -> str:
+    """What a group on the schedule is told of when it is tried again: each wait of `retry_after`, then the Retry it waits for."""
+    waits = [_a_wait(wait) for wait in retry_after]
+    listed = f"{', '.join(waits[:-1])} and {waits[-1]}" if len(waits) > 1 else "".join(waits)
+    return f"It is tried again after {listed}, then waits for a Retry."
+
+
+#: When a group listed by its kind is tried again: every kind is the schedule's,
+#: so it is said from the schedule the queue follows.
+SCHEDULE_WORDS: Final[str] = schedule_words(RETRY_AFTER)
+
+#: What `{source}` reads when no plugin read the source.
+_NO_PLUGIN_SOURCE: Final[str] = "its source"
+
+if _unworded_kinds := set(FailureKind) - set(KIND_CAUSES):
+    raise RuntimeError(f"Failure kinds with no cause to list their works under: {', '.join(sorted(_unworded_kinds))}.")
+
+
 def retry_rule(queued: QueuedAcquisition) -> RetryRule:
     """When this failed work is tried again: its outcome's rule, or the schedule for a failure with none.
 
@@ -204,9 +302,13 @@ _SHUTDOWN_JOIN_SECONDS: Final[float] = 5.0
 
 
 class Acquirer(Protocol):
-    """What the queue needs of acquisition: `AcquisitionService.acquire`."""
+    """What the queue needs of acquisition: `AcquisitionService.acquire`, its tile cache's sweep, and its art tree's files."""
 
     def acquire(self, artwork_id: str, *, source_id: str | None = None) -> AcquisitionResult: ...
+
+    def sweep_tile_cache(self, *, keep: Callable[[str], bool], now: datetime) -> TileCacheSweep: ...
+
+    def on_disk(self, relative_path: str) -> bool: ...
 
 
 class Preparer(Protocol):
@@ -255,6 +357,8 @@ class AcquisitionState:
     plugin: str | None = None
     #: When the last failure was recorded; null when not recorded.
     failed_at: datetime | None = None
+    #: What kind of failure the last one was, when it was the schedule's (`FailureKind`).
+    failure_kind: FailureKind | None = None
 
     @property
     def remedy(self) -> str | None:
@@ -339,13 +443,18 @@ class FailureCause:
     The reason is `cause`, in words naming no work. A group whose fetches said
     one classified thing at one plugin carries both (`outcome`, `plugin`), and
     its words are that outcome's (`OUTCOME_CAUSES`), so the same cause worded
-    two ways by two holders is one group. Any other group has neither.
+    two ways by two holders is one group. A group whose works failed on the
+    schedule for one kind of reason at one plugin carries that kind and the
+    plugin, if one read the source (`kind`, `plugin`), and its words are the
+    kind's (`KIND_CAUSES`). Any other group, a failure recorded before kinds
+    were, has none of them and is grouped by its own words.
     """
 
     cause: str
     entries: Sequence[QueueEntry]
     outcome: FetchOutcome | None = None
     plugin: str | None = None
+    kind: FailureKind | None = None
 
     @property
     def failed(self) -> int:
@@ -545,10 +654,10 @@ class AcquisitionQueue:
         and every work whose master was made by a rule since changed.
         `prepare` makes the master and keeps a mat the work may keep, so a work
         with one gets its master and nothing else; no mat is chosen and nothing
-        is spent. A recorded master whose file is gone is not found here,
-        as no recorded file's absence is by a query, and `prepare` remakes it the
-        next time it runs for the work. A work the queue already holds a row for
-        is left as it is, so this never resets a failure count.
+        is spent. A recorded master whose file is gone is not found here, since
+        no query sees a file's absence: `owe_missing_files` looks at the disk for
+        it. A work the queue already holds a row for is left as it is, so this
+        never resets a failure count.
         """
         queued = 0
         with self._state_lock:
@@ -589,6 +698,97 @@ class AcquisitionQueue:
         if queued:
             self.nudge()
         return queued
+
+    def owe_missing_files(self) -> int:
+        """Queue every accepted work whose Original's or current master's file is missing from disk. Returns how many.
+
+        Run at startup, so a catalogue restored without its image tree heals
+        rather than leaving every work off every wall: a missing Original is
+        fetched again from its source (`_attempt`), and a missing master is
+        made again by `prepare`. The rows are kept: the size and hash they hold
+        stand until a new image replaces them, and if the tree comes back the
+        work needs nothing. A work the queue already holds a row for is left as
+        it is, so this never resets a failure count; its next attempt finds
+        the file gone the same way. One stat per file, a few thousand at most.
+        """
+        originals = masters = 0
+        with self._state_lock:
+            for held in self._store.files_of_accepted_works(MASTER_RULE):
+                original_gone = not self._acquisition.on_disk(held.original_path)
+                master_gone = held.master_path is not None and not self._acquisition.on_disk(held.master_path)
+                if not (original_gone or master_gone):
+                    continue
+                if self._store.get_queued_acquisition(held.artwork_id) is not None:
+                    continue
+                self._store.set_queued_acquisition(QueuedAcquisition(artwork_id=held.artwork_id))
+                if original_gone:
+                    originals += 1
+                else:
+                    masters += 1
+        log.info(
+            "%d works queued to fetch their missing original, and %d to make their missing master",
+            originals,
+            masters,
+            extra={"event": "acquisition.missing_files_queued", "originals": originals, "masters": masters},
+        )
+        if originals or masters:
+            self.nudge()
+        return originals + masters
+
+    def sweep_tile_cache(self) -> TileCacheSweep:
+        """Remove the cached tiles of every source this queue will not fetch from again on its own. Returns the tally.
+
+        Tiles are worth their disk only while a fetch could resume from them.
+        Kept: the tiles of each source an automatic retry will fetch from (a
+        work holding no image, or one a Retry named a source for, that the
+        queue has not given up on or settled), and of the source a work's
+        partial image came from, which a curator's Retry can finish. Removed:
+        a source no accepted work has (rejected, archived, or gone), a work
+        holding its complete image (the other sources' too), and a work the
+        queue gave up on or settled, whose next fetch waits on a person. And
+        anything unchanged for a week, kept or not (`TILE_CACHE_MAX_AGE`),
+        which outlasts the schedule's last retry: a Retry after that pays a
+        whole download.
+
+        Every source of a work due a fetch is kept, not only the one the fetch
+        will choose, so this never restates which source that is
+        (`AcquisitionService._select_source`); a source not chosen has tiles
+        only if it was fetched from before, and the week removes them.
+
+        Run at startup and after each pass, both on the thread that fetches or
+        before it starts, so no fetch is writing tiles while they are judged.
+        """
+        now = self._clock()
+        with self._store.reading():
+            fetching = {
+                work.artwork_id: None if work.queued is None else work.queued.source_id
+                for work in self._store.works_to_acquire()
+                if (not work.holds_original or (work.queued is not None and work.queued.source_id is not None))
+                and self._wait(work.queued, now, work.wikidata_qid) is not _Wait.GIVEN_UP
+            }
+            sources = self._store.sources_of_accepted_works()
+        keep = {
+            source.source_id
+            for source in sources
+            if source.holds_partial or (source.artwork_id in fetching and fetching[source.artwork_id] in (None, source.source_id))
+        }
+        swept = self._acquisition.sweep_tile_cache(keep=keep.__contains__, now=now)
+        log.info(
+            "the tile cache kept %d sources' tiles (%d bytes) and removed %d (%d bytes)",
+            swept.kept,
+            swept.kept_bytes,
+            swept.removed,
+            swept.removed_bytes,
+            extra={
+                "event": "acquisition.tile_cache_swept",
+                "kept": swept.kept,
+                "kept_bytes": swept.kept_bytes,
+                "removed": swept.removed,
+                "removed_bytes": swept.removed_bytes,
+                "unremovable": swept.unremovable,
+            },
+        )
+        return swept
 
     def owe_mats_over_the_floor(self) -> int:
         """Queue a preparation for every prepared work with no mat it may keep. Returns how many.
@@ -854,19 +1054,16 @@ class AcquisitionQueue:
                 self._front.remove(artwork_id)
         try:
             try:
-                if not work.holds_original or entry.source_id is not None:
-                    failure = self._fetch(entry)
-                    if failure is not None:
-                        return self._record_failure(entry, *failure)
-                    if entry.source_id is not None:
-                        # Fetched from the source that was named, so the next attempt,
-                        # if preparation fails, must not fetch again.
-                        entry = replace(entry, source_id=None)
-                        self._store.set_queued_acquisition(entry)
+                entry, failure = self._fetch_if_owed(work, entry)
+                if failure is not None:
+                    detail, outcome, plugin, kind = failure
+                    return self._record_failure(entry, detail, outcome, plugin, kind=kind)
                 try:
                     self._preparation.prepare(artwork_id)
                 except ServiceError as exc:
-                    return self._record_failure(entry, f"the image was fetched but could not be prepared: {exc}")
+                    return self._record_failure(
+                        entry, f"the image was fetched but could not be prepared: {exc}", kind=FailureKind.NOT_PREPARED
+                    )
             # What the pass decides rather than this work: a pause, and a pass that
             # held the work's plugin back (`run` leaves that work exactly as it was).
             except _Paused, NotAskedThisPass:
@@ -900,15 +1097,48 @@ class AcquisitionQueue:
                     artwork_id,
                     extra={"event": "acquisition.queue_unexpected", "artwork_id": artwork_id},
                 )
-                return self._record_failure(entry, f"an unexpected error: {type(exc).__name__}: {exc}")
+                return self._record_failure(
+                    entry, f"an unexpected error: {type(exc).__name__}: {exc}", kind=FailureKind.UNEXPECTED
+                )
             self._store.remove_queued_acquisition(artwork_id)
             return _Outcome.DONE
         finally:
             with self._state_lock:
                 self._fetching = None
 
-    def _fetch(self, entry: QueuedAcquisition) -> tuple[str, FetchOutcome | None, str | None] | None:
-        """Fetch the work's image; why it failed, what the fetch said and which plugin said it, or None once it holds one."""
+    def _fetch_if_owed(
+        self, work: WorkToAcquire, entry: QueuedAcquisition
+    ) -> tuple[QueuedAcquisition, tuple[str, FetchOutcome | None, str | None, FailureKind | None] | None]:
+        """Fetch the work's image when this attempt owes one; the row as it stands after, and why the fetch failed if it did.
+
+        Owed when the work holds no image, when a Retry named a source, and
+        when the Original's row outlived its file (a restore without the image
+        tree, a tree deleted by hand): preparation cannot start from a file
+        that is not there. That one is fetched from the source the Original
+        came from, and its row is kept, so its size and hash stand until the
+        new image replaces them.
+        """
+        if not work.holds_original or entry.source_id is not None:
+            failure = self._fetch(entry)
+            if failure is None and entry.source_id is not None:
+                # Fetched from the source that was named, so the next attempt,
+                # if preparation fails, must not fetch again.
+                entry = replace(entry, source_id=None)
+                self._store.set_queued_acquisition(entry)
+            return entry, failure
+        if (refetch_from := self._source_of_a_missing_original(work.artwork_id)) is not None:
+            return entry, self._fetch(replace(entry, source_id=refetch_from))
+        return entry, None
+
+    def _source_of_a_missing_original(self, artwork_id: str) -> str | None:
+        """The source a work's Original came from, when the row names a file that is not on disk; None otherwise."""
+        original = self._store.get_original(artwork_id)
+        if original is None or self._acquisition.on_disk(original.relative_path):
+            return None
+        return original.source_id
+
+    def _fetch(self, entry: QueuedAcquisition) -> tuple[str, FetchOutcome | None, str | None, FailureKind | None] | None:
+        """Fetch the work's image; why it failed, what the fetch said, which plugin said it and its kind, or None once held."""
         try:
             result = self._acquisition.acquire(entry.artwork_id, source_id=entry.source_id)
         except DEPLOYMENT_FAULTS as exc:
@@ -918,16 +1148,23 @@ class AcquisitionQueue:
         except ServiceError as exc:
             # A refusal about this work — no source, several and none primary, a
             # named source that went away — which a curator can act on. No
-            # fetch was made, so nothing classifies it: the schedule's.
-            return str(exc), None, None
+            # fetch was made, so no outcome classifies it: the schedule's, under
+            # the refusal's kind when it names one.
+            return str(exc), None, None, exc.kind if isinstance(exc, SourceRefused) else None
         if result.outcome is AcquisitionOutcome.FAILED:
-            return result.detail, result.fetch_outcome, result.plugin
+            return result.detail, result.fetch_outcome, result.plugin, result.failure_kind
         # Acquired, partial, or kept-held: every one leaves the work holding an
         # image, and a partial is one the owner chose to show rather than retry.
         return None
 
     def _record_failure(
-        self, entry: QueuedAcquisition, detail: str, outcome: FetchOutcome | None = None, plugin: str | None = None
+        self,
+        entry: QueuedAcquisition,
+        detail: str,
+        outcome: FetchOutcome | None = None,
+        plugin: str | None = None,
+        *,
+        kind: FailureKind | None = None,
     ) -> _Outcome:
         """Count one failure against the work, and say when it is tried again, by its outcome's rule.
 
@@ -945,10 +1182,23 @@ class AcquisitionQueue:
         none is rewritten; one it already gave up on by a count so inflated
         stays given up until a Retry, since nothing recorded tells it apart. The
         cost: failures that alternate between a rule that never gives up and
-        the schedule are never given up, each scheduled one retried after an hour.
+        the schedule are never given up, each scheduled one retried after the
+        schedule's first wait (`RETRY_AFTER[0]`).
         """
         now = self._clock()
-        failed = replace(entry, detail=detail, outcome=outcome, plugin=plugin, failed_at=now, settled_qid=None)
+        # The kind only beside an outcome the schedule retries: a classified
+        # outcome is its own group, and a kind beside it would be a second
+        # grouping that could disagree with the first.
+        scheduled = outcome is None or RETRY_RULES[outcome] is RetryRule.SCHEDULE
+        failed = replace(
+            entry,
+            detail=detail,
+            outcome=outcome,
+            plugin=plugin,
+            failed_at=now,
+            settled_qid=None,
+            failure_kind=kind if scheduled else None,
+        )
         under_another_rule = entry.failures > 0 and retry_rule(entry) is not retry_rule(replace(failed, failures=1))
         failures = 1 if under_another_rule else entry.failures + 1
         failed = replace(failed, failures=failures)
@@ -976,6 +1226,7 @@ class AcquisitionQueue:
                     "artwork_id": entry.artwork_id,
                     "failures": failures,
                     "outcome": said,
+                    "failure_kind": None if failed.failure_kind is None else str(failed.failure_kind),
                     "rule": str(rule),
                 },
             )
@@ -992,6 +1243,7 @@ class AcquisitionQueue:
                 "artwork_id": entry.artwork_id,
                 "failures": failures,
                 "outcome": said,
+                "failure_kind": None if failed.failure_kind is None else str(failed.failure_kind),
                 "rule": str(rule),
             },
         )
@@ -1164,14 +1416,19 @@ def _entry(title: str, state: AcquisitionState, museum_of: Callable[[str], str])
 
     A classified fetch's cause is its outcome's words at its plugin
     (`OUTCOME_CAUSES`), whatever the holder's own words were, so one cause is
-    one group however each holder phrased it. The plugin's museum is
-    `museum_of`'s: the queue's own (`AcquisitionQueue._museum_of`).
+    one group however each holder phrased it; a scheduled failure's is its
+    kind's words at its plugin (`KIND_CAUSES`); a failure recorded before kinds
+    were keeps its own words, with the work's name taken out. The plugin's
+    museum is `museum_of`'s: the queue's own (`AcquisitionQueue._museum_of`).
     """
     artwork_id = state.artwork_id
     cause = None
     if state.phase in (AcquisitionPhase.FAILED, AcquisitionPhase.GAVE_UP):
         if state.outcome is not None and state.outcome in OUTCOME_CAUSES:
             cause = OUTCOME_CAUSES[state.outcome].format(museum=museum_of(state.plugin or "unnamed"))
+        elif state.failure_kind is not None:
+            source = _NO_PLUGIN_SOURCE if state.plugin is None else museum_of(state.plugin)
+            cause = f"{KIND_CAUSES[state.failure_kind].format(source=source)} {SCHEDULE_WORDS}"
         else:
             cause = _unnamed(state.detail, artwork_id, title) if state.detail else _NO_REASON
     detail = None if state.detail is None else _named(state.detail, artwork_id, title)
@@ -1183,6 +1440,8 @@ def _group(cause: str, entries: tuple[QueueEntry, ...]) -> FailureCause:
     first = entries[0].state
     if first.outcome is not None and first.outcome in OUTCOME_CAUSES:
         return FailureCause(cause=cause, entries=entries, outcome=first.outcome, plugin=first.plugin)
+    if first.failure_kind is not None:
+        return FailureCause(cause=cause, entries=entries, plugin=first.plugin, kind=first.failure_kind)
     return FailureCause(cause=cause, entries=entries)
 
 
@@ -1224,6 +1483,7 @@ def _state(
             outcome=queued.outcome,
             plugin=queued.plugin,
             failed_at=queued.failed_at,
+            failure_kind=queued.failure_kind,
         )
         if wait is _Wait.GIVEN_UP:
             return replace(failed, phase=AcquisitionPhase.GAVE_UP)
@@ -1257,6 +1517,19 @@ def run_acquisition_queue(
                 "an acquisition queue pass failed; it pauses and tries again", extra={"event": "acquisition.queue_error"}
             )
             queue.note_error(exc)
+        # After the pass, on this thread, so no fetch writes tiles while they are
+        # judged. Its own catch: a sweep that fails costs disk, not fetches, so
+        # it is logged and the queue goes on unpaused.
+        if not stop.is_set():
+            try:
+                queue.sweep_tile_cache()
+            except (
+                Exception
+            ):  # prawduct:allow prawduct/broad-except -- a sweep that raised would end the loop, and every fetch with it
+                log.exception(
+                    "the tile cache could not be swept; it is swept again after the next pass",
+                    extra={"event": "acquisition.tile_cache_sweep_failed"},
+                )
         after_pass()
         # Its own catch, because waiting reads the store too (when is the next
         # retry due?), and a read that fails here would otherwise end the thread
@@ -1300,11 +1573,13 @@ __all__ = [
     "ACQUISITION_QUEUE_THREAD_NAME",
     "GIVE_UP_AFTER",
     "IDLE_SECONDS",
+    "KIND_CAUSES",
     "NOT_ASKED_RECHECK_SECONDS",
     "OUTCOME_CAUSES",
     "PAUSED_RETRY_SECONDS",
     "RETRY_AFTER",
     "RETRY_RULES",
+    "SCHEDULE_WORDS",
     "AcquisitionPhase",
     "AcquisitionQueue",
     "AcquisitionState",
@@ -1317,5 +1592,6 @@ __all__ = [
     "RetryRule",
     "failure_instant",
     "retry_rule",
+    "schedule_words",
     "start_acquisition_queue",
 ]

@@ -121,7 +121,11 @@ authorisation, no TLS termination, and no rate limiting.
 > reads "anyone on the house's LAN". The worst case of a LAN client spending
 > model credit is bounded by the provider's $20/month cap
 > (`nonfunctional-requirements.md`). A login, and Tailscale for reaching it from
-> away, are backlog, not decided against.
+> away, are not decided against and are not planned: no item tracks them (#187 was
+> closed on 2026-12-22). Reaching the server from away through an overlay network
+> needs only a name in `CURATION_ALLOWED_HOSTS` here; the overlay is set up outside
+> Arrt. A server reachable from the public internet is the re-derivation § Trust
+> Boundary requires, not a login added to this model.
 
 This is a recorded decision, not an omission
 (`technical_decisions.integrations`, 2026-07-19). For a single-principal household
@@ -888,9 +892,14 @@ one, which has the access above, they are not:
   page as text (§ Direction), and the model under § Prompt Injection's bounds,
   the same as a museum's.
 - **Arrt fetches every locator a reader returns**, after bound 2 on the URL in
-  the locator (§ The fetch trigger fired). The Art Institute's reader also checks
-  that its advertised IIIF base is the museum's own host, and that check is the
-  plugin's. The Met's reader returns an image only on `images.metmuseum.org`,
+  the locator (§ The fetch trigger fired). Every built-in's finder reads its
+  previews through the interface's `read_preview` (1.9), which asks the plugin's
+  own host predicate before any request, follows no redirect and refuses a body
+  past `preview_max_bytes`; the hosts below are each plugin's predicate. The Art
+  Institute's reader also checks that its advertised IIIF base is the museum's
+  own host, and its finder reads previews only under that host; both checks are
+  the plugin's. Commons' finder reads previews only on `upload.wikimedia.org` and
+  `thumb.wikimedia.org`, also the plugin's check. The Met's reader returns an image only on `images.metmuseum.org`,
   and its finder reads image heads and previews only there, also the plugin's
   checks. SMK's reader returns an image only from `api.smk.dk`'s download and
   thumbnail paths, and its finder reads previews only from `iip-thumb.smk.dk`

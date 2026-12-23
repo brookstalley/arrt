@@ -29,7 +29,7 @@ from PIL import Image
 from arrt import clock as ambient
 from arrt.app import create_app
 from arrt.library.acquisition.color import parse_hex, rgb_to_lab
-from arrt.library.acquisition.dezoomify import DezoomifyUnavailable
+from arrt.library.acquisition.dezoomify import TILE_CACHE_MAX_AGE, DezoomifyUnavailable, TileCacheSweep
 from arrt.library.acquisition.master import MASTER_RULE
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR
 from arrt.library.acquisition.palette import PALETTE_RULE
@@ -38,14 +38,18 @@ from arrt.library.acquisition.queue import (
     ACQUISITION_QUEUE_THREAD_NAME,
     GIVE_UP_AFTER,
     IDLE_SECONDS,
+    KIND_CAUSES,
     NOT_ASKED_RECHECK_SECONDS,
     OUTCOME_CAUSES,
     PAUSED_RETRY_SECONDS,
+    RETRY_AFTER,
     RETRY_RULES,
+    SCHEDULE_WORDS,
     AcquisitionPhase,
     AcquisitionQueue,
     RetryRule,
     run_acquisition_queue,
+    schedule_words,
     start_acquisition_queue,
 )
 from arrt.library.acquisition.service import AcquisitionOutcome, AcquisitionResult
@@ -59,6 +63,7 @@ from arrt.persistence.discovery_records import Verdict
 from arrt.persistence.errors import StorageFault
 from arrt.persistence.records import (
     AcquisitionMethod,
+    FailureKind,
     FetchOutcome,
     FetchStatus,
     MatColor,
@@ -133,9 +138,7 @@ def open_stream():
 
 def _accept_a_direct_work(discovery, run, title="The Persistence of Memory"):
     """Propose, find one directly fetchable image, and accept: what a curator's Accept does."""
-    work = discovery.propose_work(
-        run_id=run.id, proposed_title=title, rationale="The intent asked for it.", work_dedup_key=title.lower()
-    )
+    work = discovery.propose_work(run_id=run.id, proposed_title=title, rationale="The intent asked for it.")
     discovery.record_image(
         candidate_work_id=work.id,
         url=f"https://gallery.example.com/{title.replace(' ', '-').lower()}.jpg",
@@ -339,6 +342,11 @@ class FakeAcquisition:
     gate: threading.Event | None = None
     in_flight: int = 0
     most_in_flight: int = 0
+    #: Each sweep of the tile cache asked for: the `keep` it was given, and when.
+    sweeps: list = field(default_factory=list)
+    sweep_raises: Exception | None = None
+    #: The files, relative to the art root, the stand-in says are not on disk; every other one is.
+    missing: set = field(default_factory=set)
 
     def acquire(self, artwork_id, *, source_id=None):
         self.calls.append((artwork_id, source_id))
@@ -352,8 +360,11 @@ class FakeAcquisition:
                 raise answer
             source = self.service.list_sources(artwork_id)[0]
             if isinstance(answer, tuple):
-                # A failed fetch that said something (`FetchOutcome`), in the holder's words, at a plugin.
-                said, detail, plugin = (*answer, "tate")[:3]
+                # A failed fetch that said something (`FetchOutcome`), in the holder's words, at a plugin
+                # ("tate" unless named), of a kind (`FailureKind`, none unless named).
+                said, detail, *rest = answer
+                plugin = rest[0] if rest else "tate"
+                kind = rest[1] if len(rest) > 1 else None
                 return AcquisitionResult(
                     artwork_id=artwork_id,
                     source_id=source.id,
@@ -361,6 +372,7 @@ class FakeAcquisition:
                     detail=detail,
                     fetch_outcome=said,
                     plugin=plugin,
+                    failure_kind=kind,
                 )
             if answer in (AcquisitionOutcome.ACQUIRED, AcquisitionOutcome.PARTIAL):
                 self.service.record_original(
@@ -376,6 +388,15 @@ class FakeAcquisition:
             return AcquisitionResult(artwork_id=artwork_id, source_id=source.id, outcome=answer, detail=f"a {answer.value} fetch")
         finally:
             self.in_flight -= 1
+
+    def on_disk(self, relative_path):
+        return relative_path not in self.missing
+
+    def sweep_tile_cache(self, *, keep, now):
+        self.sweeps.append((keep, now))
+        if self.sweep_raises is not None:
+            raise self.sweep_raises
+        return TileCacheSweep()
 
 
 @dataclass
@@ -1670,3 +1691,513 @@ def test_a_listing_names_each_plugins_museum_once_however_many_of_its_works_fail
     assert len(observed) == len(
         failed
     ), f"{len(observed)} readings of every plugin for one listing of {sum(failed.values())} failures"
+
+
+class TestTheScheduleInWords:
+    """What Activity › Queue says of when a group is tried again is read from the schedule the queue follows."""
+
+    def test_the_words_are_the_schedule_s(self):
+        assert schedule_words(RETRY_AFTER) == SCHEDULE_WORDS
+        assert SCHEDULE_WORDS == "It is tried again after an hour, a day and three days, then waits for a Retry."
+
+    @pytest.mark.parametrize(
+        ("schedule", "words"),
+        [
+            (
+                (timedelta(minutes=30), timedelta(hours=2), timedelta(days=1), timedelta(days=7)),
+                "It is tried again after 30 minutes, two hours, a day and seven days, then waits for a Retry.",
+            ),
+            ((timedelta(hours=6),), "It is tried again after six hours, then waits for a Retry."),
+            ((timedelta(days=1), timedelta(hours=36)), "It is tried again after a day and 36 hours, then waits for a Retry."),
+        ],
+        ids=["four-waits", "one-wait", "a-wait-in-hours-past-a-day"],
+    )
+    def test_another_schedule_says_its_own_waits(self, schedule, words):
+        assert schedule_words(schedule) == words
+
+
+class TestFailuresGroupedByKind:
+    """A scheduled failure is grouped by its kind at its plugin, not by its words, which carry per-work detail."""
+
+    def test_two_works_failing_for_one_kind_with_different_detail_are_one_group(self, queue, work, fetcher):
+        first, second, elsewhere = work("Toward a Folded Map"), work("Harbour at Dusk"), work("A Third")
+        fetcher.answers = [
+            (
+                FetchOutcome.FAILED,
+                "the source raised HttpRefused: the source answered HTTP 404 for /iiif/1/full",
+                "tate",
+                FailureKind.HTTP_MISSING,
+            ),
+            (
+                FetchOutcome.FAILED,
+                "the source raised HttpRefused: the source answered HTTP 410 for /iiif/2/full",
+                "tate",
+                FailureKind.HTTP_MISSING,
+            ),
+            (FetchOutcome.FAILED, "the source raised HttpRefused: the source answered HTTP 404", "met", FailureKind.HTTP_MISSING),
+        ]
+
+        queue.run()
+        causes = queue.listing().causes
+
+        assert [(group.kind, group.plugin, group.outcome, len(group.entries)) for group in causes] == [
+            (FailureKind.HTTP_MISSING, "tate", None, 2),
+            (FailureKind.HTTP_MISSING, "met", None, 1),
+        ]
+        assert [entry.state.artwork_id for entry in causes[0].entries] == [first, second]
+        assert causes[1].entries[0].state.artwork_id == elsewhere
+        assert causes[0].cause == f"{KIND_CAUSES[FailureKind.HTTP_MISSING].format(source='tate')} {SCHEDULE_WORDS}"
+        # Each work still reads its own words, where its own page shows them.
+        assert {entry.state.detail for entry in causes[0].entries} == {
+            "the source raised HttpRefused: the source answered HTTP 404 for /iiif/1/full",
+            "the source raised HttpRefused: the source answered HTTP 410 for /iiif/2/full",
+        }
+
+    def test_two_kinds_at_one_plugin_are_two_groups(self, queue, work, fetcher):
+        work("One")
+        work("Two")
+        fetcher.answers = [
+            (FetchOutcome.FAILED, "the museum answered 500", "tate", FailureKind.HTTP_SERVER),
+            (FetchOutcome.FAILED, "the museum answered 500", "tate", FailureKind.UNREACHABLE),
+        ]
+
+        queue.run()
+
+        assert sorted(group.kind for group in queue.listing().causes) == [FailureKind.HTTP_SERVER, FailureKind.UNREACHABLE]
+
+    def test_a_kind_no_plugin_read_is_worded_as_its_source(self, queue, work, fetcher):
+        work("One")
+        fetcher.answers = [(FetchOutcome.FAILED, "the source returned no bytes", None, FailureKind.EMPTY)]
+
+        queue.run()
+        (group,) = queue.listing().causes
+
+        assert (group.kind, group.plugin) == (FailureKind.EMPTY, None)
+        assert group.cause == f"{KIND_CAUSES[FailureKind.EMPTY].format(source='its source')} {SCHEDULE_WORDS}"
+
+    def test_a_group_of_one_kind_is_retried_together(self, queue, work, fetcher):
+        work("One")
+        work("Two")
+        fetcher.answers = [
+            (FetchOutcome.FAILED, "reset at 12 kB", "tate", FailureKind.UNREACHABLE),
+            (FetchOutcome.FAILED, "reset at 40 kB", "tate", FailureKind.UNREACHABLE),
+        ]
+        queue.run()
+        (group,) = queue.listing().causes
+
+        assert queue.retry_cause(group.cause).retried == 2
+        assert queue.run().acquired == 2
+
+    def test_a_preparation_that_fails_in_two_wordings_is_one_group(self, store, service, work, fetcher, clock):
+        class Refusing:
+            said = iter(["the canvas would not encode at 4000 px", "the canvas would not encode at 6000 px"])
+
+            def prepare(self, artwork_id, *, force=False):
+                raise ServiceError(next(self.said))
+
+        work("One")
+        work("Two")
+        queue = AcquisitionQueue(store, service, fetcher, Refusing(), clock=clock)
+
+        queue.run()
+        (group,) = queue.listing().causes
+
+        assert group.kind is FailureKind.NOT_PREPARED
+        assert len(group.entries) == 2
+
+    def test_unexpected_errors_in_two_wordings_are_one_group(self, queue, work, fetcher):
+        work("One")
+        work("Two")
+        fetcher.answers = [RuntimeError("boom at row 12"), RuntimeError("boom at row 40")]
+
+        queue.run()
+        (group,) = queue.listing().causes
+
+        assert group.kind is FailureKind.UNEXPECTED
+        assert len(group.entries) == 2
+
+    def test_a_kind_beside_an_outcome_that_classifies_is_not_stored(self, queue, work, fetcher, store):
+        artwork_id = work("One")
+        fetcher.answers = [(FetchOutcome.UNASKED, "could not be asked", "tate", FailureKind.UNREACHABLE)]
+
+        queue.run()
+
+        assert store.get_queued_acquisition(artwork_id).failure_kind is None
+        (group,) = queue.listing().causes
+        assert (group.outcome, group.kind) == (FetchOutcome.UNASKED, None)
+
+    def test_the_kind_is_journalled_with_the_failure(self, queue, work, fetcher, caplog):
+        work("One")
+        fetcher.answers = [(FetchOutcome.FAILED, "reset", "tate", FailureKind.UNREACHABLE)]
+
+        with caplog.at_level(logging.INFO):
+            queue.run()
+
+        (failed,) = [record for record in caplog.records if getattr(record, "event", None) == "acquisition.queue_failed"]
+        assert failed.failure_kind == "unreachable"
+
+
+class TestSourceRefusalsGroupedByKind:
+    """Through the queue the container builds, over the real acquisition service, whose refusals name their kind."""
+
+    @staticmethod
+    def _without_a_primary(service, title, sources):
+        artwork = service.add_artwork(title=title)
+        for n in range(sources):
+            service.add_source(
+                artwork_id=artwork.id,
+                url=f"https://gallery.example.com/{artwork.id}/{n}.jpg",
+                provider="gallery_site",
+                source_class=SourceClass.CONTEMPORARY_WEB,
+                acquisition_method=AcquisitionMethod.DIRECT_HTTP,
+                rights_status=RightsStatus.UNKNOWN,
+            )
+        return artwork.id
+
+    def test_works_with_two_and_three_sources_and_none_primary_are_one_group(self, services, service):
+        self._without_a_primary(service, "One", 2)
+        self._without_a_primary(service, "Two", 3)
+
+        services.acquisition_queue.run()
+        (group,) = services.acquisition_queue.listing().causes
+
+        assert group.kind is FailureKind.NO_PRIMARY
+        assert {entry.state.detail for entry in group.entries} == {
+            "\u201cOne\u201d has 2 sources and none is primary; name one with source_id.",
+            "\u201cTwo\u201d has 3 sources and none is primary; name one with source_id.",
+        }
+
+
+class TestTheKindIsStored:
+    def test_a_kind_is_read_back_by_the_row_and_by_the_queue_s_list(self, store, work):
+        artwork_id = work("One")
+        store.set_queued_acquisition(
+            QueuedAcquisition(artwork_id=artwork_id, failures=1, detail="reset", failure_kind=FailureKind.UNREACHABLE)
+        )
+
+        assert store.get_queued_acquisition(artwork_id).failure_kind is FailureKind.UNREACHABLE
+        (listed,) = [each for each in store.works_to_acquire() if each.artwork_id == artwork_id]
+        assert listed.queued.failure_kind is FailureKind.UNREACHABLE
+
+    def test_a_kind_a_later_release_wrote_reads_as_none_and_groups_by_its_words(self, store, work, queue, settings):
+        artwork_id = work("One")
+        _fail(store, artwork_id, "a later cause")
+        connection = sqlite3.connect(settings.catalogue_path)
+        with connection:
+            connection.execute("UPDATE acquisition_queue SET failure_kind = 'from_a_later_release'")
+        connection.close()
+
+        assert store.get_queued_acquisition(artwork_id).failure_kind is None
+        (group,) = queue.listing().causes
+        assert (group.cause, group.kind) == ("a later cause", None)
+
+
+class TestTheTileCacheSweep:
+    """Through the queue the container builds, over the real acquisition service and a real tile cache on disk."""
+
+    @staticmethod
+    def _tiles(settings, source_id, *, age):
+        directory = settings.tile_cache_path / source_id
+        directory.mkdir(parents=True, exist_ok=True)
+        tile = directory / "tile.png"
+        tile.write_bytes(b"x" * 64)
+        # The directory changed when its tile was written, so it is as old as the tile.
+        for path in (tile, directory):
+            os.utime(path, (age.timestamp(), age.timestamp()))
+        return directory
+
+    @staticmethod
+    def _second_source(service, artwork_id):
+        return service.add_source(
+            artwork_id=artwork_id,
+            url=f"https://elsewhere.example.com/{artwork_id}.jpg",
+            provider="gallery_site",
+            source_class=SourceClass.CONTEMPORARY_WEB,
+            acquisition_method=AcquisitionMethod.DIRECT_HTTP,
+            rights_status=RightsStatus.UNKNOWN,
+        ).id
+
+    @staticmethod
+    def _held(service, artwork_id, source_id, status=FetchStatus.OK):
+        service.record_original(
+            artwork_id=artwork_id,
+            source_id=source_id,
+            path=f"raw/{artwork_id}.jpg",
+            width=4000,
+            height=3000,
+            byte_size=1_000,
+            content_hash=f"hash-{artwork_id}",
+            fetch_status=status,
+        )
+
+    def test_it_keeps_the_tiles_a_retry_will_use_and_removes_every_other_kind(
+        self, services, service, store, work, settings, shared_clock
+    ):
+        now = shared_clock()
+        recent, old = now - timedelta(hours=2), now - TILE_CACHE_MAX_AGE - timedelta(hours=1)
+
+        def source_of(artwork_id):
+            return service.list_sources(artwork_id)[0].id
+
+        scheduled = work("A retry is scheduled")
+        store.set_queued_acquisition(
+            QueuedAcquisition(artwork_id=scheduled, failures=1, next_try_at=now + timedelta(hours=1), detail="reset")
+        )
+        first_try = work("Not tried yet")
+        partial = work("Held with tiles missing")
+        self._held(service, partial, source_of(partial), FetchStatus.PARTIAL_TILES)
+        named = work("A Retry named another source")
+        self._held(service, named, source_of(named))
+        named_source = self._second_source(service, named)
+        store.set_queued_acquisition(QueuedAcquisition(artwork_id=named, source_id=named_source))
+        complete = work("Held whole")
+        complete_other = self._second_source(service, complete)
+        self._held(service, complete, source_of(complete))
+        archived = work("Archived")
+        service.archive_artwork(archived)
+        gave_up = work("Given up on")
+        store.set_queued_acquisition(QueuedAcquisition(artwork_id=gave_up, failures=GIVE_UP_AFTER, detail="reset"))
+        settled_artwork = service.add_artwork(title="Settled", wikidata_qid="Q1001")
+        settled = settled_artwork.id
+        service.add_source(
+            artwork_id=settled,
+            url="https://gallery.example.com/settled.jpg",
+            provider="gallery_site",
+            source_class=SourceClass.CONTEMPORARY_WEB,
+            acquisition_method=AcquisitionMethod.DIRECT_HTTP,
+            rights_status=RightsStatus.UNKNOWN,
+            is_primary=True,
+        )
+        store.set_queued_acquisition(
+            QueuedAcquisition(artwork_id=settled, failures=1, outcome=FetchOutcome.NONE_HELD, plugin="tate", settled_qid="Q1001")
+        )
+        stale = work("Scheduled, with tiles a week old")
+        store.set_queued_acquisition(
+            QueuedAcquisition(artwork_id=stale, failures=1, next_try_at=now + timedelta(hours=1), detail="reset")
+        )
+
+        kept = {
+            "a scheduled retry": self._tiles(settings, source_of(scheduled), age=recent),
+            "a first try": self._tiles(settings, source_of(first_try), age=recent),
+            "a partial image": self._tiles(settings, source_of(partial), age=recent),
+            "the source a Retry named": self._tiles(settings, named_source, age=recent),
+        }
+        removed = {
+            "no known source": self._tiles(settings, "not-a-source-id", age=recent),
+            "a complete image": self._tiles(settings, source_of(complete), age=recent),
+            "a complete image's other source": self._tiles(settings, complete_other, age=recent),
+            "the source a Retry did not name": self._tiles(settings, source_of(named), age=recent),
+            "an archived work": self._tiles(settings, source_of(archived), age=recent),
+            "a given-up work": self._tiles(settings, source_of(gave_up), age=recent),
+            "a settled work": self._tiles(settings, service.list_sources(settled)[0].id, age=recent),
+            "a week unchanged": self._tiles(settings, source_of(stale), age=old),
+        }
+
+        swept = services.acquisition_queue.sweep_tile_cache()
+
+        assert [name for name, directory in kept.items() if not directory.is_dir()] == []
+        assert [name for name, directory in removed.items() if directory.exists()] == []
+        assert (swept.kept, swept.removed, swept.kept_bytes, swept.removed_bytes) == (4, 8, 4 * 64, 8 * 64)
+
+    def test_the_sweep_is_journalled_with_its_tally(self, services, settings, caplog):
+        (settings.tile_cache_path / "not-a-source-id").mkdir(parents=True)
+
+        with caplog.at_level(logging.INFO):
+            services.acquisition_queue.sweep_tile_cache()
+
+        (said,) = [record for record in caplog.records if getattr(record, "event", None) == "acquisition.tile_cache_swept"]
+        assert (said.kept, said.removed, said.unremovable) == (0, 1, 0)
+
+    def test_the_server_s_start_sweeps_it(self, services, settings):
+        stray = settings.tile_cache_path / "not-a-source-id"
+        stray.mkdir(parents=True)
+
+        services.reconcile()
+
+        assert not stray.exists()
+
+    def test_a_tile_cache_that_cannot_be_listed_does_not_stop_the_server_starting(self, services, settings, monkeypatch, caplog):
+        """`reconcile` runs before anything serves; a tile cache it cannot list is logged, and the start goes on.
+
+        The listing is refused by a stand-in for the one directory rather than by
+        a permission bit, which a runner with every permission would not obey.
+        """
+        from pathlib import Path
+
+        cache = settings.tile_cache_path
+        (cache / "not-a-source-id").mkdir(parents=True)
+        real_iterdir = Path.iterdir
+
+        def iterdir(self):
+            if self == cache:
+                raise PermissionError(errno.EACCES, "Permission denied", str(self))
+            return real_iterdir(self)
+
+        monkeypatch.setattr(Path, "iterdir", iterdir)
+        offered = []
+        real_catch_up = services.display.catch_up_offers
+        monkeypatch.setattr(services.display, "catch_up_offers", lambda: offered.append(1) or real_catch_up())
+
+        with caplog.at_level(logging.INFO):
+            services.reconcile()
+
+        assert offered == [1], "the start stopped at the tile cache"
+        failed_event = "acquisition.tile_cache_sweep_failed"
+        (failed,) = [record for record in caplog.records if getattr(record, "event", None) == failed_event]
+        assert failed.errno == errno.EACCES
+        (said,) = [record for record in caplog.records if getattr(record, "event", None) == "acquisition.tile_cache_swept"]
+        assert (said.kept, said.removed, said.unremovable) == (0, 0, 0)
+        assert (cache / "not-a-source-id").is_dir()
+
+    def test_the_queue_s_loop_sweeps_after_each_pass(self, queue, fetcher):
+        stop = threading.Event()
+        swept_by_then = []
+
+        def after_pass():
+            swept_by_then.append(len(fetcher.sweeps))
+            stop.set()
+            # The loop waits for work next; a shutdown nudges it the same way.
+            queue.nudge()
+
+        run_acquisition_queue(queue, stop=stop, after_pass=after_pass)
+
+        assert swept_by_then == [1]
+
+    def test_a_sweep_that_raises_is_logged_and_neither_pauses_nor_ends_the_loop(self, queue, fetcher, work, caplog):
+        artwork_id = work()
+        fetcher.sweep_raises = OSError("the tile cache is unreadable")
+        stop = threading.Event()
+        passes = []
+
+        def after_pass():
+            passes.append(1)
+            if len(passes) == 2:
+                stop.set()
+            queue.nudge()
+
+        with caplog.at_level(logging.ERROR):
+            run_acquisition_queue(queue, stop=stop, after_pass=after_pass)
+
+        assert len(passes) == 2
+        assert queue.pause is None
+        assert fetcher.calls == [(artwork_id, None)]
+        assert [getattr(record, "event", None) for record in caplog.records] == ["acquisition.tile_cache_sweep_failed"] * 2
+
+
+class TestFilesTheRowsNameAndTheDiskLacks:
+    """A restore without its image tree, or a tree deleted by hand: rows that name files that are not there."""
+
+    @staticmethod
+    def _held(service, artwork_id, *, master=True):
+        source = service.list_sources(artwork_id)[0]
+        service.record_original(
+            artwork_id=artwork_id,
+            source_id=source.id,
+            path=f"raw/{artwork_id}.jpg",
+            width=4000,
+            height=3000,
+            byte_size=1_000,
+            content_hash=f"hash-{artwork_id}",
+            fetch_status=FetchStatus.OK,
+        )
+        if master:
+            service.record_rendition(
+                artwork_id=artwork_id,
+                kind=RenditionKind.PRESENTATION_MASTER,
+                target_width=7680,
+                target_height=7680,
+                path=f"presentation/{artwork_id}.jpg",
+                layout=MASTER_RULE,
+            )
+        return source.id
+
+    def test_the_start_queues_each_work_whose_original_or_master_is_missing_and_no_other(
+        self, queue, work, service, store, fetcher, caplog
+    ):
+        no_original, no_master, whole, failing, archived = (
+            work(title) for title in ("No original", "No master", "Whole", "Already failing", "Archived")
+        )
+        for artwork_id in (no_original, no_master, whole, failing, archived):
+            self._held(service, artwork_id)
+        fetcher.missing = {
+            f"raw/{no_original}.jpg",
+            f"presentation/{no_master}.jpg",
+            f"raw/{failing}.jpg",
+            f"raw/{archived}.jpg",
+        }
+        store.set_queued_acquisition(QueuedAcquisition(artwork_id=failing, failures=2, detail="reset"))
+        service.archive_artwork(archived)
+
+        with caplog.at_level(logging.INFO):
+            queued = queue.owe_missing_files()
+
+        assert queued == 2
+        assert {each.artwork_id for each in store.works_to_acquire() if each.queued is not None} == {
+            no_original,
+            no_master,
+            failing,
+        }
+        assert store.get_queued_acquisition(failing).failures == 2, "a failing work's count was reset"
+        (said,) = [record for record in caplog.records if getattr(record, "event", None) == "acquisition.missing_files_queued"]
+        assert (said.originals, said.masters) == (1, 1)
+
+    def test_where_a_missing_original_is_fetched_from_is_read_in_one_place(self):
+        """The Original's own row, read as the attempt is made (`_source_of_a_missing_original`), and nothing else.
+
+        What `owe_missing_files` reads says only which files rows name: a source
+        carried beside them would be a second statement of where to fetch from,
+        read by nothing and free to disagree with the first. The test below
+        holds the one that is read.
+        """
+        from dataclasses import fields
+
+        from arrt.persistence.catalogue import HeldFiles
+
+        assert [field.name for field in fields(HeldFiles)] == ["artwork_id", "original_path", "master_path"]
+
+    def test_a_work_whose_original_is_missing_is_fetched_again_from_its_source_then_prepared(
+        self, queue, work, service, store, fetcher, preparer
+    ):
+        artwork_id = work()
+        self._held(service, artwork_id)
+        # A second source, primary now, so a fetch that chose by primacy would be seen.
+        second = service.add_source(
+            artwork_id=artwork_id,
+            url="https://elsewhere.example.com/a.jpg",
+            provider="gallery_site",
+            source_class=SourceClass.CONTEMPORARY_WEB,
+            acquisition_method=AcquisitionMethod.DIRECT_HTTP,
+            rights_status=RightsStatus.UNKNOWN,
+        )
+        assert second.id != service.get_original(artwork_id).source_id
+        fetcher.missing = {f"raw/{artwork_id}.jpg"}
+        queue.owe_missing_files()
+
+        assert queue.run().acquired == 1
+        assert fetcher.calls == [(artwork_id, service.get_original(artwork_id).source_id)]
+        assert preparer.calls == [artwork_id]
+
+    def test_a_work_whose_original_is_there_is_prepared_without_fetching(self, queue, work, service, fetcher, preparer):
+        artwork_id = work()
+        self._held(service, artwork_id)
+        fetcher.missing = {f"presentation/{artwork_id}.jpg"}
+        queue.owe_missing_files()
+
+        assert queue.run().acquired == 1
+        assert (fetcher.calls, preparer.calls) == ([], [artwork_id])
+
+    def test_a_fetch_again_that_fails_keeps_the_row_and_the_work_s_place_on_the_schedule(
+        self, queue, work, service, store, fetcher, preparer
+    ):
+        artwork_id = work()
+        source_id = self._held(service, artwork_id)
+        fetcher.missing = {f"raw/{artwork_id}.jpg"}
+        fetcher.answers = [(FetchOutcome.FAILED, "reset", None, FailureKind.UNREACHABLE)]
+        queue.owe_missing_files()
+
+        queue.run()
+
+        queued = store.get_queued_acquisition(artwork_id)
+        assert (queued.failures, queued.failure_kind, queued.source_id) == (1, FailureKind.UNREACHABLE, None)
+        assert service.get_original(artwork_id).source_id == source_id, "the Original's row was lost"
+        assert preparer.calls == []

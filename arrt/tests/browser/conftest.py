@@ -60,7 +60,6 @@ from fixed_instant import fixed_instant
 from page_ui import Ui
 
 from arrt import clock as ambient
-from arrt.http import api as http_api
 from arrt.http.models import (
     BackupOut,
     HealthOut,
@@ -72,6 +71,8 @@ from arrt.http.models import (
     WallHeartbeatOut,
     WatchesHealthOut,
 )
+from arrt.http.routes.health import _failed_fetches, _pictures
+from arrt.http.routes.shapes import display_state_out, player_state_out, source_plugin_out, wall_wait_out
 from arrt.library.services.watches import WatchesReading
 from arrt.library.sources.loading import PluginIdentity, PluginPart, PluginReading, PluginState
 from arrt.persistence.records import (
@@ -192,7 +193,7 @@ def nothing_to_filter_by(seeded_service):
 
     The artist facet is read from each work's artist, so the seeded library's two
     attributed works would give the rail an Artist group. Nothing on a surface
-    changes a work's artist yet (#396), so the store is written directly.
+    changes a work's artist, so the store is written directly.
     """
     for entry in seeded_service.list_artworks().entries:
         seeded_service._store.update_artwork(replace(entry.artwork, artist_id=None))
@@ -344,18 +345,18 @@ def a_health_reading():
             walls=[
                 WallHeartbeatOut(
                     **_without_placement(wall),
-                    display_state=http_api._display_state(seen.state),
-                    waiting_for=http_api._wall_wait(waiting.get(seen.wall.id)),
+                    display_state=display_state_out(seen.state),
+                    waiting_for=wall_wait_out(waiting.get(seen.wall.id)),
                 )
                 for wall, seen in zip(walls, served.walls, strict=True)
             ],
             description=served.describe() if description is None else description,
             backup=BackupOut(**backup),
             players=[
-                PlayerHealthOut(client_id=view.client.id, name=view.client.name, state=http_api._player_state(view.player))
+                PlayerHealthOut(client_id=view.client.id, name=view.client.name, state=player_state_out(view.player))
                 for view in served.players
             ],
-            failed_fetches=None if served.failed_fetches is None else http_api._failed_fetches(served.failed_fetches),
+            failed_fetches=None if served.failed_fetches is None else _failed_fetches(served.failed_fetches),
             troubles=[
                 TroubleOut(about=str(trouble.about), subject=trouble.subject, state=trouble.state, words=trouble.words)
                 for trouble in served.troubles()
@@ -502,7 +503,7 @@ def _served(walls, *, backup, sources, watches, player, failed):
 def _some_pictures(*, files=2, size=48_000, age_seconds=12.0, unreadable=0):
     # Through the server's own reading and route projection, never a sentence
     # written here: `PicturesReading.describe` says it, `_pictures` answers it.
-    return http_api._pictures(
+    return _pictures(
         PicturesReading(pictures_bytes=size, pictures_files=files, age_seconds=age_seconds, unreadable=unreadable)
     ).model_dump()
 
@@ -590,7 +591,7 @@ def _a_source(
             museum=museum,
         ),
     )
-    return http_api._source_plugin(SourceHealth(reading=reading, last_fault_age_seconds=12.0 if faults else None)).model_dump()
+    return source_plugin_out(SourceHealth(reading=reading, last_fault_age_seconds=12.0 if faults else None)).model_dump()
 
 
 @pytest.fixture

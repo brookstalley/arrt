@@ -111,12 +111,14 @@ configured the plugin.
   also load on an older Arrt, and decline when you need it and it is `None`.
 
 `api_major` is the interface major the plugin was written for. Today that is
-`1` (`API_VERSION` is `(1, 8)`). Arrt refuses a plugin written for another major,
+`1` (`API_VERSION` is `(1, 9)`). Arrt refuses a plugin written for another major,
 by name, and loads one written for an older minor, because a minor only adds
 optional capabilities. 1.1 added `ImageQuery.pages`, 1.2 `SourceContext.data_dir`,
 1.3 the IIIF parsers (§ Reading IIIF), 1.4 `SourcePlugin.museum`, 1.5
 `SourcePlugin.api_minor` and `SourcePlugin.deadlines`, 1.6 `LinkGone`
-(§ Answers), 1.8 `JpegTiles`, `jpeg_tiles` and a tile locator's `headers` (§ Reading IIIF), and 1.7
+(§ Answers), 1.8 `JpegTiles`, `jpeg_tiles` and a tile locator's `headers` (§ Reading IIIF), 1.9
+`read_preview`, `read_image_size`, `jpeg_size`, `ImageGone`, `IMAGE_HEAD_BYTES`, `check_fetchable` and
+`UrlRefused` (§ A finder), and 1.7
 `SourceContext.transport` and `SourcePlugin.tells`: build
 every `httpx.Client` you ask your holder with on `context.transport`, and the
 host tells Heresay what your `tells` label marks (a `TellFetch` for a GET of one
@@ -128,8 +130,8 @@ carries a key or another secret, since the address is told whole.
 
 Everything a plugin needs is re-exported there: the factory types, `Finder`,
 `FoundImage`, `FoundPage`, `ImageQuery`, `Reader`, `FetchLocator`,
-`CollectionBrowse`, the exceptions, the registry types, the record enums and the
-IIIF parsers.
+`CollectionBrowse`, the exceptions, the registry types, the record enums, the
+IIIF parsers, the bounded image reads and the host's address check.
 Anything imported from elsewhere in `arrt` is not part of the interface and may
 break in any release. Each type's contract is in its own docstring.
 
@@ -166,8 +168,24 @@ At most one of each, in `SourceParts`:
   spells it (`Registry.pages_about`), so a finder working from those pages records
   that address, not one of its own spelling. Anything else falls back to the title.
 - `fetch_preview(url)` returns the preview's bytes or `None`, and **must stop
-  reading at `context.preview_max_bytes`**: the URL and its redirects are a
-  foreign service's choice.
+  reading at `context.preview_max_bytes`**: the URL is a foreign service's
+  choice. **Call `read_preview(client, url, max_bytes=context.preview_max_bytes,
+  allowed=…, provider=…, museum=…, headers=…)`** (1.9), as every built-in does.
+  `allowed` is your static host predicate, asked before any request: name the
+  one image host your previews come from, and an aggregator whose images live
+  on many hosts composes `check_fetchable` into it (it raises `UrlRefused` for an
+  address that is not public; it resolves the name, so keep it out of an offline
+  test with its `resolve=` argument). The read follows no redirect, refuses a
+  body past the ceiling rather than truncating it, answers `None` for every way
+  a preview does not arrive, and logs each with one set of fields
+  (`phase_two.preview_failed` with a `reason`, `phase_two.preview_too_large`
+  with `ceiling_bytes`), its URL cut to the address.
+- **An image's pixel size from its head** is `read_image_size(client, url,
+  allowed=…, headers=…)` (1.9): a ranged read of at most `IMAGE_HEAD_BYTES` that
+  stops at the JPEG frame and answers its `(width, height)`, or `None` when
+  there is none. It raises `ImageGone` (an `ImageSearchFailure`) for a 404 or
+  410, and `ImageSearchFailure` for anything else that is not an answer.
+  `jpeg_size(head)` reads the size from bytes you already hold.
 - **A finder that offers only pages says so** with a class attribute
   `offers_images = False`. Arrt then never counts its answer as a source having
   answered, so a work only it answered for waits instead of being recorded as

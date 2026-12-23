@@ -25,29 +25,35 @@ to a museum to look for a problem that is in this deployment.
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import Final
 
+from PIL import Image
+
 from arrt import atomic
 from arrt.library.acquisition.dezoomify import (
     DezoomifyUnavailable,
+    TileCacheSweep,
     TileFetcher,
     TileOutcome,
     reclaim_tile_cache,
+    sweep_tile_cache,
     tile_fetch,
 )
 from arrt.library.acquisition.direct import StreamOpener, direct_fetch
+from arrt.library.acquisition.master import JPEG_QUALITY
 from arrt.library.acquisition.space import NotEnoughSpace, require_free_space
 from arrt.library.acquisition.urls import Resolver, UrlRefused, check_fetchable, system_resolver
 from arrt.library.discovery.images import ImageSearchFailure, LinkGone
 from arrt.library.services.catalogue import CatalogueService
-from arrt.library.services.imaging import measure
+from arrt.library.services.imaging import REDUCIBLE, ImageHeader, decodes_at_most, inspect, reduce_jpeg
 from arrt.library.sources.loading import PluginFaulted, Route
 from arrt.library.sources.names import museum_name
 from arrt.library.sources.reading import FetchLocator, JpegTiles, LocatorKind
 from arrt.logs import scrub
-from arrt.persistence.records import AcquisitionMethod, FetchOutcome, FetchStatus, Source
+from arrt.persistence.records import AcquisitionMethod, FailureKind, FetchOutcome, FetchStatus, Source
 from arrt.services.errors import ServiceError
 
 log = logging.getLogger(__name__)
@@ -67,6 +73,18 @@ class SourcePluginUnavailable(RuntimeError):
     than a failed fetch, which would send whoever reads it to a museum that is
     fine. The message carries the plugin's own reason, which names the setting.
     """
+
+
+class SourceRefused(ServiceError):
+    """No source of the work could be chosen to fetch from: a refusal about the work, which `kind` names.
+
+    Raised rather than recorded, since no source was fetched to record it
+    against; the acquisition queue records it as the work's failure, under its kind.
+    """
+
+    def __init__(self, message: str, *, kind: FailureKind) -> None:
+        super().__init__(message)
+        self.kind = kind
 
 
 #: The conditions acquisition **raises for rather than records**, gathered so the
@@ -203,6 +221,9 @@ class AcquisitionResult:
     fetch_outcome: FetchOutcome = FetchOutcome.FAILED
     #: The source plugin whose reader answered, when one did.
     plugin: str | None = None
+    #: What kind of failure a failed attempt met (`FailureKind`), when it was one
+    #: the queue's schedule retries; what Activity › Queue groups it by.
+    failure_kind: FailureKind | None = None
 
     @property
     def acquired(self) -> bool:
@@ -231,6 +252,9 @@ class AcquisitionSettings:
     tile_cache_path: Path
     user_agent: str
     tile_binary: str
+    #: The pixel ceiling, per side, on **both** fetch routes: the tiled fetch
+    #: assembles no more, and a direct fetch's image over it is reduced to it if
+    #: it is a JPEG and refused if not (`_bounded`).
     tile_max_pixels: int
     tile_timeout_seconds: int
     max_image_bytes: int
@@ -247,6 +271,16 @@ class AcquisitionSettings:
         for directory in (self.originals_path, self.tile_cache_path):
             if not directory.is_relative_to(self.art_root):
                 raise ServiceError(f"The acquisition directory at {directory} must sit inside ART_ROOT at {self.art_root}.")
+
+
+@dataclass(frozen=True, slots=True)
+class _Bounded:
+    """A staged image within the pixel ceiling, and, when it was reduced to it, what had arrived."""
+
+    staged: Path
+    header: ImageHeader
+    #: The size and format that arrived, when they were over the ceiling.
+    reduced_from: str | None = None
 
 
 class AcquisitionService:
@@ -286,6 +320,18 @@ class AcquisitionService:
         #: the host would fetch, so neither path can run a fetch inside a plugin
         #: author's tests whatever the private methods here are called.
         self._fetch_tiles = fetch_tiles
+
+    def on_disk(self, relative_path: str) -> bool:
+        """Whether a file a row records, relative to the art root, is there: what a restore without its images lacks."""
+        return (self._settings.art_root / relative_path).is_file()
+
+    def sweep_tile_cache(self, *, keep: Callable[[str], bool], now: datetime) -> TileCacheSweep:
+        """Remove every source's cached tiles but those `keep` names, by id, that changed in the last week.
+
+        Which sources keep theirs is the queue's to say (`AcquisitionQueue.sweep_tile_cache`):
+        it alone knows which works it will fetch again on its own.
+        """
+        return sweep_tile_cache(self._settings.tile_cache_path, keep=keep, now=now)
 
     def acquire(self, artwork_id: str, *, source_id: str | None = None) -> AcquisitionResult:
         """Fetch this work's image and record what came back.
@@ -340,7 +386,7 @@ class AcquisitionService:
             try:
                 url = check_fetchable(source.url, resolve=self._resolve)
             except UrlRefused as exc:
-                return self._record_failure(source, f"the source URL was refused: {exc}")
+                return self._record_failure(source, f"the source URL was refused: {exc}", kind=FailureKind.URL_REFUSED)
             return self._acquire_tiled(source, url=url, destination=destination)
         if source.acquisition_method is AcquisitionMethod.DIRECT_HTTP:
             # Checked here rather than before the dispatch, and the difference is
@@ -355,7 +401,7 @@ class AcquisitionService:
             try:
                 url = check_fetchable(source.url, resolve=self._resolve)
             except UrlRefused as exc:
-                return self._record_failure(source, f"the source URL was refused: {exc}")
+                return self._record_failure(source, f"the source URL was refused: {exc}", kind=FailureKind.URL_REFUSED)
             return self._acquire_direct(source, url=url, destination=destination)
         # `api` is a declared method with no producer: nothing in this deployment
         # records a source that carries it, because the one museum client in the
@@ -366,6 +412,7 @@ class AcquisitionService:
             source,
             f"no fetch path is built for acquisition_method={source.acquisition_method.value!r}; "
             "no source in this deployment records it",
+            kind=FailureKind.NO_FETCH_PATH,
         )
 
     def _acquire_read(
@@ -405,7 +452,11 @@ class AcquisitionService:
             url = check_fetchable(locator.url or "", resolve=self._resolve)
         except UrlRefused as exc:
             return self._record_failure(
-                source, f"the address the {museum} plugin read was refused: {exc}", FetchOutcome.FAILED, plugin
+                source,
+                f"the address the {museum} plugin read was refused: {exc}",
+                FetchOutcome.FAILED,
+                plugin,
+                kind=FailureKind.URL_REFUSED,
             )
         if url != source.url:
             # Logged because the fetch that follows is against an address no
@@ -463,7 +514,7 @@ class AcquisitionService:
         )
 
         if not result.usable:
-            return self._record_failure(source, result.detail)
+            return self._record_failure(source, result.detail, kind=result.kind)
 
         status = FetchStatus.OK if result.outcome is TileOutcome.COMPLETE else FetchStatus.PARTIAL_TILES
         recorded = self._record_success(
@@ -491,7 +542,7 @@ class AcquisitionService:
             max_bytes=self._settings.max_image_bytes,
         )
         if not result.usable:
-            return self._record_failure(source, result.detail)
+            return self._record_failure(source, result.detail, kind=result.kind)
         return self._record_success(
             source,
             staged=result.path,
@@ -564,6 +615,12 @@ class AcquisitionService:
                 "kept the held original for %s: %s",
                 source.artwork_id,
                 refusal,
+                extra={
+                    "event": "acquisition.kept_held",
+                    "artwork_id": source.artwork_id,
+                    "provider": source.provider,
+                    "outcome": str(status),
+                },
             )
             return AcquisitionResult(
                 artwork_id=source.artwork_id,
@@ -573,8 +630,24 @@ class AcquisitionService:
                 fetch_outcome=fetched,
             )
         try:
-            width, height = measure(staged)
+            bounded = self._bounded(staged=staged, destination=destination)
+        except Image.DecompressionBombError:
+            # An image, and one with more pixels than this process decodes:
+            # Pillow refuses to open it at all, so it cannot be reduced. Told
+            # apart from bytes that are no image, because the museum served a
+            # real picture and a smaller one of it would be held.
+            _discard(staged)
+            return self._record_failure(
+                source,
+                f"the fetched image has more pixels than this server decodes (more than {decodes_at_most()})",
+                kind=FailureKind.TOO_LARGE,
+            )
         except Exception as exc:  # prawduct:allow prawduct/broad-except -- attacker-influenced bytes, reported not raised
+            if isinstance(exc, OSError) and exc.errno in atomic.DISK_FAULT_ERRNOS:
+                # The reduction's write met a full or read-only disk: the disk's
+                # fault, which the queue pauses on, never this source's.
+                _discard(staged)
+                raise
             # Bytes arrived and are not an image this process can read. A failed
             # acquisition rather than a held original: a row naming an undecodable
             # file passes every later check by size and fails at render time.
@@ -583,24 +656,40 @@ class AcquisitionService:
             # that is deliberately not one family — `UnidentifiedImageError` and a
             # truncated file give `OSError`, a `La`-mode image gives `ValueError`,
             # and an image engineered to exhaust memory gives
-            # `DecompressionBombError`, which derives straight from `Exception`.
-            # These bytes came from a URL discovery found, which the security model
-            # treats as attacker-influenceable, so the one that is *chosen* by an
-            # attacker is the one a narrower catch would let escape — orphaning the
-            # staged file and failing the call instead of the work.
+            # `DecompressionBombError`, which derives straight from `Exception`
+            # and is answered by name above. These bytes came from a URL
+            # discovery found, which the security model treats as
+            # attacker-influenceable, so a narrower catch would let a chosen
+            # failure escape, orphaning the staged file and failing the call
+            # instead of the work.
             # Logged with its type and traceback before it becomes a recorded
             # fetch failure. Without this a `TypeError` from a future edit to
-            # `measure()` reads in the journal as a museum serving bad bytes, and
-            # the one thing that would identify it as ours is nowhere. `direct.py`
-            # waives the same rule and logs the same way, for the same reason.
+            # the imaging seam reads in the journal as a museum serving bad
+            # bytes, and the one thing that would identify it as ours is
+            # nowhere. `direct.py` waives the same rule and logs the same way.
             log.warning(
                 "measuring the fetched image for %s raised %s",
                 source.artwork_id,
                 type(exc).__name__,
                 exc_info=True,
+                extra={
+                    "event": "acquisition.unreadable",
+                    "artwork_id": source.artwork_id,
+                    "provider": source.provider,
+                    "error": type(exc).__name__,
+                },
             )
             _discard(staged)
-            return self._record_failure(source, f"the fetched bytes are not a readable image: {exc}")
+            return self._record_failure(source, f"the fetched bytes are not a readable image: {exc}", kind=FailureKind.UNREADABLE)
+        if isinstance(bounded, str):
+            _discard(staged)
+            return self._record_failure(source, bounded, kind=FailureKind.TOO_LARGE)
+        staged, header = bounded.staged, bounded.header
+        width, height = header.width, header.height
+        if bounded.reduced_from is not None:
+            byte_size = staged.stat().st_size
+            content_hash = _hash_file(staged)
+            detail = f"{detail}; reduced from {bounded.reduced_from} to the {self._settings.tile_max_pixels} px ceiling"
 
         # The staged file is whole and synced (both fetch paths sync it), so this
         # is the last step of the shared writer: rename, then sync the directory.
@@ -630,6 +719,16 @@ class AcquisitionService:
             byte_size,
             width,
             height,
+            extra={
+                "event": "acquisition.acquired",
+                "artwork_id": source.artwork_id,
+                "provider": source.provider,
+                "outcome": str(status),
+                "byte_size": byte_size,
+                "width": width,
+                "height": height,
+                "reduced": bounded.reduced_from is not None,
+            },
         )
         return AcquisitionResult(
             artwork_id=source.artwork_id,
@@ -642,6 +741,40 @@ class AcquisitionService:
             height=height,
             fetch_outcome=fetched,
         )
+
+    def _bounded(self, *, staged: Path, destination: Path) -> _Bounded | str:
+        """The staged image held to the pixel ceiling, or why it cannot be: one rule for both fetch routes.
+
+        Within the ceiling it is the image as it came. Over it, a JPEG is reduced
+        to it, written to a staging file of its own, and the image that came is
+        discarded: the held original is the bounded image, as a tiled fetch's
+        already is. Any other format over it is refused, by its size and format,
+        because reducing it would mean decoding it whole, which is the hazard the
+        ceiling exists for. An original held before the ceiling bounded this
+        route is never revisited: rewriting it would change its hash and remake
+        every master made from it.
+
+        Raises what the imaging seam raises for bytes it cannot read.
+        """
+        ceiling = self._settings.tile_max_pixels
+        header = inspect(staged)
+        if max(header.width, header.height) <= ceiling:
+            return _Bounded(staged=staged, header=header)
+        served = f"{header.width}×{header.height} {header.format or 'image'}"
+        if header.format not in REDUCIBLE:
+            return (
+                f"the source served a {served}, past the {ceiling} px ceiling; only a JPEG is reduced to the ceiling, "
+                "so it was not kept"
+            )
+        with atomic.staged(destination) as (reduced, into):
+            reduce_jpeg(staged, into, max_side=ceiling, quality=JPEG_QUALITY)
+        try:
+            header = inspect(reduced)
+        except BaseException:  # prawduct:allow prawduct/broad-except -- cleanup-and-reraise; the reduced file must not strand
+            _discard(reduced)
+            raise
+        _discard(staged)
+        return _Bounded(staged=reduced, header=header, reduced_from=served)
 
     def _would_lower_quality(self, artwork_id: str, *, incoming: FetchStatus) -> str | None:
         """Say why this result must not replace the held original, or nothing.
@@ -664,7 +797,7 @@ class AcquisitionService:
             # even with gaps in it, which is why `partial_tiles` is a recorded
             # outcome rather than a refusal.
             return None
-        if not (self._settings.art_root / held.relative_path).is_file():
+        if not self.on_disk(held.relative_path):
             # The row survives its file: a botched sync, a hand-deleted tree, a
             # restore that missed one. Refusing here would protect an image that
             # is not there and leave the work with nothing on the strength of a
@@ -686,7 +819,13 @@ class AcquisitionService:
         )
 
     def _record_failure(
-        self, source: Source, detail: str, outcome: FetchOutcome = FetchOutcome.FAILED, plugin: str | None = None
+        self,
+        source: Source,
+        detail: str,
+        outcome: FetchOutcome = FetchOutcome.FAILED,
+        plugin: str | None = None,
+        *,
+        kind: FailureKind | None = None,
     ) -> AcquisitionResult:
         # Scrubbed once, here, because every recorded failure passes through and
         # many carry a URL: one a plugin's reader answered, or its words about one.
@@ -701,7 +840,12 @@ class AcquisitionService:
             source.artwork_id,
             source.provider,
             detail,
-            extra={"event": "acquisition.failed", "outcome": str(outcome), "plugin": plugin},
+            extra={
+                "event": "acquisition.failed",
+                "outcome": str(outcome),
+                "plugin": plugin,
+                "failure_kind": None if kind is None else str(kind),
+            },
         )
         return AcquisitionResult(
             artwork_id=source.artwork_id,
@@ -710,6 +854,7 @@ class AcquisitionService:
             detail=detail,
             fetch_outcome=outcome,
             plugin=plugin,
+            failure_kind=kind,
         )
 
     def _select_source(self, artwork_id: str, *, source_id: str | None) -> Source:
@@ -718,12 +863,12 @@ class AcquisitionService:
             # No id in it: this sentence is stored as the work's last failure and
             # read on its Work page. The queue groups it with the older
             # "Artwork 'x' …" rows as one cause (`queue._unnamed`).
-            raise ServiceError("The work has no source to acquire from.")
+            raise SourceRefused("The work has no source to acquire from.", kind=FailureKind.NO_SOURCE)
         if source_id is not None:
             for source in sources:
                 if source.id == source_id:
                     return source
-            raise ServiceError(f"Source {source_id!r} does not belong to artwork {artwork_id!r}.")
+            raise SourceRefused(f"Source {source_id!r} does not belong to artwork {artwork_id!r}.", kind=FailureKind.NO_SOURCE)
         for source in sources:
             if source.is_primary:
                 return source
@@ -731,7 +876,10 @@ class AcquisitionService:
             # Not a guess: one source is the only source, so naming it changes
             # nothing a curator decided.
             return sources[0]
-        raise ServiceError(f"Artwork {artwork_id!r} has {len(sources)} sources and none is primary; name one with source_id.")
+        raise SourceRefused(
+            f"Artwork {artwork_id!r} has {len(sources)} sources and none is primary; name one with source_id.",
+            kind=FailureKind.NO_PRIMARY,
+        )
 
 
 def _read_failure(exc: ImageSearchFailure, museum: str) -> tuple[str, FetchOutcome]:
@@ -773,7 +921,12 @@ def _discard(path: Path) -> None:
     try:
         path.unlink(missing_ok=True)
     except OSError as exc:
-        log.warning("could not remove the unusable image at %s: %s", path, exc)
+        log.warning(
+            "could not remove the unusable image at %s: %s",
+            path,
+            exc,
+            extra={"event": "acquisition.cleanup_failed", "file": path.name, "errno": exc.errno},
+        )
 
 
 __all__ = [
@@ -784,5 +937,6 @@ __all__ = [
     "AcquisitionService",
     "AcquisitionSettings",
     "NotEnoughSpace",
+    "SourceRefused",
     "remedy_for",
 ]

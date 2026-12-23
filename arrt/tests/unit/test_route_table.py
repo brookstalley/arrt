@@ -8,13 +8,16 @@ This table is what the router answered with when it was one file; a route added,
 removed or moved is a line changed here, in the same commit.
 """
 
+import ast
+from collections.abc import Mapping
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi import APIRouter, FastAPI
 
-from arrt.http import api
+from arrt.http import api, routes
 
 #: (method, path, handler name, response model) in registration order. A handler that
 #: answers with a file or a stream names no model.
@@ -217,3 +220,150 @@ def test_two_resource_modules_naming_a_route_alike_refuse_the_start(monkeypatch:
 
     with pytest.raises(RuntimeError, match="get_run"):
         api._assembled()
+
+
+#: The modules every resource module may import from: what two resources share, and what every one needs.
+SHARED = frozenset({"arrt.http.routes.common", "arrt.http.routes.shapes"})
+ROUTES = "arrt.http.routes"
+API = "arrt.http.api"
+
+
+def _absolute(module: str, node: ast.ImportFrom) -> str:
+    """The module an import names, a relative one resolved against the package of `module`."""
+    if node.level == 0:
+        return node.module or ""
+    base = module.split(".")[: -node.level]
+    return ".".join([*base, *([node.module] if node.module else [])])
+
+
+class _Crossings(ast.NodeVisitor):
+    """What one module's imports reach in the route modules that it should not."""
+
+    def __init__(self, module: str) -> None:
+        self.module = module
+        self.is_resource = module.startswith(ROUTES + ".") and module not in SHARED
+        self.modules_bound: set[str] = set()
+        self.found: list[str] = []
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        source = _absolute(self.module, node)
+        if source != ROUTES and not source.startswith(ROUTES + "."):
+            return
+        for alias in node.names:
+            if alias.name.startswith("_"):
+                self.found.append(f"{self.module} imports the private name {alias.name} from {source}")
+            if self.module == API and (alias.asname or "").startswith("_"):
+                self.found.append(f"{self.module} binds {source}.{alias.name} under the private name {alias.asname}")
+            if source == ROUTES:
+                self.modules_bound.add(alias.asname or alias.name)
+            self._sibling(source if source != ROUTES else f"{ROUTES}.{alias.name}")
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            if alias.name.startswith(ROUTES + "."):
+                self.modules_bound.add(alias.asname or alias.name)
+                self._sibling(alias.name)
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        exported = [target for target in node.targets if isinstance(target, ast.Name) and target.id == "__all__"]
+        if self.module == API and exported and isinstance(node.value, ast.List | ast.Tuple):
+            self.found.extend(
+                f"{self.module} exports the private name {element.value}"
+                for element in node.value.elts
+                if isinstance(element, ast.Constant) and str(element.value).startswith("_")
+            )
+
+    def _sibling(self, named: str) -> None:
+        if self.is_resource and named not in SHARED and named != self.module:
+            self.found.append(f"{self.module} imports from the sibling resource {named}")
+
+    def read_through_modules(self, tree: ast.AST) -> None:
+        """A private name read off a route module bound whole: `walls._wall`, as an import of `_wall` would be."""
+        self.found.extend(
+            f"{self.module} reads the private name {ast.unparse(node.value)}.{node.attr}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute) and ast.unparse(node.value) in self.modules_bound and node.attr.startswith("_")
+        )
+
+
+def _crossings(sources: Mapping[str, str]) -> list[str]:
+    """Every import by which one route module, or `api`, reaches another's private name, or a resource its sibling.
+
+    `sources` maps a module's dotted name to its text. The name checked is the
+    name imported, never the alias it is bound to, so `_x as y` is refused and
+    `x as _x` is not; `api` binds nothing under a private alias, since what it
+    binds is what a test would read through it, and its `__all__` names nothing
+    private.
+    """
+    found: list[str] = []
+    for module, text in sorted(sources.items()):
+        tree = ast.parse(text)
+        crossings = _Crossings(module)
+        crossings.visit(tree)
+        crossings.read_through_modules(tree)
+        found.extend(crossings.found)
+    return found
+
+
+def _route_sources() -> dict[str, str]:
+    package = Path(routes.__file__).parent
+    found = {f"{ROUTES}.{path.stem}": path.read_text() for path in sorted(package.glob("*.py")) if path.stem != "__init__"}
+    found[API] = Path(api.__file__).read_text()
+    return found
+
+
+def test_no_route_module_imports_another_modules_private_name():
+    """What two route modules share is public where it lives (`shapes`, `common`), and `api` re-exports nothing private.
+
+    A private name imported across modules is a helper that moved with the first
+    handler that used it and is now another resource's internals: the next edit to
+    it, made for its own resource, changes a sibling's answer with nothing to say so.
+    """
+    sources = _route_sources()
+
+    # Every resource module the application assembles is read, so a module this misses cannot pass by being absent.
+    assert {resource.__name__ for resource in api._RESOURCES} | SHARED | {API} <= set(sources)
+    crossings = _crossings(sources)
+    assert not crossings, "\n".join(crossings)
+
+
+@pytest.mark.parametrize(
+    ("module", "text", "refused"),
+    [
+        ("arrt.http.routes.health", "from arrt.http.routes.shapes import _instant\n", "private name _instant"),
+        ("arrt.http.routes.health", "from arrt.http.routes.common import _services as services\n", "private name _services"),
+        ("arrt.http.routes.health", "from .shapes import _instant\n", "private name _instant from arrt.http.routes.shapes"),
+        ("arrt.http.routes.health", "from arrt.http.routes.walls import wall_wait\n", "sibling resource arrt.http.routes.walls"),
+        ("arrt.http.routes.health", "from arrt.http.routes import walls\n", "sibling resource arrt.http.routes.walls"),
+        ("arrt.http.routes.health", "import arrt.http.routes.walls\n", "sibling resource arrt.http.routes.walls"),
+        ("arrt.http.routes.health", "def f():\n    from arrt.http.routes.shapes import _set_by\n", "private name _set_by"),
+        ("arrt.http.routes.health", "import arrt.http.routes.shapes\narrt.http.routes.shapes._set_by(None)\n", "shapes._set_by"),
+        (
+            "arrt.http.api",
+            "from arrt.http.routes import walls\nwalls._wall_wait(None)\n",
+            "reads the private name walls._wall_wait",
+        ),
+        ("arrt.http.api", "from arrt.http.routes.walls import _wall\n", "private name _wall"),
+        ("arrt.http.api", "from arrt.http.routes.shapes import work_out as _work\n", "under the private name _work"),
+        ("arrt.http.api", '__all__ = ["router", "_health"]\n', "exports the private name _health"),
+    ],
+)
+def test_a_private_name_crossing_route_modules_is_refused_by_name(module: str, text: str, refused: str):
+    found = _crossings({module: text})
+
+    assert len(found) == 1, found
+    assert refused in found[0]
+
+
+@pytest.mark.parametrize(
+    ("module", "text"),
+    [
+        ("arrt.http.routes.health", "from arrt.http.routes.shapes import instant_out as _instant\n"),
+        ("arrt.http.routes.health", "from arrt.http.routes.common import API_PREFIX\n"),
+        ("arrt.http.routes.shapes", "from arrt.http.models import WorkOut\n"),
+        ("arrt.http.api", "from arrt.http.routes import walls\nwalls.router\n"),
+        ("arrt.http.api", '__all__ = ["router"]\n'),
+    ],
+)
+def test_a_public_name_or_a_private_alias_in_a_resource_module_is_not_a_crossing(module: str, text: str):
+    assert _crossings({module: text}) == []

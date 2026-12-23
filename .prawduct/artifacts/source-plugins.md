@@ -128,6 +128,19 @@ in `library/acquisition/urls.py`, the size bounds, the tile cache). So a plugin
 author gets the address checks and the read bounds without having to remember
 them.
 
+**A direct locator is asked for whole, and the ceiling is applied after it
+arrives: a known bandwidth cost.** Arrt holds an original at most `TILE_MAX_PIXELS`
+per side from either route, reducing an over-ceiling JPEG at ingest and refusing
+any other format over it (`AcquisitionService._bounded`). A reader that answers
+`full/max` for a large IIIF original (the Getty, Yale and the Rijksmuseum allow up
+to 30,000 or 16,384 px per side) therefore costs the whole download before it is
+reduced, and one over four times the ceiling's area (or Pillow's default of
+about 179 million pixels, when that is more) is refused as too large rather than
+held. Asking the image service for a bounded size instead (`w,` or
+`,h`, under any declared `maxArea`), passed to readers through `SourceContext`,
+is not built: it needs each museum measured answering a bounded request, and is
+worth revisiting if a fetch is seen near the byte ceiling.
+
 ### What a finder or reader must report
 
 The `FoundImage` rules hold unchanged for every plugin:
@@ -536,6 +549,27 @@ label only says which of its reads to copy.
   `arrt.library.sources`, so a plugin's import of the interface never loads the host.
   Its own version rule is the interface's: a minor may add names, fields or defaulted
   keywords to it, and a removal or a changed meaning is a new major.
+- **1.9 (2026-12-22) added `read_preview`, `read_image_size`, `jpeg_size`, `ImageGone`,
+  `IMAGE_HEAD_BYTES`, `check_fetchable` and `UrlRefused`**, all names and none a new
+  field or keyword. `read_preview` is the bounded preview read every built-in finder's
+  `fetch_preview` is one call to (`arrt/src/arrt/library/sources/previews.py`): it asks
+  the plugin's own host predicate, which is required, before any request; follows no
+  redirect, whatever the client's policy; refuses a body past `preview_max_bytes`
+  rather than truncating it; and logs every outcome with one set of fields
+  (`provider`, `museum`, `preview_url` cut to the address, a `reason` on
+  `phase_two.preview_failed`, `ceiling_bytes` on `phase_two.preview_too_large`).
+  Where the built-ins differed before it, each difference is gone: the Art
+  Institute's preview was read with redirects followed, and its preview URL answers
+  in place, so none is followed (`artic-api-findings.md` § The preview URL answers in
+  place); Commons checked no host, and reads previews only on `upload.wikimedia.org`
+  and `thumb.wikimedia.org`; only the Art Institute's log named the ceiling. A
+  predicate rather than a declared list of hosts, so an aggregator whose images live
+  on many hosts composes `check_fetchable`, the host's own check that an address is
+  public, into its predicate. `read_image_size` is the Met's ranged read of an
+  original's head for its JPEG frame, bounded at `IMAGE_HEAD_BYTES`, raising
+  `ImageGone` (an `ImageSearchFailure`) for a 404 or 410. `arrt/tests/unit/test_preview_reads.py`
+  holds it: it drives each installed built-in's `fetch_preview` through its own
+  factory, and finds no `fetch_preview` reading a body itself. A plugin built for 1.8 reads its own previews and loads unchanged.
 - **`arrt.library.sources` is the only import path a plugin may use.** It lives
   under `arrt.library` rather than at the top level because the Library/Programming
   import guard (`tests/preferences/test_seam_imports.py`) walks `arrt.library` (and

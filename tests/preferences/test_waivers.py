@@ -16,17 +16,24 @@ import pathlib
 import re
 import tokenize
 
-from repository import tracked_files
+from repository import checkout_files, git_in
 
 _REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 _REASONED = re.compile(r"# noqa: [A-Z]+[0-9]+(?:, [A-Z]+[0-9]+)*(?: -- \S|  # prawduct:allow \S+ -- \S)")
 
 
-def _python_files() -> list[pathlib.Path]:
-    files = [_REPOSITORY_ROOT / name for name in tracked_files() if name.endswith(".py")]
-    assert len(files) > 100, "git ls-files found almost no Python; the check would be vacuous"
-    return files
+def _python_files(root: pathlib.Path = _REPOSITORY_ROOT) -> list[pathlib.Path]:
+    return [root / name for name in checkout_files(root) if name.endswith(".py")]
+
+
+def waivers_without_reason(root: pathlib.Path = _REPOSITORY_ROOT) -> list[str]:
+    """`path:line` for every unreasoned waiver in the Python files a commit of `root` would carry."""
+    return [
+        f"{path.relative_to(root)}:{line}"
+        for path in _python_files(root)
+        for line in unreasoned_waivers(path.read_text(encoding="utf-8"))
+    ]
 
 
 def unreasoned_waivers(source: str) -> list[int]:
@@ -39,11 +46,8 @@ def unreasoned_waivers(source: str) -> list[int]:
 
 
 def test_every_waiver_says_why():
-    offenders = [
-        f"{path.relative_to(_REPOSITORY_ROOT)}:{line}"
-        for path in _python_files()
-        for line in unreasoned_waivers(path.read_text(encoding="utf-8"))
-    ]
+    assert len(_python_files()) > 100, "the file listing found almost no Python; the check would be vacuous"
+    offenders = waivers_without_reason()
 
     assert not offenders, "waivers without a reason (`# noqa: CODE -- why`):\n" + "\n".join(offenders)
 
@@ -61,3 +65,14 @@ def test_the_check_knows_a_reason_from_its_absence():
         == []
     )
     assert unreasoned_waivers('"""Mentions # noqa in prose."""\n') == []
+
+
+def test_a_waiver_in_a_file_nobody_has_staged_is_read(tmp_path: pathlib.Path):
+    """CI reads the file once it is committed, so the check reads it before; a file git ignores is never committed."""
+    git_in(tmp_path, "init", "-q")
+    (tmp_path / ".gitignore").write_text("scratch/\n", encoding="utf-8")
+    (tmp_path / "scratch").mkdir()
+    (tmp_path / "unstaged.py").write_text("x = 1  # noqa: E501\n", encoding="utf-8")
+    (tmp_path / "scratch" / "ignored.py").write_text("x = 1  # noqa: E501\n", encoding="utf-8")
+
+    assert waivers_without_reason(tmp_path) == ["unstaged.py:1"]

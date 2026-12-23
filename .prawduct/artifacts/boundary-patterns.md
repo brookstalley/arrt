@@ -89,11 +89,13 @@
 
 - **Exists:** **yes**, as of 2026-07-27 — `arrt/src/arrt/services/`, split
   by concern into `CatalogueService` (works already accepted), `DiscoveryService`
-  (everything before acceptance) and, since 2026-07-31, `DisplayService` (themes,
+  (everything before acceptance), `SpendService` (the spend ledger, which
+  discovery runs, Ask and the mat write and the allowance, Watches and the Spend
+  page read) and, since 2026-07-31, `DisplayService` (themes,
   walls, the standing directive until wave 4g, and the manifest built from them), bound by a `Services`
-  container that every surface takes. Discovery and display each depend on the
-  catalogue and neither is depended on by it. Later operations join one of the
-  three, or add a fourth member.
+  container that every surface takes. Discovery, spend and display each depend
+  on the catalogue and none is depended on by it. Later operations join one of
+  these, or add a member beside them.
 - **Producer:** service methods.
 - **Consumer:** **both** the MCP tool bindings and the HTTP handlers.
 - **Contract:** method signatures and return types.
@@ -238,7 +240,7 @@
   ThemeMembership and a Directive **per wall** (dropped in wave 4g, 2026-10-10), and the `DiscoveryStore`
   over DiscoveryRun, CandidateWork, CandidateImage, SpendRecord and the
   ResolveRunWork join. A generic durable store sits under both adapters and is the
-  only thing that opens the file, because acceptance writes across the two halves
+  only thing the server opens the file through, because acceptance writes across the two halves
   and has to commit once. The constraints in `data-model.md` § Constraints, both
   discovery state machines and startup reconciliation are enforced in the service
   layer — **with one exception since 2026-08-12**: Constraint 1 ("at most one
@@ -286,6 +288,17 @@
   `OneCatalogueFile` and `DiscoveryStore`, so an adapter that drifts from its
   Protocol fails `uv run mypy` (`project-preferences.md`, the type-check row).
 - **Consumer:** services, and through them both external surfaces.
+- **One exception, for tools a person runs by hand: they may read the file with
+  their own SQL.** `arrt/tools/mat_masters.py` opens the catalogue read-only
+  (`mode=ro`) and names `artworks`, `originals` and their columns itself, because
+  opening it through the store runs the migrations, which write, and the tool
+  has to run against an `ART_ROOT` that is not the configured deployment. The
+  price is a second place that names columns the store owns, so **such a tool
+  carries a test that builds its catalogue with the store**
+  (`arrt/tests/unit/test_mat_masters.py`): a rename in the store then fails that
+  test instead of an operator's run. A tool that opens the file writable, or
+  reads a table with no such test, is not covered by this exception. Nothing
+  the server runs is: it reaches the file only through the store.
 - **Contract:** entity fields, enums, and the Constraints list in `data-model.md`.
 - **A persisted format is a lock-in decision.** The questions the data must answer
   (Q1–Q12) are its requirements; adding a consumer query is a schema change, not a

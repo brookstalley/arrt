@@ -28,7 +28,7 @@ from mcp.client.streamable_http import streamable_http_client
 from unit.test_surface_parity import WALL_RENAMES, check_renamed, in_http_names
 
 from arrt import observations
-from arrt.http import api as http_api
+from arrt.http.routes.health import _health
 from arrt.mcp import bindings
 from arrt.persistence.records import AcquisitionMethod, QueuedAcquisition, RightsStatus, SourceClass
 from arrt.programming import clients as clients_module
@@ -499,7 +499,7 @@ async def test_the_status_carries_the_health_models_readings_value_for_value(
 
     reading = services.health.observe()
     tool = bindings._wall_status(SimpleNamespace(health=SimpleNamespace(observe=lambda: reading)), {})
-    route = http_api._health(reading).model_dump()
+    route = _health(reading).model_dump()
 
     for key in ("players", "failed_fetches", "troubles", "setup_steps"):
         assert tool[key] == route[key], key

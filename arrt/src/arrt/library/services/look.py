@@ -25,6 +25,9 @@ outside picture (`data-model.md` § Direction): kept for good under
 - "could not be asked" for `UNREACHABLE_KEPT_FOR`, and never as "holds nothing",
   which would tell a curator the painting is not out there because a server was
   down;
+- an answer judged while Wikidata could not be asked, whatever it found, for
+  `UNREACHABLE_KEPT_FOR` too, because its judge turned away finds that only the
+  item's pages or its creators' names would have let through;
 - at most `MAX_LOOKS` works, the least recently looked at dropped first.
 
 Not across restarts: the pictures persist in the store, and an answer describes
@@ -596,9 +599,10 @@ class LookService:
             answer = pool.ask(provider, query)
             result = self._judged(query, link, answer, judge)
             # Judged without the item's pages or its creators' names, because
-            # Wikidata could not be asked: what was found stands, but "none" is
-            # kept no longer than an outage.
-            outage = link.unavailable and not result.pictures
+            # Wikidata could not be asked: what was found stands, but the answer
+            # is kept no longer than an outage, whatever it found, since a find
+            # only the item's page or names would let through was turned away.
+            outage = link.unavailable
         except Exception as exc:  # prawduct:allow prawduct/broad-except -- a fault must not leave a row asking
             # A plugin's finder arrives wrapped, so a fault here is a finder
             # handed in directly or a defect in judging. Kept as "could not be

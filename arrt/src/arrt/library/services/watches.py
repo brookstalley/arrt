@@ -29,7 +29,6 @@ from enum import StrEnum
 from typing import Final
 
 from arrt import clock as ambient
-from arrt.library.services.discovery import SpendTotal
 from arrt.library.services.settings import (
     UNATTENDED_ALLOWANCE,
     UNATTENDED_CADENCE,
@@ -38,6 +37,7 @@ from arrt.library.services.settings import (
     SettingsService,
     dollars,
 )
+from arrt.library.services.spend import SpendTotal
 from arrt.library.services.unattended import Refusal, UnattendedAllowance
 from arrt.persistence.discovery import DiscoveryStore
 from arrt.persistence.discovery_records import DiscoveryRun, InitiatedBy, RunStatus, Watch

@@ -15,7 +15,7 @@ import pathlib
 import subprocess
 
 import pytest
-from repository import ROOT, projects, projects_present, tracked_files
+from repository import ROOT, checkout_files, git_in, projects, projects_present
 
 
 def _source_trees(names: list[str]) -> tuple[str, ...]:
@@ -40,12 +40,12 @@ def _source_trees(names: list[str]) -> tuple[str, ...]:
 
 #: The trees as collection sees them, from the projects in the tree rather than
 #: git's index: a git call at import would count against every test in the process.
-#: The scans below ask git which projects are tracked, inside the test.
+#: The scans below ask git which projects the checkout holds, inside the test.
 SOURCE_TREES_PRESENT = _source_trees(projects_present())
 
 
 def source_trees() -> tuple[str, ...]:
-    """The trees of every tracked project, which the scans walk."""
+    """The trees of every project in the checkout, which the scans walk."""
     return _source_trees(projects())
 
 
@@ -87,7 +87,7 @@ def test_every_tree_the_scan_names_exists(tree):
 
 
 def test_the_trees_checked_one_by_one_are_every_tree_the_scans_walk():
-    """The cases above come from the tree, the scans from git's index; a tracked project they miss is checked by neither."""
+    """The cases above come from the tree, the scans from git; a project in the checkout they miss is checked by neither."""
     unchecked = sorted(set(source_trees()) - set(SOURCE_TREES_PRESENT))
     assert not unchecked, f"trees the scans walk that no case above checks exists: {unchecked}"
 
@@ -117,7 +117,26 @@ def test_no_package_directory_is_gitignored():
     assert not ignored, "these package directories would never be committed:\n" + "\n".join(ignored)
 
 
+def credential_files(root: pathlib.Path = ROOT) -> list[str]:
+    """Each credential file a commit of `root` would carry: tracked, or untracked and not ignored."""
+    return [p for p in checkout_files(root) if pathlib.PurePosixPath(p).name in {"token_file", ".env"}]
+
+
 def test_the_tv_token_is_not_tracked():
-    """It was committed to a public repo once. Keep it from happening twice."""
-    offenders = [p for p in tracked_files() if pathlib.Path(p).name in {"token_file", ".env"}]
+    """It was committed to a public repo once. Keep it from happening twice.
+
+    An untracked token that no ignore rule covers is the next `git add` away from
+    being committed, so it fails here too.
+    """
+    offenders = credential_files()
     assert not offenders, f"credential files must never be tracked: {offenders}"
+
+
+def test_a_token_nobody_has_staged_is_found_and_an_ignored_one_is_not(tmp_path: pathlib.Path):
+    git_in(tmp_path, "init", "-q")
+    (tmp_path / ".gitignore").write_text("/.env\n", encoding="utf-8")
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy" / "token_file").write_text("not a real token\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("NOT_A_REAL_VALUE=1\n", encoding="utf-8")
+
+    assert credential_files(tmp_path) == ["deploy/token_file"]

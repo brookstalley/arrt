@@ -785,7 +785,8 @@ Player may send minor 5 before its server knows the minor. No manifest carries
 moving media yet: major 2's `media.content_type` admits only `image/jpeg` and
 `image/png`. Adding moving media to a feed (its content types, a clip's
 duration, the dwell rule for a clip, and what a Player that cannot play a work
-does) is a separate change, #424's second half.
+does) is a separate change that no item tracks: #424, which asked for it, was closed
+on 2026-12-22 because the Library holds no moving media and no source yields any.
 
 ### The cutover
 

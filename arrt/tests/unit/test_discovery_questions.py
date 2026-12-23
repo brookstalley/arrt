@@ -13,6 +13,7 @@ that is where the answer has to exist for an agent and a click to agree on it.
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from arrt.library.discovery.dedup import work_dedup_key
 from arrt.persistence.discovery_records import InitiatedBy, SpendCategory, Verdict
 from arrt.persistence.records import RightsStatus
 
@@ -24,13 +25,13 @@ from arrt.persistence.records import RightsStatus
 
 
 def test_a_declined_work_is_known_to_be_declined_in_a_later_run(discovery, resolved_work):
-    work = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    work = resolved_work("Nighthawks", proposed_artist="Edward Hopper")
     discovery.set_verdict(work.id, Verdict.REJECTED)
 
     later = discovery.start_discovery_run(intent_text="American realists", initiated_by=InitiatedBy.MCP_CLIENT)
 
     assert later.id != work.discovery_run_id
-    assert discovery.is_work_suppressed("hopper::nighthawks") is True
+    assert discovery.is_work_suppressed(work_dedup_key(title="Nighthawks", artist="Edward Hopper")) is True
 
 
 def test_a_work_nobody_has_seen_is_not_suppressed(discovery):
@@ -45,13 +46,13 @@ def test_a_work_nobody_has_seen_is_not_suppressed(discovery):
 
 
 def test_a_later_proposal_of_an_accepted_work_is_known_to_be_held(discovery, resolved_work):
-    first = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    first = resolved_work("Nighthawks")
     discovery.set_verdict(first.id, Verdict.ACCEPTED)
     artwork_id = discovery.get_candidate_work(first.id).artwork_id
     assert artwork_id is not None, "accepting did not mint an artwork, so this test cannot say anything"
 
     # Proposed again, in a later run: nothing refuses it.
-    again = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    again = resolved_work("Nighthawks")
 
     assert again.id != first.id
     assert discovery.held_artwork_id(again) == artwork_id
@@ -59,16 +60,16 @@ def test_a_later_proposal_of_an_accepted_work_is_known_to_be_held(discovery, res
 
 def test_a_work_is_not_held_because_it_was_proposed_before_and_rejected(discovery, resolved_work):
     """Rejected is suppressed, not held: the key alone must not be the answer."""
-    first = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    first = resolved_work("Nighthawks")
     discovery.set_verdict(first.id, Verdict.REJECTED)
-    again = resolved_work("Nighthawks", dedup_key="hopper::nighthawks", reconsider=True)
+    again = resolved_work("Nighthawks", reconsider=True)
 
     assert discovery.held_artwork_id(again) is None
 
 
 def test_an_accepted_work_is_not_marked_held_by_itself(discovery, resolved_work):
     """The card that did the acquiring is the acquisition, not a duplicate of it."""
-    work = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    work = resolved_work("Nighthawks")
     discovery.set_verdict(work.id, Verdict.ACCEPTED)
 
     assert discovery.held_artwork_id(discovery.get_candidate_work(work.id)) is None
@@ -77,9 +78,9 @@ def test_an_accepted_work_is_not_marked_held_by_itself(discovery, resolved_work)
 def test_an_accepted_work_is_not_marked_held_by_a_later_acceptance_of_the_same_key(discovery, resolved_work):
     """ "Accept anyway" mints a second artwork; the first card is the original
     acquisition, not a duplicate of the second."""
-    first = resolved_work("Untitled", dedup_key="martin::untitled")
+    first = resolved_work("Untitled")
     discovery.set_verdict(first.id, Verdict.ACCEPTED)
-    second = resolved_work("Untitled", dedup_key="martin::untitled")
+    second = resolved_work("Untitled")
     discovery.set_verdict(second.id, Verdict.ACCEPTED)
 
     assert discovery.held_artwork_id(discovery.get_candidate_work(first.id)) is None
@@ -87,9 +88,9 @@ def test_an_accepted_work_is_not_marked_held_by_a_later_acceptance_of_the_same_k
 
 
 def test_a_different_work_is_not_held(discovery, resolved_work):
-    first = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    first = resolved_work("Nighthawks")
     discovery.set_verdict(first.id, Verdict.ACCEPTED)
-    other = resolved_work("Automat", dedup_key="hopper::automat")
+    other = resolved_work("Automat")
 
     assert discovery.held_artwork_id(other) is None
 
@@ -97,14 +98,14 @@ def test_a_different_work_is_not_held(discovery, resolved_work):
 # -- Q4: what has been spent this month, and what did this run cost? ----------
 
 
-def test_what_this_run_cost_is_the_sum_of_what_it_was_billed(discovery, run):
-    discovery.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("0.13"), discovery_run_id=run.id)
-    discovery.record_spend(category=SpendCategory.WEB_SEARCH, cost_usd=Decimal("0.06"), discovery_run_id=run.id, units=2)
+def test_what_this_run_cost_is_the_sum_of_what_it_was_billed(spend, run):
+    spend.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("0.13"), discovery_run_id=run.id)
+    spend.record_spend(category=SpendCategory.WEB_SEARCH, cost_usd=Decimal("0.06"), discovery_run_id=run.id, units=2)
 
-    assert discovery.run_cost(run.id).direct == Decimal("0.19")
+    assert spend.run_cost(run.id).direct == Decimal("0.19")
 
 
-def test_asking_for_dali_costs_what_the_re_searches_cost_too(discovery, run, propose):
+def test_asking_for_dali_costs_what_the_re_searches_cost_too(spend, discovery, run, propose):
     """A re-search is its own run so it has a handle, a status and a cancel.
 
     The price of that is that "what did this intent cost" has to add the chain
@@ -112,90 +113,90 @@ def test_asking_for_dali_costs_what_the_re_searches_cost_too(discovery, run, pro
     curator actually asks.
     """
     work = propose()
-    discovery.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("0.20"), discovery_run_id=run.id)
+    spend.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("0.20"), discovery_run_id=run.id)
     resolve = discovery.start_resolve_run(candidate_work_ids=[work.id], initiated_by=InitiatedBy.WEB_UI)
-    discovery.record_spend(category=SpendCategory.IMAGE_RESEARCH, cost_usd=Decimal("0.07"), discovery_run_id=resolve.id)
+    spend.record_spend(category=SpendCategory.IMAGE_RESEARCH, cost_usd=Decimal("0.07"), discovery_run_id=resolve.id)
 
-    cost = discovery.run_cost(run.id)
+    cost = spend.run_cost(run.id)
 
     assert cost.direct == Decimal("0.20")
     assert cost.total == Decimal("0.27")
 
 
-def test_the_originating_run_never_reopens_to_absorb_a_re_search(discovery, run, propose):
+def test_the_originating_run_never_reopens_to_absorb_a_re_search(spend, discovery, run, propose):
     """The re-search's spend attributes to the re-search; only the total rolls up."""
     work = propose()
     discovery.finish_work_list(run.id)
     discovery.complete_run(run.id, actual_cost_usd=Decimal("0.20"))
     resolve = discovery.start_resolve_run(candidate_work_ids=[work.id], initiated_by=InitiatedBy.WEB_UI)
-    discovery.record_spend(category=SpendCategory.IMAGE_RESEARCH, cost_usd=Decimal("0.07"), discovery_run_id=resolve.id)
+    spend.record_spend(category=SpendCategory.IMAGE_RESEARCH, cost_usd=Decimal("0.07"), discovery_run_id=resolve.id)
 
     assert discovery.get_run(run.id).actual_cost_usd == Decimal("0.20")
-    assert discovery.run_cost(resolve.id).direct == Decimal("0.07")
+    assert spend.run_cost(resolve.id).direct == Decimal("0.07")
 
 
-def test_the_month_is_the_one_the_providers_own_cap_resets_on(discovery, run):
+def test_the_month_is_the_one_the_providers_own_cap_resets_on(spend, run):
     """UTC, because the ceiling that can actually stop spending resets at midnight UTC.
 
     A report on the operator's local boundary would disagree with the only
     figure that is authoritative, and the disagreement would show up as a month
     that looks under budget while the key is already exhausted.
     """
-    discovery.record_spend(
+    spend.record_spend(
         category=SpendCategory.DISCOVERY_TOKENS,
         cost_usd=Decimal("1.00"),
         discovery_run_id=run.id,
         at=datetime(2026, 6, 30, 23, 59, 59, tzinfo=UTC),
     )
-    discovery.record_spend(
+    spend.record_spend(
         category=SpendCategory.DISCOVERY_TOKENS,
         cost_usd=Decimal("2.00"),
         discovery_run_id=run.id,
         at=datetime(2026, 7, 1, 0, 0, 0, tzinfo=UTC),
     )
-    discovery.record_spend(
+    spend.record_spend(
         category=SpendCategory.DISCOVERY_TOKENS,
         cost_usd=Decimal("4.00"),
         discovery_run_id=run.id,
         at=datetime(2026, 7, 31, 23, 59, 59, tzinfo=UTC),
     )
-    discovery.record_spend(
+    spend.record_spend(
         category=SpendCategory.MAT_COLOR_VISION,
         cost_usd=Decimal("8.00"),
         at=datetime(2026, 8, 1, 0, 0, 0, tzinfo=UTC),
     )
 
-    assert discovery.spend_in_month(year=2026, month=7) == Decimal("6.00")
+    assert spend.month_spend(year=2026, month=7).cost_usd == Decimal("6.00")
 
 
-def test_december_rolls_into_the_next_year(discovery, run):
-    discovery.record_spend(
+def test_december_rolls_into_the_next_year(spend, run):
+    spend.record_spend(
         category=SpendCategory.DISCOVERY_TOKENS,
         cost_usd=Decimal("3.00"),
         discovery_run_id=run.id,
         at=datetime(2026, 12, 31, 23, 0, tzinfo=UTC),
     )
-    discovery.record_spend(
+    spend.record_spend(
         category=SpendCategory.DISCOVERY_TOKENS,
         cost_usd=Decimal("5.00"),
         discovery_run_id=run.id,
         at=datetime(2027, 1, 1, 1, 0, tzinfo=UTC),
     )
 
-    assert discovery.spend_in_month(year=2026, month=12) == Decimal("3.00")
+    assert spend.month_spend(year=2026, month=12).cost_usd == Decimal("3.00")
 
 
-def test_spend_outside_any_run_is_still_this_months_spend(discovery, service):
+def test_spend_outside_any_run_is_still_this_months_spend(spend, service):
     """Mat-colour vision has no run to attribute to and is still money."""
     artwork = service.add_artwork(title="Nighthawks")
-    discovery.record_spend(
+    spend.record_spend(
         category=SpendCategory.MAT_COLOR_VISION,
         cost_usd=Decimal("0.02"),
         artwork_id=artwork.id,
         at=datetime(2026, 7, 15, tzinfo=UTC),
     )
 
-    assert discovery.spend_in_month(year=2026, month=7) == Decimal("0.02")
+    assert spend.month_spend(year=2026, month=7).cost_usd == Decimal("0.02")
 
 
 # -- Q5: where did this candidate come from, and why was it suggested? --------
@@ -329,7 +330,7 @@ def test_the_wanted_works_are_listed_across_runs_newest_run_first_with_what_was_
     discovery.set_verdict(declined.id, Verdict.REJECTED)
 
     later = discovery.start_discovery_run(intent_text="Hopper", initiated_by=InitiatedBy.MCP_CLIENT)
-    never_found = propose("Nighthawks", run_id=later.id, dedup_key="hopper::nighthawks")
+    never_found = propose("Nighthawks", run_id=later.id)
     discovery.record_resolution(never_found.id)
     discovery.want(never_found.id)
 

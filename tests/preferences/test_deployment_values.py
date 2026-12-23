@@ -1,4 +1,4 @@
-"""No tracked file carries a deployment value: an address, a home path, or this machine's own.
+"""No file in the checkout carries a deployment value: an address, a home path, or this machine's own.
 
 `project-preferences.md` forbids hardcoded deployment values, and this
 repository is public, so a leaked address or coordinate is published the moment
@@ -11,7 +11,7 @@ import pathlib
 import re
 
 import pytest
-from repository import projects, tracked_files
+from repository import checkout_files, git_in, projects
 
 #: Shapes no source line may carry, comments included: a private-range IPv4
 #: address, and a path under a named person's home directory. These are what a
@@ -123,8 +123,18 @@ def _this_machines_values():
     return values
 
 
+def carrying_this_machines_values(values: dict[str, str], root: pathlib.Path = _REPOSITORY_ROOT) -> list[str]:
+    """`path: this machine's KEY` for each file in `root`'s checkout that holds one of `values`, never the value."""
+    return [
+        f"{name}: this machine's {key}"
+        for name, text in sorted(_text_files(root).items())
+        for key, value in values.items()
+        if value in text
+    ]
+
+
 def test_no_tracked_file_carries_this_machines_deployment_values():
-    """Every tracked file, not only source, against the values this checkout uses.
+    """Every file in the checkout, not only source, against the values this checkout uses.
 
     The shape check above cannot know whether a public-looking number is someone's
     coordinates; this one can, because it reads them from the `.env` that holds
@@ -136,21 +146,12 @@ def test_no_tracked_file_carries_this_machines_deployment_values():
     values = _this_machines_values()
     if not values:
         pytest.skip("no .env deployment values and no $HOME here, so there is nothing of this machine's to look for")
-    repository_root = _REPOSITORY_ROOT
-    tracked = tracked_files()
-    assert len(tracked) > 100, "git ls-files returned almost nothing; the scan would be vacuous"
-    offenders = []
-    for name in tracked:
-        path = repository_root / name
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
-            continue  # binary, or deleted in the working tree
-        offenders.extend(f"{name}: this machine's {key}" for key, value in values.items() if value in text)
-    assert not offenders, "a tracked file carries this machine's deployment values:\n" + "\n".join(offenders)
+    assert len(checkout_files()) > 100, "the file listing returned almost nothing; the scan would be vacuous"
+    offenders = carrying_this_machines_values(values)
+    assert not offenders, "a file in the checkout carries this machine's deployment values:\n" + "\n".join(offenders)
 
 
-# -- every tracked text file, every shape ----------------------------------
+# -- every text file in the checkout, every shape ---------------------------
 
 #: The shapes a household's network leaves behind besides a private IPv4 address,
 #: each by the kind a report names (never the value). Every one is a deployment
@@ -252,51 +253,53 @@ def offences_in(files: dict[str, str]) -> list[str]:
     ]
 
 
-def _tracked_text_files() -> dict[str, str]:
-    """Every tracked file that reads as UTF-8, by path: documents, `.prawduct/`, configuration, tests and code.
+def _text_files(root: pathlib.Path = _REPOSITORY_ROOT) -> dict[str, str]:
+    """Every file a commit of `root` would carry that reads as UTF-8, by path: documents, `.prawduct/`, configuration and code.
 
-    The working tree only, never history: what is already published is the
-    owner's to deal with, and a guard that read history would fail on it forever.
+    Untracked files as well as tracked ones, since the next `git add` publishes them;
+    never one git ignores. The working tree only, never history: what is already
+    published is the owner's to deal with, and a guard that read history would fail
+    on it forever.
     """
     files = {}
-    for name in tracked_files():
+    for name in checkout_files(root):
         try:
-            files[name] = (_REPOSITORY_ROOT / name).read_text(encoding="utf-8")
-        except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
-            continue  # binary, or deleted in the working tree
+            files[name] = (root / name).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, IsADirectoryError):
+            continue  # binary, or a directory git lists as one entry
     return files
 
 
 def test_the_scan_reads_documents_and_the_prawduct_tree_as_well_as_code():
     """The vacuity check, and the scope F19 found missing: a scan of source alone passes over every document."""
-    files = _tracked_text_files()
+    files = _text_files()
 
     assert len(files) > 100, "the file listing returned almost nothing; the scan would be vacuous"
-    assert any(name.endswith(".md") and not name.startswith(".prawduct/") for name in files), "no tracked document"
+    assert any(name.endswith(".md") and not name.startswith(".prawduct/") for name in files), "no document"
     assert any(name.startswith(".prawduct/artifacts/") for name in files), "no .prawduct artifact"
     assert any(name.startswith(".github/workflows/") for name in files), "no workflow"
     assert any(name.endswith(".py") for name in files), "no code"
-    assert _NOT_SCANNED <= set(files), "a file named in _NOT_SCANNED is not tracked; remove it"
+    assert _NOT_SCANNED <= set(files), "a file named in _NOT_SCANNED is not in the checkout; remove it"
 
 
 def test_no_tracked_text_file_carries_a_deployment_shape():
-    """Every shape, in every tracked text file, with the documented examples excused by name.
+    """Every shape, in every text file in the checkout, with the documented examples excused by name.
 
     Reports the file, the line and the kind, never the value.
     """
-    offences = offences_in(_tracked_text_files())
+    offences = offences_in(_text_files())
 
-    assert not offences, "a tracked file carries a deployment value (kind only; the value is not printed):\n" + "\n".join(
+    assert not offences, "a file in the checkout carries a deployment value (kind only; the value is not printed):\n" + "\n".join(
         offences
     )
 
 
 def test_every_named_exception_is_still_needed():
     """An example nobody still carries is a hole for the next real value to hide in, so it goes."""
-    files = _tracked_text_files()
+    files = _text_files()
     stale = []
     for path, values in sorted(_EXAMPLES.items()):
-        assert path in files, f"{path} is named in _EXAMPLES and is not tracked"
+        assert path in files, f"{path} is named in _EXAMPLES and is not in the checkout"
         carried = {
             found.group(0)
             for pattern in _SHAPES.values()
@@ -366,3 +369,18 @@ def test_the_report_names_the_file_and_line_and_never_the_value():
     report = offences_in({"docs/notes.md": "first\nreach it at pi@frame.local"})
 
     assert report == ["docs/notes.md:2: a .lan or .local host name", "docs/notes.md:2: a user@host login"]
+
+
+def test_both_scans_read_a_file_nobody_has_staged_and_no_file_git_ignores(tmp_path: pathlib.Path):
+    """CI reads the file once it is committed, so the scans read it before; an ignored file is never committed."""
+    git_in(tmp_path, "init", "-q")
+    (tmp_path / ".gitignore").write_text("scratch/\n", encoding="utf-8")
+    (tmp_path / "scratch").mkdir()
+    planted = "the panel answers at 192.168.7.7, see planted-machine-value\n"
+    (tmp_path / "notes.md").write_text(planted, encoding="utf-8")
+    (tmp_path / "scratch" / "notes.md").write_text(planted, encoding="utf-8")
+
+    assert offences_in(_text_files(tmp_path)) == ["notes.md:1: a private address or a named home directory"]
+    assert carrying_this_machines_values({"TV_ADDRESS": "planted-machine-value"}, tmp_path) == [
+        "notes.md: this machine's TV_ADDRESS"
+    ]

@@ -741,7 +741,7 @@ def test_startup_builds_the_services_over_the_plugins_it_loaded(tmp_path, monkey
             health.reading.name for health in services.health.observe().sources if health.reading.state.value == "loaded"
         ]
         seen["route"] = services.acquisition._route("https://www.artic.edu/artworks/91194").plugin
-        seen["collection"] = services.runner._collection.provider
+        seen["collection"] = services.runner._offers._collection.provider
         return object()
 
     monkeypatch.setattr(entry_point, "load_sources", lambda context, **kw: contexts.append(context) or real(context, **kw))
@@ -913,3 +913,31 @@ def test_startup_with_sending_on_and_a_key_file_that_cannot_be_read_refuses_by_n
 
     with pytest.raises(ConfigError, match=r"HERESAY_KEY_FILE names .*no-such\.key, which cannot be read"):
         entry_point.main()
+
+
+def test_the_entry_point_bounds_every_decode_by_the_configured_pixel_ceiling(tmp_path, monkeypatch, caplog):
+    """Pillow's guard is process-wide, so the entry point sets it once, from `TILE_MAX_PIXELS`, before serving.
+
+    A ceiling no deployment ships, so a limit built from the default shows. The
+    limit and the warning filters are put back when the test ends.
+    """
+    import warnings
+
+    from PIL import Image
+
+    from arrt.library.services.imaging import decode_limit
+
+    art_root = tmp_path / "art"
+    art_root.mkdir()
+    # Over 6,690 px, where four squares pass Pillow's default refusal point, so
+    # the limit shown is the one built from the setting rather than the floor.
+    _stub_settings(monkeypatch, art_root, tile_max_pixels=7000)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", Image.MAX_IMAGE_PIXELS)
+    seen_at_serving: list[int | None] = []
+    monkeypatch.setattr(entry_point.uvicorn, "run", lambda app, **kwargs: seen_at_serving.append(Image.MAX_IMAGE_PIXELS))
+
+    with warnings.catch_warnings(), caplog.at_level("INFO"):
+        entry_point.main()
+
+    assert seen_at_serving == [decode_limit(7000) // 2] == [2 * 7000 * 7000]
+    assert f"max_side=7000px decode_limit={decode_limit(7000)}px" in caplog.text

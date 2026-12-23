@@ -1,35 +1,27 @@
 """The routes that read the registry (Wikidata) about an artist, a work or a look at one."""
 
-from collections.abc import Callable, Sequence
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from arrt.http.models import (
-    ArtistCandidateOut,
     ArtistRegistryOut,
-    InReviewOut,
     LookOut,
     LookPictureOut,
     LookSourceOut,
     RegistryCreatorOut,
     RegistryHolderOut,
-    RegistryHoldingOut,
     RegistryPersonFoundOut,
     RegistrySearchOut,
     RegistryWorkFoundOut,
-    RegistryWorkOut,
     RegistryWorkPageOut,
     SimilarArtistOut,
     SimilarArtistsOut,
-    UnlinkedArtistOut,
 )
-from arrt.http.routes.common import API_PREFIX, PREVIEW_CACHE_CONTROL, _services
-from arrt.http.routes.shapes import _fit
-from arrt.library.services.artists import RegistryView
+from arrt.http.routes.common import API_PREFIX, PREVIEW_CACHE_CONTROL, services_of
+from arrt.http.routes.shapes import artist_registry_out, fit_out, in_review_out
 from arrt.library.services.look import LookPicture, LookView, SourceLook
-from arrt.library.services.twins import InReview
 
 router = APIRouter(prefix=API_PREFIX)
 
@@ -43,8 +35,8 @@ def get_registry_artist(request: Request, qid: str) -> ArtistRegistryOut:
     `artist_id` names them, the page goes there instead, and the registry is not
     asked. A malformed QID is a 400.
     """
-    held, view = _services(request).artists.registry_view_by_qid(qid)
-    return _artist_registry(view, artist_id=held, pictured=_services(request).catalogue.pictured)
+    held, view = services_of(request).artists.registry_view_by_qid(qid)
+    return artist_registry_out(view, artist_id=held, pictured=services_of(request).catalogue.pictured)
 
 
 @router.get("/registry/search")
@@ -61,7 +53,7 @@ def search_registry(
     `state` says whether anything was asked and what the registry did.
     Kept per query for a week, across restarts; a failure is not.
     """
-    found = _services(request).registry_search.search(q, prefix=prefix, wide=wide)
+    found = services_of(request).registry_search.search(q, prefix=prefix, wide=wide)
     held_artists, held_works = found.held_artists, found.held_works
     return RegistrySearchOut(
         state=str(found.state),
@@ -73,7 +65,7 @@ def search_registry(
                 born=p.born,
                 died=p.died,
                 artist_id=held_artists.get(p.qid),
-                in_review=_in_review(found.waiting_artists.get(p.qid)),
+                in_review=in_review_out(found.waiting_artists.get(p.qid)),
             )
             for p in found.artists
         ],
@@ -91,7 +83,7 @@ def search_registry(
                 held_artwork_ids=list(held_works.get(w.qid, ())),
                 pictured_artwork_id=found.pictured_works.get(w.qid),
                 wanted=w.qid in found.wanted_works,
-                in_review=_in_review(found.waiting_works.get(w.qid)),
+                in_review=in_review_out(found.waiting_works.get(w.qid)),
             )
             for w in found.works
         ],
@@ -105,7 +97,7 @@ def get_similar_artists(request: Request, qid: str) -> SimilarArtistsOut:
     Asked after the page is drawn: the query takes one to seven seconds. Always a
     200 for a well-formed QID; a malformed one is a 400.
     """
-    view = _services(request).artists.similar(qid)
+    view = services_of(request).artists.similar(qid)
     return SimilarArtistsOut(
         state=str(view.state),
         note=view.note,
@@ -123,7 +115,7 @@ def get_registry_work(request: Request, qid: str) -> RegistryWorkPageOut:
     Always a 200 for a well-formed QID: `state` says what the registry did, and
     `held_artwork_ids` is filled whatever it did. A malformed QID is a 400.
     """
-    view = _services(request).registry_works.view(qid)
+    view = services_of(request).registry_works.view(qid)
     known = view.known
     return RegistryWorkPageOut(
         state=str(view.state),
@@ -148,7 +140,7 @@ def get_registry_work(request: Request, qid: str) -> RegistryWorkPageOut:
         width_cm=view.width_cm,
         image_width=None if view.image_size is None else view.image_size.width,
         image_height=None if view.image_size is None else view.image_size.height,
-        fit=None if view.fit is None else _fit(view.fit),
+        fit=None if view.fit is None else fit_out(view.fit),
     )
 
 
@@ -165,7 +157,7 @@ def get_registry_work_look(request: Request, qid: str) -> LookOut:
     state: the page polls while `state` is `asking`. Nothing is written to the
     catalogue. A malformed QID is a 400.
     """
-    return _look(_services(request).look.look(qid))
+    return _look(services_of(request).look.look(qid))
 
 
 @router.get("/registry/works/{qid}/look/pictures/{key}", response_class=Response)
@@ -182,65 +174,10 @@ def get_registry_work_look_picture(
     names whose picture could not be kept is a 400, as a review card's is.
     `size` is the review card's: `card`, or `large` for the enlarged view.
     """
-    rendered = _services(request).look.picture(qid, key, enlarged=size == "large")
+    rendered = services_of(request).look.picture(qid, key, enlarged=size == "large")
     if rendered is None:
         return JSONResponse(status_code=404, content={"error": LOOK_AGAIN})
     return Response(content=rendered.data, media_type=rendered.media_type, headers={"Cache-Control": PREVIEW_CACHE_CONTROL})
-
-
-def _in_review(waiting: InReview | None) -> InReviewOut | None:
-    return None if waiting is None else InReviewOut(run_id=waiting.run_id, candidate_work_id=waiting.candidate_work_id)
-
-
-def _artist_registry(
-    view: RegistryView, *, pictured: Callable[[Sequence[str]], str | None], artist_id: str | None = None
-) -> ArtistRegistryOut:
-    known = view.known
-    return ArtistRegistryOut(
-        state=str(view.state),
-        note=view.note,
-        qid=None if known is None else known.qid,
-        name=None if known is None else known.name,
-        born=None if known is None else known.born,
-        died=None if known is None else known.died,
-        artist_id=artist_id,
-        description=None if known is None else known.description,
-        movements=[] if known is None else list(known.movements),
-        works=(
-            []
-            if known is None
-            else [
-                RegistryWorkOut(
-                    qid=entry.qid,
-                    title=entry.title,
-                    year=entry.year,
-                    sitelinks=entry.sitelinks,
-                    image=entry.image,
-                    held_artwork_ids=list(view.held.get(entry.qid, ())),
-                    pictured_artwork_id=pictured(view.held.get(entry.qid, ())),
-                    wanted=entry.qid in view.wanted,
-                    in_review=_in_review(view.waiting.get(entry.qid)),
-                )
-                for entry in known.works
-            ]
-        ),
-        works_total=0 if known is None else known.works_total,
-        holdings=([] if known is None else [RegistryHoldingOut(qid=h.qid, name=h.name, works=h.works) for h in known.holdings]),
-        candidates=[
-            ArtistCandidateOut(
-                qid=candidate.person.qid,
-                name=candidate.person.label,
-                born=candidate.person.born,
-                died=candidate.person.died,
-                years_agree=candidate.years_agree,
-            )
-            for candidate in view.candidates
-        ],
-        unlinked=[
-            UnlinkedArtistOut(artist_id=artist.id, name=artist.name, born=artist.born, died=artist.died)
-            for artist in view.unlinked
-        ],
-    )
 
 
 def _look(view: LookView) -> LookOut:
@@ -276,7 +213,7 @@ def _look_picture(picture: LookPicture) -> LookPictureOut:
         artist=found.artist,
         width=found.estimated_width,
         height=found.estimated_height,
-        fit=_fit(judged.fit),
+        fit=fit_out(judged.fit),
         below_minimum=judged.below_minimum,
         confidence=judged.confidence,
         rights_status=None if found.rights_status is None else str(found.rights_status),

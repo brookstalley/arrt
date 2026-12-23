@@ -10,6 +10,23 @@ each entry, which is the durable form.
 
 ## Pending
 
+### Display state on the Frame — added 2026-12-22
+
+**`build-plan-display-state.md`**, Chunk 05, which was never walked: the HDMI half was
+verified on the wall on 2026-10-08, and #309 was closed on 2026-12-22 with this check
+moved here. It needs the Frame back on a wall, with Arrt Player running. Watch Walls
+while you do each of these, and time the change:
+
+- **A remote-control change.** Take the set out of art mode with its remote. Walls should
+  say so within about 15 seconds, not at the next minute's report.
+- **The television in use.** Put a programme on. The wall should read as in use (the
+  television is someone's), and the label panel should go blank.
+- **Standby.** Turn the set off with the remote. The wall should read as dark.
+- **Whether the set answers.** Arrt Player reads the set's power state on port 8002 after
+  art mode says off. If the journal shows that read failing or timing out, say so: the
+  two states above then cannot be told apart, and that is a finding for
+  brookstalley/arrt-player (`samsung-tv-state-findings.md` § What is still owed).
+
 ### Heresay's line on Status — added 2026-11-29
 
 **`build-plan-hearsay-tell.md`**, Chunk 04. On the NAS once a release carrying it is

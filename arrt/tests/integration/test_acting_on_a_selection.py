@@ -14,8 +14,8 @@ import inspect
 import httpx
 import pytest
 
-from arrt.http.api import list_works
 from arrt.http.models import WorksFilter
+from arrt.http.routes.works import list_works
 from arrt.library.services.catalogue import DEFAULT_LIST_LIMIT
 from arrt.persistence.records import ArtworkStatus, FacetDerivation, VocabularyKind
 

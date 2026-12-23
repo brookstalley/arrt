@@ -18,6 +18,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import tomllib
 import types
 from datetime import date
 
@@ -45,8 +46,38 @@ def _load(name: str):
 judge_mod = _load("judge_drift_probes")
 
 
+#: The exception lines pytest writes under a failed test (`E   <type>: <message>`), as the report holds them.
+TRANSPORT_FAILURE = (
+    '<failure message="httpx.ConnectTimeout: timed out">def test_it():\n'
+    '&gt;       raise httpx.ConnectTimeout("timed out")\n'
+    "E       httpx.ConnectTimeout: timed out</failure>"
+)
+#: A reader that wraps the transport fault in its own error: the chain is in the report, the final message is not.
+WRAPPED_TRANSPORT_FAILURE = (
+    '<failure message="arrt.library.discovery.images.ImageSearchFailure: Could not read object KMS1 at SMK">'
+    "httpx.ReadTimeout: The read operation timed out\n"
+    "E   httpx.ReadTimeout: The read operation timed out\n\n"
+    "The above exception was the direct cause of the following exception:\n\n"
+    "E   arrt.library.discovery.images.ImageSearchFailure: Could not read object KMS1 at SMK</failure>"
+)
+#: A failure whose traceback quotes the transport handler's source, and whose own exception is an assertion.
+QUOTING_FAILURE = (
+    '<failure message="AssertionError: the shape moved">    try:\n'
+    "        response = client.get(url)\n"
+    "    except httpx.ConnectError:\n"
+    "        raise\n"
+    "E   AssertionError: the shape moved</failure>"
+)
+
+
 def _report(tmp_path, *cases: tuple[str, str, str]) -> pathlib.Path:
-    """A JUnit file of (classname, name, outcome) cases; outcome is passed, failed, skipped, error or xfail."""
+    """A JUnit file of (classname, name, outcome) cases.
+
+    The outcome is passed, failed, skipped, error, xfail, or a failure that is a transport fault
+    (`transport`, `wrapped`) or only quotes one (`quoted`). A test pytest-rerunfailures retried is two cases of
+    the one name: a bare one for the attempt it retried, which holds nothing and reads as a pass (observed with
+    pytest-rerunfailures 16.7 and `--junitxml`), then the final attempt's own.
+    """
     body = []
     for classname, name, outcome in cases:
         inner = {
@@ -55,6 +86,9 @@ def _report(tmp_path, *cases: tuple[str, str, str]) -> pathlib.Path:
             "error": '<error message="collection">trace</error>',
             "skipped": '<skipped type="pytest.skip" message="OPENROUTER_API_KEY is not set">x</skipped>',
             "xfail": '<skipped type="pytest.xfail" message="expected">x</skipped>',
+            "transport": TRANSPORT_FAILURE,
+            "wrapped": WRAPPED_TRANSPORT_FAILURE,
+            "quoted": QUOTING_FAILURE,
         }[outcome]
         body.append(f'<testcase classname="{classname}" name="{name}">{inner}</testcase>')
     path = tmp_path / "results.xml"
@@ -304,7 +338,7 @@ RECORDED_MUSEUM_RED = [
 ]
 
 
-def _main(tmp_path, report, exit_code, contract, monkeypatch, now="2026-11-19"):
+def _main(tmp_path, report, exit_code, contract, monkeypatch, now="2026-12-22"):
     """The judge's `main`, called in this process with the arguments the workflow gives it.
 
     The one test that starts the script as a child proves the entry point itself; these
@@ -337,7 +371,7 @@ def test_the_recorded_museum_run_passes_with_the_real_rows_and_the_summary_says_
 
     assert result.returncode == 0, result.stdout
     for name in RECORDED_MUSEUM_RED:
-        assert f"{ARTIC}::{name}`: #110, until 2027-01-18" in summary
+        assert f"{ARTIC}::{name}`: #110, until 2027-02-20" in summary
     assert verdict["failures"] == []
     assert sorted(row["test"].split("::")[1] for row in verdict["excused"]) == sorted(RECORDED_MUSEUM_RED)
 
@@ -360,7 +394,7 @@ def test_the_recorded_museum_run_whose_art_institute_probes_were_green_fails_for
     assert len(verdict["failures"]) == 1 and met in verdict["failures"][0]
     assert "Listed as intermittent, and green this time" in summary
     for name in RECORDED_MUSEUM_RED:
-        assert f"{ARTIC}::{name}`: #110, until 2027-01-18" in summary
+        assert f"{ARTIC}::{name}`: #110, until 2027-02-20" in summary
 
 
 def test_the_binarys_own_probes_are_excused_by_no_row(tmp_path, monkeypatch):
@@ -393,10 +427,10 @@ def test_a_new_red_beside_the_recorded_ones_fails_and_the_error_annotation_names
 def test_the_real_rows_stop_excusing_on_the_day_they_expire(tmp_path, monkeypatch):
     report = _report(tmp_path, *[(ARTIC_CLASS, name, "failed") for name in RECORDED_MUSEUM_RED])
 
-    result, _, _ = _main(tmp_path, report, "1", "Museum APIs (free)", monkeypatch, now="2027-01-19")
+    result, _, _ = _main(tmp_path, report, "1", "Museum APIs (free)", monkeypatch, now="2027-02-21")
 
     assert result.returncode == 1
-    assert "expired on 2027-01-18" in result.stdout
+    assert "expired on 2027-02-20" in result.stdout
 
 
 def test_called_without_the_pytest_exit_it_refuses_rather_than_assuming_success(tmp_path):
@@ -448,3 +482,156 @@ def test_every_drift_job_is_a_free_probe_the_judge_decides(drift):
     assert set(drift["jobs"]) == {"museum", "binary"}
     for job in drift["jobs"].values():
         assert any("judge_drift_probes.py" in s.get("run", "") for s in job["steps"])
+
+
+# -- a museum that did not answer is not a museum that moved -----------------------------------------
+
+
+def test_a_probe_that_failed_for_transport_and_passed_on_its_retry_passes_and_the_summary_says_it_was_retried(
+    tmp_path, tests_root
+):
+    """The bare case is the retried attempt and the second is the one that passed.
+
+    Re-break: have `recovered` return nothing, or read the first case instead of every case, and this fails.
+    """
+    report = _report(tmp_path, (ARTIC_CLASS, OTHER, "passed"), (ARTIC_CLASS, OTHER, "passed"), (ARTIC_CLASS, GOOD, "passed"))
+
+    failures, excused, passed = _judge(tmp_path, tests_root, report, [], exit_code="0")
+
+    assert (failures, excused, passed) == ([], [], 2)
+    assert judge_mod.recovered(report) == [f"{ARTIC}::{OTHER}"]
+    text = judge_mod.summary("Museum APIs (free)", failures, excused, passed, [], judge_mod.recovered(report))
+    assert f"`{ARTIC}::{OTHER}`" in text and "then passed on the one retry" in text
+
+
+def test_a_probe_that_was_not_retried_is_not_reported_as_recovered(tmp_path):
+    report = _report(tmp_path, (ARTIC_CLASS, OTHER, "passed"), (ARTIC_CLASS, GOOD, "passed"))
+
+    assert judge_mod.recovered(report) == []
+
+
+@pytest.mark.parametrize("failure", ["transport", "wrapped"])
+def test_a_probe_still_unreachable_after_its_retry_fails_the_job_as_unreachable_not_as_moved(tmp_path, tests_root, failure):
+    """Trips on a bare retried attempt followed by a final attempt that failed for a transport fault.
+
+    A host that stays gone is a finding, so the job fails; it fails by a name that says the museum did not
+    answer. Re-break: have `_transport_line` return None and this reads "moved, or broken".
+    """
+    report = _report(tmp_path, (ARTIC_CLASS, OTHER, "passed"), (ARTIC_CLASS, OTHER, failure))
+
+    failures, excused, _ = _judge(tmp_path, tests_root, report, [])
+
+    assert excused == []
+    assert len(failures) == 1
+    assert f"{ARTIC}::{OTHER} is unreachable and is not in .github/known-blocked.json" in failures[0]
+    assert "and again on its one retry" in failures[0]
+    assert "moved" not in failures[0].replace("nothing says its shape moved", "")
+
+
+def test_an_unreachable_probe_that_was_never_retried_says_so(tmp_path, tests_root):
+    report = _report(tmp_path, (ARTIC_CLASS, OTHER, "transport"))
+
+    failures = _judge(tmp_path, tests_root, report, [])[0]
+
+    assert len(failures) == 1 and "is unreachable" in failures[0] and "and was not retried" in failures[0]
+
+
+def test_an_assertion_failure_is_a_probe_that_moved_even_when_it_was_retried_first(tmp_path, tests_root):
+    """The first attempt was a transport fault and the second a changed shape: the final one is the finding."""
+    report = _report(tmp_path, (ARTIC_CLASS, OTHER, "passed"), (ARTIC_CLASS, OTHER, "failed"))
+
+    failures = _judge(tmp_path, tests_root, report, [])[0]
+
+    assert len(failures) == 1
+    assert "is red and is not in .github/known-blocked.json" in failures[0] and "unreachable" not in failures[0]
+
+
+def test_a_failure_whose_traceback_only_quotes_a_transport_handler_is_a_probe_that_moved(tmp_path, tests_root):
+    """Trips on a traceback whose source lines say `except httpx.ConnectError` and whose exception is an assertion."""
+    report = _report(tmp_path, (ARTIC_CLASS, OTHER, "quoted"))
+
+    failures = _judge(tmp_path, tests_root, report, [])[0]
+
+    assert len(failures) == 1 and "unreachable" not in failures[0] and "moved, or broken" in failures[0]
+
+
+def test_a_test_with_one_unreachable_case_and_one_moved_case_is_a_probe_that_moved(tmp_path, tests_root):
+    report = _report(tmp_path, (ARTIC_CLASS, f"{OTHER}[a]", "transport"), (ARTIC_CLASS, f"{OTHER}[b]", "failed"))
+
+    failures = _judge(tmp_path, tests_root, report, [])[0]
+
+    assert len(failures) == 1 and "unreachable" not in failures[0] and "moved, or broken" in failures[0]
+
+
+def test_a_listed_probe_that_is_unreachable_is_still_excused(tmp_path, tests_root):
+    """A row excuses a red probe whatever the cause; the retry changes what an unlisted red is called, not what a row covers."""
+    report = _report(tmp_path, (ARTIC_CLASS, BAD, "passed"), (ARTIC_CLASS, BAD, "transport"))
+
+    failures, excused, _ = _judge(tmp_path, tests_root, report, [_row()])
+
+    assert failures == []
+    assert [row.test for row in excused] == [f"{ARTIC}::{BAD}"]
+
+
+def test_a_retried_probe_that_then_skipped_is_still_a_skip_that_fails_the_job(tmp_path, tests_root):
+    report = _report(tmp_path, (ARTIC_CLASS, OTHER, "passed"), (ARTIC_CLASS, OTHER, "skipped"), (ARTIC_CLASS, GOOD, "passed"))
+
+    failures = _judge(tmp_path, tests_root, report, [], exit_code="0")[0]
+
+    assert len(failures) == 1 and "skipped, so it did not run" in failures[0]
+
+
+def test_the_cli_names_an_unreachable_probe_in_the_error_annotation_and_the_summary(tmp_path, monkeypatch):
+    report = _report(
+        tmp_path,
+        ("tests.live.test_smk_shapes_are_still_real", "test_a_search_still_finds_an_in_copyright_work", "passed"),
+        ("tests.live.test_smk_shapes_are_still_real", "test_a_search_still_finds_an_in_copyright_work", "wrapped"),
+        ("tests.live.test_met_shapes_are_still_real", "test_it_answers", "passed"),
+        ("tests.live.test_met_shapes_are_still_real", "test_it_answers", "passed"),
+    )
+
+    result, summary, verdict = _main(tmp_path, report, "1", "Museum APIs (free)", monkeypatch)
+
+    smk = "tests/live/test_smk_shapes_are_still_real.py::test_a_search_still_finds_an_in_copyright_work"
+    assert result.returncode == 1
+    assert f"::error::Museum APIs (free): {smk} is unreachable" in result.stdout
+    assert verdict["failures"] and "unreachable" in verdict["failures"][0]
+    assert "tests/live/test_met_shapes_are_still_real.py::test_it_answers" in summary
+    assert "then passed on the one retry" in summary
+
+
+# -- the workflow retries what the judge calls unreachable --------------------------------------------
+
+
+def _probe_command(drift, job):
+    steps = drift["jobs"][job]["steps"]
+    probe = next(s for s in steps if s.get("id") == "probes")
+    return " ".join(probe["run"].replace("\\\n", " ").split()) if "uv run pytest" in probe["run"] else ""
+
+
+@pytest.mark.parametrize("job", ["museum", "binary"])
+def test_each_free_job_retries_a_probe_once_after_a_minute_and_only_for_the_judges_transport_faults(drift, job):
+    """The retry's pattern is the judge's `TRANSPORT_FAULTS`, so what is retried is what is read as unreachable.
+
+    Re-break: change one alternative in either the workflow or `TRANSPORT_FAULTS` and this fails.
+    """
+    command = _probe_command(drift, job)
+
+    assert "--reruns 1 " in command and "--reruns-delay 60 " in command
+    assert f"--only-rerun '{judge_mod.TRANSPORT_FAULTS}'" in command
+
+
+def test_the_retry_is_the_drift_jobs_alone_and_its_plugin_is_in_the_group_those_jobs_install():
+    """A retry in the default suites would hide a flaky test; the plugin is installed everywhere and does nothing unasked."""
+    arrt = tomllib.loads((ROOT / "arrt" / "pyproject.toml").read_text(encoding="utf-8"))
+
+    assert "rerun" not in arrt["tool"]["pytest"]["ini_options"]["addopts"]
+    assert any(dep.startswith("pytest-rerunfailures") for dep in arrt["dependency-groups"]["dev"])
+    assert (
+        "default-groups" not in arrt["tool"]["uv"]
+    ), "a changed default would change which group the drift jobs' `uv run` installs"
+    for workflow in (ROOT / ".github" / "workflows").glob("*.y*ml"):
+        if workflow.name != "api-drift.yml":
+            assert "--reruns" not in workflow.read_text(
+                encoding="utf-8"
+            ), f"{workflow.name} retries tests; only the drift jobs do"

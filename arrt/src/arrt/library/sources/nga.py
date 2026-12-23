@@ -70,6 +70,7 @@ from arrt.library.sources import (
     SourceParts,
     SourcePlugin,
     TellFetch,
+    read_preview,
 )
 
 log = logging.getLogger(__name__)
@@ -606,39 +607,16 @@ class NgaFinder:
         return found
 
     def fetch_preview(self, url: str) -> bytes | None:
-        """The preview bytes, read against the preview ceiling, or `None`."""
-        if not _on_iiif_host(url):
-            log.warning(
-                "refused an NGA preview off its IIIF host",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER},
-            )
-            return None
-        try:
-            with self._http.stream("GET", url, headers=self._headers) as response:
-                if response.status_code != httpx.codes.OK:
-                    log.warning(
-                        "could not cache an NGA preview",
-                        extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "status": response.status_code},
-                    )
-                    return None
-                chunks: list[bytes] = []
-                received = 0
-                for chunk in response.iter_bytes():
-                    received += len(chunk)
-                    if received > self._preview_max_bytes:
-                        log.warning(
-                            "a preview exceeded the size ceiling and was refused",
-                            extra={"event": "phase_two.preview_too_large", "provider": PROVIDER, "preview_url": url},
-                        )
-                        return None
-                    chunks.append(chunk)
-        except httpx.HTTPError as exc:
-            log.warning(
-                "could not cache an NGA preview",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        return b"".join(chunks)
+        """The preview bytes, read against the preview ceiling, or `None` (`read_preview`), only on the IIIF host."""
+        return read_preview(
+            self._http,
+            url,
+            max_bytes=self._preview_max_bytes,
+            allowed=_on_iiif_host,
+            provider=PROVIDER,
+            museum=MUSEUM,
+            headers=self._headers,
+        )
 
 
 def _found(entry: Entry, *, url: str) -> FoundImage:

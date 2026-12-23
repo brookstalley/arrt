@@ -78,19 +78,7 @@ def resolves(pair) -> bool:
 #: Pairs this comparison is known to get wrong, with the reason it is not fixed
 #: here. `strict` on purpose: if a change ever makes one of these pass, this fails
 #: and the defect is closed deliberately rather than drifting shut unnoticed.
-KNOWN_WRONG = {
-    "p005": (
-        "The artist comparison is order-sensitive, so a name the museum files "
-        "family-name-first is refused. The fix is to make artist identity "
-        "order-insensitive, and that cannot be done here: the same function derives "
-        "`work_dedup_key`, so sorting its tokens changes the stored suppression key "
-        "for most multi-token names — 'vincent van gogh' becomes 'gogh van vincent' "
-        "— and every work a curator has already rejected would become proposable "
-        "again, until the startup repair re-derives their keys, which it now does "
-        "for any change to the derivation. What remains is a ruling on whether two "
-        "painters whose names are anagrams may merge. Tracked separately."
-    )
-}
+KNOWN_WRONG: dict[str, str] = {}
 
 
 @pytest.mark.parametrize("pair", [p for p in pairs() if p["same_work"]], ids=lambda p: p["id"])

@@ -36,8 +36,14 @@ import pytest
 from fakes import an_image
 
 from arrt import clock as ambient
-from arrt.http import api as http_api
 from arrt.http import models as http_models
+from arrt.http.routes.candidates import _verdict_notice
+from arrt.http.routes.health import _health, _heresay, _pictures
+from arrt.http.routes.registry import _look
+from arrt.http.routes.runs import _spend, _spend_history
+from arrt.http.routes.shapes import acquisition_out, candidate_card_out, display_state_out, player_state_out, source_plugin_out
+from arrt.http.routes.walls import _last_shown, _wall
+from arrt.http.routes.watches import _watch
 from arrt.library.discovery.phase_two import JudgedImage
 from arrt.library.services.discovery import VerdictOutcome, WantedWork
 from arrt.library.services.look import LookPicture, LookState, LookView, SourceLook, SourceState
@@ -212,7 +218,7 @@ def test_the_wanted_work_projections_carry_the_same_field_names():
 HTTP_ONLY_ON_RUN = frozenset({"is_terminal"})
 
 
-def test_the_run_projections_agree_but_for_one_named_field(discovery):
+def test_the_run_projections_agree_but_for_one_named_field(spend):
     """Pinned while both surfaces were being changed at once, which is when it matters.
 
     The HTTP run listing carried a note saying the cap had to reach both
@@ -229,7 +235,7 @@ def test_the_run_projections_agree_but_for_one_named_field(discovery):
         started_at=WHEN,
     )
 
-    check_parity("DiscoveryRun", set(bindings._run_fields(run, discovery)), _fields(http_models.RunOut), HTTP_ONLY_ON_RUN)
+    check_parity("DiscoveryRun", set(bindings._run_fields(run, spend)), _fields(http_models.RunOut), HTTP_ONLY_ON_RUN)
 
 
 def test_a_field_only_the_http_model_has_is_rejected():
@@ -396,7 +402,7 @@ def test_the_two_verdict_notices_say_exactly_the_same_thing():
         duplicate_candidates=(Artist(id="art_2", name="Katsushika Hokusai"),),
     )
 
-    assert http_api._verdict_notice(outcome) == bindings._verdict_notice(outcome)
+    assert _verdict_notice(outcome) == bindings._verdict_notice(outcome)
 
 
 def test_the_two_verdict_notices_are_both_silent_on_the_same_input():
@@ -408,7 +414,7 @@ def test_the_two_verdict_notices_are_both_silent_on_the_same_input():
     """
     outcome = VerdictOutcome(work=_work(), minted_artist=None, duplicate_candidates=())
 
-    assert http_api._verdict_notice(outcome) is None
+    assert _verdict_notice(outcome) is None
     assert bindings._verdict_notice(outcome) is None
 
 
@@ -422,7 +428,7 @@ def test_a_held_work_is_reported_as_held_on_every_surface():
 
     view = CandidateView(work=_work(), instances_held=0, instances_surviving=0, shown=None, held_artwork_id="aw_7")
 
-    assert http_api._candidate_card(view).held_artwork_id == "aw_7"
+    assert candidate_card_out(view).held_artwork_id == "aw_7"
     assert bindings._candidate_summary(view, bindings._Pictures())["held_artwork_id"] == "aw_7"
     assert bindings._candidate_detail(view, bindings._Pictures())["held_artwork_id"] == "aw_7"
 
@@ -483,7 +489,7 @@ def test_the_source_plugin_projections_agree_value_for_value():
     health = SourceHealth(reading=reading, last_fault_age_seconds=12.0, last_unasked_age_seconds=7.0, searches=searches)
 
     check_parity("SourcePlugin", set(bindings._source_plugin_fields(health)), _fields(http_models.SourcePluginOut))
-    http = http_api._source_plugin(health).model_dump()
+    http = source_plugin_out(health).model_dump()
     tool = bindings._source_plugin_fields(health)
     assert tool == http
     # The counts are the reading's, as fields, not only inside `description`, on both surfaces.
@@ -520,7 +526,7 @@ def test_a_plugin_never_searched_reads_alike_on_both_surfaces():
     health = SourceHealth(reading=reading, last_fault_age_seconds=None)
 
     tool = bindings._source_plugin_fields(health)
-    assert tool == http_api._source_plugin(health).model_dump()
+    assert tool == source_plugin_out(health).model_dump()
     assert (tool["searched"], tool["searches_owed"], tool["last_search_answered_at"]) == (0, 0, None)
     assert (tool["searches_with_images"], tool["searches_median_latency_seconds"]) == (0, None)
 
@@ -551,8 +557,45 @@ def test_a_works_place_in_the_queue_agrees_value_for_value():
     tool = bindings._acquisition_fields(state)
     assert tool is not None
     check_parity("AcquisitionState", set(tool), _fields(http_models.AcquisitionStateOut))
-    assert tool == http_api._acquisition(state).model_dump()
+    assert tool == acquisition_out(state).model_dump()
     assert (tool["outcome"], tool["plugin"], tool["failed_at"]) == ("unasked", "met", WHEN.isoformat())
+
+
+def test_a_failure_cause_agrees_value_for_value_for_each_way_it_is_grouped():
+    """`art_catalogue(action='failures')`'s rows are `FailureCauseOut`: grouped by outcome, by kind, or by words.
+
+    One group of each shape, every field it carries filled, so a formatter that
+    dropped the kind, or wrote a constant for it, fails here and not only one
+    that misnamed it.
+    """
+    from arrt.http.routes.acquisitions import _failure_cause
+    from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState, FailureCause, QueueEntry
+    from arrt.persistence.records import FailureKind, FetchOutcome
+
+    entry = QueueEntry(
+        title="Harbour at Dusk",
+        state=AcquisitionState(artwork_id="awk_1", phase=AcquisitionPhase.FAILED, failures=1, detail="HTTP 404"),
+        cause="unused",
+    )
+    groups = (
+        FailureCause(cause="unasked", entries=(entry,), outcome=FetchOutcome.UNASKED, plugin="met"),
+        FailureCause(cause="missing", entries=(entry, entry), plugin="artic", kind=FailureKind.HTTP_MISSING),
+        FailureCause(cause="reset.", entries=(entry,)),
+    )
+
+    def museum_of(plugin: str) -> str:
+        return f"the {plugin} museum"
+
+    answers = [bindings._failure_cause_fields(group, museum_of) for group in groups]
+
+    for group, tool in zip(groups, answers, strict=True):
+        check_parity("FailureCause", set(tool), _fields(http_models.FailureCauseOut))
+        assert tool == _failure_cause(group, museum_of).model_dump()
+    assert [(each["outcome"], each["kind"], each["museum"]) for each in answers] == [
+        ("unasked", None, "the met museum"),
+        (None, "http_missing", "the artic museum"),
+        (None, None, None),
+    ]
 
 
 def test_the_picture_store_readings_agree_value_for_value():
@@ -560,7 +603,7 @@ def test_the_picture_store_readings_agree_value_for_value():
     reading = PicturesReading(pictures_bytes=123_456_789, pictures_files=2_468, age_seconds=42.0, unreadable=3)
 
     check_parity("Pictures", set(bindings._pictures_fields(reading)), _fields(http_models.PicturesOut))
-    assert bindings._pictures_fields(reading) == http_api._pictures(reading).model_dump()
+    assert bindings._pictures_fields(reading) == _pictures(reading).model_dump()
     assert {"pictures_bytes", "pictures_files"} <= set(bindings._pictures_fields(reading))
 
 
@@ -590,7 +633,7 @@ def test_the_heresay_readings_agree_value_for_value(reading):
     tool = bindings._heresay_fields(reading)
 
     check_parity("Heresay", set(tool), _fields(http_models.HeresayOut))
-    assert tool == http_api._heresay(reading).model_dump()
+    assert tool == _heresay(reading).model_dump()
     assert (tool["sending"], tool["problem"], tool["refused"], tool["unreadable"]) == (
         reading.sending,
         reading.problem,
@@ -696,7 +739,7 @@ def test_a_players_state_agrees_value_for_value():
     tool = bindings._player_state_fields(reading)
     check_parity("PlayerState", set(tool), _fields(http_models.PlayerStateOut))
     check_parity("OutputState", set(tool["outputs"][0]), _fields(http_models.OutputStateOut))
-    assert tool == http_api._player_state(reading).model_dump()
+    assert tool == player_state_out(reading).model_dump()
     assert tool["since"] == WHEN.isoformat()
 
 
@@ -725,7 +768,7 @@ def test_the_look_projections_agree_value_for_value_but_for_the_image_block():
     """`art_discovery(action='look')` is `GET /api/registry/works/{qid}/look`, in the same names and values."""
     view = _a_look()
     tool = bindings._look_fields(view, bindings._Pictures(), {})
-    route = http_api._look(view)
+    route = _look(view)
 
     check_parity("Look", set(tool), _fields(http_models.LookOut))
     check_parity("LookSource", set(tool["sources"][0]), _fields(http_models.LookSourceOut))
@@ -822,7 +865,7 @@ def test_a_walls_display_state_agrees_value_for_value_but_for_the_one_rename():
         last=ReportedState(state=ScreenState.SHOWING_ART, work_id="wrk_1", since=WHEN),
     )
     tool = bindings._display_state_fields(shown)
-    route = http_api._display_state(shown).model_dump()
+    route = display_state_out(shown).model_dump()
 
     check_parity("DisplayState", check_renamed("DisplayState", set(tool), set(route)), _fields(http_models.DisplayStateOut))
     check_parity(
@@ -885,7 +928,7 @@ def test_a_status_wall_is_the_health_answers_wall_by_name_and_by_value(services)
     wall, player = _a_wall_waiting_for_its_player(services)
     reading = services.health.observe()
     [tool] = [e for e in bindings._wall_status(services, {})["walls"] if e["wall_id"] == wall.id]
-    [route] = [e for e in http_api._health(reading).model_dump()["walls"] if e["wall_id"] == wall.id]
+    [route] = [e for e in _health(reading).model_dump()["walls"] if e["wall_id"] == wall.id]
 
     check_status_wall(tool, route)
     check_parity("WallWait", set(tool["waiting_for"]), _fields(http_models.WallWaitOut))
@@ -912,7 +955,7 @@ def test_a_wall_reads_alike_on_the_walls_answer_and_mcp_walls_but_for_the_one_re
     now = services.health.observe_walls(wall.id)
     [view] = now.views
     tool = bindings._wall_view_fields(services, view, now)
-    route = http_api._wall(services, view, now).model_dump()
+    route = _wall(services, view, now).model_dump()
 
     check_parity("Wall", check_renamed("Wall", set(tool), set(route), WALL_RECORD_RENAMES), _fields(http_models.WallOut))
     waits = services.health.observe_walls().waiting
@@ -943,8 +986,8 @@ def test_an_unreadable_report_is_named_alike_on_the_walls_answer_mcp_walls_and_t
     now = services.health.observe_walls(wall.id)
     [view] = now.views
     tool = bindings._wall_view_fields(services, view, now)
-    route = http_api._wall(services, view, now).model_dump()
-    [health] = [e for e in http_api._health(services.health.observe()).model_dump()["walls"] if e["wall_id"] == wall.id]
+    route = _wall(services, view, now).model_dump()
+    [health] = [e for e in _health(services.health.observe()).model_dump()["walls"] if e["wall_id"] == wall.id]
 
     assert route["display_state"]["state"] == "silent"
     assert health["heartbeat"]["problem"]
@@ -954,7 +997,7 @@ def test_an_unreadable_report_is_named_alike_on_the_walls_answer_mcp_walls_and_t
     now = services.health.observe_walls(wall.id)
     [view] = now.views
     assert bindings._wall_view_fields(services, view, now)["report_problem"] is None
-    assert http_api._wall(services, view, now).report_problem is None
+    assert _wall(services, view, now).report_problem is None
 
 
 def test_a_walls_last_showing_agrees_value_for_value_but_for_the_one_rename():
@@ -962,7 +1005,7 @@ def test_a_walls_last_showing_agrees_value_for_value_but_for_the_one_rename():
 
     showing = Showing(wall_id="wal_1", work_id="wrk_1", started_at=WHEN, last_seen_at=WHEN)
     tool = bindings._last_shown_fields(showing)
-    route = http_api._last_shown(showing).model_dump()
+    route = _last_shown(showing).model_dump()
 
     check_parity("LastShown", check_renamed("LastShown", set(tool), set(route)), _fields(http_models.LastShownOut))
     assert in_http_names(tool, WALL_RENAMES["LastShown"]) == route
@@ -1048,7 +1091,7 @@ def test_the_spend_projections_agree_but_for_the_named_fields():
     assert projected >= MCP_ONLY_ON_SPEND, "an MCP-only field named here that MCP no longer has is a stale exemption"
     check_parity("Spend", projected - MCP_ONLY_ON_SPEND, _fields(http_models.SpendOut))
     # Value for value: the unknown-cost count and "at least" in words, on both.
-    route = http_api._spend(report).model_dump()
+    route = _spend(report).model_dump()
     assert {name: tool[name] for name in route} == route
     assert (tool["unknown_cost_calls"], tool["summary"]) == (1, report.summary)
     assert tool["summary"].startswith("at least")
@@ -1063,7 +1106,7 @@ def test_the_spend_history_agrees_value_for_value():
     from decimal import Decimal
 
     from arrt.library.services import spend_history
-    from arrt.library.services.discovery import SpendTotal
+    from arrt.library.services.spend import SpendTotal
     from arrt.persistence.discovery_records import SpendCategory
 
     run = DiscoveryRun(
@@ -1096,7 +1139,7 @@ def test_the_spend_history_agrees_value_for_value():
     )
 
     tool = bindings._spend_history_fields(history)
-    route = http_api._spend_history(history).model_dump()
+    route = _spend_history(history).model_dump()
 
     check_parity("SpendHistory", set(tool), _fields(http_models.SpendHistoryOut))
     check_parity("SpendMonth", set(tool["months"][0]), _fields(http_models.SpendMonthOut))
@@ -1153,7 +1196,7 @@ def test_the_watch_projections_agree_value_for_value():
 
     over_mcp = bindings._watch_fields(Rules(), watch)
     check_parity("Watch", set(over_mcp), _fields(http_models.WatchOut))
-    assert over_mcp == http_api._watch(Rules(), watch).model_dump()
+    assert over_mcp == _watch(Rules(), watch).model_dump()
     assert (over_mcp["monthly_cap_usd"], over_mcp["effective_cap_usd"]) == ("2.50", "1.50")
     assert (over_mcp["spent_usd"], over_mcp["last_run_status"], over_mcp["overdue"]) == ("0.40", "failed", True)
 

@@ -17,10 +17,8 @@ from arrt.http.models import (
     ThemeSummaryOut,
     WorkSelection,
 )
-from arrt.http.routes.common import API_PREFIX, _services
-from arrt.http.routes.manifest import _manifest
-from arrt.http.routes.shapes import _placement, _theme, _work
-from arrt.http.routes.works import _selected_ids
+from arrt.http.routes.common import API_PREFIX, selected_ids, services_of
+from arrt.http.routes.shapes import manifest_out, placement_out, theme_out, work_out
 from arrt.library.services.thumbnails import ThumbnailUnavailable
 from arrt.programming.display import UNSET, ThemePlacement
 from arrt.services.container import Services
@@ -31,19 +29,19 @@ router = APIRouter(prefix=API_PREFIX)
 @router.get("/themes")
 def list_themes(request: Request) -> ThemeListOut:
     """Every theme, and the walls each is hanging on."""
-    return _theme_list(_services(request))
+    return _theme_list(services_of(request))
 
 
 @router.get("/themes/{theme_id}")
 def get_theme(request: Request, theme_id: str) -> ThemeDetailOut:
     """A theme and the works it holds, in curated order."""
-    return _theme_detail(_services(request), theme_id)
+    return _theme_detail(services_of(request), theme_id)
 
 
 @router.post("/themes")
 def create_theme(request: Request, body: CreateTheme) -> ThemeOut:
     """Record a theme."""
-    return _theme(_services(request).display.add_theme(name=body.name, description=body.description))
+    return theme_out(services_of(request).display.add_theme(name=body.name, description=body.description))
 
 
 @router.post("/themes/{theme_id}")
@@ -60,7 +58,7 @@ def edit_theme(request: Request, theme_id: str, body: EditTheme) -> ThemeOut:
     input would show a name the catalogue does not hold.
     """
     description = body.description if "description" in body.model_fields_set else UNSET
-    return _theme(_services(request).display.update_theme(theme_id, name=body.name, description=description))
+    return theme_out(services_of(request).display.update_theme(theme_id, name=body.name, description=description))
 
 
 @router.delete("/themes/{theme_id}")
@@ -77,7 +75,7 @@ def delete_theme(request: Request, theme_id: str) -> ThemeListOut:
     list it was performed from — and the alternative, an empty 204, would leave
     the screen re-reading a listing it has just been told the shape of.
     """
-    services = _services(request)
+    services = services_of(request)
     services.display.delete_theme(theme_id)
     return _theme_list(services)
 
@@ -89,7 +87,7 @@ def make_default_theme(request: Request, theme_id: str) -> ThemeListOut:
     Answers with every theme, because the act changes two of them: the one
     marked and the one that stopped being.
     """
-    services = _services(request)
+    services = services_of(request)
     services.display.make_default(theme_id)
     return _theme_list(services)
 
@@ -103,7 +101,7 @@ def add_to_theme(request: Request, theme_id: str, body: AddWork) -> ThemeDetailO
     lets the surface repaint from the response instead of guessing where the
     work landed and then asking.
     """
-    services = _services(request)
+    services = services_of(request)
     services.display.add_to_theme(theme_id=theme_id, artwork_id=body.artwork_id, position=body.position)
     return _theme_detail(services, theme_id)
 
@@ -116,23 +114,23 @@ def add_selection_to_theme(request: Request, theme_id: str, body: WorkSelection)
     every work the filter matches rather than the ones loaded. Works the theme
     already holds are passed over and counted; one transaction.
     """
-    services = _services(request)
-    added, already = services.display.add_works_to_theme(theme_id=theme_id, artwork_ids=_selected_ids(services, body))
+    services = services_of(request)
+    added, already = services.display.add_works_to_theme(theme_id=theme_id, artwork_ids=selected_ids(services, body))
     return ThemeAdditionOut(added=added, already=already)
 
 
 @router.post("/themes/{theme_id}/works/remove")
 def remove_selection_from_theme(request: Request, theme_id: str, body: WorkSelection) -> ThemeRemovalOut:
     """Take a selection out of a theme, by id or by a filter, and say which works left."""
-    services = _services(request)
-    removed = services.display.remove_works_from_theme(theme_id=theme_id, artwork_ids=_selected_ids(services, body))
+    services = services_of(request)
+    removed = services.display.remove_works_from_theme(theme_id=theme_id, artwork_ids=selected_ids(services, body))
     return ThemeRemovalOut(removed=list(removed))
 
 
 @router.delete("/themes/{theme_id}/works/{artwork_id}")
 def remove_from_theme(request: Request, theme_id: str, artwork_id: str) -> ThemeDetailOut:
     """Take a work out of a theme, and every wall hanging it, and return the order that results."""
-    services = _services(request)
+    services = services_of(request)
     services.display.remove_from_theme(theme_id=theme_id, artwork_id=artwork_id)
     return _theme_detail(services, theme_id)
 
@@ -140,7 +138,7 @@ def remove_from_theme(request: Request, theme_id: str, artwork_id: str) -> Theme
 @router.post("/themes/{theme_id}/works/{artwork_id}/position")
 def move_in_theme(request: Request, theme_id: str, artwork_id: str, body: MoveWork) -> ThemeDetailOut:
     """Move a work within a theme's curated order, and return that order."""
-    services = _services(request)
+    services = services_of(request)
     services.display.move_in_theme(theme_id=theme_id, artwork_id=artwork_id, position=body.position)
     return _theme_detail(services, theme_id)
 
@@ -153,17 +151,17 @@ def activate_theme(request: Request, theme_id: str, body: HangTheme) -> Manifest
     same response that put it there — including everything that did not, and
     including the wall's own name.
     """
-    return _manifest(_services(request).display.activate_theme(theme_id, wall_id=body.wall_id))
+    return manifest_out(services_of(request).display.activate_theme(theme_id, wall_id=body.wall_id))
 
 
 def _theme_detail(services: Services, theme_id: str) -> ThemeDetailOut:
     """A theme with its works, in curated order."""
     theme = services.display.get_theme(theme_id)
     return ThemeDetailOut(
-        theme=_theme(theme),
+        theme=theme_out(theme),
         # Two calls composed, as the MCP binding composes them: Programming's
         # order, and the Library's account of each work.
-        works=[_work(entry) for entry in services.survey.survey_works(services.display.theme_work_ids(theme_id))],
+        works=[work_out(entry) for entry in services.survey.survey_works(services.display.theme_work_ids(theme_id))],
         too_small_for={work_id: list(walls) for work_id, walls in services.display.too_small_for_walls(theme_id).items()},
         sizes_unjudged={
             name: judgement.unjudged.value
@@ -205,7 +203,7 @@ def _summary(services: Services, placement: ThemePlacement) -> ThemeSummaryOut:
             continue
         pictured.append(work_id)
     return ThemeSummaryOut(
-        **_placement(placement).model_dump(),
+        **placement_out(placement).model_dump(),
         work_count=len(work_ids),
         picture_ids=pictured,
     )

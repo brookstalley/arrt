@@ -277,7 +277,7 @@ def _record_ask_cost(services: Services, cost: ReplyCost) -> None:
     (`ReplyCost.unknown_calls`).
     """
     if cost.cost_usd > 0:
-        services.discovery.record_spend(
+        services.spend.record_spend(
             category=SpendCategory.ASK_TOKENS,
             cost_usd=cost.cost_usd,
             model_id=cost.model_id,
@@ -285,7 +285,7 @@ def _record_ask_cost(services: Services, cost: ReplyCost) -> None:
             output_tokens=cost.output_tokens,
         )
     for _ in range(cost.unknown_calls):
-        services.discovery.record_spend(
+        services.spend.record_spend(
             category=SpendCategory.ASK_TOKENS,
             cost_usd=Decimal(0),
             model_id=cost.unknown_model_id,
