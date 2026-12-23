@@ -76,7 +76,7 @@ def read(path: Path, *, now: datetime | None = None) -> BackupReading:
     seen = observations.observe(path, key=COMPLETED_AT_KEY, now=now)
     return BackupReading(
         path=seen.path,
-        completed_at=seen.at,
+        at=seen.at,
         age_seconds=seen.age_seconds,
         contents=seen.contents,
         problem=seen.problem,

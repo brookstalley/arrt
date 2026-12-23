@@ -24,10 +24,15 @@ reading.
 
 The parse is `observations.observe`'s, shared with the backup receipt — the same
 document-with-an-instant, read for the same panel. Three things are this module's
-own: the filename, the key, and the sentence.
+own: the filename, the key, and the sentence. **A heartbeat is aged by when the
+server received it** (`RECEIVED_AT_KEY`), which the server writes into the file it
+keeps; the Player's `reported_at` is still the key a report must carry, and is
+read beside the receipt to tell a Player whose clock is wrong.
 """
 
 import re
+import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -45,6 +50,21 @@ __all__ = ["HEARTBEAT_FILENAME_TEMPLATE", "heartbeat_path_in"]
 #: mechanism built to detect it. `observability-strategy.md` names it for the same
 #: reason. Everything else in the document is the writer's to shape.
 REPORTED_AT_KEY: Final[str] = "reported_at"
+
+#: The key the server writes into each heartbeat it keeps, wall and client
+#: alike: the instant it received the report, overwriting any a Player sent. A
+#: report is aged by it, and a showing dated by it, because a Player's own
+#: clock can be wrong (a Pi with no clock battery boots on its last saved time,
+#: a week stale, and reports before NTP corrects it). `reported_at` stays the
+#: Player's, required and read, and is how a clock fault is told
+#: (`clock_skew_of`). Written into the kept file rather than read from its
+#: modification time, which a copy or a restore of `ART_ROOT` would move.
+RECEIVED_AT_KEY: Final[str] = "received_at"
+
+#: How far a report's `reported_at` may sit from its receipt before the Player's
+#: clock is said to be wrong: two minutes, past any delivery delay a working
+#: network adds, and well inside the hour a wrong time zone or a stale boot is off by.
+CLOCK_SKEW_SECONDS: Final[float] = 120.0
 
 #: How often a Player reports each wall's heartbeat: Arrt Player's
 #: `INTERVAL_SECONDS`. Written again here because neither side imports the other;
@@ -70,28 +90,24 @@ _INSTANT: Final[re.Pattern[str]] = re.compile(
 
 
 @dataclass(frozen=True, slots=True)
-class HeartbeatReading:
+class HeartbeatReading(observations.Observation):
     """What the server can observe about a wall's Player, stated as observation.
 
-    `absent` and `unreadable` are different answers on purpose. Nothing has ever
-    run is a normal state on a fresh deployment; a file that exists and will not
-    parse is a fault, and collapsing the two would hide it.
+    An `Observation`, whose `absent` and `problem` are different answers on
+    purpose: nothing has ever run is a normal state on a fresh deployment; a
+    file that exists and will not parse is a fault, and collapsing the two would
+    hide it. What is this reading's own is the sentence, and the instant's name.
     """
 
-    path: Path
-    #: None when no heartbeat file exists at all.
-    reported_at: datetime | None
-    #: How long ago it was written, in seconds. None when there is nothing to age.
-    age_seconds: float | None
-    #: The document as the Player sent it, or None if absent or unreadable.
-    contents: dict[str, Any] | None
-    #: Set when a file is present but could not be read as a heartbeat.
-    problem: str | None
-
     @property
-    def absent(self) -> bool:
-        """True when no Player has ever reported for this wall."""
-        return self.contents is None and self.problem is None
+    def reported_at(self) -> datetime | None:
+        """When the server received the Player's report, the instant the reading is aged from; None when there is nothing to age.
+
+        The report's `received_at`, or for a file kept before the server wrote
+        one, the Player's own `reported_at`. The Player's own instant is in
+        `contents`.
+        """
+        return self.at
 
     def describe(self) -> str:
         """One sentence stating what was observed, never a verdict about it.
@@ -201,16 +217,63 @@ def _problem_with_display_state(value: object) -> str | None:
     return None
 
 
+def as_received(document: Mapping[str, Any], at: datetime) -> dict[str, Any]:
+    """A report as the server keeps it: as the Player sent it, with the instant it was received under `RECEIVED_AT_KEY`."""
+    return {**document, RECEIVED_AT_KEY: at.isoformat()}
+
+
+def clock_skew_of(document: Mapping[str, Any], at: datetime) -> float | None:
+    """How far ahead of its receipt at `at` a report's own `reported_at` is, in seconds; negative when behind.
+
+    None when the report carries no readable `reported_at`, which a report the
+    server accepts always does.
+    """
+    reported = observations.instant(document.get(REPORTED_AT_KEY))
+    return None if reported is None else (reported - at).total_seconds()
+
+
+def clock_words(skew: float) -> str:
+    """A skew as the journal says it: "7 days behind" or "3 minutes ahead of", to be followed by "this server's"."""
+    return f"{observations.in_words(abs(skew))} {'behind' if skew < 0 else 'ahead of'}"
+
+
+class ClockSkews:
+    """Whose clock is off now, so a wrong clock is said once per episode rather than at every report.
+
+    An episode starts with the first report whose `reported_at` is more than
+    `CLOCK_SKEW_SECONDS` from its receipt, and ends with the first that is not.
+    Kept in memory: a restart begins with none, and says a clock still wrong
+    once more.
+    """
+
+    def __init__(self) -> None:
+        # Heartbeats are recorded on worker threads.
+        self._lock = threading.Lock()
+        self._off: set[str] = set()
+
+    def starts(self, subject: str, skew: float | None) -> bool:
+        """Whether this report, `skew` seconds from its receipt, starts an episode for `subject`."""
+        off = skew is not None and abs(skew) > CLOCK_SKEW_SECONDS
+        with self._lock:
+            if not off:
+                self._off.discard(subject)
+                return False
+            if subject in self._off:
+                return False
+            self._off.add(subject)
+            return True
+
+
 def read(path: Path, *, now: datetime | None = None) -> HeartbeatReading:
-    """Observe the heartbeat file. Absent is an answer, not a failure."""
-    seen = observations.observe(path, key=REPORTED_AT_KEY, now=now)
+    """Observe the heartbeat file, aged from its receipt. Absent is an answer, not a failure."""
+    seen = observations.observe(path, key=REPORTED_AT_KEY, dated_by=RECEIVED_AT_KEY, now=now)
     # The same test the HTTP route applies, so a file written some other way
     # reads as unreadable on every screen alike, never current on one and
     # silent on another.
     problem = seen.problem or (problem_with(seen.contents) if seen.contents is not None else None)
     return HeartbeatReading(
         path=seen.path,
-        reported_at=seen.at,
+        at=seen.at,
         age_seconds=seen.age_seconds,
         contents=seen.contents,
         problem=problem,

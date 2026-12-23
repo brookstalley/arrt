@@ -112,6 +112,7 @@ def _client(view: ClientView, survey: PlacementSurvey) -> ClientOut:
                     kind=label.kind,
                     connected=label.connected,
                     size=None if label.size is None else list(label.size),
+                    problem=label.problem,
                 )
                 for label in reading.label_outputs
             ],

@@ -1901,6 +1901,7 @@ def _client_view_fields(view: ClientView, survey: PlacementSurvey) -> dict[str, 
                     "kind": label.kind,
                     "connected": label.connected,
                     "size": None if label.size is None else list(label.size),
+                    "problem": label.problem,
                 }
                 for label in reading.label_outputs
             ],
@@ -1919,7 +1920,13 @@ def _player_state_fields(reading: PlayerReading) -> dict[str, Any]:
         "state": str(reading.state),
         "since": _moment(reading.since),
         "outputs": [
-            {"kind": str(output.kind), "name": output.name, "state": str(output.state), "connected": output.connected}
+            {
+                "kind": str(output.kind),
+                "name": output.name,
+                "state": str(output.state),
+                "connected": output.connected,
+                "problem": output.problem,
+            }
             for output in reading.outputs
         ],
     }
