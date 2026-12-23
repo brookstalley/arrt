@@ -925,7 +925,20 @@ one, which has the access above, they are not:
   `id.rijksmuseum.nl` of its own URL shape, an object only by a number it checks;
   it reads image services, returns an image and reads previews only on
   `iiif.micr.io`, from an access point of the one shape it checks, again the
-  plugin's checks. The IIIF parsers
+  plugin's checks. Cleveland's plugin asks `openaccess-api.clevelandart.org`
+  only its artwork search, with a title and a maker as query parameters, and
+  records by an accession it checks (a year, then dotted parts of letters and
+  digits, so it never leaves its path segment); it reads a museum web page on
+  `clevelandart.org` only for its accession, never fetching it, and returns an
+  image and reads previews only under `https://openaccess-cdn.clevelandart.org/`,
+  again the plugin's checks.
+  The V&A's plugin asks `api.vam.ac.uk` only its object search, with a title and
+  a maker as query parameters, and records by a system number it checks
+  (`O` and digits); it reads a web page on `collections.vam.ac.uk` only for its
+  number, never fetching it, and reads image services, returns an image and
+  reads previews only under `https://framemark.vam.ac.uk/collections/`, from a
+  service of the one shape it checks (one asset id), refusing a record naming a
+  service anywhere else, again the plugin's checks. The IIIF parsers
   (interface 1.3) fetch nothing, so they add no request a plugin did not make. A
   third-party reader's locator gets bound 2 only: any public address.
 - **A plugin's call ends at a deadline, and an answer is checked beyond its

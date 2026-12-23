@@ -15,6 +15,7 @@
 
 export const MUSEUM_NAMES = {
   artic: "Art Institute of Chicago",
+  cleveland: "Cleveland Museum of Art",
   commons: "Wikimedia Commons",
   getty: "J. Paul Getty Museum",
   met: "Metropolitan Museum of Art",
@@ -22,6 +23,7 @@ export const MUSEUM_NAMES = {
   nga: "National Gallery of Art, Washington",
   rijksmuseum: "Rijksmuseum",
   smk: "SMK, National Gallery of Denmark",
+  vam: "Victoria and Albert Museum",
   wikidata: "Wikidata",
   yale: "Yale art museums",
 };

@@ -406,8 +406,34 @@ def test_this_distribution_registers_the_built_in_plugins_as_entry_points():
     """Read from the installed metadata: the injected tests above cannot see a typo in pyproject."""
     installed = {point.name: point for point in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP)}
 
-    assert {"commons", "artic", "wikidata", "met", "smk", "navigart", "nga", "yale", "getty", "rijksmuseum"} <= set(installed)
-    for name in ("commons", "artic", "wikidata", "met", "smk", "navigart", "nga", "yale", "getty", "rijksmuseum"):
+    assert {
+        "commons",
+        "artic",
+        "wikidata",
+        "met",
+        "smk",
+        "navigart",
+        "nga",
+        "yale",
+        "getty",
+        "rijksmuseum",
+        "cleveland",
+        "vam",
+    } <= set(installed)
+    for name in (
+        "commons",
+        "artic",
+        "wikidata",
+        "met",
+        "smk",
+        "navigart",
+        "nga",
+        "yale",
+        "getty",
+        "rijksmuseum",
+        "cleveland",
+        "vam",
+    ):
         assert isinstance(installed[name].load(), SourcePlugin), name
 
 
@@ -422,7 +448,7 @@ def test_the_built_in_plugins_load_through_the_real_entry_points():
     )
 
     # Named by the default order first, then the rest by name.
-    assert [finder.provider for finder in roster.finders][:3] == ["commons", "artic", "getty"]
+    assert [finder.provider for finder in roster.finders][:3] == ["commons", "artic", "cleveland"]
     assert roster.collection is not None
     assert roster.collection.provider == "artic"
 
@@ -441,7 +467,7 @@ def test_each_installed_plugin_says_which_distribution_and_version_it_came_from(
     )
     identity = {reading.name: reading.identity for reading in roster.observe()}
 
-    for name in ("met", "smk", "navigart", "nga", "yale", "getty", "rijksmuseum"):
+    for name in ("met", "smk", "navigart", "nga", "yale", "getty", "rijksmuseum", "cleveland", "vam"):
         assert identity[name] == PluginIdentity(
             distribution="arrt", version=version, api_major=1, provides=(PluginPart.FINDS_IMAGES, PluginPart.READS)
         ), name
@@ -532,6 +558,7 @@ def test_the_built_in_plugin_modules_are_read_from_the_entry_points():
     """An empty or short list would let the guard below pass over nothing."""
     assert _built_in_modules() == [
         "artic.py",
+        "cleveland.py",
         "commons.py",
         "getty.py",
         "met.py",
@@ -539,6 +566,7 @@ def test_the_built_in_plugin_modules_are_read_from_the_entry_points():
         "nga.py",
         "rijksmuseum.py",
         "smk.py",
+        "vam.py",
         "wikidata.py",
         "yale.py",
     ]

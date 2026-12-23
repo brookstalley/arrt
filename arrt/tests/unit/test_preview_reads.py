@@ -52,6 +52,7 @@ CEILING = 64
 #: `None` for a plugin whose finder offers no images, and so reads no preview.
 PREVIEW_URLS: Mapping[str, str | None] = {
     "artic": "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/full/843,/0/default.jpg",
+    "cleveland": "https://openaccess-cdn.clevelandart.org/1922.1133/1922.1133_web.jpg",
     "commons": (
         "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ea/Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg/"
         "960px-Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg"
@@ -62,6 +63,7 @@ PREVIEW_URLS: Mapping[str, str | None] = {
     "nga": "https://api.nga.gov/iiif/099e8599-3242-46f4-bf5d-1a2e6032eb13/full/!400,400/0/default.jpg",
     "rijksmuseum": "https://iiif.micr.io/NYkLJ/full/!400,400/0/default.jpg",
     "smk": "https://iip-thumb.smk.dk/iiif/jp2/5712m747g_KMS8010.tif.jp2/full/!1024,/0/default.jpg",
+    "vam": "https://framemark.vam.ac.uk/collections/2015HW5093/full/!400,400/0/default.jpg",
     "wikidata": None,
     "yale": "https://images.collections.yale.edu/iiif/2/yuag:3b072179-2fc7-42bc-87cc-9ee4d782b270/full/!400,400/0/default.jpg",
 }

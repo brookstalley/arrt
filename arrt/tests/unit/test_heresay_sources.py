@@ -131,6 +131,9 @@ RIJKS_RECORDS = ("https://id.rijksmuseum.nl/200100873", "https://id.rijksmuseum.
 RIJKS_DIGITAL = "https://id.rijksmuseum.nl/500658470110110757597"
 RIJKS_INFO = "https://iiif.micr.io/NYkLJ/info.json"
 ARTIC_INFO = "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/info.json"
+CLEVELAND_RECORD = "https://openaccess-api.clevelandart.org/api/artworks/1922.1133"
+VAM_RECORD = "https://api.vam.ac.uk/v2/object/O56227"
+VAM_INFO = "https://framemark.vam.ac.uk/collections/2015HW5093/info.json"
 NGA_FILES = tuple(f"{nga.DATA_URL}{name}" for name in ("published_images.csv", "objects.csv"))
 
 
@@ -233,6 +236,20 @@ SCENARIOS: Mapping[str, Scenario] = {
         read=lambda parts: parts.reader.read(RIJKS_RECORDS[0]),
         told=[(RIJKS_RECORDS[0], "world"), (RIJKS_RECORDS[1], "world"), (RIJKS_DIGITAL, "world")],
         untold={RIJKS_INFO: "an image service's description"},
+    ),
+    "cleveland": Scenario(
+        routes={CLEVELAND_RECORD: lambda: recorded("cleveland/record_1922.1133_bellows_stag_at_sharkeys.json")},
+        read=lambda parts: parts.reader.read("https://www.clevelandart.org/art/1922.1133"),
+        told=[(CLEVELAND_RECORD, "world")],
+    ),
+    "vam": Scenario(
+        routes={
+            VAM_RECORD: lambda: recorded("vam/record_O56227_constable_salisbury.json"),
+            VAM_INFO: lambda: recorded("vam/info_2015HW5093_constable_salisbury.json", "application/ld+json"),
+        },
+        read=lambda parts: parts.reader.read("https://collections.vam.ac.uk/item/O56227/"),
+        told=[(VAM_RECORD, "world")],
+        untold={VAM_INFO: "an image service's description"},
     ),
 }
 
@@ -378,6 +395,81 @@ def test_each_museums_search_is_told_with_the_query_and_scope_its_request_carrie
             expected = [(place, i["frontend_url"], i["titles"][0]["title"]) for place, i in enumerate(answer["items"])]
             assert [(r["rank"], r["url"], r["title"]) for r in item.payload["results"]] == expected
             assert expected
+    assert MARKER not in json.dumps([item.payload for item in queued(outbox)])
+
+
+def vam_records_after_its_search() -> dict[str, Callable[[], httpx.Response]]:
+    """The records the V&A's search leads its finder to read: two recorded, the rest answering as one with no image."""
+    recorded_records = {
+        "O56227": "vam/record_O56227_constable_salisbury.json",
+        "O117459": "vam/record_O117459_grant_homage.json",
+    }
+    no_image = json.loads((FIXTURES / "vam" / "record_O45648_after_constable_no_image.json").read_text())
+
+    def as_number(number: str) -> httpx.Response:
+        return httpx.Response(200, json={**no_image, "record": {**no_image["record"], "systemNumber": number}})
+
+    hits = json.loads((FIXTURES / "vam" / "search_constable_salisbury.json").read_text())["records"]
+    routes: dict[str, Callable[[], httpx.Response]] = {
+        f"https://api.vam.ac.uk/v2/object/{hit['systemNumber']}": functools.partial(as_number, hit["systemNumber"])
+        for hit in hits
+    }
+    for number, path in recorded_records.items():
+        routes[f"https://api.vam.ac.uk/v2/object/{number}"] = functools.partial(recorded, path)
+    for asset, path in (("2015HW5093", "constable_salisbury"), ("2009BX4005", "grant_homage")):
+        routes[f"https://framemark.vam.ac.uk/collections/{asset}/info.json"] = functools.partial(
+            recorded, f"vam/info_{asset}_{path}.json", "application/ld+json"
+        )
+    return routes
+
+
+@pytest.mark.parametrize(
+    ("name", "query", "query_param", "search", "answer", "records", "url_of"),
+    [
+        (
+            "cleveland",
+            ImageQuery(title="Stag at Sharkey's", artist="George Bellows"),
+            "title",
+            "https://openaccess-api.clevelandart.org/api/artworks/",
+            "cleveland/search_bellows_stag_at_sharkeys.json",
+            "data",
+            lambda r: f"https://openaccess-api.clevelandart.org/api/artworks/{r['accession_number']}",
+        ),
+        (
+            "vam",
+            ImageQuery(title="Salisbury Cathedral from the Bishop's Grounds", artist="John Constable"),
+            "q",
+            "https://api.vam.ac.uk/v2/objects/search",
+            "vam/search_constable_salisbury.json",
+            "records",
+            lambda r: f"https://api.vam.ac.uk/v2/object/{r['systemNumber']}",
+        ),
+    ],
+)
+def test_a_search_answering_whole_records_is_told_with_each_titled_result_under_its_record(
+    name, query, query_param, search, answer, records, url_of, outbox, tmp_path, monkeypatch
+):
+    """Cleveland's and the V&A's searches answer records with titles, each told under the address the plugin reads it at."""
+    routes: dict[str, Callable[[], httpx.Response]] = {search: lambda: recorded(answer)}
+    if name == "vam":
+        routes.update(vam_records_after_its_search())
+    museum = Recorded(routes)
+    parts = built_on_a_tap(name, outbox, museum, tmp_path, monkeypatch)
+
+    parts.finder.find_images(query)
+
+    (told,) = [item for item in queued(outbox) if item.kind is Kind.SEARCH]
+    (sent,) = [r for r in museum.received if str(r.url.copy_with(query=None)) == search]
+    params = {key: sent.url.params[key] for key in sent.url.params}
+    assert told.payload["query"] == params.pop(query_param) == query.title
+    assert told.payload["scope"] == params
+    hits = json.loads((FIXTURES / answer).read_text())[records]
+    title = "title" if name == "cleveland" else "_primaryTitle"
+    expected = [(place, url_of(hit), hit[title]) for place, hit in enumerate(hits) if hit[title]]
+    assert [(r["rank"], r["url"], r["title"]) for r in told.payload["results"]] == expected
+    assert expected
+    left_out = (told.payload["degradation"] or {}).get("arrt_left_out", {})
+    assert left_out.get("untitled", 0) == len(hits) - len(expected)
     assert MARKER not in json.dumps([item.payload for item in queued(outbox)])
 
 
