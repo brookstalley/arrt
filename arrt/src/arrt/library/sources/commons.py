@@ -14,6 +14,13 @@ work. It never searches Commons by title: a title search returns photographs of
 museum walls, posters and details of other works, while both kinds of file
 above are tied to the item by an editor.
 
+**What the identity check compares is Wikidata's item, not a museum record.**
+Each instance carries the item's label and first creator (`from_registry`), so
+the review card says what was compared rather than that a holder catalogued
+it. Neither kind of file says whether it is a faithful reproduction or a photo
+of a gallery: the statement marks gallery photographs as often as scans, and
+Commons' PD-Art tag marks some of them too (`wikidata-findings.md` § Commons).
+
 Every shape below was measured against the live API (`wikidata-findings.md`
 § Commons, 2026-10-02, and the search for reproductions, 2026-12-22). Three of
 them decide what this module does:
@@ -159,6 +166,9 @@ class CommonsFinder:
                 estimated_width=width,
                 estimated_height=height,
                 rights_status=_rights(info.get("extmetadata")),
+                # The title and artist are the item's: what the identity check
+                # compares is Wikidata, and no museum record (phase 2's rationale).
+                from_registry=True,
             )
             for title, (url, width, height), info in offered
         )

@@ -648,42 +648,73 @@ def _rationale(
     holds none. The verdict's consequence is still said in words. A sentence
     already stored is a record of what the run said and is left as written;
     this governs runs from now on.
+
+    **It says what was compared.** For a museum's record, the record's title
+    and maker. For an image whose title and artist are the registry item's
+    (`from_registry`), the item's, and it says no museum record was compared:
+    a Commons file stands for the work because Wikidata or Commons ties it to
+    the item, which is a weaker promise than a museum's catalogue.
     """
-    holder = f"{museum} holds this as {found.title!r}"
-    holder += f" by {found.artist}" if found.artist else ", with no artist recorded"
-    if agreement in ("maker", "reordered"):
-        # The card shows the holder's name as written, which is not the
-        # requested artist's, so the sentence says what made it theirs.
-        title = "a different title, on the page the work's Wikidata item records" if linked else "matching the requested title"
-        artist = "among the makers the museum credits" if agreement == "maker" else "with the name written in another order"
-        identity = f"{title}, by the requested artist {artist}"
-    elif renamed:
-        # The artist's name differs too, so the sentence says what made it the
-        # requested artist: a curator reading another name on the card needs it.
-        title = "a different title" if linked else "matching the requested title"
-        identity = (
-            f"{title}, on the page the work's Wikidata item records, by the requested artist "
-            "under another name Wikidata records for them"
-        )
-    elif linked:
-        # The title differs, so the sentence says what identified it instead:
-        # a curator reading another title on the card needs the reason it is here.
-        identity = "a different title, on the page the work's Wikidata item records"
-        if confidence >= CONFIDENT:
-            identity += ", by the requested artist"
-        elif confidence >= TITLE_ONLY:
-            identity += "; the request named no artist"
-        else:
-            identity += "; the record names no artist to confirm it"
-    elif confidence >= CONFIDENT:
-        identity = "matching the requested title and artist"
-    elif confidence >= TITLE_ONLY:
-        identity = "matching the requested title; the request named no artist"
-    else:
-        identity = "matching the requested title; the record names no artist to confirm it"
+    identity = _identity(found, confidence=confidence, linked=linked, renamed=renamed, agreement=agreement)
+    if found.from_registry:
+        identity += f"; {museum} holds the picture for that item, and no museum record was compared"
     size = f"It is {found.estimated_width:,} × {found.estimated_height:,} px"
     if fit is Fit.BELOW_MINIMUM:
         size += ", below the quality minimum, so it is offered but not selected automatically"
     else:
         size += ", which meets the quality minimum"
-    return f"{holder}, {identity}. {size}."
+    return f"{_holder(found, museum)}, {identity}. {size}."
+
+
+def _holder(found: FoundImage, museum: str) -> str:
+    """Whose words the title and maker are: the museum's record, or the registry item's."""
+    if found.from_registry:
+        holder = f"Wikidata's item for this work is {found.title!r}"
+        return holder + (f" by {found.artist}" if found.artist else ", with no creator recorded")
+    holder = f"{museum} holds this as {found.title!r}"
+    if found.artist:
+        return holder + f" by {found.artist}"
+    return holder + ", with no artist recorded"
+
+
+def _identity(
+    found: FoundImage,
+    *,
+    confidence: float,
+    linked: bool,
+    renamed: bool,
+    agreement: Agreement | None,
+) -> str:
+    """How the identity was established: the title or the item's page, and what confirmed the artist."""
+    if agreement in ("maker", "reordered"):
+        # The card shows the holder's name as written, which is not the
+        # requested artist's, so the sentence says what made it theirs.
+        title = "a different title, on the page the work's Wikidata item records" if linked else "matching the requested title"
+        crediting = "the item credits" if found.from_registry else "the museum credits"
+        artist = f"among the makers {crediting}" if agreement == "maker" else "with the name written in another order"
+        return f"{title}, by the requested artist {artist}"
+    if renamed:
+        # The artist's name differs too, so the sentence says what made it the
+        # requested artist: a curator reading another name on the card needs it.
+        title = "a different title" if linked else "matching the requested title"
+        return (
+            f"{title}, on the page the work's Wikidata item records, by the requested artist "
+            "under another name Wikidata records for them"
+        )
+    if linked:
+        # The title differs, so the sentence says what identified it instead:
+        # a curator reading another title on the card needs the reason it is here.
+        return "a different title, on the page the work's Wikidata item records" + _confirmed(
+            found, confidence=confidence, linked=True
+        )
+    return "matching the requested title" + _confirmed(found, confidence=confidence, linked=False)
+
+
+def _confirmed(found: FoundImage, *, confidence: float, linked: bool) -> str:
+    """What the record confirmed beside the title: the artist, or why it could not."""
+    if confidence >= CONFIDENT:
+        return ", by the requested artist" if linked else " and artist"
+    if confidence >= TITLE_ONLY:
+        return "; the request named no artist"
+    record = "the item" if found.from_registry else "the record"
+    return f"; {record} names no artist to confirm it"

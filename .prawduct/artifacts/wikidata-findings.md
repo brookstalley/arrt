@@ -360,6 +360,31 @@ alone. The
 source asks for at most 10 (`REPRODUCTIONS_ASKED`) and offers a file that is both
 once, the image first.
 
+**Neither a P6243 statement nor a PD-Art tag tells a reproduction from a gallery
+photograph.** A sample of 31 items' images (P18) from W2, chosen by file name to
+hold photographs taken in galleries ("IMG", "DSC", Flickr numbers, a museum or
+exhibition in the name) as well as museums' own scans, and sorted by what each
+file's own description, categories and uploader say (no picture was looked at):
+
+| What the file is, by its description and categories | Files | Structured data says P6243 = the work | A PD-Art category |
+| --- | --- | --- | --- |
+| A museum's or Google Art Project's scan | 14 | 12 | 13 |
+| A photograph taken in a gallery or an exhibition, the work on its wall | 15 | 12 | 6 |
+| A photograph of visitors in a room | 1 | 0 | 0 |
+| An auction house's image, not sorted | 1 | 1 | 1 |
+
+P6243 marks scans and gallery photographs alike (12 of 14, 12 of 15): an editor
+records that a file shows the work, not how. PD-Art, the tag for a faithful
+reproduction of a two-dimensional work, leans to scans but marks 6 of 15 gallery
+photographs, some taken with a phone ("Taken with iPhone 6 Plus") in an
+exhibition, and misses one museum scan (a CC0 file from the Met). The one
+photograph of visitors carries neither, as does that Met scan, so absence
+separates nothing either. **So no instance is re-ranked or labelled by either
+signal**, and the review card says only what was compared: the item's title and
+creator, with no museum record (`phase_two._rationale` for `from_registry`). The
+categories `Artworks digital representation of 2D work` and `Artworks missing
+digital representation of for 2D work` follow the P6243 statement and say no more.
+
 ## Topics (Topics and destinations, 2026-10-02)
 
 Three rules here changed on the owner's answers the same day; what each changed

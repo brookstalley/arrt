@@ -277,6 +277,68 @@ def test_confidence_reflects_how_much_of_the_identity_was_confirmable(asked_arti
     assert judged[0].confidence == expected
 
 
+# -- an image whose title and artist are the registry item's --------------------
+
+
+def a_registry_file(*, artist: str | None = "Robert Delaunay", width: int = 3648, height: int = 2736) -> FoundImage:
+    """A file found through the work's Wikidata item, under the item's label and creator, as Commons reports one."""
+    return FoundImage(
+        url="https://upload.wikimedia.org/wikipedia/commons/2/21/Robert_Delaunay%2C_Nature_morte_au_perroquet.jpg",
+        provider="commons",
+        source_class=SourceClass.INSTITUTIONAL,
+        acquisition_method=AcquisitionMethod.DIRECT_HTTP,
+        title="Still Life with a Parrot",
+        artist=artist,
+        estimated_width=width,
+        estimated_height=height,
+        from_registry=True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("asked", "said"),
+    [
+        pytest.param(
+            "Robert Delaunay",
+            "Wikidata's item for this work is 'Still Life with a Parrot' by Robert Delaunay, matching the requested "
+            "title and artist; Wikimedia Commons holds the picture for that item, and no museum record was compared.",
+            id="title and artist",
+        ),
+        pytest.param(
+            None,
+            "matching the requested title; the request named no artist; Wikimedia Commons holds the picture for that "
+            "item, and no museum record was compared.",
+            id="no artist asked",
+        ),
+    ],
+)
+def test_an_image_named_by_the_registry_says_wikidata_was_compared_and_no_museum_record(asked, said):
+    """The identity check compared the request with Wikidata's item, so the card never says a museum holds it."""
+    engine = PhaseTwoEngine(ImageSourcePool([CommonsStub(a_registry_file())]), profile=PROFILE)
+
+    (entry,) = engine.resolve(ImageQuery(title="Still Life with a Parrot", artist=asked)).instances
+
+    assert said in entry.rationale
+    assert "holds this as" not in entry.rationale
+
+
+def test_an_image_named_by_the_registry_with_no_creator_says_the_item_names_none():
+    engine = PhaseTwoEngine(ImageSourcePool([CommonsStub(a_registry_file(artist=None))]), profile=PROFILE)
+
+    (entry,) = engine.resolve(ImageQuery(title="Still Life with a Parrot", artist="Robert Delaunay")).instances
+
+    assert entry.confidence == UNATTRIBUTED_RECORD
+    assert "is 'Still Life with a Parrot', with no creator recorded" in entry.rationale
+    assert "the item names no artist to confirm it" in entry.rationale
+    assert "the record" not in entry.rationale
+
+
+class CommonsStub(StubSearch):
+    @property
+    def provider(self) -> str:
+        return "commons"
+
+
 def test_confidence_never_reaches_certainty():
     """This is a textual identity match, not an inspection of the picture.
 

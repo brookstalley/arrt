@@ -329,7 +329,9 @@ def test_each_file_marked_as_the_works_reproduction_is_offered_once_after_its_im
             "960px-Robert_Delaunay%2C_Nature_morte_au_perroquet.jpg"
         ),
     ]
-    assert {(image.title, image.artist) for image in images} == {("Still Life with a Parrot", "Robert Delaunay")}
+    assert {(image.title, image.artist, image.from_registry) for image in images} == {
+        ("Still Life with a Parrot", "Robert Delaunay", True)
+    }
     assert len(asked) == 3, "the image, the search, and one request for every preview"
 
 
@@ -338,7 +340,7 @@ def test_a_work_commons_marks_no_reproduction_of_offers_its_image_alone():
 
     (image,) = a_source(registry).find_images(ImageQuery(title="L'Équipe de Cardiff", qid=ItemId("Q3205427")))
 
-    assert (image.estimated_width, image.estimated_height) == (2593, 4059)
+    assert (image.estimated_width, image.estimated_height, image.from_registry) == (2593, 4059, True)
     assert image.preview_url is not None
     assert "960px-" in image.preview_url
 
@@ -379,6 +381,18 @@ def test_a_search_for_reproductions_that_cannot_be_asked_is_could_not_be_asked_a
         a_source(still_life(), handler=search_fails).find_images(
             ImageQuery(title="Still Life with a Parrot", qid=ItemId("Q28065502"))
         )
+
+
+def test_an_offered_reproduction_is_judged_with_the_image_and_says_no_museum_record_was_compared():
+    engine = PhaseTwoEngine(ImageSourcePool([a_source(still_life())]), profile=PROFILE)
+
+    resolution = engine.resolve(ImageQuery(title="Still Life with a Parrot", artist="Robert Delaunay", qid=ItemId("Q28065502")))
+
+    assert len(resolution.instances) == 2
+    for entry in resolution.instances:
+        assert "Wikidata's item for this work is 'Still Life with a Parrot' by Robert Delaunay" in entry.rationale
+        assert "no museum record was compared" in entry.rationale
+        assert "holds this as" not in entry.rationale
 
 
 # -- beside another source --------------------------------------------------------

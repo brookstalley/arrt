@@ -59,6 +59,7 @@ def test_the_files_marked_as_a_works_reproductions_are_still_found_by_the_statem
 
     assert len(images) >= 2, f"expected the image and at least one more reproduction, got {len(images)}"
     assert len({image.url for image in images}) == len(images), "a file that is both is offered once"
+    assert all(image.from_registry for image in images)
 
 
 def test_a_search_that_matches_no_file_is_still_answered_with_nothing(source):
