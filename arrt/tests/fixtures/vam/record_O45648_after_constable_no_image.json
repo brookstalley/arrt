@@ -1,0 +1,222 @@
+{
+ "meta": {
+  "version": "2.1",
+  "_links": {
+   "self": {
+    "href": "https://api.vam.ac.uk/v2/object/O45648"
+   },
+   "collection_page": {
+    "href": "https://collections.vam.ac.uk/item/O45648/"
+   }
+  },
+  "images": null,
+  "see_also": null
+ },
+ "record": {
+  "systemNumber": "O45648",
+  "accessionNumber": "E.19-1987",
+  "objectType": "Print",
+  "titles": [
+   {
+    "title": "The Rainbow: Salisbury Cathedral",
+    "type": "assigned by artist"
+   }
+  ],
+  "summaryDescription": "Constable painted his most celebrated view of the cathedral in 1823 as a commission for his friend John Fisher, the Bishop of Salisbury. The picture was well-received at the Royal Academy exhibition that year and went on to achieve iconic status as an image of Englishness. As early as 1825 Constable considered having an engraving made; this mezzotint version was made by his preferred engraver David Lucas in the year of the artist's death. With its elaborate, specially-designed gilt frame it is a typical production of the luxury print trade.",
+  "physicalDescription": "The Rainbow. Salisbury Cathedral, after John Constable (1776-1837) S.39. First State. In a contemporary frame.Lettered with title and Painted by John Constable, R.A. Engraved by David Lucas. London, Published March 20, 1837 by Hodgson & Graves, Printsellers to the King, 6,Pall Mall. The frame made by B.Brooks & Sons, 'Carvers, Gilders and Publishers of Leeds, Hull, London and Doncaster.",
+  "artistMakerPerson": [
+   {
+    "name": {
+     "text": "Constable, John (RA)",
+     "id": "A8267"
+    },
+    "association": {
+     "text": "artist",
+     "id": "AAT25103"
+    },
+    "note": "After"
+   },
+   {
+    "name": {
+     "text": "Lucas, David",
+     "id": "A16057"
+    },
+    "association": {
+     "text": "printmaker",
+     "id": "AAT25164"
+    },
+    "note": ""
+   }
+  ],
+  "artistMakerOrganisations": [
+   {
+    "name": {
+     "text": "Hodgson & Graves",
+     "id": "A36139"
+    },
+    "association": {
+     "text": "publishers",
+     "id": "AAT25574"
+    },
+    "note": ""
+   }
+  ],
+  "artistMakerPeople": [],
+  "materials": [],
+  "techniques": [],
+  "materialsAndTechniques": "Mezzotint and drypoint engraving",
+  "categories": [
+   {
+    "text": "Frames",
+    "id": "THES48949"
+   }
+  ],
+  "styles": [],
+  "collectionCode": {
+   "text": "PDP",
+   "id": "THES48595"
+  },
+  "images": [],
+  "imageResolution": "high",
+  "galleryLocations": [
+   {
+    "current": {
+     "text": "LVLC",
+     "id": "THES49171"
+    },
+    "free": "",
+    "case": "Y",
+    "shelf": "87",
+    "box": "D",
+    "date": null
+   }
+  ],
+  "partTypes": [
+   [
+    {
+     "text": "print",
+     "id": ""
+    }
+   ]
+  ],
+  "contentWarnings": [
+   {
+    "apprise": "",
+    "note": ""
+   }
+  ],
+  "placesOfOrigin": [],
+  "productionDates": [
+   {
+    "date": {
+     "text": "1837",
+     "earliest": "1837-01-01",
+     "latest": "1837-12-31"
+    },
+    "association": {
+     "text": "made",
+     "id": "x28654"
+    },
+    "note": ""
+   }
+  ],
+  "associatedObjects": [],
+  "creditLine": "",
+  "dimensions": [
+   {
+    "dimension": "Height",
+    "value": "61",
+    "unit": "cm",
+    "qualifier": "",
+    "date": {
+     "text": "",
+     "earliest": null,
+     "latest": null
+    },
+    "part": "",
+    "note": ""
+   },
+   {
+    "dimension": "Width",
+    "value": "71.1",
+    "unit": "cm",
+    "qualifier": "",
+    "date": {
+     "text": "",
+     "earliest": null,
+     "latest": null
+    },
+    "part": "",
+    "note": ""
+   }
+  ],
+  "dimensionsNote": "Measurements:\t61 x 71.1 Size of frame: 81 x 94 cms.",
+  "marksAndInscriptions": [],
+  "objectHistory": "The frame was made by B. Brooks & Sons, 'Carvers, Gilders and Publishers of Leeds, Hull, London and Doncaster",
+  "historicalContext": "",
+  "briefDescription": "The Rainbow, Salisbury Cathedral by David Lucas (1802-1881) after John Constable RA (1776-1837); first state in a contemporary frame.",
+  "bibliographicReferences": [
+   {
+    "reference": {
+     "text": "",
+     "id": ""
+    },
+    "details": "",
+    "free": "S: A.Shirley, The Published Mezzotints of David Lucas, after John Constable, R.A.: a Catalogue and Historical Account, 1930."
+   },
+   {
+    "reference": {
+     "text": "",
+     "id": ""
+    },
+    "details": "",
+    "free": "S.39"
+   }
+  ],
+  "production": "",
+  "productionType": {
+   "text": "",
+   "id": ""
+  },
+  "contentDescription": "",
+  "contentPlaces": [
+   {
+    "text": "Salisbury Cathedral",
+    "id": "x31219"
+   }
+  ],
+  "associatedPlaces": [],
+  "contentPerson": [],
+  "associatedPerson": [],
+  "contentOrganisations": [],
+  "associatedOrganisations": [],
+  "contentPeople": [],
+  "associatedPeople": [],
+  "contentEvents": [],
+  "associatedEvents": [],
+  "contentOthers": [
+   {
+    "text": "rainbow",
+    "id": "x31805"
+   }
+  ],
+  "contentConcepts": [],
+  "contentLiteraryRefs": [],
+  "galleryLabels": [],
+  "partNumbers": [
+   "E.19-1987"
+  ],
+  "accessionNumberNum": "19",
+  "accessionNumberPrefix": "E",
+  "accessionYear": 1987,
+  "otherNumbers": [],
+  "copyNumber": "",
+  "aspects": [
+   "WHOLE"
+  ],
+  "assets": [],
+  "recordModificationDate": "2025-04-24",
+  "recordCreationDate": "2000-07-27",
+  "availableToBook": false
+ }
+}

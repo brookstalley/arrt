@@ -418,6 +418,7 @@ def test_this_distribution_registers_the_built_in_plugins_as_entry_points():
         "getty",
         "rijksmuseum",
         "cleveland",
+        "vam",
     } <= set(installed)
     for name in (
         "commons",
@@ -431,6 +432,7 @@ def test_this_distribution_registers_the_built_in_plugins_as_entry_points():
         "getty",
         "rijksmuseum",
         "cleveland",
+        "vam",
     ):
         assert isinstance(installed[name].load(), SourcePlugin), name
 
@@ -465,7 +467,7 @@ def test_each_installed_plugin_says_which_distribution_and_version_it_came_from(
     )
     identity = {reading.name: reading.identity for reading in roster.observe()}
 
-    for name in ("met", "smk", "navigart", "nga", "yale", "getty", "rijksmuseum", "cleveland"):
+    for name in ("met", "smk", "navigart", "nga", "yale", "getty", "rijksmuseum", "cleveland", "vam"):
         assert identity[name] == PluginIdentity(
             distribution="arrt", version=version, api_major=1, provides=(PluginPart.FINDS_IMAGES, PluginPart.READS)
         ), name
@@ -564,6 +566,7 @@ def test_the_built_in_plugin_modules_are_read_from_the_entry_points():
         "nga.py",
         "rijksmuseum.py",
         "smk.py",
+        "vam.py",
         "wikidata.py",
         "yale.py",
     ]

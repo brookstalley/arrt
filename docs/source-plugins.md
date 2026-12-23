@@ -24,7 +24,7 @@ gallery = "arrt_gallery:PLUGIN"
 ```
 
 - **Pick a name no other installed plugin uses.** The built-ins are `commons`,
-  `artic`, `cleveland`, `getty`, `met`, `navigart`, `nga`, `rijksmuseum`, `smk`, `wikidata` and `yale`. Two distributions registering one name load neither, so
+  `artic`, `cleveland`, `getty`, `met`, `navigart`, `nga`, `rijksmuseum`, `smk`, `vam`, `wikidata` and `yale`. Two distributions registering one name load neither, so
   a plugin cannot replace a built-in by taking its name.
 - **The name is permanent once rows carry it.** Every image the plugin's finder
   reports is stored under it, and acquisition and the health panel name the
@@ -694,5 +694,6 @@ to it by a test:
 | `getty` (`getty.py`) | a finder asking a holder's SPARQL endpoint, mapping the item's page IDs in one question and searching by maker, then title, otherwise; outside text written into a query only inside a string literal; a holder's own title chosen to match the one asked; an attribution ("Workshop of") kept in the artist for the identity check | `test_getty_source.py` |
 | `rijksmuseum` (`rijksmuseum.py`) | a finder that follows a holder's Linked Art records three hops to an image service, searching by maker and title otherwise and asking once more without accents when the holder's spelling differs; an image service whose declared area sends most originals to the tiles; evidence for an attribution ("signed by artist") dropped from the artist, and an attribution ("attributed to") kept | `test_rijksmuseum_source.py` |
 | `cleveland` (`cleveland.py`) | a search whose hits are whole records, so a work costs one request; a stated image size reported as stated, with the live test holding it to the file's own; a holder's qualifier ("attributed to") kept before the maker | `test_cleveland_source.py` |
+| `vam` (`vam.py`) | a loose search narrowed to the kinds of object it is about by a type vocabulary; a surname-first name put in reading order; a copy after a master written as the copyist's ("David Lucas after John Constable"); a IIIF service's declared cap deciding one request or the tiles | `test_vam_source.py` |
 | `commons` (`commons.py`) | a finder that needs the registry and looks works up by item | `test_commons_source.py` |
 | `wikidata` (`wikidata.py`) | a finder of pages only, with `offers_images = False` | `test_wikidata_pages.py` |
