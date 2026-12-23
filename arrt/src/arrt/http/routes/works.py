@@ -10,6 +10,9 @@ from arrt.http.models import (
     ArchivedWorksOut,
     FacetGroupOut,
     FacetOptionOut,
+    MatCandidateOut,
+    MatCandidatesEstimateOut,
+    MatCandidatesOut,
     MatColorOut,
     MatPresetOut,
     OriginalOut,
@@ -29,7 +32,7 @@ from arrt.http.models import (
 )
 from arrt.http.routes.common import API_PREFIX, THUMBNAIL_CACHE_CONTROL, selected_ids, services_of
 from arrt.http.routes.shapes import acquisition_out, placement_out, work_out
-from arrt.library.acquisition.preparation import MatRequest
+from arrt.library.acquisition.preparation import MatCandidatesEstimate, MatRequest, OfferedMats
 from arrt.library.services.catalogue import FacetGroup, RenditionView
 from arrt.library.services.survey import WorkDossier
 from arrt.persistence.records import HistoryEvent, MatColor, Original, Source, WorkFacet
@@ -234,8 +237,23 @@ def set_work_mat(request: Request, artwork_id: str, body: SetWorkMat) -> WorkMat
     Read-back-after-mutate, so the control repaints from what was recorded.
     """
     services = services_of(request)
-    services.preparation.set_work_mat(artwork_id, MatRequest.named(preset=body.preset, derived=body.derive))
+    services.preparation.set_work_mat(
+        artwork_id,
+        MatRequest.named(preset=body.preset, derived=body.derive, offer_id=body.offer_id, index=body.index),
+    )
     return _work_mat(services, artwork_id)
+
+
+@router.get("/works/{artwork_id}/mat/candidates/estimate")
+def estimate_mat_candidates(request: Request, artwork_id: str) -> MatCandidatesEstimateOut:
+    """What *Ask for three…* would cost for this work, and whether it can be asked. Free: asks nothing."""
+    return _candidates_estimate(services_of(request).preparation.mat_candidates_estimate(artwork_id))
+
+
+@router.post("/works/{artwork_id}/mat/candidates")
+def offer_mat_candidates(request: Request, artwork_id: str) -> MatCandidatesOut:
+    """Ask the vision model for three mat colours to preview and pick from. Spends, and records only the spend."""
+    return _offered(services_of(request).preparation.offer_mat_candidates(artwork_id))
 
 
 def _work_mat(services: Services, artwork_id: str) -> WorkMatOut:
@@ -244,6 +262,31 @@ def _work_mat(services: Services, artwork_id: str) -> WorkMatOut:
         current=None if offer.current is None else _mat_color(offer.current),
         presets=[MatPresetOut(key=preset.key, label=preset.label, hex_rgb=preset.hex_rgb) for preset in offer.presets],
         derived_hex_rgb=offer.derived_hex_rgb,
+        candidates_estimate=_candidates_estimate(offer.candidates_estimate),
+    )
+
+
+def _candidates_estimate(estimate: MatCandidatesEstimate) -> MatCandidatesEstimateOut:
+    return MatCandidatesEstimateOut(
+        estimated_cost_usd=str(estimate.cost_usd),
+        tier=estimate.tier.value,
+        basis=estimate.basis,
+        available=estimate.available,
+        note=estimate.note,
+    )
+
+
+def _offered(offer: OfferedMats) -> MatCandidatesOut:
+    return MatCandidatesOut(
+        offer_id=offer.offer_id,
+        artwork_id=offer.artwork_id,
+        candidates=[
+            MatCandidateOut(index=index, hex_rgb=c.hex_rgb, reason=c.reason, lifted_from=c.lifted_from)
+            for index, c in enumerate(offer.candidates)
+        ],
+        model_id=offer.model_id,
+        cost_usd=str(offer.cost_usd),
+        expires_at=offer.expires_at.isoformat(),
     )
 
 

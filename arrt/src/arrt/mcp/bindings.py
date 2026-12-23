@@ -19,7 +19,14 @@ from datetime import datetime
 from typing import Any, Final
 
 from arrt.counting import agree, agree_partitive, counted
-from arrt.library.acquisition.preparation import ASK_THE_MODEL, MatRequest, MatWay, PreparationOutcome, PreparationResult
+from arrt.library.acquisition.preparation import (
+    ASK_THE_MODEL,
+    MatCandidatesEstimate,
+    MatRequest,
+    MatWay,
+    PreparationOutcome,
+    PreparationResult,
+)
 from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState, FailureCause, QueueEntry
 from arrt.library.registry import RegistryCreator
 from arrt.library.services import spend_history
@@ -461,6 +468,8 @@ def _set_mat_color(services: Services, arguments: Mapping[str, Any]) -> dict[str
             hex_rgb=arguments.get("hex_rgb"),
             preset=None if preset == MatWay.DERIVED else preset,
             derived=preset == MatWay.DERIVED,
+            offer_id=arguments.get("offer_id"),
+            index=arguments.get("index"),
             otherwise=ASK_THE_MODEL,
         ),
     )
@@ -2157,6 +2166,34 @@ def _work_mat(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any
         current=None if offer.current is None else _mat_color_fields(offer.current),
         presets=[{"key": preset.key, "label": preset.label, "hex_rgb": preset.hex_rgb} for preset in offer.presets],
         derived_hex_rgb=offer.derived_hex_rgb,
+        candidates_estimate=_candidates_estimate_fields(offer.candidates_estimate),
+    )
+
+
+def _candidates_estimate_fields(estimate: MatCandidatesEstimate) -> dict[str, Any]:
+    """What asking for three mat colours would cost, as `MatCandidatesEstimateOut` carries it."""
+    return {
+        "estimated_cost_usd": str(estimate.cost_usd),
+        "tier": estimate.tier.value,
+        "basis": estimate.basis,
+        "available": estimate.available,
+        "note": estimate.note,
+    }
+
+
+def _offer_mat_candidates(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`POST /api/works/{artwork_id}/mat/candidates`: three colours the vision model offers, kept for a pick."""
+    offer = services.preparation.offer_mat_candidates(arguments["artwork_id"])
+    return ok(
+        offer_id=offer.offer_id,
+        artwork_id=offer.artwork_id,
+        candidates=[
+            {"index": index, "hex_rgb": c.hex_rgb, "reason": c.reason, "lifted_from": c.lifted_from}
+            for index, c in enumerate(offer.candidates)
+        ],
+        model_id=offer.model_id,
+        cost_usd=str(offer.cost_usd),
+        expires_at=offer.expires_at.isoformat(),
     )
 
 
@@ -2287,6 +2324,7 @@ BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
     ("art_catalogue", "artist"): _get_artist,
     ("art_catalogue", "mat"): _work_mat,
     ("art_catalogue", "set_commentary"): _set_commentary,
+    ("art_catalogue", "mat_candidates"): _offer_mat_candidates,
     ("art_theme", "list"): _list_themes,
     ("art_theme", "get"): _get_theme,
     ("art_theme", "create"): _create_theme,

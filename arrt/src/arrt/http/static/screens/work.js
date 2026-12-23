@@ -37,7 +37,7 @@ import { api } from "../core/api.js";
 import { absentImage, facts, fitBadge, noPicture, pixelSize, statusBadge, table } from "../core/badges.js";
 import { confirmAct } from "../core/confirm.js";
 import { counted, listed } from "../core/counting.js";
-import { dated } from "../core/dates.js";
+import { clockTime, dated } from "../core/dates.js";
 import { GLYPHS } from "../core/glyphs.js";
 import { FETCH_WORDS, museumName, RIGHTS_WORDS } from "../core/providers.js";
 import { enlarge } from "../core/enlarge.js";
@@ -53,6 +53,7 @@ import { openPanel } from "../core/editing.js";
 import { addWorksToTheme, offeredThemes, themeChoice } from "../core/membership.js";
 import { actionMenu, toolbar } from "../core/toolbar.js";
 import { DEBUG } from "../core/debug.js";
+import { tierMark } from "../core/spend.js";
 
 /* The typed vocabulary a work is filed under, in the words a label uses.
  *
@@ -420,6 +421,13 @@ function matName(mat, presets) {
  * **The derivation is offered only when it would change the mat**: an option
  * that does nothing is a press that teaches the curator the control lies.
  *
+ * ***Ask for three…* is the one choice that spends**, so it carries its tier
+ * and is the only one that does. It asks the vision model for colours to try,
+ * which join the swatches and preview the same way; the server keeps the
+ * offer, so a pick sends only which one, and is recorded with the model's own
+ * reason. Asking again is a new paid call, whose colours replace the last
+ * ones. A server with no key cannot ask, and the line under it says so.
+ *
  * **The choices open under the toolbar, above the picture**, not in a dialog:
  * a modal would lay its backdrop over the very picture the preview is drawn
  * on. Returns `{ fact, panel, status }`: the value in the facts line, the
@@ -446,11 +454,28 @@ function matControl(work, picture, { onChosen = () => {} } = {}) {
     }
   });
 
+  // The offer the vision model last made for this work, kept while the page
+  // is, so its colours stay among the choices after one is used.
+  let offered = null;
   const paintControl = (mat) => {
     const current = mat.current;
     const options = mat.presets.map((preset) => ({ label: preset.label, hex: preset.hex_rgb, body: { preset: preset.key } }));
     if (mat.derived_hex_rgb && (!current || current.hex_rgb !== mat.derived_hex_rgb)) {
       options.push({ label: "From the picture", hex: mat.derived_hex_rgb, body: { derive: true } });
+    }
+    if (offered) {
+      for (const candidate of offered.candidates) {
+        options.push({
+          label: `Model's ${OFFER_ORDINALS[candidate.index] || "next"} colour`,
+          // How a sentence names it, where the bare label would read clipped.
+          said: `the model's ${OFFER_ORDINALS[candidate.index] || "next"} colour`,
+          hex: candidate.hex_rgb,
+          body: { offer_id: offered.offer_id, index: candidate.index },
+          // The model's words, set as text: they come from outside.
+          reason: candidate.reason,
+          lifted: candidate.lifted_from !== null,
+        });
+      }
     }
     let chosen = null;
     const use = el("button", { class: "action mat-use", type: "button", text: "Use this mat" });
@@ -470,7 +495,11 @@ function matControl(work, picture, { onChosen = () => {} } = {}) {
             chosen = option;
             for (const other of buttons) other.setAttribute("aria-pressed", String(other === button));
             if (picture) picture.paint(option.hex);
-            previewing.textContent = `Showing ${option.label.toLowerCase()} on the picture.`;
+            previewing.textContent = [
+              `Showing ${said(option)} on the picture.`,
+              option.reason || "",
+              option.lifted ? "The model chose darker; this is the darkest mat the walls show." : "",
+            ].filter(Boolean).join(" ");
             confirm.hidden = false;
           },
         },
@@ -491,7 +520,7 @@ function matControl(work, picture, { onChosen = () => {} } = {}) {
     use.addEventListener("click", async () => {
       const option = chosen;
       if (!option) return;
-      await attempt(use, `use ${option.label.toLowerCase()} as the mat`, () => api(`${workPath(work.artwork_id)}/mat`, { method: "POST", body: JSON.stringify(option.body) }), {
+      await attempt(use, `use ${said(option)} as the mat`, () => api(`${workPath(work.artwork_id)}/mat`, { method: "POST", body: JSON.stringify(option.body) }), {
         then: (next) => {
           if (picture) picture.paint(next.current ? next.current.hex_rgb : null);
           paintControl(next);
@@ -501,7 +530,7 @@ function matControl(work, picture, { onChosen = () => {} } = {}) {
           panel.hidden = true;
           trigger.setAttribute("aria-expanded", "false");
           trigger.focus();
-          status.textContent = `The mat is now ${option.label.toLowerCase()}. The walls showing it are sent the new colour.`;
+          status.textContent = `The mat is now ${said(option)}. The walls showing it are sent the new colour.`;
         },
       });
     });
@@ -509,7 +538,41 @@ function matControl(work, picture, { onChosen = () => {} } = {}) {
     fill(shown, current ? swatch(current.hex_rgb) : null, el("span", { text: name }));
     trigger.setAttribute("aria-label", `Mat: ${name}`);
     trigger.disabled = false;
-    fill(body, el("div", { class: "row mat-options" }, buttons), confirm);
+    fill(body, el("div", { class: "row mat-options" }, buttons), confirm, askForThree(mat, buttons));
+  };
+
+  const askForThree = (mat, buttons) => {
+    const estimate = mat.candidates_estimate;
+    const cost = tierMark(estimate.tier);
+    cost.id = "mat-ask-cost";
+    const line = !estimate.available
+      ? estimate.note
+      : offered
+        ? `The model's colours can be used until ${clockTime(offered.expires_at)}. Asking again is a new call.`
+        : "Asks the vision model for three colours to try on the picture. Nothing is kept until you use one.";
+    const ask = el("button", {
+      class: "action quiet mat-ask",
+      type: "button",
+      text: "Ask for three…",
+      disabled: !estimate.available,
+      "aria-describedby": "mat-ask-cost mat-ask-line",
+    });
+    ask.addEventListener("click", async () => {
+      await attempt(ask, "ask the vision model for three mat colours", () => api(`${workPath(work.artwork_id)}/mat/candidates`, { method: "POST" }), {
+        then: (offer) => {
+          const before = buttons.length - (offered ? offered.candidates.length : 0);
+          offered = offer;
+          paintControl(mat);
+          const first = body.querySelectorAll(".mat-option")[before];
+          if (first) first.focus();
+          status.textContent = `The vision model offered ${counted(offer.candidates.length, "colour")}. Choose one to see it on the picture.`;
+        },
+      });
+    });
+    return el("div", { class: "stack mat-ask-row" }, [
+      el("div", { class: "row" }, [ask, cost]),
+      el("p", { class: "muted mat-ask-line", id: "mat-ask-line", text: line }),
+    ]);
   };
 
   // Read here and said here when it fails: the page's banner is another
@@ -530,6 +593,15 @@ function matControl(work, picture, { onChosen = () => {} } = {}) {
     panel,
     status,
   };
+}
+
+/* How each of an offer's colours is named among the swatches, by its index. */
+const OFFER_ORDINALS = ["first", "second", "third"];
+
+/* A mat choice as a sentence names it: its own words where it carries them,
+ * else its label, lowered. */
+function said(option) {
+  return option.said || option.label.toLowerCase();
 }
 
 /* A colour as a small square, drawn only for a colour the catalogue would hold,

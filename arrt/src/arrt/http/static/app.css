@@ -4193,3 +4193,15 @@ table.select-column:not(:has(input[type="checkbox"]:not([hidden]))) :is(th, td):
 .commentary-text {
   white-space: pre-line;
 }
+
+/* The mat's *Ask for three…*, set apart from the free swatches above it, with
+   its cost beside it and what it does, or why it cannot, under it. */
+.mat-ask-row {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.mat-ask-line {
+  margin: 0;
+  font-size: var(--text-sm);
+}
