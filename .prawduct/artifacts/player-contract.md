@@ -362,7 +362,8 @@ written it since wave 2b Chunk 03, omitting `media` for a render whose file it c
   `television_reachable` and `television_showing_art` by `display_state`
   (minor 3), which says what any display is doing; `has_label_surface` and
   `label_surface_working` by the client heartbeat's `label_outputs`, which
-  reports every label output a Player holds, with `connected` for each. A wall
+  reports every label output a Player holds, with `connected` for each, and
+  since 1.4.0 `problem`, why one cannot be used (§ Transport). A wall
   heartbeat speaks for one wall's controller, so its two label fields can never
   say how many labels a Player has: a Player may hold several label outputs, or
   labels and no display at all (`labels-and-surfaces.md` § The recorded limit).
@@ -396,7 +397,7 @@ a `GET` as a configuration error, and on a `POST` as that route's `400`.
 | Route | Body | Answers |
 |---|---|---|
 | `GET /client` | none | `200` with the client document (`contract/schemas/client.v1.schema.json`): `{client_id, name, walls: [{wall_id, name, output, display}], labels: [{label_id, output, wall_id}]}`, only the walls assigned to this client and only its label outputs that caption a wall, and an `ETag`; `304` when `If-None-Match` matches. Polled about every 30 seconds |
-| `POST /client/heartbeat` | the client heartbeat (`contract/schemas/client-heartbeat.v1.schema.json`): `{reported_at, outputs: [{name, kind, connected, screen, identity?}], label_outputs?: [{name, kind, connected, size}]}` | `204`; `400` naming the problem for a body that is not JSON or not a client heartbeat |
+| `POST /client/heartbeat` | the client heartbeat (`contract/schemas/client-heartbeat.v1.schema.json`): `{reported_at, outputs: [{name, kind, connected, screen, identity?}], label_outputs?: [{name, kind, connected, size, problem?}]}` | `204`; `400` naming the problem for a body that is not JSON or not a client heartbeat |
 | `GET /labels/{label_id}` | none | `200` with the label document (`contract/schemas/label.v1.schema.json`): `{schema, wall_id, wall_name, display_state: {state, work_id, since}, label}`, and an `ETag`; `304` when `If-None-Match` matches. Polled about once a second by the label's renderer. `403` for a label output this client does not hold, or one the server does not; `404` for its own label output that captions no wall. Named in `contract/routes.json` (`label`) |
 | `GET /walls/{wall_id}/manifest/v{major}` | none | `200` with the wall's manifest at that major (decimal, no leading zero) and an `ETag`; `304` when `If-None-Match` matches. Polled about once a second. `404` for a major the server does not publish for this wall, which since wave 4g is every major but 2, and for a wall with nothing hung (§ The cutover). Named in `contract/routes.json` (`manifest_major`). *(Wave 4g: the unversioned `GET /walls/{wall_id}/manifest`, major 1's original spelling, is retired and answers `404`.)* |
 | `GET /media/sha256-{hex}` | none | `200` with the image, `Cache-Control: public, max-age=31536000, immutable`. A hash never serves different bytes |
@@ -476,6 +477,15 @@ a `GET` as a configuration error, and on a `POST` as that route's `400`.
   labels, on any clients; a label captions at most one wall. `GET /client` lists
   this client's labels that caption a wall, and a client with labels and no
   display is an ordinary client.
+- **A label output says why it cannot be used** (since 1.4.0), as `problem`,
+  in the Player's words: why the panel would not open (`connected` false), or
+  that it opened with no area a label can be drawn in (`connected` true). Text
+  of 1 to 500 characters, absent when the panel is fine and never null. The
+  server shows it beside the panel as text, only while the Player is reporting.
+  A `problem` that is not such text is read as none and the report is kept
+  (`server_must_refuse: false` in the fixture index), because a Player's wording
+  must not cost it its outputs. It is a fact of the panel and not a state:
+  `player_states` gains none.
 - **A label renderer decides what to draw itself, by one rule.** The label
   document carries the wall's display state, as Walls states it, and the text
   the label would show; never a layout. The renderer applies the rule in

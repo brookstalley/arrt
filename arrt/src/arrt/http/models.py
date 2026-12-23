@@ -1160,6 +1160,9 @@ class ReportedLabelOutputOut(BaseModel):
     connected: bool
     #: [width, height] in pixels, or null when the client does not know it.
     size: list[int] | None
+    #: Why the panel cannot be used, in the Player's words, or null when the
+    #: Player says nothing is wrong. Text, never markup.
+    problem: str | None
 
 
 class LabelOutputOut(BaseModel):
@@ -1204,6 +1207,10 @@ class OutputStateOut(BaseModel):
     state: str
     #: As the current report says, only while `state` is `reporting`; null otherwise.
     connected: bool | None
+    #: Why a label panel cannot be used, in the Player's words, as the current
+    #: report says, only while `state` is `reporting`; null otherwise, and
+    #: always for a screen. Text, never markup.
+    problem: str | None
 
 
 class PlayerStateOut(BaseModel):

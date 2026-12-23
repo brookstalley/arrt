@@ -778,7 +778,9 @@ def test_a_players_state_agrees_value_for_value():
         since=WHEN,
         outputs=(
             OutputState(kind=OutputKind.DISPLAY, name="hdmi-a-1", state=PlayerState.REPORTING, connected=True),
-            OutputState(kind=OutputKind.LABEL, name="epd-0", state=PlayerState.REPORTING, connected=False),
+            OutputState(
+                kind=OutputKind.LABEL, name="epd-0", state=PlayerState.REPORTING, connected=False, problem="It did not open."
+            ),
             OutputState(kind=OutputKind.DISPLAY, name="hdmi-a-2", state=PlayerState.AWAITING_REPORT, connected=None),
         ),
     )
@@ -788,6 +790,42 @@ def test_a_players_state_agrees_value_for_value():
     check_parity("OutputState", set(tool["outputs"][0]), _fields(http_models.OutputStateOut))
     assert tool == player_state_out(reading).model_dump()
     assert tool["since"] == WHEN.isoformat()
+
+
+def test_a_players_row_agrees_value_for_value_its_reported_panels_problem_included(services):
+    """`art_players(action='clients')`'s Player is `GET /api/clients`' `ClientOut`, by name and by value, at every depth.
+
+    A reporting Player with a screen and a label panel that says why it cannot
+    be used, so the report's outputs, its label outputs and their `problem`
+    are values, not the empty lists of a Player with no report.
+    """
+    from arrt.http.routes.clients import _client
+
+    pi = services.clients.add_client(name="Hall Pi")
+    services.access.issue(pi.id)
+    services.clients.record_heartbeat(
+        pi.id,
+        {
+            "reported_at": ambient.now().isoformat(),
+            "outputs": [{"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}],
+            "label_outputs": [
+                {"name": "epd-0", "kind": "epaper", "connected": False, "size": None, "problem": "It did not open."}
+            ],
+        },
+    )
+    reading = services.clients.read_clients(pi.id)
+    [view] = reading.views
+
+    tool = bindings._client_view_fields(view, reading.survey)
+    route = _client(view, reading.survey).model_dump()
+
+    check_parity("Client", set(tool), _fields(http_models.ClientOut))
+    check_parity("ClientHeartbeat", set(tool["heartbeat"]), _fields(http_models.ClientHeartbeatOut))
+    check_parity("ReportedOutput", set(tool["heartbeat"]["outputs"][0]), _fields(http_models.ReportedOutputOut))
+    check_parity("ReportedLabelOutput", set(tool["heartbeat"]["label_outputs"][0]), _fields(http_models.ReportedLabelOutputOut))
+    assert tool == route
+    assert tool["heartbeat"]["label_outputs"][0]["problem"] == "It did not open."
+    assert [output["problem"] for output in tool["state"]["outputs"]] == [None, "It did not open."]
 
 
 #: The one name a look's picture carries on MCP alone: which image block is its

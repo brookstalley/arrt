@@ -70,6 +70,15 @@ SETTINGS_URL: Final[re.Pattern[str]] = re.compile(
 )
 
 
+#: The key on a label output carrying why it cannot be used (contract 1.4.0, optional).
+LABEL_PROBLEM_KEY: Final[str] = "problem"
+
+#: The longest `problem` a label output may carry, in characters: the schema's
+#: `maxLength`, quoted because the server cannot read the package at run time;
+#: `test_client_surface.py` holds the two alike.
+MAX_LABEL_PROBLEM_CHARACTERS: Final[int] = 500
+
+
 @dataclass(frozen=True, slots=True)
 class ReportedOutput:
     """One output as the client last reported it."""
@@ -95,6 +104,11 @@ class ReportedLabelOutput:
     connected: bool
     #: (width, height) in pixels, or None when the client does not know it.
     size: tuple[int, int] | None
+    #: Why the panel cannot be used, in the Player's words: why it would not
+    #: open, or that it has no usable area although it is connected. None when
+    #: the Player says nothing is wrong, and when what it said fails the
+    #: contract's check (`label_problem_of`).
+    problem: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,6 +179,20 @@ def settings_url_of(document: dict[str, Any]) -> str | None:
     address = document.get(SETTINGS_URL_KEY)
     if isinstance(address, str) and SETTINGS_URL.fullmatch(address) is not None:
         return address
+    return None
+
+
+def label_problem_of(label_output: dict[str, Any]) -> str | None:
+    """A label output's `problem` when it passes the contract's check, else None.
+
+    Non-empty text of at most `MAX_LABEL_PROBLEM_CHARACTERS`. Not a reason to
+    refuse the report: a Player's wording must not cost it its outputs
+    (`client-heartbeat.v1.schema.json`), so a value that fails is read as no
+    problem, as a failing `settings_url` is read as no address.
+    """
+    problem = label_output.get(LABEL_PROBLEM_KEY)
+    if isinstance(problem, str) and 1 <= len(problem) <= MAX_LABEL_PROBLEM_CHARACTERS:
+        return problem
     return None
 
 
@@ -300,4 +328,5 @@ def _label_output(entry: dict[str, Any]) -> ReportedLabelOutput:
         kind=entry["kind"],
         connected=entry["connected"],
         size=None if size is None else (size[0], size[1]),
+        problem=label_problem_of(entry),
     )

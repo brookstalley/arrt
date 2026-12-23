@@ -176,7 +176,13 @@ def player_state_out(reading: PlayerReading) -> PlayerStateOut:
         state=str(reading.state),
         since=instant_out(reading.since),
         outputs=[
-            OutputStateOut(kind=str(output.kind), name=output.name, state=str(output.state), connected=output.connected)
+            OutputStateOut(
+                kind=str(output.kind),
+                name=output.name,
+                state=str(output.state),
+                connected=output.connected,
+                problem=output.problem,
+            )
             for output in reading.outputs
         ],
     )

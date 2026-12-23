@@ -361,6 +361,58 @@ def test_a_report_with_no_settings_address_serves_none(heartbeat_url, token, hal
     assert listed["settings_url"] is None
 
 
+# -- why a label panel cannot be used (contract 1.4.0) --------------------------------
+
+
+def _label_outputs_of(document: object) -> list:
+    labels = document.get("label_outputs") if isinstance(document, dict) else None
+    return labels if isinstance(labels, list) else []
+
+
+#: Every client heartbeat fixture whose label outputs carry `problem`, valid and invalid.
+WITH_A_PANEL_PROBLEM = [
+    row
+    for row in HEARTBEATS
+    if any(
+        isinstance(label, dict) and client_heartbeat.LABEL_PROBLEM_KEY in label
+        for label in _label_outputs_of(_fixture(row["path"]))
+    )
+]
+
+
+def test_the_index_holds_panel_problems_the_server_serves_and_ones_it_does_not():
+    """The vacuity check for the parametrised test below, both ways."""
+    assert any(row["valid"] for row in WITH_A_PANEL_PROBLEM)
+    assert any(not row["valid"] for row in WITH_A_PANEL_PROBLEM)
+
+
+def test_the_servers_check_on_a_panels_problem_is_the_schemas():
+    """The server quotes the schema's bound (it carries no validator at run time); a quote that drifts is red here."""
+    problem = contract_schema("schemas/client-heartbeat.v1.schema.json")["properties"]["label_outputs"]["items"]["properties"][
+        client_heartbeat.LABEL_PROBLEM_KEY
+    ]
+
+    assert (problem["type"], problem["minLength"], problem["maxLength"]) == (
+        "string",
+        1,
+        client_heartbeat.MAX_LABEL_PROBLEM_CHARACTERS,
+    )
+
+
+@pytest.mark.parametrize("row", WITH_A_PANEL_PROBLEM, ids=lambda row: row["path"])
+def test_a_panels_problem_is_served_exactly_when_the_contract_calls_it_valid(heartbeat_url, token, hall_pi, server_url, row):
+    """A valid problem is served on the panel as the Player said it; an invalid one as none, and the report is kept."""
+    document = _fixture(row["path"])
+
+    assert httpx.post(heartbeat_url, json=document, headers=_bearer(token)).status_code == 204
+    [listed] = [entry for entry in httpx.get(server_url + "/api/clients").json()["clients"] if entry["client_id"] == hall_pi.id]
+
+    said = [label["problem"] if row["valid"] else None for label in document["label_outputs"]]
+    assert listed["heartbeat"]["problem"] is None
+    assert [label["problem"] for label in listed["heartbeat"]["label_outputs"]] == said
+    assert [output["problem"] for output in listed["state"]["outputs"] if output["kind"] == "label"] == said
+
+
 # -- a Player's state on its row -------------------------------------------------------
 
 
@@ -476,7 +528,7 @@ def test_a_player_with_two_label_panels_and_no_screen_has_a_state_for_each(serve
     [listed] = [entry for entry in httpx.get(server_url + "/api/clients").json()["clients"] if entry["client_id"] == door.id]
 
     assert listed["state"]["outputs"] == [
-        {"kind": "label", "name": label["name"], "state": "reporting", "connected": label["connected"]}
+        {"kind": "label", "name": label["name"], "state": "reporting", "connected": label["connected"], "problem": None}
         for label in report["label_outputs"]
     ]
 
