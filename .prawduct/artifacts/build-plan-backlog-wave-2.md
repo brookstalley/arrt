@@ -821,3 +821,16 @@ every changed screen.
 ## Decisions made mid-build
 
 (Appended while building, one line each.)
+
+- **#385's decision is replaced** (2026-12-23). § Goals says an untitled work's title is the empty string; the
+  builder measured that the catalogue refuses an empty or blank title where a work is made, and that no path renames
+  a work, so the server cannot send one. What is built: a label's title is never empty from Arrt, a work with no
+  title carries the one its source or curator gave it (often "Untitled"), and Arrt never invents one. The corpus's
+  `anonymous` record carries "Untitled", and the contract says a renderer still survives `""` from another writer.
+- **Commentary keeps a line break inside it** (2026-12-23). The corpus's `multi-line` record carries one in its
+  commentary, so #126's write trims only the ends and normalises a break to a line feed.
+- **`for_label` splits on every line break `str.splitlines` knows**, not only a line feed, and an unread part comes
+  back trimmed; the corpus gains a `_verbatim` map naming which records are the label Arrt sends for a row of the
+  2024 index.
+- **#211 changed two tests' expected order** (Dalí before Demuth, by surname): the required behaviour, not a
+  weakened assertion.
