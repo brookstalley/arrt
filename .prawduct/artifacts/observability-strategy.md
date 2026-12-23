@@ -845,6 +845,7 @@ never fail a read; the sender's say what it did with the queue:
 | `heresay.unreachable` | WARNING | Heresay cannot take what waits for now, or the queue file is locked by another process; said once when a wait starts (again after an item has gone since), and the items stay queued |
 | `heresay.stopped` | ERROR | the sender has stopped, with `problem`: Heresay refused the sender (the key, its role, its readers, the contract, the environment) or answered a code that is not retryable and not the caller's; nothing more goes until that is mended and the server restarted |
 | `heresay.sender_raised` | ERROR | the sender raised, with its traceback, and has stopped; Status says so as for `heresay.stopped` |
+| `heresay.backfill_plugin` | INFO | one line per plugin at the end of `python -m arrt heresay backfill`: `plugin`, `dry_run`, and the counts `read`, `told`, `not_told`, `gone`, `failed`, `already`, `unreadable`, `would_read` (`library/heresay/backfill.py`) |
 
 ### The panel shows staleness in absolute terms
 

@@ -537,6 +537,27 @@ owner says Heresay's production store was reset. The items go again in their ori
 order under their original keys; against a Heresay that was not reset, each is
 answered as a replay and nothing is stored twice.
 
+**`python -m arrt heresay backfill [--dry-run] [--limit N] [--pace SECONDS]`** reads each
+museum record the Library holds once more, so the queue holds what Arrt already holds and
+Heresay is told it. It loads the plugins as the server loads them, with the tap over the
+deployment's queue, walks every source row's address once (archived works included, a page
+two works hold read once, Wikidata's entities left to the registry's own tells), and
+prints, per plugin, how many pages it read, told, did not tell (no label, or a plugin not
+loaded here), found gone, could not ask, and left because an earlier run read them. It
+paces each plugin's museum at two seconds a read unless told otherwise, since no museum's
+published limit is recorded; a page that could not be asked is not marked and is asked
+again by the next run, and a page whose record the museum says is gone is told as a failed
+fetch once. It sends nothing: the queue it fills is sent when `HERESAY_SEND` is on, as any
+other. It marks each page it read in the queue's file (table `backfilled`) and finds a page
+whose own address is already a queued fetch through an index made on first use, so a rerun
+reads only what is new and an interrupted run resumes; both are made in a queue that
+already exists. It runs beside the server (`docker exec`), the queue being WAL: a queue
+write the server holds for now counts that page failed and the walk goes on. **The
+operator's run is theirs, and a dry run comes first**: `--dry-run` asks no museum and
+marks nothing, so its counts say what the real run will read and how long it takes at the
+pace; a real run reaches the museums, and the Art Institute's request carries the
+deployment's contact (the 2026-11-30 ruling).
+
 **The queue's waiting items are capped at 512 MiB.** A queue at its cap keeps nothing
 more until items are sent, and says so once (`heresay.queue_full`); the reads go on.
 The sender sums what waits from the file at the start of each pass, so a replay run
@@ -584,8 +605,8 @@ every judgement they have already made.
 > what waits to be told, what Heresay refused, and every item sent, kept, bodies and
 > all, for a replay. It is outside the catalogue and every backup generation. Losing it
 > loses what was not yet sent, and the bodies a replay would send again; the museums'
-> documents can be read again, but nothing in Arrt reads them again to tell them (the
-> backfill is #454). A damaged file, or one of another format, is never replaced by
+> documents can be read again, and `python -m arrt heresay backfill` reads them again to
+> tell them (§ Telling Heresay). A damaged file, or one of another format, is never replaced by
 > the server, since it may hold items not yet sent: every write is refused and counted
 > (`heresay.queue_failed`) until the operator moves it aside and restarts. Its `-wal`
 > and `-shm` companions go with it.

@@ -1476,9 +1476,7 @@ def _list_wanted(services: Services, _arguments: Mapping[str, Any]) -> dict[str,
 
 def _sighting_hosts(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
     hosts = [{"host": entry.host, "works": entry.works} for entry in services.sightings.hosts()]
-    claimed = [
-        {"host": entry.host, "plugin": entry.plugin, "works": entry.works} for entry in services.sightings.claimed_short()
-    ]
+    claimed = [{"host": entry.host, "plugin": entry.plugin, "works": entry.works} for entry in services.sightings.claimed_short()]
     return ok(hosts=hosts, claimed=claimed, count=len(hosts))
 
 
