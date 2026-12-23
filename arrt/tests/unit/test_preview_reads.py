@@ -52,6 +52,7 @@ CEILING = 64
 #: `None` for a plugin whose finder offers no images, and so reads no preview.
 PREVIEW_URLS: Mapping[str, str | None] = {
     "artic": "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/full/843,/0/default.jpg",
+    "cleveland": "https://openaccess-cdn.clevelandart.org/1922.1133/1922.1133_web.jpg",
     "commons": (
         "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ea/Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg/"
         "960px-Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg"

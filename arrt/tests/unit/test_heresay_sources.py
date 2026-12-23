@@ -123,6 +123,7 @@ RIJKS_RECORDS = ("https://id.rijksmuseum.nl/200100873", "https://id.rijksmuseum.
 RIJKS_DIGITAL = "https://id.rijksmuseum.nl/500658470110110757597"
 RIJKS_INFO = "https://iiif.micr.io/NYkLJ/info.json"
 ARTIC_INFO = "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/info.json"
+CLEVELAND_RECORD = "https://openaccess-api.clevelandart.org/api/artworks/1922.1133"
 NGA_FILES = tuple(f"{nga.DATA_URL}{name}" for name in ("published_images.csv", "objects.csv"))
 
 
@@ -224,6 +225,11 @@ SCENARIOS: Mapping[str, Scenario] = {
         read=lambda parts: parts.reader.read(RIJKS_RECORDS[0]),
         told=[(RIJKS_RECORDS[0], "world"), (RIJKS_RECORDS[1], "world"), (RIJKS_DIGITAL, "world")],
         untold={RIJKS_INFO: "an image service's description"},
+    ),
+    "cleveland": Scenario(
+        routes={CLEVELAND_RECORD: lambda: recorded("cleveland/record_1922.1133_bellows_stag_at_sharkeys.json")},
+        read=lambda parts: parts.reader.read("https://www.clevelandart.org/art/1922.1133"),
+        told=[(CLEVELAND_RECORD, "world")],
     ),
 }
 
@@ -369,6 +375,45 @@ def test_each_museums_search_is_told_with_the_query_and_scope_its_request_carrie
             expected = [(place, i["frontend_url"], i["titles"][0]["title"]) for place, i in enumerate(answer["items"])]
             assert [(r["rank"], r["url"], r["title"]) for r in item.payload["results"]] == expected
             assert expected
+    assert MARKER not in json.dumps([item.payload for item in queued(outbox)])
+
+
+@pytest.mark.parametrize(
+    ("name", "query", "query_param", "search", "answer", "records", "url_of"),
+    [
+        (
+            "cleveland",
+            ImageQuery(title="Stag at Sharkey's", artist="George Bellows"),
+            "title",
+            "https://openaccess-api.clevelandart.org/api/artworks/",
+            "cleveland/search_bellows_stag_at_sharkeys.json",
+            "data",
+            lambda r: f"https://openaccess-api.clevelandart.org/api/artworks/{r['accession_number']}",
+        ),
+    ],
+)
+def test_a_search_answering_whole_records_is_told_with_each_titled_result_under_its_record(
+    name, query, query_param, search, answer, records, url_of, outbox, tmp_path, monkeypatch
+):
+    """Cleveland's search answers records with titles, each told under the address the plugin reads it at."""
+    routes: dict[str, Callable[[], httpx.Response]] = {search: lambda: recorded(answer)}
+    museum = Recorded(routes)
+    parts = built_on_a_tap(name, outbox, museum, tmp_path, monkeypatch)
+
+    parts.finder.find_images(query)
+
+    (told,) = [item for item in queued(outbox) if item.kind is Kind.SEARCH]
+    (sent,) = [r for r in museum.received if str(r.url.copy_with(query=None)) == search]
+    params = {key: sent.url.params[key] for key in sent.url.params}
+    assert told.payload["query"] == params.pop(query_param) == query.title
+    assert told.payload["scope"] == params
+    hits = json.loads((FIXTURES / answer).read_text())[records]
+    title = "title" if name == "cleveland" else "_primaryTitle"
+    expected = [(place, url_of(hit), hit[title]) for place, hit in enumerate(hits) if hit[title]]
+    assert [(r["rank"], r["url"], r["title"]) for r in told.payload["results"]] == expected
+    assert expected
+    left_out = (told.payload["degradation"] or {}).get("arrt_left_out", {})
+    assert left_out.get("untitled", 0) == len(hits) - len(expected)
     assert MARKER not in json.dumps([item.payload for item in queued(outbox)])
 
 

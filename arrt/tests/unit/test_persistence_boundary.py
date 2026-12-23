@@ -159,6 +159,10 @@ _MAY_REACH_THE_NETWORK = {
     # reads records, image services and previews. `urllib.parse` comes with it, to
     # read an object number out of a record URL.
     "arrt.library.sources.rijksmuseum",
+    # Cleveland's client, beside the Rijksmuseum's: it asks the museum's search and
+    # reads records and previews. `urllib.parse` comes with it, to read an accession
+    # out of a record URL or a page.
+    "arrt.library.sources.cleveland",
     # The bounded image reads every museum client above makes its previews and image
     # heads through, on the plugin's own client. `urllib.parse` comes with it, to cut
     # a URL to its address for a log line.

@@ -58,6 +58,7 @@ def test_the_built_in_plugins_load_from_their_entry_points(roster):
         "commons": PluginState.LOADED,
         "getty": PluginState.LOADED,
         "artic": PluginState.LOADED,
+        "cleveland": PluginState.LOADED,
         "met": PluginState.LOADED,
         "navigart": PluginState.LOADED,
         "nga": PluginState.LOADED,
