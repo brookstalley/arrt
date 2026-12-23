@@ -46,6 +46,26 @@ Built by twelve delegates, one per chunk of `build-plan-backlog-wave-2.md`, and 
   lists are proposed after the model's. An OpenRouter answer that runs away into blank space is named as that.
   The drift probes agree with what OpenRouter answers today.
 
+### Assertions this wave changed
+
+Each is the required behaviour moving, not a weaker check.
+
+- Artworks' expected order in two listing tests: by surname (#211).
+- Two sightings tests that said a page an installed plugin claims is not stored now say it is stored and never
+  counted as unread (#214).
+- Tests that aged a Player's report through `reported_at` age it through its receipt (#475).
+- The Work page's toolbar test expects *Edit…* (#126).
+- `test_discovery_scoring`: the evaluation's worst-case bound at the measured search fee.
+- `test_heresay_search` `FIELDS` gains `artist_display`; the plugin-order test holds the two built-in firsts and
+  an alphabetical rest, where it listed three names.
+- `test_heresay_sender`'s sender double takes the task board the server now passes; no assertion changed.
+- `test_mcp_break`: an argument's list of choices may gain a member and may not lose one; exact equality read
+  the household's time zone joining `art_settings` as a break.
+- Three migration tests pin the `walls` table's columns and gain the two new ones.
+- The Art Institute fixture built on an unmeasured shape is replaced by two recorded answers, and the Smithsonian
+  test that refused the bare host now accepts it (both corrected by the live checks).
+- The Commons live test reads the first of an item's files, now that an item offers its reproductions too.
+
 ## Consumer note
 
 - **Settings:** `TIME_ZONE` is new and has no default; dark hours are refused until it is set, and a changed zone
@@ -72,23 +92,3 @@ Built by twelve delegates, one per chunk of `build-plan-backlog-wave-2.md`, and 
   script does until it is changed, shows the commit on About as "Not recorded".
 - **Shutdown:** a background job whose first pass is due at once runs that pass even when the server is stopped
   in the instant after it starts; the pass is handed the stop and the halt still waits only its bound.
-
-## Assertions this wave changed
-
-Each is the required behaviour moving, not a weaker check.
-
-- Artworks' expected order in two listing tests: by surname (#211).
-- Two sightings tests that said a page an installed plugin claims is not stored now say it is stored and never
-  counted as unread (#214).
-- Tests that aged a Player's report through `reported_at` age it through its receipt (#475).
-- The Work page's toolbar test expects *Edit…* (#126).
-- `test_discovery_scoring`: the evaluation's worst-case bound at the measured search fee.
-- `test_heresay_search` `FIELDS` gains `artist_display`; the plugin-order test holds the two built-in firsts and
-  an alphabetical rest, where it listed three names.
-- `test_heresay_sender`'s sender double takes the task board the server now passes; no assertion changed.
-- `test_mcp_break`: an argument's list of choices may gain a member and may not lose one; exact equality read
-  the household's time zone joining `art_settings` as a break.
-- Three migration tests pin the `walls` table's columns and gain the two new ones.
-- The Art Institute fixture built on an unmeasured shape is replaced by two recorded answers, and the Smithsonian
-  test that refused the bare host now accepts it (both corrected by the live checks).
-- The Commons live test reads the first of an item's files, now that an item offers its reproductions too.
