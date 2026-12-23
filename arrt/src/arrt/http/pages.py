@@ -60,6 +60,8 @@ UI_PATHS: Final[tuple[str, ...]] = (
     "/search",
     "/health",
     "/spend",
+    "/logs",
+    "/tasks",
     "/works",
     "/discovery",
     "/themes",
