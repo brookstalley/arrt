@@ -393,3 +393,10 @@ Each is the coordinator's or a builder's, not an owner's ruling, unless it says 
   and a holder's credit is split into makers only when every part is a person's name, so a joint credit that
   begins with an article ("Le Corbusier and Pierre Jeanneret") is read whole and refused, as it was before #257.
   Two failure kinds were added for it, `redirect_refused` and `not_written`.
+- **The transport says its HTTP client's faults in the opener's own types** (2026-12-23). The review's failure-kind
+  fix matched the client's errors inside `direct.py`, which made the fetch logic import an HTTP client, against the
+  seam `test_persistence_boundary.py` holds; the first whole run of the fixes caught it. `transport.py` now raises
+  `SourceUnreachable` and `BodyUndecodable`, declared beside `HttpRefused`, and `direct.py` matches only what an
+  opener promises. The guard's list of modules that may reach the network is unchanged.
+- **The mat tool writes its record a choice at a time** (2026-12-23). The first paid mat-model run was interrupted
+  after three of six models and kept nothing, because the record was written after the last choice.
