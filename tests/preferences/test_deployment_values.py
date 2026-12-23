@@ -207,6 +207,7 @@ _EXAMPLES: dict[str, frozenset[str]] = {
     "arrt/tests/unit/test_met_source.py": frozenset({"10.0.0.1"}),
     "arrt/tests/unit/test_smk_source.py": frozenset({"10.0.0.1"}),
     "arrt/tests/unit/test_yale_source.py": frozenset({"10.0.0.1"}),
+    "arrt/tests/unit/test_smithsonian_source.py": frozenset({"10.0.0.1"}),
     "arrt/tests/unit/test_dispatch_faults.py": frozenset({"/Users/someone"}),
     # A client's address in an access line the quiet-polls filter is tested on.
     "arrt/tests/unit/test_logs.py": frozenset({"10.0.0.5"}),

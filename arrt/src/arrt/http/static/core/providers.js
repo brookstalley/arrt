@@ -21,6 +21,7 @@ export const MUSEUM_NAMES = {
   navigart: "Navigart (French public collections)",
   nga: "National Gallery of Art, Washington",
   rijksmuseum: "Rijksmuseum",
+  smithsonian: "Smithsonian art museums",
   smk: "SMK, National Gallery of Denmark",
   wikidata: "Wikidata",
   yale: "Yale art museums",
