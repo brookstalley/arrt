@@ -31,19 +31,21 @@ candidate-work summary are not that: they are one shape written twice.
 import json
 import re
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 from fakes import an_image
 
 from arrt import clock as ambient
 from arrt.http import models as http_models
-from arrt.http.routes.candidates import _verdict_notice
+from arrt.http.routes.candidates import _verdict_notice, sighting_hosts
 from arrt.http.routes.health import _health, _heresay, _pictures
 from arrt.http.routes.registry import _look
 from arrt.http.routes.runs import _spend, _spend_history
 from arrt.http.routes.shapes import acquisition_out, candidate_card_out, display_state_out, player_state_out, source_plugin_out
 from arrt.http.routes.walls import _last_shown, _wall
 from arrt.http.routes.watches import _watch
+from arrt.library.discovery.images import FoundPage
 from arrt.library.discovery.phase_two import JudgedImage
 from arrt.library.services.discovery import VerdictOutcome, WantedWork
 from arrt.library.services.look import LookPicture, LookState, LookView, SourceLook, SourceState
@@ -59,6 +61,7 @@ from arrt.persistence.discovery_records import (
     RunStatus,
     SearchTally,
     UnresolvedReason,
+    Verdict,
 )
 from arrt.persistence.records import Artist, Artwork, Theme
 from arrt.services.health import HeresayReading, PicturesReading, SourceHealth
@@ -1660,3 +1663,30 @@ def test_a_new_read_twin_refuses_an_id_the_library_does_not_hold_by_name(service
 
     assert payload["success"] is False
     assert "no-such-" in payload["error"]
+
+
+def test_the_sighting_readings_agree_value_for_value(services, discovery_store, run):
+    """The route and `art_review(action='sighting_hosts')` carry both readings under the same names and values."""
+    for qid in ("Q1", "Q2"):
+        discovery_store.add_candidate_work(
+            CandidateWork(
+                id=f"work-{qid}",
+                discovery_run_id=run.id,
+                proposed_title=qid,
+                rationale="Asked for.",
+                work_dedup_key=qid,
+                wikidata_qid=qid,
+                verdict=Verdict.WANTED,
+            )
+        )
+    services.sightings.record("Q1", [FoundPage(url="https://www.moma.org/a")], work_title="one")
+    services.sightings.record("Q2", [FoundPage(url="https://www.artic.edu/artworks/2")], work_title="two")
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(services=services)))
+
+    tool = bindings._sighting_hosts(services, {})
+    route = sighting_hosts(request).model_dump()
+
+    check_parity("SightingHosts", set(tool) - {"success", "count"}, _fields(http_models.SightingHostsOut))
+    assert tool["hosts"] == route["hosts"] == [{"host": "www.moma.org", "works": 1}]
+    assert tool["claimed"] == route["claimed"] == [{"host": "www.artic.edu", "plugin": "artic", "works": 1}]
+    check_parity("SightingClaimed", set(tool["claimed"][0]), _fields(http_models.SightingClaimedOut))

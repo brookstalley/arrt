@@ -2334,10 +2334,27 @@ class SightingHostOut(BaseModel):
     works: int
 
 
+class SightingClaimedOut(BaseModel):
+    """A host and the installed plugin that claims its pages, with how many open works it has such pages for.
+
+    Where a reader that exists falls short: the plugin claimed a page, and the
+    work is still open. Names only, as `SightingHostOut` is.
+    """
+
+    host: str
+    plugin: str
+    works: int
+
+
 class SightingHostsOut(BaseModel):
-    """Every such host, most works first. Named as `art_review(action='sighting_hosts')` names the same facts."""
+    """Every such host, most works first. Named as `art_review(action='sighting_hosts')` names the same facts.
+
+    `claimed` is the second reading: pages a plugin claims for works still open.
+    It fills from the runs made since claimed pages were kept.
+    """
 
     hosts: list[SightingHostOut]
+    claimed: list[SightingClaimedOut]
 
 
 class SelectImage(BaseModel):
