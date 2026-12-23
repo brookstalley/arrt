@@ -110,7 +110,7 @@
   coarse-grained, id-based, returning plain data), held by
   `tests/preferences/test_seam_imports.py`. Library changes reach Programming as
   in-process events (`work.accepted`, `work.archived`, `work.image_changed`,
-  `work.mat_changed`), published after commit, heard through the facade and backed
+  `work.mat_changed`, `work.label_changed`), published after commit, heard through the facade and backed
   by startup reconciliation. Manifest readiness (`assess`) sits behind the facade,
   in `library/readiness.py`. `DisplayService` is most of Programming, and
   `CatalogueService` and `DiscoveryService` are most of the Library. The UI and MCP

@@ -194,6 +194,7 @@ _REGISTRATION_ORDER: tuple[str, ...] = (
     "create_watch",
     "update_watch",
     "delete_watch",
+    "set_work_commentary",
 )
 
 

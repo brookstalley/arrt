@@ -97,6 +97,13 @@ MAX_FACET_VALUES: Final[int] = 50
 #: statement of dozens of them against a request nobody meant to make.
 MAX_SEARCH_TERMS: Final[int] = 8
 
+#: The longest commentary a work may carry, in characters. **The label's last
+#: line, and the first a small panel drops** (`accessibility-spec.md`): it is
+#: one sentence read from across the room, and at the six-inch panel's standing
+#: distance it does not fit at all. A hard cap, so a paragraph pasted into the
+#: field is refused by name rather than sent to every wall to be cut off there.
+MAX_COMMENTARY_CHARS: Final[int] = 280
+
 
 def machine_now() -> datetime:
     """This machine's clock, in UTC: what a service reads when it was handed no clock."""
@@ -862,6 +869,50 @@ class CatalogueService:
             self.record_event(EventKind.RESTORED, work_id=artwork_id, detail={"title": artwork.title})
         self._announce(WorkChange.ACCEPTED, artwork_id)
         return restored
+
+    def set_commentary(self, artwork_id: str, text: str | None) -> Artwork:
+        """Write the work's commentary, its label's own line, or clear it.
+
+        **The curator's words, not the source's.** Commentary is written for the
+        wall label and fetched from nowhere, so it is the one field of a work a
+        person sets; the title, artist and dates stay what the source said
+        (`information-architecture.md` § Boundaries).
+
+        The text is trimmed at its ends, and nothing left after trimming clears
+        it: clearing and writing are one act. **A line break inside it is kept**,
+        since a label may set the line in two (the contract's label corpus holds
+        such a commentary as a case a Player must measure); `\r\n` and a lone
+        `\r` become `\n`, so one break has one spelling on the wire, and a break
+        counts as one character. Longer than `MAX_COMMENTARY_CHARS`, counted after
+        that, is refused, naming the cap. Writing what the work already carries changes nothing and
+        announces nothing; anything else is journalled and announced as
+        `work.label_changed`, so every wall carrying the work is sent its new
+        label though its picture and mat are unchanged.
+        """
+        artwork = self._require_artwork(artwork_id)
+        commentary = None if text is None else (text.replace("\r\n", "\n").replace("\r", "\n").strip() or None)
+        if commentary is not None and len(commentary) > MAX_COMMENTARY_CHARS:
+            raise ServiceError(
+                f"Commentary is {len(commentary)} characters, longer than the {MAX_COMMENTARY_CHARS} a label's line may "
+                "be. Shorten it to one sentence."
+            )
+        if commentary == artwork.commentary:
+            return artwork
+        updated = replace(artwork, commentary=commentary)
+        store_write(self._store.update_artwork, updated)
+        log.info(
+            "the commentary of %s was %s",
+            artwork_id,
+            "cleared" if commentary is None else "set",
+            extra={
+                "event": "catalogue.commentary_set",
+                "artwork_id": artwork_id,
+                # Its length, never its words: a log line carries no curator's text.
+                "characters": 0 if commentary is None else len(commentary),
+            },
+        )
+        self._announce(WorkChange.LABEL_CHANGED, artwork_id)
+        return updated
 
     # -- the history ----------------------------------------------------------
 

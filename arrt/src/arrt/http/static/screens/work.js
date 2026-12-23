@@ -100,6 +100,16 @@ const RESTORE_CONSEQUENCE = "It goes back into the rotation of every wall hangin
  * pressed, in the words the picture's place already says ("No picture"). */
 const NO_PICTURE_TO_HANG = "No picture yet, so there is nothing to show on a wall.";
 
+/* Under *Commentary* in *Edit…*: what the line is for, and that it is the
+ * label's first to go (`accessibility-spec.md`: the last thing admitted to a
+ * label and the first dropped). A box with no cue invites a paragraph. */
+const COMMENTARY_HELP = "One sentence, read from across the room. A small label leaves it off first.";
+
+/* The most the server keeps (`MAX_COMMENTARY_CHARS`); the count below the field
+ * says how near it is, and the server refuses past it by name. Held to the
+ * server's figure by the browser test that reads the count. */
+const COMMENTARY_MAX = 280;
+
 function workPath(artworkId) {
   return `/api/works/${encodeURIComponent(artworkId)}`;
 }
@@ -683,7 +693,7 @@ function paint(detail, generation, { where, focus = null }) {
   const mat = picture ? matControl(work, picture, { onChosen: (chosen) => chosen.current && missingMat && missingMat.remove() }) : null;
 
   const strip = el("section", { class: "state-strip", "aria-label": "Where it is" });
-  const page = { work, generation, where, strip, hang: null, add: null, more: null };
+  const page = { work, generation, where, strip, hang: null, add: null, edit: null, more: null };
   // A work with no picture yet has nothing a wall could show, so *Hang…* is
   // there, disabled, with why under it: an act that vanished said nothing, and
   // the curator went looking for it. `hangSlot` is what the
@@ -709,6 +719,14 @@ function paint(detail, generation, { where, focus = null }) {
     "aria-haspopup": "dialog",
     onclick: (event) => addToTheme(event.currentTarget, page),
   });
+  page.edit = el("button", {
+    class: "action quiet",
+    type: "button",
+    text: "Edit…",
+    "aria-haspopup": "dialog",
+    "aria-label": `Edit ${work.title}…`,
+    onclick: (event) => editWork(event.currentTarget, page),
+  });
   page.more = actionMenu({
     label: `More acts on ${work.title}`,
     items: [
@@ -723,7 +741,7 @@ function paint(detail, generation, { where, focus = null }) {
     backRow(),
     el("h1", { text: work.title }),
     workFacts(work, mat),
-    toolbar({ actions: [page.hangSlot || restoring, page.add, page.more] }),
+    toolbar({ actions: [page.hangSlot || restoring, page.add, page.edit, page.more] }),
     mat ? mat.panel : null,
     mat ? mat.status : null,
     el("div", { class: "work-head" }, [
@@ -742,6 +760,9 @@ function paint(detail, generation, { where, focus = null }) {
           // `archived` when that is true and says nothing when it is not, which is
           // the same inversion the derivation footnote uses.
           ["Description", work.description ? emphasised(work.description) : null],
+          // The curator's own line, set as text: it is theirs, never markup.
+          // A break inside it is kept, as the label keeps it.
+          ["Commentary", work.commentary ? el("span", { class: "commentary-text", text: work.commentary }) : null],
           ...provenance(detail),
         ]),
       ]),
@@ -754,8 +775,73 @@ function paint(detail, generation, { where, focus = null }) {
   // The first act the toolbar shows: *Hang…* is there but hidden while the
   // work is kept off every wall, which an archive and a restore leave as it was.
   const shown = [page.hang, restoring, page.add].find((control) => control && !control.hidden && !control.disabled);
-  const target = focus === "primary" ? shown : focus === "more" ? page.more.querySelector("button") : null;
+  const target =
+    focus === "primary" ? shown : focus === "more" ? page.more.querySelector("button") : focus === "edit" ? page.edit : null;
   if (target && document.contains(target)) target.focus();
+}
+
+/* *Edit…*: the work's settings, of which it has one, its commentary — the
+ * curator's own line on the label, never the source's metadata
+ * (`information-architecture.md` § Boundaries). Saved and repainted from the
+ * dossier the server answers; the keyboard comes back to *Edit…*. A count under
+ * the field says how long it is against the server's cap, which is the cue
+ * against a paragraph; the server trims, turns nothing into none, and refuses
+ * past the cap, said beside *Save*. */
+function editWork(opener, page) {
+  const { work } = page;
+  const fieldId = "work-commentary";
+  const helpId = "work-commentary-help";
+  const countId = "work-commentary-count";
+  const field = el("textarea", { id: fieldId, rows: "3", "aria-describedby": `${helpId} ${countId}` });
+  field.value = work.commentary || "";
+  const count = el("p", { class: "muted commentary-count", id: countId });
+  const recount = () => {
+    // Characters as the server counts them, after its trim: code points, so an
+    // accented letter or an emoji is one.
+    const length = Array.from(field.value.trim()).length;
+    const over = length > COMMENTARY_MAX;
+    count.textContent = over
+      ? `${length} of ${COMMENTARY_MAX} characters: too long to save.`
+      : `${length} of ${COMMENTARY_MAX} characters.`;
+    count.classList.toggle("commentary-over", over);
+  };
+  field.addEventListener("input", recount);
+  recount();
+  let panel = null;
+  const save = el("button", {
+    class: "action",
+    type: "button",
+    text: "Save",
+    "aria-label": `Save the commentary on ${work.title}`,
+    onclick: (event) =>
+      attempt(
+        event.currentTarget,
+        `save the commentary on ${work.title}`,
+        () => api(`${workPath(work.artwork_id)}/commentary`, { method: "POST", body: JSON.stringify({ commentary: field.value }) }),
+        {
+          then: (detail) => {
+            panel.close();
+            paint(detail, page.generation, { where: page.where, focus: "edit" });
+          },
+        },
+      ),
+  });
+  panel = openPanel({
+    title: `Edit ${work.title}`,
+    closeLabel: "Cancel",
+    body: [
+      el("div", { class: "field commentary-field" }, [
+        el("label", { for: fieldId, text: "Commentary" }),
+        el("p", { class: "muted field-help", id: helpId, text: COMMENTARY_HELP }),
+        field,
+        count,
+      ]),
+    ],
+    actions: [save],
+    onClose: () => {
+      if (opener.isConnected) opener.focus();
+    },
+  });
 }
 
 /* Where the work came from and what has happened to it: the Get it was accepted

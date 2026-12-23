@@ -2417,6 +2417,17 @@ class SetWorkMat(BaseModel):
     derive: bool = False
 
 
+class SetCommentary(BaseModel):
+    """A work's commentary, the curator's own line on its label: the words, or null (or nothing but spaces) to clear it.
+
+    Required, so a body that names nothing is refused rather than read as a
+    clearing nobody asked for. Trimmed at its ends, its line breaks kept, and
+    refused over `MAX_COMMENTARY_CHARS`, by the service.
+    """
+
+    commentary: str | None
+
+
 class SetMatMode(BaseModel):
     """How the wall's Player draws the mat: `none`, `proportional` or `full`, or null to leave it to the Player."""
 

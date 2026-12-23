@@ -287,6 +287,11 @@ between planes.
 > | `mat.fell_back` | INFO: the mat is the dominant colour, not the model's (`image`, and `why`, the reason's name in lower case: `not_configured`, `unanswered`, `unreachable`, `unusable`, `too_dark_twice` and the rest of `_Why`, `library/acquisition/mat.py`). How often a mat falls back, and why, is a count of this |
 > | `mat.lifted_to_floor` / `mat.held_at_ceiling` | INFO: a derived colour was moved to the lightness floor, or held at the corpus ceiling (`derived_l`, `lab_l`), which `method` cannot say |
 >
+> **A work's commentary written** *(backlog wave 2, 2026-12-22, #126)*: INFO
+> `catalogue.commentary_set` names the work (`artwork_id`) and the commentary's
+> length (`characters`, 0 when cleared), never its words; a write of what the work
+> already carries logs nothing.
+>
 > **Every journal line acquisition writes names its event**:
 > `arrt/tests/unit/test_acquisition_events.py` reads each `log` call under
 > `library/acquisition/` and fails on one with no `extra={"event": ...}` written

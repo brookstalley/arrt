@@ -28,7 +28,7 @@ from datetime import timedelta
 from typing import Final
 
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR, MAT_PRESETS
-from arrt.library.services.catalogue import MAX_LIST_LIMIT
+from arrt.library.services.catalogue import MAX_COMMENTARY_CHARS, MAX_LIST_LIMIT
 from arrt.library.services.look import ANSWER_KEPT_FOR, LOOK_HOLD_SECONDS, UNREACHABLE_KEPT_FOR
 from arrt.library.services.review import MAX_REVIEW_LIMIT
 from arrt.library.services.settings import SETTINGS
@@ -320,7 +320,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="sources",
-            description="List where a work can be obtained from, with rights, primacy and the last fetch's outcome.",
+            description="List a work's sources, with rights, primacy and the last fetch's outcome.",
             example="art_catalogue(action='sources', artwork_id='<an artwork_id from action=list>')",
             params=(_ARTWORK_ID,),
             tips=(
@@ -331,7 +331,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="archive",
-            description="Take a work out of circulation, keeping its record, sources and mats.",
+            description="Take a work out of circulation; nothing is deleted.",
             example="art_catalogue(action='archive', artwork_id='<an artwork_id from action=list>')",
             params=(_ARTWORK_ID,),
             tips=(
@@ -384,7 +384,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="failures",
-            description="List why fetches failed, one row per cause with how many, or one cause's works.",
+            description="List why fetches failed, by cause with counts, or one cause's works.",
             example="art_catalogue(action='failures')",
             params=(_CAUSE_TO_LIST, _FAILURE_LIMIT, _FAILURE_OFFSET),
             tips=(
@@ -476,7 +476,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="regenerate",
-            description="Make a work's copy for the walls from its picture, and a mat colour if it has none.",
+            description="Make a work's copy for the walls, and a mat colour if it has none.",
             example="art_catalogue(action='regenerate', artwork_id='<an artwork_id from action=list>')",
             params=(_ARTWORK_ID, _FORCE),
             tips=(
@@ -503,7 +503,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="topics",
-            description="List every topic the Library's works are in, by kind, with how many works.",
+            description="List the topics the Library's works are in, by kind, with counts.",
             example="art_catalogue(action='topics')",
             params=(),
             tips=(
@@ -520,7 +520,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="topic",
-            description="Return one topic as the Library's works carry it, and its works in circulation.",
+            description="Return one topic and the Library's works in it.",
             example="art_catalogue(action='topic', qid='Q40415')",
             params=(_QID,),
             tips=(
@@ -620,6 +620,32 @@ ART_CATALOGUE: Final = ToolRecord(
                     "would record; null when the work has no readable picture to derive it from."
                 ),
                 "current is null while the work has no mat; its method says who chose it.",
+            ),
+        ),
+        Action(
+            name="set_commentary",
+            description="Write or clear a work's own line on its label.",
+            example=(
+                "art_catalogue(action='set_commentary', artwork_id='<an artwork_id from action=list>', "
+                "commentary='Painted the winter he moved to the coast.')"
+            ),
+            params=(
+                _ARTWORK_ID,
+                Param(
+                    name="commentary",
+                    type="string",
+                    description=(
+                        f"One sentence for the wall label, at most {MAX_COMMENTARY_CHARS} characters, a line break "
+                        "counted as one and kept; trimmed at its ends. Omit it, or give only spaces, to clear it."
+                    ),
+                ),
+            ),
+            tips=(
+                (
+                    "The curator's own words, not the museum's: description is the holder's paragraph and stays as "
+                    "the source gave it. A label leaves commentary off first when its panel is small."
+                ),
+                "Every wall carrying the work is sent its new label at once.",
             ),
         ),
     ),

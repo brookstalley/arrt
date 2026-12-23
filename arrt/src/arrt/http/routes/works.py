@@ -1,4 +1,4 @@
-"""The routes for works: the listing, one work's detail, identity, archive and restore, its mat, placements and pictures."""
+"""The routes for works: the listing, a work's detail, identity, archive and restore, commentary, mat, placements and pictures."""
 
 from pathlib import Path
 from typing import Annotated, Literal
@@ -14,6 +14,7 @@ from arrt.http.models import (
     MatPresetOut,
     OriginalOut,
     RenditionOut,
+    SetCommentary,
     SetIdentity,
     SetWorkMat,
     SourceOut,
@@ -203,6 +204,19 @@ def restore_work(request: Request, artwork_id: str) -> WorkDetailOut:
     """
     services = services_of(request)
     services.catalogue.restore_artwork(artwork_id)
+    return _work_detail(services, artwork_id)
+
+
+@router.post("/works/{artwork_id}/commentary")
+def set_work_commentary(request: Request, artwork_id: str, body: SetCommentary) -> WorkDetailOut:
+    """Write a work's commentary, its label's own line, or clear it with null.
+
+    Answers with the dossier, as every act on the Work page does. Every wall
+    carrying the work is sent the new label once the write lands; the trim, the
+    cap and the announcement are the service's (`CatalogueService.set_commentary`).
+    """
+    services = services_of(request)
+    services.catalogue.set_commentary(artwork_id, body.commentary)
     return _work_detail(services, artwork_id)
 
 

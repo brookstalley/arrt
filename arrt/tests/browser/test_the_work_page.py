@@ -118,14 +118,15 @@ def test_the_title_is_the_one_h1_and_the_picture_is_the_largest_thing(ui, hangab
 
 
 def test_hang_is_the_one_filled_act_and_archive_is_behind_more(ui, hangable):
-    """Ruling 8: Hang is the page's one filled act, Add to theme beside it, and
-    Archive and Match on Wikidata behind ⋯, named for the work, never the glyph."""
+    """Ruling 8: Hang is the page's one filled act, Add to theme beside it, then
+    the quiet Edit… a work's setting opens, and Archive and Match on Wikidata
+    behind ⋯, named for the work, never the glyph."""
     work = hangable("Automat")
 
     open_work(ui, work)
 
     acts = ui.page.locator(".page-toolbar-actions > button, .page-toolbar-actions > .toolbar-menu-wrap > button")
-    expect(acts).to_have_text(["Hang…", "Add to theme…", "⋯"], use_inner_text=True)
+    expect(acts).to_have_text(["Hang…", "Add to theme…", "Edit…", "⋯"], use_inner_text=True)
     expect(ui.page.locator(".page-toolbar button.action:not(.quiet)")).to_have_text(["Hang…"], use_inner_text=True)
     expect(ui.page.locator(MORE)).to_have_attribute("aria-label", "More acts on Automat")
     expect(ui.page.locator("#view button:has-text('Archive')")).to_have_count(0)
@@ -230,9 +231,10 @@ def test_the_mat_fact_shows_its_value_in_words(ui, hangable):
 # -- absences --------------------------------------------------------------------
 
 
-def test_there_is_no_rights_fact_and_no_edit(ui, service):
-    """Ruling 8: no rights, "good database info but not useful in the home"; and no
-    Edit…, which has nothing to open until a work has a setting (the owner, 2026-10-29)."""
+def test_there_is_no_rights_fact_and_edit_is_in_the_toolbar_not_the_menu(ui, service):
+    """Ruling 8: no rights, "good database info but not useful in the home". And
+    Edit…, which waited for a work to have a setting (the owner, 2026-10-29), is
+    in the toolbar now that its commentary is one, and not behind ⋯ as well."""
     work = service.add_artwork(title="Automat", rights="Public domain in the United States")
 
     open_work(ui, work)
@@ -243,7 +245,8 @@ def test_there_is_no_rights_fact_and_no_edit(ui, service):
     expect(ui.page.locator(MORE)).to_be_visible()
     expect(ui.view).not_to_contain_text("Public domain in the United States", use_inner_text=True)
     expect(ui.page.locator("#view dt:text-is('Rights')")).to_have_count(0)
-    expect(ui.page.locator("#view button:has-text('Edit')")).to_have_count(0)
+    expect(ui.page.locator("#view .page-toolbar-actions > button:text-is('Edit…')")).to_have_count(1)
+    expect(ui.page.locator("#view button:has-text('Edit')")).to_have_count(1)
     ui.page.click(MORE)
     expect(ui.page.locator(".toolbar-menu [role='menuitem']:has-text('Archive')")).to_have_count(1)
     expect(ui.page.locator(".toolbar-menu [role='menuitem']:has-text('Edit')")).to_have_count(0)

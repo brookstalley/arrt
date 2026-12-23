@@ -1398,6 +1398,7 @@ WRITE_ROUTE_TWINS: dict[str, tuple[str, str]] = {
     "POST /api/works/{artwork_id}/acquisition/retry": ("art_catalogue", "retry_acquisition"),
     "POST /api/acquisitions/causes/retry": ("art_catalogue", "retry_failures"),
     "POST /api/works/{artwork_id}/wikidata": ("art_catalogue", "set_work_qid"),
+    "POST /api/works/{artwork_id}/commentary": ("art_catalogue", "set_commentary"),
     "POST /api/artists/{artist_id}/wikidata": ("art_catalogue", "set_artist_qid"),
     "POST /api/works/{artwork_id}/archive": ("art_catalogue", "archive"),
     "POST /api/works/{artwork_id}/restore": ("art_catalogue", "restore"),

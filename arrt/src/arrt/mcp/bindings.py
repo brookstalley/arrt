@@ -2160,6 +2160,16 @@ def _work_mat(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any
     )
 
 
+def _set_commentary(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`POST /api/works/{artwork_id}/commentary`: the work's own label line, written or cleared."""
+    artwork_id = arguments["artwork_id"]
+    services.catalogue.set_commentary(artwork_id, arguments.get("commentary"))
+    return ok(
+        artwork=_full(services.catalogue.get_artwork(artwork_id)),
+        notice="Every wall carrying the work is sent its label as it now reads.",
+    )
+
+
 def _mat_color_fields(mat: MatColor) -> dict[str, Any]:
     """One mat colour, as `MatColorOut` carries it."""
     return {
@@ -2276,6 +2286,7 @@ BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
     ("art_catalogue", "artists"): _list_artists,
     ("art_catalogue", "artist"): _get_artist,
     ("art_catalogue", "mat"): _work_mat,
+    ("art_catalogue", "set_commentary"): _set_commentary,
     ("art_theme", "list"): _list_themes,
     ("art_theme", "get"): _get_theme,
     ("art_theme", "create"): _create_theme,

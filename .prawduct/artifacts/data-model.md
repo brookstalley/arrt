@@ -451,10 +451,15 @@ only entity the curator thinks of as "a piece of art".
 > would put several hundred words on a 6-inch panel read from 7 feet, so a label
 > that wants a sentence has to have one written for it. It is the label's
 > lowest-priority line — the only one that identifies nothing, so the first thing
-> a surface too small for everything gives up. **Nothing writes it yet**: works
+> a surface too small for everything gives up. **The curator writes it**: works
 > enter this catalogue by seeding and by acquisition, and neither has a
-> commentary to supply. A writer belongs to the curation surface, which has no
-> plan yet.
+> commentary to supply, so its one writer is the Work page's *Edit…*
+> (`POST /api/works/{id}/commentary`, `art_catalogue(action='set_commentary')`),
+> through `CatalogueService.set_commentary`. The text is trimmed at its ends,
+> nothing left after trimming clears it, a line break inside it is kept (`\r\n`
+> and a lone `\r` stored as `\n`, each break one character), and more than 280
+> characters (`MAX_COMMENTARY_CHARS`), counted after that, is refused by name. A change is announced as `work.label_changed`, so every
+> wall carrying the work is sent its new label.
 >
 > **An Artwork only exists once accepted.** This entity previously carried
 > `candidate` and `rejected` statuses, which duplicated what `CandidateWork.verdict`

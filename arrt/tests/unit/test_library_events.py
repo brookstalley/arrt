@@ -72,6 +72,12 @@ def _new_mat(service, ready_work) -> str:
     return work.id
 
 
+def _new_commentary(service, ready_work) -> str:
+    work = ready_work()
+    service.set_commentary(work.id, "Painted the winter he moved to the coast.")
+    return work.id
+
+
 #: Each operation that changes a work, and what it must announce last. Keyed so
 #: that every `WorkChange` has at least one producer below.
 _PRODUCERS: list[tuple[str, Callable[..., str], WorkChange]] = [
@@ -81,6 +87,7 @@ _PRODUCERS: list[tuple[str, Callable[..., str], WorkChange]] = [
     ("record_original", _new_master, WorkChange.IMAGE_CHANGED),
     ("record_rendition", _new_render, WorkChange.IMAGE_CHANGED),
     ("record_mat_color", _new_mat, WorkChange.MAT_CHANGED),
+    ("set_commentary", _new_commentary, WorkChange.LABEL_CHANGED),
 ]
 
 
