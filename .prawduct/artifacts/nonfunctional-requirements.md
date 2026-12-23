@@ -47,9 +47,10 @@ unbounded bill.
 > bill at the end of the month. Every failure mode is silent: a code path added
 > later that forgets to check, a crash between the check and the call, an
 > off-by-one in the accumulator, an exception swallowed inside the meter itself.
-> This is precisely the defect shape this codebase already exhibits — `upload_file`
-> catches every exception, logs it, and reports success anyway — so the product has
-> demonstrated it is capable of building exactly this bug. A server-side per-key
+> This was precisely the defect shape the codebase exhibited when the norm was
+> written — the 2024 `upload_file` caught every exception, logged it, and reported
+> success anyway (deleted with the 2024 modules on 2026-10-26, wave 5) — so the
+> product had demonstrated it is capable of building exactly this bug. A server-side per-key
 > limit refuses the call and cannot be bypassed by any of those.
 >
 > **Corollary — read from the authority, not from a local tally.** "Budget
@@ -73,13 +74,19 @@ unbounded bill.
 >
 > **Scope note:** this norm governs *ceilings*, not *budgeting*. A per-run search
 > cap (below, under Cost) is application-enforced and does not depart from this —
-> it bounds one run's ambition, it is not the thing that stops the bill.
+> it bounds one run's ambition, it is not the thing that stops the bill. The other
+> budgeting refusals built since are the same kind: the monthly allowance for
+> unattended work (`library/services/unattended.py`), a Watch's monthly cap within
+> it (`library/services/watches.py`), and the switch a hand-run paid measurement
+> needs before it spends (`arrt/tools/eval_spend.py`). The provider's key limit
+> stands behind each of them.
 >
 > **Status:** steady-state.
 >
-> **Retroactivity:** No migration owed. `ai.py` spends money with no cap of any
-> kind, but it is being replaced rather than extended, and the replacement is
-> in-scope for v1 ("Hard monthly LLM spend cap that fails closed").
+> **Retroactivity:** No migration owed. When the norm was written the 2024 `ai.py`
+> spent money with no cap of any kind; it was replaced rather than extended (v1's
+> "Hard monthly LLM spend cap that fails closed"), and deleted on 2026-10-26
+> (wave 5).
 
 **The display plane's ability to show art never depends on the curation plane
 being reachable.** Any design in which the Pi must reach the curation host to

@@ -1126,9 +1126,11 @@ caught or would catch:
 
 > **Consequence, from `design-direction.md` § Direction:** a new colour token is
 > not "added" until this test covers it, and it must land inside the asserted scan
-> scope. The revised palettes are the live example — they exist only in
-> `prototypes/curation-ia-prototype.html`, which the test does not read, so every
-> revised colour is currently **hand-checked and ungoverned**.
+> scope. The revised palettes were the first case: while they lived only in
+> `prototypes/curation-ia-prototype.html`, which the test does not read, every
+> revised colour was hand-checked and ungoverned. They landed in `app.css` on
+> 2026-08-12, and the test has read them since (`design-direction.md` § Direction,
+> Retroactivity).
 
 ### Colour is never the sole carrier of state
 

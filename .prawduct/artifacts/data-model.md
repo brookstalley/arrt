@@ -87,14 +87,14 @@ entities owned by the plane that talks to that device.
 > carrying one television's state along with it — and it is why the recovered
 > catalogue's label references point at the wrong panel.
 >
-> **Status:** `in-transition` (since the 2026-10-05 Norm Health sweep, which
-> found the built code departing). The `tv_display` renditions hold one panel's
+> **Status from 2026-10-05 to 2026-10-10:** `in-transition` (set by the 2026-10-05
+> Norm Health sweep, which found the built code departing). The `tv_display` renditions held one panel's
 > geometry and layout in the catalogue (`persistence/sqlite.py`, the `renditions`
 > table), beside `TV_PANEL_*` in `arrt/config.py`. Tracking ref:
 > `re-architecture.md` § Order of work, wave 4, which moves compositing to the
 > Player. **Interim rule:** no new per-device column or table in the catalogue.
 >
-> **Status 2026-10-10 (wave 4g): steady-state.** The departure is discharged.
+> **Status:** steady-state, since 2026-10-10 (wave 4g). The departure is discharged.
 > The `tv_display` rows are deleted and `renditions.mat_hex` dropped by a startup
 > migration (`retire_television_canvases`, `persistence/migrations.py`), and the
 > server no longer reads `TV_PANEL_*`, `MAT_WIDTH_INCHES` or `MAT_BOTTOM_WEIGHT`,
@@ -138,9 +138,10 @@ entities owned by the plane that talks to that device.
 > address, a panel's geometry and model, and a television's content ids are in
 > neither; `reported_screens` keeps screen *sizes*, which is geometry, and says
 > so. What `test_catalogue_store.py` holds is the columns of the tables it lists
-> in `_EXPECTED_SCHEMA` (`clients`, `displays`, `label_outputs`, `walls`,
-> `showings` among them; `reported_screens` is not listed) and one forbidden
-> column by name, `display_fit`; it does not hold the norm's sentence.
+> in `_EXPECTED_SCHEMA` (`clients`, `displays`, `label_outputs`, `reported_screens`,
+> `walls` and `showings` among them; it fails on a table the file holds that the
+> list does not name) and one forbidden column by name, `display_fit`; it does
+> not hold the norm's sentence.
 
 **Derived artifacts are regenerated, never transported.** Anything rendered for a
 specific output geometry is reproducible from upstream inputs and is never
@@ -151,7 +152,7 @@ synced between machines.
 > produces either wrong output or a cache that cannot be trusted. Regenerating on
 > the target is cheap and correct.
 >
-> **Status:** `in-transition` (corrected below).
+> **Status from 2026-10-05 to 2026-10-10:** `in-transition` (see the correction below).
 >
 > **RULING 2026-09-30: a presentation master is not a derived artifact in this
 > norm's sense, and caching it on a Player conforms.** The norm covers
@@ -169,7 +170,7 @@ synced between machines.
 > Player caches it. Tracking ref: `re-architecture.md` § Order of work, wave 4.
 > **Interim rule:** no new geometry-specific render is served to a Player.
 >
-> **Status 2026-10-10 (wave 4g): steady-state.** The departure is discharged.
+> **Status:** steady-state, since 2026-10-10 (wave 4g). The departure is discharged.
 > Manifest major 1, which carried the canvas, is no longer published, and the
 > server composes nothing for a screen: what it serves a Player is the
 > presentation master (by hash, conforming under the ruling above) and the
