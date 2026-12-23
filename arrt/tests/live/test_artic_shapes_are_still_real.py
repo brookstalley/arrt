@@ -215,6 +215,28 @@ def test_a_held_work_still_resolves_confidently_end_to_end(engine):
     assert HELD[0] in judged[0].rationale
 
 
+#: A vessel no named person made, held under its culture (`museum-label-findings.md`
+#: § Where each source puts the maker), and the culture a curator would ask for it by.
+MAKERLESS = ("Jar in the Form of a Phallus", "Moche culture")
+
+
+def test_a_makerless_record_still_names_its_culture_where_the_maker_goes(museum, engine):
+    """`artist_title` null and `artist_display` leading with the culture, on its first line.
+
+    If the museum starts naming the culture in `artist_title`, or moves it out of
+    `artist_display`, the culture stops reaching the identity check and a Moche
+    vessel asked for as Moche falls back to a record that cannot confirm its maker.
+    """
+    found = [image for image in museum.find_images(ImageQuery(title=MAKERLESS[0])) if image.title == MAKERLESS[0]]
+
+    assert found, "the Art Institute no longer answers its Moche jar by its title"
+    assert {(image.artist, image.culture) for image in found} == {(None, "Moche")}
+    judged = engine.resolve(ImageQuery(title=MAKERLESS[0], artist=MAKERLESS[1])).instances
+    assert judged, "the Moche jar asked for as Moche culture resolved to nothing"
+    assert judged[0].confidence == CONFIDENT
+    assert "records it as Moche, with no named maker" in judged[0].rationale
+
+
 #: The object endpoint the fetch path resolves through, and a work whose page URL
 #: shape matches what the 2024 index recorded on 32 seeded sources.
 GOLDEN_BIRD_PAGE = "https://www.artic.edu/artworks/91194/golden-bird"

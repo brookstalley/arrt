@@ -104,8 +104,13 @@ REORDERED_NAME: Final[float] = 0.75
 
 #: Confidence when the titles match and the *provider* names no artist. Lower
 #: still: the request was specific and the record cannot confirm the half that
-#: would have settled it.
+#: would have settled it. A record naming the culture that was asked for in the
+#: maker's place is not this case: it confirms that half, and is `CONFIDENT`.
 UNATTRIBUTED_RECORD: Final[float] = 0.6
+
+#: What a request writes after a people's name that the holder does not: "Moche
+#: culture" asks for the works a record attributes to "Moche".
+_CULTURE_WORD: Final[str] = "culture"
 
 #: How much of `quality_score` is resolution rather than rights. Rights are a
 #: component of quality in the data model and a genuine provenance signal — an
@@ -319,6 +324,7 @@ class PhaseTwoEngine:
                 },
             )
         confidence = _confidence(query, found)
+        by_culture = _by_culture(query.artist, found)
         agreement = _agreement(query.artist, found.artist) if confidence is not None else None
         renamed = False
         # `_confidence` answers None only when both name an artist and the two
@@ -387,6 +393,7 @@ class PhaseTwoEngine:
                 linked=linked,
                 renamed=renamed,
                 agreement=agreement,
+                by_culture=by_culture,
             ),
             fit=fit,
         )
@@ -555,7 +562,30 @@ def _confidence(query: ImageQuery, found: FoundImage) -> float | None:
         return REORDERED_NAME if agreement == "reordered" else CONFIDENT
     if not asked:
         return TITLE_ONLY
-    return UNATTRIBUTED_RECORD
+    return CONFIDENT if _by_culture(query.artist, found) else UNATTRIBUTED_RECORD
+
+
+def _by_culture(asked: str | None, found: FoundImage) -> bool:
+    """Whether a record naming no person attributes the work to the culture that was asked for.
+
+    **Keyed as an artist is, less a trailing "culture"**, so "Moche culture"
+    asked is "Moche" recorded. Nothing looser: "Japanese" asked is not "Japan"
+    recorded, and stays a record that cannot confirm the artist. Only a record
+    with no artist is read this way, because a person's name, when the record
+    gives one, is what the identity check compares.
+    """
+    if found.artist or not found.culture or not asked:
+        return False
+    asked_key = _culture_key(asked)
+    return bool(asked_key) and asked_key == _culture_key(found.culture)
+
+
+def _culture_key(name: str) -> str:
+    """A people's name as `artist_key` keys it, with the word "culture" after it dropped."""
+    tokens = artist_key(name).split()
+    if len(tokens) > 1 and tokens[-1] == _CULTURE_WORD:
+        tokens = tokens[:-1]
+    return " ".join(tokens)
 
 
 def _agreement(asked: str | None, holds: str | None) -> Agreement | None:
@@ -635,6 +665,7 @@ def _rationale(
     linked: bool = False,
     renamed: bool = False,
     agreement: Agreement | None = None,
+    by_culture: bool = False,
 ) -> str:
     """Why this instance was chosen, in the words a curator asking gets back.
 
@@ -655,7 +686,7 @@ def _rationale(
     a Commons file stands for the work because Wikidata or Commons ties it to
     the item, which is a weaker promise than a museum's catalogue.
     """
-    identity = _identity(found, confidence=confidence, linked=linked, renamed=renamed, agreement=agreement)
+    identity = _identity(found, confidence=confidence, linked=linked, renamed=renamed, agreement=agreement, by_culture=by_culture)
     if found.from_registry:
         identity += f"; {museum} holds the picture for that item, and no museum record was compared"
     size = f"It is {found.estimated_width:,} × {found.estimated_height:,} px"
@@ -674,6 +705,8 @@ def _holder(found: FoundImage, museum: str) -> str:
     holder = f"{museum} holds this as {found.title!r}"
     if found.artist:
         return holder + f" by {found.artist}"
+    if found.culture:
+        return holder + f", and records it as {found.culture}, with no named maker"
     return holder + ", with no artist recorded"
 
 
@@ -684,6 +717,7 @@ def _identity(
     linked: bool,
     renamed: bool,
     agreement: Agreement | None,
+    by_culture: bool,
 ) -> str:
     """How the identity was established: the title or the item's page, and what confirmed the artist."""
     if agreement in ("maker", "reordered"):
@@ -705,13 +739,15 @@ def _identity(
         # The title differs, so the sentence says what identified it instead:
         # a curator reading another title on the card needs the reason it is here.
         return "a different title, on the page the work's Wikidata item records" + _confirmed(
-            found, confidence=confidence, linked=True
+            found, confidence=confidence, by_culture=by_culture, linked=True
         )
-    return "matching the requested title" + _confirmed(found, confidence=confidence, linked=False)
+    return "matching the requested title" + _confirmed(found, confidence=confidence, by_culture=by_culture, linked=False)
 
 
-def _confirmed(found: FoundImage, *, confidence: float, linked: bool) -> str:
-    """What the record confirmed beside the title: the artist, or why it could not."""
+def _confirmed(found: FoundImage, *, confidence: float, by_culture: bool, linked: bool) -> str:
+    """What the record confirmed beside the title: the artist, the culture, or why neither."""
+    if by_culture:
+        return ", of the requested culture" if linked else " and culture"
     if confidence >= CONFIDENT:
         return ", by the requested artist" if linked else " and artist"
     if confidence >= TITLE_ONLY:

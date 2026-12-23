@@ -463,6 +463,23 @@ Antonio Martorell      1 work  held, 0 of them Painting/Print/Drawing  (Graphic 
 applied to the same response that found the work — no per-result round trip, the
 same property the per-work search has.
 
+## A record no named person made carries its culture in `artist_display`
+
+**`artist_title` is null and `artist_display` leads with the culture**, which the
+museum prints in the maker's place: "Japan", "India\nNagapattinam, Tamil Nadu",
+"Moche\nNorth coast, Peru" (`museum-label-findings.md` § Where each source puts the
+maker, observed through this API 2026-08-13; the Moche value is the 2024 library's
+record of artwork 9090). The first line is the attribution and the lines after it
+are where. So the search's `fields` and a browse's `_source.includes` both ask for
+`artist_display`, and with no `artist_title` the client reports the first line as
+the image's `culture` (source interface 1.10), never as its `artist`: phase 2 reads
+`artist` as a person's name, and scores an asked artist keyed equal to the culture
+("Moche culture" for "Moche") `CONFIDENT`. A record that names a person reports no
+culture, whatever `artist_display` says. Not re-measured for this: the unit tests read
+a fixture built from those recorded values (`arrt/tests/fixtures/artic/makerless_moche_9090.json`,
+its placeholders named in it), and `tests/live/test_artic_shapes_are_still_real.py`
+holds the shape against the live API when run by hand.
+
 ## What this hands off
 
 | To | What |
@@ -473,6 +490,7 @@ same property the per-work search has.
 | Museum query | The title alone is sent; the artist would compete with it for the ten result places, and is applied by the comparison instead |
 | Phase-2 engine | One search request per work returns dimensions, rights and preview URL together |
 | `CandidateImage` | `estimated_width`/`estimated_height` from `thumbnail.width`/`height`; `rights_status` from `is_public_domain`; `acquisition_method = dezoomify`; `provider = artic` |
+| Phase-2 engine | A makerless record's culture from the first line of `artist_display`, as `FoundImage.culture`, never `artist` |
 | Preview caching | `{iiif_url}/{image_id}/full/843,/0/default.jpg`, one GET, no size negotiation, no redirect followed |
 | Acquisition | Full resolution requires walking an 843-pixel region grid; the advertised `maxArea` is not honoured |
 | Client conventions | Send `AIC-User-Agent`; read the IIIF base from `config.iiif_url`; no rate-limit headers exist to read |

@@ -277,6 +277,66 @@ def test_confidence_reflects_how_much_of_the_identity_was_confirmable(asked_arti
     assert judged[0].confidence == expected
 
 
+@pytest.mark.parametrize(
+    ("asked", "culture", "expected"),
+    [
+        pytest.param("Moche culture", "Moche", CONFIDENT, id="the culture asked, with the word after it"),
+        pytest.param("moche", "Moche", CONFIDENT, id="the culture asked, in another case"),
+        pytest.param("Inca culture", "Moche", UNATTRIBUTED_RECORD, id="another culture"),
+        pytest.param("Japanese", "Japan", UNATTRIBUTED_RECORD, id="a people's adjective is not its place"),
+        pytest.param("Grant Wood", "Moche", UNATTRIBUTED_RECORD, id="a person asked"),
+        pytest.param(None, "Moche", TITLE_ONLY, id="no artist asked"),
+    ],
+)
+def test_a_makerless_record_is_confident_only_for_the_culture_it_records(asked, culture, expected):
+    """The museum records a culture in the maker's place; asked for that culture, the record confirms it."""
+    (entry,) = resolve(an_instance("Stirrup Spout Vessel", culture=culture), title="Stirrup Spout Vessel", artist=asked)
+
+    assert entry.confidence == expected
+
+
+def test_a_record_naming_a_person_is_judged_on_the_person_whatever_culture_it_carries():
+    """A culture beside a maker never stands in for the maker: the asked artist must still agree with the person."""
+    found = an_instance("Stirrup Spout Vessel", artist="Grant Wood", culture="Moche")
+
+    assert resolve(found, title="Stirrup Spout Vessel", artist="Moche culture") == []
+
+
+@pytest.mark.parametrize(
+    ("asked", "said", "unsaid"),
+    [
+        pytest.param(
+            "Moche culture",
+            "holds this as 'Stirrup Spout Vessel', and records it as Moche, with no named maker, "
+            "matching the requested title and culture.",
+            "no artist recorded",
+            id="the culture asked",
+        ),
+        pytest.param(
+            "Inca culture",
+            "records it as Moche, with no named maker, matching the requested title; the record names no artist",
+            "and culture",
+            id="another culture",
+        ),
+    ],
+)
+def test_the_card_says_which_culture_the_record_names_rather_than_that_it_names_none(asked, said, unsaid):
+    (entry,) = resolve(an_instance("Stirrup Spout Vessel", culture="Moche"), title="Stirrup Spout Vessel", artist=asked)
+
+    assert said in entry.rationale
+    assert unsaid not in entry.rationale
+
+
+def test_a_culture_on_the_works_own_page_is_confident_and_says_so():
+    """The title differs, the item records the page, and the record's culture is the one asked."""
+    found = a_moma_page(artist=None, culture="Moche")
+
+    (entry,) = linked_resolution(found, registry=FakeRegistry(pages={"Q19884054": [MOMA_PAGE]}), artist="Moche culture").instances
+
+    assert entry.confidence == CONFIDENT
+    assert "Wikidata item records, of the requested culture" in entry.rationale
+
+
 # -- an image whose title and artist are the registry item's --------------------
 
 
@@ -555,7 +615,9 @@ MOMA_PAGE = "https://www.moma.org/collection/works/37346"
 LONG_TITLE = "Composition of Circles and Overlapping Angles"
 
 
-def a_moma_page(title: str = "Composition", *, artist: str | None = "Sophie Taeuber-Arp", url: str = MOMA_PAGE) -> FoundImage:
+def a_moma_page(
+    title: str = "Composition", *, artist: str | None = "Sophie Taeuber-Arp", url: str = MOMA_PAGE, culture: str | None = None
+) -> FoundImage:
     return FoundImage(
         url=url,
         provider="artic",
@@ -565,6 +627,7 @@ def a_moma_page(title: str = "Composition", *, artist: str | None = "Sophie Taeu
         artist=artist,
         estimated_width=2000,
         estimated_height=1992,
+        culture=culture,
     )
 
 
