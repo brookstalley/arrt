@@ -336,8 +336,9 @@ def configure(level: int = logging.INFO) -> None:
             root.removeHandler(existing)
     root.addHandler(handler)
     # The ring holds what the journal is written: the same records, past the
-    # same root level, formatted by the same formatter.
-    setattr(RING, _INSTALLED, True)
+    # same root level, formatted by the same formatter. Unmarked, because it is
+    # one object for the process: a second call finds it attached and
+    # `addHandler` leaves it as it is.
     root.addHandler(RING)
     root.setLevel(level)
 

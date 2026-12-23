@@ -86,7 +86,7 @@ export async function viewLogs(generation) {
     }),
     levelFilter(current),
     lines.length
-      ? table(`The newest ${counted(lines.length, "line")}${current.key ? ` at ${current.label.toLowerCase()}` : ""}, newest first.`, headers, lines.map(lineRow), {
+      ? table(`${counted(lines.length, "line")}${current.key ? ` at ${current.label.toLowerCase()}` : ""}, newest first.`, headers, lines.map(lineRow), {
           stacked: true,
         })
       : emptyState(

@@ -656,7 +656,7 @@ def test_each_pass_counts_what_waits_from_the_file_so_a_replay_elsewhere_cannot_
 class EndsRaising(Sender):
     """A sender whose task has already ended with an error by the time the server stops, as a failing close would."""
 
-    async def run(self) -> None:
+    async def run(self, *, board=None) -> None:
         raise RuntimeError("the client raised while it closed")
 
 
