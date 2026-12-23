@@ -25,7 +25,7 @@ bucket, and only then is the bucket read. The reader answers the download
 address, and acquisition's fetch checks each hop of the same redirect.
 
 **The museums' pages sit behind a challenge**, so none is read. The page Wikidata
-gives (`www.si.edu/object/<record id>`) names the record, which the API answers
+gives (`si.edu/object/<record id>`, with or without `www.`) names the record, which the API answers
 for by its `edanmdm:` form. A work found from such a page is reported under it,
 exactly as the item spells it; one found by search under the same shape.
 
@@ -107,9 +107,12 @@ _WALL_KINDS: Final[frozenset[str]] = frozenset({"Drawings", "Prints", "Posters"}
 #: (`saam_1977.107.1`, `npg_NPG.76.106`, `chndm_1912-12-204-b`).
 _RECORD_ID: Final[re.Pattern[str]] = re.compile(rf"(?:{'|'.join(sorted(_ART_UNITS.values()))})_[A-Za-z0-9][A-Za-z0-9._-]{{0,99}}")
 
-#: The Smithsonian's object page, as Wikidata's formatter builds it, perhaps
-#: with a title slug and a colon before the record id.
+#: The Smithsonian's object page, perhaps with a title slug and a colon before
+#: the record id. Wikidata's formatter builds it on the bare host; the site and
+#: a search hit reported here use `www.`. Both are the one site, and no other
+#: `si.edu` host is: a unit's own site spells its pages another way.
 _PAGE_HOST: Final[str] = "www.si.edu"
+_PAGE_HOSTS: Final[frozenset[str]] = frozenset({_PAGE_HOST, "si.edu"})
 _PAGE_PATH: Final[re.Pattern[str]] = re.compile(rf"/object/(?:[a-z0-9-]{{1,200}}:)?({_RECORD_ID.pattern})")
 
 #: Where an image or preview is read, and the only places: the image delivery
@@ -159,7 +162,7 @@ def claims(url: str) -> bool:
 def record_id_of(url: str) -> str | None:
     """The record id an object page names, or `None` for any other address."""
     parts = _parts(url)
-    if parts is None or parts.hostname != _PAGE_HOST or parts.query or parts.fragment:
+    if parts is None or parts.hostname not in _PAGE_HOSTS or parts.query or parts.fragment:
         return None
     match = _PAGE_PATH.fullmatch(parts.path)
     return match.group(1) if match else None
