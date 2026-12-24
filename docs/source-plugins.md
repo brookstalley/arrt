@@ -24,7 +24,7 @@ gallery = "arrt_gallery:PLUGIN"
 ```
 
 - **Pick a name no other installed plugin uses.** The built-ins are `commons`,
-  `artic`, `getty`, `met`, `navigart`, `nga`, `rijksmuseum`, `smk`, `wikidata` and `yale`. Two distributions registering one name load neither, so
+  `artic`, `cleveland`, `getty`, `met`, `navigart`, `nga`, `rijksmuseum`, `smithsonian`, `smk`, `vam`, `wikidata` and `yale`. Two distributions registering one name load neither, so
   a plugin cannot replace a built-in by taking its name.
 - **The name is permanent once rows carry it.** Every image the plugin's finder
   reports is stored under it, and acquisition and the health panel name the
@@ -111,14 +111,14 @@ configured the plugin.
   also load on an older Arrt, and decline when you need it and it is `None`.
 
 `api_major` is the interface major the plugin was written for. Today that is
-`1` (`API_VERSION` is `(1, 9)`). Arrt refuses a plugin written for another major,
+`1` (`API_VERSION` is `(1, 10)`). Arrt refuses a plugin written for another major,
 by name, and loads one written for an older minor, because a minor only adds
 optional capabilities. 1.1 added `ImageQuery.pages`, 1.2 `SourceContext.data_dir`,
 1.3 the IIIF parsers (§ Reading IIIF), 1.4 `SourcePlugin.museum`, 1.5
 `SourcePlugin.api_minor` and `SourcePlugin.deadlines`, 1.6 `LinkGone`
 (§ Answers), 1.8 `JpegTiles`, `jpeg_tiles` and a tile locator's `headers` (§ Reading IIIF), 1.9
 `read_preview`, `read_image_size`, `jpeg_size`, `ImageGone`, `IMAGE_HEAD_BYTES`, `check_fetchable` and
-`UrlRefused` (§ A finder), and 1.7
+`UrlRefused` (§ A finder), 1.10 `FoundImage.culture`, `FoundImage.from_registry` and `Finder.list_works` (§ A finder), and 1.7
 `SourceContext.transport` and `SourcePlugin.tells`: build
 every `httpx.Client` you ask your holder with on `context.transport`, and the
 host tells Heresay what your `tells` label marks (a `TellFetch` for a GET of one
@@ -162,11 +162,34 @@ At most one of each, in `SourceParts`:
 - **`title` and `artist` are the holder's own words**, because the identity check
   judges them. Dimensions are the master's, never a preview's. Rights are
   recorded, never a reason to leave an image out.
+- **A record that names no maker sets `culture`** (1.10) to the place or people
+  the holder prints in the maker's place ("Japan"), and leaves `artist` `None`.
+  A holder that names a culture as the maker itself ("Moche") sets `artist` to it
+  as it would a person's name. The identity check accepts an asked artist keyed
+  equal to either, less a trailing "culture" ("Moche culture" asked, "Moche"
+  recorded), as it accepts the artist's own name. At most 2,000 characters, like
+  `artist`.
+- **An image named by the work's Wikidata item rather than a holder's record sets
+  `from_registry = True`** (1.10): a finder that reports the item's label and
+  creator as `title` and `artist`, as Commons does, says so, and the review card
+  then says Wikidata was compared and no museum record. A plugin built for 1.9
+  sets neither field, and its images are judged and worded as before.
 - **An image read from a page the work's Wikidata item records is identified by
   that link**, under whatever title the holder gives it; the artist is still
   checked. It holds only when the image's `url` is the page exactly as the item
   spells it (`Registry.pages_about`), so a finder working from those pages records
   that address, not one of its own spelling. Anything else falls back to the title.
+- **A finder that reads a holder's page of an artist's works may list it**
+  (1.10), with a method `list_works(page, artist)` answering the `FoundImage`s
+  the page shows for that artist, in the holder's own words, or raising
+  `ImageSearchFailure` when the page could not be read. Arrt asks it only of the
+  plugin whose `claims` takes the page, and only for a page a run's search cited
+  that phase 1 named as an artist's page at a gallery whose excerpt named no
+  works. It takes at most 24 of them, in the page's order, proposes each by its
+  title and artist, and phase 2 then asks the finders for each as for any
+  proposed work, with the page among `query.pages`, so your `find_images` should
+  find a listed work on the page it was listed on. 1.10 also added this method;
+  a finder without it, as one written for 1.9, is never asked.
 - `fetch_preview(url)` returns the preview's bytes or `None`, and **must stop
   reading at `context.preview_max_bytes`**: the URL is a foreign service's
   choice. **Call `read_preview(client, url, max_bytes=context.preview_max_bytes,
@@ -295,7 +318,8 @@ by it, and Activity › Queue groups failed works by it and the plugin:
 `held`: not a failure. `settled`: not again until Retry, or until the work's
 Wikidata item is another. `next_pass`: on the acquisition queue's next pass,
 never given up. `next_load`: once Arrt next starts and loads its plugins.
-`schedule`: after an hour, a day and three days, then given up until Retry.
+`schedule`: after each wait `RETRY_AFTER` holds
+(`arrt/src/arrt/library/acquisition/queue.py`), then given up until Retry.
 
 **A page that is not the page you expected is "could not be asked", never
 "holds nothing."** A site that answers HTTP 200 with "This site is unavailable"
@@ -304,8 +328,8 @@ raise `ImageSearchFailure` when it is absent.
 
 **What you answer is checked.** An image's `estimated_width` and
 `estimated_height` are positive whole numbers or `None` (not a string, not `0`,
-not `True`); its `title` is text and its `title` and `artist` at most 2,000
-characters, as is a `FetchLocator.none` reason; a preview is at most
+not `True`); its `title` is text and its `title`, `artist` and `culture` at most
+2,000 characters, as is a `FetchLocator.none` reason; its `from_registry` is a bool; a preview is at most
 `context.preview_max_bytes`. Anything else is a fault, as below, and a preview
 past the ceiling is also the `None` of a failed preview.
 
@@ -693,5 +717,8 @@ to it by a test:
 | `yale` (`yale.py`) | a reader that never fetches the page it claims (a challenged one), reading the number out of it and asking the museum's IIIF manifest instead; the IIIF parsers choosing one request or the tiles; rights read from the canvas, not the manifest's licence for its record | `test_yale_source.py`, `test_iiif_helper.py` |
 | `getty` (`getty.py`) | a finder asking a holder's SPARQL endpoint, mapping the item's page IDs in one question and searching by maker, then title, otherwise; outside text written into a query only inside a string literal; a holder's own title chosen to match the one asked; an attribution ("Workshop of") kept in the artist for the identity check | `test_getty_source.py` |
 | `rijksmuseum` (`rijksmuseum.py`) | a finder that follows a holder's Linked Art records three hops to an image service, searching by maker and title otherwise and asking once more without accents when the holder's spelling differs; an image service whose declared area sends most originals to the tiles; evidence for an attribution ("signed by artist") dropped from the artist, and an attribution ("attributed to") kept | `test_rijksmuseum_source.py` |
-| `commons` (`commons.py`) | a finder that needs the registry and looks works up by item | `test_commons_source.py` |
+| `cleveland` (`cleveland.py`) | a search whose hits are whole records, so a work costs one request; a stated image size reported as stated, with the live test holding it to the file's own; a holder's qualifier ("attributed to") kept before the maker | `test_cleveland_source.py` |
+| `vam` (`vam.py`) | a loose search narrowed to the kinds of object it is about by a type vocabulary; a surname-first name put in reading order; a copy after a master written as the copyist's ("David Lucas after John Constable"); a IIIF service's declared cap deciding one request or the tiles | `test_vam_source.py` |
+| `smithsonian` (`smithsonian.py`) | declining without its key, which travels in a header so no address carries it and `tells` can mark its searches; an API spanning many units, searched in the art units and each row's unit checked again; an original behind a redirect, asked for with none followed and its `Location` checked before its head is read for the size; credits read by role, a sitter and a former attribution left out and a print "after" a painter kept as its engraver's | `test_smithsonian_source.py` |
+| `commons` (`commons.py`) | a finder that needs the registry and looks works up by item: the item's image and each file a statement marks as its reproduction (one search, bounded), each once; its images `from_registry` | `test_commons_source.py` |
 | `wikidata` (`wikidata.py`) | a finder of pages only, with `offers_images = False` | `test_wikidata_pages.py` |

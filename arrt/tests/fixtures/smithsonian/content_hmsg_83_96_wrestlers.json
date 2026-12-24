@@ -1,0 +1,153 @@
+{
+  "status": 200,
+  "responseCode": 1,
+  "response": {
+    "id": "ld1-1643399857816-1643399859724-2",
+    "title": "Wrestlers in Eakins's Studio",
+    "unitCode": "HMSG",
+    "type": "edanmdm",
+    "url": "edanmdm:hmsg_83.96",
+    "content": {
+      "freetext": {
+        "date": [
+          {
+            "label": "Date",
+            "content": "(c. 1899)"
+          }
+        ],
+        "name": [
+          {
+            "label": "Artist",
+            "content": "Thomas Eakins, American, b. Philadelphia, Pennsylvania, 1844–1916"
+          }
+        ],
+        "notes": [
+          {
+            "label": "Exhibition History",
+            "content": "LOS ANGELES COUNTY MUSEUM OF ART, California. \"Manly Pursuits: the Sporting Images of Thomas Eakins,\" 9 September - 5 December, 2010."
+          }
+        ],
+        "setName": [
+          {
+            "label": "See more items in",
+            "content": "Hirshhorn Museum and Sculpture Garden Collection"
+          }
+        ],
+        "creditLine": [
+          {
+            "label": "Credit Line",
+            "content": "Hirshhorn Museum and Sculpture Garden, Smithsonian Institution, Washington, DC, Gift of Joseph H. Hirshhorn, 1966"
+          }
+        ],
+        "dataSource": [
+          {
+            "label": "Data Source",
+            "content": "Hirshhorn Museum and Sculpture Garden"
+          }
+        ],
+        "identifier": [
+          {
+            "label": "Accession Number",
+            "content": "83.96"
+          }
+        ],
+        "objectType": [
+          {
+            "label": "Type",
+            "content": "Photograph"
+          }
+        ],
+        "physicalDescription": [
+          {
+            "label": "Medium",
+            "content": "Platinum print on paper"
+          },
+          {
+            "label": "Dimensions",
+            "content": "3 5/8 × 6 in. (9 × 15.2 cm)"
+          }
+        ]
+      },
+      "indexedStructured": {
+        "date": [
+          "1900s",
+          "1890s"
+        ],
+        "name": [
+          "Eakins, Thomas Cowperthwait"
+        ],
+        "object_type": [
+          "Photographs"
+        ],
+        "online_media_type": [
+          "Images"
+        ]
+      },
+      "descriptiveNonRepeating": {
+        "guid": "http://n2t.net/ark:/65665/py20f6c0643-15b7-4960-bf74-7c272b600a95",
+        "title": {
+          "label": "Title",
+          "content": "Wrestlers in Eakins's Studio"
+        },
+        "record_ID": "hmsg_83.96",
+        "unit_code": "HMSG",
+        "title_sort": "WRESTLERS IN EAKINS'S STUDIO",
+        "data_source": "Hirshhorn Museum and Sculpture Garden",
+        "record_link": "https://hirshhorn.si.edu/collection/artwork/?edanUrl=edanmdm:hmsg_83.96",
+        "online_media": {
+          "media": [
+            {
+              "id": "media:HMSG-83.96-000001",
+              "guid": "http://n2t.net/ark:/65665/su6285c743b-7b56-4754-afc5-f310d42631cf",
+              "type": "Images",
+              "idsId": "HMSG-83.96-000001",
+              "usage": {
+                "access": "CC0"
+              },
+              "width": 8000,
+              "height": 4842,
+              "content": "https://ids.si.edu/ids/deliveryService?id=HMSG-83.96-000001",
+              "maxsize": 0,
+              "thumbnail": "https://ids.si.edu/ids/deliveryService?id=HMSG-83.96-000001",
+              "altTextAccessibility": "Thomas Eakins",
+              "extDescrAccessibility": "Platinum print on paper 3 5/8 × 6 in. (9 × 15.2 cm)",
+              "resources": [
+                {
+                  "label": "High-resolution TIFF",
+                  "url": "https://ids.si.edu/ids/download?id=HMSG-83.96-000001.tif",
+                  "width": 8232,
+                  "height": 4982,
+                  "dimensions": "8232x4982"
+                },
+                {
+                  "label": "High-resolution JPEG",
+                  "url": "https://ids.si.edu/ids/download?id=HMSG-83.96-000001.jpg",
+                  "width": 8232,
+                  "height": 4982,
+                  "dimensions": "8232x4982"
+                },
+                {
+                  "label": "Screen Image",
+                  "url": "https://ids.si.edu/ids/download?id=HMSG-83.96-000001_screen"
+                },
+                {
+                  "label": "Thumbnail Image",
+                  "url": "https://ids.si.edu/ids/download?id=HMSG-83.96-000001_thumb"
+                }
+              ]
+            }
+          ],
+          "mediaCount": 1
+        },
+        "metadata_usage": {
+          "access": "CC0"
+        }
+      }
+    },
+    "hash": "099a0396a6e8f0432d68c678fe34e2870447d3a4",
+    "docSignature": "f4897b5e7ff9da62c33d2f39c229c21a",
+    "timestamp": "1663783477",
+    "lastTimeUpdated": "1792838475",
+    "version": ""
+  }
+}

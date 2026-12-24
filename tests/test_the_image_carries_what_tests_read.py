@@ -54,7 +54,8 @@ DOCKERFILE = REPO / "arrt" / "Dockerfile"
 APP = "/app"
 #: The stage the suite runs in.
 TEST_STAGE = "test"
-#: What is scanned, and what the test stage does not collect (`--ignore=tests/browser`).
+#: What is scanned, and what is not: the browser tests, which the test stage does not collect
+#: (`--ignore=tests/browser`). It does not collect `tests/live` either, which is scanned all the same.
 SCANNED = ("arrt/tests", "arrt/tools")
 NOT_COLLECTED = ("arrt/tests/browser",)
 
@@ -383,6 +384,9 @@ _ROOT_COPIES = {
     "all.json": "COPY --from=repo all.json /all.json",
     ".prawduct/artifacts/procurement-corpus.md": (
         "COPY --from=repo .prawduct/artifacts/procurement-corpus.md /.prawduct/artifacts/procurement-corpus.md"
+    ),
+    ".prawduct/artifacts/openrouter-api-findings.md": (
+        "COPY --from=repo .prawduct/artifacts/openrouter-api-findings.md /.prawduct/artifacts/openrouter-api-findings.md"
     ),
 }
 

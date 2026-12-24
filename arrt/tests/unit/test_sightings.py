@@ -28,7 +28,7 @@ from arrt.library.services.discovery import ChosenWork
 from arrt.library.services.pictures import PictureStore
 from arrt.library.services.previews import PreviewCache
 from arrt.library.services.runner import DiscoveryRunner
-from arrt.library.services.sightings import HostCount, SightingService
+from arrt.library.services.sightings import ClaimedCount, HostCount, SightingService
 from arrt.library.sources import SourceContext
 from arrt.library.sources.loading import FAULT_EVENT, FAULT_LOGGER, SourceRoster, load_sources
 from arrt.library.sources.wikidata import WikidataFinder
@@ -81,26 +81,29 @@ def test_the_same_page_found_again_stays_one_sighting(services, discovery_store,
     ]
 
 
-def test_a_page_a_loaded_plugin_claims_is_left_to_it(services, discovery_store, run, caplog):
+def test_a_page_a_loaded_plugin_claims_is_stored_and_left_to_it(services, discovery_store, run, caplog):
+    """Stored so the second reading can count it; journalled as left to the plugin; never counted as unread."""
     _open_work(discovery_store, run.id, DROWNING_GIRL, verdict=Verdict.WANTED)
 
     with caplog.at_level(logging.INFO, logger="arrt.library.services.sightings"):
         new = services.sightings.record(DROWNING_GIRL, [_page(ARTIC_PAGE)], work_title="Drowning Girl")
 
-    assert new == 0
-    assert discovery_store.list_open_sightings() == []
+    assert new == 1
+    assert discovery_store.list_open_sightings() == [Sighting(wikidata_qid=DROWNING_GIRL, url=ARTIC_PAGE)]
+    assert services.sightings.hosts() == []
     claimed = [record for record in caplog.records if getattr(record, "event", None) == "sightings.claimed"]
     assert [(record.plugin, record.host) for record in claimed] == [("artic", "www.artic.edu")]
 
 
-def test_a_page_a_declined_plugin_claims_is_not_a_sighting(discovery_store, store, run):
+def test_a_page_a_declined_plugin_claims_is_not_counted_as_unread(discovery_store, store, run):
     """Installed and not configured here is still installed: configuring it reads the page, so no reader is owed."""
     roster = SourceRoster.of(unavailable={"example": (claims_example, "EXAMPLE_KEY is unset")})
     service = SightingService(discovery_store, store, route=roster.route)
     _open_work(discovery_store, run.id, DROWNING_GIRL, verdict=Verdict.WANTED)
 
-    assert service.record(DROWNING_GIRL, [_page("https://example.org/works/1")], work_title="Drowning Girl") == 0
-    assert discovery_store.list_open_sightings() == []
+    assert service.record(DROWNING_GIRL, [_page("https://example.org/works/1")], work_title="Drowning Girl") == 1
+    assert service.hosts() == []
+    assert service.claimed_short() == [ClaimedCount(host="example.org", plugin="example", works=1)]
 
 
 def test_pages_for_a_work_with_no_item_are_journalled_and_not_kept(services, discovery_store, caplog):
@@ -163,6 +166,52 @@ def test_a_page_a_plugin_installed_since_claims_drops_out_of_the_count(discovery
 
     assert since.hosts() == [HostCount(host="www.moma.org", works=1)]
     assert len(discovery_store.list_open_sightings()) == 2
+
+
+# -- question 1b: the plugin that claims a page and the work stays open -----------
+
+
+def test_claimed_short_counts_open_works_by_host_and_plugin_and_leaves_the_rest(services, discovery_store, run):
+    """Wanted and unresolved count; held, rejected and resolved do not; an unclaimed page is the other reading's."""
+    states = {
+        "Q1": {"verdict": Verdict.WANTED},
+        "Q2": {"resolution_status": ResolutionStatus.UNRESOLVED},
+        "Q3": {"verdict": Verdict.WANTED},
+        "Q4": {"resolution_status": ResolutionStatus.UNRESOLVED, "verdict": Verdict.REJECTED},
+        "Q5": {"resolution_status": ResolutionStatus.RESOLVED},
+    }
+    for qid, state in states.items():
+        _open_work(discovery_store, run.id, qid, **state)
+        services.sightings.record(qid, [_page(f"https://www.artic.edu/artworks/{qid[1:]}"), _page(MOMA)], work_title=qid)
+    services.catalogue.add_artwork(title="Held", wikidata_qid="Q3")
+
+    assert services.sightings.claimed_short() == [ClaimedCount(host="www.artic.edu", plugin="artic", works=2)]
+    assert services.sightings.hosts() == [HostCount(host="www.moma.org", works=2)]
+
+
+def test_claimed_short_counts_works_not_pages_and_orders_by_works_then_name(discovery_store, store, run):
+    """Two pages for one work count it once; a tie goes by host and then plugin."""
+    roster = SourceRoster.of(readers={"example": (claims_example, None)})
+    service = SightingService(discovery_store, store, route=roster.route)
+    for qid in ("Q1", "Q2"):
+        _open_work(discovery_store, run.id, qid, verdict=Verdict.WANTED)
+    service.record("Q1", [_page("https://example.org/a"), _page("https://example.org/b")], work_title="one")
+    service.record("Q2", [_page("https://example.org/c")], work_title="two")
+
+    assert service.claimed_short() == [ClaimedCount(host="example.org", plugin="example", works=2)]
+
+
+def test_a_plugin_installed_since_moves_a_page_from_unread_to_claimed(discovery_store, store, run):
+    """The rows are written once; the plugins installed when they are read decide which reading holds them."""
+    _open_work(discovery_store, run.id, "Q1", verdict=Verdict.WANTED)
+    SightingService(discovery_store, store, route=SourceRoster.empty().route).record(
+        "Q1", [_page("https://example.org/works/1")], work_title="one"
+    )
+    before = SightingService(discovery_store, store, route=SourceRoster.empty().route)
+    since = SightingService(discovery_store, store, route=SourceRoster.of(readers={"example": (claims_example, None)}).route)
+
+    assert (before.hosts(), before.claimed_short()) == ([HostCount(host="example.org", works=1)], [])
+    assert (since.hosts(), since.claimed_short()) == ([], [ClaimedCount(host="example.org", plugin="example", works=1)])
 
 
 # -- through the pool and phase 2 -----------------------------------------------

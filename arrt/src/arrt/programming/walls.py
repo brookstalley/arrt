@@ -13,6 +13,7 @@ Methods are synchronous, for the reason `catalogue.py` gives.
 """
 
 import logging
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -32,6 +33,7 @@ from arrt.programming.feeds import FeedPublisher, log_published
 from arrt.programming.lookups import Clock, IdSource, Lookups, machine_now, new_id
 from arrt.programming.manifest import heartbeat
 from arrt.programming.manifest.v2 import SCHEMA_MAJOR as MANIFEST_MAJOR
+from arrt.programming.manifest.v2 import Published
 from arrt.programming.schedule import Slot
 from arrt.programming.settings import DisplaySettings
 from arrt.programming.store import ProgrammingStore
@@ -106,6 +108,23 @@ class WallView:
     #: Up to `UPCOMING` slots of the published schedule starting after now: what
     #: the wall's Player will put up next, in order.
     upcoming: Sequence[Slot] = ()
+    #: When the wall is lit again, while its published feed has it dark by
+    #: schedule now: no slot and no scene covers now and a slot comes later.
+    #: The server's reading of its own feed, not a state the Player reports
+    #: (`dark` is the screen's), so a dark screen that is a fault reads apart.
+    dark_until: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DarkHoursReading:
+    """A wall's dark hours as Walls states them: the hours, the zone they are read in, and whether its feed honours them."""
+
+    dark_from: str
+    dark_until: str
+    #: The household's zone they are read in, or None while none is set.
+    time_zone: str | None
+    #: Why the wall's feed does not leave them dark, or None while it does.
+    not_applied: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +159,30 @@ def feed_notice(*, reads_feed: bool | None) -> str | None:
 #: How many of the wall's next works Walls shows: "the next three" (`ia-proposal.md`
 #: § Walls, ruled 2026-10-07).
 UPCOMING: Final[int] = 3
+
+#: A time of day as dark hours are given: two-digit hours and minutes, 00:00 to 23:59.
+_TIME_OF_DAY: Final[re.Pattern[str]] = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
+
+#: Why dark hours are not applied while the household has no time zone.
+NO_TIME_ZONE: Final[str] = (
+    "These hours are not applied: no time zone is set for the household, so the wall is lit all day. "
+    "Set the time zone in Settings › General (TIME_ZONE)."
+)
+
+
+def dark_by_schedule_until(feed: Published | None, now: datetime) -> datetime | None:
+    """When the wall is lit again, if its published feed has it dark by schedule now; else None.
+
+    Dark by schedule is a gap: no slot covers now, the feed's scene does not
+    either, and a slot comes later. A feed with no slot to come (empty, or its
+    horizon run out) is not dark by schedule; Walls says what it is otherwise.
+    """
+    if feed is None or feed.on_the_wall(now) is not None:
+        return None
+    scene = feed.scene
+    if scene is not None and scene.starts_at <= now and (scene.until is None or now < scene.until):
+        return None
+    return next((slot.start for slot in feed.slots if slot.start > now), None)
 
 
 class Walls:
@@ -230,18 +273,31 @@ class Walls:
         with self._store.reading():
             return self._placements.read_walls(wall_ids, at)
 
-    def _upcoming(self, wall_id: str, now: datetime) -> Sequence[Slot]:
+    @staticmethod
+    def _upcoming(published: Published | None, now: datetime) -> Sequence[Slot]:
         """The published schedule's next slots, starting after now: the one on the wall now is not among them."""
-        published = self._feeds.published(wall_id)
         if published is None:
             return ()
         return tuple(slot for slot in published.slots if slot.start > now)[:UPCOMING]
+
+    def dark_hours_of(self, wall: Wall) -> DarkHoursReading | None:
+        """The wall's dark hours as Walls states them, or None for a wall lit all day."""
+        if wall.dark_from is None or wall.dark_until is None:
+            return None
+        zone = self._feeds.time_zone()
+        return DarkHoursReading(
+            dark_from=wall.dark_from,
+            dark_until=wall.dark_until,
+            time_zone=None if zone is None else zone.key,
+            not_applied=NO_TIME_ZONE if zone is None else None,
+        )
 
     def _view(
         self, wall: Wall, themes: Mapping[str, Theme], hanging: Mapping[str, str], reading: WallsReading, now: datetime
     ) -> WallView:
         theme_id = hanging.get(wall.id)
         report = reading.reports[wall.id]
+        published = self._feeds.published(wall.id)
         return WallView(
             wall=wall,
             hanging=None if theme_id is None else themes[theme_id],
@@ -250,7 +306,8 @@ class Walls:
             # read its state is: None while there is no such report.
             reads_feed=None if report.contents is None else heartbeat.reads_major(report.contents, MANIFEST_MAJOR),
             last_shown=self._store.latest_showing(wall.id),
-            upcoming=self._upcoming(wall.id, now),
+            upcoming=self._upcoming(published, now),
+            dark_until=dark_by_schedule_until(published, now),
         )
 
     # -- writes: walls --------------------------------------------------------
@@ -317,6 +374,8 @@ class Walls:
         - **What it hangs comes down**, and a selection nothing else hangs is
           retired as `clear_wall` retires one. The theme stays: it is not the
           wall's, and a theme hung here is no reason to refuse.
+        - **The work last asked for on it is forgotten**: nothing else reads that
+          row.
         - **Its label panels stay recorded and caption nothing**, offered to
           other walls as any free panel is. Its screen is freed with the row.
         - **Its pick in a scene being assembled goes**, or the draft could never
@@ -341,6 +400,7 @@ class Walls:
             if assignment is not None:
                 store_write(self._store.remove_assignment, wall_id)
                 self._themes.retire_selection(assignment)
+            store_write(self._store.remove_asked_work, wall_id)
             for label in self._store.list_label_outputs():
                 if label.wall_id == wall_id:
                     store_write(self._store.update_label_output, replace(label, wall_id=None))
@@ -383,6 +443,59 @@ class Walls:
             # setting that was written.
             written = self._lookups.get_wall(wall_id)
         log.info("Wall %r: the mat is now %s.", wall.name, chosen or "the Player's own choice")
+        return written
+
+    def set_dark_hours(self, wall_id: str, *, dark_from: str | None, dark_until: str | None) -> Wall:
+        """Give this wall daily dark hours, local `HH:MM` to `HH:MM`, or with both None light it all day.
+
+        **The feed leaves each night's span with no slot**, which is what dark
+        means to a Player (`player-contract.md` § Time): one that can darken its
+        screen does so, and one that cannot keeps the last work up. A start
+        after its end crosses midnight. Both or neither, and never equal, which
+        says neither "always" nor "never" plainly.
+
+        **Refused, naming the setting, while the household has no time zone**
+        (`TIME_ZONE`): the hours are local, and a server in a container runs in
+        UTC, so a zone nobody chose would darken the wall at the wrong hours.
+        Clearing them needs none.
+
+        The wall's feed is republished at once, as `set_playback` does: the
+        hours are what the curator asked for tonight, not at the next day's roll.
+        The work on the wall now is kept unless the wall is dark now, and then
+        the wall opens on the work after it.
+        """
+        if (dark_from is None) != (dark_until is None):
+            raise ServiceError("Dark hours need both a start and an end, or neither to light the wall all day.")
+        if dark_from is not None and dark_until is not None:
+            for said, given in (("start", dark_from), ("end", dark_until)):
+                if not _TIME_OF_DAY.fullmatch(given):
+                    raise ServiceError(f"A dark hours {said} is a time of day as HH:MM, such as 21:00, not {given!r}.")
+            if dark_from == dark_until:
+                raise ServiceError(
+                    f"Dark hours from {dark_from} until {dark_until} would be no time at all, or all day: "
+                    "give an end apart from the start."
+                )
+            if self._feeds.time_zone() is None:
+                raise ServiceError(
+                    "Dark hours are read in the household's time zone, and none is set. "
+                    "Set it in Settings › General (TIME_ZONE) first."
+                )
+        with self._feeds.publishing():
+            wall = self._lookups.get_wall(wall_id)
+            chosen = replace(wall, dark_from=dark_from, dark_until=dark_until)
+            store_write(self._store.update_wall, chosen)
+            build = self._feeds.republish(wall_id, self._feeds.published(wall_id))
+            # Inside, as `set_mat_mode` says.
+            written = self._lookups.get_wall(wall_id)
+        zone = self._feeds.time_zone()
+        log.info(
+            "Wall %r: %s.",
+            wall.name,
+            "lit all day" if zone is None or dark_from is None else f"dark from {dark_from} until {dark_until}, {zone.key} time",
+            extra={"event": "wall.dark_hours_set", "wall_id": wall_id, "dark_from": dark_from, "dark_until": dark_until},
+        )
+        if build is not None:
+            log_published(build)
         return written
 
     def set_playback(
@@ -454,6 +567,7 @@ class Walls:
     def step_display(self, wall_id: str) -> str:
         """Move one wall on to the work after the one on it now, and return that work's id.
 
+        A dark wall opens on the work after the one it would have opened on.
         A republish of the wall's feed starting now (`player-contract.md` § What
         happens to `show_now` and `next`). One wall's step leaves every other
         wall's picture alone, so a `next` aimed at the living room never moves
@@ -465,7 +579,7 @@ class Walls:
             return self._feeds.restart(wall_id, pinned=None)
 
     def show_work_now(self, wall_id: str, artwork_id: str) -> str:
-        """Put this work on the wall now and carry on from there; return its id.
+        """Put this work on the wall now and carry on from there; return its id. On a dark wall it goes up when it is lit again.
 
         **Refused if the work is not displayable**, with the same reason the
         feed's build would have given, and refused if the curator kept it off
@@ -473,7 +587,9 @@ class Walls:
 
         **It checks readiness, not theme membership.** A displayable work that
         is not in the theme hanging there is shown for one slot, as a guest,
-        and the schedule then carries on through the theme.
+        and the schedule then carries on through the theme. It is
+        remembered as asked for by name (`AskedWork`), so a dark wall rebuilt
+        later that night still opens on it.
         """
         # Checked inside the act, so a work kept off every wall meanwhile is
         # refused rather than put up.

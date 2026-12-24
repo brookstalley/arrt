@@ -492,7 +492,9 @@ Hang. Planning the Work page found nothing for it to open: no route changes a wo
 date, medium, description or artist, and ruling 8 itself places the two things a work can
 change elsewhere (the mat in its facts, the Wikidata match behind ⋯). Asked whether to leave
 it out, build editing of a work's fields, or put the mat and the match inside it,
-the owner chose to leave it out until a work has a setting. Editing a work's fields was put on
+the owner chose to leave it out until a work has a setting. *(The work's first setting is its
+commentary, and *Edit…* is in the Work page's toolbar for it: `information-architecture.md`,
+the Work row.)* Editing a work's fields was put on
 the backlog as #396, which the owner closed on 2026-12-22 (`owner-rulings.md`), so the IA's rule
 against editing artwork metadata stands; `build-plan-ui-pass-work-artworks.md` builds the page
 without it.

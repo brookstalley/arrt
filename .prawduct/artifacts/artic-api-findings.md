@@ -463,6 +463,38 @@ Antonio Martorell      1 work  held, 0 of them Painting/Print/Drawing  (Graphic 
 applied to the same response that found the work — no per-result round trip, the
 same property the per-work search has.
 
+## A record no named person made
+
+**The museum records one two ways, measured 2026-12-23** (six requests by hand:
+three searches, one agent, two counts; live check 9/9).
+
+- **A culture it keeps as an agent is the record's maker.** Artwork 9090, *Jar in
+  the Form of a Phallus*, answers `artist_title: "Moche"` and `artist_display:
+  "Moche\nNorth coast, Peru"`, and agent 30183 is `agent_type_title: "Culture"`.
+  So the client reports `artist` "Moche" and no culture, and the catalogue's own
+  "Moche" matches it as any name does.
+- **A record naming no maker has `artist_title` null and prints a place or a
+  people where the maker goes**: "Japan" (artwork 111380), "India\nNagapattinam,
+  Tamil Nadu", "Central Ethiopia\nEastern and Southern Africa", "China". 12,135
+  public-domain records are of this kind. The first line is the attribution and
+  the lines after it are where within it. The search's `fields` and a browse's
+  `_source.includes` both ask for `artist_display`, and with no `artist_title` the
+  client reports the first line as the image's `culture` (source interface 1.10),
+  never as its `artist`.
+
+Phase 2 reads `artist` as a name, and scores an asked artist `CONFIDENT` when it
+is keyed equal to what the record puts in the maker's place, less a trailing
+"culture" on either side: "Moche culture" asked of the record naming "Moche" as
+its maker, or "Japan" asked of the makerless record that prints "Japan". A record
+that names a person reports no culture, whatever `artist_display` says.
+
+The unit tests read the two recorded hits
+(`arrt/tests/fixtures/artic/culture_as_maker_moche_9090.json`,
+`arrt/tests/fixtures/artic/makerless_japan_111380.json`), and
+`arrt/tests/live/test_artic_shapes_are_still_real.py` holds both shapes against
+the live API when run by hand. An earlier reading of this section took the Moche
+record for the second kind without asking the museum; the live check refused it.
+
 ## What this hands off
 
 | To | What |
@@ -473,6 +505,7 @@ same property the per-work search has.
 | Museum query | The title alone is sent; the artist would compete with it for the ten result places, and is applied by the comparison instead |
 | Phase-2 engine | One search request per work returns dimensions, rights and preview URL together |
 | `CandidateImage` | `estimated_width`/`estimated_height` from `thumbnail.width`/`height`; `rights_status` from `is_public_domain`; `acquisition_method = dezoomify`; `provider = artic` |
+| Phase-2 engine | A makerless record's attribution from the first line of `artist_display`, as `FoundImage.culture`, never `artist`; a culture kept as an agent arrives as `artist` |
 | Preview caching | `{iiif_url}/{image_id}/full/843,/0/default.jpg`, one GET, no size negotiation, no redirect followed |
 | Acquisition | Full resolution requires walking an 843-pixel region grid; the advertised `maxArea` is not honoured |
 | Client conventions | Send `AIC-User-Agent`; read the IIIF base from `config.iiif_url`; no rate-limit headers exist to read |

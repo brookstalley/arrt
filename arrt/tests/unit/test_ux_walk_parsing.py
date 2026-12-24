@@ -168,3 +168,23 @@ def test_a_server_that_ignores_sigterm_still_loses_its_scratch_library_and_says_
 
     assert server.signals == [signal.SIGTERM]
     assert not root.exists()
+
+
+def test_a_long_address_keeps_a_file_name_a_filesystem_takes_and_two_alike_keep_two():
+    """Queue narrowed to one failure's cause carries a sentence; the walk died writing its screenshot's name."""
+    sentence = "The work has no source to fetch its image from, or the one named is not the work's. " * 4
+    one = ux_walk.Address("queue", query=(("cause", sentence + "It is tried again after an hour."),))
+    other = ux_walk.Address("queue", query=(("cause", sentence + "It is tried again after a day."),))
+
+    assert len(one.slug) <= ux_walk.SLUG_CHARACTERS
+    assert len(f"{one.slug}__desktop-light.png".encode()) <= 255
+    assert one.slug.startswith("queue-cause-The-20work-20has-20no-20source")
+    assert one.slug != other.slug
+    assert one.slug == ux_walk.Address("queue", query=one.query).slug
+
+
+def test_a_short_address_is_named_by_its_own_words_alone():
+    assert (
+        ux_walk.Address("queue", query=(("cause", "The work has no source."),)).slug
+        == "queue-cause-The-20work-20has-20no-20source"
+    )

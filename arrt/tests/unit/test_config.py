@@ -7,6 +7,7 @@ happy path.
 """
 
 import os
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from arrt.config import (
     DEFAULT_PORT,
     DEFAULT_ROTATION_INTERVAL_SECONDS,
     DEFAULT_ROTATION_SHUFFLE,
+    DEFAULT_SEARCH_COST_USD,
     HERESAY_VARIABLES,
     ConfigError,
     HeresaySettings,
@@ -417,6 +419,43 @@ def test_the_thumbnail_cache_sits_inside_the_art_root(monkeypatch, tmp_path):
 # -- discovery: what it may do, and what it is priced at ------------------------
 
 
+#: Where the per-request search fee is recorded as measured, one line per measurement.
+OPENROUTER_FINDINGS = Path(__file__).resolve().parents[3] / ".prawduct" / "artifacts" / "openrouter-api-findings.md"
+_MEASURED_FEE = re.compile(r"\*\*The per-request fee on `(\w+)`, measured (\d{4}-\d{2}-\d{2}): \$(\d+(?:\.\d+)?)\.\*\*")
+
+
+def measured_search_fee(engine: str) -> Decimal:
+    """The newest per-request fee `openrouter-api-findings.md` records as measured on `engine`.
+
+    Read from the record rather than written here a second time, so a default
+    moved without a measurement behind it, or a measurement recorded without
+    the default following it, is a red test rather than two figures that agree
+    only by being edited together.
+    """
+    found = sorted(
+        (date, Decimal(fee))
+        for name, date, fee in _MEASURED_FEE.findall(OPENROUTER_FINDINGS.read_text(encoding="utf-8"))
+        if name == engine
+    )
+    assert found, f"openrouter-api-findings.md records no per-request fee measured on {engine!r}"
+    return found[-1][1]
+
+
+def test_the_shipped_search_price_is_the_fee_the_findings_record_for_the_pinned_engine():
+    """The default is the measured figure, not a figure of its own.
+
+    The price check that measures the fee is a paid probe run by hand, so the
+    constant can only follow a measurement through the record of it; this is
+    what makes the two move together.
+    """
+    from arrt.config import DEFAULT_DISCOVERY_SEARCH_ENGINE
+
+    assert Decimal(DEFAULT_SEARCH_COST_USD) == measured_search_fee(DEFAULT_DISCOVERY_SEARCH_ENGINE), (
+        f"DEFAULT_SEARCH_COST_USD is {DEFAULT_SEARCH_COST_USD}, and openrouter-api-findings.md records "
+        f"{measured_search_fee(DEFAULT_DISCOVERY_SEARCH_ENGINE)} as measured on {DEFAULT_DISCOVERY_SEARCH_ENGINE!r}"
+    )
+
+
 def test_the_shipped_discovery_defaults_reproduce_the_recorded_cost_analysis(monkeypatch, tmp_path):
     """The defaults are a derivation, not a preference, and this is where it is checked.
 
@@ -424,7 +463,7 @@ def test_the_shipped_discovery_defaults_reproduce_the_recorded_cost_analysis(mon
     If the shipped settings cannot reproduce them, one of the two is wrong and a
     curator is authorising against a number that describes nothing.
 
-    **Twice now the analysis has moved under a decision, and neither time was
+    **Three times now the analysis has moved under a decision, and no time was
     this assertion relaxed to fit.** The engine choice (2026-08-02) took a search
     request from $0.005 to $0.001, and the model-only component was untouched at
     eight cents — which is what made the fall attributable to search. Then phase 2
@@ -442,6 +481,9 @@ def test_the_shipped_discovery_defaults_reproduce_the_recorded_cost_analysis(mon
       the re-basing safe to do: correcting phase 1 while phase 2's consumption was
       unknown would have traded a visible overstatement for an invisible
       understatement of the run as a whole.
+
+    Then the pinned engine's fee was re-measured (2026-12-22) at $0.005, and the
+    search half went back up by five, with the model half untouched again.
 
     Computed here rather than compared against a copied total, so the assertion
     fails when the composition changes rather than tracking it.
@@ -465,24 +507,27 @@ def test_the_shipped_discovery_defaults_reproduce_the_recorded_cost_analysis(mon
     assert (
         discovery.phase1_search_allowance + typical_works * discovery.phase2_searches_per_work == 50
     ), "the fan-out cap is unchanged at 10 + 2/work; only its price went to zero"
-    assert search_spend == Decimal("0.010"), "ten requests at the pinned engine's $0.001"
+    assert search_spend == Decimal("0.050"), "ten requests at the pinned engine's $0.005"
     assert discovery.phase2_estimate_usd(typical_works) == Decimal(0), "museum APIs are free and phase 2 makes no model call"
-    assert run_total == Decimal("0.01336"), "a bounded run, an order of magnitude under the pre-measurement estimate"
+    assert run_total == Decimal("0.05336"), "a bounded run: a third of a cent of model call and five cents of search"
     # The model call alone: 8,000 in at $0.14/M and 8,000 out at $0.28/M.
     assert model_spend == Decimal("0.00336")
-    # The correction's whole point, stated as a relation rather than a number so
-    # it cannot be satisfied by a stale constant: a real run measured $0.0016, and
-    # a bound that far exceeds what it bounds is not informative. Ten-fold is
-    # generous headroom for an allowance a run uses one of.
-    assert run_total < 10 * Decimal("0.0016"), "the estimate is a usable bound rather than a twenty-fold overstatement"
+    # The bound's point, stated as a relation rather than a number so it cannot
+    # be satisfied by a stale constant: the default's real runs of 2026-12-22
+    # cost about $0.0060 each (`openrouter-api-findings.md` § What the discovery
+    # run found), and a bound that far exceeds what it bounds is not informative.
+    # Ten-fold is generous headroom for an allowance a run uses one of.
+    assert run_total < 10 * Decimal("0.0060"), "the estimate is a usable bound rather than a twenty-fold overstatement"
 
 
 def test_the_search_price_matches_the_engine_that_is_pinned(monkeypatch, tmp_path):
     """The two *shipped defaults* are one decision and must not drift apart.
 
-    Parallel bills $0.001 and the other back-ends $0.005, so shipping an engine
-    and a price that disagree would put a five-fold error into the only figure a
-    curator sees before authorising a run.
+    Each back-end bills its own fee, so shipping an engine and a price that
+    disagree would put a wrong figure into the only one a curator sees before
+    authorising a run. The pinned engine's fee is read from the record of its
+    newest measurement; the others' are as they were last measured, on
+    2026-08-02.
 
     **This cannot see a deployment, and saying so is the point.** The module's
     autouse `_clean_env` stubs `load_dotenv` and clears no `DISCOVERY_*` name, so
@@ -496,14 +541,14 @@ def test_the_search_price_matches_the_engine_that_is_pinned(monkeypatch, tmp_pat
 
     The mechanism for the deployment case is therefore **not a test**: startup
     logs the engine and the price on one line, so a mismatch is one journal read
-    rather than a silent five-fold error. Adding a boot-time refusal was
-    considered and not done — a household product that will not start because two
-    optional settings disagree fails harder than the error it is preventing.
+    rather than a silent error. Adding a boot-time refusal was considered and not
+    done — a household product that will not start because two optional settings
+    disagree fails harder than the error it is preventing.
     """
     monkeypatch.setenv("ART_ROOT", str(tmp_path))
     settings = Settings.from_env()
 
-    prices = {"parallel": Decimal("0.001"), "exa": Decimal("0.005"), "perplexity": Decimal("0.005")}
+    prices = {"parallel": measured_search_fee("parallel"), "exa": Decimal("0.005"), "perplexity": Decimal("0.005")}
     expected = prices.get(settings.discovery_search_engine)
 
     assert expected is not None, (

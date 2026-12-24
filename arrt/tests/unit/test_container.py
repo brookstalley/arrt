@@ -30,6 +30,8 @@ class _TopicSweepSpy:
     """A topic sweep with a registry, counting passes; waits briefly between them rather than a day."""
 
     configured = True
+    #: What the real sweep sleeps between passes; the loop reads it for System › Tasks.
+    interval_seconds = 86400.0
 
     def __init__(self) -> None:
         self.passes = 0

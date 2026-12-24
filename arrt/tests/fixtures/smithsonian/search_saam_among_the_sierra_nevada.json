@@ -1,0 +1,255 @@
+{
+  "status": 200,
+  "responseCode": 1,
+  "response": {
+    "rows": [
+      {
+        "id": "ld1-1643381040022-1643381041565-0",
+        "title": "Among the Sierra Nevada, California",
+        "unitCode": "SAAM",
+        "type": "edanmdm",
+        "url": "edanmdm:saam_1977.107.1",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "1868"
+              }
+            ],
+            "name": [
+              {
+                "label": "Artist",
+                "content": "Albert Bierstadt, born Solingen, Germany 1830-died New York City 1902"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Gallery Label",
+                "content": "Albert Bierstadt's beautifully crafted paintings played to a hot market in the 1860s for spectacular views of the nation's frontiers. Bierstadt was an immigrant and hardworking entrepreneur who had grown rich pairing his skill as a painter with a talent for self-promotion. He unveiled his canvases as theatrical events, selling tickets and planting news stories—strategies that one critic described as the \"vast machinery of advertisement and puffery.\" A Bierstadt canvas was elaborately framed, installed in a darkened room, and hidden behind luxurious drapes. At the appointed time, the work was revealed to thunderous applause."
+              },
+              {
+                "label": "Gallery Label",
+                "content": "This painting was made in London and toured through Europe to St. Petersburg, fueling Europeans' interest in emigration. Buoyed by glowing reviews, Bierstadt then offered the painting to American audiences who could take pride in an American artist's skill and in the natural splendors of their young nation."
+              },
+              {
+                "label": "Gallery Label",
+                "content": "Exhibition Label, Smithsonian American Art Museum, 2006"
+              },
+              {
+                "label": "Publication Label",
+                "content": "Albert Bierstadt's beautifully crafted paintings played to a market eager, in the 1860s, for spectacular views of the nation's frontier. Bierstadt painted Among the Sierra Nevada, California in his Rome studio. He then showed the canvas in Berlin and London before shipping it to the United States. Works such as this fueled the image of America as a promised land just when Europeans were immigrating to this country in great numbers."
+              },
+              {
+                "label": "Publication Label",
+                "content": "Smithsonian American Art Museum: Commemorative Guide. Nashville, TN: Beckon Books, 2015."
+              }
+            ],
+            "topic": [
+              {
+                "label": "Topic",
+                "content": "Landscape\\California"
+              },
+              {
+                "label": "Topic",
+                "content": "Animal\\bird\\duck"
+              },
+              {
+                "label": "Topic",
+                "content": "Landscape\\lake"
+              },
+              {
+                "label": "Topic",
+                "content": "Animal\\deer"
+              },
+              {
+                "label": "Topic",
+                "content": "Landscape\\waterfall"
+              },
+              {
+                "label": "Topic",
+                "content": "Landscape\\mountain\\Sierra Nevada Mountains"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Smithsonian American Art Museum Collection"
+              },
+              {
+                "label": "Department",
+                "content": "Painting and Sculpture"
+              },
+              {
+                "label": "On View",
+                "content": "Smithsonian American Art Museum, 2nd Floor, East Wing"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Smithsonian American Art Museum, Bequest of Helen Huntington Hull, granddaughter of William Brown Dinsmore, who acquired the painting in 1873 for \"The Locusts,\" the family estate in Dutchess County, New York"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Smithsonian American Art Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Object number",
+                "content": "1977.107.1"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "Painting"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "oil on canvas"
+              },
+              {
+                "label": "Dimensions",
+                "content": "overall: 72 x 120 1/8 in. (183 x 305 cm) frame: 96 1/4 x 144 3/8 x 7 1/4 in. (244.5 x 366.7 x 18.4 cm)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1860s"
+            ],
+            "name": [
+              "Bierstadt, Albert"
+            ],
+            "place": [
+              "California"
+            ],
+            "topic": [
+              "Mountains",
+              "Landscapes",
+              "Animals",
+              "Waterfalls",
+              "Lakes",
+              "Birds",
+              "Sierra Nevada Mountains",
+              "Ducks"
+            ],
+            "exhibition": [
+              {
+                "building": "SAAM"
+              }
+            ],
+            "usage_flag": [
+              "permcoll"
+            ],
+            "geoLocation": [
+              {
+                "L1": {
+                  "type": "Continent",
+                  "content": "North America"
+                },
+                "L2": {
+                  "type": "Country",
+                  "content": "United States"
+                },
+                "L3": {
+                  "type": "State",
+                  "content": "California"
+                }
+              }
+            ],
+            "object_type": [
+              "Paintings"
+            ],
+            "onPhysicalExhibit": [
+              "Yes"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/vk7498df029-5f85-45cd-8d0b-e64e9067f772",
+            "title": {
+              "label": "Title",
+              "content": "Among the Sierra Nevada, California"
+            },
+            "record_ID": "saam_1977.107.1",
+            "unit_code": "SAAM",
+            "title_sort": "AMONG THE SIERRA NEVADA, CALIFORNIA",
+            "data_source": "Smithsonian American Art Museum",
+            "record_link": "https://americanart.si.edu/collections/search/artwork/?id=2059",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:SAAM-1977.107.1_2",
+                  "guid": "http://n2t.net/ark:/65665/bj9471a9484-ff9b-4514-b687-75bed7fd4995",
+                  "type": "Images",
+                  "idsId": "SAAM-1977.107.1_2",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 10240,
+                  "height": 6142,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=SAAM-1977.107.1_2",
+                  "maxsize": 3000,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=SAAM-1977.107.1_2",
+                  "altTextAccessibility": "",
+                  "extDescrAccessibility": "",
+                  "resources": [
+                    {
+                      "label": "High-resolution TIFF",
+                      "url": "https://ids.si.edu/ids/download?id=SAAM-1977.107.1_2.tif",
+                      "width": 3000,
+                      "height": 1799,
+                      "dimensions": "3000x1799"
+                    },
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=SAAM-1977.107.1_2.jpg",
+                      "width": 3000,
+                      "height": 1799,
+                      "dimensions": "3000x1799"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=SAAM-1977.107.1_2_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=SAAM-1977.107.1_2_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 1
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "e61f94699d7ed91dc3c209cad1bbf40e3361bcab",
+        "docSignature": "82d081e34b91b851cb166592540ac338",
+        "timestamp": "1663786514",
+        "lastTimeUpdated": "1794050485",
+        "version": "1794047345"
+      }
+    ],
+    "facets": {},
+    "rowCount": 1,
+    "message": "content found"
+  }
+}

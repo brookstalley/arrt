@@ -59,8 +59,9 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Final, Protocol
 
-from arrt import atomic
+from arrt import atomic, periodic
 from arrt import clock as ambient
+from arrt.counting import counted
 from arrt.library.acquisition.dezoomify import TileCacheSweep
 from arrt.library.acquisition.master import MASTER_RULE
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR, below_the_floor
@@ -294,6 +295,9 @@ NOT_ASKED_RECHECK_SECONDS: Final[float] = 300.0
 #: What the queue's thread is called, in `journalctl` and in a stack dump, and
 #: what a test looks for to say it was or was not started.
 ACQUISITION_QUEUE_THREAD_NAME: Final[str] = "acquisition-queue"
+
+#: The queue's key on the task board.
+ACQUISITION_QUEUE_TASK: Final[str] = "acquisition_queue"
 
 #: How long a shutdown waits for the work in hand. A tiled fetch can run for
 #: half an hour, so this does not wait for one: the thread is a daemon, and the
@@ -1501,72 +1505,97 @@ def _state(
 
 
 def run_acquisition_queue(
-    queue: AcquisitionQueue, *, stop: threading.Event, after_pass: Callable[[], None] = lambda: None
+    queue: AcquisitionQueue,
+    *,
+    stop: threading.Event,
+    after_pass: Callable[[], None] = lambda: None,
+    board: periodic.Board | None = None,
 ) -> None:
     """Run a pass at once, then whenever nudged or something falls due, until `stop` is set.
 
     `after_pass` is called once per completed pass: the seam a test counts passes by.
     """
-    while not stop.is_set():
-        try:
-            queue.run(stop=stop)
-        except (
-            Exception
-        ) as exc:  # prawduct:allow prawduct/broad-except -- a background loop that dies stops every fetch, silently
-            log.exception(
-                "an acquisition queue pass failed; it pauses and tries again", extra={"event": "acquisition.queue_error"}
-            )
-            queue.note_error(exc)
-        # After the pass, on this thread, so no fetch writes tiles while they are
-        # judged. Its own catch: a sweep that fails costs disk, not fetches, so
-        # it is logged and the queue goes on unpaused.
-        if not stop.is_set():
-            try:
-                queue.sweep_tile_cache()
-            except (
-                Exception
-            ):  # prawduct:allow prawduct/broad-except -- a sweep that raised would end the loop, and every fetch with it
-                log.exception(
-                    "the tile cache could not be swept; it is swept again after the next pass",
-                    extra={"event": "acquisition.tile_cache_sweep_failed"},
-                )
-        after_pass()
-        # Its own catch, because waiting reads the store too (when is the next
-        # retry due?), and a read that fails here would otherwise end the thread
-        # with no line in the journal while every accepted work read "queued".
-        # A pause is the answer, as for a failed pass: a paused queue's wait
-        # reads nothing, so a broken store cannot spin the loop.
-        try:
-            queue.wait_for_work()
-        except (
-            Exception
-        ) as exc:  # prawduct:allow prawduct/broad-except -- a background loop that dies stops every fetch, silently
-            log.exception(
-                "the acquisition queue could not wait for its next work; it pauses and tries again",
-                extra={"event": "acquisition.queue_error"},
-            )
-            queue.note_error(exc)
+    periodic.run(_job(queue), stop=stop, after_pass=after_pass, board=board)
 
 
-def start_acquisition_queue(queue: AcquisitionQueue) -> Callable[[], None]:
-    """Run the queue on a daemon thread, returning the call that stops it."""
-    stop = threading.Event()
-    thread = threading.Thread(
-        target=run_acquisition_queue, args=(queue,), kwargs={"stop": stop}, name=ACQUISITION_QUEUE_THREAD_NAME, daemon=True
+def start_acquisition_queue(queue: AcquisitionQueue, *, board: periodic.Board | None = None) -> Callable[[], None]:
+    """Run the queue on a daemon thread, returning the call that stops it. The loop is `arrt.periodic`'s."""
+    return periodic.start(_job(queue), board=board)
+
+
+def _job(queue: AcquisitionQueue) -> periodic.Job:
+    return periodic.Job(
+        task=ACQUISITION_QUEUE_TASK,
+        title="Fetching images",
+        schedule="When a work is accepted or a failed fetch falls due, and at least once a day",
+        thread_name=ACQUISITION_QUEUE_THREAD_NAME,
+        run_pass=lambda stop: _queue_pass(queue, stop),
+        interval_seconds=IDLE_SECONDS,
+        wait=lambda: _wait_for_work(queue),
+        wake=queue.nudge,
+        failed_event="acquisition.queue_error",
+        failed_message="an acquisition queue pass failed; it pauses and tries again",
+        on_failure=queue.note_error,
+        wedged_event="acquisition.queue_wedged",
+        wedged_message="the acquisition queue did not stop when asked; a fetch is still running and is abandoned",
+        join_seconds=_SHUTDOWN_JOIN_SECONDS,
     )
-    thread.start()
 
-    def halt() -> None:
-        stop.set()
-        queue.nudge()
-        thread.join(timeout=_SHUTDOWN_JOIN_SECONDS)
-        if thread.is_alive():
-            log.warning(
-                "the acquisition queue did not stop when asked; a fetch is still running and is abandoned",
-                extra={"event": "acquisition.queue_wedged", "waited_seconds": _SHUTDOWN_JOIN_SECONDS},
+
+def _queue_pass(queue: AcquisitionQueue, stop: threading.Event) -> str:
+    """Work through what is due, then sweep the tile cache; what the pass did, in words.
+
+    A pass that raises pauses the queue (`note_error`), so a broken store cannot
+    spin the loop, and is logged here with its traceback; the sweep still runs,
+    and the pass raises `periodic.Logged` so it is not logged again.
+    """
+    failure: Exception | None = None
+    try:
+        result = queue.run(stop=stop)
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- a background loop that dies stops every fetch, silently
+        log.exception("an acquisition queue pass failed; it pauses and tries again", extra={"event": "acquisition.queue_error"})
+        queue.note_error(exc)
+        failure = exc
+    # After the pass, on this thread, so no fetch writes tiles while they are
+    # judged. Its own catch: a sweep that fails costs disk, not fetches, so
+    # it is logged and the queue goes on unpaused.
+    if not stop.is_set():
+        try:
+            queue.sweep_tile_cache()
+        except Exception:  # prawduct:allow prawduct/broad-except -- a sweep that raised would end the loop, and every fetch
+            log.exception(
+                "the tile cache could not be swept; it is swept again after the next pass",
+                extra={"event": "acquisition.tile_cache_sweep_failed"},
             )
+    if failure is not None:
+        raise periodic.Logged(f"raised {type(failure).__name__}: {failure}; the queue pauses")
+    return _pass_words(result)
 
-    return halt
+
+def _pass_words(result: QueuePassResult) -> str:
+    said = f"{counted(result.due, 'work')} due: {result.acquired} acquired, {result.failed} failed, {result.gave_up} given up"
+    if result.paused is not None:
+        return f"{said}; paused ({result.paused.condition}: {result.paused.detail})"
+    return said
+
+
+def _wait_for_work(queue: AcquisitionQueue) -> None:
+    """Wait for the next work, pausing on a failure rather than ending the loop.
+
+    Its own catch, because waiting reads the store too (when is the next retry
+    due?), and a read that fails here would otherwise end the thread with no
+    line in the journal while every accepted work read "queued". A pause is the
+    answer, as for a failed pass: a paused queue's wait reads nothing, so a
+    broken store cannot spin the loop.
+    """
+    try:
+        queue.wait_for_work()
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- a background loop that dies stops every fetch, silently
+        log.exception(
+            "the acquisition queue could not wait for its next work; it pauses and tries again",
+            extra={"event": "acquisition.queue_error"},
+        )
+        queue.note_error(exc)
 
 
 __all__ = [

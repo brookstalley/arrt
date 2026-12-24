@@ -98,7 +98,9 @@ from arrt.programming.display import DisplayService, DisplaySettings
 
 if TYPE_CHECKING:
     # Named only for the fixtures' types; the fixtures import what they run, so
-    # a test that never asks for them does not depend on Heresay's modules.
+    # a test that never asks for them does not depend on Heresay's modules or the
+    # mat engine's.
+    from arrt.library.acquisition.mat import MatEngine
     from arrt.library.heresay.sender import SenderStatus
     from arrt.library.services.spend import SpendService
     from arrt.persistence.heresay_outbox import Outbox
@@ -593,6 +595,7 @@ def services(
     shared_ids: Callable[[], str],
     heresay_outbox: Outbox | None,
     heresay_sending: Callable[[], SenderStatus],
+    mat_engine: MatEngine | None,
 ) -> Services:
     """Every service, wired the way the entry point wires them, over the one clock and id source (`shared_clock`)."""
     return Services.bind(
@@ -626,9 +629,20 @@ def services(
         monthly_budget_usd=settings.monthly_budget_usd,
         heresay=heresay_outbox,
         heresay_sending=heresay_sending,
+        mat_engine=mat_engine,
         now=shared_clock,
         mint_id=shared_ids,
     )
+
+
+@pytest.fixture
+def mat_engine() -> MatEngine | None:
+    """No mat engine, as most tests have: the container's keyless one, which never asks a model.
+
+    A module about asking the vision model overrides this with the real engine
+    over a client whose socket is `httpx.MockTransport`, so nothing is sent.
+    """
+    return None
 
 
 @pytest.fixture

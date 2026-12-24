@@ -17,7 +17,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from pathlib import Path
 from typing import Any
 
 from arrt import observations
@@ -865,6 +864,13 @@ class Wall:
     #: The widest shape this wall shows, as width over height, or None for no
     #: limit. A portrait wall showing "nothing wider than 1:1" holds 1.0 here.
     max_aspect_ratio: float | None = None
+    #: The wall's dark hours, each `HH:MM` in the household's local time
+    #: (`TIME_ZONE`), or both None for a wall lit all day. Both or neither, and
+    #: never equal; a start after its end crosses midnight. The curator's choice
+    #: for the room, like its pace: its feed leaves each night's span with no
+    #: slot (`programming/schedule.py`, `DarkHours`).
+    dark_from: str | None = None
+    dark_until: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -886,6 +892,24 @@ class ThemeAssignment:
     wall_id: str
     theme_id: str
     assigned_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class AskedWork:
+    """The work a curator last asked for by name on a wall (*Show now*).
+
+    A dark wall opens on it though the theme does not hold it, and the wall's
+    feed cannot say so: it names a work taken out of the theme while the theme
+    hung nowhere in the same way, and that one must not open the wall. So the
+    asking is a record of its own, one a wall. By itself it says nothing about
+    what the wall shows: it is read against the feed, and counts only for a work
+    the feed still has to come (`FeedPublisher._asked_for`), so it needs no
+    clearing once shown. `work_id` is an opaque reference, as everywhere
+    Programming names a work.
+    """
+
+    wall_id: str
+    work_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -1087,31 +1111,21 @@ class ArtworkPage:
 
 
 @dataclass(frozen=True, slots=True)
-class BackupReading:
+class BackupReading(observations.Observation):
     """When the catalogue was last backed up, stated as an observation.
 
-    `absent` and `unreadable` are different answers, as they are for the
-    heartbeat: nothing has ever run is the normal state of a deployment whose
-    backup is not yet scheduled, and a receipt that will not parse is a fault.
+    An `Observation`, whose `absent` and `problem` are different answers, as
+    they are for the heartbeat: nothing has ever run is the normal state of a
+    deployment whose backup is not yet scheduled, and a receipt that will not
+    parse is a fault. Its `contents` are handed through untouched past
+    `completed_at`: where the copy went, and how large it was, are the job's to
+    record and the panel's to show.
     """
 
-    path: Path
-    #: None when no receipt exists at all.
-    completed_at: datetime | None
-    #: How long ago the backup finished, in seconds. None when there is nothing
-    #: to age.
-    age_seconds: float | None
-    #: The receipt as the backup job wrote it, or None if absent or unreadable.
-    #: Handed through untouched past `completed_at`: where the copy went, and how
-    #: large it was, are the job's to record and the panel's to show.
-    contents: dict[str, Any] | None
-    #: Set when a receipt is present but could not be read.
-    problem: str | None
-
     @property
-    def absent(self) -> bool:
-        """True when no backup has ever recorded itself here."""
-        return self.contents is None and self.problem is None
+    def completed_at(self) -> datetime | None:
+        """When the backup finished, the instant the reading is aged from; None when there is nothing to age."""
+        return self.at
 
     def describe(self) -> str:
         """One sentence stating what was observed, never a verdict about it.

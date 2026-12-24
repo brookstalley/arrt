@@ -1,4 +1,4 @@
-"""The routes for walls: create, rename, delete, assign, mat and playback, labels, selections and the step to the next work."""
+"""The routes for walls: create, rename, delete, assign, mat, playback and dark hours, labels, selections and the next work."""
 
 from typing import Any
 
@@ -9,6 +9,7 @@ from arrt.http.models import (
     AssignDisplay,
     AssignWall,
     CreateWall,
+    DarkHoursOut,
     HangSelection,
     LabelAssignmentOut,
     LastShownOut,
@@ -17,6 +18,7 @@ from arrt.http.models import (
     NotAgainOut,
     NotAgainRequest,
     ScreenSizeOut,
+    SetDarkHours,
     SetMatMode,
     SetPlayback,
     UpcomingOut,
@@ -128,6 +130,18 @@ def set_playback(request: Request, wall_id: str, body: SetPlayback) -> WallOut:
         wall_id,
         **{field: getattr(body, field) if field in sent else UNSET for field in SetPlayback.model_fields},
     )
+    return _one_wall(services, wall_id)
+
+
+@router.put("/walls/{wall_id}/dark-hours")
+def set_dark_hours(request: Request, wall_id: str, body: SetDarkHours) -> WallOut:
+    """Give the wall daily dark hours, local `HH:MM` to `HH:MM`, or with both null light it all day (`SetDarkHours`).
+
+    Read-back-after-mutate, for the reason `clear_wall` gives. The wall's feed is
+    republished at once, leaving each night's span with no slot.
+    """
+    services = services_of(request)
+    services.display.set_dark_hours(wall_id, dark_from=body.dark_from, dark_until=body.dark_until)
     return _one_wall(services, wall_id)
 
 
@@ -268,6 +282,20 @@ def _wall(services: Services, view: WallView, now: WallsNow) -> WallOut:
         upcoming=[UpcomingOut(work_id=slot.work_id, starts_at=slot.start.isoformat()) for slot in view.upcoming],
         waiting_for=wall_wait_out(now.waiting.get(view.wall.id)),
         report_problem=now.report_problems.get(view.wall.id),
+        dark_hours=_dark_hours_out(services, view.wall),
+        dark_by_schedule_until=None if view.dark_until is None else view.dark_until.isoformat(),
+    )
+
+
+def _dark_hours_out(services: Services, wall: Wall) -> DarkHoursOut | None:
+    reading = services.display.dark_hours_of(wall)
+    if reading is None:
+        return None
+    return DarkHoursOut(
+        dark_from=reading.dark_from,
+        dark_until=reading.dark_until,
+        time_zone=reading.time_zone,
+        not_applied=reading.not_applied,
     )
 
 

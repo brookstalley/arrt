@@ -30,19 +30,24 @@ remembered to do it.
 
 import logging
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import Enum, StrEnum
 from pathlib import Path
 from typing import Final, Protocol
 
+from arrt.defaults import DEFAULT_MAT_CANDIDATES_ESTIMATE_USD
 from arrt.library.acquisition.color import ColorError, format_hex, parse_hex
 from arrt.library.acquisition.master import MASTER_RULE, MASTERS_DIRNAME, make_master, master_path
 from arrt.library.acquisition.mat import (
+    MAT_CANDIDATES_ASKED,
     MAT_LIGHTNESS_FLOOR,
     MAT_PRESETS,
+    MatCandidate,
+    MatCandidates,
     MatChoice,
     MatEngine,
     MatPreset,
@@ -50,8 +55,9 @@ from arrt.library.acquisition.mat import (
     derive,
 )
 from arrt.library.acquisition.palette import PALETTE_RULE, palette_of
-from arrt.library.services.catalogue import CatalogueService, FacetClaim
+from arrt.library.services.catalogue import CatalogueService, FacetClaim, machine_now, new_id
 from arrt.library.services.quality import PRESENTATION_MASTER_LONG_EDGE_PX
+from arrt.library.services.spending import CostTier, cost_tier
 from arrt.persistence.discovery_records import CostStatus, SpendCategory
 from arrt.persistence.records import FacetDerivation, MatColor, MatMethod, RenditionKind, VocabularyKind
 from arrt.services.errors import ServiceError
@@ -94,7 +100,7 @@ class PreparationResult:
 
 
 class MatWay(StrEnum):
-    """How a mat is asked for: the four ways the one mat act takes (`PreparationService.set_work_mat`)."""
+    """How a mat is asked for: the five ways the one mat act takes (`PreparationService.set_work_mat`)."""
 
     #: One of the one-press mats (`MAT_PRESETS`), by its key. Free.
     PRESET = "preset"
@@ -104,6 +110,9 @@ class MatWay(StrEnum):
     DERIVED = "derived"
     #: The vision model's choice. The one way that spends.
     MODEL = "model"
+    #: One of the colours an offer of three holds (`offer_mat_candidates`), by
+    #: the offer's id and the colour's index. Free: the offer paid.
+    OFFERED = "offered"
 
 
 #: What asking for a mat more than one way at once is refused with, on every surface.
@@ -111,6 +120,27 @@ MORE_THAN_ONE_MAT: Final[str] = "Choose the mat one way, not both: a colour, a p
 
 #: What asking for no mat is refused with, where naming none asks for nothing (the browser's control).
 NO_MAT_NAMED: Final[str] = "Choose the mat: a colour, a preset, or the colour derived from the picture."
+
+#: What a pick from an offer is refused with when it names only half of what it picks.
+OFFER_NEEDS_BOTH: Final[str] = "Pick from an offer of mat colours with both its offer_id and the index of the colour chosen."
+
+#: What asking for three colours is refused with on a server with no vision model,
+#: before anything is asked or spent.
+NO_VISION_MODEL: Final[str] = (
+    "Asking for three mat colours needs an OpenRouter key, which the person who runs this server adds; "
+    "until then the presets and the colour from the picture are offered."
+)
+
+#: How long an offer of three is kept for a pick. Long enough to look at each on
+#: the picture and decide; held in memory, so a restart loses it, and asking
+#: again is a new paid call.
+MAT_OFFER_KEPT_FOR: Final[timedelta] = timedelta(minutes=30)
+
+#: The most offers kept at once, the oldest let go first. **What bounds the
+#: table**: each offer is a paid call a person pressed for, and expired ones are
+#: let go as each new one is made, so it holds what was asked in half an hour;
+#: this cap holds it if something asks in a loop.
+MAX_KEPT_MAT_OFFERS: Final[int] = 64
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,8 +153,10 @@ class MatRequest:
     """
 
     way: MatWay
-    #: The preset's key or the colour's hex triplet; None for the derived mat and the model's.
+    #: The preset's key, the colour's hex triplet, or the offer's id; None for the derived mat and the model's.
     value: str | None = None
+    #: Which of an offer's colours, by its index; None for every other way.
+    index: int | None = None
 
     @classmethod
     def named(
@@ -133,6 +165,8 @@ class MatRequest:
         hex_rgb: str | None = None,
         preset: str | None = None,
         derived: bool = False,
+        offer_id: str | None = None,
+        index: int | None = None,
         otherwise: MatRequest | None = None,
     ) -> MatRequest:
         """The one mat a caller named, or `otherwise` when it named none.
@@ -144,11 +178,16 @@ class MatRequest:
         reach it. A value is named when it is given at all, an empty one
         included, so an empty colour is refused as a colour and never read as
         a request for the model.
+
+        A pick from an offer is named by its `offer_id` and `index`; naming
+        either names the pick, so half of one is refused as a pick
+        (`OFFER_NEEDS_BOTH`), never read as asking the model.
         """
         asked = [
             *([cls(MatWay.COLOUR, hex_rgb)] if hex_rgb is not None else []),
             *([cls(MatWay.PRESET, preset)] if preset is not None else []),
             *([cls(MatWay.DERIVED)] if derived else []),
+            *([cls(MatWay.OFFERED, offer_id, index)] if offer_id is not None or index is not None else []),
         ]
         if len(asked) > 1:
             raise ServiceError(MORE_THAN_ONE_MAT)
@@ -157,6 +196,45 @@ class MatRequest:
         if otherwise is None:
             raise ServiceError(NO_MAT_NAMED)
         return otherwise
+
+
+@dataclass(frozen=True, slots=True)
+class MatCandidatesEstimate:
+    """What *Ask for three…* is expected to cost, said before it is pressed, and whether it can be pressed.
+
+    The figure is a configured bound (`PreparationSettings.mat_candidates_estimate_usd`),
+    shown as its tier, as phase 1's is. Display only: nothing refuses by it.
+    """
+
+    cost_usd: Decimal
+    basis: str
+    #: Whether a vision model is configured and the work has a picture to show it.
+    available: bool
+    #: Why it cannot be asked, when it cannot; None when it can.
+    note: str | None = None
+
+    @property
+    def tier(self) -> CostTier:
+        return cost_tier(self.cost_usd)
+
+
+@dataclass(frozen=True, slots=True)
+class OfferedMats:
+    """Colours the vision model offered for one work, kept under an id until one is picked or the offer expires.
+
+    **The server keeps it so a pick cannot forge it.** A pick names the offer
+    and an index; the colour, its reason and the model recorded are read from
+    here, never from what the pick sends.
+    """
+
+    offer_id: str
+    artwork_id: str
+    candidates: tuple[MatCandidate, ...]
+    model_id: str | None
+    #: What the call cost, recorded in the ledger when the offer was made.
+    cost_usd: Decimal
+    made_at: datetime
+    expires_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +247,8 @@ class MatOffer:
     #: What the derived mat would be, worked out and not recorded; None when the
     #: work has no readable original to derive it from.
     derived_hex_rgb: str | None
+    #: What asking for three colours would cost, and whether it can be asked.
+    candidates_estimate: MatCandidatesEstimate
 
 
 #: Naming no mat over MCP: ask the vision model, which spends.
@@ -180,6 +260,9 @@ class PreparationSettings:
     """Where preparation writes. A master names no geometry, so this is the root and nothing else."""
 
     art_root: Path
+    #: What *Ask for three…* is shown to cost: a bound, not a typical figure
+    #: (`DEFAULT_MAT_CANDIDATES_ESTIMATE_USD`, `MAT_CANDIDATES_ESTIMATE_USD`).
+    mat_candidates_estimate_usd: Decimal = field(default=Decimal(DEFAULT_MAT_CANDIDATES_ESTIMATE_USD))
 
     @property
     def masters_path(self) -> Path:
@@ -211,7 +294,14 @@ class PreparationService:
     """Give a work a presentation master and a mat colour."""
 
     def __init__(
-        self, catalogue: CatalogueService, mat_engine: MatEngine, settings: PreparationSettings, *, spend: SpendLedger
+        self,
+        catalogue: CatalogueService,
+        mat_engine: MatEngine,
+        settings: PreparationSettings,
+        *,
+        spend: SpendLedger,
+        now: Callable[[], datetime] = machine_now,
+        mint_id: Callable[[], str] = new_id,
     ) -> None:
         self._catalogue = catalogue
         self._mat = mat_engine
@@ -228,6 +318,14 @@ class PreparationService:
         #: The same, for recording a work's mat (`_deciding_the_mat`): held only
         #: around a read and a write, never across a call to the model.
         self._deciding: dict[str, tuple[threading.Lock, int]] = {}
+        #: The offers of three waiting for a pick, by id, oldest first
+        #: (`MAX_KEPT_MAT_OFFERS`), and the lock that guards them. In memory by
+        #: design: a restart costs a re-ask, and the catalogue gains no table.
+        self._offers: dict[str, OfferedMats] = {}
+        self._offers_guard = threading.Lock()
+        #: The clock an offer's expiry is read by, and the source of its id.
+        self._now = now
+        self._mint_id = mint_id
 
     @contextmanager
     def _one_at_a_time(self, artwork_id: str) -> Iterator[None]:
@@ -351,6 +449,8 @@ class PreparationService:
                 return self.derive_mat(artwork_id)
             case MatWay.MODEL:
                 return self.choose_mat(artwork_id)
+            case MatWay.OFFERED:
+                return self.take_offered_mat(artwork_id, request.value, request.index)
 
     def choose_mat(self, artwork_id: str) -> PreparationResult:
         """Ask the vision model for this work's mat colour again.
@@ -439,7 +539,179 @@ class PreparationService:
                 extra={"event": "mat.derivation_unavailable", "artwork_id": artwork_id},
             )
             derived = None
-        return MatOffer(current=current, presets=MAT_PRESETS, derived_hex_rgb=derived)
+        return MatOffer(
+            current=current,
+            presets=MAT_PRESETS,
+            derived_hex_rgb=derived,
+            candidates_estimate=self._candidates_estimate(derivable=derived is not None),
+        )
+
+    def mat_candidates_estimate(self, artwork_id: str) -> MatCandidatesEstimate:
+        """What *Ask for three…* would cost for this work, and whether it can be asked, asking nothing and spending nothing.
+
+        Refused for a work the Library does not hold (`NotFound`). Whether the
+        work has a picture is judged as asking would judge it, by its original
+        on disk, without decoding it.
+        """
+        self._catalogue.get_artwork(artwork_id)
+        try:
+            self._source_for_a_mat(artwork_id)
+        except ServiceError:
+            return self._candidates_estimate(derivable=False)
+        return self._candidates_estimate(derivable=True)
+
+    def _candidates_estimate(self, *, derivable: bool) -> MatCandidatesEstimate:
+        """What asking for three colours would cost, and why it cannot be asked when it cannot."""
+        cost = self._settings.mat_candidates_estimate_usd
+        basis = (
+            f"One call to the vision model, which offers up to {MAT_CANDIDATES_ASKED} colours to preview on the picture; "
+            "the most it may cost, not a typical figure. Nothing is recorded until one is picked."
+        )
+        if self._mat.model_id is None:
+            return MatCandidatesEstimate(cost_usd=cost, basis=basis, available=False, note=NO_VISION_MODEL)
+        if not derivable:
+            return MatCandidatesEstimate(
+                cost_usd=cost,
+                basis=basis,
+                available=False,
+                note="This work has no picture the vision model could be shown, so no colours can be asked for.",
+            )
+        return MatCandidatesEstimate(cost_usd=cost, basis=basis, available=True)
+
+    def offer_mat_candidates(self, artwork_id: str) -> OfferedMats:
+        """Ask the vision model for up to three colours for this work, record what it cost, and keep them for a pick.
+
+        **Spends, and records nothing but the spend.** No mat is recorded; the
+        offer is kept under its id for `MAT_OFFER_KEPT_FOR`, and a pick
+        (`take_offered_mat`) records the one chosen. Refused before anything
+        is asked or spent for a work the Library does not hold (`NotFound`),
+        on a server with no vision model (`NO_VISION_MODEL`), and for a work
+        with no picture on disk.
+
+        **The spend is recorded before anything else is decided**, as a mat
+        choice's is: a call that answered is a row at what it cost, even when
+        nothing in the answer could be offered, and a call sent that never said
+        what it cost is a row at $0 with its cost unknown, counted rather than
+        dropped. A call that never reached the model cost nothing and records
+        nothing. With nothing to offer, the act is refused saying why, after
+        its cost is recorded.
+        """
+        self._catalogue.get_artwork(artwork_id)
+        if self._mat.model_id is None:
+            raise ServiceError(NO_VISION_MODEL)
+        asked = self._mat.offer(self._source_for_a_mat(artwork_id))
+        self._record_candidates_spend(artwork_id, asked)
+        if not asked.candidates:
+            billed = (
+                " The call was billed, and its cost is recorded."
+                if asked.answered or asked.unknown_cost_calls
+                else " Nothing was spent."
+            )
+            raise ServiceError(
+                f"The vision model offered no colour that could be used: {asked.problem}.{billed} " "Asking again is a new call."
+            )
+        made_at = self._now()
+        offer = OfferedMats(
+            offer_id=self._mint_id(),
+            artwork_id=artwork_id,
+            candidates=asked.candidates,
+            model_id=asked.model_id,
+            cost_usd=asked.cost_usd,
+            made_at=made_at,
+            expires_at=made_at + MAT_OFFER_KEPT_FOR,
+        )
+        with self._offers_guard:
+            for kept_id in [kept_id for kept_id, kept in self._offers.items() if kept.expires_at <= made_at]:
+                del self._offers[kept_id]
+            while len(self._offers) >= MAX_KEPT_MAT_OFFERS:
+                del self._offers[next(iter(self._offers))]
+            self._offers[offer.offer_id] = offer
+        return offer
+
+    def take_offered_mat(self, artwork_id: str, offer_id: str | None, index: int | None) -> PreparationResult:
+        """Record one of an offer's colours as the work's mat, as the vision model's choice.
+
+        **Provenance comes from the kept offer, never from the pick**: the
+        colour, its reason and the model are the offer's, so `vision_model` on a
+        mat always names a colour the model offered for this work. A candidate
+        lifted to the floor says so in its recorded reason. Free: the offer's
+        call was recorded when it was made. Refused, naming why, for half a
+        pick, an offer this server does not hold (unknown, or let go on a
+        restart), one that has expired, one made for another work, and an
+        index it does not have. The previous colour is kept, as every choice
+        keeps it.
+        """
+        self._catalogue.get_artwork(artwork_id)
+        if offer_id is None or index is None:
+            raise ServiceError(OFFER_NEEDS_BOTH)
+        with self._offers_guard:
+            offer = self._offers.get(offer_id)
+        kept_for = int(MAT_OFFER_KEPT_FOR.total_seconds() // 60)
+        if offer is None:
+            raise ServiceError(
+                f"There is no offer of mat colours {offer_id!r}: offers are kept for {kept_for} minutes, and not across "
+                "a restart. Ask for three again."
+            )
+        if self._now() >= offer.expires_at:
+            raise ServiceError(
+                f"That offer of mat colours has expired: offers are kept for {kept_for} minutes. Ask for three again."
+            )
+        if offer.artwork_id != artwork_id:
+            raise ServiceError("That offer of mat colours was made for another work; ask for three for this one.")
+        if isinstance(index, bool) or not 0 <= index < len(offer.candidates):
+            raise ServiceError(
+                f"That offer holds {len(offer.candidates)} colours, indexed 0 to {len(offer.candidates) - 1}; got {index!r}."
+            )
+        candidate = offer.candidates[index]
+        reason = " ".join(
+            part
+            for part in (
+                candidate.reason,
+                (
+                    None
+                    if candidate.lifted_from is None
+                    else f"Offered at the mat floor of L* {MAT_LIGHTNESS_FLOOR:g}; the model gave {candidate.lifted_from}."
+                ),
+            )
+            if part
+        )
+        with self._deciding_the_mat(artwork_id):
+            recorded = self._catalogue.record_mat_color(
+                artwork_id=artwork_id,
+                hex_rgb=candidate.hex_rgb,
+                method=MatMethod.VISION_MODEL,
+                reason=reason or None,
+                model_id=offer.model_id,
+            )
+        return PreparationResult(
+            artwork_id=artwork_id,
+            outcome=PreparationOutcome.PREPARED,
+            detail=f"its mat is now {recorded.hex_rgb}, one the vision model offered",
+            mat_hex=recorded.hex_rgb,
+            mat_method=recorded.method.value,
+            relative_path=self._master_path(artwork_id),
+        )
+
+    def _record_candidates_spend(self, artwork_id: str, asked: MatCandidates) -> None:
+        """Record what asking for colours to pick from cost: a row for an answered call, one per call never costed."""
+        model_id = asked.model_id or self._mat.model_id
+        if asked.answered:
+            self._spend.record_spend(
+                category=SpendCategory.MAT_COLOR_VISION,
+                cost_usd=asked.cost_usd,
+                artwork_id=artwork_id,
+                model_id=model_id,
+                units=1,
+            )
+        for _ in range(asked.unknown_cost_calls):
+            self._spend.record_spend(
+                category=SpendCategory.MAT_COLOR_VISION,
+                cost_usd=Decimal(0),
+                artwork_id=artwork_id,
+                model_id=model_id,
+                units=1,
+                cost_status=CostStatus.UNKNOWN,
+            )
 
     def derive_mat(self, artwork_id: str) -> PreparationResult:
         """Record the mechanical mat, the work's own dominant colour, at a person's request.
@@ -740,6 +1012,8 @@ class PreparationService:
 
 
 __all__ = [
+    "MatCandidatesEstimate",
+    "OfferedMats",
     "PreparationOutcome",
     "PreparationResult",
     "PreparationService",

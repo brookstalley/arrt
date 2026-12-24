@@ -10,6 +10,7 @@ server's log of showings (`programming/showings.py`) and the next three are the
 schedule hanging a theme published.
 """
 
+import json
 import re
 from datetime import timedelta
 
@@ -24,6 +25,7 @@ from playwright.sync_api import expect
 
 from arrt import clock as ambient
 from arrt.persistence.records import MatMethod, RenditionKind
+from arrt.programming.manifest import heartbeat
 
 #: Each work's slot: long enough that no test crosses one while it runs.
 SLOT = 900
@@ -83,6 +85,14 @@ def report_state(services, wall, state, work_id=None, *, since, at=None):
             "display_state": {"state": state, "work_id": work_id, "since": since.isoformat(timespec="seconds")},
         },
     )
+
+
+def received(settings, wall, at):
+    """Set the wall's kept report as received `at`: the instant the server ages a report by."""
+    path = settings.heartbeat_path(wall.id)
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    assert heartbeat.RECEIVED_AT_KEY in kept, "the kept report names no receipt, so this would age nothing"
+    path.write_text(json.dumps({**kept, heartbeat.RECEIVED_AT_KEY: at.isoformat()}), encoding="utf-8")
 
 
 def screen_off_on(services, hall):
@@ -307,13 +317,20 @@ def test_a_screen_showing_nothing_of_ours_leads_with_the_last_shown_work(ui, ser
     expect(lead.locator("figure.wall-last").get_by_role("link", name="Gas")).to_have_count(1)
 
 
-def test_a_silent_wall_whose_last_report_named_no_work_leads_with_the_last_shown_work(ui, services, the_wall, hopper, works):
-    """Its last report said the screen was off, ten minutes ago: silent, and the work before that still leads."""
+def test_a_silent_wall_whose_last_report_named_no_work_leads_with_the_last_shown_work(
+    ui, services, settings, the_wall, hopper, works
+):
+    """Its last report said the screen was off and arrived ten minutes ago: silent, and the work before that still leads.
+
+    A report is aged by when the server received it, not by the time the
+    Player wrote in it, so the kept report's receipt is what is set back here.
+    """
     now = ambient.now()
     report_state(
         services, the_wall, "showing_art", works[3].id, since=now - timedelta(minutes=30), at=now - timedelta(minutes=20)
     )
     report_state(services, the_wall, "dark", since=now - timedelta(minutes=15), at=now - timedelta(minutes=10))
+    received(settings, the_wall, now - timedelta(minutes=10))
     open_walls(ui)
 
     lead = card(ui, the_wall).locator(".wall-now")

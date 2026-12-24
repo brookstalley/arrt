@@ -1,8 +1,8 @@
 """The persistence contract over Programming's tables.
 
-Themes, what each holds, walls, what hangs on each, the
-clients that show walls, their displays and label outputs, the works kept
-off every wall, what each wall has shown, and scenes.
+Themes, what each holds, walls, what hangs on each, the work last asked
+for by name on each, the clients that show walls, their displays and label
+outputs, the works kept off every wall, what each wall has shown, and scenes.
 Programming reaches its storage only through this protocol and never through
 `persistence.catalogue.CatalogueStore`, which is the Library's. Today one SQLite
 file serves both and one object implements both protocols. The split is
@@ -21,6 +21,7 @@ from datetime import datetime
 from typing import Protocol
 
 from arrt.persistence.records import (
+    AskedWork,
     Client,
     Display,
     LabelOutput,
@@ -281,6 +282,20 @@ class ProgrammingStore(Protocol):
 
         Walls with nothing hanging have no row and do not appear.
         """
+        ...
+
+    # -- the work last asked for by name on a wall ----------------------------
+
+    def get_asked_work(self, wall_id: str) -> AskedWork | None:
+        """The work last asked for by name on this wall, or None."""
+        ...
+
+    def set_asked_work(self, asked: AskedWork) -> None:
+        """Record it, replacing the one the wall had."""
+        ...
+
+    def remove_asked_work(self, wall_id: str) -> None:
+        """Forget it. Forgetting one that is not there is not an error."""
         ...
 
     # -- works kept off every wall --------------------------------------------

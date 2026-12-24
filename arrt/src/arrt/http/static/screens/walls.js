@@ -456,6 +456,7 @@ function cardNotice(wall, reason, build, shownBy, dark) {
     ["silent", () => (reason === "silent" ? notReported(wall, shownBy, dark, waitOf(wall)) : null)],
     ["empty-theme", () => (reason === "empty-theme" ? emptyTheme(wall, build.manifest) : null)],
     ["dark", () => (dark ? [summaryLine(dark)] : null)],
+    ["dark-hours", () => (wall.dark_hours && wall.dark_hours.not_applied ? [darkHoursUnapplied(wall)] : null)],
   ];
   for (const [kind, build_] of candidates) {
     const parts = build_();
@@ -506,6 +507,7 @@ function wallSection(wall, build, now, themes, shownBy, live, noteInCard = false
     // to say.
     ...cardNotice(wall, reason, build, shownBy, dark ? manifest : null),
     sceneLine(wall, live),
+    darkByScheduleLine(wall),
     acts(card, reason, manifest),
     card.said,
     ...(reason === "no-theme" ? noThemeHung(wall, themes) : []),
@@ -871,6 +873,23 @@ function sceneLine(wall, live) {
     class: "note wall-scene",
     text: `A scene shows ${entry.title || "a work"} here ${until}. Skip moves the schedule beneath it, and the wall shows that when the scene ends.`,
   });
+}
+
+/* On a wall's card while its feed has it dark by its dark hours now: until
+ * when, in the household's time zone, which the hours are set in. Read from the
+ * server's reading of the published feed (`dark_by_schedule_until`), not worked
+ * out here from the hours, so it says what the wall's Player was told. Not a
+ * fault: the wall is doing what it was asked. */
+function darkByScheduleLine(wall) {
+  if (!wall.dark_by_schedule_until) return null;
+  const zone = wall.dark_hours ? wall.dark_hours.time_zone : null;
+  return el("p", { class: "muted wall-dark-by-schedule", text: `Dark by schedule until ${clockTime(wall.dark_by_schedule_until, zone)}.` });
+}
+
+/* Dark hours the wall's feed does not honour, and the server's reason: a
+ * household with no time zone lights the wall all day. */
+function darkHoursUnapplied(wall) {
+  return el("p", { class: "note wall-dark-hours-unapplied" }, [el("span", { text: `${GLYPHS.problem} ${wall.dark_hours.not_applied}` })]);
 }
 
 /* The server's sentence about how much of the theme reached the wall. Marked
@@ -1542,6 +1561,7 @@ async function editWall(control, painted) {
         : null,
       ...(manifest ? playbackPanels(wall, manifest, edit) : []),
       manifest ? matPanel(wall, edit) : null,
+      darkHoursPanel(wall, edit),
       el("div", { class: "panel" }, [
         el("h3", { text: "Delete" }),
         el("div", { class: "row" }, [
@@ -2204,6 +2224,80 @@ function rotationWords(manifest) {
 /* Whole minutes in minutes, anything else in seconds, so a value is never rounded into a different one. */
 function durationWords(seconds) {
   return seconds % 60 === 0 ? counted(seconds / 60, "minute") : counted(seconds, "second");
+}
+
+/* The hours the wall is dark each night, set in the household's time zone,
+ * which the panel names, since a time of day means nothing without one. Both
+ * fields or neither: both empty lights the wall all day. A start after the end
+ * crosses midnight. The server refuses what it cannot apply (no time zone set,
+ * equal times), said beside Set in its own words.
+ *
+ * A Frame cannot darken its screen, so it keeps its last picture up through
+ * the hours; the panel says so for a wall a Frame shows. */
+function darkHoursPanel(wall, edit) {
+  const fromId = `dark-from-${wall.wall_id}`;
+  const untilId = `dark-until-${wall.wall_id}`;
+  const hours = wall.dark_hours;
+  const from = el("input", { id: fromId, type: "time", value: hours ? hours.dark_from : "" });
+  const until = el("input", { id: untilId, type: "time", value: hours ? hours.dark_until : "" });
+  const now = el("div", {}, darkHoursFacts(wall));
+  const said = el("p", { class: "wall-said", role: "status" });
+  let taken = [from.value, until.value];
+  edit.track("Dark hours", () => from.value !== taken[0] || until.value !== taken[1]);
+  return el("div", { class: "panel wall-dark-hours" }, [
+    el("h3", { text: "Dark hours" }),
+    now,
+    el("div", { class: "row" }, [
+      el("div", { class: "field" }, [el("label", { for: fromId, text: `Dark from on ${wall.name}` }), from]),
+      el("div", { class: "field" }, [el("label", { for: untilId, text: `Lit again at on ${wall.name}` }), until]),
+      el("button", {
+        class: "action quiet",
+        type: "button",
+        text: "Set the dark hours",
+        "aria-label": `Set the dark hours on ${wall.name}`,
+        onclick: (event) =>
+          attempt(
+            event.currentTarget,
+            `set the dark hours on ${wall.name}`,
+            () =>
+              api(`/api/walls/${encodeURIComponent(wall.wall_id)}/dark-hours`, {
+                method: "PUT",
+                body: JSON.stringify({ dark_from: from.value || null, dark_until: until.value || null }),
+              }),
+            {
+              then: (answer) => {
+                edit.changed();
+                const set = answer.dark_hours;
+                from.value = set ? set.dark_from : "";
+                until.value = set ? set.dark_until : "";
+                taken = [from.value, until.value];
+                edit.settle();
+                fill(now, ...darkHoursFacts(answer));
+                said.textContent = set ? `${wall.name} is dark from ${set.dark_from} to ${set.dark_until} each night.` : `${wall.name} is lit all day.`;
+              },
+            },
+          ),
+      }),
+    ]),
+    said,
+    el("p", { class: "muted", text: "Leave both empty to keep the wall lit all day. A scene stays on, and is not shown in these hours." }),
+  ]);
+}
+
+/* The wall's dark hours as set, the zone they are read in, and what its screen does through them. */
+function darkHoursFacts(wall) {
+  const hours = wall.dark_hours;
+  const parts = [
+    facts([
+      ["Dark", hours ? `from ${hours.dark_from} to ${hours.dark_until} each night` : "never: lit all day"],
+      ["Read in", hours && hours.time_zone ? hours.time_zone : "no time zone is set (Settings › General)"],
+    ]),
+  ];
+  if (hours && hours.not_applied) parts.push(el("p", { class: "note wall-dark-hours-unapplied" }, [el("span", { text: `${GLYPHS.problem} ${hours.not_applied}` })]));
+  if (hours && wall.display && wall.display.kind === "frame") {
+    parts.push(el("p", { class: "muted wall-frame-dark", text: "A Frame cannot darken its screen, so it keeps its last picture up through these hours." }));
+  }
+  return parts;
 }
 
 /* The mat's modes in the curator's words (`feeds-and-players.md` § Mat modes),

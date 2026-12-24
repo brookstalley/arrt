@@ -14,6 +14,7 @@ import httpx
 import pytest
 
 from arrt import clock as ambient
+from arrt.persistence.discovery_records import InitiatedBy
 from arrt.persistence.records import MatMethod, RenditionKind
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
 
@@ -320,6 +321,66 @@ def test_a_rotation_whose_feed_would_be_too_large_is_refused_in_the_services_wor
     assert path.read_bytes() == before
 
 
+def test_dark_hours_set_with_no_time_zone_are_refused_beside_set_in_the_servers_words(ui, services, the_wall):
+    dialog = open_edit(ui, the_wall.name)
+    panel = dialog.locator(".wall-dark-hours")
+    expect(panel.locator(".facts")).to_contain_text("no time zone is set", use_inner_text=True)
+    panel.get_by_label(f"Dark from on {the_wall.name}", exact=True).fill("21:00")
+    panel.get_by_label(f"Lit again at on {the_wall.name}", exact=True).fill("07:00")
+
+    panel.get_by_role("button", name=f"Set the dark hours on {the_wall.name}").click()
+
+    said = ui.said_beside(panel.get_by_role("button", name=f"Set the dark hours on {the_wall.name}"))
+    assert "none is set. Set it in Settings › General (TIME_ZONE) first." in said
+    assert said.endswith("Nothing was changed.")
+    assert services.display.get_wall(the_wall.id).dark_from is None
+
+
+def test_dark_hours_set_in_the_dialog_are_the_walls_and_both_emptied_light_it_all_day(ui, services, the_wall):
+    services.settings.set("time_zone", "America/New_York", surface=InitiatedBy.WEB_UI)
+    dialog = open_edit(ui, the_wall.name)
+    panel = dialog.locator(".wall-dark-hours")
+    start = panel.get_by_label(f"Dark from on {the_wall.name}", exact=True)
+    end = panel.get_by_label(f"Lit again at on {the_wall.name}", exact=True)
+    set_them = panel.get_by_role("button", name=f"Set the dark hours on {the_wall.name}")
+    start.fill("21:00")
+    end.fill("07:00")
+
+    set_them.click()
+
+    expect(panel.locator(".wall-said")).to_have_text(f"{the_wall.name} is dark from 21:00 to 07:00 each night.")
+    stored = services.display.get_wall(the_wall.id)
+    assert (stored.dark_from, stored.dark_until) == ("21:00", "07:00")
+    expect(panel.locator(".facts")).to_contain_text("from 21:00 to 07:00 each night", use_inner_text=True)
+    expect(panel.locator(".facts")).to_contain_text("America/New_York", use_inner_text=True)
+    expect(panel.locator(".wall-frame-dark"), "a wall no Frame shows is told of a Frame").to_have_count(0)
+
+    start.fill("")
+    end.fill("")
+    set_them.click()
+
+    expect(panel.locator(".wall-said")).to_have_text(f"{the_wall.name} is lit all day.")
+    assert services.display.get_wall(the_wall.id).dark_from is None
+    expect(panel.locator(".facts")).to_contain_text("never: lit all day", use_inner_text=True)
+
+
+def test_a_wall_a_frame_shows_is_told_the_frame_keeps_its_last_picture_through_its_dark_hours(
+    ui, services, settings, the_wall, hall
+):
+    document = {"reported_at": ambient.now().isoformat(timespec="seconds"), "outputs": [*REPORT["outputs"], FRAME]}
+    client_heartbeat_path_in(settings.art_root, hall.id).write_text(json.dumps(document), encoding="utf-8")
+    services.clients.record_heartbeat(hall.id, document)
+    services.clients.assign_wall(the_wall.id, client_id=hall.id, output="frame")
+    services.settings.set("time_zone", "Europe/London", surface=InitiatedBy.WEB_UI)
+    services.display.set_dark_hours(the_wall.id, dark_from="22:00", dark_until="06:30")
+
+    dialog = open_edit(ui, the_wall.name)
+
+    expect(dialog.locator(".wall-dark-hours .wall-frame-dark")).to_have_text(
+        "A Frame cannot darken its screen, so it keeps its last picture up through these hours.", use_inner_text=True
+    )
+
+
 def test_close_and_cancel_change_nothing(ui, services, the_wall, hall):
     dialog = open_edit(ui, the_wall.name)
     dialog.get_by_label("Name", exact=True).fill("Not saved")
@@ -555,7 +616,8 @@ def test_a_feed_that_cannot_be_read_is_said_in_the_dialog(ui, services, the_wall
     dialog = ui.page.locator("dialog.panel-dialog")
     dialog.wait_for()
 
-    expect(dialog.locator(".panel h3")).to_have_text(["Name", "Where it shows", "Label panel", "Delete"])
+    # Dark hours are the wall's own, set with no reading of its feed, so they stay offered.
+    expect(dialog.locator(".panel h3")).to_have_text(["Name", "Where it shows", "Label panel", "Dark hours", "Delete"])
     said = dialog.locator(".wall-feed-unread")
     expect(said).to_have_text(
         re.compile("^" + re.escape("Its rotation, shapes and mat cannot be set here: the wall's feed could not be read")),

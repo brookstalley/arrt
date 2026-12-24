@@ -101,8 +101,11 @@ _OBJECT_ID: Final[re.Pattern[str]] = re.compile(r"/artworks/(\d+)(?:/|$|\?|#)")
 
 #: The fields asked for. Explicit rather than taking the default projection: the
 #: default omits `image_id` and the dimensions, which are the two things an
-#: instance cannot be recorded without.
-_FIELDS: Final[str] = "id,title,artist_title,date_display,image_id,is_public_domain,thumbnail,api_link"
+#: instance cannot be recorded without. `artist_display` is the maker as the
+#: museum prints it, which for a record naming no maker is the place or people
+#: it attributes the work to (`artic-api-findings.md` § A record no named
+#: person made).
+_FIELDS: Final[str] = "id,title,artist_title,artist_display,date_display,image_id,is_public_domain,thumbnail,api_link"
 
 #: Where the IIIF service lives if a response does not say. Every measured
 #: response carried `config.iiif_url`, so this is a fallback for a field going
@@ -165,6 +168,7 @@ _SOURCE_FIELDS: Final[tuple[str, ...]] = (
     "id",
     "title",
     "artist_title",
+    "artist_display",
     "image_id",
     "is_public_domain",
     "thumbnail",
@@ -797,6 +801,7 @@ def _instance(entry: object, *, iiif: str, scored: bool = True) -> FoundImage | 
         width, height = _size(thumbnail.get("width")), _size(thumbnail.get("height"))
     if width is None or height is None:
         return None
+    artist = _text(entry.get("artist_title")) or None
     return FoundImage(
         # The museum's page for the object, not the image file: this is the
         # instance's identity and what a curator follows to check provenance.
@@ -809,7 +814,8 @@ def _instance(entry: object, *, iiif: str, scored: bool = True) -> FoundImage | 
         # advertised maxArea says a full-resolution GET is allowed and it is not.
         acquisition_method=AcquisitionMethod.DEZOOMIFY,
         title=title,
-        artist=_text(entry.get("artist_title")) or None,
+        artist=artist,
+        culture=None if artist else _culture(entry.get("artist_display")),
         preview_url=f"{iiif.rstrip('/')}/{image_id}/full/{_PREVIEW_WIDTH},/0/default.jpg",
         estimated_width=width,
         estimated_height=height,
@@ -818,6 +824,22 @@ def _instance(entry: object, *, iiif: str, scored: bool = True) -> FoundImage | 
         # `unknown`. The field being absent altogether is the honest `unknown`.
         rights_status=_rights(entry.get("is_public_domain")),
     )
+
+
+def _culture(display: object) -> str | None:
+    """What a makerless record prints where a maker goes, from the first line of it, or None.
+
+    With no `artist_title`, the museum prints a place or a people there:
+    "Japan", "India\nNagapattinam, Tamil Nadu", "Greek; possibly Apulia or
+    Campania, Italy". The first line is the attribution and the rest is where
+    within it, so only the first is reported. A culture the museum keeps as an
+    agent ("Moche") is the record's `artist_title` instead, and never reaches here.
+    """
+    text = _text(display)
+    if not text:
+        return None
+    # `_text` trimmed it, so its first line holds its first printed character and is never blank.
+    return text.splitlines()[0].strip()
 
 
 def _rights(raw: object) -> RightsStatus:

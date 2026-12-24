@@ -11,7 +11,7 @@ import json
 import logging
 import re
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -22,6 +22,7 @@ from arrt.programming.access import REFUSAL_LOG_INTERVAL_SECONDS, Admission, Pla
 from arrt.programming.client_heartbeat import MAX_OUTPUTS, client_heartbeat_path_in
 from arrt.programming.clients import Placements, refused_reports_of
 from arrt.programming.display_state import ScreenState
+from arrt.programming.manifest.heartbeat import CLOCK_SKEW_SECONDS, STALE_AFTER_SECONDS
 from arrt.programming.player_state import PlayerState
 from arrt.services.errors import ServiceError
 
@@ -134,6 +135,43 @@ def test_removing_a_client_stops_its_token_and_drops_its_report(clients, access,
 
     assert access.identify(token) is None
     assert not path.exists()
+
+
+def test_a_report_from_a_player_a_week_behind_reads_young_and_dated_by_its_receipt(
+    clients, pi, access, wall_settings, shared_clock
+):
+    """The Pi with no clock battery: booted on a week-old time, its first report is still a Player reporting now."""
+    access.issue(pi.id)
+    stale = (shared_clock() - timedelta(days=7)).isoformat()
+
+    clients.record_heartbeat(pi.id, {**_REPORT, "reported_at": stale})
+
+    kept = json.loads(client_heartbeat_path_in(wall_settings.art_root, pi.id).read_text(encoding="utf-8"))
+    view = clients.get_client_view(pi.id)
+    assert kept["reported_at"] == stale, "the Player's own instant is kept as it sent it"
+    assert view.heartbeat.reported_at == datetime.fromisoformat(kept["received_at"])
+    assert 0 <= view.heartbeat.age_seconds < STALE_AFTER_SECONDS
+    assert view.player.state is PlayerState.REPORTING
+    assert view.player.since == view.heartbeat.reported_at
+
+
+def test_a_players_wrong_clock_is_said_once_an_episode(clients, pi, access, shared_clock, caplog):
+    """Said on the first report far from its receipt, not on each one after; a report within the bound ends the episode."""
+    access.issue(pi.id)
+
+    def report(offset: timedelta) -> None:
+        clients.record_heartbeat(pi.id, {**_REPORT, "reported_at": (shared_clock() + offset).isoformat()})
+
+    with caplog.at_level(logging.WARNING, logger="arrt.programming.clients"):
+        report(-timedelta(days=7))
+        report(-timedelta(days=7))
+        report(timedelta(seconds=CLOCK_SKEW_SECONDS - 1))
+        report(timedelta(hours=1))
+
+    lines = [record for record in caplog.records if getattr(record, "event", None) == "client.clock_skew"]
+    assert [(line.client_id, round(line.skew_seconds / 3600)) for line in lines] == [(pi.id, -7 * 24), (pi.id, 1)]
+    assert "7 days behind this server's" in lines[0].getMessage()
+    assert "60 minutes ahead of this server's" in lines[1].getMessage()
 
 
 # -- tokens -----------------------------------------------------------------------------
@@ -305,6 +343,39 @@ def test_an_unreadable_report_is_treated_as_no_report(clients, pi, wall_id, wall
     client_heartbeat_path_in(wall_settings.art_root, pi.id).write_text("{not json", encoding="utf-8")
 
     assert "has not reported its outputs yet" in clients.assign_wall(wall_id, client_id=pi.id, output="frame").notice
+
+
+#: A report naming a screen and a label panel, which a later refused report makes say nothing about now.
+_WITH_A_PANEL = {**_REPORT, "label_outputs": [{"name": "epd-0", "kind": "epaper", "connected": True, "size": [800, 480]}]}
+
+
+def test_an_act_on_a_players_outputs_after_its_report_was_refused_reads_it_as_unreported(
+    clients, access, pi, wall_id, services, store
+):
+    """Each act's check reads what every surface states: once a report is refused, the file before it says nothing.
+
+    The Player's accepted report named a screen and a panel, so before the
+    refusal each act passes its check; after it, each reads as for a Player
+    that has not reported, as Players and Status say it has. A display row
+    taken away leaves the report as the only place the screen's kind could
+    come from, which is how an act would read one the refusal superseded.
+    """
+    access.issue(pi.id)
+    clients.record_heartbeat(pi.id, _WITH_A_PANEL)
+    landing = services.display.add_wall(name="The landing").id
+    before = clients.assign_wall(landing, client_id=pi.id, output="frame")
+    assert (before.notice, clients.add_label(landing, client_id=pi.id, output="epd-0").notice) == (None, None)
+    [screen] = [display for display in store.list_displays() if display.output == "hdmi-a-1"]
+    store.remove_display(screen.id)
+
+    clients.refused(pi.id, "its body is not JSON.")
+
+    assigned = clients.assign_wall(wall_id, client_id=pi.id, output="hdmi-a-1")
+    assert "has not reported its outputs yet" in assigned.notice
+    assert assigned.display.kind is None, "a kind read from a report the refusal superseded"
+    assert "has not reported its outputs yet" in clients.add_label(wall_id, client_id=pi.id, output="epd-1").notice
+    with pytest.raises(ServiceError, match="has not reported its screens yet"):
+        clients.assign_wall(wall_id, client_id=pi.id, output="  ")
 
 
 @pytest.mark.parametrize(

@@ -13,7 +13,9 @@ env file is never silently overridden, and a change made in the browser is
 never silently undone at the next restart.
 
 **Each read is made when the value is used.** Nothing captures a setting at
-startup, so a change reaches the next label built without a restart.
+startup, so a change reaches the next label built without a restart. What was
+already built from the old value hears of the change (`on_changed`): a wall's
+published nights are read in the time zone.
 
 Every surface may change every setting (the owner, 2026-11-09: "settings can be
 changed by MCP, definitely"). Which surface made a change is recorded, for
@@ -33,6 +35,7 @@ from arrt.library.setting_declarations import (
     LABEL_UNITS,
     SETTINGS,
     SETTINGS_BY_KEY,
+    TIME_ZONE,
     UNATTENDED_ALLOWANCE,
     UNATTENDED_CADENCE,
     UNATTENDED_MODEL,
@@ -58,6 +61,7 @@ __all__ = [
     "LABEL_UNITS",
     "SETTINGS",
     "SETTINGS_BY_KEY",
+    "TIME_ZONE",
     "UNATTENDED_ALLOWANCE",
     "UNATTENDED_CADENCE",
     "UNATTENDED_MODEL",
@@ -117,8 +121,12 @@ class SettingsService:
         environment: Mapping[str, str] | None = None,
         limits: Limits | None = None,
         now: Callable[[], datetime] = ambient.now,
+        on_changed: Callable[[str], None] = lambda _key: None,
     ) -> None:
         self._store = store
+        #: Told the key of a setting once its new value is stored, for what was
+        #: built from the old one. It must not raise: the change stands.
+        self._on_changed = on_changed
         #: The instant a change is stamped at: the machine's, or the one `Services.bind` builds every service over.
         self._now = now
         self._limits = limits or Limits()
@@ -172,6 +180,7 @@ class SettingsService:
         )
         store_write(self._store.put_setting, stored)
         log.info("setting %s changed from %s to %r by %s", key, was, stored.value, stored.updated_by)
+        self._on_changed(key)
         return self._state(setting)
 
     def _known(self, key: str) -> Setting[object]:

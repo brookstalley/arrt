@@ -110,7 +110,7 @@
   coarse-grained, id-based, returning plain data), held by
   `tests/preferences/test_seam_imports.py`. Library changes reach Programming as
   in-process events (`work.accepted`, `work.archived`, `work.image_changed`,
-  `work.mat_changed`), published after commit, heard through the facade and backed
+  `work.mat_changed`, `work.label_changed`), published after commit, heard through the facade and backed
   by startup reconciliation. Manifest readiness (`assess`) sits behind the facade,
   in `library/readiness.py`. `DisplayService` is most of Programming, and
   `CatalogueService` and `DiscoveryService` are most of the Library. The UI and MCP
@@ -307,7 +307,8 @@
   is not built.** See `re-architecture.md` § Seam 1, rule 3 and `data-model.md`'s
   header. The catalogue moved to the NAS as one file holding the Library's tables,
   the discovery store's and Programming's. **One foreign key crosses the seam**
-  (`theme_memberships.artwork_id`, for #216; the directive's was dropped in wave 4g),
+  (`theme_memberships.artwork_id`; the directive's was dropped in wave 4g, and #216,
+  the split that would have removed the other, was closed on 2026-12-22 without it),
   held at one by `tests/preferences/test_seam_foreign_keys.py`, and Programming's
   other tables hold Library ids as opaque text, which they tolerate not resolving.
   The split into two files, a data migration and so a rollback-is-a-restore change in

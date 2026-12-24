@@ -10,6 +10,7 @@ which is how a duplicate id and a missing parent could have swapped messages
 without a single test noticing.
 """
 
+import itertools
 import logging
 import sqlite3
 import threading
@@ -17,7 +18,7 @@ import threading
 import pytest
 
 from arrt.persistence.catalogue import StorageError, StoreMisuseError
-from arrt.persistence.durable import OrderBy, SqliteDurableStore
+from arrt.persistence.durable import OrderBy, SqliteDurableStore, ordering
 from arrt.persistence.errors import StorageFault
 
 _SCHEMA = """
@@ -285,6 +286,42 @@ def test_ordering_can_ignore_case_so_a_list_reads_as_a_person_expects(store):
     # Case-sensitively, every capital sorts before every lowercase letter, which
     # would put "Bellows" first.
     assert [row["label"] for row in rows] == ["anvil", "Bellows"]
+
+
+#: Every way one term can sort: each flag on or off, in every combination.
+_EVERY_SORT = [
+    {"ignore_case": ignore_case, "nulls_last": nulls_last, "descending": descending}
+    for ignore_case, nulls_last, descending in itertools.product((False, True), repeat=3)
+]
+
+
+def _expected(kinds: list[str | None], *, ignore_case: bool, nulls_last: bool, descending: bool) -> list[str | None]:
+    """The order `OrderBy` describes, worked out here rather than by SQL: SQLite puts unset values first ascending."""
+    present = sorted((kind for kind in kinds if kind is not None), key=str.lower if ignore_case else None, reverse=descending)
+    unset = [kind for kind in kinds if kind is None]
+    # Descending reverses SQLite's own order, so its unset values then come last.
+    return present + unset if nulls_last or descending else unset + present
+
+
+@pytest.mark.parametrize("flags", _EVERY_SORT, ids=lambda flags: "-".join(name for name, on in flags.items() if on) or "plain")
+def test_a_page_and_a_read_beside_it_sort_as_the_term_says_by_one_rendering(store, flags):
+    """`select_page` and a statement of an adapter's own (`select_rows`) sort alike, and as `OrderBy` describes.
+
+    Values that differ only in case, and unset ones, so each flag changes the
+    order: a renderer that dropped one, or a second copy that rendered one
+    another way, sorts some combination wrong.
+    """
+    kinds = ["beta", "Alpha", None, "alpha2", "Gamma", None, "delta"]
+    for index, kind in enumerate(kinds):
+        _thing(store, f"t{index}", f"Thing {index}", kind=kind)
+    terms = (OrderBy("kind", **flags), OrderBy("id"))
+
+    paged, _ = store.select_page("things", order_by=terms)
+    beside = store.select_rows(f'SELECT * FROM "things" ORDER BY {ordering(terms)}')  # noqa: S608 -- constants only
+
+    expected = _expected(kinds, **flags)
+    assert [row["kind"] for row in paged] == expected
+    assert [row["kind"] for row in beside] == expected
 
 
 def test_a_page_reports_the_unpaged_total_not_the_page_size(store):

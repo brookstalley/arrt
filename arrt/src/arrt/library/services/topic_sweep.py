@@ -53,6 +53,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Final
 
+from arrt import periodic
+from arrt.counting import counted
 from arrt.library.registry import ItemId, Registry, RegistryTopicRef, RegistryTopicsOf, RegistryUnavailable
 from arrt.library.services.catalogue import CatalogueService, FacetClaim
 from arrt.library.services.identity import IdentityReport, IdentityService, MatchMemory
@@ -75,6 +77,9 @@ INTERVAL_SECONDS: Final[float] = 86_400.0
 #: What the sweep's thread is called, in `journalctl` and in a stack dump, and
 #: what a test looks for to say it was or was not started.
 TOPIC_SWEEP_THREAD_NAME: Final[str] = "topic-sweep"
+
+#: The sweep's key on the task board.
+TOPIC_SWEEP_TASK: Final[str] = "topic_sweep"
 
 #: How long a shutdown waits for a pass in flight. A pass waiting on Wikidata
 #: holds no lock while it waits, so a bound is enough.
@@ -156,6 +161,11 @@ class TopicSweep:
         """
         self._stopping.set()
         self._wake.set()
+
+    @property
+    def interval_seconds(self) -> float:
+        """How long the sweep sleeps between passes when nothing wakes it."""
+        return self._interval
 
     def nudge(self) -> None:
         """Ask for a pass soon: a work was accepted or a QID changed. Never blocks, never asks anything itself."""
@@ -299,31 +309,26 @@ def claims_for(answer: RegistryTopicsOf, work_qid: str | None, artist_qid: str |
     return tuple(FacetClaim(kind=FACET_KINDS[ref.kind], value=ref.label, value_qid=ref.qid) for ref in refs)
 
 
-def run_topic_sweeps(sweep: TopicSweep, *, stop: threading.Event, after_pass: Callable[[], None] = lambda: None) -> None:
+def run_topic_sweeps(
+    sweep: TopicSweep,
+    *,
+    stop: threading.Event,
+    after_pass: Callable[[], None] = lambda: None,
+    board: periodic.Board | None = None,
+) -> None:
     """Sweep once, then whenever nudged or every interval, until `stop` is set.
 
     `after_pass` is called once per completed pass: the seam a test counts passes by.
     """
-    while not stop.is_set():
-        try:
-            sweep.run()
-        except Exception:  # prawduct:allow prawduct/broad-except -- a background loop that dies stops keeping topics, silently
-            log.exception("a topic sweep failed; the next one will try again", extra={"event": "topics.sweep_error"})
-        # After the library's own topics, and apart from them: a warming that
-        # fails must not cost the facets their pass, nor the facets the warming.
-        try:
-            sweep.warm()
-        except Exception:  # prawduct:allow prawduct/broad-except -- a background loop that dies stops keeping topics, silently
-            log.exception("warming the offered topics failed; the next pass will try again", extra={"event": "topics.warm_error"})
-        after_pass()
-        sweep.wait_for_work()
+    periodic.run(_job(sweep), stop=stop, after_pass=after_pass, board=board)
 
 
-def start_topic_sweep(sweep: TopicSweep) -> Callable[[], None]:
+def start_topic_sweep(sweep: TopicSweep, *, board: periodic.Board | None = None) -> Callable[[], None]:
     """Run the sweep on a daemon thread, returning the call that stops it; or say once that topics are off.
 
     With no registry nothing is started, and the line saying so is the only one
-    the sweep ever writes about it.
+    the sweep ever writes about it. The loop is `arrt.periodic`'s, and the halt
+    asks a pass in flight to stop at its next registry call (`TopicSweep.stop`).
     """
     if not sweep.configured:
         log.info(
@@ -331,20 +336,61 @@ def start_topic_sweep(sweep: TopicSweep) -> Callable[[], None]:
             extra={"event": "topics.off"},
         )
         return lambda: None
-    stop = threading.Event()
-    thread = threading.Thread(
-        target=run_topic_sweeps, args=(sweep,), kwargs={"stop": stop}, name=TOPIC_SWEEP_THREAD_NAME, daemon=True
+    return periodic.start(_job(sweep), board=board)
+
+
+def _job(sweep: TopicSweep) -> periodic.Job:
+    return periodic.Job(
+        task=TOPIC_SWEEP_TASK,
+        title="Topic sweep",
+        schedule=(
+            f"{periodic.every(sweep.interval_seconds)}, and when a work is accepted or a work's or artist's Wikidata item changes"
+        ),
+        thread_name=TOPIC_SWEEP_THREAD_NAME,
+        run_pass=lambda _stop: _sweep_pass(sweep),
+        interval_seconds=sweep.interval_seconds,
+        wait=sweep.wait_for_work,
+        wake=sweep.stop,
+        failed_event="topics.sweep_error",
+        failed_message="a topic sweep failed; the next one will try again",
+        wedged_event="topics.sweep_wedged",
+        wedged_message="a topic sweep did not stop when asked and is still running",
+        join_seconds=_SHUTDOWN_JOIN_SECONDS,
     )
-    thread.start()
 
-    def halt() -> None:
-        stop.set()
-        sweep.stop()
-        thread.join(timeout=_SHUTDOWN_JOIN_SECONDS)
-        if thread.is_alive():
-            log.warning(
-                "a topic sweep did not stop when asked and is still running",
-                extra={"event": "topics.sweep_wedged", "waited_seconds": _SHUTDOWN_JOIN_SECONDS},
-            )
 
-    return halt
+def _sweep_pass(sweep: TopicSweep) -> str:
+    """The library's topics, then the offered topics' warming, each failing apart; what they did, in words.
+
+    Apart, because a warming that fails must not cost the facets their pass, nor
+    the facets the warming. Each failure is logged here with its traceback, so a
+    pass with one raises `periodic.Logged` and is not logged again.
+    """
+    said: list[str] = []
+    failed = False
+    try:
+        swept = sweep.run()
+    except Exception:  # prawduct:allow prawduct/broad-except -- a background loop that dies stops keeping topics, silently
+        log.exception("a topic sweep failed; the next one will try again", extra={"event": "topics.sweep_error"})
+        said.append("the sweep raised (see the log)")
+        failed = True
+    else:
+        said.append(_swept_words(swept))
+    try:
+        warming = sweep.warm()
+    except Exception:  # prawduct:allow prawduct/broad-except -- a background loop that dies stops keeping topics, silently
+        log.exception("warming the offered topics failed; the next pass will try again", extra={"event": "topics.warm_error"})
+        said.append("warming the offered topics raised (see the log)")
+        failed = True
+    else:
+        said.append(f"{counted(warming.warmed, 'offered topic')} warmed")
+    words = "; ".join(said)
+    if failed:
+        raise periodic.Logged(words)
+    return words
+
+
+def _swept_words(swept: TopicSweepResult) -> str:
+    if swept.unavailable:
+        return f"{counted(swept.due, 'work')} due, and Wikidata could not be asked"
+    return f"{counted(swept.due, 'work')} due, {swept.asked} asked about, {counted(swept.written, 'topic')} written"

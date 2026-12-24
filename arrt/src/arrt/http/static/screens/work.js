@@ -37,7 +37,7 @@ import { api } from "../core/api.js";
 import { absentImage, facts, fitBadge, noPicture, pixelSize, statusBadge, table } from "../core/badges.js";
 import { confirmAct } from "../core/confirm.js";
 import { counted, listed } from "../core/counting.js";
-import { dated } from "../core/dates.js";
+import { clockTime, dated } from "../core/dates.js";
 import { GLYPHS } from "../core/glyphs.js";
 import { FETCH_WORDS, museumName, RIGHTS_WORDS } from "../core/providers.js";
 import { enlarge } from "../core/enlarge.js";
@@ -53,6 +53,7 @@ import { openPanel } from "../core/editing.js";
 import { addWorksToTheme, offeredThemes, themeChoice } from "../core/membership.js";
 import { actionMenu, toolbar } from "../core/toolbar.js";
 import { DEBUG } from "../core/debug.js";
+import { tierMark } from "../core/spend.js";
 
 /* The typed vocabulary a work is filed under, in the words a label uses.
  *
@@ -99,6 +100,16 @@ const RESTORE_CONSEQUENCE = "It goes back into the rotation of every wall hangin
 /* Under a disabled *Hang…*, on a work with no picture yet: why it cannot be
  * pressed, in the words the picture's place already says ("No picture"). */
 const NO_PICTURE_TO_HANG = "No picture yet, so there is nothing to show on a wall.";
+
+/* Under *Commentary* in *Edit…*: what the line is for, and that it is the
+ * label's first to go (`accessibility-spec.md`: the last thing admitted to a
+ * label and the first dropped). A box with no cue invites a paragraph. */
+const COMMENTARY_HELP = "One sentence, read from across the room. A small label leaves it off first.";
+
+/* The most the server keeps (`MAX_COMMENTARY_CHARS`); the count below the field
+ * says how near it is, and the server refuses past it by name. Held to the
+ * server's figure by the browser test that reads the count. */
+const COMMENTARY_MAX = 280;
 
 function workPath(artworkId) {
   return `/api/works/${encodeURIComponent(artworkId)}`;
@@ -410,6 +421,13 @@ function matName(mat, presets) {
  * **The derivation is offered only when it would change the mat**: an option
  * that does nothing is a press that teaches the curator the control lies.
  *
+ * ***Ask for three…* is the one choice that spends**, so it carries its tier
+ * and is the only one that does. It asks the vision model for colours to try,
+ * which join the swatches and preview the same way; the server keeps the
+ * offer, so a pick sends only which one, and is recorded with the model's own
+ * reason. Asking again is a new paid call, whose colours replace the last
+ * ones. A server with no key cannot ask, and the line under it says so.
+ *
  * **The choices open under the toolbar, above the picture**, not in a dialog:
  * a modal would lay its backdrop over the very picture the preview is drawn
  * on. Returns `{ fact, panel, status }`: the value in the facts line, the
@@ -436,11 +454,28 @@ function matControl(work, picture, { onChosen = () => {} } = {}) {
     }
   });
 
+  // The offer the vision model last made for this work, kept while the page
+  // is, so its colours stay among the choices after one is used.
+  let offered = null;
   const paintControl = (mat) => {
     const current = mat.current;
     const options = mat.presets.map((preset) => ({ label: preset.label, hex: preset.hex_rgb, body: { preset: preset.key } }));
     if (mat.derived_hex_rgb && (!current || current.hex_rgb !== mat.derived_hex_rgb)) {
       options.push({ label: "From the picture", hex: mat.derived_hex_rgb, body: { derive: true } });
+    }
+    if (offered) {
+      for (const candidate of offered.candidates) {
+        options.push({
+          label: `Model's ${OFFER_ORDINALS[candidate.index] || "next"} colour`,
+          // How a sentence names it, where the bare label would read clipped.
+          said: `the model's ${OFFER_ORDINALS[candidate.index] || "next"} colour`,
+          hex: candidate.hex_rgb,
+          body: { offer_id: offered.offer_id, index: candidate.index },
+          // The model's words, set as text: they come from outside.
+          reason: candidate.reason,
+          lifted: candidate.lifted_from !== null,
+        });
+      }
     }
     let chosen = null;
     const use = el("button", { class: "action mat-use", type: "button", text: "Use this mat" });
@@ -460,7 +495,11 @@ function matControl(work, picture, { onChosen = () => {} } = {}) {
             chosen = option;
             for (const other of buttons) other.setAttribute("aria-pressed", String(other === button));
             if (picture) picture.paint(option.hex);
-            previewing.textContent = `Showing ${option.label.toLowerCase()} on the picture.`;
+            previewing.textContent = [
+              `Showing ${said(option)} on the picture.`,
+              option.reason || "",
+              option.lifted ? "The model chose darker; this is the darkest mat the walls show." : "",
+            ].filter(Boolean).join(" ");
             confirm.hidden = false;
           },
         },
@@ -481,7 +520,7 @@ function matControl(work, picture, { onChosen = () => {} } = {}) {
     use.addEventListener("click", async () => {
       const option = chosen;
       if (!option) return;
-      await attempt(use, `use ${option.label.toLowerCase()} as the mat`, () => api(`${workPath(work.artwork_id)}/mat`, { method: "POST", body: JSON.stringify(option.body) }), {
+      await attempt(use, `use ${said(option)} as the mat`, () => api(`${workPath(work.artwork_id)}/mat`, { method: "POST", body: JSON.stringify(option.body) }), {
         then: (next) => {
           if (picture) picture.paint(next.current ? next.current.hex_rgb : null);
           paintControl(next);
@@ -491,7 +530,7 @@ function matControl(work, picture, { onChosen = () => {} } = {}) {
           panel.hidden = true;
           trigger.setAttribute("aria-expanded", "false");
           trigger.focus();
-          status.textContent = `The mat is now ${option.label.toLowerCase()}. The walls showing it are sent the new colour.`;
+          status.textContent = `The mat is now ${said(option)}. The walls showing it are sent the new colour.`;
         },
       });
     });
@@ -499,7 +538,41 @@ function matControl(work, picture, { onChosen = () => {} } = {}) {
     fill(shown, current ? swatch(current.hex_rgb) : null, el("span", { text: name }));
     trigger.setAttribute("aria-label", `Mat: ${name}`);
     trigger.disabled = false;
-    fill(body, el("div", { class: "row mat-options" }, buttons), confirm);
+    fill(body, el("div", { class: "row mat-options" }, buttons), confirm, askForThree(mat, buttons));
+  };
+
+  const askForThree = (mat, buttons) => {
+    const estimate = mat.candidates_estimate;
+    const cost = tierMark(estimate.tier);
+    cost.id = "mat-ask-cost";
+    const line = !estimate.available
+      ? estimate.note
+      : offered
+        ? `The model's colours can be used until ${clockTime(offered.expires_at)}. Asking again is a new call.`
+        : "Asks the vision model for three colours to try on the picture. Nothing is kept until you use one.";
+    const ask = el("button", {
+      class: "action quiet mat-ask",
+      type: "button",
+      text: "Ask for three…",
+      disabled: !estimate.available,
+      "aria-describedby": "mat-ask-cost mat-ask-line",
+    });
+    ask.addEventListener("click", async () => {
+      await attempt(ask, "ask the vision model for three mat colours", () => api(`${workPath(work.artwork_id)}/mat/candidates`, { method: "POST" }), {
+        then: (offer) => {
+          const before = buttons.length - (offered ? offered.candidates.length : 0);
+          offered = offer;
+          paintControl(mat);
+          const first = body.querySelectorAll(".mat-option")[before];
+          if (first) first.focus();
+          status.textContent = `The vision model offered ${counted(offer.candidates.length, "colour")}. Choose one to see it on the picture.`;
+        },
+      });
+    });
+    return el("div", { class: "stack mat-ask-row" }, [
+      el("div", { class: "row" }, [ask, cost]),
+      el("p", { class: "muted mat-ask-line", id: "mat-ask-line", text: line }),
+    ]);
   };
 
   // Read here and said here when it fails: the page's banner is another
@@ -520,6 +593,15 @@ function matControl(work, picture, { onChosen = () => {} } = {}) {
     panel,
     status,
   };
+}
+
+/* How each of an offer's colours is named among the swatches, by its index. */
+const OFFER_ORDINALS = ["first", "second", "third"];
+
+/* A mat choice as a sentence names it: its own words where it carries them,
+ * else its label, lowered. */
+function said(option) {
+  return option.said || option.label.toLowerCase();
 }
 
 /* A colour as a small square, drawn only for a colour the catalogue would hold,
@@ -683,7 +765,7 @@ function paint(detail, generation, { where, focus = null }) {
   const mat = picture ? matControl(work, picture, { onChosen: (chosen) => chosen.current && missingMat && missingMat.remove() }) : null;
 
   const strip = el("section", { class: "state-strip", "aria-label": "Where it is" });
-  const page = { work, generation, where, strip, hang: null, add: null, more: null };
+  const page = { work, generation, where, strip, hang: null, add: null, edit: null, more: null };
   // A work with no picture yet has nothing a wall could show, so *Hang…* is
   // there, disabled, with why under it: an act that vanished said nothing, and
   // the curator went looking for it. `hangSlot` is what the
@@ -709,6 +791,14 @@ function paint(detail, generation, { where, focus = null }) {
     "aria-haspopup": "dialog",
     onclick: (event) => addToTheme(event.currentTarget, page),
   });
+  page.edit = el("button", {
+    class: "action quiet",
+    type: "button",
+    text: "Edit…",
+    "aria-haspopup": "dialog",
+    "aria-label": `Edit ${work.title}…`,
+    onclick: (event) => editWork(event.currentTarget, page),
+  });
   page.more = actionMenu({
     label: `More acts on ${work.title}`,
     items: [
@@ -723,7 +813,7 @@ function paint(detail, generation, { where, focus = null }) {
     backRow(),
     el("h1", { text: work.title }),
     workFacts(work, mat),
-    toolbar({ actions: [page.hangSlot || restoring, page.add, page.more] }),
+    toolbar({ actions: [page.hangSlot || restoring, page.add, page.edit, page.more] }),
     mat ? mat.panel : null,
     mat ? mat.status : null,
     el("div", { class: "work-head" }, [
@@ -742,6 +832,9 @@ function paint(detail, generation, { where, focus = null }) {
           // `archived` when that is true and says nothing when it is not, which is
           // the same inversion the derivation footnote uses.
           ["Description", work.description ? emphasised(work.description) : null],
+          // The curator's own line, set as text: it is theirs, never markup.
+          // A break inside it is kept, as the label keeps it.
+          ["Commentary", work.commentary ? el("span", { class: "commentary-text", text: work.commentary }) : null],
           ...provenance(detail),
         ]),
       ]),
@@ -754,8 +847,73 @@ function paint(detail, generation, { where, focus = null }) {
   // The first act the toolbar shows: *Hang…* is there but hidden while the
   // work is kept off every wall, which an archive and a restore leave as it was.
   const shown = [page.hang, restoring, page.add].find((control) => control && !control.hidden && !control.disabled);
-  const target = focus === "primary" ? shown : focus === "more" ? page.more.querySelector("button") : null;
+  const target =
+    focus === "primary" ? shown : focus === "more" ? page.more.querySelector("button") : focus === "edit" ? page.edit : null;
   if (target && document.contains(target)) target.focus();
+}
+
+/* *Edit…*: the work's settings, of which it has one, its commentary — the
+ * curator's own line on the label, never the source's metadata
+ * (`information-architecture.md` § Boundaries). Saved and repainted from the
+ * dossier the server answers; the keyboard comes back to *Edit…*. A count under
+ * the field says how long it is against the server's cap, which is the cue
+ * against a paragraph; the server trims, turns nothing into none, and refuses
+ * past the cap, said beside *Save*. */
+function editWork(opener, page) {
+  const { work } = page;
+  const fieldId = "work-commentary";
+  const helpId = "work-commentary-help";
+  const countId = "work-commentary-count";
+  const field = el("textarea", { id: fieldId, rows: "3", "aria-describedby": `${helpId} ${countId}` });
+  field.value = work.commentary || "";
+  const count = el("p", { class: "muted commentary-count", id: countId });
+  const recount = () => {
+    // Characters as the server counts them, after its trim: code points, so an
+    // accented letter or an emoji is one.
+    const length = Array.from(field.value.trim()).length;
+    const over = length > COMMENTARY_MAX;
+    count.textContent = over
+      ? `${length} of ${COMMENTARY_MAX} characters: too long to save.`
+      : `${length} of ${COMMENTARY_MAX} characters.`;
+    count.classList.toggle("commentary-over", over);
+  };
+  field.addEventListener("input", recount);
+  recount();
+  let panel = null;
+  const save = el("button", {
+    class: "action",
+    type: "button",
+    text: "Save",
+    "aria-label": `Save the commentary on ${work.title}`,
+    onclick: (event) =>
+      attempt(
+        event.currentTarget,
+        `save the commentary on ${work.title}`,
+        () => api(`${workPath(work.artwork_id)}/commentary`, { method: "POST", body: JSON.stringify({ commentary: field.value }) }),
+        {
+          then: (detail) => {
+            panel.close();
+            paint(detail, page.generation, { where: page.where, focus: "edit" });
+          },
+        },
+      ),
+  });
+  panel = openPanel({
+    title: `Edit ${work.title}`,
+    closeLabel: "Cancel",
+    body: [
+      el("div", { class: "field commentary-field" }, [
+        el("label", { for: fieldId, text: "Commentary" }),
+        el("p", { class: "muted field-help", id: helpId, text: COMMENTARY_HELP }),
+        field,
+        count,
+      ]),
+    ],
+    actions: [save],
+    onClose: () => {
+      if (opener.isConnected) opener.focus();
+    },
+  });
 }
 
 /* Where the work came from and what has happened to it: the Get it was accepted

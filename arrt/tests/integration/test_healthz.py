@@ -1,8 +1,9 @@
 """The container's liveness probe: cheap, unauthenticated, and touching nothing.
 
-A supervisor calls it every few seconds and restarts what does not answer, so it
-must answer without reading the catalogue — unlike `/api/health`, the person's
-page, which reads the whole health panel.
+The image's healthcheck calls it on a short interval, and Docker marks the
+container unhealthy when it does not answer, so it must answer without reading
+the catalogue — unlike `/api/health`, the person's page, which reads the whole
+health panel.
 """
 
 import httpx

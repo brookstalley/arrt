@@ -28,7 +28,8 @@ from datetime import timedelta
 from typing import Final
 
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR, MAT_PRESETS
-from arrt.library.services.catalogue import MAX_LIST_LIMIT
+from arrt.library.acquisition.preparation import MAT_OFFER_KEPT_FOR
+from arrt.library.services.catalogue import MAX_COMMENTARY_CHARS, MAX_LIST_LIMIT
 from arrt.library.services.look import ANSWER_KEPT_FOR, LOOK_HOLD_SECONDS, UNREACHABLE_KEPT_FOR
 from arrt.library.services.review import MAX_REVIEW_LIMIT
 from arrt.library.services.settings import SETTINGS
@@ -46,6 +47,7 @@ from arrt.programming.display import (
     MatMode,
 )
 from arrt.programming.shape import ANY as ANY_SHAPE
+from arrt.services.system import DEFAULT_LOG_LIMIT, LOG_LEVELS, RING_CAPACITY
 from arrt.services.works_filter import SHOWN_PERIODS
 
 _STATUS = Param(
@@ -107,7 +109,7 @@ _SORT = Param(
     name="sort",
     type="string",
     description=(
-        "The order the works come back in: title (the default), artist (unattributed works last) or newest (most "
+        "The order the works come back in: title (the default), artist (by surname, unattributed works last) or newest (most "
         "recently added first). Orders the page only; the total and the facet counts are the same whatever it is."
     ),
     choices=tuple(member.value for member in WorkOrder),
@@ -204,6 +206,16 @@ _MAT_PRESET = Param(
     choices=(*(preset.key for preset in MAT_PRESETS), "derived"),
 )
 
+_OFFER_ID = Param(
+    name="offer_id",
+    type="string",
+    description=(
+        "Instead of hex_rgb or preset, an offer from action='mat_candidates', with index: the colour picked is the "
+        f"offer's, recorded with the model's reason. Kept for {MAT_OFFER_KEPT_FOR.total_seconds() / 60:g} minutes."
+    ),
+)
+_OFFER_INDEX = Param(name="index", type="integer", description="Which of the offer's colours, from 0; given with offer_id.")
+
 _FORCE = Param(
     name="force",
     type="boolean",
@@ -220,17 +232,17 @@ ART_CATALOGUE: Final = ToolRecord(
     name="art_catalogue",
     title="Art Library",
     summary=(
-        "Read and manage the Library's works. Two actions reach outside the machine: "
-        "retry_acquisition fetches from a museum, and set_mat_color asks a vision model when given no colour."
+        "Read and manage the Library's works. Three actions reach outside: retry_acquisition fetches from a museum; "
+        "set_mat_color with no colour and mat_candidates ask a vision model."
     ),
     read_only=False,
     destructive=False,
     #: **True, and it was wrong before.** This is published to clients as
     #: `openWorldHint`, which is how a client decides whether a call warrants
-    #: confirmation. Two actions here reach the internet — `retry_acquisition`
-    #: fetches a museum URL, and `set_mat_color` without a colour calls a vision
-    #: model — so declaring a closed world understated both to every client that
-    #: reads the hint. The flag is per *tool*, not per action, so a tool holding
+    #: confirmation. Three actions here reach the internet — `retry_acquisition`
+    #: fetches a museum URL, and `set_mat_color` without a colour and
+    #: `mat_candidates` call a vision model — so declaring a closed world
+    #: understated them to every client that reads the hint. The flag is per *tool*, not per action, so a tool holding
     #: one open-world action is an open-world tool; the alternative is splitting
     #: them out, which `api-contract.md` weighs and rejects for the surface size
     #: this product has.
@@ -320,7 +332,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="sources",
-            description="List where a work can be obtained from, with rights, primacy and the last fetch's outcome.",
+            description="List a work's sources, with rights, primacy and the last fetch's outcome.",
             example="art_catalogue(action='sources', artwork_id='<an artwork_id from action=list>')",
             params=(_ARTWORK_ID,),
             tips=(
@@ -331,7 +343,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="archive",
-            description="Take a work out of circulation, keeping its record, sources and mats.",
+            description="Take a work out of circulation; nothing is deleted.",
             example="art_catalogue(action='archive', artwork_id='<an artwork_id from action=list>')",
             params=(_ARTWORK_ID,),
             tips=(
@@ -372,7 +384,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="queue",
-            description="Return the fetch queue's pause, if any, and the works in line, in order.",
+            description="Return the fetch queue's works in line, in order, and any pause.",
             example="art_catalogue(action='queue')",
             params=(_LIMIT, _OFFSET),
             tips=(
@@ -384,7 +396,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="failures",
-            description="List why fetches failed, one row per cause with how many, or one cause's works.",
+            description="List why fetches failed, by cause with counts, or one cause's works.",
             example="art_catalogue(action='failures')",
             params=(_CAUSE_TO_LIST, _FAILURE_LIMIT, _FAILURE_OFFSET),
             tips=(
@@ -401,7 +413,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="retry_failures",
-            description="Fetch again every work that failed for one cause. Returns at once.",
+            description="Refetch every work that failed for one cause. Returns at once.",
             example="art_catalogue(action='retry_failures', cause='<a cause from action=failures>')",
             params=(_CAUSE_TO_RETRY,),
             tips=(
@@ -416,7 +428,7 @@ ART_CATALOGUE: Final = ToolRecord(
             name="set_mat_color",
             description="Set a work's mat colour, or ask the vision model to choose one.",
             example="art_catalogue(action='set_mat_color', artwork_id='<an artwork_id from action=list>', hex_rgb='#27285b')",
-            params=(_ARTWORK_ID, _HEX_RGB, _MAT_PRESET),
+            params=(_ARTWORK_ID, _HEX_RGB, _MAT_PRESET, _OFFER_ID, _OFFER_INDEX),
             tips=(
                 (
                     "Give hex_rgb to set a colour yourself; omit it to have the vision model choose, which spends "
@@ -432,6 +444,10 @@ ART_CATALOGUE: Final = ToolRecord(
                     "method='manual', and preset='derived' as method='derived'. Give one of hex_rgb and preset, not both."
                 ),
                 (
+                    "Give offer_id and index, from action='mat_candidates', to pick one of the colours it offered; "
+                    "it is recorded as method='vision_model' with the model's own reason, and costs nothing more."
+                ),
+                (
                     "A colour recorded as method='dominant_color_fallback' was derived mechanically, not chosen for "
                     "this work: no vision model is configured, it could not be reached, its answer could not be used, "
                     "or it chose darker than the mat floor twice. The colour's stored reason says which."
@@ -440,7 +456,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="set_work_qid",
-            description="Say which Wikidata item a work is, or that there is none.",
+            description="Say which Wikidata item a work is, or that none is.",
             example="art_catalogue(action='set_work_qid', artwork_id='<an artwork_id>', qid='Q20270685')",
             params=(_ARTWORK_ID, _QID),
             tips=(
@@ -456,7 +472,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="set_artist_qid",
-            description="Say which Wikidata item an artist is, or that there is none.",
+            description="Say which Wikidata item an artist is, or that none is.",
             example="art_catalogue(action='set_artist_qid', artist_id='<an artist_id from a work>', qid='Q160149')",
             params=(
                 Param(
@@ -476,7 +492,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="regenerate",
-            description="Make a work's copy for the walls from its picture, and a mat colour if it has none.",
+            description="Make a work's copy for the walls, and a mat colour if it has none.",
             example="art_catalogue(action='regenerate', artwork_id='<an artwork_id from action=list>')",
             params=(_ARTWORK_ID, _FORCE),
             tips=(
@@ -503,7 +519,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="topics",
-            description="List every topic the Library's works are in, by kind, with how many works.",
+            description="List the topics the Library's works are in, by kind, with counts.",
             example="art_catalogue(action='topics')",
             params=(),
             tips=(
@@ -520,7 +536,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="topic",
-            description="Return one topic as the Library's works carry it, and its works in circulation.",
+            description="Return one topic and the Library's works in it.",
             example="art_catalogue(action='topic', qid='Q40415')",
             params=(_QID,),
             tips=(
@@ -533,7 +549,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="history",
-            description="Return what happened, newest first: Gets, verdicts, archives, restores, and what was hung.",
+            description="Return what happened, newest first: Gets, verdicts, archives, restores and hangings.",
             example="art_catalogue(action='history', kinds=['wall.hung'], wall_id='<a wall_id>')",
             params=(
                 Param(
@@ -611,7 +627,7 @@ ART_CATALOGUE: Final = ToolRecord(
         ),
         Action(
             name="mat",
-            description="Return a work's mat, the presets, and what deriving one would give.",
+            description="Return a work's mat, the presets, what deriving gives, and what asking costs.",
             example="art_catalogue(action='mat', artwork_id='<an artwork_id from action=list>')",
             params=(_ARTWORK_ID,),
             tips=(
@@ -620,6 +636,49 @@ ART_CATALOGUE: Final = ToolRecord(
                     "would record; null when the work has no readable picture to derive it from."
                 ),
                 "current is null while the work has no mat; its method says who chose it.",
+            ),
+        ),
+        Action(
+            name="mat_candidates",
+            description="Ask the vision model for three mat colours to pick from; paid.",
+            example="art_catalogue(action='mat_candidates', artwork_id='<an artwork_id from action=list>')",
+            params=(_ARTWORK_ID,),
+            tips=(
+                (
+                    "One paid call, recorded in the spend ledger; action='mat' answers candidates_estimate first, "
+                    "with its tier, and whether it can be asked. Nothing is recorded as the mat until one is picked "
+                    "with set_mat_color(offer_id=, index=)."
+                ),
+                (
+                    "A colour darker than the mat floor is lifted to it and offered with lifted_from naming the "
+                    "model's own; a colour given twice is offered once, so fewer than three can come back."
+                ),
+            ),
+        ),
+        Action(
+            name="set_commentary",
+            description="Write or clear a work's own line on its label.",
+            example=(
+                "art_catalogue(action='set_commentary', artwork_id='<an artwork_id from action=list>', "
+                "commentary='Painted the winter he moved to the coast.')"
+            ),
+            params=(
+                _ARTWORK_ID,
+                Param(
+                    name="commentary",
+                    type="string",
+                    description=(
+                        f"One sentence for the wall label, at most {MAX_COMMENTARY_CHARS} characters, a line break "
+                        "counted as one and kept; trimmed at its ends. Omit it, or give only spaces, to clear it."
+                    ),
+                ),
+            ),
+            tips=(
+                (
+                    "The curator's own words, not the museum's: description is the holder's paragraph and stays as "
+                    "the source gave it. A label leaves commentary off first when its panel is small."
+                ),
+                "Every wall carrying the work is sent its new label at once.",
             ),
         ),
     ),
@@ -1370,6 +1429,10 @@ ART_REVIEW: Final = ToolRecord(
                     "only: no page's address is returned."
                 ),
                 "Not every host holds the work: encyclopedias and search links are counted too.",
+                (
+                    "claimed lists host, plugin and works for open works whose page a plugin claims: where an "
+                    "installed reader falls short. It fills from new runs."
+                ),
             ),
         ),
         Action(
@@ -1739,7 +1802,7 @@ ART_DISPLAY: Final = ToolRecord(
     actions=(
         Action(
             name="walls",
-            description="Return every wall, what hangs on it, and whether its Player reads the feed.",
+            description="Return every wall, what hangs on it, and if its Player reads the feed.",
             example="art_display(action='walls')",
             tips=(
                 (
@@ -1755,7 +1818,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="add_wall",
-            description="Record a wall, a place where art hangs, with nothing on it.",
+            description="Record a new, empty wall: a place where art hangs.",
             example="art_display(action='add_wall', name='Living room')",
             params=(_NAME,),
             tips=(
@@ -1796,7 +1859,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="set_mat_mode",
-            description="Choose how a named wall's mat is drawn, or leave it to its Player.",
+            description="Choose how a wall's mat is drawn, or leave it to its Player.",
             example="art_display(action='set_mat_mode', wall_id='<a wall_id>', mode='full')",
             params=(
                 _WALL_ID,
@@ -1820,7 +1883,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="set_playback",
-            description="Set a named wall's pace, order and the shapes of work it shows.",
+            description="Set a wall's pace, order and the shapes it shows.",
             example="art_display(action='set_playback', wall_id='<a wall_id>', widest='1:1')",
             params=(
                 _WALL_ID,
@@ -1868,6 +1931,43 @@ ART_DISPLAY: Final = ToolRecord(
             ),
         ),
         Action(
+            name="set_dark_hours",
+            description="Set or clear a wall's nightly dark hours.",
+            example="art_display(action='set_dark_hours', wall_id='<a wall_id>', dark_from='21:00', dark_until='07:00')",
+            params=(
+                _WALL_ID,
+                Param(
+                    name="dark_from",
+                    type="string",
+                    description="When the wall goes dark, HH:MM in the household's time zone. With dark_until.",
+                ),
+                Param(
+                    name="dark_until",
+                    type="string",
+                    description="When it is lit again, HH:MM. Before dark_from, the dark hours cross midnight.",
+                ),
+                Param(
+                    name="clear",
+                    type="boolean",
+                    description="true lights the wall all day. Not with dark_from or dark_until.",
+                ),
+            ),
+            tips=(
+                (
+                    "The wall's feed is republished at once and leaves each night's span with no slot, the clock "
+                    "changes included. The two times may not be equal."
+                ),
+                (
+                    "Refused until the household's time zone is set: art_settings(action='set', key='time_zone', "
+                    "value='Europe/London'). The walls action says when dark hours are not applied, and why."
+                ),
+                (
+                    "A Player that can darken its screen does so; one that cannot, a Frame among them, keeps the "
+                    "last work up through the hours. A scene stays live but is not shown in them."
+                ),
+            ),
+        ),
+        Action(
             name="status",
             description="Report each wall's last report and the picture store's size.",
             example="art_display(action='status')",
@@ -1895,8 +1995,59 @@ ART_DISPLAY: Final = ToolRecord(
             ),
         ),
         Action(
+            name="about",
+            description="Report the server's version, build and uptime.",
+            example="art_display(action='about')",
+            tips=(
+                (
+                    "commit is the one the image was built from, or null when the build recorded none. manifest_schema "
+                    "is what the Player routes serve and plugin_interface what source plugins are offered, each "
+                    "major.minor. art_root is where the Library is kept."
+                ),
+            ),
+        ),
+        Action(
+            name="logs",
+            description="Return recent log lines.",
+            example="art_display(action='logs', level='WARNING', limit=50)",
+            params=(
+                Param(
+                    name="level",
+                    type="string",
+                    description="Only lines at this level or above. Omit for every level.",
+                    choices=LOG_LEVELS,
+                ),
+                Param(
+                    name="limit",
+                    type="integer",
+                    description=f"How many lines to return, 1 to {RING_CAPACITY}; {DEFAULT_LOG_LIMIT} when omitted.",
+                    minimum=1,
+                    maximum=RING_CAPACITY,
+                ),
+            ),
+            tips=(
+                (
+                    f"Only lines since this server started, at most the newest {RING_CAPACITY} of them; the "
+                    "container's own output keeps every one. Each line is as the journal holds it, with every "
+                    "URL's query string cut; fields carries what the line said beyond its columns."
+                ),
+            ),
+        ),
+        Action(
+            name="tasks",
+            description="Report background jobs' last and next runs.",
+            example="art_display(action='tasks')",
+            tips=(
+                (
+                    "Only the jobs this server runs, since it started. last_outcome is ok or failed, and last_detail "
+                    "says what the pass did or why it failed. A job that wakes_early can run before next_due_at, "
+                    "which is then the latest it runs. Nothing here starts a job."
+                ),
+            ),
+        ),
+        Action(
             name="preview",
-            description="Show what a theme would put on a named wall. Writes nothing.",
+            description="Show what a theme would put on a wall. Writes nothing.",
             example="art_display(action='preview', wall_id='<a wall_id>', theme_id='<a theme_id>')",
             params=(_WALL_ID, _PREVIEW_THEME_ID),
             tips=(
@@ -1913,7 +2064,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="activate",
-            description="Hang a theme on a named wall in place of what hung there.",
+            description="Hang a theme on a wall, replacing what hung there.",
             example="art_display(action='activate', theme_id='<a theme_id>', wall_id='<a wall_id>')",
             params=(
                 Param(
@@ -1945,7 +2096,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="hang_selection",
-            description="Hang chosen works on a named wall until something else is hung.",
+            description="Hang chosen works on a wall until another hang.",
             example="art_display(action='hang_selection', wall_id='<a wall_id>', artwork_ids=['<an artwork_id>'])",
             params=(
                 _WALL_ID,
@@ -1970,7 +2121,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="unhang",
-            description="Take down what hangs on a named wall, leaving it holding nothing.",
+            description="Take down what hangs on a wall, leaving it empty.",
             example="art_display(action='unhang', wall_id='<a wall_id>')",
             params=(_WALL_ID,),
             tips=(
@@ -1984,7 +2135,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="sync",
-            description="Republish what is hanging on a named wall.",
+            description="Republish what hangs on a wall.",
             example="art_display(action='sync', wall_id='<a wall_id>')",
             params=(_WALL_ID,),
             tips=(
@@ -1998,7 +2149,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="show_now",
-            description="Ask a named wall to jump to one work, then rotate on.",
+            description="Ask a wall to jump to one work, then rotate on.",
             example="art_display(action='show_now', wall_id='<a wall_id>', artwork_id='<an artwork_id>')",
             params=(_WALL_ID, Param(name="artwork_id", type="string", description="The work to jump to.", required=True)),
             retired=_WORK_ID_IS_ARTWORK_ID,
@@ -2020,7 +2171,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="next",
-            description="Ask a named wall to step to its next work.",
+            description="Ask a wall to step to its next work.",
             example="art_display(action='next', wall_id='<a wall_id>')",
             params=(_WALL_ID,),
             tips=(
@@ -2068,7 +2219,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="allow_again",
-            description="Let a work kept off every wall go on walls again.",
+            description="Let a work kept off every wall back on walls.",
             example="art_display(action='allow_again', artwork_id='<an artwork_id>')",
             params=(Param(name="artwork_id", type="string", description="The work to allow again.", required=True),),
             retired=_WORK_ID_IS_ARTWORK_ID,
@@ -2081,7 +2232,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="scenes",
-            description="Return the live scene and the one being assembled.",
+            description="Return the live scene and the draft.",
             example="art_display(action='scenes')",
             tips=(
                 (
@@ -2093,13 +2244,13 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="draft_scene",
-            description="Start assembling a scene, or return the one in progress.",
+            description="Start a draft scene, or return the one in progress.",
             example="art_display(action='draft_scene')",
             tips=("The answer's scene_id is what every other scene action takes. There is one draft at a time.",),
         ),
         Action(
             name="pin_scene",
-            description="Put a work on a named wall in the scene being assembled.",
+            description="Put a work on a wall in the draft scene.",
             example=(
                 "art_display(action='pin_scene', scene_id='<a scene_id>', wall_id='<a wall_id>', artwork_id='<an artwork_id>')"
             ),
@@ -2127,13 +2278,13 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="unpin_scene",
-            description="Take a named wall out of the scene being assembled.",
+            description="Take a wall out of the draft scene.",
             example="art_display(action='unpin_scene', scene_id='<a scene_id>', wall_id='<a wall_id>')",
             params=(_SCENE_ID, _WALL_ID),
         ),
         Action(
             name="discard_scene",
-            description="Forget the scene being assembled.",
+            description="Forget the draft scene.",
             example="art_display(action='discard_scene', scene_id='<a scene_id>')",
             params=(_SCENE_ID,),
         ),
@@ -2165,7 +2316,7 @@ ART_DISPLAY: Final = ToolRecord(
         ),
         Action(
             name="release_scene",
-            description="End the live scene; each wall returns to its schedule.",
+            description="End the live scene; walls return to their schedules.",
             example="art_display(action='release_scene', scene_id='<a scene_id>')",
             params=(_SCENE_ID,),
         ),

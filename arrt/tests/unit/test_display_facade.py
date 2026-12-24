@@ -132,13 +132,18 @@ BEFORE = {
 #: answer, with the views (`read_walls`) and without them, for the health
 #: answer (`read_wall_reports`), a wall's sizes judged by the row that
 #: reading read (`judge_sizes_of`), and the themes listing's one reading of the
-#: themes, who shows each wall hanging one and its sizes (`read_themes`).
+#: themes, who shows each wall hanging one and its sizes (`read_themes`). A
+#: wall's dark hours, set (`set_dark_hours`) and read with whether they apply
+#: (`dark_hours_of`).
 ADDED = {
+    "dark_hours_of": "(self, wall: 'Wall') -> 'DarkHoursReading | None'",
     "feeds_over_bound": "(self) -> 'Mapping[str, int]'",
+    "follow_time_zone": "(self) -> 'None'",
     "judge_sizes_of": "(self, wall: 'Wall') -> 'SizeJudgement'",
     "read_wall_reports": "(self) -> 'WallsReading'",
     "read_themes": "(self) -> 'ThemesSeen'",
     "read_walls": "(self, wall_id: 'str | None' = None) -> 'WallsSeen'",
+    "set_dark_hours": "(self, wall_id: 'str', *, dark_from: 'str | None', dark_until: 'str | None') -> 'Wall'",
 }
 
 #: Every public module-level name `display.py` had before the split, by the

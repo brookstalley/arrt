@@ -37,11 +37,23 @@ a day, and the `run_id` lines this shape exists for sat in that haystack. A requ
 to a Player's route answered `2xx` or `304` is dropped by `QuietPlayerPolls`;
 a refusal, a missing feed and every request to any other route keep their line,
 because those are the ones somebody reads the log for.
+
+**The newest lines are kept in memory too** (`LogRing`), for System › Logs and
+`art_display(action='logs')`: the same lines, formatted by the same
+`JsonFormatter`, so what the page shows is what the journal holds, scrubbed
+alike. Since this server started, and bounded: the oldest goes first. The
+journal stays the record; the ring is the last few thousand lines of it, for
+someone who cannot reach the container's output. **One kind of line is left
+to the journal alone**: the access line of a request that was answered
+(`QuietAnsweredRequests`), because the browser client's own requests would
+otherwise be most of what the ring holds.
 """
 
 import json
 import logging
 import re
+import threading
+from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -127,6 +139,36 @@ class QuietPlayerPolls(logging.Filter):
             return True
         path = target.partition("?")[0]
         return not any(pattern.fullmatch(path) for pattern in _PLAYER_ROUTES)
+
+
+#: The first status that is a refusal or a failure, which keeps its line everywhere.
+_BAD_REQUEST: Final[int] = 400
+
+#: The logger uvicorn writes one line per request on.
+_ACCESS_LOGGER: Final[str] = "uvicorn.access"
+
+
+class QuietAnsweredRequests(logging.Filter):
+    """Keep an answered request's access line out of the ring; a refused or failed one stays.
+
+    On the ring alone, never on the journal. Opening a page of the browser
+    client asks for its scripts, its stylesheet and its readings, each an
+    access line at INFO, so with those held the ring's newest lines were the
+    requests of whoever was reading it, and the lines a person opens Logs for
+    were pushed out behind them. A request answered below 400 is left to the
+    journal, which keeps it. A record in any other shape, or from any other
+    logger, is kept: a filter that dropped what it did not understand would
+    make a missing line mean two things.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.name != _ACCESS_LOGGER:
+            return True
+        args = record.args
+        if not isinstance(args, tuple) or len(args) != _ACCESS_ARGUMENTS:
+            return True
+        status = args[4]
+        return not isinstance(status, int) or status >= _BAD_REQUEST
 
 
 #: A URL's query string, which is where a paid source's key usually travels.
@@ -244,6 +286,61 @@ def _scrubbed(value: object) -> object:
     return scrub(str(value))
 
 
+#: How many lines the ring keeps: a busy day's lines at INFO, with answered
+#: requests' access lines left out, in a few megabytes. Fixed, not a setting: the journal is the record.
+RING_CAPACITY: Final[int] = 2_000
+
+
+class LogRing(logging.Handler):
+    """The newest log lines, as `JsonFormatter` wrote them, in memory; the oldest dropped past `capacity`.
+
+    **It never blocks or fails a logging call.** A record is formatted outside
+    any lock this class holds, and appending it takes one lock for one append.
+    Reading copies the lines under that lock and parses them outside it, so a
+    slow reader holds up no logger. A record that cannot be formatted is
+    dropped here and counted (`unformatted`); the journal's handler beside this
+    one reports it as it reports any.
+    """
+
+    def __init__(self, capacity: int = RING_CAPACITY) -> None:
+        super().__init__()
+        if capacity < 1:
+            raise ValueError(f"a ring holds at least one line, not {capacity}")
+        self.capacity = capacity
+        self.setFormatter(JsonFormatter())
+        self.addFilter(RunCorrelationFilter())
+        self.addFilter(QuietAnsweredRequests())
+        self._held: deque[str] = deque(maxlen=capacity)
+        self._guard = threading.Lock()
+        self._unformatted = 0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            line = self.format(record)
+        except Exception:  # noqa: BLE001  # prawduct:allow prawduct/broad-except -- a logging call must not fail for the ring
+            with self._guard:
+                self._unformatted += 1
+            return
+        with self._guard:
+            self._held.append(line)
+
+    @property
+    def unformatted(self) -> int:
+        """How many records could not be formatted and so are not held."""
+        with self._guard:
+            return self._unformatted
+
+    def lines(self) -> tuple[dict[str, Any], ...]:
+        """Every line held, newest first, each as the object it was written as."""
+        with self._guard:
+            held = tuple(self._held)
+        return tuple(json.loads(line) for line in reversed(held))
+
+
+#: The process's ring, which `configure` installs beside the journal's handler.
+RING: Final[LogRing] = LogRing()
+
+
 #: Marks the handler this module installed, so a second call can replace its own
 #: rather than evicting handlers it knows nothing about.
 _INSTALLED: Final[str] = "_curation_log_handler"
@@ -254,7 +351,7 @@ def configure(level: int = logging.INFO) -> None:
 
     Called once, from the entry point. Calling it twice replaces the handler
     from the first call rather than adding a second, so lines cannot start
-    arriving in duplicate.
+    arriving in duplicate. The process's `RING` is installed beside it.
 
     **Only this module's own handler is removed.** Evicting every root handler
     would be the tidier-looking implementation and a badly behaved one: it
@@ -272,6 +369,11 @@ def configure(level: int = logging.INFO) -> None:
         if getattr(existing, _INSTALLED, False):
             root.removeHandler(existing)
     root.addHandler(handler)
+    # The ring holds what the journal is written: the same records, past the
+    # same root level, formatted by the same formatter. Unmarked, because it is
+    # one object for the process: a second call finds it attached and
+    # `addHandler` leaves it as it is.
+    root.addHandler(RING)
     root.setLevel(level)
 
     # On the logger the access lines are written to, so the line is dropped

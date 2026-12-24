@@ -189,7 +189,7 @@ def _action_differences(tool: str, action: str, entry: dict[str, Any], now: dict
     found += [
         f"{called}'s {name!r} was {shape} and is {now['arguments'][name]}"
         for name, shape in entry["arguments"].items()
-        if name in now["arguments"] and now["arguments"][name] != shape
+        if name in now["arguments"] and _narrowed(shape, now["arguments"][name])
     ]
     found += [
         f"{called} requires {name!r}, which it did not"
@@ -199,6 +199,23 @@ def _action_differences(tool: str, action: str, entry: dict[str, Any], now: dict
     if missing := sorted(entry["result_keys"] - set(now["result_keys"])):
         found.append(f"{called} no longer answers {missing}")
     return found
+
+
+def _narrowed(was: dict[str, Any], now: dict[str, Any]) -> bool:
+    """Whether an argument's shape changed for a caller of the recording.
+
+    A value an argument newly accepts breaks no caller, so a list of choices may
+    gain members: a setting added to the ones `art_settings` writes is one. It
+    may not lose one, appear where any value was taken, or change in any other
+    part of the shape.
+    """
+    rest_was = {key: value for key, value in was.items() if key != "choices"}
+    rest_now = {key: value for key, value in now.items() if key != "choices"}
+    if rest_was != rest_now:
+        return True
+    if was["choices"] is None or now["choices"] is None:
+        return was["choices"] is None and now["choices"] is not None
+    return not set(was["choices"]) <= set(now["choices"])
 
 
 def differences(recorded: dict[str, Any], current: dict[str, Any]) -> list[str]:
@@ -262,6 +279,39 @@ def test_a_second_break_fails_by_name():
         "art_display(action='walls') requires 'wall_id', which it did not",
         "art_theme(action='reorder') no longer takes 'position'",
     ]
+
+
+def test_a_choice_taken_away_is_a_break_and_a_choice_added_is_not():
+    """A setting an action newly writes breaks no caller; one it stops writing does, and so does a list where there was none."""
+    recorded = _recorded()
+    key = recorded["art_settings"]["actions"]["set"]["arguments"]["key"]
+    assert key["choices"], "the recording's `key` lists what it accepts, so this test has something to take away"
+
+    wider = surface_shape()
+    wider["art_settings"]["actions"]["set"]["arguments"]["key"] = {**key, "choices": [*key["choices"], "a_setting_added_later"]}
+    assert differences(recorded, wider) == differences(recorded, surface_shape())
+
+    narrower = surface_shape()
+    narrower["art_settings"]["actions"]["set"]["arguments"]["key"] = {**key, "choices": key["choices"][1:]}
+    (found,) = [line for line in differences(recorded, narrower) if line.startswith("art_settings(action='set')'s 'key' was")]
+    assert key["choices"][0] in found
+
+    listed = surface_shape()
+    free = next(
+        (tool, action, name)
+        for tool, record in recorded.items()
+        for action, entry in record["actions"].items()
+        for name, shape in entry["arguments"].items()
+        if shape["choices"] is None
+        and shape["type"] == "string"
+        and name in listed.get(tool, {}).get("actions", {}).get(action, {}).get("arguments", {})
+    )
+    tool, action, name = free
+    listed[tool]["actions"][action]["arguments"][name] = {
+        **listed[tool]["actions"][action]["arguments"][name],
+        "choices": ["only_this"],
+    }
+    assert any(line.startswith(f"{tool}(action={action!r})'s {name!r} was") for line in differences(recorded, listed))
 
 
 def test_no_answer_on_the_wall_tools_says_work_id():

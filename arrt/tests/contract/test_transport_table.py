@@ -334,3 +334,63 @@ def test_the_same_bytes_that_are_not_json_are_answered_the_same(world):
 
     assert first.status_code == again.status_code == _client_heartbeat_row("not_json")["status"]
     assert first.json() == again.json()
+
+
+# -- a report over the limit, remembered against the Player that sent it --------------
+
+
+def _states(world: World) -> dict[str, tuple[str, str | None]]:
+    """Each Player's state and its heartbeat's problem, as `GET /api/clients` serves them."""
+    listed = httpx.get(world.url + "/api/clients").json()["clients"]
+    return {entry["client_id"]: (entry["state"]["state"], entry["heartbeat"]["problem"]) for entry in listed}
+
+
+def _chunked(body: bytes):
+    """The body in pieces with no `Content-Length`, so only the part past the limit is read."""
+    for at in range(0, len(body), 64 * 1024):
+        yield body[at : at + 64 * 1024]
+
+
+def test_a_report_over_the_limit_is_remembered_against_the_player_its_token_names(world):
+    """`413` and nothing parsed, and the Player reads as one whose report was refused, the size named."""
+    row = _client_heartbeat_row("too_large")
+    assert "remembered" in row["means"]
+    [hall] = [
+        entry["client_id"]
+        for entry in httpx.get(world.url + "/api/clients").json()["clients"]
+        if entry["name"] == "The Pi in the hall"
+    ]
+
+    declared = world.post("client_heartbeat", world.token, _OVER_THE_LIMIT)
+
+    assert declared.status_code == row["status"]
+    assert _states(world)[hall] == ("report_unreadable", player.too_large_problem(len(_OVER_THE_LIMIT)))
+    assert f"{len(_OVER_THE_LIMIT):,} bytes" in _states(world)[hall][1]
+
+    sent = httpx.post(
+        world.path("client_heartbeat"),
+        content=_chunked(_OVER_THE_LIMIT),
+        headers={**_bearer(world.token), "Content-Type": "application/json"},
+    )
+
+    assert sent.status_code == row["status"]
+    assert _states(world)[hall] == ("report_unreadable", player.too_large_problem(None))
+
+    assert world.post("client_heartbeat", world.token, _CLIENT_HEARTBEAT).status_code == 204
+    assert _states(world)[hall][0] == "reporting", "an accepted report ends the refusal, as for a 400"
+
+
+@pytest.mark.parametrize("token", [None, "not-a-token-this-server-holds"], ids=["no-token", "unknown-token"])
+def test_a_report_over_the_limit_with_no_players_token_is_413_and_remembered_against_no_one(world, token):
+    before = _states(world)
+
+    assert world.post("client_heartbeat", token, _OVER_THE_LIMIT).status_code == 413
+    assert _states(world) == before
+
+
+def test_a_wall_heartbeat_over_the_limit_is_remembered_against_no_one(world):
+    """A wall heartbeat is not the Player's report, so a too-large one leaves the Player as it reads."""
+    before = _states(world)
+
+    assert world.post("heartbeat", world.token, _OVER_THE_LIMIT, wall_id=world.wall_id).status_code == 413
+    assert _states(world) == before

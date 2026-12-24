@@ -395,6 +395,11 @@ Panel geometry was briefly listed as a second shared value; it is not, because
   every mat will come from the dominant colour — which is a supported deployment,
   not a failure, but one worth reading in the journal rather than inferring from
   forty rows.)*
+
+  *(`MAT_CANDIDATES_ESTIMATE_USD` sits beside them: the bound the Work page and
+  the `mat` action show, as a tier, before a curator asks the mat model for
+  three colours to pick from. It is shown and never enforced, so a deployment
+  that sets another `MAT_MODEL` sets this to that model's price for one call.)*
 - **E-paper panel geometry** (1448×1072) — **display only**, for label typesetting.
 
   *(**Became configuration on 2026-08-06**, with the display plane's first
@@ -537,6 +542,58 @@ owner says Heresay's production store was reset. The items go again in their ori
 order under their original keys; against a Heresay that was not reset, each is
 answered as a replay and nothing is stored twice.
 
+**`python -m arrt heresay backfill [--dry-run] [--limit N] [--pace SECONDS]`** reads each
+museum record the Library holds once more, so the queue holds what Arrt already holds and
+Heresay is told it. It loads the plugins as the server loads them, with the tap over the
+deployment's queue, walks every source row's address once (archived works included, a page
+two works hold read once, Wikidata's entities left to the registry's own tells), and
+prints, per plugin, how many pages it read, told, did not tell (no label, or a plugin not
+loaded here), found gone, failed, and left because an earlier run read them. It
+paces each plugin's museum at two seconds a read unless told otherwise, since no museum's
+published limit is recorded. **Each page has one record in the queue's file saying whether it
+is done** (table `backfilled`): written as `asked` before the museum is, then as `read`,
+`gone`, `failed` or `set aside`. A rerun passes over the pages read, gone and set aside and
+asks the others again, a page the run was killed part way through among them. **A page is
+done when its record was told and the queue kept all of it.** What fails after that, such as
+the record's image service, leaves it done; a page whose record the museum says is gone is
+told as a failed fetch once, and is done. **A failed page is asked again by the next run**: one that could not
+be asked, one whose reader stopped at the answer it was given (an outage page under a 200),
+and one with a document the queue did not keep, because it was full or could not be
+written. Each is a log line naming the page and why (`heresay.backfill_page_failed`). So a
+run that filled the queue is run again once the sender has emptied it. **A page whose record
+is told and never finished is set aside at the third such run.** A reader also stops at a
+sound record that names an image it will not take (one kept on another host), and every run
+would tell Heresay that document again and spend `--limit` on it. So the runs in which the
+reader stopped at a told record are counted (column `tries`), and the third sets the page
+aside: the summary counts it as "set aside after 3 tries" and not as failed, one log line
+names it and what the reader refused (`heresay.backfill_page_set_aside`), and later runs
+count it and ask nothing. **An outage page under a 200 counts as a try**, since it cannot be
+told from a refused image; a run in which the museum did not answer with the record, or the
+queue did not keep what it said, does not, however many there are. **To have a page asked
+again**, with three tries more, say so in the queue's file and run the backfill again:
+
+    sqlite3 <art root>/heresay/outbox.sqlite "SELECT url, at FROM backfilled WHERE outcome = 'set aside';"
+    sqlite3 <art root>/heresay/outbox.sqlite "UPDATE backfilled SET outcome = 'failed', tries = 0 WHERE url = '<address>';"
+
+The first lists the pages set aside; the second puts one back. Ended
+`WHERE outcome = 'set aside'` instead, it puts back all of them, as after a museum that
+answered with an outage page for three runs. Deleting the row does not do it: a page with no
+record passes for one the server read when its address is among the queued fetches.
+
+The backfill sends nothing: the queue it fills is sent when `HERESAY_SEND` is on, as any
+other. A page with no record of its own is looked for among the queued fetches, where the
+running server puts the pages it reads, through an index made on first use. The first real run
+builds that index on the queue once, under the write lock, and makes the table; both are made
+in a queue that already exists. A dry run writes nothing to the file: a missing table reads as
+no page recorded, and the address is looked for without the index, slowly. It runs beside the
+server (`docker exec`), the queue being WAL: when the server holds the file as a page's record
+is due, the page is counted failed, not asked if it was the first of its two records, and the
+walk goes on. **The
+operator's run is theirs, and a dry run comes first**: `--dry-run` asks no museum, writes
+nothing to the queue, so its counts say what the real run will read and how long it takes at the
+pace; a real run reaches the museums, and the Art Institute's request carries the
+deployment's contact (the 2026-11-30 ruling).
+
 **The queue's waiting items are capped at 512 MiB.** A queue at its cap keeps nothing
 more until items are sent, and says so once (`heresay.queue_full`); the reads go on.
 The sender sums what waits from the file at the start of each pass, so a replay run
@@ -547,8 +604,9 @@ many bytes they hold.
 ## Backup and Restore
 
 **What is backed up: the catalogue, and nothing else.** The image tree is
-deliberately excluded — every source image is re-fetchable from its source URL,
-while the curatorial layer (verdicts, canonical-instance choices and their
+deliberately excluded — it is the storage's own snapshots' to keep, and a restore
+without it fetches each image again from the source it came from, wherever that
+source still serves it (below) — while the curatorial layer (verdicts, canonical-instance choices and their
 reasons, hand-approved mat colours, theme membership, suppression scopes) is not
 reproducible at any price except re-running discovery and re-asking the curator
 every judgement they have already made.
@@ -584,8 +642,8 @@ every judgement they have already made.
 > what waits to be told, what Heresay refused, and every item sent, kept, bodies and
 > all, for a replay. It is outside the catalogue and every backup generation. Losing it
 > loses what was not yet sent, and the bodies a replay would send again; the museums'
-> documents can be read again, but nothing in Arrt reads them again to tell them (the
-> backfill is #454). A damaged file, or one of another format, is never replaced by
+> documents can be read again, and `python -m arrt heresay backfill` reads them again to
+> tell them (§ Telling Heresay). A damaged file, or one of another format, is never replaced by
 > the server, since it may hold items not yet sent: every write is refused and counted
 > (`heresay.queue_failed`) until the operator moves it aside and restarts. Its `-wal`
 > and `-shm` companions go with it.
@@ -599,8 +657,8 @@ every judgement they have already made.
 > figure to keep under the container's memory limit (`nga.catalogue_loaded` and
 > `nga.catalogue_released` in the journal mark both ends).
 
-**Destination: another machine on the network** (desktop or NAS, over LAN or the
-overlay network). Decided 2026-07-20. No third party, no cost, no credential on
+**Destination: another machine on the network** (desktop or NAS, over the LAN).
+Decided 2026-07-20. No third party, no cost, no credential on
 the Pi beyond what already exists.
 
 **Accepted limitation:** it only protects you if the destination is awake when the
@@ -678,7 +736,12 @@ that will actually get run rather than skipped.
 > integrity_check` before naming it, keeps the newest `BACKUP_KEEP` (default
 > 14), and writes `backup-status.json` beside the catalogue only when all of that
 > succeeded, which is what the health panel's age reads. Each pass logs
-> `backup.completed` or `backup.failed`. **What a restore does:** the
+> `backup.completed` or `backup.failed`. Both settings are held through a server
+> started as a process with them in its environment
+> (`arrt/tests/system/test_the_backup_schedule.py`), the check on a copy damaged
+> on disk (`arrt/tests/unit/test_backup_writer.py`), and the panel's reading of
+> the receipt the entry point's writer leaves (`arrt/tests/integration/test_startup.py`).
+> **What a restore does:** the
 > walk-through above is what the code does. Readiness reads each master's file,
 > so a work whose master is missing is refused by name (`no_rendition`) rather
 > than published, and the start queues every work whose Original or master file

@@ -76,6 +76,11 @@ dependencies = [
     # HTTPS and hashes it in `uv.lock`. Where it comes from is
     # `[tool.uv.sources]`, since hatchling refuses a URL here.
     "heresay-client==0.9.0",
+    # The zone database a wall's dark hours are read in (`zoneinfo`). The
+    # standard library reads the system's, which a slim container need not
+    # carry; this package is zoneinfo's own fallback, so the household's zone
+    # opens the same wherever the server runs.
+    "tzdata",
 ]
 
 # 3tears core arrives with the pins above (3tears-langgraph depends on it, and it
@@ -119,6 +124,9 @@ nga = "arrt.library.sources.nga:PLUGIN"
 yale = "arrt.library.sources.yale:PLUGIN"
 getty = "arrt.library.sources.getty:PLUGIN"
 rijksmuseum = "arrt.library.sources.rijksmuseum:PLUGIN"
+cleveland = "arrt.library.sources.cleveland:PLUGIN"
+vam = "arrt.library.sources.vam:PLUGIN"
+smithsonian = "arrt.library.sources.smithsonian:PLUGIN"
 
 [dependency-groups]
 # httpx appears here *and* in `[project].dependencies`, deliberately. It is a
@@ -277,8 +285,7 @@ ignore = [
 "tests/*" = ["ANN", "S101", "PLR2004", "ARG", "SLF001", "FBT", "S105", "S106", "S311"]
 # `T201` is banned in `src/` because the server runs unattended, where a `print()`
 # has no level and no timestamp. `tools/` is the inverse: run by hand at a
-# terminal by a person waiting for the report the printing is (as the display
-# plane's `tools/` carve-out says).
+# terminal by a person waiting for the report the printing is.
 "tools/*" = ["T201"]
 
 [tool.pytest.ini_options]

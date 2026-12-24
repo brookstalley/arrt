@@ -286,6 +286,13 @@ between planes.
 > | `mat.asked_again` | INFO: the model answered below the lightness floor (`hex_rgb`, `lab_l`) and is asked once more, a second billed call |
 > | `mat.fell_back` | INFO: the mat is the dominant colour, not the model's (`image`, and `why`, the reason's name in lower case: `not_configured`, `unanswered`, `unreachable`, `unusable`, `too_dark_twice` and the rest of `_Why`, `library/acquisition/mat.py`). How often a mat falls back, and why, is a count of this |
 > | `mat.lifted_to_floor` / `mat.held_at_ceiling` | INFO: a derived colour was moved to the lightness floor, or held at the corpus ceiling (`derived_l`, `lab_l`), which `method` cannot say |
+> | `mat.candidates_offered` | INFO: a curator's *Ask for three…* was answered (`image`, `offered`, how many colours, and `lifted`, how many were below the floor and lifted to it) *(backlog wave 2, #379)* |
+> | `mat.candidates_unusable` / `mat.candidates_unanswered` / `mat.candidates_unreachable` | INFO: asking for three answered with nothing usable, ended with no cost said, or could not be made (`image`, and `error` for the last); the curator is told, and the spend of the first two is recorded |
+>
+> **A work's commentary written** *(backlog wave 2, 2026-12-22, #126)*: INFO
+> `catalogue.commentary_set` names the work (`artwork_id`) and the commentary's
+> length (`characters`, 0 when cleared), never its words; a write of what the work
+> already carries logs nothing.
 >
 > **Every journal line acquisition writes names its event**:
 > `arrt/tests/unit/test_acquisition_events.py` reads each `log` call under
@@ -811,6 +818,27 @@ search record (`data-model.md` § SourceSearch).
 | `client.report_refused` | WARNING | a Player's client heartbeat was refused, with `client_id` and `problem`; once per run of one problem, so a Player sending the same refused report every cycle writes one line (`arrt/src/arrt/programming/clients.py`). uvicorn's access line for each `400` is kept as before |
 | `feed.over_bound` | WARNING | unchanged, and now beside the trouble above: said once per wall until a feed of the wall is written again |
 
+### A heartbeat is aged by when it arrived
+
+**Every heartbeat the server keeps, the wall's and the client's, carries the
+instant the server received it**, as `received_at`, written into the kept file
+over any a Player sent (`RECEIVED_AT_KEY`,
+`arrt/src/arrt/programming/manifest/heartbeat.py`). Every age the panel states,
+every Player's `since`, a silent wall's *Not heard from since*, and every showing
+Walls and *Last shown* read is counted from it, so a Pi with no clock battery,
+booted on its last saved time a week stale and reporting before NTP corrects it,
+reads as reporting from its first report. A file kept before the server wrote
+receipts is aged from its `reported_at`, as it always was. `reported_at` stays
+the Player's, required, and is read beside the receipt to tell a clock fault, which
+`player-contract.md` § Time promises the server can: the same clock picks the slot
+the Player's screen shows. A key in the file rather than its modification time,
+because a copy or a restore of `ART_ROOT` moves the second.
+
+| Event | Level | Says |
+|---|---|---|
+| `client.clock_skew` | WARNING | a Player's client heartbeat says a `reported_at` more than 120 seconds (`CLOCK_SKEW_SECONDS`) from when it arrived, with `client_id`, `skew_seconds` (negative behind), `reported_at` and `received_at`; once per episode, which ends at the first report within the bound (`arrt/src/arrt/programming/clients.py`). Kept in memory, so a restart says a clock still wrong once more |
+| `wall.clock_skew` | WARNING | the same for a wall's heartbeat, with `wall_id` in place of `client_id` (`arrt/src/arrt/programming/reports.py`) |
+
 ### What Arrt tells Heresay (2026-11-29, #451)
 
 **Status's Heresay panel, and `heresay` on `GET /api/health` and `art_display(action='status')`**
@@ -845,6 +873,97 @@ never fail a read; the sender's say what it did with the queue:
 | `heresay.unreachable` | WARNING | Heresay cannot take what waits for now, or the queue file is locked by another process; said once when a wait starts (again after an item has gone since), and the items stay queued |
 | `heresay.stopped` | ERROR | the sender has stopped, with `problem`: Heresay refused the sender (the key, its role, its readers, the contract, the environment) or answered a code that is not retryable and not the caller's; nothing more goes until that is mended and the server restarted |
 | `heresay.sender_raised` | ERROR | the sender raised, with its traceback, and has stopped; Status says so as for `heresay.stopped` |
+| `heresay.backfill_plugin` | INFO | one line per plugin at the end of `python -m arrt heresay backfill`: `plugin`, `dry_run`, and the counts `read`, `told`, `not_told`, `gone`, `failed`, `set_aside`, `already`, `unreadable`, `would_read` (`library/heresay/backfill.py`) |
+| `heresay.backfill_page_failed` | WARNING | one page the backfill counted `failed`, with `plugin`, `page` (its address, scrubbed as every line is) and `error`: the museum could not be asked, its reader stopped at the answer it was given, or Heresay's queue was full, unwritable or held by the server; the page is not recorded as done, so the next run asks it again (`library/heresay/backfill.py`) |
+| `heresay.backfill_page_set_aside` | WARNING | the third run in which a page's reader stopped at a record that was told, in place of that run's `heresay.backfill_page_failed`, with `plugin`, `page`, `tries` and `error` (what the reader refused): no later run asks the page, and an operator puts it back (`operational-spec.md` § Telling Heresay, `library/heresay/backfill.py`) |
+
+### A wall's dark hours (2026-12-24)
+
+| Event | Level | Says |
+|---|---|---|
+| `wall.dark_hours_set` | INFO | a curator set or cleared a wall's dark hours: `wall_id`, `dark_from`, `dark_until`, both null when the wall is lit all day (`programming/walls.py`) |
+| `setting.not_followed` | ERROR | a setting was changed and what was built from the old value could not be rebuilt, with its traceback and `setting`: today the time zone, whose walls keep the nights they had until the next reconcile puts them right (`services/container.py`) |
+
+A wall republished because its nights were read in another zone says so at INFO, naming the zone and what noticed: the
+setting changing, a start, or the scheduled reconcile (`FeedPublisher.follow_time_zone`).
+
+### A household pass's neighbours (2026-12-22)
+
+A wall republished rebuilds every wall sharing a work with it (`FeedPublisher._write_v2`). A
+neighbour whose rebuild is refused (a `ServiceError`) keeps its feed and is said at WARNING
+after the pass, as before. One whose rebuild raises anything else is refused the same way, so
+the act asked for on the wall republished is still done, and said as it is caught:
+
+| Event | Level | Says |
+|---|---|---|
+| `household.neighbour_failed` | ERROR | a neighbour's rebuild raised an error nothing expected, with its traceback, `wall_id` (the neighbour) and `beside` (the wall republished); the neighbour keeps the feed it has (`_Household.build_neighbour`, `arrt/src/arrt/programming/feeds.py`) |
+
+### What the server says of itself: About, Logs and Tasks (2026-12-22)
+
+*(`build-plan-backlog-wave-2.md` Chunk 10.)* Three readings of the server's own
+state, each one service call (`arrt/src/arrt/services/system.py`) that the route
+and the MCP action both return, so the two answers are equal value for value
+(`arrt/tests/integration/test_system_reads.py`).
+
+**About** (`GET /api/system/about`, `art_display(action='about')`, the last
+section of System › Status): the package version, the commit the image was
+built from, when the server started and its uptime, the Python it runs, the
+Player manifest's schema and the source-plugin interface. The commit is the
+image's `ARRT_COMMIT` build argument, read at start (`arrt/Dockerfile`,
+`arrt/src/arrt/__main__.py`); an image built without it says *not recorded*,
+and a value that is not a hexadecimal commit is not recorded either, with one
+WARNING `system.commit_unreadable` naming its length, never the value. The art
+root is in the answer and the browser shows it only under `?debug`. Nothing else
+in it is a host, an address, a path or a key.
+
+**Logs** (`GET /api/system/logs?level=&limit=`, `art_display(action='logs')`,
+System › Logs): the newest lines since the server started, newest first, from a
+**ring of 2,000 records held in memory** (`logs.RING`, `RING_CAPACITY`),
+installed by `logs.configure()` on the root beside the journal's handler. The
+ring formats each record with the journal's own `JsonFormatter`, so `scrub` has
+already run on a line it holds: a URL's query string is cut there exactly as in
+the journal. It is bounded and drops the oldest. **It never blocks or fails a
+logging call**: a record it cannot format is dropped and counted (`unformatted`
+in the reading), and a reader parses the held lines outside the ring's lock, so
+a slow reader holds no logger up (`arrt/tests/unit/test_log_ring.py`). A
+restart empties it; the journal keeps every line, and the page says so. **The
+access line of a request the server answered (a status below 400) is left to the
+journal alone** (`logs.QuietAnsweredRequests`, a filter on the ring): the browser
+client's own requests for its scripts and readings were otherwise every line the
+page showed, as the UX walk of 2026-12-23 found; a refused or failed request
+keeps its line in both. A level
+narrows to that level and above, and a level or a limit outside 1 to 2,000 is
+refused by name.
+
+**Tasks** (`GET /api/system/tasks`, `art_display(action='tasks')`, System ›
+Tasks): every background job once it has started, in the order each started:
+its schedule in words, whether something can wake it early, the pass running now,
+the last pass's start, end, outcome (`ok`, `failed`) and what it did in the job's
+own sentence, and when the next is due. The four periodic jobs (the backup, the
+scheduler, the topic sweep, the acquisition queue) run on one loop,
+`arrt/src/arrt/periodic.py`, which reports each pass to the task board
+(`arrt/src/arrt/services/tasks.py`); the Heresay sender, which runs on the event
+loop, reports its own. A pass's detail is scrubbed as the journal is and bounded
+to 500 characters. **A task-board write that fails never stops a job**: it is
+logged and the job goes on (`arrt/tests/unit/test_periodic.py`,
+`arrt/tests/unit/test_task_board.py`). The board is in memory, so a restart
+lists each job afresh with no pass yet.
+
+**Each failure is logged once.** The loop logs a pass that raised something
+its job did not expect, with its traceback, at the job's own event; a failure
+the job names and logs itself (a backup's known failures, `backup.failed`) is
+not logged a second time, and the task board carries its outcome either way.
+
+| Event | Level | Says |
+|---|---|---|
+| `backup.pass_raised` | ERROR | a backup pass raised an error the writer does not name, with its traceback; the loop continues (a known failure is `backup.failed`, once) |
+| `backup.wedged` / `scheduler.wedged` | WARNING | shutdown asked the job to stop and its pass was still running after the job's join bound (`waited_seconds`); `topics.sweep_wedged` and `acquisition.queue_wedged` say the same, with the same field |
+| `scheduler.loop_raised` | ERROR | a scheduler pass raised outside the jobs it runs, with its traceback; the loop continues |
+| `topics.warm_error` | ERROR | warming the topics' read after a sweep raised, with its traceback; the sweep's own result stands |
+| `periodic.wait_raised` | ERROR | a job's wait for its next pass raised; the loop waits out its interval instead, so a broken wake cannot spin |
+| `periodic.on_failure_raised` | ERROR | what a job does after a failed pass (the queue's pause) raised; the loop continues |
+| `tasks.report_failed` | WARNING | the task board refused a job's report, with `task` and its traceback; the job goes on, and the page shows that pass as it last heard of it |
+| `system.commit_unreadable` | WARNING | `ARRT_COMMIT` held something that is not a commit, so About says it is not recorded |
 
 ### The panel shows staleness in absolute terms
 
@@ -1092,7 +1211,7 @@ signal exists:
 | The wired collection could not be browsed | `browse.unreachable` at WARNING, and nothing else — a supplement is swallowed so it cannot fail the run, which makes this line the only trace that one was attempted. **Distinguish it from a collection that answered and offered nothing**, which is `browse.offered` carrying `works_offered: 0` against a non-zero `collection_holds`: that is every candidate declined, and `browse.below_floor` / `work.suppressed` / `work.already_present` say which gate did it |
 | Display plane stalled or dead | Heartbeat stops advancing; panel shows its age |
 | TV unreachable | Heartbeat carries TV connectivity state; WARNING in the journal. **The panel renders the heartbeat's whole reported document as of 2026-08-05**, so this row and the two below it have a reader rather than naming a field nothing displayed |
-| E-paper panel not updating | Heartbeat carries its state, and the panel shows it — same mechanism as the row above, and no second contract. *(2026-10-08: the panel is a label output now, so its state is the client heartbeat's `label_outputs[].connected` — false for a panel that would not open or whose last draw failed — and no longer the wall heartbeat's `has_label_surface` / `label_surface_working`, which every wall reports false / null. Two things the wall heartbeat carried have no field there yet and are journal-only: why a panel would not open (`panel.unavailable`), and a geometry with no usable area (`label.unusable`, the panel still `connected`).)* **The journal answers the question the heartbeat cannot**, added 2026-08-13: the heartbeat is a snapshot of current state, so it can say the surface is working and never say *what it captioned*, and its `current_work_id` is the rotation's rather than the label's — the two disagree exactly when the label is wrong, which is the failure that matters. `label.drawn` names the work per draw, so the panel's history is reconstructable after the fact and joinable to `rotation.selected` |
+| E-paper panel not updating | Heartbeat carries its state, and the panel shows it — same mechanism as the row above, and no second contract. *(2026-10-08: the panel is a label output now, so its state is the client heartbeat's `label_outputs[].connected` — false for a panel that would not open or whose last draw failed — and no longer the wall heartbeat's `has_label_surface` / `label_surface_working`, which every wall reports false / null. Two things the wall heartbeat carried, why a panel would not open (`panel.unavailable`) and a geometry with no usable area (`label.unusable`, the panel still `connected`), are in the journal and, since contract 1.4.0, in the report too, as the label output's `problem`, which the Players screen states under the panel while the Player reports.)* **The journal answers the question the heartbeat cannot**, added 2026-08-13: the heartbeat is a snapshot of current state, so it can say the surface is working and never say *what it captioned*, and its `current_work_id` is the rotation's rather than the label's — the two disagree exactly when the label is wrong, which is the failure that matters. `label.drawn` names the work per draw, so the panel's history is reconstructable after the fact and joinable to `rotation.selected` |
 | **The panel is captioning, and nobody can read it** | `label.shrunk` at WARNING per draw, carrying the lines set below the floor as the catalogue spells them, the derived `floor_px` and the `smallest_px` actually set. **The only WARNING this plane emits about legibility, and the condition an accessibility ruling rests on.** Type never shrinks to fit — except for the facts that identify the work, which shrink rather than vanishing, because a name too small to read at 7 feet can still be read by somebody who steps closer. That exception is only safe because this line exists: illegible type fails invisibly, and a panel routinely setting names below the floor is a misconfigured device — too small a panel, or one read from further than `EPD_VIEWING_DISTANCE_INCHES` claims — which nobody discovers by eye. **INFO would have been wrong**: a dropped medium is the engine working as designed and a name below the floor is a deployment that cannot show its corpus. **Not episode-gated, unlike `label.failed`**: the shrunk set is per work rather than per device, so a gate would swallow a different label's shrink to spare a repeat of the first |
 | **The label surface has no usable area at all** | `label.unusable` at WARNING, added 2026-08-13, replacing the `label.drawn` that would otherwise claim a caption that is not there. Reachable rather than theoretical: the margin derives from the primary tier, which grows with viewing distance, so a device configured to be read from far enough away borders its own label out of existence. **It is guarded on facts having existed and not been placed**, because a work whose institution published no label text also lays out to nothing — and that is a fact about the record rather than about the device. **Episode-gated like `label.failed` and unlike `label.shrunk`**, and the split is the same one the `work_id` paragraph draws: a shrunk set belongs to one work, so a gate would swallow the next work's, while this is a statement about the surface and says the same thing whatever the wall shows. What causes it is a geometry setting, so it holds until somebody changes one — ungated, that is the same line some five hundred times a day at the default rotation, in the only channel this plane reports failure through. **The episode ends on `label.drawn` with no recovery line of its own**: a label actually placed is the proof, and that line already names it, where `label.recovered` exists only because `label.failed`'s success path is silent. **The heartbeat carries it too, added 2026-08-13, and the episode gate is why it must**: this row described the journal as the whole answer, and the one WARNING an episode emits can be hours scrolled away on a headless Pi while the panel has been blank throughout — so the condition is written to `last_error`, which the health panel reads every beat. **`label_surface_working` stays `true`** on that path, because the driver took the frame and the geometry is what failed; reporting the driver broken would send somebody to the panel wiring for a margin they can change in a config file |
 | **A name the line breaker split across rows** | `label.name_wrapped` at WARNING per draw, added 2026-08-13, carrying the line as the catalogue spells it, the row count and the wrap width. **The fault a person found by standing in front of the panel, and the channel that would have said it.** The wall drew `KATSUSHIKA,` / `Hokusai, Japanese` / `1760–1849` — every fact split mid-phrase, the comma that inverts the name stranded at a row end where the weight distinguishing it from a list separator cannot work — and nothing reported it: type was at its tier so `label.shrunk` was silent, every fact was placed so `label.truncated` was silent, and `label.drawn` said the panel was captioning the work. The name ladder exists to prevent this and normally does; reaching here means no arrangement of the name fitted, which is a fact about the *device* — too narrow a panel, or type calibrated for a reader further away — which is why it is a WARNING beside `label.shrunk` rather than an INFO beside `label.truncated`. **Load-bearing beyond its own report**: `legibility.MARGIN_TO_PRIMARY_RATIO` cites the ladder's wrap trigger to declare itself freely movable, and without this line the next margin, viewing-distance or panel change could put the fault back on the wall in silence |

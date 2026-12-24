@@ -88,16 +88,20 @@ def _start_jobs(
     backup: CatalogueBackup | None,
     backup_interval_seconds: int,
 ) -> list[Callable[[], None]]:
-    """Start each background job asked for, in this order; each one's halt, in the same order."""
+    """Start each background job asked for, in this order; each one's halt, in the same order.
+
+    Each reports its passes to the task board (`services.tasks`), which System › Tasks reads.
+    """
+    board = services.tasks
     halts: list[Callable[[], None]] = []
     if sweep_topics:
-        halts.append(start_topic_sweep(services.topic_sweep))
+        halts.append(start_topic_sweep(services.topic_sweep, board=board))
     if acquire_queue:
-        halts.append(start_acquisition_queue(services.acquisition_queue))
+        halts.append(start_acquisition_queue(services.acquisition_queue, board=board))
     if schedule:
-        halts.append(start_scheduler(services.scheduler))
+        halts.append(start_scheduler(services.scheduler, board=board))
     if backup is not None:
-        halts.append(start_backups(backup, interval_seconds=backup_interval_seconds))
+        halts.append(start_backups(backup, interval_seconds=backup_interval_seconds, board=board))
     return halts
 
 
@@ -174,7 +178,11 @@ def create_app(
             log.info("the catalogue will not be backed up; BACKUP_DIR is not set")
         else:
             log.info("backing up the catalogue every %ds", backup_interval_seconds)
-        sending = None if heresay_sender is None else asyncio.create_task(heresay_sender.run(), name="heresay-sender")
+        sending = (
+            None
+            if heresay_sender is None
+            else asyncio.create_task(heresay_sender.run(board=services.tasks), name="heresay-sender")
+        )
         try:
             async with session_manager.run():
                 log.info("server ready; MCP server mounted at %s", MCP_PATH)
@@ -250,8 +258,12 @@ def create_app(
 
         Deliberately not `/api/health`, which reads the whole health panel — the
         wall's heartbeat, the backup's age, the queue — and so is the right page
-        for a person and the wrong probe for a supervisor that calls every few
-        seconds and restarts what does not answer. This touches nothing.
+        for a person and the wrong probe for a healthcheck that calls on a short
+        interval for as long as the container runs. This touches nothing.
+
+        When it stops answering, Docker marks the container unhealthy, and that
+        is all: nothing in this repository restarts an unhealthy container, and
+        the compose file's restart policy acts only when the process exits.
         """
         return PlainTextResponse("ok")
 

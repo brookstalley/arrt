@@ -30,20 +30,24 @@ candidate-work summary are not that: they are one shape written twice.
 
 import json
 import re
+from dataclasses import fields as dataclass_fields
 from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fakes import an_image
 
 from arrt import clock as ambient
 from arrt.http import models as http_models
-from arrt.http.routes.candidates import _verdict_notice
-from arrt.http.routes.health import _health, _heresay, _pictures
+from arrt.http.routes.candidates import _verdict_notice, sighting_hosts
+from arrt.http.routes.health import _backup, _health, _heartbeat, _heresay, _pictures
 from arrt.http.routes.registry import _look
 from arrt.http.routes.runs import _spend, _spend_history
 from arrt.http.routes.shapes import acquisition_out, candidate_card_out, display_state_out, player_state_out, source_plugin_out
 from arrt.http.routes.walls import _last_shown, _wall
 from arrt.http.routes.watches import _watch
+from arrt.library.discovery.images import FoundPage
 from arrt.library.discovery.phase_two import JudgedImage
 from arrt.library.services.discovery import VerdictOutcome, WantedWork
 from arrt.library.services.look import LookPicture, LookState, LookView, SourceLook, SourceState
@@ -51,6 +55,7 @@ from arrt.library.services.quality import Fit
 from arrt.library.services.review import WantedView
 from arrt.library.sources.loading import PluginIdentity, PluginPart, PluginReading, PluginState
 from arrt.mcp import bindings
+from arrt.observations import Observation
 from arrt.persistence.discovery_records import (
     CandidateWork,
     DiscoveryRun,
@@ -59,8 +64,11 @@ from arrt.persistence.discovery_records import (
     RunStatus,
     SearchTally,
     UnresolvedReason,
+    Verdict,
 )
-from arrt.persistence.records import Artist, Artwork, Theme
+from arrt.persistence.records import Artist, Artwork, BackupReading, Theme
+from arrt.programming.manifest.heartbeat import HeartbeatReading
+from arrt.programming.themes import ThemeCount
 from arrt.services.health import HeresayReading, PicturesReading, SourceHealth
 
 WHEN = datetime(2026, 8, 6, 12, 0, tzinfo=UTC)
@@ -117,6 +125,13 @@ def test_the_theme_projections_carry_the_same_field_names():
     theme = Theme(id="thm_1", name="Quiet", created_at=WHEN)
 
     check_parity("Theme", set(bindings._theme_fields(theme)), _fields(http_models.ThemeOut))
+
+
+def test_the_theme_options_carry_the_same_field_names():
+    """The rail's theme option is one shape on two surfaces: a count one reads and the other cannot is a defect."""
+    option = ThemeCount(theme=Theme(id="thm_1", name="Quiet", created_at=WHEN), count=3, selected=False)
+
+    check_parity("ThemeOption", set(bindings._theme_option(option)), _fields(http_models.ThemeOptionOut))
 
 
 def test_the_artist_projections_carry_the_same_field_names():
@@ -645,6 +660,49 @@ def test_the_heresay_readings_agree_value_for_value(reading):
     assert (tool["sent_bytes"], tool["retry_in_seconds"]) == (reading.sent_bytes, reading.retry_in_seconds)
 
 
+#: Each fact an `Observation` holds, by the name both observed answers give it.
+#: `at` is the one each answer names apart, under its own document's key.
+OBSERVED_FACTS: dict[str, str] = {"path": "path", "age_seconds": "age_seconds", "contents": "reported", "problem": "problem"}
+
+#: The facts each observed answer derives rather than holds: `absent` from the
+#: reading's state, `description` from its sentence.
+OBSERVED_DERIVED: frozenset[str] = frozenset({"absent", "description"})
+
+
+@pytest.mark.parametrize(
+    ("reading_of", "project", "own"),
+    [(HeartbeatReading, _heartbeat, "reported_at"), (BackupReading, _backup, "completed_at")],
+    ids=["heartbeat", "backup"],
+)
+def test_every_fact_an_observation_holds_reaches_both_observed_answers(reading_of, project, own):
+    """A fact added to the observed base reaches the heartbeat's answer and the backup's, set by their one projection.
+
+    Derived from `Observation`'s own fields, so a fact added there fails here
+    until both answers carry it, and from each answer's model, so a field
+    added to `ObservedOut` that one projection leaves at its default fails too.
+    Each answer adds only its own name for the instant.
+    """
+    assert {field.name for field in dataclass_fields(Observation)} == set(OBSERVED_FACTS) | {"at"}
+    assert _fields(http_models.ObservedOut) == set(OBSERVED_FACTS.values()) | OBSERVED_DERIVED
+    reading = reading_of(
+        path=Path("/art/document.json"), at=WHEN, age_seconds=61.0, contents={"written_by": "a job"}, problem=None
+    )
+
+    answer = project(reading)
+
+    assert isinstance(answer, http_models.ObservedOut)
+    assert _fields(type(answer)) == _fields(http_models.ObservedOut) | {own}
+    assert answer.model_fields_set == _fields(type(answer)), "a field of the observed answer its projection never set"
+    shown = answer.model_dump()
+    assert {name: shown[name] for name in OBSERVED_FACTS.values()} == {
+        "path": "/art/document.json",
+        "age_seconds": 61.0,
+        "reported": {"written_by": "a job"},
+        "problem": None,
+    }
+    assert (shown["absent"], shown["description"], shown[own]) == (False, reading.describe(), WHEN.isoformat())
+
+
 def check_not_yet_on_mcp(record: str, mcp: set[str], http: set[str], not_yet: frozenset[str]) -> None:
     """Raise unless the two surfaces agree but for `not_yet`, each of which HTTP answers and MCP does not.
 
@@ -731,7 +789,9 @@ def test_a_players_state_agrees_value_for_value():
         since=WHEN,
         outputs=(
             OutputState(kind=OutputKind.DISPLAY, name="hdmi-a-1", state=PlayerState.REPORTING, connected=True),
-            OutputState(kind=OutputKind.LABEL, name="epd-0", state=PlayerState.REPORTING, connected=False),
+            OutputState(
+                kind=OutputKind.LABEL, name="epd-0", state=PlayerState.REPORTING, connected=False, problem="It did not open."
+            ),
             OutputState(kind=OutputKind.DISPLAY, name="hdmi-a-2", state=PlayerState.AWAITING_REPORT, connected=None),
         ),
     )
@@ -741,6 +801,42 @@ def test_a_players_state_agrees_value_for_value():
     check_parity("OutputState", set(tool["outputs"][0]), _fields(http_models.OutputStateOut))
     assert tool == player_state_out(reading).model_dump()
     assert tool["since"] == WHEN.isoformat()
+
+
+def test_a_players_row_agrees_value_for_value_its_reported_panels_problem_included(services):
+    """`art_players(action='clients')`'s Player is `GET /api/clients`' `ClientOut`, by name and by value, at every depth.
+
+    A reporting Player with a screen and a label panel that says why it cannot
+    be used, so the report's outputs, its label outputs and their `problem`
+    are values, not the empty lists of a Player with no report.
+    """
+    from arrt.http.routes.clients import _client
+
+    pi = services.clients.add_client(name="Hall Pi")
+    services.access.issue(pi.id)
+    services.clients.record_heartbeat(
+        pi.id,
+        {
+            "reported_at": ambient.now().isoformat(),
+            "outputs": [{"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}],
+            "label_outputs": [
+                {"name": "epd-0", "kind": "epaper", "connected": False, "size": None, "problem": "It did not open."}
+            ],
+        },
+    )
+    reading = services.clients.read_clients(pi.id)
+    [view] = reading.views
+
+    tool = bindings._client_view_fields(view, reading.survey)
+    route = _client(view, reading.survey).model_dump()
+
+    check_parity("Client", set(tool), _fields(http_models.ClientOut))
+    check_parity("ClientHeartbeat", set(tool["heartbeat"]), _fields(http_models.ClientHeartbeatOut))
+    check_parity("ReportedOutput", set(tool["heartbeat"]["outputs"][0]), _fields(http_models.ReportedOutputOut))
+    check_parity("ReportedLabelOutput", set(tool["heartbeat"]["label_outputs"][0]), _fields(http_models.ReportedLabelOutputOut))
+    assert tool == route
+    assert tool["heartbeat"]["label_outputs"][0]["problem"] == "It did not open."
+    assert [output["problem"] for output in tool["state"]["outputs"]] == [None, "It did not open."]
 
 
 #: The one name a look's picture carries on MCP alone: which image block is its
@@ -1259,9 +1355,13 @@ READ_ROUTE_TWINS: dict[str, tuple[str, str]] = {
     "/api/watches": ("art_watches", "list"),
     "/api/watches/{watch_id}": ("art_watches", "get"),
     "/api/spend": ("art_spend", "history"),
+    "/api/system/about": ("art_display", "about"),
+    "/api/system/logs": ("art_display", "logs"),
+    "/api/system/tasks": ("art_display", "tasks"),
     "/api/artists": ("art_catalogue", "artists"),
     "/api/artists/{artist_id}": ("art_catalogue", "artist"),
     "/api/works/{artwork_id}/mat": ("art_catalogue", "mat"),
+    "/api/works/{artwork_id}/mat/candidates/estimate": ("art_catalogue", "mat"),
     "/api/works/{artwork_id}/placements": ("art_theme", "placements"),
     "/api/sources/yields": ("art_discovery", "source_yields"),
     "/api/budget": ("art_discovery", "budget"),
@@ -1398,6 +1498,8 @@ WRITE_ROUTE_TWINS: dict[str, tuple[str, str]] = {
     "POST /api/works/{artwork_id}/acquisition/retry": ("art_catalogue", "retry_acquisition"),
     "POST /api/acquisitions/causes/retry": ("art_catalogue", "retry_failures"),
     "POST /api/works/{artwork_id}/wikidata": ("art_catalogue", "set_work_qid"),
+    "POST /api/works/{artwork_id}/commentary": ("art_catalogue", "set_commentary"),
+    "POST /api/works/{artwork_id}/mat/candidates": ("art_catalogue", "mat_candidates"),
     "POST /api/artists/{artist_id}/wikidata": ("art_catalogue", "set_artist_qid"),
     "POST /api/works/{artwork_id}/archive": ("art_catalogue", "archive"),
     "POST /api/works/{artwork_id}/restore": ("art_catalogue", "restore"),
@@ -1415,6 +1517,7 @@ WRITE_ROUTE_TWINS: dict[str, tuple[str, str]] = {
     "DELETE /api/walls/{wall_id}": ("art_display", "delete_wall"),
     "PUT /api/walls/{wall_id}/mat": ("art_display", "set_mat_mode"),
     "PUT /api/walls/{wall_id}/playback": ("art_display", "set_playback"),
+    "PUT /api/walls/{wall_id}/dark-hours": ("art_display", "set_dark_hours"),
     "DELETE /api/walls/{wall_id}/theme": ("art_display", "unhang"),
     "POST /api/walls/{wall_id}/selection": ("art_display", "hang_selection"),
     "POST /api/walls/{wall_id}/not-again": ("art_display", "not_again"),
@@ -1660,3 +1763,30 @@ def test_a_new_read_twin_refuses_an_id_the_library_does_not_hold_by_name(service
 
     assert payload["success"] is False
     assert "no-such-" in payload["error"]
+
+
+def test_the_sighting_readings_agree_value_for_value(services, discovery_store, run):
+    """The route and `art_review(action='sighting_hosts')` carry both readings under the same names and values."""
+    for qid in ("Q1", "Q2"):
+        discovery_store.add_candidate_work(
+            CandidateWork(
+                id=f"work-{qid}",
+                discovery_run_id=run.id,
+                proposed_title=qid,
+                rationale="Asked for.",
+                work_dedup_key=qid,
+                wikidata_qid=qid,
+                verdict=Verdict.WANTED,
+            )
+        )
+    services.sightings.record("Q1", [FoundPage(url="https://www.moma.org/a")], work_title="one")
+    services.sightings.record("Q2", [FoundPage(url="https://www.artic.edu/artworks/2")], work_title="two")
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(services=services)))
+
+    tool = bindings._sighting_hosts(services, {})
+    route = sighting_hosts(request).model_dump()
+
+    check_parity("SightingHosts", set(tool) - {"success", "count"}, _fields(http_models.SightingHostsOut))
+    assert tool["hosts"] == route["hosts"] == [{"host": "www.moma.org", "works": 1}]
+    assert tool["claimed"] == route["claimed"] == [{"host": "www.artic.edu", "plugin": "artic", "works": 1}]
+    check_parity("SightingClaimed", set(tool["claimed"][0]), _fields(http_models.SightingClaimedOut))

@@ -592,7 +592,7 @@ def test_startup_names_every_image_source_it_wires_in_order(tmp_path, monkeypatc
     with caplog.at_level("INFO"):
         entry_point.main()
 
-    sources = "commons,artic,getty,met,navigart,nga,rijksmuseum,smk,yale"
+    sources = "commons,artic,cleveland,getty,met,navigart,nga,rijksmuseum,smk,vam,yale"
     assert f"phase2 image_sources={sources} pictures={art_root / 'pictures'} fetching=on" in caplog.text
     assert data_roots == [art_root / "sources"], "each plugin's directory is under ART_ROOT/sources, never the art root"
     assert "source plugin wikidata loaded" in caplog.text
@@ -601,7 +601,7 @@ def test_startup_names_every_image_source_it_wires_in_order(tmp_path, monkeypatc
 def test_startup_with_no_image_source_says_which_settings_would_add_one(tmp_path, monkeypatch, caplog):
     """A deployment where every installed plugin declined.
 
-    The built-ins `met`, `smk`, `getty` and `rijksmuseum` need no setting and search without a
+    The built-ins `met`, `smk`, `getty`, `rijksmuseum`, `cleveland` and `vam` need no setting and search without a
     registry, so they never decline; this is a deployment without them, as one
     that uninstalled them is. Every other
     built-in is installed and left unconfigured. `navigart`, `nga` and `yale`
@@ -612,7 +612,7 @@ def test_startup_with_no_image_source_says_which_settings_would_add_one(tmp_path
     art_root.mkdir()
     _stub_settings(monkeypatch, art_root)
     installed = importlib.metadata.entry_points
-    searchers = {"met", "smk", "getty", "rijksmuseum"}
+    searchers = {"met", "smk", "getty", "rijksmuseum", "cleveland", "vam"}
     monkeypatch.setattr(
         importlib.metadata, "entry_points", lambda **kwargs: [p for p in installed(**kwargs) if p.name not in searchers]
     )
@@ -628,6 +628,7 @@ def test_startup_with_no_image_source_says_which_settings_would_add_one(tmp_path
         "work's Wikidata item; artic: ARTIC_USER_AGENT is unset, and the Art Institute is never asked anonymously; "
         "navigart: loaded, and finds no image; "
         "nga: loaded, and finds no image; "
+        "smithsonian: SMITHSONIAN_API_KEY is unset, and the Smithsonian's Open Access API answers nothing without a key; "
         "wikidata: no registry is configured (WIKIDATA_USER_AGENT is unset), and pages are read from a work's item; "
         "yale: loaded, and finds no image) "
         f"pictures={art_root / 'pictures'} fetching=off"
@@ -685,6 +686,40 @@ def test_the_entry_point_backs_up_the_catalogue_when_a_backup_directory_is_set(t
     result = job.run()
     assert result.path.parent == tmp_path / "backups"
     assert (art_root / "backup-status.json").is_file()
+
+
+def test_the_health_panel_reads_the_receipt_the_entry_point_s_backup_writes(tmp_path, monkeypatch):
+    """The writer is built here and the panel's reader in the container, each naming the receipt's path itself.
+
+    A pass that wrote its receipt where the panel does not look would leave the
+    panel saying no backup was ever recorded while every pass succeeded, so the
+    pass is run and the panel read through the services this start built.
+    """
+    art_root = tmp_path / "art"
+    _stub_settings(monkeypatch, art_root, backup_dir=tmp_path / "backups")
+    built: dict = {}
+    read: list = []
+
+    def capture(services, **kwargs):
+        built.update(kwargs, services=services)
+        return object()
+
+    def serve(app, **kwargs):
+        # While serving, before the entry point closes the catalogue the panel reads.
+        result = built["backup"].run()
+        read.append((result, built["services"].health.observe().backup))
+
+    monkeypatch.setattr(entry_point, "create_app", capture)
+    monkeypatch.setattr(entry_point.uvicorn, "run", serve)
+
+    entry_point.main()
+
+    [(result, reading)] = read
+    assert reading.problem is None
+    assert reading.completed_at is not None, f"the panel read no receipt at {reading.path} after a pass succeeded"
+    assert reading.contents is not None
+    assert reading.contents["path"] == str(result.path)
+    assert reading.describe().startswith("The Library was last backed up")
 
 
 def test_the_entry_point_takes_no_backup_when_no_directory_is_set(tmp_path, monkeypatch):
@@ -941,3 +976,31 @@ def test_the_entry_point_bounds_every_decode_by_the_configured_pixel_ceiling(tmp
 
     assert seen_at_serving == [decode_limit(7000) // 2] == [2 * 7000 * 7000]
     assert f"max_side=7000px decode_limit={decode_limit(7000)}px" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        ("0a8727ca5b1e9f0c3d2e4f60718293a4b5c6d7e8", "0a8727ca5b1e9f0c3d2e4f60718293a4b5c6d7e8"),
+        ("  0A8727CA  ", "0a8727ca"),
+        (None, None),
+        ("", None),
+        ("https://example.invalid/not-a-commit", None),
+    ],
+)
+def test_about_says_the_commit_the_image_was_built_with_and_nothing_else(tmp_path, monkeypatch, given, said):
+    """`ARG ARRT_COMMIT` reaches About through the entry point; a value that is not a commit is not recorded."""
+    art_root = tmp_path / "art"
+    _stub_settings(monkeypatch, art_root)
+    if given is None:
+        monkeypatch.delenv(entry_point.BUILD_COMMIT_VARIABLE, raising=False)
+    else:
+        monkeypatch.setenv(entry_point.BUILD_COMMIT_VARIABLE, given)
+    built: list = []
+    monkeypatch.setattr(entry_point, "create_app", lambda services, **kwargs: built.append(services) or object())
+    monkeypatch.setattr(entry_point.uvicorn, "run", lambda app, **kwargs: None)
+
+    entry_point.main()
+
+    (services,) = built
+    assert services.system.about().commit == said

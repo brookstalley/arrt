@@ -1,0 +1,2041 @@
+{
+  "status": 200,
+  "responseCode": 1,
+  "response": {
+    "rows": [
+      {
+        "id": "ld1-1643399887910-1643399892907-1",
+        "title": "The Yankees Are Coming",
+        "unitCode": "CHNDM",
+        "type": "edanmdm",
+        "url": "edanmdm:chndm_1912-12-180",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "1862"
+              }
+            ],
+            "name": [
+              {
+                "label": "Artist",
+                "content": "Winslow Homer, American, 1836–1910"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Catalogue Status",
+                "content": "Research in Progress"
+              },
+              {
+                "label": "Description",
+                "content": "Recto: Vertical view of the end of a log cabin with a large barrel crowning its chimney."
+              },
+              {
+                "label": "Description",
+                "content": "Verso: Three monograms of Winslow Homer's name."
+              },
+              {
+                "label": "Signed",
+                "content": "Inscribed in Homer's hand, lower right: ''the Yankees are comming.'' (Verso: three monograms of Winslow Homer's name.) stamped at ll: Mus for Arts of Dec CU"
+              },
+              {
+                "label": "Markings",
+                "content": "Stamped in black ink, lower left: Museum for the Arts of Decoration Cooper Union"
+              },
+              {
+                "label": "Inscribed",
+                "content": "Inscribed by the artist in graphite, lower right: The Yankees are coming"
+              }
+            ],
+            "place": [
+              {
+                "label": "made in",
+                "content": "USA"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Cooper Hewitt, Smithsonian Design Museum Collection"
+              },
+              {
+                "label": "See more items in",
+                "content": "Drawings, Prints, and Graphic Design Department"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of Charles Savage Homer, Jr."
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Cooper Hewitt, Smithsonian Design Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Accession Number",
+                "content": "1912-12-180"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "figures"
+              },
+              {
+                "label": "Object Name",
+                "content": "Drawing"
+              },
+              {
+                "label": "Type",
+                "content": "Drawing"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Graphite on wove paper, laid down"
+              },
+              {
+                "label": "Dimensions",
+                "content": "12.2 x 8.2 cm (4 13/16 x 3 1/4 in.)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1860s"
+            ],
+            "name": [
+              "Homer, Winslow"
+            ],
+            "place": [
+              "USA"
+            ],
+            "geoLocation": [
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "USA"
+                }
+              }
+            ],
+            "object_type": [
+              "Figures (representations)",
+              "Drawings"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/kq45eb900ca-67ad-4e32-826f-b798760d0a26",
+            "title": {
+              "label": "Title",
+              "content": "The Yankees Are Coming"
+            },
+            "record_ID": "chndm_1912-12-180",
+            "unit_code": "CHNDM",
+            "title_sort": "THE YANKEES ARE COMING",
+            "data_source": "Cooper Hewitt, Smithsonian Design Museum",
+            "record_link": "https://collection.cooperhewitt.org/view/objects/asitem/id/18905",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:CHSDM-CHP7572",
+                  "guid": "http://n2t.net/ark:/65665/vc9bf7d6ecf-52da-439d-af38-da7b4b7aa3b8",
+                  "type": "Images",
+                  "idsId": "CHSDM-CHP7572",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 4800,
+                  "height": 3684,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-CHP7572",
+                  "maxsize": 3000,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-CHP7572",
+                  "altTextAccessibility": "THE YANKEES ARE COMING",
+                  "extDescrAccessibility": "Recto: Vertical view of the end of a log cabin with a large barrel crowning its chimney.\n\nVerso: Three monograms of Winslow Homer's name.",
+                  "resources": [
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-CHP7572.jpg",
+                      "width": 3000,
+                      "height": 2303,
+                      "dimensions": "3000x2303"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-CHP7572_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-CHP7572_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 1
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "83fab47015b9accff73d56e5ba794e9b590316ca",
+        "docSignature": "3f7485196b74a3446059d6e01f39448b",
+        "timestamp": "1663784056",
+        "lastTimeUpdated": "1794311025",
+        "version": "1794306607"
+      },
+      {
+        "id": "ld1-1643399887910-1643399922471-0",
+        "title": "Gloucester Harbor, from Harper's Weekly, September 27, 1873, p. 844",
+        "unitCode": "CHNDM",
+        "type": "edanmdm",
+        "url": "edanmdm:chndm_1951-93-10",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "September 27, 1873"
+              }
+            ],
+            "name": [
+              {
+                "label": "After",
+                "content": "Winslow Homer, American, 1836–1910"
+              },
+              {
+                "label": "Publisher",
+                "content": "Harper & Bros., New York, New York, USA"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Catalogue Status",
+                "content": "Research in Progress"
+              },
+              {
+                "label": "Description",
+                "content": "Horizontal view showing in the foreground seven boys sitting in and on dories moored side by side, while in the background a number of sailboats in full sail coursing through harbor. Information from David Tatham's Winslow Homer and the Pictorial Press (Syracuse, NY: Syracuse University Press, 2003)."
+              },
+              {
+                "label": "Signed",
+                "content": "Signed on block, lower left: WH"
+              },
+              {
+                "label": "Inscribed",
+                "content": "Caption: GLOUCESTER HARBOR.-DRAWN BY WINSLOW HOMER.-(SEE PAGE 854.)"
+              }
+            ],
+            "place": [
+              {
+                "label": "place depicted",
+                "content": "USA"
+              },
+              {
+                "label": "made in",
+                "content": "USA"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Cooper Hewitt, Smithsonian Design Museum Collection"
+              },
+              {
+                "label": "See more items in",
+                "content": "Drawings, Prints, and Graphic Design Department"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of Arthur B. Carlson"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Cooper Hewitt, Smithsonian Design Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Accession Number",
+                "content": "1951-93-10"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "graphic design"
+              },
+              {
+                "label": "Object Name",
+                "content": "Print"
+              },
+              {
+                "label": "Type",
+                "content": "Print"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Wood engraving in black ink on newsprint paper"
+              },
+              {
+                "label": "Dimensions",
+                "content": "Frame: 39.7 x 50.2 cm (15 5/8 x 19 3/4 in.)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1870s"
+            ],
+            "name": [
+              "Homer, Winslow",
+              "Harper & Bros."
+            ],
+            "place": [
+              "USA"
+            ],
+            "topic": [
+              "Graphic arts"
+            ],
+            "geoLocation": [
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "USA"
+                }
+              },
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "USA"
+                }
+              }
+            ],
+            "object_type": [
+              "Prints"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/kq489bdd3b6-1c08-4bbf-89f2-33204c653523",
+            "title": {
+              "label": "Title",
+              "content": "Gloucester Harbor, from Harper's Weekly, September 27, 1873, p. 844"
+            },
+            "record_ID": "chndm_1951-93-10",
+            "unit_code": "CHNDM",
+            "title_sort": "GLOUCESTER HARBOR, FROM HARPER'S WEEKLY, SEPTEMBER 27, 1873, P. 844",
+            "data_source": "Cooper Hewitt, Smithsonian Design Museum",
+            "record_link": "https://collection.cooperhewitt.org/view/objects/asitem/id/105048",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:CHSDM-5AF6F16B10D12-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc9a0e29022-7cd0-4eb2-a738-cb35f4e5dda4",
+                  "type": "Images",
+                  "idsId": "CHSDM-5AF6F16B10D12-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 6720,
+                  "height": 4807,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-5AF6F16B10D12-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-5AF6F16B10D12-000001",
+                  "altTextAccessibility": "GLOUCESTER HARBOR, FROM HARPER'S WEEKLY, SEPTEMBER 27, 1873, P. 844",
+                  "extDescrAccessibility": "Horizontal view showing in the foreground seven boys sitting in and on dories moored side by side, while in the background a number of sailboats in full sail coursing through harbor.  Information from David Tatham's Winslow Homer and the Pictorial Press (Syracuse, NY: Syracuse University Press, 2003).",
+                  "resources": [
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-5AF6F16B10D12-000001.jpg",
+                      "width": 6854,
+                      "height": 4903,
+                      "dimensions": "6854x4903"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-5AF6F16B10D12-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-5AF6F16B10D12-000001_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 1
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "13ff2f933f896fb7107e68b85355d80ba6f04ea2",
+        "docSignature": "6f62124fab30ea263959756cdd9fe998",
+        "timestamp": "1663784057",
+        "lastTimeUpdated": "1794051351",
+        "version": "1794047524"
+      },
+      {
+        "id": "ld1-1643399887910-1643399922476-0",
+        "title": "Waiting for a Bite, from Harper's Weekly, August 22, 1874, p. 693",
+        "unitCode": "CHNDM",
+        "type": "edanmdm",
+        "url": "edanmdm:chndm_1951-93-15",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "August 22, 1874"
+              }
+            ],
+            "name": [
+              {
+                "label": "After",
+                "content": "Winslow Homer, American, 1836–1910"
+              },
+              {
+                "label": "Engraver",
+                "content": "Edward Lagarde, American, 19th century"
+              },
+              {
+                "label": "Publisher",
+                "content": "Harper & Bros., New York, New York, USA"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Catalogue Status",
+                "content": "Research in Progress"
+              },
+              {
+                "label": "Description",
+                "content": "Three boys are seated on a tree trunk which has fallen over a stream. In the center, one boy is fishing, while another watches. The third boy, on the right, baits his line. Forest in background. Possibly located at Keene Valley in the Adirondacks. Information from Linda S. Ferber, Barbara Dayer Gallati, Marilyn S. Kushner, Winslow Homer: Illustrating America (New York, NY: George Braziller in association with Brooklyn Museum of Art, 2000), 63."
+              },
+              {
+                "label": "Signed",
+                "content": "Signed on block at end of log, lower right: WH; and again on block, lower right: LAGARDE Sc."
+              },
+              {
+                "label": "Inscribed",
+                "content": "Caption: WAITING FOR A BITE. - (DRAWN BY WINSLOW HOMER.)"
+              }
+            ],
+            "place": [
+              {
+                "label": "made in",
+                "content": "USA"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Cooper Hewitt, Smithsonian Design Museum Collection"
+              },
+              {
+                "label": "See more items in",
+                "content": "Drawings, Prints, and Graphic Design Department"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of Arthur B. Carlson"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Cooper Hewitt, Smithsonian Design Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Accession Number",
+                "content": "1951-93-15"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "graphic design"
+              },
+              {
+                "label": "Object Name",
+                "content": "Print"
+              },
+              {
+                "label": "Type",
+                "content": "Print"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Wood engraving on off-white wove paper"
+              },
+              {
+                "label": "Dimensions",
+                "content": "Frame: 39.7 x 50.2 cm (15 5/8 x 19 3/4 in.)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1870s"
+            ],
+            "name": [
+              "Homer, Winslow",
+              "Harper & Bros.",
+              "Lagarde, Edward"
+            ],
+            "place": [
+              "USA"
+            ],
+            "topic": [
+              "Graphic arts"
+            ],
+            "geoLocation": [
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "USA"
+                }
+              }
+            ],
+            "object_type": [
+              "Prints"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/kq457c6c4a4-4fb5-4a4e-a256-acf9bcdb0e4e",
+            "title": {
+              "label": "Title",
+              "content": "Waiting for a Bite, from Harper's Weekly, August 22, 1874, p. 693"
+            },
+            "record_ID": "chndm_1951-93-15",
+            "unit_code": "CHNDM",
+            "title_sort": "WAITING FOR A BITE, FROM HARPER'S WEEKLY, AUGUST 22, 1874, P. 693",
+            "data_source": "Cooper Hewitt, Smithsonian Design Museum",
+            "record_link": "https://collection.cooperhewitt.org/view/objects/asitem/id/105053",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:CHSDM-D8A31C2662C92-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc97870f9fe-5e0d-45aa-a7d9-49a0e929a77d",
+                  "type": "Images",
+                  "idsId": "CHSDM-D8A31C2662C92-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 6400,
+                  "height": 4569,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-D8A31C2662C92-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-D8A31C2662C92-000001",
+                  "altTextAccessibility": "WAITING FOR A BITE, FROM HARPER'S WEEKLY, AUGUST 22, 1874, P. 693",
+                  "extDescrAccessibility": "Three boys are seated on a tree trunk which has fallen over a stream.  In the center, one boy is fishing, while another watches.  The third boy, on the right, baits his line.  Forest in background.  Possibly located at Keene Valley in the Adirondacks.  Information from Linda S. Ferber, Barbara Dayer Gallati, Marilyn S. Kushner, Winslow Homer: Illustrating America (New York, NY: George Braziller in association with Brooklyn Museum of Art, 2000), 63.",
+                  "resources": [
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-D8A31C2662C92-000001.jpg",
+                      "width": 6502,
+                      "height": 4642,
+                      "dimensions": "6502x4642"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-D8A31C2662C92-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-D8A31C2662C92-000001_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 1
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "20e571c98c789f9ab76142aaa158837a358409ec",
+        "docSignature": "9457f9f06b4d7ee4aa8b34271acab87e",
+        "timestamp": "1663784057",
+        "lastTimeUpdated": "1794051351",
+        "version": "1794047524"
+      },
+      {
+        "id": "ld1-1643399887910-1643399918322-1",
+        "title": "News from the War",
+        "unitCode": "CHNDM",
+        "type": "edanmdm",
+        "url": "edanmdm:chndm_1946-68-5",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "June 14, 1862"
+              }
+            ],
+            "name": [
+              {
+                "label": "After",
+                "content": "Winslow Homer, American, 1836–1910"
+              },
+              {
+                "label": "Publisher",
+                "content": "Harper & Bros., New York, New York, USA"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Catalogue Status",
+                "content": "Research in Progress"
+              },
+              {
+                "label": "Description",
+                "content": "Double-page spread of vignettes showing people receiving news about the Civil War. Upper center, a woman weeps with her head on her hand, while holding a letter. Lower left, self-portrait of Winslow Homer sketching soldiers, labeled below: Our special Artist."
+              },
+              {
+                "label": "Signed",
+                "content": "Signed on block, lower left of upper center vignette: HOMER DEL"
+              }
+            ],
+            "place": [
+              {
+                "label": "made in",
+                "content": "USA"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Cooper Hewitt, Smithsonian Design Museum Collection"
+              },
+              {
+                "label": "See more items in",
+                "content": "Drawings, Prints, and Graphic Design Department"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Purchased in memory of Samuel P. Avery"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Cooper Hewitt, Smithsonian Design Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Accession Number",
+                "content": "1946-68-5"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "figures"
+              },
+              {
+                "label": "Object Name",
+                "content": "Print"
+              },
+              {
+                "label": "Type",
+                "content": "Print"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Wood engraving in black ink on paper"
+              },
+              {
+                "label": "Dimensions",
+                "content": "39.8 × 56.9 cm (15 11/16 × 22 3/8 in.)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1860s"
+            ],
+            "name": [
+              "Homer, Winslow",
+              "Harper & Bros."
+            ],
+            "place": [
+              "USA"
+            ],
+            "geoLocation": [
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "USA"
+                }
+              }
+            ],
+            "object_type": [
+              "Figures (representations)",
+              "Prints"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/kq400f3aaf5-f9b5-40b3-81ce-fe3b86c30337",
+            "title": {
+              "label": "Title",
+              "content": "News from the War"
+            },
+            "record_ID": "chndm_1946-68-5",
+            "unit_code": "CHNDM",
+            "title_sort": "NEWS FROM THE WAR",
+            "data_source": "Cooper Hewitt, Smithsonian Design Museum",
+            "record_link": "https://collection.cooperhewitt.org/view/objects/asitem/id/95832",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:CHSDM-D58751EE06E82-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc9b6096acc-9f69-4cce-8ced-42aa7e9cc825",
+                  "type": "Images",
+                  "idsId": "CHSDM-D58751EE06E82-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 7360,
+                  "height": 5240,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-D58751EE06E82-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-D58751EE06E82-000001",
+                  "altTextAccessibility": "NEWS FROM THE WAR",
+                  "extDescrAccessibility": "Double-page spread of vignettes showing people receiving news about the Civil War. Upper center, a woman weeps with her head on her hand, while holding a letter. Lower left, self-portrait of Winslow Homer sketching soldiers, labeled below: Our special Artist.",
+                  "resources": [
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-D58751EE06E82-000001.jpg",
+                      "width": 7469,
+                      "height": 5318,
+                      "dimensions": "7469x5318"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-D58751EE06E82-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-D58751EE06E82-000001_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 1
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "627179c281c067876fa8355d1661a2ed4f92d36b",
+        "docSignature": "9a48b579642e5eb1b7330f109446edf9",
+        "timestamp": "1663784056",
+        "lastTimeUpdated": "1794051351",
+        "version": "1794047524"
+      },
+      {
+        "id": "ld1-1643399887910-1643399922473-0",
+        "title": "\"Dad's Coming!\", from Harper's Weekly, November 1, 1873, p. 969.",
+        "unitCode": "CHNDM",
+        "type": "edanmdm",
+        "url": "edanmdm:chndm_1951-93-12",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "November 1, 1873"
+              }
+            ],
+            "name": [
+              {
+                "label": "After",
+                "content": "Winslow Homer, American, 1836–1910"
+              },
+              {
+                "label": "Publisher",
+                "content": "Harper & Bros., New York, New York, USA"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Catalogue Status",
+                "content": "Research in Progress"
+              },
+              {
+                "label": "Description",
+                "content": "Horizontal scene at the shore’s edge with a woman carrying a child at right, a small boy perched on a rowboat toward the left, and sailing boats on the sea in the background."
+              },
+              {
+                "label": "Signed",
+                "content": "In margin: ''Drawn by Winslow Homer.''"
+              },
+              {
+                "label": "Inscribed",
+                "content": "Inscribed along bottom margin: \"DAD'S COMING!\"--Drawn by WInslow Homer,--[See Poem on Page 970.]"
+              }
+            ],
+            "place": [
+              {
+                "label": "made in",
+                "content": "USA"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Cooper Hewitt, Smithsonian Design Museum Collection"
+              },
+              {
+                "label": "See more items in",
+                "content": "Drawings, Prints, and Graphic Design Department"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of Arthur B. Carlson"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Cooper Hewitt, Smithsonian Design Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Accession Number",
+                "content": "1951-93-12"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "graphic design"
+              },
+              {
+                "label": "Object Name",
+                "content": "Print"
+              },
+              {
+                "label": "Type",
+                "content": "Print"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Wood engraving in black ink on newsprint paper"
+              },
+              {
+                "label": "Dimensions",
+                "content": "Overall: 27.7 x 39.7 cm (10 7/8 x 15 5/8 in.)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1870s"
+            ],
+            "name": [
+              "Homer, Winslow",
+              "Harper & Bros."
+            ],
+            "place": [
+              "USA"
+            ],
+            "topic": [
+              "Graphic arts"
+            ],
+            "geoLocation": [
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "USA"
+                }
+              }
+            ],
+            "object_type": [
+              "Prints"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/kq4f027030d-22f2-4256-98e7-62d91b0b0b49",
+            "title": {
+              "label": "Title",
+              "content": "\"Dad's Coming!\", from Harper's Weekly, November 1, 1873, p. 969."
+            },
+            "record_ID": "chndm_1951-93-12",
+            "unit_code": "CHNDM",
+            "title_sort": "\"DAD'S COMING!\", FROM HARPER'S WEEKLY, NOVEMBER 1, 1873, P. 969.",
+            "data_source": "Cooper Hewitt, Smithsonian Design Museum",
+            "record_link": "https://collection.cooperhewitt.org/view/objects/asitem/id/105050",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:CHSDM-A1CC2ECB510A2-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc90f329d39-d13f-4419-bbce-facd25020b87",
+                  "type": "Images",
+                  "idsId": "CHSDM-A1CC2ECB510A2-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 6720,
+                  "height": 4730,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-A1CC2ECB510A2-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-A1CC2ECB510A2-000001",
+                  "altTextAccessibility": "\"DAD'S COMING!\", FROM HARPER'S WEEKLY, NOVEMBER 1, 1873, P. 969.",
+                  "extDescrAccessibility": "Horizontal scene at the shore's edge with a woman carrying a child at right, a small boy perched on a rowboat toward the left, and sailing boats on the sea in the background.",
+                  "resources": [
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-A1CC2ECB510A2-000001.jpg",
+                      "width": 6808,
+                      "height": 4792,
+                      "dimensions": "6808x4792"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-A1CC2ECB510A2-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-A1CC2ECB510A2-000001_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 1
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "c478eedf173283e29976e1a22374a290989fb778",
+        "docSignature": "c01b8f45b2bfc7508b21a7d610034a13",
+        "timestamp": "1663784057",
+        "lastTimeUpdated": "1794051351",
+        "version": "1794047524"
+      },
+      {
+        "id": "ld1-1643399887910-1643399892924-0",
+        "title": "Sketches of Single Infantry Figures and Practice Signatures",
+        "unitCode": "CHNDM",
+        "type": "edanmdm",
+        "url": "edanmdm:chndm_1912-12-204-b",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "1862"
+              }
+            ],
+            "name": [
+              {
+                "label": "Artist",
+                "content": "Winslow Homer, American, 1836–1910"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Catalogue Status",
+                "content": "Research in Progress"
+              },
+              {
+                "label": "Description",
+                "content": "Horizontal view a series of single soldiers, with more detailed sketches of the two soldiers at right."
+              },
+              {
+                "label": "Inscribed",
+                "content": "Inscribed in graphite at various locations in reverse direction from left to right, at top: Winslow Homer / W/ Winslow Homer [repeatedly]."
+              }
+            ],
+            "place": [
+              {
+                "label": "made in",
+                "content": "USA"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Cooper Hewitt, Smithsonian Design Museum Collection"
+              },
+              {
+                "label": "See more items in",
+                "content": "Drawings, Prints, and Graphic Design Department"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of Charles Savage Homer, Jr."
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Cooper Hewitt, Smithsonian Design Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Accession Number",
+                "content": "1912-12-204-b"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "figures"
+              },
+              {
+                "label": "Object Name",
+                "content": "Drawing"
+              },
+              {
+                "label": "Type",
+                "content": "Drawing"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Graphite, charcoal on tan-colored paper, lined; stained."
+              },
+              {
+                "label": "Dimensions",
+                "content": "Sheet: 31 x 42.5 cm (12 3/16 x 16 3/4 in.)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1860s"
+            ],
+            "name": [
+              "Homer, Winslow"
+            ],
+            "place": [
+              "USA"
+            ],
+            "geoLocation": [
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "USA"
+                }
+              }
+            ],
+            "object_type": [
+              "Figures (representations)",
+              "Drawings"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/kq4d6afe4ca-658e-4d8e-a77d-c063eb655648",
+            "title": {
+              "label": "Title",
+              "content": "Sketches of Single Infantry Figures and Practice Signatures"
+            },
+            "record_ID": "chndm_1912-12-204-b",
+            "unit_code": "CHNDM",
+            "title_sort": "SKETCHES OF SINGLE INFANTRY FIGURES AND PRACTICE SIGNATURES",
+            "data_source": "Cooper Hewitt, Smithsonian Design Museum",
+            "record_link": "https://collection.cooperhewitt.org/view/objects/asitem/id/18936",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:CHSDM-18936_02-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc95dc7792c-54a6-4175-93d6-8d56bf15c476",
+                  "type": "Images",
+                  "idsId": "CHSDM-18936_02-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 6400,
+                  "height": 4699,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-18936_02-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-18936_02-000001",
+                  "altTextAccessibility": "SKETCHES OF SINGLE INFANTRY FIGURES AND PRACTICE SIGNATURES",
+                  "extDescrAccessibility": "Horizontal view a series of single soldiers, with more detailed sketches of the two soldiers at right.",
+                  "resources": [
+                    {
+                      "label": "High-resolution TIFF",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-18936_02-000001.tif",
+                      "width": 6566,
+                      "height": 4821,
+                      "dimensions": "6566x4821"
+                    },
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-18936_02-000001.jpg",
+                      "width": 6566,
+                      "height": 4821,
+                      "dimensions": "6566x4821"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-18936_02-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-18936_02-000001_thumb"
+                    }
+                  ]
+                },
+                {
+                  "id": "media:CHSDM-6305C19C884F2-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc9e7f609be-ea95-4e20-86be-40be1a6d1468",
+                  "type": "Images",
+                  "idsId": "CHSDM-6305C19C884F2-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 7040,
+                  "height": 5106,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-6305C19C884F2-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-6305C19C884F2-000001",
+                  "altTextAccessibility": "SKETCHES OF SINGLE INFANTRY FIGURES AND PRACTICE SIGNATURES",
+                  "extDescrAccessibility": "Horizontal view a series of single soldiers, with more detailed sketches of the two soldiers at right.",
+                  "resources": [
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-6305C19C884F2-000001.jpg",
+                      "width": 7321,
+                      "height": 5310,
+                      "dimensions": "7321x5310"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-6305C19C884F2-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-6305C19C884F2-000001_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 2
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "0c45776b4e1eaacd84aa3b7fe6d9031e2b430ac8",
+        "docSignature": "c40e2c280e9b8d0fb64467c40b285ddd",
+        "timestamp": "1663784056",
+        "lastTimeUpdated": "1794051351",
+        "version": "1794047524"
+      },
+      {
+        "id": "ld1-1643399887910-1643399892848-0",
+        "title": "Study for \"Searchlight, Harbor Entrance, Santiago de Cuba\"",
+        "unitCode": "CHNDM",
+        "type": "edanmdm",
+        "url": "edanmdm:chndm_1912-12-1",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "1885"
+              }
+            ],
+            "name": [
+              {
+                "label": "Artist",
+                "content": "Winslow Homer, American, 1836–1910"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Catalogue Status",
+                "content": "Research in Progress"
+              },
+              {
+                "label": "Description",
+                "content": "Horizontal view of a cannon and the searchlight on the parapet of the Spanish fort, Morro Castle, with the harbor of Santiago de Cuba visible in the background."
+              },
+              {
+                "label": "Signed",
+                "content": "Inscribed by Homer: ''Drawn by Winslow Homer/ at Morro Castle/ Santiago de Cuba.: in pen & black ink???"
+              },
+              {
+                "label": "Markings",
+                "content": "Watermark: Saint Mars"
+              },
+              {
+                "label": "Inscribed",
+                "content": "Inscribed in pen and black ink, at lower left margin: Drawn by Winslow Homer / at Morro Castle / Santiago de Cuba - ."
+              }
+            ],
+            "place": [
+              {
+                "label": "made in",
+                "content": "Santiago de Cuba, Cuba"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Cooper Hewitt, Smithsonian Design Museum Collection"
+              },
+              {
+                "label": "See more items in",
+                "content": "Drawings, Prints, and Graphic Design Department"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of Charles Savage Homer, Jr."
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Cooper Hewitt, Smithsonian Design Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Accession Number",
+                "content": "1912-12-1"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "seascapes"
+              },
+              {
+                "label": "Object Name",
+                "content": "Drawing"
+              },
+              {
+                "label": "Type",
+                "content": "Drawing"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Graphite, white chalk on gray paper"
+              },
+              {
+                "label": "Dimensions",
+                "content": "Overall: 27.9 x 47.3cm (11 x 18 5/8in.)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1880s"
+            ],
+            "name": [
+              "Homer, Winslow"
+            ],
+            "place": [
+              "Santiago de Cuba"
+            ],
+            "geoLocation": [
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "Cuba"
+                },
+                "L5": {
+                  "type": "City",
+                  "content": "Santiago de Cuba"
+                }
+              }
+            ],
+            "object_type": [
+              "Seascapes",
+              "Drawings"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/kq4c32bed79-bd07-49e6-a880-c14f63050866",
+            "title": {
+              "label": "Title",
+              "content": "Study for \"Searchlight, Harbor Entrance, Santiago de Cuba\""
+            },
+            "record_ID": "chndm_1912-12-1",
+            "unit_code": "CHNDM",
+            "title_sort": "STUDY FOR \"SEARCHLIGHT, HARBOR ENTRANCE, SANTIAGO DE CUBA\"",
+            "data_source": "Cooper Hewitt, Smithsonian Design Museum",
+            "record_link": "https://collection.cooperhewitt.org/view/objects/asitem/id/18783",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:CHSDM-18783_02-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc993737778-fe38-46d7-b46f-c0e1213598b2",
+                  "type": "Images",
+                  "idsId": "CHSDM-18783_02-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 6720,
+                  "height": 4577,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-18783_02-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-18783_02-000001",
+                  "altTextAccessibility": "STUDY FOR \"SEARCHLIGHT, HARBOR ENTRANCE, SANTIAGO DE CUBA\"",
+                  "extDescrAccessibility": "Horizontal view of a cannon and the searchlight on the parapet of the Spanish fort, Morro Castle, with the harbor of Santiago de Cuba visible in the background.",
+                  "resources": [
+                    {
+                      "label": "High-resolution TIFF",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-18783_02-000001.tif",
+                      "width": 7033,
+                      "height": 4790,
+                      "dimensions": "7033x4790"
+                    },
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-18783_02-000001.jpg",
+                      "width": 7033,
+                      "height": 4790,
+                      "dimensions": "7033x4790"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-18783_02-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-18783_02-000001_thumb"
+                    }
+                  ]
+                },
+                {
+                  "id": "media:CHSDM-4F94B22847092-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc94f76224f-2c5e-47e2-8d6e-a9adad1664eb",
+                  "type": "Images",
+                  "idsId": "CHSDM-4F94B22847092-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 7040,
+                  "height": 5135,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-4F94B22847092-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-4F94B22847092-000001",
+                  "altTextAccessibility": "STUDY FOR \"SEARCHLIGHT, HARBOR ENTRANCE, SANTIAGO DE CUBA\"",
+                  "extDescrAccessibility": "Horizontal view of a cannon and the searchlight on the parapet of the Spanish fort, Morro Castle, with the harbor of Santiago de Cuba visible in the background.",
+                  "resources": [
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-4F94B22847092-000001.jpg",
+                      "width": 7078,
+                      "height": 5163,
+                      "dimensions": "7078x5163"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-4F94B22847092-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-4F94B22847092-000001_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 2
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "79ccc6fc7fb8ae12d19edcaf9f977f02d0cc5766",
+        "docSignature": "c5a2b87d46f005992d9a475e16b6fbc2",
+        "timestamp": "1663784056",
+        "lastTimeUpdated": "1794311025",
+        "version": "1794306607"
+      },
+      {
+        "id": "ld1-1643399887910-1643399893001-1",
+        "title": "Seated Girl with a Basket",
+        "unitCode": "CHNDM",
+        "type": "edanmdm",
+        "url": "edanmdm:chndm_1912-12-79",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "1880"
+              }
+            ],
+            "name": [
+              {
+                "label": "Artist",
+                "content": "Winslow Homer, American, 1836–1910"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Catalogue Status",
+                "content": "Research in Progress"
+              },
+              {
+                "label": "Description",
+                "content": "Vertical full view of a young girl sitting, with her head turned toward the right, and holding a basket with her left hand."
+              },
+              {
+                "label": "Signed",
+                "content": "Signed in graphite, lower right: Winslow Homer"
+              }
+            ],
+            "place": [
+              {
+                "label": "made in",
+                "content": "USA"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Cooper Hewitt, Smithsonian Design Museum Collection"
+              },
+              {
+                "label": "See more items in",
+                "content": "Drawings, Prints, and Graphic Design Department"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of Charles Savage Homer, Jr."
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Cooper Hewitt, Smithsonian Design Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Accession Number",
+                "content": "1912-12-79"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "figures"
+              },
+              {
+                "label": "Object Name",
+                "content": "Drawing"
+              },
+              {
+                "label": "Type",
+                "content": "Drawing"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Black and white chalk, brush and white gouache on gray paper"
+              },
+              {
+                "label": "Dimensions",
+                "content": "40.3 x 25.9 cm (15 7/8 x 10 3/16 in.)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1880s",
+              "1870s"
+            ],
+            "name": [
+              "Homer, Winslow"
+            ],
+            "place": [
+              "USA"
+            ],
+            "geoLocation": [
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "USA"
+                }
+              }
+            ],
+            "object_type": [
+              "Figures (representations)",
+              "Drawings"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/kq40f354e42-4e37-4ad0-a3ef-f6b9f3f5f912",
+            "title": {
+              "label": "Title",
+              "content": "Seated Girl with a Basket"
+            },
+            "record_ID": "chndm_1912-12-79",
+            "unit_code": "CHNDM",
+            "title_sort": "SEATED GIRL WITH A BASKET",
+            "data_source": "Cooper Hewitt, Smithsonian Design Museum",
+            "record_link": "https://collection.cooperhewitt.org/view/objects/asitem/id/19083",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:CHSDM-19083_01-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc9b6905f20-8d6e-4d59-b3e7-19cff8e7647f",
+                  "type": "Images",
+                  "idsId": "CHSDM-19083_01-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 4618,
+                  "height": 7040,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-19083_01-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-19083_01-000001",
+                  "altTextAccessibility": "SEATED GIRL WITH A BASKET",
+                  "extDescrAccessibility": "Vertical full view of a young girl sitting, with her head turned toward the right, and holding a basket with her left hand.",
+                  "resources": [
+                    {
+                      "label": "High-resolution TIFF",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-19083_01-000001.tif",
+                      "width": 4745,
+                      "height": 7233,
+                      "dimensions": "4745x7233"
+                    },
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-19083_01-000001.jpg",
+                      "width": 4745,
+                      "height": 7233,
+                      "dimensions": "4745x7233"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-19083_01-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-19083_01-000001_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 1
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "fb6b04655787e492fb98cc46a4a425bfede0c0b6",
+        "docSignature": "cd04d1776e8829fa7356abbe944dad62",
+        "timestamp": "1663784056",
+        "lastTimeUpdated": "1794051351",
+        "version": "1794047524"
+      },
+      {
+        "id": "ld1-1643399887910-1643399905307-1",
+        "title": "Chestnutting",
+        "unitCode": "CHNDM",
+        "type": "edanmdm",
+        "url": "edanmdm:chndm_1936-30-6",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "September 29, 1870"
+              }
+            ],
+            "name": [
+              {
+                "label": "After",
+                "content": "Winslow Homer, American, 1836–1910"
+              },
+              {
+                "label": "Engraver",
+                "content": "John Andrew"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Catalogue Status",
+                "content": "Research in Progress"
+              },
+              {
+                "label": "Description",
+                "content": "Two boys and two girls holding a blanket into which a third boy, in a tree, shakes down chestnuts. Hillside in background, with another group of children to the right gathering chestnuts."
+              },
+              {
+                "label": "Signed",
+                "content": "Signed on block, lower left: HOMER Signed on block, lower right: JOHN ANDREW - SON."
+              },
+              {
+                "label": "Inscribed",
+                "content": "Caption: CHESTNUTTING, - BY WINSLOW HOMER."
+              }
+            ],
+            "place": [
+              {
+                "label": "made in",
+                "content": "USA"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Cooper Hewitt, Smithsonian Design Museum Collection"
+              },
+              {
+                "label": "See more items in",
+                "content": "Drawings, Prints, and Graphic Design Department"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of Edith Wetmore"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Cooper Hewitt, Smithsonian Design Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Accession Number",
+                "content": "1936-30-6"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "figures"
+              },
+              {
+                "label": "Object Name",
+                "content": "Graphic design"
+              },
+              {
+                "label": "Type",
+                "content": "Graphic design"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Wood engraving printed in black ink on paper"
+              },
+              {
+                "label": "Dimensions",
+                "content": "Sheet: 37 × 27.5 cm (14 9/16 × 10 13/16 in.)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1870s"
+            ],
+            "name": [
+              "Homer, Winslow",
+              "Andrew, John"
+            ],
+            "place": [
+              "USA"
+            ],
+            "topic": [
+              "Graphic arts"
+            ],
+            "geoLocation": [
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "USA"
+                }
+              }
+            ],
+            "object_type": [
+              "Figures (representations)"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/kq49771a0d9-4506-47e2-b90a-52ce67837b89",
+            "title": {
+              "label": "Title",
+              "content": "Chestnutting"
+            },
+            "record_ID": "chndm_1936-30-6",
+            "unit_code": "CHNDM",
+            "title_sort": "CHESTNUTTING",
+            "data_source": "Cooper Hewitt, Smithsonian Design Museum",
+            "record_link": "https://collection.cooperhewitt.org/view/objects/asitem/id/54264",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:CHSDM-6AAE8D7395292-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc9aaa06d74-aff4-4202-8bb5-6d90332db4e3",
+                  "type": "Images",
+                  "idsId": "CHSDM-6AAE8D7395292-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 4569,
+                  "height": 6080,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-6AAE8D7395292-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-6AAE8D7395292-000001",
+                  "altTextAccessibility": "CHESTNUTTING",
+                  "extDescrAccessibility": "Two boys and two girls holding a blanket into which a third boy, in a tree, shakes down chestnuts.  Hillside in background, with another group of children to the right gathering chestnuts.",
+                  "resources": [
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-6AAE8D7395292-000001.jpg",
+                      "width": 4803,
+                      "height": 6391,
+                      "dimensions": "4803x6391"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-6AAE8D7395292-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-6AAE8D7395292-000001_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 1
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "01442984a9439c956ff1564f39dba33223921e4c",
+        "docSignature": "b3efb16c8b482fd59a9b85a6bbb5cf6a",
+        "timestamp": "1663784056",
+        "lastTimeUpdated": "1794051351",
+        "version": "1794047524"
+      },
+      {
+        "id": "ld1-1643399887910-1643399905308-0",
+        "title": "\"On the Beach, Two are Company, Three are None\"",
+        "unitCode": "CHNDM",
+        "type": "edanmdm",
+        "url": "edanmdm:chndm_1936-30-7",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "August 17, 1872"
+              }
+            ],
+            "name": [
+              {
+                "label": "After",
+                "content": "Winslow Homer, American, 1836–1910"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Catalogue Status",
+                "content": "Research in Progress"
+              },
+              {
+                "label": "Description",
+                "content": "Horizontal view of a woman in foreground, looking over her shoulder towards man and woman on a beached dory, with the ocean visible in the background."
+              },
+              {
+                "label": "Signed",
+                "content": "Signed with initials, lower right."
+              },
+              {
+                "label": "Inscribed",
+                "content": "Caption: \"On the Beach-Two are Company, Three are None. - Drawn by Winslow Homer.\""
+              }
+            ],
+            "place": [
+              {
+                "label": "made in",
+                "content": "USA"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Cooper Hewitt, Smithsonian Design Museum Collection"
+              },
+              {
+                "label": "See more items in",
+                "content": "Drawings, Prints, and Graphic Design Department"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of Edith Wetmore"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Cooper Hewitt, Smithsonian Design Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Accession Number",
+                "content": "1936-30-7"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "figures"
+              },
+              {
+                "label": "Object Name",
+                "content": "Print"
+              },
+              {
+                "label": "Type",
+                "content": "Print"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Wood engraving printed in black ink on paper"
+              },
+              {
+                "label": "Dimensions",
+                "content": "40.6 x 27.9 cm (16 x 11 in.)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1870s"
+            ],
+            "name": [
+              "Homer, Winslow"
+            ],
+            "place": [
+              "USA"
+            ],
+            "geoLocation": [
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "USA"
+                }
+              }
+            ],
+            "object_type": [
+              "Figures (representations)",
+              "Prints"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/kq4a74ed120-e427-4e19-98a6-225dea9e6ff2",
+            "title": {
+              "label": "Title",
+              "content": "\"On the Beach, Two are Company, Three are None\""
+            },
+            "record_ID": "chndm_1936-30-7",
+            "unit_code": "CHNDM",
+            "title_sort": "\"ON THE BEACH, TWO ARE COMPANY, THREE ARE NONE\"",
+            "data_source": "Cooper Hewitt, Smithsonian Design Museum",
+            "record_link": "https://collection.cooperhewitt.org/view/objects/asitem/id/54265",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:CHSDM-FE6827B3415A2-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc93911dc7e-aff0-4218-8e08-7f521ba3ce92",
+                  "type": "Images",
+                  "idsId": "CHSDM-FE6827B3415A2-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 6720,
+                  "height": 4642,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-FE6827B3415A2-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-FE6827B3415A2-000001",
+                  "altTextAccessibility": "\"ON THE BEACH, TWO ARE COMPANY, THREE ARE NONE\"",
+                  "extDescrAccessibility": "Horizontal view of a woman in foreground, looking over her shoulder towards man and woman on a beached dory, with the ocean visible in the background.",
+                  "resources": [
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-FE6827B3415A2-000001.jpg",
+                      "width": 6928,
+                      "height": 4786,
+                      "dimensions": "6928x4786"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-FE6827B3415A2-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-FE6827B3415A2-000001_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 1
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "90b6dae8c0fa84f2fce105fde87d51119cfc652f",
+        "docSignature": "8780e2022551f7cd3ef90d320e12c119",
+        "timestamp": "1663784056",
+        "lastTimeUpdated": "1794051351",
+        "version": "1794047524"
+      }
+    ],
+    "facets": {},
+    "rowCount": 454,
+    "message": "content found"
+  }
+}

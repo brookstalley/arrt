@@ -36,6 +36,7 @@ from arrt.library.discovery.engine import (
     BudgetExhausted,
     EngineFailure,
     EngineSpend,
+    GalleryTarget,
     ProposedWork,
     RejectedWork,
     WorkList,
@@ -49,6 +50,7 @@ from arrt.library.discovery.openrouter import (
     OpenRouterClient,
     OpenRouterError,
 )
+from arrt.logs import scrub
 from arrt.persistence.discovery_records import CostStatus, SpendCategory
 
 log = logging.getLogger(__name__)
@@ -56,7 +58,8 @@ log = logging.getLogger(__name__)
 #: The shape the provider is made to enforce. `strict` mode requires every
 #: property to be listed as required, so `artist` is asked for as a string and an
 #: empty one is read as "unattributed" — a schema that made it nullable would be
-#: rejected before the call rather than after it.
+#: rejected before the call rather than after it. `galleries` is required for the
+#: same reason, and "none" is an empty list.
 WORK_LIST_SCHEMA: Final[Mapping[str, Any]] = {
     "type": "object",
     "properties": {
@@ -84,8 +87,24 @@ WORK_LIST_SCHEMA: Final[Mapping[str, Any]] = {
                 "additionalProperties": False,
             },
         },
+        "galleries": {
+            "type": "array",
+            "description": (
+                "Each gallery page a search result gave you that lists an artist's works but whose excerpt "
+                "names none of them. Empty when there is none."
+            ),
+            "items": {
+                "type": "object",
+                "properties": {
+                    "artist": {"type": "string", "description": "The artist whose works the page lists."},
+                    "page_url": {"type": "string", "description": "The page's address, exactly as the search result gave it."},
+                },
+                "required": ["artist", "page_url"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["strategy", "works"],
+    "required": ["strategy", "works", "galleries"],
     "additionalProperties": False,
 }
 
@@ -110,6 +129,11 @@ point to a source for.
 Include only works you are confident actually exist. Do not pad the list to a
 length: a short list of real works is worth more than a long one containing
 plausible titles, because every work here will be shown to the curator to judge.
+
+If a search result is a gallery's page of an artist's works and its excerpt
+names none of the works, do not guess titles for it. Put the artist and the
+page's address, exactly as the result gave it, in galleries, and the gallery's
+own list will be read. Leave galleries empty otherwise.
 """
 
 #: The household's taste, below the request. What was asked for comes first: a
@@ -194,6 +218,8 @@ class OpenRouterEngine:
         # answer it could not read still paid.
         spend = _spend_of(completion)
         if not completion.content.strip():
+            if (ran_away := _runaway(completion)) is not None:
+                raise EngineFailure(_runaway_message(completion, ran_away), spend=spend)
             # Usually the output reservation being reached before anything was
             # emitted. Named rather than reported as a bare parse failure,
             # because `DISCOVERY_MAX_OUTPUT_TOKENS` is the setting that fixes it.
@@ -202,9 +228,14 @@ class OpenRouterEngine:
                 "the output reservation is too small for a work list of this size.",
                 spend=spend,
             )
+        # Parsed before it is judged: a whole list with blank space run on after it
+        # is a readable answer that was paid for, so only one that does not parse
+        # is asked whether it ran away.
         try:
             parsed = json.loads(completion.content)
         except json.JSONDecodeError as exc:
+            if (ran_away := _runaway(completion, exc)) is not None:
+                raise EngineFailure(_runaway_message(completion, ran_away), spend=spend) from exc
             # A truncated answer is well-formed right up to where it was cut, so
             # it arrives as a decode error at the final character — which reads as
             # the model emitting bad JSON when in fact it emitted good JSON and
@@ -223,6 +254,7 @@ class OpenRouterEngine:
             raise EngineFailure(f"Phase 1 answered with {type(parsed).__name__}, not an object.", spend=spend)
 
         works = _read_works(parsed.get("works"))
+        galleries = _read_galleries(parsed.get("galleries"))
         log.info(
             "phase 1 called the model",
             extra={
@@ -231,6 +263,7 @@ class OpenRouterEngine:
                 "searched": completion.searched,
                 "citations": len(completion.citations),
                 "works_returned": len(works),
+                "galleries_returned": len(galleries),
                 "taste_lines_told": len(request.taste.splitlines()),
                 "rejected_told": len(request.rejected),
                 "cost_usd": str(completion.cost_usd),
@@ -243,6 +276,7 @@ class OpenRouterEngine:
             spend=spend,
             strategy=_read_strategy(parsed.get("strategy")),
             citations=_cited_pages(completion.citations),
+            galleries=galleries,
         )
 
 
@@ -353,6 +387,76 @@ def _read_works(raw: object) -> tuple[ProposedWork, ...]:
             )
         )
     return tuple(works)
+
+
+#: Blank space this long at the end of an answer cut off is the model emitting
+#: it until the reservation ran out: no work list, however it is laid out,
+#: indents by this much. The recency probe's of 2026-12-22 was 4,547 characters.
+RUNAWAY_BLANK_CHARS: Final[int] = 200
+
+#: A string left open this long when the answer was cut off is no field of a
+#: work list, whose strings are a title, a name and a sentence each.
+RUNAWAY_STRING_CHARS: Final[int] = 1_000
+
+
+def _runaway(completion: Completion, error: json.JSONDecodeError | None = None) -> str | None:
+    """How an unreadable answer cut off on `length` ran away, in words; `None` when it did not, or was not cut off.
+
+    Asked only of an answer that is empty or does not parse: one that parses is
+    a list, whatever blank space follows it.
+
+    Read off the answer's own shape, never off its token count: an answer that
+    finished can use nearly the whole reservation, because the count includes
+    the model's reasoning (`openrouter-api-findings.md` § The paid drift probes,
+    by hand), so a count says nothing of which kind of cut this was. A list cut
+    inside an ordinary field is a list the reservation was too small for, and
+    says so where this returns `None`.
+    """
+    if completion.finish_reason != "length":
+        return None
+    content = completion.content
+    blank = len(content) - len(content.rstrip())
+    if blank >= RUNAWAY_BLANK_CHARS:
+        return f"it ends in an unbroken run of {blank:,} whitespace characters"
+    if error is not None and error.msg.startswith("Unterminated string"):
+        # `pos` is the opening quote's, so the string's own characters start after it.
+        open_for = len(content) - error.pos - 1
+        if open_for >= RUNAWAY_STRING_CHARS:
+            return f"one string, opened at character {error.pos:,}, runs {open_for:,} characters without closing"
+    return None
+
+
+def _runaway_message(completion: Completion, how: str) -> str:
+    """The failure a runaway answer gives: what ran away, and that asking again, not a larger reservation, is the remedy."""
+    return (
+        f"Phase 1's answer was cut off ({_why_it_stopped(completion)}) by a runaway, not by a long work list: {how}. "
+        "A larger output reservation buys more of the same; run the Get again."
+    )
+
+
+def _read_galleries(raw: object) -> tuple[GalleryTarget, ...]:
+    """The answer's artists at galleries, each once, dropping an entry with no artist or no page.
+
+    Whether a page is one the search cited is the runner's to check, against
+    the citations this answer travels with, so the check holds whatever engine
+    produced the list.
+    """
+    if not isinstance(raw, list):
+        return ()
+    targets: dict[tuple[str, str], GalleryTarget] = {}
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        artist = _clean_name(str(entry.get("artist") or ""))
+        page = str(entry.get("page_url") or "").strip()
+        if not artist or not page:
+            log.warning(
+                "dropping a gallery that names no artist or no page",
+                extra={"event": "engine.gallery_dropped", "page_url": scrub(page), "has_artist": bool(artist)},
+            )
+            continue
+        targets.setdefault((artist, page), GalleryTarget(artist=artist, page_url=page))
+    return tuple(targets.values())
 
 
 def _why_it_stopped(completion: Completion) -> str:

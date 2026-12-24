@@ -13,6 +13,7 @@ and its real parsing, with only the socket replaced.
 """
 
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -168,6 +169,27 @@ def test_a_work_carries_the_collections_own_title_and_attribution():
     assert work.rights_status is RightsStatus.PUBLIC_DOMAIN
     assert work.source_class is SourceClass.INSTITUTIONAL
     assert work.acquisition_method is AcquisitionMethod.DEZOOMIFY
+
+
+MAKERLESS = json.loads((Path(__file__).parent.parent / "fixtures" / "artic" / "makerless_japan_111380.json").read_text())
+
+
+def test_a_makerless_work_offered_carries_what_the_museum_prints_in_the_makers_place():
+    """The hit carries only the fields the browse asked for, as the live `_source.includes` does."""
+
+    def projecting(body: dict) -> httpx.Response:
+        (facet,) = body["aggs"]["by_facet"]["filters"]["filters"]
+        includes = set(body["aggs"]["by_facet"]["aggs"]["top"]["top_hits"]["_source"]["includes"])
+        source = {key: value for key, value in MAKERLESS["source"].items() if key in includes}
+        hit = {"_id": "111380", "_source": source}
+        return httpx.Response(200, json=a_response({facet: a_facet_bucket(hit, matched=1)}))
+
+    client, _ = browse_client(projecting)
+
+    (group,) = client.browse([BrowseQuery(artist="Japan")], per_query=3)
+    (work,) = group.works
+
+    assert (work.artist, work.culture) == (None, "Japan")
 
 
 def test_matched_is_the_collections_total_and_not_what_came_back():

@@ -310,7 +310,8 @@ the over-limit path was driven on a throwaway key — both above, both measured
   against $0.0472 on Exa and $0.0475 on Perplexity — a four-fold spread on
   identical results, which is what decided the engine. So a per-request fee
   recorded here is a fact about *one back-end*, and `DISCOVERY_SEARCH_COST_USD`
-  now has to agree with whichever `DISCOVERY_SEARCH_ENGINE` names.
+  now has to agree with whichever `DISCOVERY_SEARCH_ENGINE` names. **Re-measured
+  2026-12-22: Parallel now bills $0.005** (§ The paid drift probes, by hand).
 
 ## The web fee is per request, not per result (measured 2026-08-02)
 
@@ -1017,8 +1018,10 @@ can be derived from this check instead of the model's word, which spends nothing
 
 **What the run may spend, and how it is held to that.** Each run is bounded by
 the product's own phase-1 estimate at the model's price (`DiscoverySettings`,
-the whole search allowance at Parallel's $0.001), $0.013 to $0.046 a run, and
-**$3.18 for the whole plan**. The prices are a snapshot read on 2026-12-22
+the whole search allowance at the pinned engine's fee). At the fee measured on
+2026-12-22, $0.005, that is $0.053 to $0.090 a run and **$9.26 for the whole
+plan**; the run of that day was bounded at the $0.001 recorded before it,
+$0.013 to $0.046 a run and $3.18 for the plan. The prices are a snapshot read on 2026-12-22
 (`arrt/tools/eval_spend.py`); re-read OpenRouter's model list before the run.
 The harness prints the bound before its first call and sends nothing unless
 `ART_EVAL_SPEND_USD` names the most it may spend; it then sends a call only
@@ -1093,6 +1096,60 @@ the strict reading above.
 **No default changes on this evidence.** The candidates that never cut an
 answer off cost 8% to 150% more a run than the default and did not find more
 than its best pass.
+
+### The paid drift probes, by hand (measured 2026-12-22)
+
+The `live_api` probes ran by hand the same day (`cd arrt && uv run pytest
+tests/live -m live_api -n0`): 11 passed, 2 failed and 2 skipped (the two that need
+an exhausted key, none being provisioned), in 325 s. Both failures were facts
+that had moved, not a probe that verified nothing.
+
+**The per-request fee on `parallel`, measured 2026-12-22: $0.005.** The probe's
+two calls, at one result and at ten, each billed a search fee of `0.00500000`,
+equal to each other to eight places, so the fee is still per request and not per
+result. It is no longer the $0.001 recorded on 2026-08-02 (§ What this did not
+establish): the pinned engine now bills what Exa and Perplexity billed then.
+Exa's and Perplexity's own fees were not re-measured. `DEFAULT_SEARCH_COST_USD`
+ships at this figure, and `arrt/tests/unit/test_config.py` reads it from this
+line, so the default cannot move without this record moving with it. A bounded
+run's estimate is therefore **$0.05336** (the model call's $0.00336 and ten
+searches at $0.005), where it was $0.01336. The discovery run above was bounded
+at the old fee, and no run of it cost more than its bound, because a run uses
+one search of its ten.
+
+**The engine stays pinned, and why it is this engine is now half measured.**
+Both probes of `tests/live/test_search_engine_choice_still_holds.py` passed: the
+pinned engine still resolved the works to their museums, and the same calls
+still cost less in total through it than through Exa. The probe asserts only
+that order and prints no figure, so how much cheaper, and whether per request,
+is not measured; the other back-ends' per-request fees are as recorded in
+August. What holds regardless is the reason it is pinned rather than left
+empty: the provider's default follows the model, so an unset engine would let a
+model change silently change how the product searches.
+
+**The recency probe's answer was cut off by a runaway.** Asked for "recent
+award-winning art" at an 8,000-token reservation, the default stopped on
+`length` with 5,017 characters of content, which failed to parse as
+`Expecting ',' delimiter: line 2275 column 1 (char 5017)`: the answer had 2,274
+line breaks, and the head and tail pytest printed show a strategy string, then
+`\n\r` repeated to the end. A work list does not end in thousands of blank
+lines; the model emitted whitespace until the reservation ran out.
+
+**How often an answer is cut off, and what shape the cuts take.** In the 152
+runs above, 19 stopped on `length`: the default 3 of 57 (5%), each at the full
+8,000 output tokens. Two left a string unclosed, one opened at character 408
+and one at 3,706; the third was empty. Nobody read the cut text, so whether the
+two open strings ran away is inferred from where they opened, far short of what
+8,000 tokens spell. A reservation larger than 8,000 is not shown to help,
+and is not shown not to help either: answers that finished used up to 7,952
+output tokens (22 works in 7,832), because the count includes the model's
+reasoning. So phase 1's failure message names a runaway only when the answer
+does not parse and its own shape shows one, a long unbroken run of whitespace at its end or one string
+left open for far longer than any field of a work list, and says that asking
+again is the remedy; an answer cut inside an ordinary field still says the
+reservation is too small for a list of that size. Nothing retries a cut answer:
+a retry would make the estimate shown before a run a figure the run could
+exceed.
 
 ### The mat run was interrupted
 

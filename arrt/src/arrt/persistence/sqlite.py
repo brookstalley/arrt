@@ -33,15 +33,16 @@ from typing import Any, Final
 
 from arrt.persistence.adapter import BY_ID, TableAdapter, from_iso, require_datetime, to_iso
 from arrt.persistence.catalogue import HeldFiles, SourceOfAnAcceptedWork, TopicTally, WorkQuery, WorkToAcquire
-from arrt.persistence.durable import OrderBy, SqliteDurableStore
+from arrt.persistence.durable import OrderBy, SqliteDurableStore, ordering
 from arrt.persistence.errors import StorageError
-from arrt.persistence.folding import search_fold
+from arrt.persistence.folding import search_fold, surname_fold
 from arrt.persistence.records import (
     AcquisitionMethod,
     Artist,
     Artwork,
     ArtworkPage,
     ArtworkStatus,
+    AskedWork,
     Client,
     Display,
     EventKind,
@@ -268,7 +269,14 @@ CREATE TABLE IF NOT EXISTS walls (
     -- widest. NULL on either is no limit on that side, which is every wall
     -- that has chosen nothing.
     min_aspect_ratio REAL,
-    max_aspect_ratio REAL
+    max_aspect_ratio REAL,
+    -- The wall's dark hours, each 'HH:MM' in the household's local time, or
+    -- NULL on both for a wall lit all day. Both or neither, checked by the
+    -- service for the reason `mat_mode` gives. Widened onto an older file, where
+    -- both read NULL: an older release ignoring them lights the wall at night,
+    -- which is the wall as it was before it had dark hours.
+    dark_from        TEXT,
+    dark_until       TEXT
 );
 
 -- One wall per display, since one screen shows one picture. The service refuses
@@ -287,6 +295,16 @@ CREATE TABLE IF NOT EXISTS theme_assignments (
 );
 
 CREATE INDEX IF NOT EXISTS theme_assignments_by_theme ON theme_assignments(theme_id);
+
+-- The work last asked for by name on each wall (`AskedWork`). Programming's own.
+-- `work_id` is its opaque reference to a Library work. `wall_id` is not a foreign
+-- key either: a release that does not know this table would be refused the delete
+-- of a wall it names.
+-- A new table, so `CREATE TABLE IF NOT EXISTS` reaches an older file unaided.
+CREATE TABLE IF NOT EXISTS asked_works (
+    wall_id  TEXT PRIMARY KEY,
+    work_id  TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS sources (
     id                   TEXT PRIMARY KEY,
@@ -632,12 +650,31 @@ _WORKS_ORDER: Final[str] = 'a."title" COLLATE NOCASE, a."id"'
 #: `_JOIN_ARTISTS`, which the statement carries only when a search needs it.
 _ARTIST_NAME: Final[str] = '(SELECT ar2."name" FROM artists ar2 WHERE ar2."id" = a."artist_id")'
 
+#: What SQL calls `search_fold` by, on both sides of every searched `LIKE`.
+_FOLD: Final[str] = "search_fold"
+
+#: What SQL calls `surname_fold` by, in the artist order.
+_SURNAME: Final[str] = "surname_fold"
+
+#: The artist's surname, folded, by `surname_fold`: the key Library › Artists
+#: shelves by, so one artist sorts to one place on both screens.
+_ARTIST_SURNAME: Final[str] = (
+    f'(SELECT {_SURNAME}(ar2."name", ar2."family_name") FROM artists ar2 WHERE ar2."id" = a."artist_id")'  # noqa: S608 -- constants only
+)
+
+#: The artist's whole name folded, the tie-break inside one surname.
+_ARTIST_FOLDED_NAME: Final[str] = (
+    f'(SELECT {_FOLD}(ar2."name") FROM artists ar2 WHERE ar2."id" = a."artist_id")'  # noqa: S608 -- constants only
+)
+
 #: Every order the toolbar's Sort offers, each ending in a tie-break so a page
 #: boundary falls in the same place on every request.
 _WORKS_ORDERS: Final[dict[WorkOrder, str]] = {
     WorkOrder.TITLE: _WORKS_ORDER,
-    # Unattributed last: `IS NULL` sorts false before true.
-    WorkOrder.ARTIST: f"{_ARTIST_NAME} IS NULL, {_ARTIST_NAME} COLLATE NOCASE, {_WORKS_ORDER}",
+    # By surname, as Library › Artists shelves them. Unattributed last: `IS NULL`
+    # sorts false before true. The folded strings compare as bytes, as the
+    # Artists index compares them in Python, so no collation is named.
+    WorkOrder.ARTIST: f"{_ARTIST_NAME} IS NULL, {_ARTIST_SURNAME}, {_ARTIST_FOLDED_NAME}, {_WORKS_ORDER}",
     # `rowid` breaks a tie between works added within one clock tick, in the
     # order they were inserted; the id, a random uuid, would not.
     WorkOrder.NEWEST: 'a."created_at" DESC, a.rowid DESC',
@@ -657,8 +694,6 @@ _SEARCHED: Final[tuple[str, ...]] = (
     "ar.name",
 )
 
-#: What SQL calls `search_fold` by, on both sides of every searched `LIKE`.
-_FOLD: Final[str] = "search_fold"
 
 #: The searched columns as one string, so the fold is one call and one
 #: remembered entry per work rather than six (see `_FOLDS_REMEMBERED` in `folding.py`). They are
@@ -795,21 +830,6 @@ def _matching(query: WorkQuery) -> _Restriction:
 _AMONG: Final[str] = "(SELECT value FROM json_each(?))"
 
 
-def _ordering(terms: Sequence[OrderBy]) -> str:
-    """`terms` as an `ORDER BY` list, so a batch read sorts as the per-work `select_page` it stands beside.
-
-    Rendered from the same tuple the per-work read passes, so the two orders
-    have one statement. Names come from this module's own constants, never
-    from a caller.
-    """
-    rendered = []
-    for term in terms:
-        column = f'"{term.column}"'
-        sort = column + (" COLLATE NOCASE" if term.ignore_case else "") + (" DESC" if term.descending else "")
-        rendered.append(f"{column} IS NULL, {sort}" if term.nulls_last else sort)
-    return ", ".join(rendered)
-
-
 class SqliteCatalogue(TableAdapter):
     """The catalogue's own tables, mapped to its records."""
 
@@ -818,6 +838,7 @@ class SqliteCatalogue(TableAdapter):
         # Defined by the adapter whose search calls it rather than where the file
         # is opened, so every way of reaching this adapter can search.
         store.define_function(_FOLD, search_fold)
+        store.define_function(_SURNAME, surname_fold, arity=2)
 
     def _among[R](
         self,
@@ -838,7 +859,7 @@ class SqliteCatalogue(TableAdapter):
         if not ids:
             return []
         narrowed = f" AND {also}" if also else ""
-        ordered = f" ORDER BY {_ordering(order_by)}" if order_by else ""
+        ordered = f" ORDER BY {ordering(order_by)}" if order_by else ""
         rows = self._store.select_rows(
             f'SELECT * FROM "{table}" WHERE "{column}" IN {_AMONG}{narrowed}{ordered}',  # noqa: S608 -- constants and one ? placeholder only
             (json.dumps(sorted(set(ids))),),
@@ -1444,6 +1465,18 @@ class SqliteCatalogue(TableAdapter):
     def list_assignments(self) -> Sequence[ThemeAssignment]:
         return self._list("theme_assignments", None, _BY_WALL_ID, _assignment)
 
+    # -- the work last asked for by name on a wall ----------------------------
+
+    def get_asked_work(self, wall_id: str) -> AskedWork | None:
+        return self._get("asked_works", {"wall_id": wall_id}, _asked_work)
+
+    def set_asked_work(self, asked: AskedWork) -> None:
+        row = {"wall_id": asked.wall_id, "work_id": asked.work_id}
+        self._store.upsert("asked_works", row, pk=_BY_WALL, on_conflict="update")
+
+    def remove_asked_work(self, wall_id: str) -> None:
+        self._store.delete("asked_works", {"wall_id": wall_id})
+
     # -- works kept off every wall --------------------------------------------
 
     def add_exclusion(self, exclusion: WorkExclusion) -> None:
@@ -1724,6 +1757,8 @@ def _wall_row(wall: Wall) -> dict[str, Any]:
         "shuffle": None if wall.shuffle is None else int(wall.shuffle),
         "min_aspect_ratio": wall.min_aspect_ratio,
         "max_aspect_ratio": wall.max_aspect_ratio,
+        "dark_from": wall.dark_from,
+        "dark_until": wall.dark_until,
     }
 
 
@@ -1917,7 +1952,13 @@ def _wall(row: Mapping[str, Any]) -> Wall:
         shuffle=None if row["shuffle"] is None else bool(row["shuffle"]),
         min_aspect_ratio=row["min_aspect_ratio"],
         max_aspect_ratio=row["max_aspect_ratio"],
+        dark_from=row["dark_from"],
+        dark_until=row["dark_until"],
     )
+
+
+def _asked_work(row: Mapping[str, Any]) -> AskedWork:
+    return AskedWork(wall_id=row["wall_id"], work_id=row["work_id"])
 
 
 def _display(row: Mapping[str, Any]) -> Display:

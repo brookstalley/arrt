@@ -125,6 +125,8 @@ async def test_help_works_without_arguments_and_without_the_catalogue(server_url
         "artists",
         "artist",
         "mat",
+        "mat_candidates",
+        "set_commentary",
         "help",
     }
 
@@ -189,6 +191,8 @@ async def test_an_unknown_action_is_an_error_result_that_enumerates_the_valid_se
         "artists",
         "artist",
         "mat",
+        "mat_candidates",
+        "set_commentary",
         "help",
     ]
     assert payload["example"] == "art_catalogue(action='help')"
@@ -864,10 +868,10 @@ async def test_the_list_can_be_sorted_as_the_browser_sorts_it(server_url):
 
     assert not error
     assert [work["title"] for work in payload["artworks"]] == [
-        "I Saw the Figure 5 in Gold",
         "The Persistence of Memory",
+        "I Saw the Figure 5 in Gold",
         "Nighthawks",
-    ], "by artist, with the unattributed work last"
+    ], "by artist's surname (Dalí before Demuth), with the unattributed work last"
 
 
 async def test_an_order_nobody_offers_is_refused_under_the_name_the_caller_sent(server_url):

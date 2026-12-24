@@ -16,6 +16,7 @@ heartbeat as a Player before minor 3 does (`current_work_id` alone);
 `unassigned` whatever its heartbeat file says.
 """
 
+import json
 import re
 from datetime import timedelta
 
@@ -31,6 +32,7 @@ from playwright.sync_api import expect
 
 from arrt import clock as ambient
 from arrt.persistence.records import ArtworkStatus, MatMethod, RenditionKind
+from arrt.programming.manifest.heartbeat import RECEIVED_AT_KEY
 
 
 @pytest.fixture
@@ -95,6 +97,19 @@ def report_state(services, wall, state, work_id=None, *, since="2026-10-08T19:30
     )
 
 
+def heard(wall_settings, wall, *, ago, now=None):
+    """Make the wall's kept report one the server received `ago` before `now` (the machine's).
+
+    The server ages a report by when it received it (`heartbeat.RECEIVED_AT_KEY`),
+    so a report from hours ago is one received then: its receipt is written into
+    the file the server reads, as the server writes it.
+    """
+    path = wall_settings.heartbeat_path(wall.id)
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    kept[RECEIVED_AT_KEY] = ((now or ambient.now()) - ago).isoformat()
+    path.write_text(json.dumps(kept), encoding="utf-8")
+
+
 def card(ui, wall):
     return ui.page.locator(f"section.wall[data-wall='{wall.id}']")
 
@@ -155,7 +170,7 @@ def test_the_work_the_heartbeat_names_leads_the_card(ui, services, the_wall, win
 
 @pytest.mark.at_a_fixed_instant(A_FIXED_NOON)
 def test_an_old_heartbeat_still_leads_with_its_work_under_when_it_was_last_heard_from(
-    ui, services, the_wall, winter, two_works, shared_clock
+    ui, services, the_wall, winter, two_works, shared_clock, wall_settings
 ):
     """The last report is the best answer to what is on the wall, but not a claim about now.
 
@@ -163,7 +178,9 @@ def test_an_old_heartbeat_still_leads_with_its_work_under_when_it_was_last_heard
     the server began calling such a wall `silent`: the card now says when the wall
     was last heard from, with the date (`core/dates.js`) and the age.
     """
-    report(services, the_wall, two_works[0].id, ago=timedelta(hours=5), now=shared_clock())
+    now = shared_clock()
+    report(services, the_wall, two_works[0].id, ago=timedelta(hours=5), now=now)
+    heard(wall_settings, the_wall, ago=timedelta(hours=5), now=now)
     open_walls(ui)
 
     lead = card(ui, the_wall).locator(".wall-now")
@@ -430,8 +447,12 @@ def test_a_wall_no_client_shows_leads_with_that_whatever_its_heartbeat_says(ui, 
 
 
 @pytest.mark.at_a_fixed_instant(A_FIXED_NOON)
-def test_a_silent_wall_says_when_it_was_last_heard_from_and_what_it_said(ui, services, the_wall, winter, shared_clock):
-    report_state(services, the_wall, "dark", ago=timedelta(hours=2), now=shared_clock())
+def test_a_silent_wall_says_when_it_was_last_heard_from_and_what_it_said(
+    ui, services, the_wall, winter, shared_clock, wall_settings
+):
+    now = shared_clock()
+    report_state(services, the_wall, "dark", ago=timedelta(hours=2), now=now)
+    heard(wall_settings, the_wall, ago=timedelta(hours=2), now=now)
     open_walls(ui)
 
     lead = card(ui, the_wall).locator(".wall-now")
@@ -818,7 +839,7 @@ def test_an_assigned_wall_carries_no_no_player_badge_and_an_unassigned_one_does(
     expect(card(ui, the_wall).locator(".wall-problem")).to_have_count(0)
 
 
-def test_a_wall_no_player_shows_is_a_step_and_not_coloured_as_a_fault(ui, services, the_wall, winter, two_works):
+def test_a_wall_no_player_shows_is_a_step_and_not_coloured_as_a_fault(ui, services, the_wall, winter, two_works, wall_settings):
     """`unassigned`'s setup flag is true (`vocabulary.json`): drawn as a step, never in a fault's colour.
 
     Its badge carries the contract's word and the glyph for "there is none yet",
@@ -828,6 +849,7 @@ def test_a_wall_no_player_shows_is_a_step_and_not_coloured_as_a_fault(ui, servic
     """
     study = services.display.add_wall(name="Study")
     report(services, the_wall, two_works[0].id, ago=timedelta(hours=2))
+    heard(wall_settings, the_wall, ago=timedelta(hours=2))
     open_walls(ui)
 
     setup = card(ui, study).locator(".wall-badge[data-state='unassigned']")

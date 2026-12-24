@@ -3237,6 +3237,14 @@ artifact_manifest:
       depends_on: [source-plugins]
     - file_path: .prawduct/artifacts/nga-api-findings.md
       depends_on: [source-plugins]
+    - file_path: .prawduct/artifacts/cleveland-api-findings.md
+      depends_on: [source-plugins]
+    - file_path: .prawduct/artifacts/vam-api-findings.md
+      depends_on: [source-plugins]
+    - file_path: .prawduct/artifacts/smithsonian-api-findings.md
+      depends_on: [source-plugins]
+    - file_path: .prawduct/artifacts/europeana-api-findings.md
+      depends_on: [source-plugins]
     - file_path: .prawduct/artifacts/linked-art-findings.md
       depends_on: [source-plugins]
     - file_path: .prawduct/artifacts/artist-name-identity-findings.md
@@ -3530,7 +3538,7 @@ base_branch: develop
 # invisible in any single diff review and visible only across entries here.
 # Keep the last 3; git holds the rest.
 
-norm_health_last_run: 2026-10-05
+norm_health_last_run: 2026-12-23
 
 norm_health:
   - date: 2026-08-02
@@ -3618,6 +3626,74 @@ norm_health:
       - "Root tools that are not from 2024 (tv_api_check, tv_delete, panel_check, config) move to arrt-player/tools at wave 5."
       - "manifest-only-channel and heartbeat-contract: texts amended to what wave 2/3 built; the manifest norm returns to steady-state."
       - "Bulk: 18 clear-to-ratify findings confirmed."
+  - date: 2026-12-23
+    note: >-
+      Third sweep, 79 days after the second, and the first since the display
+      plane left for Arrt Player and the root's 2024 modules were deleted.
+      Measured by four read-only agents per norm family at develop 3a3ffe12
+      (the day backlog wave 1 merged); counts are AST, grep or guard-test runs
+      unless marked judgement. The forks put to the owner are under
+      `awaiting_owner`; their answers are appended as `rulings` when given.
+    measurements:
+      black-formatting: "0 sites; root 43 / arrt 615 / contract 13 files clean; test_tool_config green."
+      naming-conventions: "0 ruff N sites in 3 projects; 1 reasoned N815 waiver; legacy modules gone."
+      import-grouping: "0 sites; ruff I in all 3 (via ALL in arrt and contract)."
+      logging-not-print: "0 unwaived; print AST root 40 (.github/scripts), arrt 35 (22 tools, 5 reasoned src, 7 file=out, 1 test), contract 2 reasoned; row 363 prose stale."
+      lint-waivers-say-why: "241 noqa comments, 0 unreasoned; test_waivers green."
+      type-annotations: "0 unannotated defs in arrt/src, arrt/tools, contract/src; tests and root unannotated by design (Critic)."
+      type-checker: "test_type_gate 24 green; no ignore_errors override; 7 coded type:ignore in arrt/src."
+      broad-except: "arrt/src 62: 58 pragma on header, 4 re-raise-only; 0 swallowing unwaived; 4 test sites carry reasoned noqa without the pragma; root and contract 0."
+      no-hardcoded-deployment: "45 guard tests green; independent grep finds private addresses only in _EXAMPLES files."
+      tv-token-untracked: "0 tracked; guard green; no TV code in the repo, subject now Player's."
+      async-io-boundary: "arrt/src 33 async defs in 8 edge modules, core sync (judgement); 10-05's 'arrt 0' superseded; Why cites samsungtvws, gone."
+      hardware-behind-interface: "0 driver imports in 3 projects; 15 arrt modules import httpx behind injectable client/transport (judgement)."
+      no-secret-in-log: "startup test 33 green over _SECRET_FIELDS (1); no leak found by grep; heresay key file not in the guard's set."
+      browser-client-executed: "1298 browser test defs; CI-scope, fallback, assert_tests_ran and retry-read guards green (browser suite not run)."
+      fix-not-file: "judgement: 110 non-user issues since 10-05, about 5 carry a 'not fixed' reason; 2 open effort:S ready (#439, #433); eroded."
+      delegation-policy: "not measured (Critic-only; delegate reports out of bounds)."
+      known-blocked-drift: "4 rows, all #110 open, expiry 2027-02-20 (60 days from 12-22 renewal); guards green."
+      released-contract-minor: "contract 1.3.0 frozen under released/, tags v1.0.0-1.3.0 present; 664 contract and 62 arrt guard tests green. Releases 1.0.0-1.3.0 frozen, LOOSENED empty, no contract source change since contract-v1.3.0 (2026-11-25); 625+29+10+16 tests green; test_transport_table.py not run."
+      backup-and-catalogue-restore: "restore 6, chain 104, release-dump 14 green; every release has a row."
+      coverage-expectations: "not measured (Critic)."
+      testing-strategies: "judgement: museum sources take injectable httpx client; live tests marker-gated."
+      nothing-new-at-root: "root has 0 tracked modules; _ROOT_MODULES empty; test green."
+      tests-in-tests-dir: "0 misplaced test modules; test green."
+      service-layer-only: "230 bindings (http 123, mcp 107), 128 compose >1 call (AST, scripts in sweep scratch; 44/141 at 099368d by the same script). 3 branch on a service result to decide: ask.py:81-84 (503/409), routes/themes.py:194-204 (_summary try/continue), mcp/bindings.py:504 (_regenerate fit_of). Token gates now dependencies (were 5 departures). #204 open, untouched since 2026-10-05. Wave 1 moved selection validation into works_filter (3 filters left the surface)."
+      surface-imports-persistence: "16 import statements, 51 names, 2 modules (records, discovery_records), 13 surface modules; 0 stores, 0 drivers (8/36/4 incl. persistence.catalogue at 099368d). Guard green. No index row and no Direction home for the 2026-10-05 ruling."
+      label-on-device: "0: no label or mat rendering in the server; tv_display and TV_PANEL_* gone (wave 4g). Row text still future tense."
+      library-programming-seam: "Rule 1 0/0 (AST, relative imports included; Programming names only its own 14 record types); rule 3 1 cross-seam FK (theme_memberships.artwork_id) = allowance, 1 cross-seam SQL (migrations.py:250, known); rules 2 and 4 tests green. in-transition with no tracking item since #216 closed 2026-12-22. LIBRARY_STORAGE omits heresay_outbox and kept."
+      heartbeat-contract: "2 readers (wall, client), each held to arrt_contract.instant_key; both use the constant at every read; guard green. Row prose describes the pre-wave-5 AST guard."
+      manifest-only-channel: "Server mounts exactly the 6 routes routes.json names (test_player_surface.py); the Player half is Arrt Player's. architecture.md still says 'today' 5 routes."
+      display-independence: "Subject left (Arrt Player's index since 2026-10-27); server half (immutable content-addressed media, ETag/304) in place. Not measured here."
+      identity-not-url: "0 (URL-keyed PKs are sightings and run_citations, pages not works; work_dedup_key is artist+title)."
+      work-not-image: "0 (judgement; works and instances in separate tables on both sides of acceptance)."
+      per-device-not-in-catalogue: "tv_display 0. displays and reported_screens hold device facts in catalogue.sqlite, unruled since owner Q1 of 2026-11-19. Guard: exact schema + 1 forbidden column (display_fit). data-model prose on reported_screens stale."
+      derived-regenerated: "0: RenditionKind holds thumbnail, wall_preview, presentation_master; a Player is sent masters by hash only."
+      picture-store: "0 fetch_preview outside pictures.py (AST guard green). Browser loads Commons pictures direct at 250/1200 px (registry.js:148,178; work.js:140), outside the statement's 'Arrt fetches' (judgement)."
+      wcag-aa-curation-ui: "0 failing pairs, both schemes; scrim text now computed (test_scrim_text_clears_aa_over_any_image); badges carry glyph and word (judgement); last axe run on record 2026-10. Badge guard reads the first block only (.badge-wanted twice, app.css:1754,1889)."
+      epaper-label-legible: "No subject left here: no label is drawn in arrt/src; the contract carries label text and knobs (text_scale, facts, label.mode) that no server code writes. arrt-player#55 open, stopgap to 2027-01-17; the Player's row points at an accessibility-spec.md only Arrt has. In-transition, arrt-player#55 open (updated 2026-12-22), stopgap expires 2027-01-17; no caption surface here."
+      stylesheet-token-truth: "0 colours outside the token blocks; script sets only --mat (data). Retroactivity fixed. Index audit home 'strict' is out of vocabulary; --crit 'renders nothing' is stale; accessibility-spec.md:1124-1127 stale."
+      arr-layout: "0 mismatches: 6 sections and 18 pages, script-compared with § The *arr layout; Wanted is top-level as ruled. Root guard compares System rows only."
+      nav-link-act-button: "0 buttons that only navigate (19 go, 4 redirect, 11 goWithParams, 2 history.back read), 0 anchors that act; 9 combobox rows under the recorded exception. Index row still says in-transition with no guard."
+      outside-text-as-text: "0 markup sinks in 61 scripts. prose() (core/reviewing.js:143) links model-written http(s) URLs to any host, 4 callers, since 2026-10-07, test-pinned, no exception recorded; plus a Player's settings_url link (judgement)."
+      provider-enforced-spend: "0 application ceilings; 403 is the stop. 4 budgeting refusals below it (per-run searches, unattended allowance, per-Watch cap, eval switch); scope note names 1. Retroactivity and Why cite deleted ai.py and upload_file."
+      held-out-artists: "0 Part B names in arrt/src, all.json, eval/discovery.py (71 tests). Outside the guard: eval/ask.py names Haring (B2) in a request sent to Ask's model (stateless, FakeEngine; cannot reach phase 1). Live taste and rejected works reach phase 1 unguarded. Part B trigger cites a nonexistent 'plan 4'."
+      unrecognised-page: "0 in-repo. commons.py fixed 2026-10-05 (raises on no imageinfo); borderline: imageinfo with no url reads as nothing (commons.py _what_to_fetch). Private plugins unmeasured."
+      wikidata-plausibility: "Dates: 6 P571 queries, 0 unchecked (plausible_year via _believed_years, wikidata.py). Sizes: 1 reader, 0 unchecked (plausible_size). No static guard against a new bypassing reader; pre-check kept answers live up to 7 days."
+      installation-view: "Unchanged (judgement): artist mismatches refused, TITLE_ONLY 0.75; gap 3's trigger fired at Run 1 with no harm."
+      registry-hygiene: "156 path tokens + 66 test names in § Enforcement; every path::test resolves; 1 dead test path (tests/test_config.py, closed row 439); 3 parser-visible Status lines say in-transition for steady-state norms."
+    awaiting_owner:
+      - "outside-text-as-text: prose() links model-written text to any host. Keep the rule and fix the code, or amend the rule."
+      - "library-programming-seam: in-transition with nothing tracking it. Restate as steady-state (no new cross-seam foreign key; the one allowed only shrinks) or keep in-transition and file an item."
+      - "per-device-not-in-catalogue: displays and reported_screens hold facts a Player reports, in the catalogue file; the owner's question of 2026-11-19 is unanswered. Amend to allow a reported fact about a place, or move them out."
+      - "service-layer-only: three bindings decide from a service result (Ask's 503/409, the theme card's picture choice, the MCP regenerate's fit read). Clean up, or amend to allow a read made only to format."
+      - "held-out-artists: Ask's evaluation names a Part B artist, and recorded taste reaches discovery's first phase. Widen the rule and its guard, or state that an evaluation request is not shown to discovery."
+      - "Part B's trigger points at a plan that does not exist and has probably fired. Restate it as a condition, or schedule the run."
+      - "picture-store: the browser loads Wikidata's pictures straight from Commons. Amend the statement to pictures the server fetches, or route them through the store."
+      - "async-io-boundary, hardware-behind-interface, tv-token-untracked: their Whys rest on code that left with the Player. Restate each for the server, or retire it here."
+      - "fix-not-file: about 5 of 110 builder-filed issues since 2026-10-05 carry the ruled 'filed, not fixed, because' line; eroded for a second sweep. Make the line a required field when filing, or retire the rule."
+      - "broad-except: four test sites carry a reasoned noqa without the prawduct pragma. Allow the noqa alone in tests, or require the pragma."
+      - "epaper-label-legible: only the Player draws a label now. Keep the entry here with the contract's label settings as this repository's share, or move it to Arrt Player."
 
 # =============================================================================
 # CHANGE LOG

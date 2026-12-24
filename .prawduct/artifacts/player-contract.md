@@ -48,8 +48,8 @@ Each released version's fixtures and routes are kept frozen in
 `contract/released/<version>/`, and the package's suite holds HEAD to them
 (`contract/tests/test_released.py`). The label corpus
 (`vectors/label-corpus.json`, real records chosen for the ways they break a
-label engine) is held by Arrt's suite to the name splits and nationalities it
-seeds, and each renderer's suite holds its own copy of the records to it. Every suite reads the files
+label engine) is held by Arrt's suite to what it seeds and sends (§ The manifest's
+label), and each renderer's suite holds its own copy of the records to it. Every suite reads the files
 through the package, never by a path of its own, so the version a Player
 depends on is the contract it is tested against. Arrt owns the contract, and a Player that needs a field asks
 for it here.
@@ -251,6 +251,37 @@ field asks for it as a change to the package.
     to them (§ The package). `freeze_release.py`, `py.typed`, and `released()`'s
     docstring corrected to say what a copy holds.
 
+- **1.4.0** (backlog wave 2, 2026-12-23; not yet cut: the package's version, the
+  tag and the frozen copy move together, on the owner's word): every change
+  additive, nothing removed, no document's meaning changed, no bounded exception.
+  - `client-heartbeat.v1`: each label output may carry `problem`, 1 to 500
+    characters of text, why the panel cannot be used (§ Transport). Two valid
+    fixtures (`label-panel-that-would-not-open`, `label-panel-with-no-usable-area`)
+    and four invalid ones (`label-output-problem-not-text`, `-null`, `-empty`,
+    `-over-the-bound`). None is `server_must_refuse`: the server drops a problem
+    it cannot read and keeps the rest of the report.
+  - `contract/transport.json`: the client heartbeat's `too_large` row says a
+    report refused for its size is remembered as refused, naming the size, when
+    its token names a Player (§ Transport). The answer is still `413` whatever
+    the token.
+  - `contract/vectors/label-corpus.json`: the `anonymous` record's title is
+    "Untitled", a title the catalogue can hold and one Arrt never makes up (§
+    The manifest's label), and two records
+    join it: `wright-panels` (the longest title and the longest stored dimensions
+    the 2024 index holds, as sent) and `multi-line` (a line break inside its
+    commentary). A `_verbatim` map names the records that are, field by field,
+    the label Arrt sends for a named row of that index (§ The manifest's label).
+  - `contract/vectors/schedule.json`: one feed,
+    `dark-hours-across-a-clock-change`, and seven vectors over it (§ Time).
+  - Sentences this file gained, each saying what was already so or what the
+    server newly does, none changing what a Player must do: § The heartbeat (the
+    server ages a report by when it received it), § The manifest's label (new: a
+    title is never empty from Arrt, dimensions are one line, any other text key
+    may carry a line break), § Time (the dark hours are a wall's, read in the
+    household's time zone; a Player that can darken its screen does so in a gap,
+    and one that cannot keeps showing the last slot's work) and § Scenes (a scene
+    is cut at a wall's dark hours).
+
 ### What a Player does at 1.2.0
 
 **Nothing a Player reads, writes or requests must change.** Every document a
@@ -298,6 +329,26 @@ something other than `reported_at` (§ Transport). A Player moving its pin may:
 - replay the corrected `not_an_object` row (`400`, the error shape) in its server
   double; a double answering from 1.2.0's row answers `422`, and both rows say a
   Player reacts as for `400`, so nothing it does changes.
+
+### What a Player does at 1.4.0
+
+**Nothing a Player reads, writes or requests must change.** Every document a
+1.3.0 Player writes is still valid, every document a 1.3.0 server sends still
+is, and no route moved (`contract/tests/test_released.py`). A Player whose suite
+holds every invalid fixture to a stated reason gives one to each of the four new
+client-heartbeat fixtures; none is must-refuse, and its writer simply never sends
+a `problem` that is empty, null, not text or over 500 characters. A Player moving
+its pin to `contract-v1.4.0`:
+
+- may send `problem` on a label output whose panel would not open or has no
+  usable area, in its own words, and leaves the key out when the panel is fine;
+- takes the corpus's new and changed records into its own copy, and so must
+  typeset a line break inside a title, a medium or a commentary as a row break,
+  and must still survive an empty title from a writer other than Arrt;
+- runs the new schedule feed's vectors, which hold a dark gap whose edges keep
+  their local times across a clock change;
+- darkens its screen in a gap if it can, and otherwise keeps showing the last
+  slot's work, as § Time now says in words.
 
 ## Major 1
 
@@ -347,6 +398,14 @@ written it since wave 2b Chunk 03, omitting `media` for a render whose file it c
   spelling is fixed for that reason: it is the schema's one required `date-time`
   property (`instant_key` in the package), and each side's suite holds its own
   constant to it.
+- **The server ages a report by when it received it** (since 1.4.0), the wall's
+  heartbeat and the client's alike. It writes that instant into the file it keeps,
+  as `received_at`, overwriting any a Player sent, and dates a wall's showing by
+  it; `reported_at` is the Player's own clock, still required, and the server
+  reads it beside the receipt to tell a clock fault (§ Time). So a Player booted
+  on a clock a week stale reads as reporting from its first report. Nothing a
+  Player sends, reads or requests changes; `display_state.since` stays the
+  Player's.
 - **`has_label_surface` is never null.** It separates a wall controller with no
   label surface from one whose surface has not drawn yet, a distinction `null`
   used to blur.
@@ -354,7 +413,8 @@ written it since wave 2b Chunk 03, omitting `media` for a render whose file it c
   `television_reachable` and `television_showing_art` by `display_state`
   (minor 3), which says what any display is doing; `has_label_surface` and
   `label_surface_working` by the client heartbeat's `label_outputs`, which
-  reports every label output a Player holds, with `connected` for each. A wall
+  reports every label output a Player holds, with `connected` for each, and
+  since 1.4.0 `problem`, why one cannot be used (§ Transport). A wall
   heartbeat speaks for one wall's controller, so its two label fields can never
   say how many labels a Player has: a Player may hold several label outputs, or
   labels and no display at all (`labels-and-surfaces.md` § The recorded limit).
@@ -388,7 +448,7 @@ a `GET` as a configuration error, and on a `POST` as that route's `400`.
 | Route | Body | Answers |
 |---|---|---|
 | `GET /client` | none | `200` with the client document (`contract/schemas/client.v1.schema.json`): `{client_id, name, walls: [{wall_id, name, output, display}], labels: [{label_id, output, wall_id}]}`, only the walls assigned to this client and only its label outputs that caption a wall, and an `ETag`; `304` when `If-None-Match` matches. Polled about every 30 seconds |
-| `POST /client/heartbeat` | the client heartbeat (`contract/schemas/client-heartbeat.v1.schema.json`): `{reported_at, outputs: [{name, kind, connected, screen, identity?}], label_outputs?: [{name, kind, connected, size}]}` | `204`; `400` naming the problem for a body that is not JSON or not a client heartbeat |
+| `POST /client/heartbeat` | the client heartbeat (`contract/schemas/client-heartbeat.v1.schema.json`): `{reported_at, outputs: [{name, kind, connected, screen, identity?}], label_outputs?: [{name, kind, connected, size, problem?}]}` | `204`; `400` naming the problem for a body that is not JSON or not a client heartbeat |
 | `GET /labels/{label_id}` | none | `200` with the label document (`contract/schemas/label.v1.schema.json`): `{schema, wall_id, wall_name, display_state: {state, work_id, since}, label}`, and an `ETag`; `304` when `If-None-Match` matches. Polled about once a second by the label's renderer. `403` for a label output this client does not hold, or one the server does not; `404` for its own label output that captions no wall. Named in `contract/routes.json` (`label`) |
 | `GET /walls/{wall_id}/manifest/v{major}` | none | `200` with the wall's manifest at that major (decimal, no leading zero) and an `ETag`; `304` when `If-None-Match` matches. Polled about once a second. `404` for a major the server does not publish for this wall, which since wave 4g is every major but 2, and for a wall with nothing hung (§ The cutover). Named in `contract/routes.json` (`manifest_major`). *(Wave 4g: the unversioned `GET /walls/{wall_id}/manifest`, major 1's original spelling, is retired and answers `404`.)* |
 | `GET /media/sha256-{hex}` | none | `200` with the image, `Cache-Control: public, max-age=31536000, immutable`. A hash never serves different bytes |
@@ -400,7 +460,12 @@ a `GET` as a configuration error, and on a `POST` as that route's `400`.
   not assigned to that client, or one the server does not hold, is `403`.
   `/media/...` accepts any client's valid token, whatever walls it drives.
 - **A request body over 256 KiB is refused with `413`**, on every Player route that
-  takes one, before it is parsed, and nothing is recorded (2026-11-19).
+  takes one, before it is parsed, and nothing is recorded (2026-11-19). A client
+  heartbeat refused this way is remembered as any refused report is, naming its
+  size, when its token names a Player (since 1.4.0): the token is a header, read
+  without the body, and the Player reads `report_unreadable` until a report is
+  accepted. The answer is `413` whatever the token, and a wall heartbeat's is
+  remembered against no one.
   A heartbeat is a few kilobytes, so the limit is ten times anything valid. It is a
   limit of this server's, `http/player.py` `BODY_LIMIT_BYTES`, and not a rule of
   any schema: a Player is never asked to know it, `contract/` carries no such number,
@@ -468,6 +533,15 @@ a `GET` as a configuration error, and on a `POST` as that route's `400`.
   labels, on any clients; a label captions at most one wall. `GET /client` lists
   this client's labels that caption a wall, and a client with labels and no
   display is an ordinary client.
+- **A label output says why it cannot be used** (since 1.4.0), as `problem`,
+  in the Player's words: why the panel would not open (`connected` false), or
+  that it opened with no area a label can be drawn in (`connected` true). Text
+  of 1 to 500 characters, absent when the panel is fine and never null. The
+  server shows it beside the panel as text, only while the Player is reporting.
+  A `problem` that is not such text is read as none and the report is kept
+  (`server_must_refuse: false` in the fixture index), because a Player's wording
+  must not cost it its outputs. It is a fact of the panel and not a state:
+  `player_states` gains none.
 - **A label renderer decides what to draw itself, by one rule.** The label
   document carries the wall's display state, as Walls states it, and the text
   the label would show; never a layout. The renderer applies the rule in
@@ -576,6 +650,42 @@ Player's own default, so a channel may say nothing about presentation.
 - **A Player applies what its display can honour** and ignores the rest, which
   is why a setting is never a reason to refuse a document.
 
+### The manifest's label
+
+Each work's `label` (`$defs/label`, the same block the label document carries)
+is text only, every key present, `null` for a fact the catalogue lacks. Arrt sets
+it in one function, `label_of` (`arrt/src/arrt/library/readiness.py`), for the
+manifest and the label document alike.
+
+- **`title` is never empty from Arrt.** The catalogue refuses an empty or
+  whitespace-only title where a work is made (`CatalogueService.add_artwork`,
+  through which seeding and accepting a candidate both pass, `require_text`),
+  and no path renames a work. A work with no title carries the title its source
+  or curator gave it, often "Untitled", and Arrt never invents one: a real title
+  can be "Untitled", and an invented one would read as the source's. The schema sets no
+  `minLength`, so a renderer still survives `""` from another writer.
+- **`dimensions` is one line: the first measurement only.** `for_label`
+  (`arrt/src/arrt/library/dimensions.py`) states the first part of the stored
+  string (up to a semicolon or a line break) in the deployment's units
+  (`LABEL_UNITS`), or, when it does not wholly read that part, sends the part as
+  the source wrote it; the parts after it are dropped either way, so no
+  `dimensions` Arrt sends carries a line break.
+- **Any other text key may carry a line break.** A title, a medium or a
+  commentary keeps the line breaks it was stored with, so a renderer counts one as
+  a row break, not as one character of a row.
+- **The label corpus** (`contract/vectors/label-corpus.json`) is label text Arrt
+  produces for real works, chosen for the ways they break a label engine. In
+  every record the artist, the name split and the nationality are what Arrt
+  seeds, and every record's title is one the catalogue holds. The records its
+  `_verbatim` map names are, field by field but the fields each excepts, the
+  label Arrt sends for the work it seeds from the named row of its 2024 index:
+  `wright-panels` is the longest title the index holds and its longest stored
+  dimensions (two lines) as sent, and
+  `multi-line` carries a line break in its commentary. Arrt's suite holds all of
+  this (`arrt/tests/contract/test_label_corpus.py`); the package's suite holds
+  the records to the schema and the map to the records; each renderer's suite
+  holds its copy of the records to the file.
+
 ### Rules a schema cannot state
 
 A document that breaks any of these is malformed, and a Player refuses it and
@@ -595,17 +705,17 @@ is the reference statement, and each rule has an invalid fixture.
 
 ### Time
 
-- **Every instant is absolute** (RFC 3339 with an offset). Programming turns the
-  household's local times ("dark from 23:00") into instants when it builds the
-  schedule, so the Player never needs a time zone.
+- **Every instant is absolute** (RFC 3339 with an offset). The one local time
+  Arrt keeps is a wall's dark hours ("dark from 21:00 to 07:00"), read in the
+  household's time zone (the `TIME_ZONE` setting); Programming turns them into
+  instants when it builds the schedule, so the Player never needs a time zone.
 - **The Player's clock is kept by NTP.** A Player with a wrong clock shows the
   wrong slot. It cannot detect that itself, so its heartbeat's `reported_at`
   is how the server can: a heartbeat stamped far from the server's own time is a
   clock fault.
-- **A time no slot covers is dark.** The dark hours are gaps, not a flag. Until
-  Arrt Player power control exists (wave 6+), a Player that reaches a gap keeps
-  showing the last slot's work, because it cannot yet send the set to sleep. The
-  gap still means dark; the Player just cannot act on it.
+- **A time no slot covers is dark.** The dark hours are gaps, not a flag. A
+  Player that can darken its screen does so in a gap; one that cannot keeps
+  showing the last slot's work. The gap still means dark.
 - **Every span is half-open.** A slot or a scene covers its `from` and not its
   `until`, so the slot that ends at an instant is over at it and the next has
   begun.
@@ -620,9 +730,13 @@ is the reference statement, and each rule has an invalid fixture.
   off from the server for a week goes on keeping its household's hours. It never
   goes dark because it has not heard from the server.
 - **Clock changes.** Days here are 24 hours of absolute time, not calendar days
-  in the household's zone. Programming computes slots in local time and
-  publishes them as instants, so a published schedule is right across a clock
-  change: the `across-a-clock-change` fixture spans one. The one cost is in
+  in the household's zone. A slot is a length of absolute time; a dark gap's
+  edges are placed at their local times on each night, the night of a clock
+  change included, and published as instants, so a published schedule is right
+  across a clock change: the `dark-hours-across-a-clock-change` feed has a gap
+  eleven hours long the night the clocks go back. An edge at a time the clocks
+  skip falls when they go forward, and one at a time they repeat falls the first
+  time it is reached. The one cost is in
   replay. A Player replaying its schedule across a clock change, because the
   server has been out of reach that long, keeps the dark hours an hour off local
   time until it hears from the server again. That was chosen over putting a
@@ -683,6 +797,12 @@ from wave 2, retired with major 1, and its check with it.)*
   scene it is waiting on as not yet shown.
 - **Keeping a scene** is not a Player concern. The server turns it into ordinary
   Programming state and republishes the schedule.
+- **A wall's dark hours are cut out of its scene** before it is published. A
+  scene running into them ends at their start, one applied while they hold begins
+  at their end, and a hold ends at the next one's start; a scene wholly inside
+  them is not published to that wall. The scene stays live in Arrt, which
+  publishes its next stretch once the one published has ended. A Player needs no
+  rule for this: it shows the scene at the times it is given.
 
 ### Staging
 

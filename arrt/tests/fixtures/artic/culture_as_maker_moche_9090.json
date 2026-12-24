@@ -1,0 +1,35 @@
+{
+  "provenance": "Recorded 2026-12-23: `hit` is the Art Institute's own record of this artwork, whole, from GET /api/v1/artworks/search?q=Jar in the Form of a Phallus&limit=10 with the client's field list. The museum names the culture as the maker: `artist_title` is \"Moche\", an agent it types as a Culture (GET /api/v1/agents/30183, the same day). `source` is the same record's fields as a browse's top_hits `_source` carries them, built from the hit; the browse itself was not recorded.",
+  "hit": {
+    "_score": 4070.571,
+    "id": 9090,
+    "api_link": "https://api.artic.edu/api/v1/artworks/9090",
+    "title": "Jar in the Form of a Phallus",
+    "thumbnail": {
+      "lqip": "data:image/gif;base64,R0lGODlhBAAFAPQAALKTdbmWebudf7qdhbuiiLulj6+lna+kn7Wpnq6loKisr62ur6issKmssamssq6xtbCytre2t7i3twAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACH5BAAAAAAALAAAAAAEAAUAAAUR4HIkixIMTCMUzgMQUGQgUggAOw==",
+      "width": 4044,
+      "height": 5055,
+      "alt_text": "A work made of ceramic and pigment."
+    },
+    "date_display": "100 BCE–500 CE",
+    "artist_display": "Moche\nNorth coast, Peru",
+    "is_public_domain": true,
+    "artist_title": "Moche",
+    "image_id": "b13348c3-a27d-356d-8c1b-0b12ea91fcb4"
+  },
+  "source": {
+    "id": 9090,
+    "api_link": "https://api.artic.edu/api/v1/artworks/9090",
+    "title": "Jar in the Form of a Phallus",
+    "artist_display": "Moche\nNorth coast, Peru",
+    "artist_title": "Moche",
+    "image_id": "b13348c3-a27d-356d-8c1b-0b12ea91fcb4",
+    "is_public_domain": true,
+    "thumbnail": {
+      "lqip": "data:image/gif;base64,R0lGODlhBAAFAPQAALKTdbmWebudf7qdhbuiiLulj6+lna+kn7Wpnq6loKisr62ur6issKmssamssq6xtbCytre2t7i3twAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACH5BAAAAAAALAAAAAAEAAUAAAUR4HIkixIMTCMUzgMQUGQgUggAOw==",
+      "width": 4044,
+      "height": 5055,
+      "alt_text": "A work made of ceramic and pigment."
+    }
+  }
+}

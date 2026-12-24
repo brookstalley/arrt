@@ -81,6 +81,11 @@ class OutputState:
     #: As the current report says, only while the output's state is `reporting`;
     #: null otherwise, because an old or unreadable report says nothing about now.
     connected: bool | None
+    #: Why the output cannot be used, as the current report says, only for a
+    #: label panel whose state is `reporting`; None otherwise, for the reason
+    #: `connected` is. A problem is no state of its own: the panel is reporting,
+    #: and this says what it reports.
+    problem: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +150,7 @@ def player_reading(
             outputs.append(OutputState(OutputKind.DISPLAY, output.name, PlayerState.REPORTING, output.connected))
             seen.add((OutputKind.DISPLAY, output.name))
         for label in reading.label_outputs:
-            outputs.append(OutputState(OutputKind.LABEL, label.name, PlayerState.REPORTING, label.connected))
+            outputs.append(OutputState(OutputKind.LABEL, label.name, PlayerState.REPORTING, label.connected, label.problem))
             seen.add((OutputKind.LABEL, label.name))
     recorded = [(OutputKind.DISPLAY, name) for name in recorded_displays] + [(OutputKind.LABEL, name) for name in recorded_labels]
     for kind, name in sorted(set(recorded) - seen, key=lambda each: (each[0] is OutputKind.LABEL, each[1])):

@@ -1,4 +1,4 @@
-"""The routes for works: the listing, one work's detail, identity, archive and restore, its mat, placements and pictures."""
+"""The routes for works: the listing, a work's detail, identity, archive and restore, commentary, mat, placements and pictures."""
 
 from pathlib import Path
 from typing import Annotated, Literal
@@ -10,10 +10,14 @@ from arrt.http.models import (
     ArchivedWorksOut,
     FacetGroupOut,
     FacetOptionOut,
+    MatCandidateOut,
+    MatCandidatesEstimateOut,
+    MatCandidatesOut,
     MatColorOut,
     MatPresetOut,
     OriginalOut,
     RenditionOut,
+    SetCommentary,
     SetIdentity,
     SetWorkMat,
     SourceOut,
@@ -28,7 +32,7 @@ from arrt.http.models import (
 )
 from arrt.http.routes.common import API_PREFIX, THUMBNAIL_CACHE_CONTROL, selected_ids, services_of
 from arrt.http.routes.shapes import acquisition_out, placement_out, work_out
-from arrt.library.acquisition.preparation import MatRequest
+from arrt.library.acquisition.preparation import MatCandidatesEstimate, MatRequest, OfferedMats
 from arrt.library.services.catalogue import FacetGroup, RenditionView
 from arrt.library.services.survey import WorkDossier
 from arrt.persistence.records import HistoryEvent, MatColor, Original, Source, WorkFacet
@@ -206,6 +210,19 @@ def restore_work(request: Request, artwork_id: str) -> WorkDetailOut:
     return _work_detail(services, artwork_id)
 
 
+@router.post("/works/{artwork_id}/commentary")
+def set_work_commentary(request: Request, artwork_id: str, body: SetCommentary) -> WorkDetailOut:
+    """Write a work's commentary, its label's own line, or clear it with null.
+
+    Answers with the dossier, as every act on the Work page does. Every wall
+    carrying the work is sent the new label once the write lands; the trim, the
+    cap and the announcement are the service's (`CatalogueService.set_commentary`).
+    """
+    services = services_of(request)
+    services.catalogue.set_commentary(artwork_id, body.commentary)
+    return _work_detail(services, artwork_id)
+
+
 @router.get("/works/{artwork_id}/mat")
 def get_work_mat(request: Request, artwork_id: str) -> WorkMatOut:
     """The Work page's mat control: the current mat, the presets, and what re-deriving would give."""
@@ -220,8 +237,23 @@ def set_work_mat(request: Request, artwork_id: str, body: SetWorkMat) -> WorkMat
     Read-back-after-mutate, so the control repaints from what was recorded.
     """
     services = services_of(request)
-    services.preparation.set_work_mat(artwork_id, MatRequest.named(preset=body.preset, derived=body.derive))
+    services.preparation.set_work_mat(
+        artwork_id,
+        MatRequest.named(preset=body.preset, derived=body.derive, offer_id=body.offer_id, index=body.index),
+    )
     return _work_mat(services, artwork_id)
+
+
+@router.get("/works/{artwork_id}/mat/candidates/estimate")
+def estimate_mat_candidates(request: Request, artwork_id: str) -> MatCandidatesEstimateOut:
+    """What *Ask for three…* would cost for this work, and whether it can be asked. Free: asks nothing."""
+    return _candidates_estimate(services_of(request).preparation.mat_candidates_estimate(artwork_id))
+
+
+@router.post("/works/{artwork_id}/mat/candidates")
+def offer_mat_candidates(request: Request, artwork_id: str) -> MatCandidatesOut:
+    """Ask the vision model for three mat colours to preview and pick from. Spends, and records only the spend."""
+    return _offered(services_of(request).preparation.offer_mat_candidates(artwork_id))
 
 
 def _work_mat(services: Services, artwork_id: str) -> WorkMatOut:
@@ -230,6 +262,31 @@ def _work_mat(services: Services, artwork_id: str) -> WorkMatOut:
         current=None if offer.current is None else _mat_color(offer.current),
         presets=[MatPresetOut(key=preset.key, label=preset.label, hex_rgb=preset.hex_rgb) for preset in offer.presets],
         derived_hex_rgb=offer.derived_hex_rgb,
+        candidates_estimate=_candidates_estimate(offer.candidates_estimate),
+    )
+
+
+def _candidates_estimate(estimate: MatCandidatesEstimate) -> MatCandidatesEstimateOut:
+    return MatCandidatesEstimateOut(
+        estimated_cost_usd=str(estimate.cost_usd),
+        tier=estimate.tier.value,
+        basis=estimate.basis,
+        available=estimate.available,
+        note=estimate.note,
+    )
+
+
+def _offered(offer: OfferedMats) -> MatCandidatesOut:
+    return MatCandidatesOut(
+        offer_id=offer.offer_id,
+        artwork_id=offer.artwork_id,
+        candidates=[
+            MatCandidateOut(index=index, hex_rgb=c.hex_rgb, reason=c.reason, lifted_from=c.lifted_from)
+            for index, c in enumerate(offer.candidates)
+        ],
+        model_id=offer.model_id,
+        cost_usd=str(offer.cost_usd),
+        expires_at=offer.expires_at.isoformat(),
     )
 
 
@@ -357,7 +414,6 @@ def _dossier(dossier: WorkDossier, brought: HistoryEvent | None) -> WorkDetailOu
 
 def _facet(facet: WorkFacet) -> WorkFacetOut:
     return WorkFacetOut(
-        facet_id=facet.id,
         kind=str(facet.kind),
         value=facet.value,
         derivation=str(facet.derivation),

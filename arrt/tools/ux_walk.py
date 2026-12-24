@@ -215,6 +215,13 @@ def fragment_aliases(route_js: str) -> dict[str, str]:
 # ── Addresses ────────────────────────────────────────────────────────────────
 
 
+#: The longest stem a screenshot's file name takes from its page's address. A
+#: file name holds 255 bytes on the filesystems this runs on, and the name adds
+#: the viewport, the scheme and `.png` after the stem.
+SLUG_CHARACTERS: Final[int] = 120
+SLUG_DIGEST_CHARACTERS: Final[int] = 10
+
+
 @dataclasses.dataclass(frozen=True, order=True)
 class Address:
     """One photographable page: a route, an id, and the query that matters."""
@@ -234,7 +241,18 @@ class Address:
 
     @property
     def slug(self) -> str:
-        return re.sub(r"[^A-Za-z0-9]+", "-", self.fragment.lstrip("#")).strip("-") or "home"
+        """The address as a file name's stem: its own words, and past `SLUG_CHARACTERS` a digest in place of the rest.
+
+        A screenshot is named for the page it shows, and a page's address can
+        carry a whole sentence (Queue narrowed to one failure's cause), which
+        is past what a file name may hold. The digest is of the whole
+        fragment, so two long addresses that begin alike keep two files.
+        """
+        whole = re.sub(r"[^A-Za-z0-9]+", "-", self.fragment.lstrip("#")).strip("-") or "home"
+        if len(whole) <= SLUG_CHARACTERS:
+            return whole
+        digest = hashlib.sha256(self.fragment.encode()).hexdigest()[:SLUG_DIGEST_CHARACTERS]
+        return f"{whole[: SLUG_CHARACTERS - SLUG_DIGEST_CHARACTERS - 1].rstrip('-')}-{digest}"
 
 
 def parse_fragment(fragment: str, aliases: dict[str, str]) -> Address | None:

@@ -215,6 +215,52 @@ def test_a_held_work_still_resolves_confidently_end_to_end(engine):
     assert HELD[0] in judged[0].rationale
 
 
+#: A vessel no named person made, which the museum holds under a culture it keeps as
+#: an agent (`artic-api-findings.md` § A record no named person made), and the
+#: words a curator would ask for it by.
+CULTURE_AS_MAKER = ("Jar in the Form of a Phallus", "Moche", "Moche culture")
+
+#: A work the museum names no maker for at all, by its record and what it prints
+#: where a maker goes.
+MAKERLESS = ("Seated Bodhisattva", "https://api.artic.edu/api/v1/artworks/111380", "Japan")
+
+
+def test_a_culture_the_museum_keeps_as_an_agent_is_still_the_records_maker(museum, engine):
+    """`artist_title` carries the culture itself, and asked for with "culture" after it the record still confirms it.
+
+    If the museum stops naming the culture in `artist_title`, the record arrives
+    with no maker and this vessel is judged by what `artist_display` leads with
+    instead, which the makerless case below holds.
+    """
+    title, maker, asked = CULTURE_AS_MAKER
+    found = [image for image in museum.find_images(ImageQuery(title=title)) if image.title == title]
+
+    assert found, "the Art Institute no longer answers its Moche jar by its title"
+    assert {(image.artist, image.culture) for image in found} == {(maker, None)}
+    judged = engine.resolve(ImageQuery(title=title, artist=asked)).instances
+    assert judged, "the Moche jar asked for as Moche culture resolved to nothing"
+    assert judged[0].confidence == CONFIDENT
+    assert f"by {maker}, matching the requested title and culture" in judged[0].rationale
+
+
+def test_a_makerless_record_still_prints_its_attribution_where_the_maker_goes(museum, engine):
+    """`artist_title` null and `artist_display` leading with the place or people, on its first line.
+
+    If the museum moves it out of `artist_display`, nothing reaches the identity
+    check and a work asked for by that attribution falls back to a record that
+    cannot confirm its maker.
+    """
+    title, record, printed = MAKERLESS
+    found = [image for image in museum.find_images(ImageQuery(title=title)) if image.url == record]
+
+    assert found, "the Art Institute no longer answers its Seated Bodhisattva by its title"
+    assert {(image.artist, image.culture) for image in found} == {(None, printed)}
+    judged = [entry for entry in engine.resolve(ImageQuery(title=title, artist=printed)).instances if entry.found.url == record]
+    assert judged, "the makerless work asked for by what the museum prints resolved to nothing"
+    assert judged[0].confidence == CONFIDENT
+    assert f"records it as {printed}, with no named maker" in judged[0].rationale
+
+
 #: The object endpoint the fetch path resolves through, and a work whose page URL
 #: shape matches what the 2024 index recorded on 32 seeded sources.
 GOLDEN_BIRD_PAGE = "https://www.artic.edu/artworks/91194/golden-bird"

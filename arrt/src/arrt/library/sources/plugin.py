@@ -60,7 +60,14 @@ from arrt.library.sources.reading import Reader
 #: `check_fetchable` with `UrlRefused`, the host's check that a URL names a public
 #: address, for a plugin whose predicate must also keep off the LAN. A plugin
 #: written for 1.8 reads its own previews, and is loaded exactly as before.
-API_VERSION: Final[tuple[int, int]] = (1, 9)
+#: 1.10 added two defaulted fields of `FoundImage`: `culture`, the people a
+#: makerless record names in the maker's place, and `from_registry`, which says
+#: the title and artist are the work's Wikidata item's rather than a holder's
+#: record. A plugin written for 1.9 sets neither, and its images are judged and
+#: worded exactly as before. 1.10 also added `Finder.list_works`, an optional
+#: method that lists the works a holder's page shows for an artist; a finder
+#: without it is never asked, so a plugin written for 1.9 loads as before.
+API_VERSION: Final[tuple[int, int]] = (1, 10)
 
 
 @dataclass(frozen=True, slots=True)

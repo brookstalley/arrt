@@ -84,6 +84,19 @@ class FoundImage:
     Dimensions are the *master's*, not the preview's. They are what the rendered
     size on the wall is computed from, so a provider that reports a preview's
     dimensions here would put every instance below the floor.
+
+    **`culture` is the people a makerless record attributes the work to**
+    (interface 1.10), as the holder writes it in the maker's place: "Moche" for a
+    vessel no named person made. It is kept apart from `artist` because the
+    identity check reads `artist` as a person's name, and a culture there would
+    refuse "Moche culture" against "Moche". A provider sets it only when the
+    record names no person; phase 2 accepts an asked artist keyed equal to it.
+
+    **`from_registry` says the title and artist are the registry item's, not a
+    holder's record** (interface 1.10). A provider that finds a file through the
+    work's Wikidata item, as Commons does, reports the item's label and creator,
+    so the identity check compared the request with Wikidata and no museum
+    record; the rationale says so rather than "the museum holds this as".
     """
 
     url: str
@@ -96,6 +109,8 @@ class FoundImage:
     estimated_width: int | None = None
     estimated_height: int | None = None
     rights_status: RightsStatus | None = None
+    culture: str | None = None
+    from_registry: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +198,18 @@ class Finder(Protocol):
     as when no source can be asked, instead of being recorded as held by nobody.
     An attribute rather than a member of this protocol, so a finder written
     before it needs no change.
+
+    **A finder that reads a holder's page of an artist's works says so with a
+    method `list_works(page, artist)`** (interface 1.10), optional for the same
+    reason. Arrt asks it only of the plugin whose `claims` takes the page, and
+    only for a page a run's search cited that phase 1 named as an artist's page
+    at a gallery whose excerpt named no works. It answers the `FoundImage`s the
+    page shows for that artist, in the holder's own words, as `find_images`
+    answers, or raises `ImageSearchFailure` when the page could not be read.
+    Arrt takes at most `LISTED_WORKS_PER_GALLERY` of them, in the page's order,
+    and proposes each by its title and artist; phase 2 then searches for it as
+    for any proposed work, with the page among the query's `pages`. A finder
+    without the method, as every one written for 1.9 is, is never asked.
     """
 
     @property

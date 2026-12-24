@@ -182,6 +182,12 @@ paintings cites the gallery's artist page, not a page per work
   plugin's own requests are unguarded, so this is the one check these addresses
   get (`security-model.md` § Source plugins).
 - **A Get has none.** It searches nothing on the web.
+- **A cited artist's page whose excerpt named no works is listed, not guessed
+  from** (1.10, `Finder.list_works`, § Versioning and errors). Phase 1 names such
+  a page in `galleries`, with the artist; the address there is the model's word
+  for which citation it means, so a page that is not one of the run's citations
+  is dropped by name (`discovery.gallery_not_cited`), and one that is still
+  passes `check_fetchable` before the plugin claiming it is asked.
 
 ### Four answers, plus a fault
 
@@ -272,8 +278,8 @@ For a work with a QID, Arrt itself finds the holders' pages, with no search:
 A page is known only by its address, and whether it shows the work, how large and
 under what title is what phase 2 judges, so a page with none of that cannot be an
 image. Arrt gives each page to the installed plugins' `claims`: a page none
-claims is a sighting (§ Sightings), and a page a plugin claims is journalled and
-left to that plugin, whose own finder is how its images are found. Turning a
+claims is a sighting (§ Sightings), and a page a plugin claims is journalled, stored
+all the same, and left to that plugin, whose own finder is how its images are found. Turning a
 claimed page into an image needs a reader that reports the image's size and the
 holder's words, which is the paste-URL addition (§ Not in version 1).
 
@@ -336,9 +342,9 @@ reader and Arrt's own guarded fetch; the client is shown its host, by name.
 
 ## Sightings
 
-A page the Wikidata finder found and no installed reader claimed is a
-**sighting**: evidence that the holder has a page for the work, which no plugin
-here can read yet.
+A page the Wikidata finder found is a **sighting**: evidence that the holder has
+a page for the work. Whether an installed reader claims it is asked when the rows
+are read, so a page no plugin reads yet and one a plugin claims are stored alike.
 
 They are stored because of the questions they answer:
 
@@ -351,7 +357,7 @@ They are stored because of the questions they answer:
 3. **Where else has this work been seen?** For a work's own page: other holders,
    as upgrade candidates.
 
-The first plan stores sightings and answers question 1. Questions 2 and 3 are
+The first plan stores sightings and answers question 1, with its sibling 1b below. Questions 2 and 3 are
 readings the stored rows allow. Acting on question 2 waits for the upgrade loop
 (the parked spike on `feature/upgrades`, #177 and #178), and for a reader that
 reports an image's size (§ The Wikidata finder).
@@ -373,6 +379,13 @@ an installed plugin claims now. A sighting is recorded from a search attempt tha
 answered. Phase 2 raises for one that could not be asked, and that attempt's
 pages are lost with it; a later search of the work records them.
 
+**Question 1b, as built** (the same route and action, as `claimed`): each host and
+plugin with a page that plugin claims for a work still open, with how many works,
+most first. *Mine:* the plugin claimed the page and the work is still open, which
+is the nearest the stored rows come to "it found nothing usable". Pages a plugin
+claims were dropped before this reading existed, so it fills from the runs made
+since; nothing back-fills it.
+
 ## Loading
 
 - **A plugin is a Python distribution** that registers an entry point in the
@@ -393,7 +406,8 @@ pages are lost with it; a later search of the work records them.
   the host can tell Heresay what it reads (§ Trust). A plugin documents its own
   environment variables,
   and the built-ins keep the names deployments already set (`ARTIC_USER_AGENT`,
-  `WIKIDATA_USER_AGENT`).
+  `WIKIDATA_USER_AGENT`); a built-in that needs a key reads its own
+  (`SMITHSONIAN_API_KEY`) and declines without it.
 - **Order.** Every finder is asked at once, and order only breaks ties, as the
   pool does today. The built-in order stands (Commons, then the Art Institute,
   the owner's ruling of 2026-10-01). *Mine:* `SOURCE_ORDER`, a comma-separated
@@ -570,10 +584,40 @@ label only says which of its reads to copy.
   `ImageGone` (an `ImageSearchFailure`) for a 404 or 410. `arrt/tests/unit/test_preview_reads.py`
   holds it: it drives each installed built-in's `fetch_preview` through its own
   factory, and finds no `fetch_preview` reading a body itself. A plugin built for 1.8 reads its own previews and loads unchanged.
+- **1.10 (2026-12-22) added two defaulted fields of `FoundImage`**, appended after the
+  1.9 fields so an image built positionally still builds. `culture` is the place or
+  people a record naming no maker prints in the maker's place, as the holder writes
+  it ("Japan"; the Art Institute's `artist_display` first line when `artist_title` is
+  null); phase 2 scores an asked artist keyed equal to it, less a trailing "culture",
+  `CONFIDENT`, where a makerless record is otherwise `UNATTRIBUTED_RECORD`, and the
+  rationale says "records it as Japan, with no named maker". A culture the holder
+  keeps as the maker itself ("Moche", at the Art Institute) arrives as `artist`, and
+  the same rule accepts "Moche culture" asked of it. No culture is minted as an
+  Artist. `from_registry` says the title and artist are the work's Wikidata
+  item's, not a holder's record; Commons sets it on every instance, and the rationale
+  then says Wikidata's item was compared and no museum record. The loader checks both
+  (`culture` text of at most 2,000 characters or `None`, `from_registry` a bool). A
+  plugin built for 1.9 sets neither, loads unchanged, and its images are judged and
+  worded as before (`test_a_plugin_written_for_1_9_loads_and_its_images_are_judged_and_worded_as_before`).
+  1.10 also added `Finder.list_works(page, artist)`, an optional method, as
+  `offers_images` is an optional attribute: a finder with it answers the
+  `FoundImage`s a holder's page of an artist's works shows for that artist. Arrt
+  asks it only of the plugin whose `claims` takes the page (`SourceRoster.route`,
+  as acquisition routes a URL), only for a page phase 1 named in its `galleries`
+  (an artist at a gallery whose cited page's excerpt named no works) and the
+  search really cited, past the fetch policy, at most three pages a run and 24
+  works a page (`LISTED_WORKS_PER_GALLERY`, `GALLERIES_PER_RUN` in `runner.py`).
+  The call is contained as `find_images` is, under the finder's deadline. Each
+  listed work is proposed by the holder's title and artist, source-confirmed, with
+  a rationale naming the page's host, and phase 2 searches for it as for any
+  proposed work. A finder without the method is never asked, and a plugin built
+  for 1.9 loads unchanged (`test_a_plugin_written_for_1_9_loads_and_is_never_asked_to_list`).
+  No built-in plugin lists works; the gallery plugins live outside this repository.
 - **`arrt.library.sources` is the only import path a plugin may use.** It lives
   under `arrt.library` rather than at the top level because the Library/Programming
   import guard (`tests/preferences/test_seam_imports.py`) walks `arrt.library` (and
-  the Library's five storage modules, since 2026-11-19), and a plugin importing
+  the Library's storage modules in `arrt.persistence`, five since 2026-11-19 and
+  six since 2026-12-22), and a plugin importing
   Programming must be inside what it walks. It re-exports the
   types above. Anything a plugin imports from elsewhere in `arrt` is not part of
   the interface and may break in any release. A test holds the built-in plugins to

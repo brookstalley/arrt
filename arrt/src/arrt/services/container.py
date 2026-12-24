@@ -24,6 +24,7 @@ from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from typing import Final, Protocol, TypedDict
+from zoneinfo import ZoneInfo
 
 # Module scope, and the three `_default_*` helpers below used to import this at
 # function scope instead, explained as breaking a cycle: "config reads this
@@ -76,7 +77,7 @@ from arrt.library.services.registry_works import RegistryWorkService
 from arrt.library.services.review import ReviewService
 from arrt.library.services.runner import DiscoveryRunner, DiscoverySettings
 from arrt.library.services.scheduler import PassResult, Scheduler, WatchJob
-from arrt.library.services.settings import LABEL_UNITS, Limits, SettingsService
+from arrt.library.services.settings import LABEL_UNITS, TIME_ZONE, Limits, SettingsService
 from arrt.library.services.sightings import SightingService
 from arrt.library.services.spend import SpendService
 from arrt.library.services.spending import BudgetService
@@ -89,7 +90,8 @@ from arrt.library.services.unattended import UnattendedAllowance
 from arrt.library.services.watches import WatchService
 from arrt.library.services.wikidata_match import WikidataMatchService
 from arrt.library.sources.loading import SourceRoster
-from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME
+from arrt.logs import RING, LogRing
+from arrt.persistence.backup import receipt_path
 from arrt.persistence.catalogue import CatalogueStore
 from arrt.persistence.discovery import DiscoveryStore
 from arrt.persistence.heresay_outbox import Outbox
@@ -100,6 +102,8 @@ from arrt.programming.display import DisplayService, DisplaySettings
 from arrt.programming.feeds import SCHEDULED
 from arrt.programming.store import ProgrammingStore
 from arrt.services.health import HealthService
+from arrt.services.system import SystemService
+from arrt.services.tasks import TaskBoard
 
 log = logging.getLogger(__name__)
 
@@ -174,6 +178,11 @@ class FeedsJob:
         done = self._display.reconcile(cause=SCHEDULED)
         self._since = 1
         return PassResult(due=done.walls, started=len(done.republished), refused=len(done.refused))
+
+
+def _zone_named(name: str) -> ZoneInfo | None:
+    """The household's zone from `TIME_ZONE`'s value, None while it is empty: the setting checked it names a zone."""
+    return ZoneInfo(name) if name else None
 
 
 class _RunnerOptions(TypedDict, total=False):
@@ -305,6 +314,11 @@ class Services:
     #: (`FeedsJob`). Started by the app's lifespan when it is asked to schedule,
     #: as the topic sweep is.
     scheduler: Scheduler
+    #: What each background job last did and does next: the loops report to
+    #: it (`arrt.periodic`), and System › Tasks reads it.
+    tasks: TaskBoard
+    #: About, Logs and Tasks, as System's pages and `art_display` read them.
+    system: SystemService
     #: The clock every service here was built over (`bind`'s `now`), for a
     #: composition across them that needs an instant of its own: the Library's
     #: *Last shown* narrowing (`works_filter.narrowing`).
@@ -364,6 +378,11 @@ class Services:
         #: health line. None states none: most suites have no queue.
         heresay: Outbox | None = None,
         heresay_sending: Callable[[], SenderStatus] = lambda: HERESAY_OFF,
+        #: The lines System › Logs shows: the process's ring, which `logs.configure`
+        #: installs; a suite passes one of its own to read what it logged.
+        log_ring: LogRing = RING,
+        #: The commit the image was built from (`ARRT_COMMIT`), for About; None when the build gave none.
+        build_commit: str | None = None,
         #: The one clock every service built here reads, and the one source of
         #: every identity they mint. A deployment passes neither and gets the
         #: machine's; a suite passes its own, so what one service stamps and
@@ -384,6 +403,7 @@ class Services:
         museum uses.
         """
         catalogue_service = CatalogueService(catalogue, art_root=thumbnails.art_root, now=now, mint_id=mint_id)
+        tasks = TaskBoard()
         kept = kept or KeptAnswers.in_memory()
         # The quality profile reaches discovery for one reason: automatic
         # selection must withhold an instance below its minimum.
@@ -398,10 +418,32 @@ class Services:
             mint_id=mint_id,
         )
         spend_service = SpendService(discovery, catalogue_service, now=now, mint_id=mint_id)
+
+        def setting_changed(key: str) -> None:
+            # Each wall's nights are published in the household's time zone, so
+            # they move when it does. The change is stored by now, so a wall
+            # that cannot be republished must neither undo it nor misreport it:
+            # the scheduled reconcile puts the wall right. `display_service` is
+            # assigned below, before anything can change a setting.
+            if key != TIME_ZONE.key:
+                return
+            try:
+                display_service.follow_time_zone()
+            except Exception:  # prawduct:allow prawduct/broad-except -- after the setting is stored; logged, then reconciled
+                log.exception(
+                    "The time zone is changed, and the walls' dark hours could not be moved to it; "
+                    "the next reconcile puts them right.",
+                    extra={"event": "setting.not_followed", "setting": key},
+                )
+
         # Discovery before the facade, because the facade answers where a Get
         # sent its accepted works, and only the run knows.
         settings = SettingsService(
-            discovery, environment=settings_environment, limits=Limits(monthly_budget_usd=monthly_budget_usd), now=now
+            discovery,
+            environment=settings_environment,
+            limits=Limits(monthly_budget_usd=monthly_budget_usd),
+            now=now,
+            on_changed=setting_changed,
         )
         library = LibraryFacade(catalogue_service, discovery_service, label_units=lambda: settings.value(LABEL_UNITS))
         # A key is what `key_status` exists for: None is the keyless deployment.
@@ -418,7 +460,18 @@ class Services:
         )
         # The same open file passed as Programming's store: one object serves
         # both protocols until Programming's tables get a file of their own.
-        display_service = DisplayService(catalogue, library, display_settings, now=now, mint_id=mint_id)
+        # The household's time zone reaches Programming as a callable, as the
+        # label units reach the facade: read at each build, and a change
+        # republishes the walls it moves (`setting_changed`). Never an import of
+        # the Library's settings from Programming.
+        display_service = DisplayService(
+            catalogue,
+            library,
+            display_settings,
+            now=now,
+            mint_id=mint_id,
+            time_zone=lambda: _zone_named(settings.value(TIME_ZONE)),
+        )
         # Programming hears the Library's changes here, where both are composed,
         # rather than subscribing itself: the subscription is wiring, and a
         # service that wired itself could not be built for a test without it.
@@ -487,6 +540,9 @@ class Services:
             preparation or _default_preparation(thumbnails.art_root),
             # The mat's cost is written to the one ledger, through its one method.
             spend=spend_service,
+            # An offer of mat colours expires by the process's clock, and is named by its ids.
+            now=now,
+            mint_id=mint_id,
         )
 
         def museum_of(plugin: str) -> str:
@@ -522,6 +578,9 @@ class Services:
             collection=sources.collection,
             sightings=sighting_service,
             taste=taste_service.brief,
+            # An artist at a gallery phase 1 names is listed by the plugin that
+            # claims the page, as acquisition would route it.
+            list_works=sources.list_works,
             # The pages a run's search cited reach a plugin only past the fetch
             # policy, resolving names the way acquisition does: a suite's stated
             # answers, or the system's.
@@ -538,7 +597,7 @@ class Services:
         # the server's own business rather than a wall's.
         health = HealthService(
             display_service,
-            backup_receipt_path=thumbnails.art_root / BACKUP_RECEIPT_FILENAME,
+            backup_receipt_path=receipt_path(thumbnails.art_root),
             sources=sources,
             yields=discovery.source_yields,
             searches=discovery.search_tallies,
@@ -607,6 +666,8 @@ class Services:
                     FeedsJob(display_service),
                 ]
             ),
+            tasks=tasks,
+            system=SystemService(tasks=tasks, ring=log_ring, art_root=thumbnails.art_root, commit=build_commit, now=now),
             now=now,
         )
 

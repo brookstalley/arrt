@@ -1,0 +1,35 @@
+{
+  "provenance": "Recorded 2026-12-23: `hit` is the Art Institute's own record of this artwork, whole, from GET /api/v1/artworks/search?q=Seated Bodhisattva&limit=10 with the client's field list. No maker is named: `artist_title` is null and `artist_display` is the place the museum prints where a maker goes. `source` is the same record's fields as a browse's top_hits `_source` carries them, built from the hit; the browse itself was not recorded.",
+  "hit": {
+    "_score": 2137.9885,
+    "id": 111380,
+    "api_link": "https://api.artic.edu/api/v1/artworks/111380",
+    "title": "Seated Bodhisattva",
+    "thumbnail": {
+      "lqip": "data:image/gif;base64,R0lGODlhBAAFAPQAAE9PT09QUGZZS2hcUGpoZW1san54c399e5B/bIF6dIt/coKAfYSBf4OCgJqSi6Kak6epqqipq7q6ur/AwQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACH5BAAAAAAALAAAAAAEAAUAAAURIFAQAfQ4kYQo0yEMzZIYTAgAOw==",
+      "width": 1776,
+      "height": 2250,
+      "alt_text": "Seated wooden Buddha statue with with forefinger touching thumb."
+    },
+    "date_display": "8th century",
+    "artist_display": "Japan",
+    "is_public_domain": true,
+    "image_id": "1d30ac4e-c91c-d91d-705f-acdce9e6efb4",
+    "artist_title": null
+  },
+  "source": {
+    "id": 111380,
+    "api_link": "https://api.artic.edu/api/v1/artworks/111380",
+    "title": "Seated Bodhisattva",
+    "artist_display": "Japan",
+    "artist_title": null,
+    "image_id": "1d30ac4e-c91c-d91d-705f-acdce9e6efb4",
+    "is_public_domain": true,
+    "thumbnail": {
+      "lqip": "data:image/gif;base64,R0lGODlhBAAFAPQAAE9PT09QUGZZS2hcUGpoZW1san54c399e5B/bIF6dIt/coKAfYSBf4OCgJqSi6Kak6epqqipq7q6ur/AwQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACH5BAAAAAAALAAAAAAEAAUAAAURIFAQAfQ4kYQo0yEMzZIYTAgAOw==",
+      "width": 1776,
+      "height": 2250,
+      "alt_text": "Seated wooden Buddha statue with with forefinger touching thumb."
+    }
+  }
+}

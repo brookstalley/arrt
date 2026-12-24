@@ -36,12 +36,12 @@ that the figure a curator authorised is one the run cannot freely exceed.
 import logging
 import threading
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
 from time import monotonic
-from typing import Final
+from typing import Final, Protocol
 
 from arrt.counting import agree, counted, noun
 from arrt.library.acquisition.urls import UrlRefused, check_fetchable
@@ -53,11 +53,12 @@ from arrt.library.discovery.engine import (
     DiscoveryEngine,
     EngineFailure,
     EngineSpend,
+    GalleryTarget,
     RejectedWork,
     WorkList,
     WorkListRequest,
 )
-from arrt.library.discovery.images import ImageQuery, ImageSearchFailure
+from arrt.library.discovery.images import FoundImage, ImageQuery, ImageSearchFailure
 from arrt.library.discovery.phase_two import JudgedImage, PhaseTwoEngine
 from arrt.library.discovery.pool import NoSourceCanAnswer, SourcesNotAsked
 from arrt.library.discovery.supplement import CollectionSupplement
@@ -68,12 +69,12 @@ from arrt.library.registry import ItemId
 __all__ = ["DiscoverySettings"]
 from arrt.library.services.discovery import ChosenWork, DiscoveryService
 from arrt.library.services.previews import PreviewCache
-from arrt.library.services.sightings import SightingService
+from arrt.library.services.sightings import SightingService, page_host
 from arrt.library.services.spend import SpendService, SpendTotal
 from arrt.library.services.spending import CostTier, cost_tier
 from arrt.library.sources.loading import one_pass
 from arrt.library.sources.names import museum_name
-from arrt.logs import run_context
+from arrt.logs import run_context, scrub
 from arrt.persistence.discovery_records import (
     CandidateWork,
     DiscoveryRun,
@@ -352,6 +353,30 @@ def image_query(title: str, artist: str | None, qid: str | None, *, pages: tuple
     return ImageQuery(title=title, artist=artist, qid=None if qid is None else ItemId(qid), pages=pages)
 
 
+#: How many of a gallery's listed works one run proposes for one artist at it,
+#: taken in the page's own order. A gallery page can list a career, and a run
+#: that asked about one artist should not become that artist's catalogue.
+LISTED_WORKS_PER_GALLERY: Final[int] = 24
+
+#: How many artists at galleries one run has listed. Each is a request to a
+#: gallery's own site, which the run's search allowance does not count, so the
+#: number of them is bounded here instead.
+GALLERIES_PER_RUN: Final[int] = 3
+
+
+class ListWorks(Protocol):
+    """Asks the plugin that claims a page what it lists there for an artist (`SourceRoster.list_works`)."""
+
+    def __call__(self, page: str, artist: str, *, at_most: int) -> tuple[FoundImage, ...] | None:
+        """At most `at_most` works, or `None` when no plugin here can be asked; raises `ImageSearchFailure`."""
+
+
+def _listed_rationale(page: str, artist: str) -> str:
+    """Why a listed work is on the review grid: where it was listed, and for whom."""
+    host = (page_host(page) or page).removeprefix("www.")
+    return f"Listed on {host}'s page for {artist}, which the search cited and whose excerpt named no works."
+
+
 #: The name every thread carrying a run's work is started under, so something
 #: outside the runner (a test closing the store it writes to) can find them.
 RUN_THREAD_NAME: Final = "discovery-run"
@@ -398,8 +423,13 @@ class DiscoveryRunner:
         spawn: Callable[[Callable[[], None]], None] = _daemon_thread,
         check_page: Callable[[str], str] = check_fetchable,
         taste: Callable[[], str] = lambda: "",
+        list_works: ListWorks | None = None,
     ) -> None:
         self._discovery = discovery
+        #: How an artist at a gallery phase 1 named is listed (`ListWorks`).
+        #: Optional: without it a run proposes only the works phase 1 named,
+        #: as before galleries.
+        self._list_works = list_works
         #: The ledger every paid call of a run is written to, and what a run's
         #: cost, its searches and a month's spend are read from.
         self._spend = spend
@@ -848,7 +878,7 @@ class DiscoveryRunner:
             )
             return
         try:
-            proposed, suppressed, duplicates = self._propose(run_id, produced)
+            proposed, suppressed, duplicates, listed = self._propose(run_id, produced)
             estimate = self._settings.phase2_estimate_usd(proposed)
             self._discovery.finish_work_list(
                 run_id,
@@ -867,6 +897,7 @@ class DiscoveryRunner:
                 "works_proposed": proposed,
                 "works_suppressed": suppressed,
                 "works_duplicate": duplicates,
+                "works_listed": listed,
                 "searches_used": produced.searches_used,
                 "search_allowance": allowance,
                 "estimated_cost_usd": str(estimate),
@@ -905,8 +936,8 @@ class DiscoveryRunner:
             run_id, self._discovery.fail_run, "run.failed", f"Phase 1 produced a work list that could not be recorded: {exc}"
         )
 
-    def _propose(self, run_id: str, produced: WorkList) -> tuple[int, int, int]:
-        """Record each work once, skipping what the curator already turned down.
+    def _propose(self, run_id: str, produced: WorkList) -> tuple[int, int, int, int]:
+        """Record each work once, skipping what the curator already turned down; then the galleries' listed works.
 
         Two kinds of skip, counted separately because they mean different things.
         A *suppressed* work is one a curator rejected in an earlier run, and
@@ -918,34 +949,141 @@ class DiscoveryRunner:
         Both are logged rather than silently dropped: a run that proposed twelve
         works from an engine that named twenty is a run whose count needs an
         explanation.
+
+        **A listed work goes through the same two skips**, after every work the
+        engine named, so a work both named and listed is proposed once, as the
+        engine named it. The last count is how many listed works were proposed,
+        which the first count includes.
         """
-        proposed = 0
-        suppressed = 0
-        duplicates = 0
+        counts = Counter[str]()
         seen: set[str] = set()
         for work in produced.works:
-            key = work_dedup_key(title=work.title, artist=work.artist)
-            if key in seen:
-                duplicates += 1
-                log.info("skipping a work the engine named twice", extra={"event": "work.duplicate", "work_title": work.title})
-                continue
-            seen.add(key)
-            if self._discovery.is_work_suppressed(key):
-                suppressed += 1
+            self._propose_one(
+                run_id,
+                title=work.title,
+                artist=work.artist,
+                rationale=work.rationale,
+                source_confirmed=work.source_confirmed,
+                seen=seen,
+                counts=counts,
+            )
+        before = counts["proposed"]
+        for page, artist, found in self._listed(produced):
+            self._propose_one(
+                run_id,
+                title=found.title.strip(),
+                artist=(found.artist or "").strip() or None,
+                rationale=_listed_rationale(page, (found.artist or "").strip() or artist),
+                # The holder's own page lists it, by the holder's own title: the
+                # one confirmation that is not the model's word.
+                source_confirmed=True,
+                seen=seen,
+                counts=counts,
+            )
+        return counts["proposed"], counts["suppressed"], counts["duplicate"], counts["proposed"] - before
+
+    def _propose_one(
+        self,
+        run_id: str,
+        *,
+        title: str,
+        artist: str | None,
+        rationale: str,
+        source_confirmed: bool | None,
+        seen: set[str],
+        counts: Counter[str],
+    ) -> None:
+        key = work_dedup_key(title=title, artist=artist)
+        if key in seen:
+            counts["duplicate"] += 1
+            log.info("skipping a work this run already proposed", extra={"event": "work.duplicate", "work_title": title})
+            return
+        seen.add(key)
+        if self._discovery.is_work_suppressed(key):
+            counts["suppressed"] += 1
+            log.info(
+                "skipping a work the curator has already rejected",
+                extra={"event": "work.suppressed", "work_title": title},
+            )
+            return
+        self._discovery.propose_work(
+            run_id=run_id,
+            proposed_title=title,
+            rationale=rationale,
+            proposed_artist=artist,
+            source_confirmed=source_confirmed,
+        )
+        counts["proposed"] += 1
+
+    def _listed(self, produced: WorkList) -> Iterator[tuple[str, str, FoundImage]]:
+        """Each work a gallery lists for an artist phase 1 named at it, with the page and the artist it was listed for.
+
+        **Only a page the search cited is asked about.** `page_url` is the
+        model's word for which citation it meant, and an address the model wrote
+        is not one the search read (`WorkList.citations`), so any other is
+        dropped by name. A cited page still passes the fetch policy before a
+        plugin is handed it, as every page a finder is given does. At most
+        `GALLERIES_PER_RUN` artists are listed and `LISTED_WORKS_PER_GALLERY` of
+        each one's works taken. A gallery that could not be asked costs the run
+        that gallery's works and nothing else.
+        """
+        if self._list_works is None or not produced.galleries:
+            return
+        cited = set(produced.citations)
+        targets = [target for target in produced.galleries if self._cited(target, cited)]
+        for skipped in targets[GALLERIES_PER_RUN:]:
+            log.info(
+                "not listing an artist at a gallery: the run has listed as many as it may",
+                extra={"event": "discovery.gallery_over_bound", "page_url": scrub(skipped.page_url), "bound": GALLERIES_PER_RUN},
+            )
+        for target in targets[:GALLERIES_PER_RUN]:
+            try:
+                page = self._check_page(target.page_url)
+            except UrlRefused as exc:
                 log.info(
-                    "skipping a work the curator has already rejected",
-                    extra={"event": "work.suppressed", "work_title": work.title},
+                    "not listing a cited gallery page: %s",
+                    exc,
+                    extra={"event": "discovery.gallery_refused", "page_url": scrub(target.page_url)},
                 )
                 continue
-            self._discovery.propose_work(
-                run_id=run_id,
-                proposed_title=work.title,
-                rationale=work.rationale,
-                proposed_artist=work.artist,
-                source_confirmed=work.source_confirmed,
+            try:
+                listed = self._list_works(page, target.artist, at_most=LISTED_WORKS_PER_GALLERY + 1)
+            except ImageSearchFailure as exc:
+                log.warning(
+                    "could not list the works on a cited gallery page; the run keeps the rest: %s",
+                    exc,
+                    extra={"event": "discovery.gallery_unreachable", "page_url": scrub(page)},
+                )
+                continue
+            if listed is None:
+                log.info(
+                    "no source plugin here lists the works on a cited gallery page",
+                    extra={"event": "discovery.gallery_unlisted", "page_url": scrub(page)},
+                )
+                continue
+            log.info(
+                "listed a gallery's works for an artist phase 1 named at it",
+                extra={
+                    "event": "discovery.gallery_listed",
+                    "page_url": scrub(page),
+                    "works_listed": min(len(listed), LISTED_WORKS_PER_GALLERY),
+                    "more_listed": len(listed) > LISTED_WORKS_PER_GALLERY,
+                },
             )
-            proposed += 1
-        return proposed, suppressed, duplicates
+            for found in listed[:LISTED_WORKS_PER_GALLERY]:
+                if found.title.strip():
+                    yield page, target.artist, found
+
+    @staticmethod
+    def _cited(target: GalleryTarget, cited: set[str]) -> bool:
+        if target.page_url in cited:
+            return True
+        log.warning(
+            "dropping an artist at a gallery whose page %s is not one the search cited",
+            scrub(target.page_url),
+            extra={"event": "discovery.gallery_not_cited", "page_url": scrub(target.page_url)},
+        )
+        return False
 
     # -- phase 2 --------------------------------------------------------------
 

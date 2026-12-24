@@ -59,7 +59,7 @@ from arrt.persistence.records import (
 )
 from arrt.programming.clients import WallsReading
 from arrt.programming.display_state import ReportedState
-from arrt.programming.feeds import FeedPublisher, Reconciliation
+from arrt.programming.feeds import FeedPublisher, Reconciliation, ZoneSource, no_time_zone
 from arrt.programming.lookups import Clock, IdSource, Lookups, machine_now, new_id
 from arrt.programming.manifest.builder import ManifestBuild
 from arrt.programming.reports import (
@@ -84,6 +84,7 @@ from arrt.programming.walls import (
     SHUFFLE_CHOICES,
     SHUFFLED,
     UPCOMING,
+    DarkHoursReading,
     MatMode,
     Walls,
     WallsSeen,
@@ -105,6 +106,7 @@ __all__ = [
     "SHUFFLE_CHOICES",
     "UNSET",
     "UPCOMING",
+    "DarkHoursReading",
     "DisplayService",
     "DisplaySettings",
     "MatMode",
@@ -139,6 +141,7 @@ class DisplayService:
         *,
         now: Clock = machine_now,
         mint_id: IdSource = new_id,
+        time_zone: ZoneSource = no_time_zone,
     ) -> None:
         # The store, the Library and the settings are the collaborators'; the
         # facade keeps none of them, since none of its own rules reads one. Nor
@@ -147,7 +150,7 @@ class DisplayService:
         #: Every collaborator's wall, theme, hang and draft lookup, over the one store (`lookups.py`).
         self._lookups = Lookups(store)
         #: Everything that builds, stages and publishes a wall's feed (`feeds.py`).
-        self._feeds = FeedPublisher(store, library, settings, self._lookups, now=now)
+        self._feeds = FeedPublisher(store, library, settings, self._lookups, now=now, time_zone=time_zone)
         #: Themes, their membership, what hangs where, and the works kept off every wall (`themes.py`).
         self._themes = Themes(store, library, self._lookups, self._feeds, now=now, mint_id=mint_id)
         #: Walls, their settings, and what each shows now (`walls.py`).
@@ -246,6 +249,14 @@ class DisplayService:
     def set_mat_mode(self, wall_id: str, mode: MatMode | str | None) -> Wall:
         """Choose how this wall's Player draws the mat, or with None leave it to the Player."""
         return self._walls.set_mat_mode(wall_id, mode)
+
+    def set_dark_hours(self, wall_id: str, *, dark_from: str | None, dark_until: str | None) -> Wall:
+        """Give this wall daily dark hours, local `HH:MM` to `HH:MM`, or with both None light it all day (`Walls`)."""
+        return self._walls.set_dark_hours(wall_id, dark_from=dark_from, dark_until=dark_until)
+
+    def dark_hours_of(self, wall: Wall) -> DarkHoursReading | None:
+        """The wall's dark hours as Walls states them, or None for a wall lit all day (`Walls.dark_hours_of`)."""
+        return self._walls.dark_hours_of(wall)
 
     def set_playback(
         self,
@@ -486,9 +497,10 @@ class DisplayService:
         applies, narrowed to the works named, so the running server and a
         restarted one cannot disagree. **One reconciliation for the whole
         announcement**: a bulk archive names every work it archived
-        (`library/events.py`), so each wall is rebuilt and written once for the
-        act. The offer is made once per work, so an acceptance announced for a
-        restore offers nothing (`offer_destinations`).
+        (`library/events.py`), so each wall's feed is written once for the act
+        (`FeedPublisher.publishing`), however many of its works it names. The
+        offer is made once per work, so an acceptance announced for a restore
+        offers nothing (`offer_destinations`).
         """
         self.reconcile(event.work_ids, cause=event.change.value)
         if event.change is WorkChange.ACCEPTED:
@@ -497,6 +509,10 @@ class DisplayService:
     def reconcile(self, work_ids: Iterable[str] | None = None, *, cause: str = "startup") -> Reconciliation:
         """Make every published feed agree with what the Library will show (`FeedPublisher.reconcile`)."""
         return self._feeds.reconcile(work_ids, cause=cause)
+
+    def follow_time_zone(self) -> None:
+        """Move each wall's published nights to the household's time zone now (`FeedPublisher.follow_time_zone`)."""
+        self._feeds.follow_time_zone()
 
     def feeds_over_bound(self) -> Mapping[str, int]:
         """Each wall held back because its next feed was over the bound, with its size (`FeedPublisher.feeds_over_bound`)."""

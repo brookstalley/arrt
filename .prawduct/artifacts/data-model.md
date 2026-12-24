@@ -18,8 +18,8 @@ last_validated: null
 >   StoredSetting.
 > - **Programming:** Theme (a theme is what *playlist* named in the re-architecture,
 >   and the contract's one `playlist` field keeps that name), ThemeMembership,
->   ThemeAssignment, DefaultThemeOffer, WorkExclusion, Wall, Client, Display,
->   LabelOutput, Reported screen, Showing and Scene (`scenes`, `scene_pins`).
+>   ThemeAssignment, DefaultThemeOffer, WorkExclusion, AskedWork, Wall, Client,
+>   Display, LabelOutput, Reported screen, Showing and Scene (`scenes`, `scene_pins`).
 > - **Player:** TvBinding, which is Arrt Player's and not in this repository's code
 >   (its section below stays as the record of what the per-device norm keeps out).
 >
@@ -32,8 +32,8 @@ last_validated: null
 > `theme_memberships.artwork_id`. The split into two files and that key's removal
 > (`architecture.md` § Direction, rule 3; #216) are not a requirement now (the
 > owner, ruling 9 of 2026-11-19), so Programming's tables stay in the file and
-> hold the Library's ids as opaque text, as `showings`, `work_exclusions` and
-> `scene_pins` do.
+> hold the Library's ids as opaque text, as `showings`, `work_exclusions`,
+> `asked_works` and `scene_pins` do.
 
 ## Direction
 
@@ -87,14 +87,14 @@ entities owned by the plane that talks to that device.
 > carrying one television's state along with it — and it is why the recovered
 > catalogue's label references point at the wrong panel.
 >
-> **Status:** `in-transition` (since the 2026-10-05 Norm Health sweep, which
-> found the built code departing). The `tv_display` renditions hold one panel's
+> **Status from 2026-10-05 to 2026-10-10:** `in-transition` (set by the 2026-10-05
+> Norm Health sweep, which found the built code departing). The `tv_display` renditions held one panel's
 > geometry and layout in the catalogue (`persistence/sqlite.py`, the `renditions`
 > table), beside `TV_PANEL_*` in `arrt/config.py`. Tracking ref:
 > `re-architecture.md` § Order of work, wave 4, which moves compositing to the
 > Player. **Interim rule:** no new per-device column or table in the catalogue.
 >
-> **Status 2026-10-10 (wave 4g): steady-state.** The departure is discharged.
+> **Status:** steady-state, since 2026-10-10 (wave 4g). The departure is discharged.
 > The `tv_display` rows are deleted and `renditions.mat_hex` dropped by a startup
 > migration (`retire_television_canvases`, `persistence/migrations.py`), and the
 > server no longer reads `TV_PANEL_*`, `MAT_WIDTH_INCHES` or `MAT_BOTTOM_WEIGHT`,
@@ -138,9 +138,10 @@ entities owned by the plane that talks to that device.
 > address, a panel's geometry and model, and a television's content ids are in
 > neither; `reported_screens` keeps screen *sizes*, which is geometry, and says
 > so. What `test_catalogue_store.py` holds is the columns of the tables it lists
-> in `_EXPECTED_SCHEMA` (`clients`, `displays`, `label_outputs`, `walls`,
-> `showings` among them; `reported_screens` is not listed) and one forbidden
-> column by name, `display_fit`; it does not hold the norm's sentence.
+> in `_EXPECTED_SCHEMA` (`clients`, `displays`, `label_outputs`, `reported_screens`,
+> `walls` and `showings` among them; it fails on a table the file holds that the
+> list does not name) and one forbidden column by name, `display_fit`; it does
+> not hold the norm's sentence.
 
 **Derived artifacts are regenerated, never transported.** Anything rendered for a
 specific output geometry is reproducible from upstream inputs and is never
@@ -151,7 +152,7 @@ synced between machines.
 > produces either wrong output or a cache that cannot be trusted. Regenerating on
 > the target is cheap and correct.
 >
-> **Status:** `in-transition` (corrected below).
+> **Status from 2026-10-05 to 2026-10-10:** `in-transition` (see the correction below).
 >
 > **RULING 2026-09-30: a presentation master is not a derived artifact in this
 > norm's sense, and caching it on a Player conforms.** The norm covers
@@ -169,7 +170,7 @@ synced between machines.
 > Player caches it. Tracking ref: `re-architecture.md` § Order of work, wave 4.
 > **Interim rule:** no new geometry-specific render is served to a Player.
 >
-> **Status 2026-10-10 (wave 4g): steady-state.** The departure is discharged.
+> **Status:** steady-state, since 2026-10-10 (wave 4g). The departure is discharged.
 > Manifest major 1, which carried the canvas, is no longer published, and the
 > server composes nothing for a screen: what it serves a Player is the
 > presentation master (by hash, conforming under the ruling above) and the
@@ -285,6 +286,7 @@ to serve, elicited from the Product Brief's core flows:
 | Q41 | What outputs did this client last report, and when? Asked by the curator choosing an output for a wall. | Owner 2026-10-02 (clients) |
 | Q42 | Was this television canvas drawn with the mat, panel and drawing rule this deployment composes with now? Asked by preparation before it calls a canvas current, and at startup to queue the ones that are not. *(Retired with the canvas in wave 4g, 2026-10-10. Its successor on the server is whether a presentation master was made by today's `MASTER_RULE`; the canvas question is now the Player's.)* | Owner 2026-10-02 (#189, #74) |
 | Q43 | Which hosts have pages for works still open (wanted, or unresolved with no verdict) that no installed source plugin reads, and for how many works each? Asked by `GET /api/sightings/hosts` and `art_review(action='sighting_hosts')`, to choose the next reader. | Agent 2026-10-03, in the owner's sources-are-plugins plan (`source-plugins.md` § Sightings) |
+| Q43b | Which hosts have pages that an installed source plugin claims, for works still open, and which plugin claims them? Asked by the same route and action as Q43, as its `claimed` list, to see where a reader that exists falls short. Open stands in for "the plugin found nothing usable". Rows from before claimed pages were stored are missing, so it fills from new runs. | Owner 2026-10-05 (#214) |
 | Q44 | When a source plugin is installed, which works' pages can it read now? Not asked yet: the upgrade loop will. | Agent 2026-10-03 (same) |
 | Q45 | Where else has this work been seen? Not asked yet: a work's page will. | Agent 2026-10-03 (same) |
 | Q46 | Which pages did this run's web search read, in its order? Asked by phase 2 whenever it searches a work the run proposed: on approval, on a re-search, and after a restart. | Owner 2026-10-05 (gallery works found through Ask's search, `build-plan-ask-pages.md`) |
@@ -451,10 +453,15 @@ only entity the curator thinks of as "a piece of art".
 > would put several hundred words on a 6-inch panel read from 7 feet, so a label
 > that wants a sentence has to have one written for it. It is the label's
 > lowest-priority line — the only one that identifies nothing, so the first thing
-> a surface too small for everything gives up. **Nothing writes it yet**: works
+> a surface too small for everything gives up. **The curator writes it**: works
 > enter this catalogue by seeding and by acquisition, and neither has a
-> commentary to supply. A writer belongs to the curation surface, which has no
-> plan yet.
+> commentary to supply, so its one writer is the Work page's *Edit…*
+> (`POST /api/works/{id}/commentary`, `art_catalogue(action='set_commentary')`),
+> through `CatalogueService.set_commentary`. The text is trimmed at its ends,
+> nothing left after trimming clears it, a line break inside it is kept (`\r\n`
+> and a lone `\r` stored as `\n`, each break one character), and more than 280
+> characters (`MAX_COMMENTARY_CHARS`), counted after that, is refused by name. A change is announced as `work.label_changed`, so every
+> wall carrying the work is sent its new label.
 >
 > **An Artwork only exists once accepted.** This entity previously carried
 > `candidate` and `rejected` statuses, which duplicated what `CandidateWork.verdict`
@@ -971,6 +978,28 @@ takes additions as they happen, `build-plan-feed-follows-theme.md`.)*
 > here: it removes the work's `ThemeMembership` in the theme hanging on that
 > wall, and patches it off the walls hanging that theme.
 
+### AskedWork
+
+> **Programming-owned.** Neither id is a foreign key: `work_id` is an opaque work
+> id (seam rule 3), and a release that does not know this table must still be able
+> to delete a wall. Table `asked_works`. *Built 2026-12-24, #425.*
+
+The work last asked for by name (*Show now*) on a wall, one row a wall. A dark wall
+opens on a member of its theme or on a work asked for by name, and its feed says
+which work it opens on but not why: a work taken out of the theme while the theme
+hung nowhere is in the feed in the same way, and must not open the wall.
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `wall_id` | UUID | PK; not a foreign key | The wall. |
+| `work_id` | UUID | required; not a foreign key | The work asked for. |
+
+**The row says nothing alone.** It is read against the wall's feed, and counts only
+while the feed carries the work, the theme does not hold it, and its slot is still to
+come (`FeedPublisher._asked_for`, `schedule.build`'s `asked_for`), so a row left
+after the work was shown changes nothing. Another *Show now* replaces it, and taking
+the work out of the theme the feed is of removes it, as deleting the wall does.
+
 ### Showing
 
 > **Programming-owned.** Neither id is a foreign key: `work_id` is an opaque
@@ -1027,6 +1056,8 @@ operator's ruling that themes are created globally and assigned per wall.)*
 | `shuffle` | boolean? | optional | *(Added 2026-10-13, #353; § Rotation.)* Whether the wall plays its theme in a fresh random order each cycle rather than in `ThemeMembership.position` order. Null ⇒ the deployment default. |
 | `min_aspect_ratio` | real? | optional, > 0, ≤ `max_aspect_ratio` (checked by the service) | *(Added 2026-10-13, #370; § The wall's shapes.)* The tallest shape the wall shows, as width ÷ height. Null ⇒ no limit. |
 | `max_aspect_ratio` | real? | optional, > 0 (checked by the service) | *(Added 2026-10-13, #370; § The wall's shapes.)* The widest shape the wall shows, as width ÷ height. Null ⇒ no limit. |
+| `dark_from` | text? | optional, `HH:MM`; with `dark_until` or neither, never equal to it (checked by the service) | *(Added 2026-12-22, #425; § Wall settings.)* When the wall goes dark each night, a local time of day read in the household's `TIME_ZONE`. Null ⇒ lit all day. Widened onto older files as a null column, with no migration step. |
+| `dark_until` | text? | optional, `HH:MM`; with `dark_from` or neither (checked by the service) | *(Added 2026-12-22, #425; § Wall settings.)* When it is lit again. Before `dark_from`, the dark hours cross midnight. |
 
 *Removed 2026-10-08:* `client_id` and `output` (added 2026-10-02), which named the
 client showing the wall and its output. A wall names a display now, and the
@@ -1047,7 +1078,7 @@ theme). A file whose `walls` table is empty opens with none, and Walls offers
 *Add wall…*: almost always a curator who deleted them all, and otherwise a new
 file whose first open was interrupted, which lands in the same designed state. `DisplayService.delete_wall` forgets a wall
 for good, deciding each row that names it: its `ThemeAssignment` goes (a
-selection nothing else hangs is retired), its label outputs caption nothing, its
+selection nothing else hangs is retired), its `AskedWork` goes, its label outputs caption nothing, its
 display is freed with the row, its pin in a draft scene goes, and its feed and
 heartbeat files are removed after the commit. Its Showings, its History and an
 applied scene's pins stay, as their own sections say a removed wall leaves them.
@@ -1397,6 +1428,11 @@ are stored, and every kind but `artist` is one.
 > read from its image by a free rule (both below). No discovery path calls
 > `record_facet`, neither surface offers a write, and the paid-path rule above
 > still governs model inference when it lands.
+>
+> A facet's row id is not on the wire: `GET /api/works/{id}` names a facet by
+> `kind`, `value`, `derivation`, `source_note` and `value_qid`, and no route removes
+> one. `CatalogueService.remove_facet` stays for the correction act that waits on
+> the open ruling on editing facts (`re-architecture.md` § Open questions).
 
 > **The topic sweep writes `sourced` rows from Wikidata, 2026-10-02**
 > (`library/services/topic_sweep.py`; `build-plan-topics-and-destinations.md`
@@ -1694,7 +1730,7 @@ artworks.
 | `artwork_id` | UUID | FK → Artwork, nullable | Set on acceptance. |
 | `proposed_title` | string | required | As phase 1 named it; may be wrong or invented. |
 | `proposed_artist` | string | nullable | |
-| `rationale` | text | required | Why the model matched this work to the intent — **for a proposed work.** On an offered one no model reasoned about it, and this carries a fixed sentence saying the collection volunteered it. It deliberately holds no fact about the browse query: that is per-*query*, and folding it in here is what made one run print the same thirty-word sentence on twelve cards (issue #95). **Q5.** |
+| `rationale` | text | required | Why the model matched this work to the intent — **for a proposed work.** On an offered one no model reasoned about it, and this carries a fixed sentence saying the collection volunteered it. **A work a gallery listed** (phase 1 named an artist at a gallery whose cited page's excerpt named no works, and the plugin claiming the page listed it, `source-plugins.md` § Versioning and errors, 1.10) is a `proposed` work whose title and artist are the gallery's, with `source_confirmed` true, and this says where it was listed: "Listed on `<host>`'s page for `<artist>`, which the search cited and whose excerpt named no works." No column marks one; the rationale is the record. It deliberately holds no fact about the browse query: that is per-*query*, and folding it in here is what made one run print the same thirty-word sentence on twelve cards (issue #95). **Q5.** |
 | `offered_for_artist` | string | nullable | The browse query that produced an offered work — the **run's** spelling of the artist, which is what `proposed_artist` carries on the works the run named, so the two halves of a group can be counted against each other. Null on a proposed work, which no query produced. **Null does not mean proposed**: an offered row written before this column carries null too, and `provenance` remains the only thing that says which a work is. |
 | `offered_artist_matched` | integer | nullable | How many works that query matched in the collection. **The collection's holdings, never capped by `offered_works_per_run`** — the per-run bound is what a reader reconciles it against, so capping it here would collapse the comparison `product-brief.md` requires (telling one-of-four-hundred from one-of-one). Null under the same conditions as `offered_for_artist`. |
 | `offered_by` | string | nullable | The source (provider id) that offered an offered work, recorded at the offer. Kept on the work rather than read off its scans, because the scan an offer arrives with can be turned down and another museum's found. Null on proposed and chosen works, and on offers recorded before 2026-10-08. |
@@ -1706,7 +1742,7 @@ artworks.
 | `verdict` | enum | required | `pending` \| `accepted` \| `rejected` \| `wanted`. See State Machines. `wanted` was `awaiting_better_image` until 2026-10-02 (`build-plan-after-review.md` Chunk 03); a migration on open rewrites stored rows, and nothing reads the old spelling. **Q36, Q37.** |
 | `rejected_reason` | text | nullable | Optional curator note. |
 | `decided_at` | datetime | nullable | |
-| `source_confirmed` | boolean | nullable | Phase 1's word on a work it **proposed**: true when a search result it was given names the work by its artist, false when none does (the structured output's `source_found`). Null when it said nothing, on every work proposed before it was asked (widened without backfill), and on every chosen or offered work, which no model named. Read through the derived **`confirmation`** (`confirmed` \| `unconfirmed` \| `unknown`): a chosen or offered work is `confirmed` by where it came from, a proposed one only on phase 1's true, and a null is `unknown`, never confirmed. The review listing orders confirmed, unknown, unconfirmed within each resolution group (#276, `build-plan-walls-work-and-trust.md` Chunk 08). |
+| `source_confirmed` | boolean | nullable | Phase 1's word on a work it **proposed**: true when a search result it was given names the work by its artist, false when none does (the structured output's `source_found`). True on a work a gallery listed, whose own page names it (see `rationale`). Null when it said nothing, on every work proposed before it was asked (widened without backfill), and on every chosen or offered work, which no model named. Read through the derived **`confirmation`** (`confirmed` \| `unconfirmed` \| `unknown`): a chosen or offered work is `confirmed` by where it came from, a proposed one only on phase 1's true, and a null is `unknown`, never confirmed. The review listing orders confirmed, unknown, unconfirmed within each resolution group (#276, `build-plan-walls-work-and-trust.md` Chunk 08). |
 
 > **`confidence` has a fourth derivation, and it is not a comparison result.**
 > The three tiers below this table grade *how much of an identity was
@@ -2484,7 +2520,7 @@ reachable (`source-plugins.md` § Sightings). Written when a search finds a page
 | | | PK (`wikidata_qid`, `url`) | A page found again is the same sighting. |
 
 > **Two columns, because Q43 to Q45 need no more.** Q43 counts hosts, read from the
-> URL, over the works still open, read from `CandidateWork` and `Artwork` by item.
+> URL, and Q43b groups the pages a plugin claims by host and plugin, from the same rows, over the works still open, read from `CandidateWork` and `Artwork` by item.
 > Q44 gives each URL to the installed plugins' claims, and Q45 is a read by item.
 > A host column would be a second copy of part of the URL. *Mine, 2026-10-03.*
 >
@@ -2492,7 +2528,9 @@ reachable (`source-plugins.md` § Sightings). Written when a search finds a page
 > every run that proposed it, and the only finder that offers pages answers only by
 > item. A page found for a work with no item is not stored. Rows are never
 > deleted: a page seen stays seen, and a plugin installed later is what Q44 asks
-> about.
+> about. Every page is stored, claimed by a plugin or not, since the plugins are
+> asked when the rows are read; pages a run saw before claimed ones were stored
+> were dropped, so Q43b fills from new runs only.
 
 ### RunCitation
 
@@ -3460,6 +3498,37 @@ a fact about the room, and the Player uses it with its own geometry to size
 label type. Wave 4. *(Built 2026-10-09, wave 4e: the mat mode, as `mat_mode`
 above. The label settings wait for a display that can draw text, the caption
 in the mat, wave 6+.)*
+
+**Dark hours** *(2026-12-22, #425)*: `dark_from` and `dark_until` above, local
+times of day read in the household's time zone (the `TIME_ZONE` setting, which
+has no default). Not sent as a setting: Programming leaves each night's span with
+no slot when it builds the wall's schedule (§ Schedule entry), placing its edges
+at their local times on that night, the night of a clock change included, so a
+span is eleven hours the night the clocks go back and nine the night they go
+forward. An edge at a time the clocks skip falls when they go forward; one at a
+time they repeat falls the first time it is reached. The slot on the wall when
+the hours are set is cut at the next dark start, and the cycle carries on after
+the gap with the next work. **A dark wall keeps its place**
+(`arrt/src/arrt/programming/schedule.py`, A wall's place in its cycle): a feed
+rebuilt in the night opens on the work the wall was going to open on, a work
+asked for with *Show now* opens it whatever another wall shows then, and *Next*
+opens it on the work after the one it was going to. It opens only on a member of its
+theme or on a work asked for by name (§ AskedWork). A work that has left the
+theme gives way to the next one, where on a lit wall it finishes the slot it is in.
+
+A scene is cut to its stretch outside the dark hours when the wall's feed is
+built, by the one function every publish path's control layer calls
+(`FeedPublisher.scene_stretch`), and stays live in Arrt; a heartbeat carries its
+next stretch once the published one has ended.
+
+Setting the hours is refused, naming `TIME_ZONE`, until a zone is set; hours set
+before the zone was removed are kept but not applied, so the wall is lit all
+day, and the wall's reading says why. A zone changed or removed republishes at
+once each wall whose published nights it moves, those cut from its scene included
+(a wall may show a scene and have no slot), and a start or a scheduled
+reconcile does the same for one changed in the environment
+(`FeedPublisher.follow_time_zone`), so the reading and the feed name one zone.
+No per-weekday hours and no "skip tonight".
 
 ### Schedule entry *(Programming)*
 
