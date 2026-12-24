@@ -44,6 +44,7 @@
 
 import { state } from "./state.js";
 import { lightMasthead, paintMasthead } from "./masthead.js";
+import { remember } from "./met.js";
 import { el, fill, guard, render, whenDrawn } from "./render.js";
 import { forgetHeight, leaving as placeLeft, leftAlone, letGo, putBack } from "./returning.js";
 import { formatRoute, parseRoute, resolveAlias } from "./route.js";
@@ -268,9 +269,12 @@ export function hrefFor(view, detailId = null, params = null) {
  * being left is remembered, with the link itself as the thing Back refocuses —
  * a pointer press does not focus a link in every browser, so the active
  * element cannot be trusted to name it. A click with a modifier, or any other
- * button, is the browser's: a new tab or window, or a download. */
+ * button, is the browser's: a new tab or window, or a download.
+ *
+ * `known`, where a target has one, answers what is shown here of the thing it opens, as
+ * the click is made: its page opens on that while it asks for the rest (`core/met.js`). */
 export function link(target, attrs = {}, children = []) {
-  const { view, id = null, params = null } = target;
+  const { view, id = null, params = null, known = null } = target;
   return el(
     "a",
     {
@@ -279,6 +283,7 @@ export function link(target, attrs = {}, children = []) {
       onclick: (event) => {
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
+        if (known) remember(id, known());
         navigate(view, id, params, event.currentTarget);
       },
     },
@@ -432,6 +437,7 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
   // took to read. Not on the first paint, whose placeholder says it is loading.
   if (reframed && arrived && moveFocus) fill(document.getElementById("view"));
   const restoring = moveFocus && arrival && typeof arrival.scrollY === "number";
+  state.arriving = arrived;
   // A new screen starts at its top. Without this the page kept the scroll of
   // the one it replaced, so a work opened from low on a list opened at its
   // sources table. As it is drawn and not before: the page being left stays on

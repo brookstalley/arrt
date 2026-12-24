@@ -23,6 +23,7 @@
 
 import { number } from "./counting.js";
 import { factsOf } from "./label.js";
+import { asShown } from "./met.js";
 import { copiesOf, picture, shapeOf } from "./picture.js";
 import { el } from "./render.js";
 import { laysOut } from "./returning.js";
@@ -68,14 +69,16 @@ function opensOn(work) {
 }
 
 /* `height` is how tall the rows should stand, in rem; `opens(work)` the address a
- * picture opens (`{ view, id, params }`), the work's page by default; `why(work)` a
+ * picture opens (`{ view, id, params }`), the work's page by default, which opens on
+ * what its tile was showing (`core/met.js`), and on `also`, what is so of every work here
+ * and no tile says; `why(work)` a
  * line saying why it is here; `act(work)` a control under it, outside its link;
  * `name` what a screen reader calls the list; `numbered` that the order means
  * something, so each says its place in it. */
-export function hang(works, { height = HEIGHT, line = false, opens = opensOn, why = null, act = null, name = null, numbered = false } = {}) {
+export function hang(works, { height = HEIGHT, line = false, opens = opensOn, why = null, act = null, also = null, name = null, numbered = false } = {}) {
   const list = el(numbered ? "ol" : "ul", { "aria-label": name });
   const node = el("div", { class: line ? "hang hang-line" : "hang" }, [list]);
-  hangs.set(node, { list, height, line, opens, why, act, numbered, tiles: [], rows: [], width: 0 });
+  hangs.set(node, { list, height, line, opens, why, act, also, numbered, tiles: [], rows: [], width: 0 });
   hangMore(node, works);
   widths.observe(node);
   return node;
@@ -129,10 +132,12 @@ function tileOf(work, node, own, place) {
   const byline = [artist, date].filter(Boolean).join(", ");
   const why = own.why && own.why(work);
   const act = own.act && own.act(work);
+  const to = own.opens(work);
+  const known = to.view === "work" && to.id === work.qid ? () => asShown({ ...work, ...own.also }, tile.image, tile.shape) : null;
   const tile = {
     work,
     item: el("li", { "data-artwork": work.artwork_id }, [
-      link(own.opens(work), { class: "hang-link" }, [
+      link({ known, ...to }, { class: "hang-link" }, [
         frame,
         // Seen, and not read out: an ordered list says each one's place already.
         own.numbered ? el("span", { class: "hang-place", "aria-hidden": true, text: number(place) }) : null,

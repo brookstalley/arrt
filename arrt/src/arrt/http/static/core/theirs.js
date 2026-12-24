@@ -36,8 +36,10 @@ const keep = (work) =>
   held(work) ? null : keepControl({ qid: work.qid, title: named(work.title, work.qid), state: work.in_review ? "in_review" : "image_found", in_review: work.in_review });
 
 /* The nodes for `works`, in the order they are listed. `name` is what a screen reader
- * calls the hang; `selection`, from `core/selecting.js`, ticks the ones to get. */
-export function theirWork(works, { name, selection = null }) {
+ * calls the hang; `by` whose they are, `{ name, qid }`, which no work here says and the
+ * page of each opens on; `selection`, from `core/selecting.js`, ticks the ones to get. */
+export function theirWork(works, { name, by = null, selection = null }) {
+  const also = by && by.name ? { artist: by.name, artist_qid: by.qid } : null;
   const tick = (work, words = null) => {
     if (!selection || !gettable(work)) return null;
     const box = selection.registryBox(work.qid, named(work.title, work.qid));
@@ -47,20 +49,20 @@ export function theirWork(works, { name, selection = null }) {
   const unseen = works.filter((work) => !shown.includes(work));
   return [
     shown.length
-      ? hang(shown.map(pictured), { name, height: 14, why: standing, act: (work) => {
+      ? hang(shown.map(pictured), { name, height: 14, also, why: standing, act: (work) => {
           const parts = [tick(work, "Select"), keep(work)].filter(Boolean);
           return parts.length ? el("div", { class: "tile-acts" }, parts) : null;
         } })
       : null,
-    unseen.length ? unseenList(unseen, { after: shown.length > 0, tick }) : null,
+    unseen.length ? unseenList(unseen, { after: shown.length > 0, also, tick }) : null,
   ];
 }
 
-function unseenList(works, { after, tick }) {
+function unseenList(works, { after, also, tick }) {
   const heading = el("h3", { text: `${after ? `And ${number(works.length)}` : number(works.length)} with no picture anyone may share` });
   const list = el("ul", {}, works.map((work) => el("li", {}, [
     tick(work),
-    workLink(work),
+    workLink({ ...work, ...also }),
     work.year === null || work.year === undefined ? null : el("span", { class: "muted", text: `, ${year(work.year)}` }),
     standing(work) ? el("span", { class: "muted", text: ` · ${standing(work)}` }) : null,
     work.in_review ? keep(work) : null,

@@ -13,6 +13,7 @@
 import { GLYPHS } from "./glyphs.js";
 import { listed, number } from "./counting.js";
 import { el } from "./render.js";
+import { asShown } from "./met.js";
 import { link } from "./router.js";
 
 /* A Wikidata item id, as the server checks it: the address of a page about
@@ -46,7 +47,7 @@ export function lifeDates(person) {
  * library holds it, the registry's otherwise. */
 export function workLink(work) {
   const held = work.held_artwork_ids || [];
-  return link({ view: "work", id: held.length ? held[0] : work.qid }, { class: "row-title", text: named(work.title, work.qid) });
+  return link({ view: "work", id: held.length ? held[0] : work.qid, known: held.length ? null : () => asShown(work) }, { class: "row-title", text: named(work.title, work.qid) });
 }
 
 /* A listed work's title cell: its link, and under it who made it (where the
@@ -86,7 +87,7 @@ export function listHeadings(names) {
 /* A registry person's name, opening their page here: the library's artist when
  * it holds them, the registry's otherwise. */
 export function personLink(person) {
-  return link({ view: "artist", id: person.artist_id || person.qid }, { class: "link", text: named(person.name, person.qid) });
+  return link({ view: "artist", id: person.artist_id || person.qid, known: () => ({ name: named(person.name, person.qid), life: lifeDates(person) }) }, { class: "link", text: named(person.name, person.qid) });
 }
 
 /* The Commons rendering a listed work's picture is asked at. Commons serves

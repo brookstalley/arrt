@@ -18,6 +18,7 @@ import { attempt } from "./acting.js";
 import { api, apiLines } from "./api.js";
 import { getOne } from "./getting.js";
 import { GLYPHS } from "./glyphs.js";
+import { asShown } from "./met.js";
 import { captioned, el, fill } from "./render.js";
 import { personLink, topicKinds, topicName, workLink } from "./registry.js";
 import { prose } from "./reviewing.js";
@@ -431,11 +432,11 @@ function card(item) {
   const held = item.held ? el("p", { class: "card-meta" }, [el("span", { class: "glyph", text: GLYPHS.good, "aria-hidden": true }), " In your collection"]) : null;
   if (item.kind === "work") {
     const work = { qid: item.qid, title: item.label, image: item.image, held_artwork_ids: item.held ? [item.held] : [] };
-    const target = { view: "work", id: item.held || item.qid };
+    const target = { view: "work", id: item.held || item.qid, known: item.held ? null : () => asShown(work) };
     return poster(item, target, workLink(work), item.detail, held, item.held ? null : getOne(item.qid, { bare: true }));
   }
   if (item.kind === "artist") {
-    const target = { view: "artist", id: item.held || item.qid };
+    const target = { view: "artist", id: item.held || item.qid, known: () => ({ name: item.label }) };
     const name = personLink({ qid: item.qid, name: item.label, artist_id: item.held });
     return poster(item, target, name, item.detail, held, reactionRow({ kind: "artist", value: item.label }, { only: CARD_REACTIONS }));
   }

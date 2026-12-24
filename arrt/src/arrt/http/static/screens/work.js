@@ -41,10 +41,11 @@ import { GLYPHS } from "../core/glyphs.js";
 import { hang, hangMore, hungWith } from "../core/hang.js";
 import { identityControl } from "../core/identity.js";
 import { keepControl } from "../core/keeping.js";
-import { label } from "../core/label.js";
+import { label, relabel } from "../core/label.js";
 import { look } from "../core/looking.js";
 import { matChooser } from "../core/matting.js";
 import { addWorksToTheme, offeredThemes, themeChoice } from "../core/membership.js";
+import { recall, remember } from "../core/met.js";
 import { noteField, noteSettled } from "../core/note.js";
 import { passage } from "../core/passage.js";
 import { copiesOf, picture } from "../core/picture.js";
@@ -52,15 +53,16 @@ import { wallLinks } from "../core/places.js";
 import { FETCH_WORDS, museumName, RIGHTS_WORDS } from "../core/providers.js";
 import { firstReason } from "../core/reasons.js";
 import { isQid, named, personLink, wikidataLink } from "../core/registry.js";
-import { captioned, el, emphasised, fill, render } from "../core/render.js";
+import { captioned, el, emphasised, fill, meanwhile, render, whileAsking } from "../core/render.js";
 import { room, setRoom } from "../core/room.js";
 import { backRow, link, redirect, setTitle } from "../core/router.js";
 import { scanAsPicture, watchLook } from "../core/scans.js";
 import { hangOnAWall } from "../core/selection.js";
 import { sizeFigure } from "../core/size.js";
+import { state } from "../core/state.js";
 import { theirWork } from "../core/theirs.js";
 import { actionMenu } from "../core/toolbar.js";
-import { roomFromPicture } from "../core/unheld.js";
+import { roomFromPicture, roomToCome } from "../core/unheld.js";
 
 /* The typed vocabulary a work is filed under, in the words a label uses.
  *
@@ -916,15 +918,38 @@ function matRecord(matColors) {
 
 /* -- a work you do not have ------------------------------------------------------
  *
- * What the registry knows of a work the library does not hold, or why it cannot say. */
+ * What the registry knows of a work the library does not hold, or why it cannot say. It is
+ * Wikidata's to answer, which can take seconds, so the page opens at once on what the
+ * picture that was pressed had on it (`core/met.js`), and the rest is added to it: the
+ * picture that is up stays up, and only the lines of its label that have changed change. */
 
 async function viewRegistryWork(qid, generation, among) {
-  const page = await api(`/api/registry/works/${encodeURIComponent(qid)}`);
+  const arriving = state.arriving;
+  const met = arriving ? recall(qid) : null;
+  const asked = api(`/api/registry/works/${encodeURIComponent(qid)}`);
+  let shown = met && unheldRoom(qid, met, among);
+  if (shown) {
+    shown.say("Asking Wikidata for the rest…");
+    setTitle(generation, named(met.title, qid));
+    render(generation, shown.node);
+  }
+  let page;
+  try {
+    page = await (shown || !arriving ? asked : whileAsking(generation, asked, () => roomToCome("Asking Wikidata about this work…")));
+  } catch (failure) {
+    if (!shown) throw failure;
+    shown.say(NOT_ANSWERED);
+    return;
+  }
   if (page.held_artwork_ids.length) {
-    redirect("work", page.held_artwork_ids[0]);
+    if (generation === state.nav) redirect("work", page.held_artwork_ids[0]);
     return;
   }
   if (page.state !== "known") {
+    if (shown) {
+      shown.say(page.note);
+      return;
+    }
     render(
       generation,
       backRow(),
@@ -933,53 +958,89 @@ async function viewRegistryWork(qid, generation, among) {
     );
     return;
   }
-  const title = named(page.title, qid);
-  setTitle(generation, title);
+  setTitle(generation, named(page.title, qid));
+  remember(qid, page);
+  if (shown) {
+    shown.say("");
+    shown.learn(page);
+  } else {
+    shown = unheldRoom(qid, page, among);
+    render(generation, shown.node);
+  }
   const maker = page.creators[0];
-
-  let frame = picture(page, { eager: true, sizes: PICTURE_SIZES });
-  let open = (trigger) => lookClosely(page, among, trigger);
-  const closely = lookable(frame, (trigger) => open(trigger));
-  // With no picture of its own, the first a source answers with takes the place, and
-  // what stands there until then opens nothing.
-  closely.hidden = !page.image;
-  frame.classList.toggle("picture-opens", Boolean(page.image));
-  const whose = el("p", { class: "picture-whose" });
-  const first = page.image
-    ? null
-    : (found) => {
-        const scan = scanAsPicture(found, qid, { title, maker });
-        open = scan.open;
-        scan.frame.classList.add("picture-opens");
-        scan.frame.addEventListener("click", () => open(closely));
-        frame.replaceWith(scan.frame);
-        frame = scan.frame;
-        whose.textContent = scan.words;
-        closely.hidden = false;
-      };
-
-  const said = label(page, {
-    heading: "h1",
-    kicker: page.wanted ? "Not in your collection. It is on your Wanted list." : "Not in your collection",
-    acts: [keepControl({ qid, title, state: "image_found", in_review: null }, { className: "action" }), closely],
-  });
-  said.append(whose);
   const scans = el("section", { class: "passage look", "aria-labelledby": "look-heading" });
   const more = maker ? passage("more-by", `More by ${named(maker.name, maker.qid)}`, { waiting: "Asking Wikidata…" }) : null;
-  render(
-    generation,
-    room(null, [backRow(), frame, said].filter(Boolean), { class: "room-work work-room" }),
-    el("div", { class: "work-about" }, [whereItIs(page, qid), howBig(page)]),
-    elsewhere(`/api/registry/works/${encodeURIComponent(qid)}/beyond`, "What is like it", null),
-    more ? more.node : null,
-    scans,
+  // Nothing at all, when the page has been left and the room is not on it.
+  shown.node.after(
+    ...[
+      el("div", { class: "work-about" }, [whereItIs(page, qid), howBig(page)]),
+      elsewhere(`/api/registry/works/${encodeURIComponent(qid)}/beyond`, "What is like it", null),
+      more ? more.node : null,
+      scans,
+    ].filter(Boolean),
   );
-  roomFromPicture(page, frame);
-  // Asked after the page is drawn, and neither waits for the other: the scans are polled
-  // for as long as a source is still being asked.
-  const watching = watchLook(scans, qid, { first, lead: slowerWay(page, qid) });
-  if (more) await paintMoreBy(more, maker, qid);
-  await watching;
+  // Neither waits for the other: the scans are polled for as long as a source is still
+  // being asked.
+  meanwhile(generation, () =>
+    Promise.all([watchLook(scans, qid, { first: page.image ? null : (found) => shown.showScan(found, maker), lead: slowerWay(page, qid) }), more ? paintMoreBy(more, maker, qid) : null]),
+  );
+}
+
+const NOT_ANSWERED = "Wikidata could not be asked for the rest just now. Reload the page to ask again.";
+
+/* The room of a work not held, from what is known of it, a tile's worth or the whole.
+ * `learn(page)` takes what Wikidata has said, `showScan(found, maker)` the first scan a
+ * source answers with where the work has no picture of its own, and `say(words)` is the
+ * line under the acts that tells what is being waited for, or why it did not come. */
+function unheldRoom(qid, known, among) {
+  const work = { ...known };
+  let open = () => lookClosely(work, among, closely);
+  const closely = el("button", { class: "action quiet", type: "button", text: "Look closely", onclick: () => open() });
+  // What stands in the place until there is a picture opens nothing.
+  const opening = (node, opens) => {
+    closely.hidden = !opens;
+    node.classList.toggle("picture-opens", opens);
+    if (opens) node.addEventListener("click", () => open());
+    return node;
+  };
+  const drawn = () => opening(picture(work, { eager: true, sizes: PICTURE_SIZES, under: work.under }), Boolean(work.image));
+  const swap = (next) => {
+    frame.replaceWith(next);
+    frame = next;
+  };
+  let frame = drawn();
+  const saying = () => ({ heading: "h1", kicker: work.wanted ? "Not in your collection. It is on your Wanted list." : "Not in your collection" });
+  const said = label(work, {
+    ...saying(),
+    acts: [keepControl({ qid, title: named(work.title, qid), state: "image_found", in_review: null }, { className: "action" }), closely],
+  });
+  const whose = el("p", { class: "picture-whose" });
+  const asking = el("p", { class: "label-asking", role: "status" });
+  said.append(whose, asking);
+  const node = room(work.mat, [backRow(), frame, said].filter(Boolean), { class: "room-work work-room" });
+  roomFromPicture(work, frame);
+  return {
+    node,
+    learn(page) {
+      const { image } = work;
+      // Wikidata's word over the tile's on who made it; its colour, and the shape its
+      // picture is drawn in, stay.
+      Object.assign(work, { artist: null, artist_qid: null }, page);
+      relabel(said, work, saying());
+      if (page.image === image) return;
+      swap(drawn());
+      roomFromPicture(work, frame);
+    },
+    showScan(found, maker) {
+      const scan = scanAsPicture(found, qid, { title: named(work.title, qid), maker });
+      open = () => scan.open(closely);
+      swap(opening(scan.frame, true));
+      whose.textContent = scan.words;
+    },
+    say(words) {
+      asking.textContent = words;
+    },
+  };
 }
 
 /* Who made it, each a way to their page, and who has it. */
@@ -1037,6 +1098,6 @@ async function paintMoreBy(part, maker, qid) {
     return;
   }
   const others = view.works.filter((work) => work.qid !== qid);
-  if (others.length) part.put(...theirWork(others, { name: `More by ${named(maker.name, maker.qid)}` }));
+  if (others.length) part.put(...theirWork(others, { name: `More by ${named(maker.name, maker.qid)}`, by: maker }));
   else part.say("Wikidata lists nothing else by them.");
 }

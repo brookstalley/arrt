@@ -24,6 +24,7 @@ import { hang, hangMore } from "../core/hang.js";
 import { keepControl } from "../core/keeping.js";
 import { calledOf, factsOf } from "../core/label.js";
 import { offeredThemes } from "../core/membership.js";
+import { asShown } from "../core/met.js";
 import { picture } from "../core/picture.js";
 import {
   gettable,
@@ -43,7 +44,7 @@ import {
   workState,
   yearCell,
 } from "../core/registry.js";
-import { el, fill, render } from "../core/render.js";
+import { el, fill, meanwhile, render } from "../core/render.js";
 import { room, setRoom } from "../core/room.js";
 import { backRow, link, notFound, setTitle } from "../core/router.js";
 import { selectionMode } from "../core/selecting.js";
@@ -104,7 +105,12 @@ export async function viewTopic(qid, generation) {
     artistsSection,
   );
 
-  // After the page is drawn, all three at once, each into its own section. The
+  meanwhile(generation, () => fillIn({ page, opens, worksSection, artistsSection, asList, heldGrid, toggleSlot, themesAsked, generation }));
+}
+
+/* What Wikidata says of the topic, once the page is drawn. */
+async function fillIn({ page, opens, worksSection, artistsSection, asList, heldGrid, toggleSlot, themesAsked, generation }) {
+  // All three at once, each into its own section. The
   // works wait for the head as well: a period's are headed with its years, and
   // a Get from them is named after the topic.
   const ask = (path, empty) =>
@@ -216,7 +222,8 @@ function opening(page) {
   );
   // The work it opens on, once there is one.
   let standing = null;
-  const credit = (work, id) => fill(shown, "Shown: ", link({ view: "work", id }, { text: calledOf(work) }));
+  const credit = (work, id) =>
+    fill(shown, "Shown: ", link({ view: "work", id, known: id === work.qid ? () => asShown(work, place.querySelector("img")) : null }, { text: calledOf(work) }));
   const stand = (work) => {
     standing = work;
     const frame = picture(work, { eager: true });

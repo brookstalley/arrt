@@ -224,6 +224,12 @@
   object-fit: contain;
 }
 
+/* A smaller copy, in the larger one's place until it is here. */
+.picture > .picture-under {
+  position: absolute;
+  inset: 0;
+}
+
 /* None, or one that would not load: its place, its shape and a line saying so. */
 .picture-absent {
   display: grid;

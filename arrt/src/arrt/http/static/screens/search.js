@@ -23,6 +23,7 @@
 
 import { api } from "../core/api.js";
 import { offeredThemes } from "../core/membership.js";
+import { asShown } from "../core/met.js";
 import { selectionMode } from "../core/selecting.js";
 import { gettable, heldPicture, lifeDates, named, reviewMark, stateMark, statePicture, topicKinds, topicName, workState } from "../core/registry.js";
 import { el, fill, render } from "../core/render.js";
@@ -283,7 +284,7 @@ function artistRows(library, found) {
         name: named(person.name, person.qid),
         life: lifeDates(person),
         held: Boolean(person.artist_id),
-        open: { view: "artist", id: person.artist_id || person.qid },
+        open: { view: "artist", id: person.artist_id || person.qid, known: () => ({ name: named(person.name, person.qid), life: lifeDates(person) }) },
         inReview: person.artist_id ? null : person.in_review || null,
       };
       (row.held ? held : notHeld).push(row);
@@ -341,7 +342,11 @@ function workRows(library, found, selection) {
         // Under Held, the group says it; a row says only what the group does
         // not, which is two held works naming one item (*Held ×2*).
         mark: isHeld && work.held_artwork_ids.length === 1 ? null : workState(work, { opens: false, grouped: true, picture: false }),
-        open: { view: "work", id: isHeld ? work.held_artwork_ids[0] : work.qid },
+        open: {
+          view: "work",
+          id: isHeld ? work.held_artwork_ids[0] : work.qid,
+          known: isHeld ? null : () => asShown({ ...work, creators: work.creator ? [work.creator] : [] }),
+        },
         artworkId: isHeld ? work.held_artwork_ids[0] : null,
         box: isHeld
           ? selection.heldBox({
