@@ -2,9 +2,11 @@
  *
  * **In `core/` because two screens perform it.** Walls' Hanging picker puts a
  * theme on one wall; a theme's page puts it up on, and takes it down from, the
- * walls ticked in its *Hang…* (ruling 9 of 2026-10-27). `screens/` modules may
- * not import each other (`architecture.md` § Components & Responsibilities), so
- * the question lives here, once: `hangTheme` is `hangOnWalls` with one wall.
+ * walls ticked in its *Hang on…*, and takes it down from all of them under ⋯.
+ * `screens/` modules may not import each other (`architecture.md` § Components &
+ * Responsibilities), so the question lives here, once: `hangTheme` is
+ * `hangOnWalls` with one wall. A few works hung without a theme are
+ * `core/selection.js`'s, which says who sees it in `whoSees`' words.
  *
  * **The sentence matters more than the request does.** Hanging is the act flow 6
  * singles out for a confirmation, because it is the one that changes what other
@@ -40,8 +42,8 @@ function names(walls) {
 
 /* Who sees these walls change, said only of what is true: everyone in the
  * house sees a wall a Player shows change, and nobody sees one no Player shows
- * (the question must not promise it of a wall with no Player at all). Shared with `core/selection.js`, so a selection hung on a
- * wall says it in the same words.
+ * (the question must not promise it of a wall with no Player at all). Shared with
+ * `core/selection.js`, so a selection hung on a wall says it in the same words.
  *
  * **A wall waiting for its Player is neither** (`waiting_for`, the server's):
  * a Player is chosen for it, so its display state is not
@@ -71,17 +73,17 @@ export function whoSees(walls) {
  * Returns whether it hung, so a caller can tell a declined question from a
  * completed one without inferring it from the screen not having changed.
  *
- * Unlike a theme's *Hang…*, it hangs even what is hanging already: that is how
+ * Unlike a theme's *Hang on…*, it hangs even what is hanging already: that is how
  * Walls republishes a wall's feed (the picker lists the theme showing too). */
 export function hangTheme({ control, themeId, themeName, wall, then }) {
   return hangOnWalls({ control, themeId, themeName, hangOn: [wall], takeDownFrom: [], then });
 }
 
-/* *Hang…* on a theme's page: the walls ticked where it should hang, as one
- * change asked once (ruling 9 of 2026-10-27, in place of a button per wall and
- * *Take down*). `hangOn` are the walls newly ticked and `takeDownFrom` those
+/* Put a theme up on some walls and take it down from others, as one change asked
+ * once: a theme's *Hang on…*, whose ticks are the walls it should hang on (ruling 9 of
+ * 2026-10-27). `hangOn` are the walls newly ticked and `takeDownFrom` those
  * unticked; a wall left as it was is in neither and is sent nothing, so a
- * theme already hanging is never re-hung from here (that republish is Walls').
+ * theme already hanging is never re-hung from there (that republish is Walls').
  *
  * **One question naming every wall it changes**, for the module's reason: the
  * act changes what other people in the house see, so each wall is named, with
