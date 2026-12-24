@@ -9,12 +9,30 @@ import pytest
 
 from arrt.library.registry import CommonsFile, RegistryUnavailable
 from arrt.library.registry import pictures as pictures_module
-from arrt.library.registry.pictures import MAX_BYTES, CommonsPictures
+from arrt.library.registry.pictures import MAX_BYTES, CommonsPictures, is_file
 
 NIGHT = CommonsFile("https://commons.wikimedia.org/wiki/Special:FilePath/Starry%20Night.jpg")
 INSIDE = "https://commons.wikimedia.org/w/index.php?title=Special:Redirect/file/Starry_Night.jpg&width=330"
 DRAWN = "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ea/Starry_Night.jpg/330px-Starry_Night.jpg?utm_source=commons"
 PICTURE = b"\xff\xd8 the bytes of a picture"
+
+
+@pytest.mark.parametrize(
+    ("address", "is_it"),
+    [
+        pytest.param(
+            "https://upload.wikimedia.org/wikipedia/commons/e/ea/Starry_Night.jpg", True, id="the file, with underscores"
+        ),
+        pytest.param("https://upload.wikimedia.org/wikipedia/commons/e/ea/Starry%20Night.jpg", True, id="the file, with spaces"),
+        pytest.param(
+            "https://upload.wikimedia.org/wikipedia/commons/e/ea/Starry_Night_%28detail%29.jpg", False, id="another file"
+        ),
+        pytest.param("https://upload.wikimedia.org/wikipedia/commons/thumb/e/ea/Starry_Night.jpg", False, id="a drawn copy"),
+        pytest.param("https://museum.example/images/Starry_Night.jpg", False, id="a museum's file of the same name"),
+    ],
+)
+def test_which_address_is_the_file_itself(address, is_it):
+    assert is_file(address, NIGHT) is is_it
 
 
 def _to(address: str) -> httpx.Response:

@@ -79,6 +79,9 @@ _EXPECTED_SCHEMA = {
         "decided_at",
         "keep",
         "not_kept_because",
+        "not_asked_of",
+        "search_due_at",
+        "times_asked_again",
     },
     "candidate_images": {
         "id",

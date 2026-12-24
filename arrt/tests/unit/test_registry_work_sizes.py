@@ -8,6 +8,7 @@ rows are the cases here, with the values Wikidata gave on 2026-10-05.
 
 import pytest
 
+from arrt.library.forms import WorkForm
 from arrt.library.registry import RegistryImageSize
 from arrt.library.registry.sizes import plausible_size
 
@@ -33,6 +34,17 @@ def test_a_size_that_agrees_with_its_picture_stands(height, width, picture):
 def test_a_size_whose_shape_disagrees_with_its_picture_is_unknown():
     """Corpus row 33, *Whaam!*: Wikidata gives it 406.4 tall and 272 wide; its picture is 2.35 : 1 the other way."""
     assert plausible_size(406.4, 272.0, _picture(3648, 2406)) == (None, None)
+
+
+def test_the_shape_of_an_object_s_photograph_does_not_doubt_its_size():
+    """It is taken from one side, on whatever ground it stands on; the bounds on what a work can measure still hold."""
+    picture = _picture(6000, 4000)
+
+    assert plausible_size(180.0, 98.0, picture, form=WorkForm.OBJECT) == (180.0, 98.0)
+    assert plausible_size(2943.0, 14.0, picture, form=WorkForm.OBJECT) == (None, None)
+    assert plausible_size(180.0, 14000.0, picture, form=WorkForm.OBJECT) == (None, None)
+    for flat in (WorkForm.PICTURE, WorkForm.UNSAID):
+        assert plausible_size(180.0, 98.0, picture, form=flat) == (None, None)
 
 
 def test_a_mis_scaled_size_is_unknown_with_or_without_a_picture():

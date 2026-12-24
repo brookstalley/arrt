@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from arrt.library.registry import CommonsFile, RegistryWork
 from arrt.library.services import selection
 from arrt.library.services.catalogue import CatalogueService
 from arrt.library.services.discovery import DiscoveryService, WantedWork
@@ -43,7 +44,7 @@ from arrt.library.services.previews import (
 )
 from arrt.library.services.quality import Fit, QualityProfile
 from arrt.library.services.registry_works import RegistryWorkService
-from arrt.persistence.discovery_records import CandidateImage, CandidateWork, DiscoveryRun
+from arrt.persistence.discovery_records import CandidateImage, CandidateWork, DiscoveryRun, NotKept
 from arrt.services.errors import ServiceError
 
 #: The most one review listing will return, and **the bound is the pictures, not
@@ -242,6 +243,10 @@ class CandidateView:
     #: whichever knows (`ReviewService._made`); None where nothing here does.
     date_created: str | None = None
     medium: str | None = None
+    #: The picture the registry names for the work, which is the one a person who
+    #: chose it was looking at, while its answer is kept. **Never a copy of the work
+    #: anybody can accept**: it is what to show of a work no scan was found of.
+    registry_image: CommonsFile | None = None
 
     @property
     def shown_is_on_offer(self) -> bool:
@@ -443,7 +448,7 @@ class ReviewService:
         """
         views = []
         for entry in self._discovery.list_wanted():
-            shown = self._shown(self._discovery.list_candidate_images(entry.work.id))
+            shown = self._shown(entry.work, self._discovery.list_candidate_images(entry.work.id))
             views.append(
                 WantedView(wanted=entry, shown=None if shown is None else self._instance(shown, entry.work, pictures=pictures))
             )
@@ -524,9 +529,10 @@ class ReviewService:
 
     def _view(self, work: CandidateWork, *, pictures: bool) -> CandidateView:
         images = self._discovery.list_candidate_images(work.id)
-        chosen = self._shown(images)
+        chosen = self._shown(work, images)
         held_id = self._discovery.held_artwork_id(work)
-        date, medium = self._made(work, chosen, held_id)
+        known = None if work.wikidata_qid is None else self._registry_works.kept(work.wikidata_qid)
+        date, medium = self._made(chosen, known, held_id)
         return CandidateView(
             work=work,
             shown=None if chosen is None else self._instance(chosen, work, pictures=pictures),
@@ -535,9 +541,12 @@ class ReviewService:
             held_artwork_id=held_id,
             date_created=date,
             medium=medium,
+            registry_image=None if known is None else known.image,
         )
 
-    def _made(self, work: CandidateWork, shown: CandidateImage | None, held_id: str | None) -> tuple[str | None, str | None]:
+    def _made(
+        self, shown: CandidateImage | None, known: RegistryWork | None, held_id: str | None
+    ) -> tuple[str | None, str | None]:
         """When the work was made and of what: the pictured scan's own record first, then the registry, then the held one.
 
         Read from what is here already: the record a search read with the scan,
@@ -547,7 +556,6 @@ class ReviewService:
         """
         facts = None if shown is None else shown.facts
         date, medium = (None, None) if facts is None else (facts.date, facts.medium)
-        known = None if work.wikidata_qid is None else self._registry_works.kept(work.wikidata_qid)
         if known is not None:
             words = ", ".join(known.media)
             date = date or _year(known.year)
@@ -557,13 +565,20 @@ class ReviewService:
             date, medium = date or held.date_created, medium or held.medium
         return date, medium
 
-    def _shown(self, images: Sequence[CandidateImage]) -> CandidateImage | None:
-        """The instance whose picture stands for a work: the selected one, else the best surviving one."""
+    def _shown(self, work: CandidateWork, images: Sequence[CandidateImage]) -> CandidateImage | None:
+        """The instance whose picture stands for a work: the selected one, else the best surviving one.
+
+        **A work whose best copy is too small is shown by that copy** (`NotKept.BELOW_MINIMUM`),
+        though a search may have put a larger scan of something else on offer: the card
+        says that the best copy is small, and this is the one it speaks of.
+        """
         # Asked of `is_selected` rather than taken from position zero: the store
         # sorts the selected instance first, but a work with no selection would
         # then be represented by whichever instance happened to sort next —
         # including one the curator had already rejected.
         chosen = next((image for image in images if image.is_selected), None)
+        if work.not_kept_because is NotKept.BELOW_MINIMUM and not (chosen is not None and chosen.selected_by_person):
+            chosen = self._discovery.small_copy(work, images) or chosen
         # Falling back through `selection.surviving` rather than a local sort, so
         # this picture is the one `best` would choose if the minimum were lifted. A
         # second ordering here is how a curator's card and the automatic choice

@@ -16,6 +16,7 @@ from fakes import FakeCommons, FakeEncyclopedia, FakeFinder, FakeRegistry, a_ros
 
 from arrt.library.discovery.pool import ImageSourcePool
 from arrt.library.events import WorkChange
+from arrt.library.forms import WorkForm
 from arrt.library.registry import CommonsFile, RegistryImageSize, RegistryPersonFacts, RegistryText, RegistryWorkFacts
 from arrt.library.registry.wikipedia import ArticleOpening
 from arrt.library.services.fact_sweep import (
@@ -693,8 +694,9 @@ class TestTheRegistrysSize:
     def recorded(self, registry):
         """The registry's size of *The Elephants*, and how large the picture it names is."""
 
-        def _recorded(height_cm, width_cm, *, picture=None):
-            facts = replace(REGISTRY_SAYS, height_cm=height_cm, width_cm=width_cm, image=self.PICTURE if picture else None)
+        def _recorded(height_cm, width_cm, *, picture=None, form=WorkForm.UNSAID):
+            image = self.PICTURE if picture else None
+            facts = replace(REGISTRY_SAYS, height_cm=height_cm, width_cm=width_cm, image=image, form=form)
             registry.facts_of_works[ELEPHANTS] = facts
             if picture is not None:
                 registry.image_sizes[self.PICTURE] = RegistryImageSize(*picture)
@@ -726,6 +728,24 @@ class TestTheRegistrysSize:
         sweep.run()
 
         assert label(work)[2] == "49 × 60 cm"
+
+    def test_a_sculpture_s_photograph_does_not_doubt_its_size(self, sweep, hold, recorded, label):
+        """*The Thinker*, photographed with the garden it stands in: a true size, on a picture of another shape."""
+        recorded(180.0, 98.0, picture=(6000, 4000), form=WorkForm.OBJECT)
+        work = hold(url=None)
+
+        sweep.run()
+
+        assert label(work)[2] == "180 × 98 cm"
+
+    def test_a_sculpture_s_size_still_has_to_be_one_a_work_can_have(self, sweep, hold, recorded, label):
+        """*Tête Dada* is 29.43 cm tall, entered a hundredfold."""
+        recorded(2943.0, 14.0, picture=(1044, 2180), form=WorkForm.OBJECT)
+        work = hold(url=None)
+
+        sweep.run()
+
+        assert label(work)[2] is None
 
     def test_while_commons_cannot_say_how_large_the_picture_is_the_label_waits(self, sweep, hold, recorded, registry, label):
         recorded(60.0, 49.0, picture=(6000, 4900))

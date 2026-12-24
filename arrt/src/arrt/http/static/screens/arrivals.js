@@ -239,6 +239,8 @@ function drawOne(generation, reading, first) {
   const keep = button({ class: "action", "aria-keyshortcuts": "K" }, once(() => judge("keep")));
   const pass = button({ class: "action quiet", text: "Pass", "aria-keyshortcuts": "P" }, once(() => judge("pass")));
   const closely = button({ class: "action quiet", text: "Look closely" }, () => lookClosely());
+  // Whether the picture up now can be opened (`mayLook`), on the button or on ⋯.
+  let opens = false;
   const before = button({ class: "arrivals-way", "aria-keyshortcuts": "ArrowLeft" }, () => turn(-1));
   const after = button({ class: "arrivals-way", "aria-keyshortcuts": "ArrowRight" }, () => turn(1));
   before.append(el("span", { "aria-hidden": true, text: "←" }), " Previous");
@@ -282,12 +284,11 @@ function drawOne(generation, reading, first) {
         ]),
       ),
     );
-    keep.textContent = !card.instances_surviving ? "Want it" : heldId ? "Keep it too" : "Keep";
-    keep.setAttribute("aria-label", !card.instances_surviving ? `Want it, when a scan is found: ${title}` : heldId ? `Keep it too: ${title}` : `Keep ${title}`);
+    keep.textContent = !card.instances_surviving ? "Add to Wanted" : heldId ? "Keep it too" : "Keep";
+    keep.setAttribute("aria-label", !card.instances_surviving ? `Add ${title} to Wanted` : heldId ? `Keep it too: ${title}` : `Keep ${title}`);
     pass.setAttribute("aria-label", `Pass on ${title}`);
-    closely.hidden = !copiesOf(asWork(card, scan));
+    mayLook(copiesOf(asWork(card, scan)));
     drawAbout();
-    drawMore();
     drawJoins();
     hangScan(eases);
     if (card.instances_surviving > 1) drawScans(arrival);
@@ -313,7 +314,7 @@ function drawOne(generation, reading, first) {
       image.addEventListener("error", () => {
         next.classList.remove("picture-opens");
         next.removeEventListener("click", lookClosely);
-        if (frame === next) closely.hidden = true;
+        if (frame === next) mayLook(null);
       });
     }
     if (eases) next.classList.add("arrival-comes");
@@ -321,10 +322,21 @@ function drawOne(generation, reading, first) {
     frame = next;
   }
 
+  /* Whether there is a picture to look closely at. With no scan it is not one to judge, and
+   * looking is among the quieter acts, on ⋯. */
+  function mayLook(copies) {
+    opens = Boolean(copies);
+    closely.hidden = !opens || !now.card.instances_surviving;
+    drawMore();
+  }
+
   function drawAbout() {
     const whose = scan ? [museumName(scan.provider), pixelSize(scan.width, scan.height)].filter(Boolean).join(", ") : "";
-    about.textContent = scan && scan.shows_picture === false ? `${whose}. ${ANOTHER_PICTURE}.` : whose;
-    about.hidden = !scan;
+    const wikidatas = now.card.work.not_kept_because === "not_asked" ? "No copy yet. This is the picture Wikidata shows of it." : "This is the picture Wikidata shows of it.";
+    // Said of this one only where it is not said above of them all.
+    const another = scan && scan.shows_picture === false && !doubtsOf(now.card).some(({ kind }) => kind === "another_picture");
+    about.textContent = another ? `${whose}. ${ANOTHER_PICTURE}.` : whose || wikidatas;
+    about.hidden = !scan && !copiesOf(asWork(now.card, null));
   }
 
   /* Where a kept one goes, only when that is not where everything goes. */
@@ -353,7 +365,8 @@ function drawOne(generation, reading, first) {
     const lit = keysOn();
     const key = (name, does) => el("span", {}, [el("kbd", { text: name }), ` ${does}`]);
     keyLine.hidden = !lit;
-    fill(keyLine, key("K", keep.textContent.toLowerCase()), key("P", "pass"), key("← →", "look at another"), now && now.card.instances_surviving > 1 ? key(`1–${Math.min(now.card.instances_surviving, 9)}`, "scans") : null, held.length ? key("U", "undo") : null);
+    const keeps = keep.textContent;
+    fill(keyLine, key("K", keeps.charAt(0).toLowerCase() + keeps.slice(1)), key("P", "pass"), key("← →", "look at another"), now && now.card.instances_surviving > 1 ? key(`1–${Math.min(now.card.instances_surviving, 9)}`, "scans") : null, held.length ? key("U", "undo") : null);
   }
 
   function drawMore() {
@@ -364,6 +377,7 @@ function drawOne(generation, reading, first) {
       actionMenu({
         label: "More acts on this picture",
         items: [
+          opens && closely.hidden ? { label: "Look closely", act: lookClosely } : null,
           { label: "How it was found…", act: () => howFound(now, scan) },
           { label: "Pass, and say why…", act: () => passSayingWhy() },
           card.instances_surviving ? { label: "Turn this scan down…", act: turnScanDown } : null,
@@ -406,7 +420,7 @@ function drawOne(generation, reading, first) {
     now.showing = next;
     if (strip) strip.show(next);
     drawAbout();
-    closely.hidden = !copiesOf(asWork(now.card, scan));
+    mayLook(copiesOf(asWork(now.card, scan)));
     hangScan(false);
     said.say(`Showing the scan from ${museumName(next.provider)}, ${sizeWords(next, now.scans)}.`);
   }
@@ -477,9 +491,9 @@ function drawOne(generation, reading, first) {
   }
 
   function lookClosely() {
-    if (closely.hidden) return;
+    if (!opens) return;
     if (now.scans && now.scans.length > 1) comparing(closely);
-    else look([asWork(now.card, scan)], 0, { trigger: closely });
+    else look([asWork(now.card, scan)], 0, { trigger: closely.hidden ? more.querySelector("button") : closely });
   }
 
   function comparing(trigger) {

@@ -73,7 +73,10 @@ from arrt.library.sources.reading import Reader
 #: label text for it. A plugin
 #: written for 1.10 gives none, and a work accepted on its image has its facts
 #: from Wikidata alone, as before.
-API_VERSION: Final[tuple[int, int]] = (1, 11)
+#: 1.12 added `ImageSearchFailure.retry_after`, a defaulted keyword: how long the museum
+#: asked to be left alone, which `retry_after` reads off its `Retry-After`. A plugin
+#: written for 1.11 says nothing of it, and is asked again after Arrt's own wait.
+API_VERSION: Final[tuple[int, int]] = (1, 12)
 
 
 @dataclass(frozen=True, slots=True)

@@ -23,7 +23,8 @@ photograph of the room cannot be laid over it at all.
 work can have (`registry/sizes.py`). A flat work's scan has the work's shape. Where the
 picture the page showed has not, either that is a detail or a photograph of something
 else, or the size is wrong. Nothing here can say which, so **neither is believed**: no scan
-is compared with the one or doubted by the other, and all of them wait for a person.
+is compared with the one or doubted by the other, and all of them wait for a person. Nor
+is the size believed while a picture is named that could not be fetched to check it by.
 
 **Every answer says what settled it** (`Why`), so that a scan turned away by a wrong size
 can be told from one that fell just short of being alike.
@@ -215,10 +216,13 @@ def pictured(
 ) -> Pictured:
     """The work as a reference: its picture and its recorded shape, or neither where the two disagree.
 
-    `without` is why there is no `glance`, where there is none.
+    `without` is why there is no `glance`, where there is none. A picture that is named and
+    could not be had leaves the size unbelieved too: it is the picture that would show the
+    size to be another's, or its sides to be swapped.
     """
     height, width = (None, None) if in_the_round else plausible_size(height_cm, width_cm, None)
-    if height is None or width is None:
+    unchecked = glance is None and without is not Why.NO_PICTURE
+    if height is None or width is None or unchecked:
         return Pictured(glance=glance, shape=None, in_the_round=in_the_round, without=without)
     if glance is not None and None in plausible_size(height, width, RegistryImageSize(width=glance.width, height=glance.height)):
         return Pictured(glance=None, shape=None, in_the_round=False, without=Why.SIZE_AT_ODDS)

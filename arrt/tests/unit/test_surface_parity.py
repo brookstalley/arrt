@@ -207,8 +207,8 @@ def test_the_candidate_work_projections_agree_but_for_the_named_fields():
     Three of the four are now one function. This holds the fourth, which cannot
     be merged into it: the HTTP surface returns a typed model, not a dict.
     """
-    # Asked to be kept, so the tool says every key it has (the next test is the other case).
-    work = replace(_work(), keep=True)
+    # Asked to be kept, and one museum could not be asked, so the tool says every key it has (the next test is the other case).
+    work = replace(_work(), keep=True, not_asked_of=("commons",), search_due_at=datetime(2026, 12, 24, tzinfo=UTC))
 
     check_parity(
         "CandidateWork",

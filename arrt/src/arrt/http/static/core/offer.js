@@ -94,14 +94,14 @@ export async function offerOf(detail, { changed = () => {}, focusKey = null, oth
   return { node, wall: best, tell: onHung };
 }
 
-/* Put the offer where the Keep was pressed: `beside` is its control. Answers the wall it
- * names, or null where nothing was offered. */
-export async function offerBeside(beside, detail) {
-  const offer = await offerOf(detail);
+/* Put the offer where the Keep was pressed: `beside` is its control. Answers the offer, or
+ * null where nothing was offered. `others` is `offerOf`'s. */
+export async function offerBeside(beside, detail, { others = true } = {}) {
+  const offer = await offerOf(detail, { others });
   if (!offer || !beside.isConnected) return null;
   if (standing && standing.node.isConnected && !engaged(standing.node)) standing.away();
   const away = hangBeneath(beside, offer.node);
   if (!away) beside.after(offer.node);
   standing = { node: offer.node, away: away || (() => offer.node.remove()) };
-  return offer.wall;
+  return offer;
 }

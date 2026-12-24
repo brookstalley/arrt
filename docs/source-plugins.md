@@ -111,7 +111,7 @@ configured the plugin.
   also load on an older Arrt, and decline when you need it and it is `None`.
 
 `api_major` is the interface major the plugin was written for. Today that is
-`1` (`API_VERSION` is `(1, 11)`). Arrt refuses a plugin written for another major,
+`1` (`API_VERSION` is `(1, 12)`). Arrt refuses a plugin written for another major,
 by name, and loads one written for an older minor, because a minor only adds
 optional capabilities. 1.1 added `ImageQuery.pages`, 1.2 `SourceContext.data_dir`,
 1.3 the IIIF parsers (§ Reading IIIF), 1.4 `SourcePlugin.museum`, 1.5
@@ -119,7 +119,8 @@ optional capabilities. 1.1 added `ImageQuery.pages`, 1.2 `SourceContext.data_dir
 (§ Answers), 1.8 `JpegTiles`, `jpeg_tiles` and a tile locator's `headers` (§ Reading IIIF), 1.9
 `read_preview`, `read_image_size`, `jpeg_size`, `ImageGone`, `IMAGE_HEAD_BYTES`, `check_fetchable` and
 `UrlRefused` (§ A finder), 1.10 `FoundImage.culture`, `FoundImage.from_registry` and `Finder.list_works` (§ A finder),
-1.11 `FoundImage.facts`, `RecordFacts`, `TextCredit`, `maker_life`, `own_size`, `height_by_width` and `one_line` (§ A finder), and 1.7
+1.11 `FoundImage.facts`, `RecordFacts`, `TextCredit`, `maker_life`, `own_size`, `height_by_width` and `one_line` (§ A finder), 1.12
+`ImageSearchFailure`'s `retry_after` keyword and the function `retry_after` (§ Answers), and 1.7
 `SourceContext.transport` and `SourcePlugin.tells`: build
 every `httpx.Client` you ask your holder with on `context.transport`, and the
 host tells Heresay what your `tells` label marks (a `TellFetch` for a GET of one
@@ -307,6 +308,14 @@ to ask: the run counts the source as having answered, holding nothing, so a
 work only it might have held is settled rather than searched again for ever,
 and acquisition records the source's fetch as `link_gone` and asks no more
 until the work's Wikidata item changes or someone presses Retry.
+
+**Could not be asked, and for how long** (1.12). Where the holder says when it may be
+asked again, a finder passes that on: `raise ImageSearchFailure("rate limited",
+retry_after=retry_after(response.headers.get("retry-after")))`. The function
+`retry_after` reads both forms of the header, seconds and a date, and answers `None`
+for anything else, which is the keyword's default. A work somebody pressed *Keep* on is
+searched for again by itself a few times, never sooner than that, and its page says when.
+A plugin that uses either declares `api_minor=12`.
 
 `LinkGone` is a subclass of `ImageSearchFailure`, so the change is one word
 where you raise for a dead link today, and your own `except

@@ -35,12 +35,14 @@ import logging
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Final
 
 from arrt.library.discovery.dedup import clean_name, work_dedup_key
 from arrt.library.discovery.phase_two import CONFIDENT
+from arrt.library.registry import CommonsFile
+from arrt.library.registry.pictures import is_file
 from arrt.library.services import attribution, selection
 from arrt.library.services.catalogue import CatalogueService, machine_now, new_id
 from arrt.library.services.quality import Fit, QualityProfile
@@ -68,14 +70,23 @@ from arrt.services.store import store_write
 
 log = logging.getLogger(__name__)
 
-#: What a work asked to be kept is left waiting for when no scan of it was
-#: chosen, by which kind of nothing the search came back with. A result refused
+#: What a work asked to be kept is left waiting for when no scan of it is on
+#: record to choose, by which kind of nothing the search came back with. A result refused
 #: because its record names another work is this work not being found.
 _NOTHING_CHOSEN: Final[Mapping[UnresolvedReason | None, NotKept]] = {
-    UnresolvedReason.BELOW_FLOOR: NotKept.BELOW_MINIMUM,
     UnresolvedReason.SIZE_UNKNOWN: NotKept.SIZE_UNKNOWN,
     UnresolvedReason.ALL_REJECTED: NotKept.TURNED_DOWN,
 }
+
+#: How long after each search of a kept work that a museum could not be asked about the
+#: server searches again by itself, and so how many times it does. Ten minutes is how long
+#: a look leaves such a museum too (`UNREACHABLE_KEPT_FOR`); an outage longer than that is
+#: an evening's, and after the last it is for the person to ask.
+ASKED_AGAIN_AFTER: Final[tuple[timedelta, ...]] = (timedelta(minutes=10), timedelta(hours=1), timedelta(hours=6))
+
+#: The longest wait a museum can ask for and still be asked again by itself. Past it a
+#: page would be promising a day, and *Try again* is there.
+LONGEST_PROMISE: Final[timedelta] = timedelta(hours=12)
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,6 +207,7 @@ class DiscoveryService:
         profile: QualityProfile | None = None,
         *,
         precedence: selection.Precedence | None = None,
+        named_picture: Callable[[str], CommonsFile | None] = lambda _qid: None,
         now: Callable[[], datetime] = machine_now,
         mint_id: Callable[[], str] = new_id,
     ) -> None:
@@ -216,6 +228,9 @@ class DiscoveryService:
         #: The image sources' preference order, so a level tie between two
         #: sources is settled here as phase 2 settled it. None with no sources.
         self.precedence = precedence
+        #: The picture the registry names for an item, which is the one a page showed
+        #: when *Keep* was pressed, from what is kept of its answer: asks nothing.
+        self._named_picture = named_picture
 
     def get_run(self, run_id: str) -> DiscoveryRun:
         """Return one run, or refuse if there is no such id."""
@@ -611,6 +626,17 @@ class DiscoveryService:
             if all(run.status.is_terminal and run.status is not RunStatus.CANCELLED for run in searches):
                 owed.setdefault(work.discovery_run_id, []).append(work.id)
         return owed
+
+    def kept_works_due(self) -> Mapping[str, Sequence[str]]:
+        """Of those (`kept_works_unsettled`), the ones whose next search by itself is due now, by the same Get."""
+        now = self._now()
+        due: dict[str, list[str]] = {}
+        for run_id, work_ids in self.kept_works_unsettled().items():
+            for work_id in work_ids:
+                at = self.get_candidate_work(work_id).asked_again_at
+                if at is not None and at <= now:
+                    due.setdefault(run_id, []).append(work_id)
+        return due
 
     def covered_works(self, resolve_run_id: str) -> Sequence[CandidateWork]:
         """Which works a resolve run is re-searching — its scope, not its provenance."""
@@ -1052,7 +1078,7 @@ class DiscoveryService:
                 if on_offer is None or not (on_offer.selected_by_person or on_offer.shows_picture):
                     best = selection.best(held, profile=self._profile, precedence=self.precedence)
                     on_offer = best if best is not None and best.shows_picture else on_offer
-                because = self._not_kept_because(asked, on_offer)
+                because = self._not_kept_because(asked, on_offer, held)
                 self._log_settled(asked, because)
                 if because is None:
                     if on_offer is not None and not on_offer.is_selected:
@@ -1062,18 +1088,63 @@ class DiscoveryService:
             store_write(self._store.update_candidate_work, asked)
         return asked
 
-    def keep_not_asked(self, candidate_work_id: str) -> None:
-        """Record that no source could be asked about a work the curator asked to keep.
+    def keep_not_asked(
+        self, candidate_work_id: str, *, sources: Sequence[str] = (), retry_after: timedelta | None = None
+    ) -> None:
+        """Record that some source could not be asked about a work the curator asked to keep, and what is told of it.
 
-        Nothing else is written, and nothing at all for any other work: being
-        unable to ask says nothing about a work, so it stays unsettled and is
-        asked again. A work that was promised is the exception, because its
-        curator was told it would be there.
+        Nothing at all is written for any other work: being unable to ask says
+        nothing about a work, so it stays unsettled and is asked again. A work
+        that was promised is the exception, because its curator was told it would
+        be there. It stays unsettled too, and they are told that these `sources`
+        could not be asked.
+
+        **It is searched for again by itself** at the time recorded here, a few times
+        (`ASKED_AGAIN_AFTER`), and never sooner than `retry_after`, the longest any
+        of them asked to be left alone. With no source to name there is nobody to
+        ask again, and nothing is promised.
         """
         with self._store.transaction():
             work = self.get_candidate_work(candidate_work_id)
-            if work.keep and not work.verdict.is_terminal and work.resolution_status is ResolutionStatus.PENDING:
-                store_write(self._store.update_candidate_work, replace(work, not_kept_because=NotKept.NOT_ASKED))
+            if not work.keep or work.verdict.is_terminal or work.resolution_status is not ResolutionStatus.PENDING:
+                return
+            told = replace(
+                work,
+                not_kept_because=NotKept.NOT_ASKED,
+                not_asked_of=tuple(sources),
+                search_due_at=self._next_search(work, retry_after) if sources else None,
+            )
+            store_write(self._store.update_candidate_work, told)
+        log.info(
+            "a museum could not be asked about a work asked to be kept",
+            extra={
+                "event": "keep.not_asked",
+                "work_title": work.proposed_title,
+                "sources": list(sources),
+                "asked_again_at": None if told.asked_again_at is None else told.asked_again_at.isoformat(),
+                "times_asked_again": told.times_asked_again,
+            },
+        )
+
+    def _next_search(self, work: CandidateWork, retry_after: timedelta | None) -> datetime | None:
+        """When a work is searched for again by itself, or None where it has been as often as it will be."""
+        if work.times_asked_again >= len(ASKED_AGAIN_AFTER):
+            return None
+        wait = max(ASKED_AGAIN_AFTER[work.times_asked_again], retry_after or timedelta(0))
+        return self._now() + wait if wait <= LONGEST_PROMISE else None
+
+    def keep_searched_again(self, candidate_work_ids: Iterable[str], *, by_itself: bool) -> None:
+        """Record that a new search of these works has begun, so no page goes on promising the one before it.
+
+        `by_itself` counts it against the few the server makes. A person asking again is
+        a new wish, and the count begins again.
+        """
+        with self._store.transaction():
+            for work_id in candidate_work_ids:
+                work = self.get_candidate_work(work_id)
+                tried = work.times_asked_again + 1 if by_itself else 0
+                if work.keep and (work.search_due_at, work.times_asked_again) != (None, tried):
+                    store_write(self._store.update_candidate_work, replace(work, search_due_at=None, times_asked_again=tried))
 
     # -- reads and writes: image instances ------------------------------------
 
@@ -1458,10 +1529,13 @@ class DiscoveryService:
                 # found, which is what makes a dead end visible rather than a
                 # silent no-op.
                 verdict=Verdict.PENDING if chosen is not None else work.verdict,
+                not_asked_of=(),
+                search_due_at=None,
+                times_asked_again=0,
             )
             if work.keep:
                 turned_down = theirs is None and any(image.rejected_at is not None for image in held)
-                because = NotKept.TURNED_DOWN if turned_down else self._not_kept_because(settled, chosen)
+                because = NotKept.TURNED_DOWN if turned_down else self._not_kept_because(settled, chosen, held)
                 self._log_settled(work, because)
                 if because is None:
                     kept = self._accepted(settled, at=at).work
@@ -1502,7 +1576,9 @@ class DiscoveryService:
             extra={"event": "keep.settled", "work_title": work.proposed_title, "not_kept_because": because},
         )
 
-    def _not_kept_because(self, work: CandidateWork, chosen: CandidateImage | None) -> NotKept | None:
+    def _not_kept_because(
+        self, work: CandidateWork, chosen: CandidateImage | None, held: Sequence[CandidateImage]
+    ) -> NotKept | None:
         """Why a work asked to be kept may not be accepted on this scan without its curator, or None to accept it.
 
         **Nothing is asked of a scan the curator chose**: they looked, and what follows
@@ -1517,15 +1593,53 @@ class DiscoveryService:
         that does not means none large enough does. A scan nobody could compare
         waits too: not knowing is not a match.
 
+        **Where the best scan that shows the picture is only too small, that is the
+        reason** (`small_copy`), whatever larger thing was found that is not it: the
+        curator can see that scan and take it. Of small scans none of which is known
+        to show the picture, it is that which is said, and not their size.
+
         A work the catalogue already holds waits as well, whatever the scan and
         whoever chose it: a curator may accept a second copy knowingly, and nothing
         else may.
         """
         if self._already_held(work):
             return NotKept.ALREADY_HELD
-        if chosen is None:
-            return _NOTHING_CHOSEN.get(work.unresolved_reason, NotKept.NOT_FOUND)
-        return None if chosen.selected_by_person else self._doubt_about(chosen)
+        if chosen is not None and chosen.selected_by_person:
+            return None
+        if self.small_copy(work, held) is not None:
+            return NotKept.BELOW_MINIMUM
+        if chosen is not None:
+            return self._doubt_about(chosen)
+        best = next(iter(selection.surviving(held, precedence=self.precedence)), None)
+        if best is not None:
+            return NotKept.NOT_COMPARED if best.shows_picture is None else NotKept.ANOTHER_PICTURE
+        return _NOTHING_CHOSEN.get(work.unresolved_reason, NotKept.NOT_FOUND)
+
+    def small_copy(self, work: CandidateWork, held: Sequence[CandidateImage]) -> CandidateImage | None:
+        """The best copy of the picture pressed, where that is one below the minimum, or None.
+
+        A larger scan that nobody could compare may be the picture, so with one of those the
+        small one is not known to be the best there is.
+        """
+        surviving = selection.surviving(held, precedence=self.precedence)
+        if any(image.shows_picture is not False and not self._below_minimum(image) for image in surviving):
+            return None
+        return next(
+            (image for image in surviving if self.shows_what_was_pressed(work, url=image.url, shows_picture=image.shows_picture)),
+            None,
+        )
+
+    def shows_what_was_pressed(self, work: CandidateWork, *, url: str, shows_picture: bool | None) -> bool:
+        """Whether the scan at `url` is a copy of the picture on the work's page, for somebody who can look at it.
+
+        **The very file the page showed is one** though nothing could be compared, as where
+        the recorded size is another's: whether it shows the whole of the work is then not
+        known, so it is never taken unseen, and the person has seen it.
+        """
+        if shows_picture is not None:
+            return shows_picture
+        named = None if work.wikidata_qid is None else self._named_picture(work.wikidata_qid)
+        return named is not None and is_file(url, named)
 
     def _doubt_about(self, chosen: CandidateImage) -> NotKept | None:
         """Why the scan chosen is not one to take unseen, or None where it is."""
@@ -1533,13 +1647,11 @@ class DiscoveryService:
             return NotKept.DOUBTFUL_MATCH
         if chosen.estimated_width is None or chosen.estimated_height is None:
             return NotKept.SIZE_UNKNOWN
-        if self._below_minimum(chosen):
-            # Reachable only on a scan the curator selected in a release that did not
-            # record that they had (`selected_by_person`): no search waives the minimum.
-            return NotKept.BELOW_MINIMUM
-        if chosen.shows_picture is None:
-            return NotKept.NOT_COMPARED
-        return None if chosen.shows_picture else NotKept.ANOTHER_PICTURE
+        if not chosen.shows_picture:
+            return NotKept.NOT_COMPARED if chosen.shows_picture is None else NotKept.ANOTHER_PICTURE
+        # Reachable only on a scan the curator selected in a release that did not
+        # record that they had (`selected_by_person`): no search waives the minimum.
+        return NotKept.BELOW_MINIMUM if self._below_minimum(chosen) else None
 
     def _already_held(self, work: CandidateWork) -> bool:
         """Whether the catalogue holds this work, as its review card would say."""
@@ -1675,7 +1787,15 @@ class DiscoveryService:
             self._catalogue.fill_work(artwork.id, chosen.facts, sources=[chosen.url], at=at)
             if artist is not None and chosen.confidence >= CONFIDENT:
                 self._catalogue.fill_artist(artist.id, chosen.facts, at=at)
-        accepted = replace(work, verdict=Verdict.ACCEPTED, artwork_id=artwork.id, decided_at=at, not_kept_because=None)
+        accepted = replace(
+            work,
+            verdict=Verdict.ACCEPTED,
+            artwork_id=artwork.id,
+            decided_at=at,
+            not_kept_because=None,
+            not_asked_of=(),
+            search_due_at=None,
+        )
         store_write(self._store.update_candidate_work, accepted)
         return VerdictOutcome(
             work=accepted,

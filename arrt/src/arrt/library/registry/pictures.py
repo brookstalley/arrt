@@ -38,8 +38,11 @@ _MAX_REDIRECTS: Final[int] = 3
 
 _FILE_PATH: Final[str] = "https://commons.wikimedia.org/wiki/Special:FilePath/"
 
+#: Where Commons serves a file as it was given.
+_FILE_HOST: Final[str] = "upload.wikimedia.org"
+
 #: Commons itself, and the two hosts that serve its files and their drawn copies.
-_HOSTS: Final[frozenset[str]] = frozenset({"commons.wikimedia.org", "upload.wikimedia.org", "thumb.wikimedia.org"})
+_HOSTS: Final[frozenset[str]] = frozenset({"commons.wikimedia.org", _FILE_HOST, "thumb.wikimedia.org"})
 
 #: What a drawn copy is served as. A file narrower than the copy comes as it is.
 _PICTURE_TYPES: Final[frozenset[str]] = RASTER_TYPES | {"image/gif"}
@@ -48,6 +51,17 @@ _PICTURE_TYPES: Final[frozenset[str]] = RASTER_TYPES | {"image/gif"}
 def small_copy_address(image: CommonsFile) -> str:
     """Where the small copy of this file is asked for, which is also what it is kept under."""
     return str(httpx.URL(image).copy_with(params={"width": str(SMALL_WIDTH)}))
+
+
+def is_file(address: str, image: CommonsFile) -> bool:
+    """Whether `address` is where Commons serves this very file, whole, and not a copy it draws of it."""
+    served = httpx.URL(address)
+    return served.host == _FILE_HOST and "/thumb/" not in served.path and _named(served) == _named(httpx.URL(image))
+
+
+def _named(address: httpx.URL) -> str:
+    """The file's name at the end of an address, which one writes with spaces and another with underscores."""
+    return address.path.rpartition("/")[2].replace("_", " ")
 
 
 class SmallPictures(Protocol):

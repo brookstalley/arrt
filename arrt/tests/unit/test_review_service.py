@@ -15,12 +15,15 @@ from fakes import FakeRegistry
 from PIL import Image
 from registry_scenes import a_proposal
 
-from arrt.library.registry import RegistryWork
+from arrt.http.routes.shapes import candidate_card_out
+from arrt.library.registry import CommonsFile, RegistryWork
 from arrt.library.services.previews import INLINE_MAX_EDGE_PX, inline_preview
 from arrt.library.services.review import MAX_REVIEW_LIMIT
 from arrt.persistence.discovery_records import RunKind, Verdict
 from arrt.persistence.records import RecordFacts
 from arrt.services.errors import ServiceError
+
+A_LAKE = CommonsFile("https://commons.wikimedia.org/wiki/Special:FilePath/A%20Lake.jpg")
 
 
 def a_picture(width=800, height=600, *, color=(90, 70, 140), fmt="JPEG", mode="RGB") -> bytes:
@@ -344,7 +347,8 @@ class TestWhenAWaitingWorkWasMadeAndOfWhat:
     @pytest.fixture
     def registry(self):
         media = ("oil paint", "canvas")
-        return FakeRegistry(works={"Q7": RegistryWork(qid="Q7", title="A Lake", sitelinks=3, year=1938, media=media)})
+        lake = RegistryWork(qid="Q7", title="A Lake", sitelinks=3, year=1938, media=media, image=A_LAKE)
+        return FakeRegistry(works={"Q7": lake})
 
     def test_the_scan_s_own_record_says(self, services, propose, add_image):
         work = propose("A Lake")
@@ -386,6 +390,18 @@ class TestWhenAWaitingWorkWasMadeAndOfWhat:
         card = services.review.get_work(resolved_work("A Lake").id)
 
         assert (card.date_created, card.medium) == (None, None)
+
+    def test_the_picture_the_registry_names_is_there_for_a_work_with_no_scan(self, services, discovery_store, run, registry):
+        """It is what somebody pressed *Keep* on, and all there is to show of it. Nothing is asked for it."""
+        work = a_proposal(discovery_store, run, "A Lake", "Dalí", qid="Q7", verdict=Verdict.PENDING)
+        assert services.review.get_work(work.id).registry_image is None
+        services.registry_works.known("Q7")
+        registry.failing = True
+
+        card = services.review.get_work(work.id)
+
+        assert (card.shown, card.registry_image) == (None, A_LAKE)
+        assert candidate_card_out(card).registry_image == A_LAKE
 
 
 def test_a_card_for_a_work_already_acquired_names_the_artwork_it_became(services, discovery, resolved_work):

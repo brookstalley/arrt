@@ -10,14 +10,20 @@
  * the Keep stands. After a reload the server is asked which Get is looking for the item
  * (`resume`), so the answer is the same.
  *
+ * **Where the server says when it looks again by itself (`againAt`), it is asked again then**,
+ * and the search it began is followed as the first was: a page that has told somebody *at
+ * about 3:45* shows them at 3:45 what came of it.
+ *
  * `stage` is where it stands:
  * - `looking`: being looked for;
  * - `coming`: theirs, its picture on the way;
  * - `yours`: theirs, with its picture and its mat, so it can be hung;
  * - `bare`: theirs, and its picture could not be fetched;
+ * - `small`: the best copy that shows the picture is too small for a wall. `copy` is that
+ *   copy, which the person may take;
  * - `waiting`: something was found that Arrt is unsure of, and `because` says why;
  * - `unfound`: no museum has a copy;
- * - `unasked`: no copy, and at least one museum could not be asked;
+ * - `unasked`: no copy, and the museums in `unasked` could not be asked;
  * - `stopped`: the search ended before it had an answer;
  * - `declined`, `wanted`: somebody has answered it in New arrivals meanwhile. */
 
@@ -34,8 +40,9 @@ const ASK_SELDOM = 60_000;
 /* How many askings in a row fail before the page says it has lost touch. */
 const LOST_AFTER = 4;
 
-/* Where a Keep has ended, and nothing more is asked. */
-const ENDS = new Set(["yours", "waiting", "unfound", "unasked", "stopped", "declined", "wanted"]);
+/* Where a Keep has ended, and nothing more is asked, unless the server has said that it
+ * looks again by itself. */
+const ENDS = new Set(["yours", "small", "waiting", "unfound", "unasked", "stopped", "declined", "wanted"]);
 
 const keeps = new Map();
 
@@ -50,37 +57,66 @@ export function keepThatBrought(artworkId) {
 }
 
 /* Begin to follow the Keep of an item: `asked` is `{ run_id, work_id }`, the work's own id
- * null until the run has named it. A Keep asked again is followed afresh. */
+ * null until the run has named it, and `artwork_id` too once it is theirs. A Keep asked
+ * again is followed afresh. */
 export function follow(qid, asked) {
+  const keep = begun(qid, asked);
+  heard(keep);
+  return keep;
+}
+
+function begun(qid, asked) {
   const before = keeps.get(qid);
   const keep = {
     qid,
     runId: asked.run_id,
     workId: asked.work_id || null,
-    stage: "looking",
+    stage: asked.artwork_id ? "coming" : "looking",
     because: null,
-    artworkId: null,
+    unasked: [],
+    againAt: null,
+    copy: null,
+    artworkId: asked.artwork_id || null,
     // The work as `/api/works/{id}` answers it, once its picture is here.
     detail: null,
     lost: false,
     // Whether the offer to hang it has been made: it is made once.
-    offered: false,
+    offered: Boolean(asked.offered),
     asking: null,
+    // Whether anybody may be told of it yet (`resume`).
+    known: false,
   };
   if (before) before.asking = null;
   keeps.set(qid, keep);
-  tell(keep);
-  ask(keep);
   return keep;
 }
 
+function heard(keep) {
+  keep.known = true;
+  tell(keep);
+  ask(keep);
+}
+
 /* Follow what the server says was asked for of an item, unless it is followed already.
- * `asked` is its own answer where the caller has it (`GET /api/registry/works/{qid}`);
- * otherwise it is asked here. Answers the Keep, or null where nobody has asked. */
+ * `asked` is its own answer where the caller has it (`GET /api/registry/works/{qid}`), or
+ * the promise of it; otherwise it is asked here. Answers the Keep, or null where nobody has
+ * asked.
+ *
+ * **Nothing is said of it until it is known how it stands**: most ended long ago, and
+ * *Keeping it* for a moment first would be neither true nor worth hearing. */
 export async function resume(qid, asked = undefined) {
   if (keeps.has(qid)) return keeps.get(qid);
-  const answer = asked === undefined ? (await api(`/api/registry/works/${encodeURIComponent(qid)}`)).asked : asked;
-  return keeps.get(qid) || (answer ? follow(qid, answer) : null);
+  const answer = asked === undefined ? (await api(`/api/registry/works/${encodeURIComponent(qid)}`)).asked : await asked;
+  if (keeps.has(qid) || !answer) return keeps.get(qid) || null;
+  const keep = begun(qid, answer);
+  try {
+    await (keep.artworkId ? itsPicture(keep) : itsSearch(keep));
+  } catch (failure) {
+    console.warn(`How a Keep is going could not be read: ${failure.message}`);
+  }
+  // Pressed again meanwhile, it is that one that is followed.
+  if (keeps.get(qid) === keep) heard(keep);
+  return keeps.get(qid);
 }
 
 /* Tell `told(keep)` how the Keep of an item stands, now if there is one and whenever that
@@ -93,7 +129,7 @@ export function watch(qid, node, told) {
   if (!watched.has(qid)) watched.set(qid, new Set());
   watched.get(qid).add({ node, told, nav: state.nav, seen: false });
   const keep = keeps.get(qid);
-  if (keep) told(keep);
+  if (keep && keep.known) told(keep);
 }
 
 /* Whether nobody will see a watcher's node again: it was on the page and is not now, or
@@ -119,17 +155,25 @@ function tell(keep) {
   for (const watcher of watched.get(keep.qid) || []) watcher.told(keep);
 }
 
+/* How long until it is asked after next, in milliseconds. */
+function soon(keep, turn) {
+  if (!ENDS.has(keep.stage)) return turn < PATIENCE ? ASK_AFTER[Math.min(turn, ASK_AFTER.length - 1)] : ASK_SELDOM;
+  // The server looks again when it said it would, or a few minutes after.
+  const left = Date.parse(keep.againAt) - Date.now();
+  return left > 0 ? left : ASK_SELDOM;
+}
+
 /* Ask until it has ended. Never throws: a server that does not answer is asked again. */
 async function ask(keep) {
   const mine = (keep.asking = {});
+  const standing = () => `${keep.stage} ${keep.lost} ${keep.againAt}`;
   let failed = 0;
   let turn = 0;
-  while (!ENDS.has(keep.stage)) {
-    const after = turn < PATIENCE ? ASK_AFTER[Math.min(turn, ASK_AFTER.length - 1)] : ASK_SELDOM;
-    await new Promise((resolve) => setTimeout(resolve, after));
+  while (!ENDS.has(keep.stage) || keep.againAt) {
+    await new Promise((resolve) => setTimeout(resolve, soon(keep, turn)));
     turn += 1;
     if (keep.asking !== mine) return;
-    const was = `${keep.stage} ${keep.lost}`;
+    const was = standing();
     const stage = keep.stage;
     try {
       if (keep.artworkId) await itsPicture(keep);
@@ -144,7 +188,7 @@ async function ask(keep) {
     if (keep.asking !== mine) return;
     // Found: its picture comes within a second or two of that, so it is asked for soon.
     if (keep.stage !== stage) turn = 0;
-    if (`${keep.stage} ${keep.lost}` !== was) tell(keep);
+    if (standing() !== was) tell(keep);
   }
 }
 
@@ -157,17 +201,42 @@ async function itsSearch(keep) {
     if (run.is_terminal) keep.stage = "stopped";
     return;
   }
+  const promised = keep.againAt;
   keep.workId = work.work_id;
   keep.because = work.not_kept_because;
+  keep.unasked = work.not_asked_of;
+  keep.againAt = work.asked_again_at;
   if (work.verdict === "accepted" && work.artwork_id) {
     keep.artworkId = work.artwork_id;
     keep.stage = "coming";
     await itsPicture(keep);
   } else if (work.verdict === "rejected") keep.stage = "declined";
   else if (work.verdict === "wanted") keep.stage = "wanted";
-  else if (work.resolution_status === "pending") {
-    if (run.is_terminal) keep.stage = work.not_kept_because === "not_asked" ? "unasked" : "stopped";
-  } else keep.stage = work.not_kept_because === "not_found" || work.unresolved_reason === "not_held" ? "unfound" : "waiting";
+  // Being looked for: for the first time, or again, when an earlier search has settled it and
+  // no reason is given for a Keep until this one says what it makes of it.
+  else if (!run.is_terminal && (work.resolution_status === "pending" || (work.keep && !work.not_kept_because))) return;
+  // Said to be looked for again, and that is no longer to come: it is being done.
+  else if (work.resolution_status === "pending" && promised && !keep.againAt && (await itsNextSearch(keep))) keep.stage = "looking";
+  else if (work.not_kept_because === "below_minimum") {
+    keep.copy = await itsCopy(keep);
+    keep.stage = keep.copy ? "small" : "waiting";
+  } else if (work.resolution_status === "pending") keep.stage = work.not_kept_because === "not_asked" ? "unasked" : "stopped";
+  else keep.stage = work.not_kept_because === "not_found" || work.unresolved_reason === "not_held" ? "unfound" : "waiting";
+}
+
+/* Go over to the search the server has begun by itself: whether there is one. */
+async function itsNextSearch(keep) {
+  const { asked } = await api(`/api/registry/works/${encodeURIComponent(keep.qid)}`);
+  if (!asked || asked.run_id === keep.runId) return false;
+  keep.runId = asked.run_id;
+  return true;
+}
+
+/* The copy its card in New arrivals shows, `{ image_id, width, height }`, or null where it
+ * shows none. */
+async function itsCopy(keep) {
+  const { shown } = await api(`/api/candidates/${encodeURIComponent(keep.workId)}`);
+  return shown;
 }
 
 /* Whether its picture is here, with the mat it will hang in: the mat is read off the

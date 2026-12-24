@@ -16,15 +16,18 @@ import json
 import logging
 import threading
 from dataclasses import replace
+from datetime import datetime, timedelta
 
 import httpx
 import pytest
-from fakes import FakeFinder, FakePictures, FakeRegistry, a_detail, a_painting, a_roster, an_image, as_jpeg
+from fakes import FakeCommons, FakeFinder, FakePictures, FakeRegistry, a_detail, a_painting, a_roster, an_image, as_jpeg
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from arrt.library.forms import WorkForm
 from arrt.library.registry import CommonsFile, ItemId, RegistryCreator, RegistryText, RegistryUnavailable, RegistryWork
+from arrt.library.services.discovery import ASKED_AGAIN_AFTER
+from arrt.library.services.scheduler import ASKED_AGAIN_PER_PASS, PassResult
 from arrt.persistence.discovery_records import InitiatedBy, NotKept, ResolutionStatus, RunKind, RunStatus, Verdict
 from arrt.persistence.records import EventKind
 from arrt.services.container import Services
@@ -99,6 +102,12 @@ def commons() -> EveryPicture:
 
 
 @pytest.fixture
+def finders(museum) -> tuple[FakeFinder, ...]:
+    """The museums asked."""
+    return (museum,)
+
+
+@pytest.fixture
 def bind(
     store,
     discovery_store,
@@ -107,7 +116,7 @@ def bind(
     settings,
     engine,
     registry,
-    museum,
+    finders,
     commons,
     shared_clock,
     shared_ids,
@@ -123,7 +132,7 @@ def bind(
             quality_profile=settings.quality_profile,
             engine=engine,
             discovery_settings=settings.discovery_settings,
-            sources=a_roster(museum),
+            sources=a_roster(*finders),
             registry=registry,
             small_pictures=commons,
             now=shared_clock,
@@ -309,10 +318,34 @@ class TestItKeepsThePictureThatWasPressed:
 
         assert len(holding(services, ELEPHANTS)) == 1
 
-    def test_a_whole_too_small_does_not_vouch_for_a_large_detail(self, scans, pressed):
-        scans((A_DETAIL, 9000, 7600), (THE_WHOLE, 400, 320))
+    def test_a_whole_too_small_does_not_vouch_for_a_large_detail(self, http, services, scans, pressed):
+        """The best copy of the picture is small, which is said; the large detail is not taken for it."""
+        _detail, whole = scans((A_DETAIL, 9000, 7600), (THE_WHOLE, 400, 320))
 
-        assert pressed()["not_kept_because"] == "another_picture"
+        work = pressed()
+
+        assert (work["verdict"], work["not_kept_because"]) == ("pending", "below_minimum")
+        assert holding(services, ELEPHANTS) == []
+        card = http.get(f"/api/candidates/{work['work_id']}").raise_for_status().json()
+        assert (card["shown"]["url"], card["shown_is_on_offer"]) == (whole, False), "the picture that the words are about"
+
+    @pytest.mark.parametrize(
+        ("small", "because"),
+        [
+            pytest.param(THE_WHOLE, "below_minimum", id="the picture"),
+            pytest.param(A_DETAIL, "another_picture", id="a detail of it"),
+            pytest.param(None, "not_compared", id="nobody could look"),
+        ],
+    )
+    def test_a_small_copy_is_the_best_there_is_only_where_it_shows_the_picture(self, scans, pressed, small, because):
+        scans((small, 400, 320))
+
+        assert pressed()["not_kept_because"] == because
+
+    def test_a_large_scan_nobody_could_compare_may_be_the_picture_so_the_small_one_is_not_the_best(self, scans, pressed):
+        scans((None, 9000, 7000), (THE_WHOLE, 400, 320))
+
+        assert pressed()["not_kept_because"] == "not_compared"
 
     def test_a_scan_whose_preview_will_not_come_is_not_taken_for_a_match(self, services, scans, pressed):
         scans((None, 9000, 7000))
@@ -676,6 +709,238 @@ class TestARestartInBetween:
         bind().reconcile()
 
         assert museum.asked == []
+
+
+class TestAMuseumThatCouldNotBeAsked:
+    """It may hold what the others lack, so the work is not settled; the person is told what is known and what happens next."""
+
+    @pytest.fixture
+    def busy(self) -> FakeCommons:
+        return FakeCommons(unreachable=True, preview_bytes=THE_WHOLE)
+
+    @pytest.fixture
+    def finders(self, museum, busy):
+        return (museum, busy)
+
+    @pytest.fixture
+    def pressed(self, http):
+        def _pressed(qid: str = NOWHERE) -> str:
+            return press(http, qid)["run"]["run_id"]
+
+        return _pressed
+
+    def work(self, http, run_id: str) -> dict:
+        (work,) = works_of(http, {"run_id": run_id}).values()
+        return work
+
+    def passes(self, services, clock, after: timedelta) -> PassResult:
+        """The scheduler's next pass once so much time has gone by."""
+        clock.advance(after)
+        return services.scheduler.run_pass()["keeps"]
+
+    def test_a_small_copy_of_the_picture_is_told_of_though_it_could_not_be_asked(self, http, services, pressed):
+        run_id = pressed(SLEEP)
+
+        work = self.work(http, run_id)
+        assert (work["verdict"], work["not_kept_because"]) == ("pending", "below_minimum")
+        card = http.get(f"/api/candidates/{work['work_id']}").raise_for_status().json()
+        assert (card["shown"]["width"], card["shown"]["height"], card["shown"]["shows_picture"]) == (300, 240, True)
+        run = http.get(f"/api/runs/{run_id}").raise_for_status().json()["run"]
+        assert run["status"] == "completed", "something is known of whether it exists"
+
+    def test_that_copy_can_be_kept_anyway(self, http, services, pressed):
+        work = self.work(http, pressed(SLEEP))
+        card = http.get(f"/api/candidates/{work['work_id']}").raise_for_status().json()
+
+        http.post(f"/api/candidate-images/{card['shown']['image_id']}/select", json={}).raise_for_status()
+        http.post(f"/api/candidates/{work['work_id']}/verdict", json={"verdict": "accepted"}).raise_for_status()
+
+        (artwork_id,) = holding(services, SLEEP)
+        (source,) = services.catalogue.list_sources(artwork_id)
+        assert source.is_primary
+        assert not services.discovery.kept_works_unsettled(), "nothing goes on looking for it"
+
+    @pytest.mark.parametrize("small", [A_DETAIL, None], ids=["a detail", "one nobody could compare"])
+    def test_a_small_scan_not_known_to_show_the_picture_is_not_a_copy_found(self, http, services, museum, pressed, small):
+        """So the work waits with no scan, and is one the busy museum is asked about again."""
+        museum.preview_bytes = small
+
+        work = self.work(http, pressed(SLEEP))
+
+        assert (work["not_kept_because"], work["not_asked_of"]) == ("not_asked", ["commons"])
+        assert work["asked_again_at"] is not None
+        assert not services.discovery.list_candidate_images(work["work_id"])
+
+    @pytest.mark.parametrize(
+        ("file", "said"),
+        [
+            pytest.param("Sleep%2C_by_Dal%C3%AD.jpg", "below_minimum", id="the very file"),
+            pytest.param("Sleep_in_its_room.jpg", "not_asked", id="another file"),
+        ],
+    )
+    def test_the_small_file_the_page_showed_is_a_copy_though_the_recorded_size_disagrees(
+        self, http, registry, museum, pressed, file, said
+    ):
+        """Its sides are entered the wrong way round, as *The Badminton Game*'s are, so no scan can be measured by it."""
+        registry.works[SLEEP] = replace(
+            registry.works[SLEEP],
+            image=CommonsFile("https://commons.wikimedia.org/wiki/Special:FilePath/Sleep%2C%20by%20Dal%C3%AD.jpg"),
+            height_cm=183.5,
+            width_cm=122.0,
+        )
+        address = f"https://upload.wikimedia.org/wikipedia/commons/0/02/{file}"
+        beside = replace(an_image("Sleep", width=320, height=256), url="https://example.org/a-larger-one.jpg")
+        museum.holdings["Sleep"] = (beside, replace(an_image("Sleep", width=300, height=240), url=address))
+
+        work = self.work(http, pressed(SLEEP))
+
+        assert (work["not_kept_because"], work["verdict"]) == (said, "pending")
+        if said == "below_minimum":
+            shown = http.get(f"/api/candidates/{work['work_id']}").raise_for_status().json()["shown"]
+            assert (shown["url"], shown["shows_picture"]) == (
+                address,
+                None,
+            ), "the copy spoken of, and still no scan to accept unseen"
+
+    def test_it_is_named_and_so_is_when_it_is_asked_again(self, http, services, pressed, shared_clock):
+        before = shared_clock()
+
+        work = self.work(http, pressed())
+
+        assert (work["not_kept_because"], work["not_asked_of"]) == ("not_asked", ["commons"])
+        due = datetime.fromisoformat(work["asked_again_at"]) - before
+        assert timedelta(minutes=10) <= due < timedelta(minutes=11)
+
+    def test_a_museum_that_said_how_long_to_leave_it_is_left_so_long(self, http, services, busy, pressed, shared_clock):
+        busy.asks_to_wait = timedelta(minutes=45)
+        before = shared_clock()
+
+        due = datetime.fromisoformat(self.work(http, pressed())["asked_again_at"]) - before
+
+        assert timedelta(minutes=45) <= due < timedelta(minutes=46)
+        assert self.passes(services, shared_clock, timedelta(minutes=40)) == PassResult()
+
+    def test_one_that_wants_longer_than_can_be_promised_is_left_to_the_person(self, http, busy, pressed):
+        busy.asks_to_wait = timedelta(days=2)
+
+        work = self.work(http, pressed())
+
+        assert (work["not_asked_of"], work["asked_again_at"]) == (["commons"], None)
+
+    def test_it_is_asked_again_when_it_was_said_to_be_and_what_it_has_is_kept(self, http, services, busy, pressed, shared_clock):
+        run_id = pressed()
+        asked = list(busy.asked)
+        assert self.passes(services, shared_clock, timedelta(minutes=8)) == PassResult()
+        assert busy.asked == asked, "not before"
+        busy.unreachable = False
+        busy.holdings["A Painting Nobody Has"] = (an_image("A Painting Nobody Has", provider="commons"),)
+
+        assert self.passes(services, shared_clock, timedelta(minutes=3)) == PassResult(due=1, started=1)
+
+        work = self.work(http, run_id)
+        assert (work["verdict"], work["not_asked_of"], work["asked_again_at"]) == ("accepted", [], None)
+
+    def test_one_that_waits_with_a_small_copy_is_theirs_to_judge_and_is_not_searched_for_again(
+        self, http, bind, services, busy, pressed, shared_clock
+    ):
+        """Not by the server's own clock, nor when it starts: what they are looking at is not taken from under them."""
+        run_id = pressed(SLEEP)
+        assert self.work(http, run_id)["asked_again_at"] is None
+        busy.unreachable = False
+        busy.holdings["Sleep"] = (an_image("Sleep", provider="commons", url="https://museum.test/large"),)
+        asked = list(busy.asked)
+
+        assert self.passes(services, shared_clock, timedelta(hours=7)) == PassResult()
+        bind().reconcile()
+
+        assert busy.asked == asked
+        assert self.work(http, run_id)["not_kept_because"] == "below_minimum"
+
+    def test_it_is_asked_so_many_times_and_then_no_more_is_promised(self, http, services, busy, pressed, shared_clock):
+        run_id = pressed()
+        for _ in range(len(ASKED_AGAIN_AFTER)):
+            assert self.work(http, run_id)["asked_again_at"] is not None
+            assert self.passes(services, shared_clock, timedelta(hours=7)).started == 1
+
+        assert self.work(http, run_id)["asked_again_at"] is None
+        assert len(ASKED_AGAIN_AFTER) == 3
+        work = self.work(http, run_id)
+        assert (work["not_kept_because"], work["not_asked_of"]) == ("not_asked", ["commons"])
+        assert self.passes(services, shared_clock, timedelta(days=30)) == PassResult()
+
+    def test_a_museum_that_has_answered_since_is_no_longer_named(self, http, services, busy, pressed, shared_clock):
+        run_id = pressed()
+        busy.unreachable, busy.holdings = False, {"A Painting Nobody Has": ()}
+
+        self.passes(services, shared_clock, timedelta(minutes=11))
+
+        work = self.work(http, run_id)
+        assert (work["not_kept_because"], work["not_asked_of"], work["asked_again_at"]) == ("not_found", [], None)
+
+    def test_a_person_who_has_it_looked_for_again_starts_the_count_afresh(self, http, services, pressed, shared_clock):
+        run_id = pressed()
+        for _ in range(len(ASKED_AGAIN_AFTER)):
+            self.passes(services, shared_clock, timedelta(hours=7))
+        assert self.work(http, run_id)["asked_again_at"] is None
+
+        http.post("/api/runs/resolve", json={"work_ids": [self.work(http, run_id)["work_id"]]}).raise_for_status()
+
+        assert self.work(http, run_id)["asked_again_at"] is not None
+
+    def test_while_it_is_asked_again_nothing_is_promised_for_later(self, http, services, pressed, shared_clock):
+        run_id = pressed()
+        services.runner._spawn = lambda _work: None
+
+        assert self.passes(services, shared_clock, timedelta(minutes=11)).started == 1
+
+        assert self.work(http, run_id)["asked_again_at"] is None
+        assert self.passes(services, shared_clock, timedelta(hours=1)) == PassResult(), "one search of it at a time"
+
+    @pytest.mark.parametrize("act", ["want", "verdict"])
+    def test_once_the_person_has_answered_nobody_asks_again(self, http, services, busy, pressed, shared_clock, act):
+        run_id = pressed()
+        work_id = self.work(http, run_id)["work_id"]
+        body = {"verdict": "rejected"} if act == "verdict" else {}
+        http.post(f"/api/candidates/{work_id}/{act}", json=body).raise_for_status()
+        asked = list(busy.asked)
+
+        assert self.work(http, run_id)["asked_again_at"] is None
+        assert self.passes(services, shared_clock, timedelta(hours=1)) == PassResult()
+        assert busy.asked == asked
+
+    @pytest.mark.parametrize("qid", [NOWHERE, SLEEP])
+    def test_a_get_that_does_not_ask_to_keep_promises_nothing(self, http, services, shared_clock, qid):
+        run_id = press(http, qid, keep=False)["run"]["run_id"]
+
+        work = self.work(http, run_id)
+        assert (work["not_kept_because"], work["not_asked_of"], work["asked_again_at"]) == (None, [], None)
+        assert not services.discovery.list_candidate_images(work["work_id"])
+        assert self.passes(services, shared_clock, timedelta(hours=1)) == PassResult()
+
+    def test_many_that_wait_for_it_are_asked_about_a_few_at_a_time(self, http, services, registry, busy, shared_clock):
+        """A museum that has just asked to be left alone is not met by everything at once when it is back."""
+        qids = [ItemId(f"Q30{n}") for n in range(ASKED_AGAIN_PER_PASS + 1)]
+        registry.works.update({qid: a_registry_work(qid, f"Study {qid}") for qid in qids})
+        for qid in qids:
+            press(http, qid)
+
+        first = self.passes(services, shared_clock, timedelta(minutes=11))
+        second = self.passes(services, shared_clock, timedelta(minutes=5))
+
+        assert (first.due, first.started) == (ASKED_AGAIN_PER_PASS + 1, ASKED_AGAIN_PER_PASS)
+        assert (second.due, second.started) == (1, 1)
+
+    async def test_an_agent_is_told_which_museum_and_when(self, server_url, services):
+        async with streamable_http_client(f"{server_url}/mcp") as (read, write, _), ClientSession(read, write) as session:
+            await session.initialize()
+            started = await session.call_tool("art_discovery", {"action": "get", "qids": [NOWHERE], "keep": True})
+            run_id = json.loads(started.content[0].text)["run_id"]
+            status = await session.call_tool("art_discovery", {"action": "status", "run_id": run_id})
+
+        (row,) = json.loads(status.content[0].text)["works"]["each"]
+        (work,) = services.discovery.list_candidate_works(run_id)
+        assert row["not_asked_of"] == ["commons"]
+        assert datetime.fromisoformat(row["asked_again_at"]) == work.asked_again_at
 
 
 def test_taste_counts_a_kept_work_as_one_the_curator_accepted_and_says_how(services, registry, museum):
