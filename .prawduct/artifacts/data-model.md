@@ -1489,8 +1489,13 @@ are stored, and every kind but `artist` is one.
 > (`library/services/topic_sweep.py`; `build-plan-topics-and-destinations.md`
 > Chunk 04). For every work, it asks `topics_of` for the work's QID (its
 > Gregorian century as an `era`, what it depicts or its genre as `subject`s, the
-> kind of work it is as a `medium`) and its artist's QID (their `movement`s). A
-> work with neither gets none. It writes them with `source_note` "Wikidata" and
+> kind of work it is as a `medium`, and any `movement` said of the work itself) and
+> its artist's QID (their `movement`s). A work with neither gets none. **Since
+> 2026-12-24 a work carries only the movements that may be said of it**
+> (`library/movements.py`; `build-plan-art-first.md` Chunk 15): its own where it has
+> any, else those its artist is known for, and only ones whose years hold the
+> work's, with the wider movement a national one is part of. The rule runs at every
+> start, so a catalogue written before it is put right by itself. It writes them with `source_note` "Wikidata" and
 > `value_qid`, and **replaces rather than adds**: in one transaction,
 > `CatalogueService.replace_sourced_facets` withdraws the work's rows that are
 > `sourced` with that note and records the new answer. An `inferred` row is never
@@ -1538,14 +1543,18 @@ are stored, and every kind but `artist` is one.
 > Muted or Vivid, for its character. Every picture gets at least one colour. The
 > rows are `inferred`, with the rule's name as `source_note`, written by
 > `CatalogueService.replace_inferred_facets`, which withdraws only that rule's
-> earlier rows, so a museum's palette, a model's and another rule's are left
-> alone. `PreparationService` reads it whenever it makes a work's master or finds
+> earlier rows and those of the rules it replaced (`EARLIER_PALETTE_RULES`), so a
+> museum's palette, a model's and any other source's are left alone.
+> **A vivid colour names a dull picture** (rule 2, 2026-12-24): one covering 15% of
+> the picture or more stands first where the commonest colour is a neutral, Brown or
+> greyish, because a blazing sky over dark trees is what the eye goes to and *By
+> colour* files a work under its first word. `PreparationService` reads it whenever it makes a work's master or finds
 > the work has no palette by today's rule, so a replaced Original's new master
 > gets a new palette; at startup `AcquisitionQueue.owe_palettes` queues every
 > accepted work with a master and none. A master that cannot be read for a
 > palette fails nothing: a wall needs no palette, and the next start asks again.
-> A changed rule is a new name, and whoever changes it withdraws the old name's
-> rows.
+> A changed rule is a new name, and the old one joins `EARLIER_PALETTE_RULES`: every
+> work is then read again at the next start, and the old name's rows are withdrawn.
 
 ### Affinity
 
@@ -2761,21 +2770,25 @@ process, need not ask again (`arrt/src/arrt/persistence/kept.py`). **Not part of
 the catalogue**: a file of its own under `ART_ROOT`, holding no record and
 referred to by none. General purpose: the store names no source; each use
 registers a namespace with its own maximum age, size and codec. The registry's
-page sections are its first users (namespaces `registry.artist`,
-`registry.similar`, `registry.work`, `registry.search`, and since 2026-10-06
+page sections are its first users (namespaces `registry.artist.titled`,
+`registry.similar`, `registry.work.titled`, `registry.search.titled`, and since 2026-10-06
 `registry.people` (an unlinked artist's name search, keyed by the name), each
 7 days and 512 answers).
 
 Two namespaces since 2026-12-23 (`build-plan-art-first.md` Chunk 03).
-`registry.work_topics` holds the topics Wikidata gives a work not held, keyed by
-its QID, as the others are kept. **`today.finds` holds one day's finds**, keyed
+`registry.work_topics.known_for` holds the topics that may be said of a work not held,
+keyed by its QID, as the others are kept. (A name's last part is the rule its answers
+follow: when the rule changes the name does, so an answer kept under the old one is
+never read, and is thrown away as it ages out.) **`today.finds` holds one day's finds**, keyed
 by the household's date ("2026-12-23"): up to twenty works not held, the first
 eight that day's and the rest to stand in for one accepted or turned down during
 it, each with its reasons and its `form` (`picture`, `object` or `unsaid`: whether it was made to
 hang, which the artist's, topic's and work's kept answers carry too), `whole`, false when the registry could not answer
 for enough of them, so the next pass gathers the day again, and `beginning`, true
 where there was nothing to go on and these are somewhere to begin, which the next
-pass gathers again once there is. Kept 23 days, so the
+pass gathers again once there is. A new library's first three are not gathered at all:
+they are the server's own list (`library/services/first_edition.py`), so the first page
+has pictures before Wikidata is asked, and whether or not it answers. Kept 23 days, so the
 job can tell what was shown lately and offer something else. Losing the file
 costs one pass of the job. What the household has done about a find is never in
 it: held, waiting, wanted and declined are read fresh on every call.

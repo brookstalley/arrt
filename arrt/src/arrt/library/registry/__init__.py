@@ -68,6 +68,10 @@ WorkPage = NewType("WorkPage", str)
 #: sixty more paintings with an image stood further down (measured 2026-12-24).
 PICTURES_WANTED: Final[int] = 24
 
+#: The title of a work the registry has no title for in any language. An item
+#: number is an address and never a title.
+UNTITLED: Final[RegistryText] = RegistryText("Untitled")
+
 
 @dataclass(frozen=True, slots=True)
 class RegistryPerson:
@@ -152,7 +156,7 @@ class RegistryWork:
     """What a registry knows about one work, for the page of a work the library may not hold."""
 
     qid: ItemId
-    #: The label service's answer: the QID itself where there is no readable title.
+    #: In English, else in its own language, else in another; `UNTITLED` where nobody has written one. Never an item.
     title: RegistryText
     sitelinks: int
     year: int | None = None
@@ -249,7 +253,7 @@ class RegistryTopicWork:
     """One work of visual art in a topic: one entry however many made it."""
 
     qid: ItemId
-    #: The label service's answer: the QID itself where there is no readable title.
+    #: In English, else in its own language, else in another; `UNTITLED` where nobody has written one. Never an item.
     title: RegistryText
     sitelinks: int
     year: int | None = None
@@ -282,6 +286,8 @@ class RegistryTopicRef:
     #: The kind the route to it gives: an artist's movement, a work's century,
     #: what it depicts or its genre, and the kind of work it is.
     kind: TopicKind
+    #: With an artist's movement, how many of the artist's own works are said to be in it.
+    works: int = 0
 
 
 @dataclass(frozen=True, slots=True)

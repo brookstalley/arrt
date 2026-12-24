@@ -58,7 +58,7 @@ def test_each_reason_is_a_thing_both_works_have(services):
 
 
 def test_the_strongest_reason_stands_first_and_no_kind_is_said_twice(services):
-    facets = {VocabularyKind.SUBJECT: ["Pear", "Table"], VocabularyKind.MOVEMENT: ["Cubism"]}
+    facets = {VocabularyKind.SUBJECT: ["Pear", "Haystack"], VocabularyKind.MOVEMENT: ["Cubism"]}
     start = a_picture(services, "One", artist="A", date="1910", palette=("Grey",), medium="Etching", facets=facets)
     a_picture(services, "Two", artist="B", date="1911", palette=("Grey",), medium="Etching", facets=facets)
     a_picture(services, "Three", artist="C", palette=("Grey",))
@@ -72,14 +72,32 @@ def test_the_strongest_reason_stands_first_and_no_kind_is_said_twice(services):
 
 
 def test_a_subject_few_share_leads_to_a_work_before_one_many_do(services):
-    # The pear is added first, so that nothing but its rarity can put it before the portraits.
+    # The pear is added first, so that nothing but its rarity can put it before the winters.
     pear = a_picture(services, "Pear", facets={VocabularyKind.SUBJECT: ["Pear"]})
-    start = a_picture(services, "Start", facets={VocabularyKind.SUBJECT: ["Portrait", "Pear"]})
+    start = a_picture(services, "Start", facets={VocabularyKind.SUBJECT: ["Winter", "Pear"]})
     for number in range(5):
-        a_picture(services, f"Portrait {number}", facets={VocabularyKind.SUBJECT: ["Portrait"]})
+        a_picture(services, f"Winter {number}", facets={VocabularyKind.SUBJECT: ["Winter"]})
     strangers(services, 12)
 
     assert services.related.related(start.id)[0].work_id == pear.id
+
+
+@pytest.mark.parametrize(
+    ("kind", "shared"),
+    [
+        (VocabularyKind.SUBJECT, "Landscape"),
+        (VocabularyKind.SUBJECT, "portrait"),
+        (VocabularyKind.SUBJECT, "earring"),
+        (VocabularyKind.MOVEMENT, "modern art"),
+    ],
+)
+def test_a_genre_a_thing_in_the_picture_and_modern_art_are_no_reason_however_few_have_them(services, kind, shared):
+    start = a_picture(services, "Start", facets={kind: [shared]})
+    a_picture(services, "Other", facets={kind: [shared]})
+    strangers(services, 12)
+
+    kinds = {reason.kind for found in services.related.related(start.id) for reason in found.reasons}
+    assert kinds == {ReasonKind.SURPRISE}
 
 
 def test_what_much_of_the_library_shares_is_no_reason(services):
@@ -157,17 +175,17 @@ def test_two_strangers_are_by_two_artists_where_there_are_two(services):
 
 
 def test_the_reason_that_says_most_stands_first_whatever_its_kind(services):
-    """A third of the library is a portrait and two works are by this painter: the painter is the reason."""
-    portrait = {VocabularyKind.SUBJECT: ["Portrait"]}
-    start = a_picture(services, "Start", artist="Hals", facets=portrait)
-    a_picture(services, "The Other", artist="Hals", facets=portrait)
+    """A third of the library is of winter and two works are by this painter: the painter is the reason."""
+    winter = {VocabularyKind.SUBJECT: ["Winter"]}
+    start = a_picture(services, "Start", artist="Hals", facets=winter)
+    a_picture(services, "The Other", artist="Hals", facets=winter)
     for number in range(3):
-        a_picture(services, f"Portrait {number}", artist=f"Someone {number}", facets=portrait)
+        a_picture(services, f"Winter {number}", artist=f"Someone {number}", facets=winter)
     strangers(services, 10)
 
     said = reasons_by_title(services, start.id)
 
-    assert said["The Other"] == [Reason(ReasonKind.ARTIST, "Hals"), Reason(ReasonKind.SUBJECT, "Portrait")]
+    assert said["The Other"] == [Reason(ReasonKind.ARTIST, "Hals"), Reason(ReasonKind.SUBJECT, "Winter")]
 
 
 def test_a_second_work_for_one_reason_waits_for_a_first_of_another(services):
@@ -183,10 +201,10 @@ def test_a_second_work_for_one_reason_waits_for_a_first_of_another(services):
 
 
 def test_a_second_work_by_one_artist_waits_for_a_first_by_another(services):
-    facets = {VocabularyKind.SUBJECT: ["Pear", "Table"], VocabularyKind.MOVEMENT: ["Cubism"]}
+    facets = {VocabularyKind.SUBJECT: ["Pear", "Haystack"], VocabularyKind.MOVEMENT: ["Cubism"]}
     start = a_picture(services, "Start", facets=facets)
     a_picture(services, "Cubist", artist="Gris", facets={VocabularyKind.MOVEMENT: ["Cubism"]})
-    for subject in ("Pear", "Table"):
+    for subject in ("Pear", "Haystack"):
         a_picture(services, subject, artist="Braque", facets={VocabularyKind.SUBJECT: [subject]})
     strangers(services, 16)
 

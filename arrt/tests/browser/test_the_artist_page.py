@@ -41,7 +41,7 @@ def registry():
                     RegistryWorkEntry(qid="Q2956755", title="Rothko Chapel", sitelinks=13, year=1971, image=COMMONS),
                     RegistryWorkEntry(qid="Q17038023", title="No 1", sitelinks=6, year=1954),
                     # What the label service returns for an item with no label it can read.
-                    RegistryWorkEntry(qid="Q16682090", title="Q16682090", sitelinks=1, year=1964),
+                    RegistryWorkEntry(qid="Q16682090", title="Untitled", sitelinks=1, year=1964),
                 ),
                 works_total=1276,
                 holdings=(RegistryHolding(qid="Q214867", name="National Gallery of Art", works=1128),),
@@ -278,10 +278,8 @@ class TestTheArtistPage:
         expect(chapel.locator(".hang-title")).to_have_text(["Rothko Chapel"])
         expect(chapel.locator(".hang-byline")).to_have_text("1971")
         expect(chapel.get_by_role("button", name="Keep Rothko Chapel")).to_be_visible()
-        # The rest by name, and one with no name we can read says so.
-        expect(_their_work(ui).locator(".unseen li")).to_have_text(
-            ["No 1, 1954", "No English title (Q16682090), 1964"], use_inner_text=True
-        )
+        # The rest by name, and one nobody has named says so.
+        expect(_their_work(ui).locator(".unseen li")).to_have_text(["No 1, 1954", "Untitled, 1964"], use_inner_text=True)
         expect(_their_work(ui).locator(".unseen button")).to_have_count(0)
         expect(_their_work(ui)).to_contain_text("The best known of the 1,276 works Wikidata lists.", use_inner_text=True)
 

@@ -24,7 +24,7 @@
 import { api } from "../core/api.js";
 import { offeredThemes } from "../core/membership.js";
 import { selectionMode } from "../core/selecting.js";
-import { gettable, heldPicture, lifeDates, named, reviewMark, stateMark, statePicture, topicKinds, topicName, workState } from "../core/registry.js";
+import { gettable, heldPicture, lifeDates, named, namedOne, reviewMark, stateMark, statePicture, topicKinds, topicName, workState } from "../core/registry.js";
 import { el, fill, render } from "../core/render.js";
 import { backRow, link, setTitle } from "../core/router.js";
 import { asksWikidata, fold } from "../core/search.js";
@@ -280,7 +280,7 @@ function artistRows(library, found) {
     for (const person of found.artists) {
       if (person.artist_id && shown.has(person.artist_id)) continue;
       const row = {
-        name: named(person.name, person.qid),
+        name: namedOne(person.name, person.qid),
         life: lifeDates(person),
         held: Boolean(person.artist_id),
         open: { view: "artist", id: person.artist_id || person.qid },
@@ -335,7 +335,7 @@ function workRows(library, found, selection) {
       if (isHeld && work.held_artwork_ids.some((id) => shown.has(id))) continue;
       const row = {
         title: named(work.title, work.qid),
-        by: work.creator ? named(work.creator.name, work.creator.qid) : null,
+        by: work.creator ? namedOne(work.creator.name, work.creator.qid) : null,
         // A held row with no master says so, as the library's own rows do.
         picture: statePicture(work) || (isHeld ? absentPicture() : null),
         // Under Held, the group says it; a row says only what the group does

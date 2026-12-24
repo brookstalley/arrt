@@ -24,11 +24,11 @@ domain by Commons' own account, and is at least 2,000 px on its long side.
 
 from datetime import date
 from typing import Final
-from urllib.parse import quote
 
 from arrt.library.forms import WorkForm
 from arrt.library.reasons import Reason, ReasonKind
-from arrt.library.registry import CommonsFile, ItemId, RegistryText
+from arrt.library.registry import ItemId, RegistryText
+from arrt.library.registry.wikidata import commons_file_named
 from arrt.library.services.offers import OfferedWork
 
 
@@ -40,7 +40,7 @@ def _work(qid: str, title: str, artist: str, artist_qid: str, year: int, file: s
         artist=RegistryText(artist),
         artist_qid=ItemId(artist_qid),
         year=year,
-        image=CommonsFile(f"https://commons.wikimedia.org/wiki/Special:FilePath/{quote(file, safe='')}"),
+        image=commons_file_named(file),
         # Nobody has or loves anything here yet, so the date is all that chose it.
         reasons=(Reason(ReasonKind.CHOSEN),),
         form=WorkForm.PICTURE,

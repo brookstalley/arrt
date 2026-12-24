@@ -22,7 +22,7 @@ from arrt.library.discovery.dedup import work_dedup_key
 from arrt.library.forms import WorkForm, made_to_hang_first, standing
 from arrt.library.reasons import Reason, ReasonKind, shuffled
 from arrt.library.registry import CommonsFile, ItemId, RegistryText
-from arrt.library.repeats import one_entry_each
+from arrt.library.repeats import names_nothing, one_entry_each
 from arrt.library.services.artists import RegistryView
 from arrt.library.services.topics import TopicWorksView
 from arrt.library.services.twins import AwaitingReview, InReview, Twins
@@ -153,7 +153,11 @@ class Standing:
             return OfferState.WANTED
         # By title and artist too, as a proposal is suppressed: most of what was
         # turned down was proposed by name and never matched to an item.
-        if work.qid in self._declined_qids or work_dedup_key(title=work.title, artist=work.artist) in self._declined_keys:
+        # Not one whose title names nothing: turning one *Untitled* down says
+        # nothing of the artist's others.
+        if work.qid in self._declined_qids or (
+            not names_nothing(work.title) and work_dedup_key(title=work.title, artist=work.artist) in self._declined_keys
+        ):
             return OfferState.DECLINED
         return OfferState.IMAGE_FOUND
 
@@ -176,7 +180,7 @@ def by_artist(view: RegistryView, *, reason: Reason | None = None) -> list[Offer
             form=work.form,
         )
         for work in known.works
-        if work.image is not None and _is_named(work.title, work.qid)
+        if work.image is not None
     ]
 
 
@@ -185,7 +189,7 @@ def in_topic(view: TopicWorksView, reason: Reason) -> list[OfferedWork]:
     offers: list[OfferedWork] = []
     for entry in view.works:
         work = entry.work
-        if work.image is None or not _is_named(work.title, work.qid):
+        if work.image is None:
             continue
         maker = next((creator for creator in work.creators if _is_named(creator.name, creator.qid)), None)
         offers.append(
@@ -204,7 +208,7 @@ def in_topic(view: TopicWorksView, reason: Reason) -> list[OfferedWork]:
 
 
 def _is_named(name: str, qid: str) -> bool:
-    """Whether a person can read the name: the registry answers with the item's id where it has none."""
+    """Whether a person can read the maker's name: the registry gives their item where it has none in the languages it tries."""
     return name != qid
 
 

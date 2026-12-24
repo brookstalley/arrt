@@ -1,6 +1,7 @@
 """The works not held that a picture leads to (`library/services/beyond.py`), over a registry that answers, is slow, or fails."""
 
 import threading
+from dataclasses import replace
 
 import pytest
 from fakes import FakeRegistry
@@ -36,8 +37,6 @@ def registry():
                     an_entry("Q100", "Water Lilies", year=1906),
                     an_entry("Q101", "The Magpie", year=1868),
                     an_entry("Q102", "No picture of it", picture=False),
-                    # The registry answers with the item itself where it has no title a person can read.
-                    an_entry("Q103", "Q103"),
                 ],
             )
         },
@@ -125,6 +124,18 @@ def test_a_work_turned_down_under_another_title_is_known_by_its_item(services, s
     offers = services.beyond.from_held(sunrise.id).offers
 
     assert [offer.work.qid for offer in offers if offer.state is OfferState.DECLINED] == ["Q201"]
+
+
+def test_a_work_nobody_named_is_offered_with_its_artist_and_turning_one_down_says_nothing_of_the_others(
+    services, registry, sunrise, discovery_store, run
+):
+    registry.artists[MONET] = an_artist(MONET, "Claude Monet", [an_entry("Q110", "Untitled"), an_entry("Q111", "Untitled")])
+    a_proposal(discovery_store, run, "Untitled", "Claude Monet", qid="Q110", verdict=Verdict.REJECTED)
+
+    offers = {offer.work.qid: offer for offer in services.beyond.from_held(sunrise.id).offers}
+
+    assert (offers["Q111"].work.title, offers["Q111"].work.artist) == ("Untitled", "Claude Monet")
+    assert (offers["Q110"].state, offers["Q111"].state) == (OfferState.DECLINED, OfferState.IMAGE_FOUND)
 
 
 def test_a_work_with_two_reasons_leads_one_with_either(services, registry, sunrise):
@@ -260,6 +271,57 @@ def test_a_work_is_followed_out_by_the_subject_fewest_held_works_share(services,
 
     asked = {qid for section, qid in registry.topic_sections_asked if section == "works"}
     assert asked == {IMPRESSIONISM, SEA, "Q902"}
+
+
+def test_a_work_is_followed_out_by_what_it_is_of_and_never_by_its_genre_or_what_is_in_it(services, registry):
+    """*The Magpie* led to an Annunciation as "Same subject: landscape", and a Vermeer to a beheading by an earring."""
+    magpie = a_picture(services, "The Magpie in Winter", artist="Claude Monet")
+    for qid, subject in (
+        ("Q191163", "landscape painting"),
+        ("Q107425", "landscape"),
+        ("Q148993", "earring"),
+        ("Q30", "fence"),
+        ("Q31", "snow"),
+        ("Q32", "Étretat"),
+        ("Q33", "winter"),
+    ):
+        registry.topics[qid] = a_topic(qid, subject, TopicKind.SUBJECT)
+        in_topic(services, magpie.id, VocabularyKind.SUBJECT, subject, qid)
+
+    services.beyond.from_held(magpie.id)
+
+    # What its title names, then a place by name; the snow is true too, and comes third.
+    assert [qid for section, qid in sorted(registry.topic_sections_asked) if section == "works"] == ["Q32", "Q33"]
+
+
+def test_a_picture_of_nothing_is_followed_by_two_movements_and_one_of_something_by_one(services, registry):
+    """Newman's *Black Fire I* led to Newman alone: the rarest of his movements has nobody else a picture may be shown by."""
+    movements = {"Q177725": "abstract expressionism", "Q1164982": "Color Field", "Q1972942": "New York School"}
+    abstract, figured = (a_picture(services, title, artist="Somebody") for title in ("Black Fire I", "The Sea"))
+    for qid, name in movements.items():
+        registry.topics[qid] = a_topic(qid, name, TopicKind.MOVEMENT)
+        for work in (abstract, figured):
+            in_topic(services, work.id, VocabularyKind.MOVEMENT, name, qid)
+    in_topic(services, figured.id, VocabularyKind.SUBJECT, "sea", SEA)
+
+    services.beyond.from_held(abstract.id)
+    followed = {qid for section, qid in registry.topic_sections_asked if section == "works"}
+    registry.topic_sections_asked.clear()
+    services.beyond.from_held(figured.id)
+
+    assert followed == {"Q177725", "Q1164982"}
+    assert {qid for section, qid in registry.topic_sections_asked if section == "works"} == {SEA}
+
+
+def test_a_work_with_nothing_to_say_but_a_genre_an_earring_and_modern_art_leads_nowhere(services, registry):
+    work = a_picture(services, "Untold", artist="Somebody")
+    in_topic(services, work.id, VocabularyKind.SUBJECT, "portrait", "Q134307")
+    in_topic(services, work.id, VocabularyKind.SUBJECT, "earring", "Q148993")
+    in_topic(services, work.id, VocabularyKind.MOVEMENT, "modern art", "Q38166")
+
+    view = services.beyond.from_held(work.id)
+
+    assert (view.reason, registry.topic_sections_asked) == (NoOffers.NOTHING_TO_GO_ON, [])
 
 
 class TestWhatIsMadeToHang:
@@ -401,6 +463,14 @@ class TestFromTheRegistry:
         view = services.beyond.from_registry(wave)
 
         assert {offer.work.qid for offer in view.offers} == {SUNRISE, "Q101", "Q200", "Q201", "Q300"}
+
+    def test_its_artists_movement_is_followed_only_if_it_was_going_when_the_work_was_made(self, services, registry, wave):
+        """Kandinsky's pictures of 1912 led to the Bauhaus, which opened in 1919."""
+        registry.works["Q100"] = replace(registry.works["Q100"], year=1790)
+
+        view = services.beyond.from_registry(wave)
+
+        assert {offer.work.qid for offer in view.offers} == {SUNRISE, "Q101", "Q300"}
 
     def test_what_the_registry_said_of_it_is_asked_once(self, services, registry, wave):
         services.beyond.from_registry(wave)

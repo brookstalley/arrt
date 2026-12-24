@@ -17,13 +17,14 @@ again a little later has the remainder.
 
 import logging
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from typing import Final
 
 from arrt.library.forms import WorkForm, form_held
-from arrt.library.reasons import Reason, ReasonKind
+from arrt.library.movements import topics_of_a_work
+from arrt.library.reasons import Reason, ReasonKind, worth_saying
 from arrt.library.registry import ItemId, Registry, RegistryText, RegistryTopicRef, RegistryUnavailable, TopicKind
 from arrt.library.repeats import work_name
 from arrt.library.services.artists import REGISTRY_KEPT_FOR, ArtistService, RegistryState
@@ -46,6 +47,7 @@ from arrt.library.services.offers import (
 from arrt.library.services.registry_works import RegistryWorkService, RegistryWorkState
 from arrt.library.services.remembered import REMEMBERED, checked_qid
 from arrt.library.services.topics import FACET_KINDS, TopicService, TopicState
+from arrt.library.subjects import telling_first
 from arrt.persistence.catalogue import CatalogueStore
 from arrt.persistence.kept import JsonCodec, Kept, KeptAnswers
 from arrt.persistence.records import ArtworkStatus, VocabularyKind
@@ -69,10 +71,19 @@ _EACH_ARTIST: Final[int] = 4
 #: Fewer than this is a thin answer, and works of the other form fill it up to here.
 _ENOUGH: Final[int] = 6
 
-#: How many movements and subjects are followed out of one work, the rarest in
-#: the library first: "portrait" leads everywhere, and "pear" leads somewhere.
+#: How many movements and subjects are followed out of one work, of those that are
+#: a reason at all (`reasons.worth_saying`): "portrait" leads everywhere, and
+#: "pear" leads somewhere. An abstract picture is of nothing, and a second movement
+#: stands in for what it would have been of.
 _MOVEMENTS: Final[int] = 1
 _SUBJECTS: Final[int] = 2
+_MOVEMENTS_OF_ONE_WITH_NO_SUBJECT: Final[int] = 2
+
+#: The kinds of topic followed, and the reason each gives.
+_REASONS: Final[Mapping[TopicKind, ReasonKind]] = {
+    TopicKind.MOVEMENT: ReasonKind.MOVEMENT,
+    TopicKind.SUBJECT: ReasonKind.SUBJECT,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +106,8 @@ class _LeadsOut:
     itself: str | None
     artist_qid: str | None
     topics: Sequence[RegistryTopicRef]
+    #: What it is called, whose words say which of its subjects it is of.
+    title: str = ""
     #: What it goes by (`repeats.work_name`), so that another cast of it is not where it leads.
     name: str | None = None
     #: The form of work it leads to first: its own, or a picture where nothing says.
@@ -124,7 +137,11 @@ class BeyondService:
         self._undertakings = undertakings
         self._within = within_seconds
         self._work_topics: Kept[str, tuple[RegistryTopicRef, ...]] = kept.namespace(
-            "registry.work_topics", codec=JsonCodec(tuple[RegistryTopicRef, ...]), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
+            # Named for the rule: what was kept under an earlier one is never read as this one's.
+            "registry.work_topics.known_for",
+            codec=JsonCodec(tuple[RegistryTopicRef, ...]),
+            max_age=REGISTRY_KEPT_FOR,
+            size=REMEMBERED,
         )
         self._asker: Asker[str, list[OfferedWork]] = Asker(name="beyond", at_once=_AT_ONCE, waiting=_WAITING)
         self._facts: Asker[str, _LeadsOut] = Asker(name="beyond-facts", at_once=_AT_ONCE, waiting=_WAITING)
@@ -149,6 +166,7 @@ class BeyondService:
                 itself=work.wikidata_qid,
                 artist_qid=None if artist is None else artist.wikidata_qid,
                 topics=topics,
+                title=work.title,
                 name=work_name(work.title, None if artist is None else artist.name),
                 wanted=_led_to(
                     form_held(
@@ -184,13 +202,19 @@ class BeyondService:
         topics = self._work_topics.get(qid)
         if topics is None:
             answer = registry.topics_of([qid], [] if artist_qid is None else [artist_qid])
-            topics = (*answer.works.get(ItemId(qid), ()), *(answer.artists.get(artist_qid, ()) if artist_qid else ()))
+            year = None if view.known is None else view.known.year
+            topics = topics_of_a_work(
+                answer.works.get(ItemId(qid), ()),
+                answer.artists.get(artist_qid, ()) if artist_qid else (),
+                made=None if year is None else (year, year),
+            )
             self._work_topics.put(qid, topics)
         return _LeadsOut(
             seed=qid,
             itself=qid,
             artist_qid=artist_qid,
             topics=topics,
+            title="" if view.known is None else view.known.title,
             name=None if view.known is None else work_name(view.known.title, makers[0].name if makers else None),
             wanted=_led_to(WorkForm.UNSAID if view.known is None else view.known.form),
         )
@@ -201,7 +225,7 @@ class BeyondService:
         questions: dict[str, Callable[[], list[OfferedWork]]] = {}
         if leads.artist_qid is not None:
             questions[leads.artist_qid] = partial(self._by, leads.artist_qid)
-        for topic in self._followed(leads.topics):
+        for topic in self._followed(leads):
             questions[topic.qid] = partial(self._in, topic)
         if not questions:
             return BeyondView(state=OffersState.UNAVAILABLE, reason=NoOffers.NOTHING_TO_GO_ON)
@@ -228,14 +252,21 @@ class BeyondService:
         ordered = [*(open_to[work.qid] for work in chosen), *declined]
         return BeyondView(state=OffersState.READY, offers=ordered[:OFFERED], complete=answers.complete)
 
-    def _followed(self, topics: Sequence[RegistryTopicRef]) -> list[RegistryTopicRef]:
-        """The topics worth following out: a movement and two subjects, the rarest in the library of each."""
+    def _followed(self, leads: _LeadsOut) -> list[RegistryTopicRef]:
+        """The topics worth following out: its movement the rarest in the library, and the two subjects that say most of it."""
         tallies = {tally.qid: tally.works for tally in self._store.topic_tallies(status=ArtworkStatus.ACCEPTED)}
-        followed: list[RegistryTopicRef] = []
-        for kind, most in ((TopicKind.MOVEMENT, _MOVEMENTS), (TopicKind.SUBJECT, _SUBJECTS)):
-            of_kind = {topic.qid: topic for topic in topics if topic.kind is kind}
-            followed.extend(sorted(of_kind.values(), key=lambda topic: (tallies.get(topic.qid, 0), topic.qid))[:most])
-        return followed
+
+        def rare(topic: RegistryTopicRef) -> int:
+            return tallies.get(topic.qid, 0)
+
+        def worth_following(kind: TopicKind) -> list[RegistryTopicRef]:
+            of_kind = {topic.qid: topic for topic in leads.topics if topic.kind is kind}
+            return [topic for topic in of_kind.values() if worth_saying(_REASONS[kind], topic.label, topic.qid)]
+
+        movements = sorted(worth_following(TopicKind.MOVEMENT), key=lambda topic: (rare(topic), topic.label.casefold()))
+        subjects = telling_first(worth_following(TopicKind.SUBJECT), title=leads.title, name=lambda topic: topic.label, rare=rare)
+        most = _MOVEMENTS if subjects else _MOVEMENTS_OF_ONE_WITH_NO_SUBJECT
+        return [*movements[:most], *subjects[:_SUBJECTS]]
 
     def _by(self, artist_qid: str) -> list[OfferedWork]:
         _, view = self._artists.works_by_qid(artist_qid)
@@ -247,8 +278,7 @@ class BeyondService:
         view = self._topics.works(topic.qid)
         if view.state is TopicState.UNAVAILABLE:
             raise RegistryUnavailable(view.note)
-        kind = ReasonKind.MOVEMENT if topic.kind is TopicKind.MOVEMENT else ReasonKind.SUBJECT
-        return in_topic(view, Reason(kind, topic.label))
+        return in_topic(view, Reason(_REASONS[topic.kind], topic.label))
 
 
 def _led_to(form: WorkForm) -> WorkForm:

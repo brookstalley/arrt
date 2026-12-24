@@ -42,7 +42,7 @@ from typing import Final
 
 from arrt import periodic
 from arrt.counting import counted
-from arrt.library.reasons import Reason, ReasonKind, shuffled
+from arrt.library.reasons import Reason, ReasonKind, shuffled, worth_saying
 from arrt.library.registry import Registry, RegistryUnavailable, TopicKind
 from arrt.library.services.artists import ArtistService, RegistryState
 from arrt.library.services.first_edition import dealt_on
@@ -327,7 +327,9 @@ class FindsService:
             topics = {
                 tally.qid: tally
                 for tally in self._store.topic_tallies(status=ArtworkStatus.ACCEPTED)
-                if tally.kind in _FOLLOWED and (tally.kind, search_fold(tally.label)) not in closed
+                if tally.kind in _FOLLOWED
+                and worth_saying(_FOLLOWED[tally.kind], tally.label, tally.qid)
+                and (tally.kind, search_fold(tally.label)) not in closed
             }
         return [
             *(partial(self._loved, loved[key]) for key in shuffled(loved, seed=f"{day} loved")[:_LOVED_A_DAY]),

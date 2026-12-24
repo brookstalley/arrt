@@ -29,12 +29,16 @@ export function wikidataLink(qid, text) {
   return el("a", { href: `https://www.wikidata.org/wiki/${encodeURIComponent(qid)}`, rel: "noopener noreferrer", target: "_blank", text });
 }
 
-/* A registry name, or what to say when it has none we can read. Wikidata's
- * label service answers with the bare QID for an item with no English or
- * language-neutral label (measured on 2026-10-01: a fifth of Rothko's fifty), and
- * an identifier printed where a title belongs reads as a title. */
-export function named(label, qid) {
-  return label && label !== qid ? label : `No English title (${qid})`;
+/* A registry work's title, and "Untitled" where it has none. The server sends the
+ * title in whatever language there is one; an item number is an address, and
+ * printed where a title belongs it reads as a title. */
+export function named(title, qid) {
+  return title && title !== qid ? title : "Untitled";
+}
+
+/* A registry person's name, or a museum's, or that Wikidata records none. */
+export function namedOne(name, qid) {
+  return name && name !== qid ? name : "Name not recorded";
 }
 
 export function lifeDates(person) {
@@ -86,7 +90,7 @@ export function listHeadings(names) {
 /* A registry person's name, opening their page here: the library's artist when
  * it holds them, the registry's otherwise. */
 export function personLink(person) {
-  return link({ view: "artist", id: person.artist_id || person.qid }, { class: "link", text: named(person.name, person.qid) });
+  return link({ view: "artist", id: person.artist_id || person.qid }, { class: "link", text: namedOne(person.name, person.qid) });
 }
 
 /* The Commons rendering a listed work's picture is asked at. Commons serves

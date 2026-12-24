@@ -200,6 +200,22 @@ def test_what_the_household_wants_no_more_of_is_not_asked_about(held, registry, 
     assert DEGAS not in registry.asked_about
 
 
+def test_a_topic_too_broad_to_be_a_reason_is_not_asked_about(services, registry):
+    work = a_picture(services, "Held")
+    for kind, qid, label in (
+        (VocabularyKind.SUBJECT, "Q191163", "landscape painting"),
+        (VocabularyKind.MOVEMENT, "Q38166", "modern art"),
+        (VocabularyKind.SUBJECT, SEA, "sea"),
+    ):
+        services.catalogue.record_facet(
+            artwork_id=work.id, kind=kind, value=label, value_qid=qid, derivation=FacetDerivation.INFERRED
+        )
+
+    services.finds.gather()
+
+    assert {qid for _, qid in registry.topic_sections_asked} == {SEA}
+
+
 def test_what_the_household_has_acted_on_is_left_out_as_soon_as_it_has(held, discovery_store, run, monkeypatch):
     held.finds.gather()
     first = held.finds.today().offers

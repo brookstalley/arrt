@@ -126,8 +126,8 @@ def test_the_label_says_it_in_the_same_ones(units, words):
     assert said(units, 84.1, 152.4, module="core/label.js") == words
 
 
-def test_a_work_wikidata_has_no_title_for_says_so_and_is_not_called_by_its_item():
-    assert facts({"qid": "Q138479510", "title": "Q138479510"})["title"] == "No English title (Q138479510)"
+def test_a_work_wikidata_has_no_title_for_is_untitled_and_never_called_by_its_item():
+    assert facts({"qid": "Q138479510", "title": "Q138479510"})["title"] == "Untitled"
     assert facts({"qid": "Q1", "title": "Nighthawks"})["title"] == "Nighthawks"
 
 

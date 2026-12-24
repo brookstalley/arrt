@@ -292,14 +292,14 @@ class TopicService:
         self._topics: Kept[str, RegistryTopic] = kept.namespace(
             "registry.topic", codec=JsonCodec(RegistryTopic), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
         )
+        # Each named for the rule its answers follow: one kept under an earlier
+        # rule's name is never read as this one's, and is thrown away when it ages out.
         self._works: Kept[str, tuple[RegistryTopicWork, ...]] = kept.namespace(
-            "registry.topic_works",
+            "registry.topic_works.known_for",
             codec=JsonCodec(tuple[RegistryTopicWork, ...]),
             max_age=REGISTRY_KEPT_FOR,
             size=REMEMBERED,
         )
-        # Named for the ranking: an answer kept under an earlier rule's name is
-        # never read as this one's, and is thrown away when it ages out.
         self._named: Kept[str, tuple[RegistryTopic, ...]] = kept.namespace(
             "registry.topics_named",
             codec=JsonCodec(tuple[RegistryTopic, ...]),

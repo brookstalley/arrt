@@ -49,7 +49,7 @@ C20 = ref("Q6927", "20th century", TopicKind.PERIOD)
 WINTER = ref("Q1311", "winter", TopicKind.SUBJECT)
 LANDSCAPE = ref("Q191163", "landscape art", TopicKind.SUBJECT)
 PAINTING = ref("Q3305213", "painting", TopicKind.MEDIUM)
-NORTHERN = ref("Q1474884", "Northern Renaissance", TopicKind.MOVEMENT)
+NORTHERN = ref("Q610877", "Northern Renaissance", TopicKind.MOVEMENT)
 ABEX = ref("Q103985", "abstract expressionism", TopicKind.MOVEMENT)
 COLOR_FIELD = ref("Q1094916", "color field painting", TopicKind.MOVEMENT)
 
@@ -107,7 +107,7 @@ class TestWhatASweepWrites:
                 ("era", "16th century", "sourced", "Wikidata", "Q7017"),
                 ("subject", "winter", "sourced", "Wikidata", "Q1311"),
                 ("medium", "painting", "sourced", "Wikidata", "Q3305213"),
-                ("movement", "Northern Renaissance", "sourced", "Wikidata", "Q1474884"),
+                ("movement", "Northern Renaissance", "sourced", "Wikidata", "Q610877"),
             ]
         )
 
@@ -142,6 +142,57 @@ class TestWhatASweepWrites:
         sweep.run()
 
         assert rows(service, hunters.id) == [("subject", "winter", "sourced", "Wikidata", "Q1311")]
+
+
+class TestWhichMovementsAWorkCarries:
+    """Every movement of an artist's was handed to every work of theirs, so a Kandinsky of 1912 was of the Bauhaus."""
+
+    BAUHAUS = ref("Q124354", "Bauhaus", TopicKind.MOVEMENT)
+    EXPRESSIONISM = ref("Q80113", "Expressionism", TopicKind.MOVEMENT)
+    CUBISM = ref("Q42934", "cubism", TopicKind.MOVEMENT)
+
+    @staticmethod
+    def movements(service, work_id):
+        return {value for kind, value, *_ in rows(service, work_id) if kind == "movement"}
+
+    @pytest.fixture
+    def kandinsky(self, service, services, registry):
+        artist = service.add_artist(name="Wassily Kandinsky")
+        services.identity.set_artist_identity(artist.id, "Q61064")
+        registry.artist_topics["Q61064"] = [self.BAUHAUS, self.EXPRESSIONISM]
+        return artist
+
+    @pytest.mark.parametrize(
+        ("date", "said"),
+        [
+            ("1912", {"Expressionism"}),
+            ("1925", {"Bauhaus", "Expressionism"}),
+            ("1910–1920", {"Bauhaus", "Expressionism"}),
+            (None, {"Bauhaus", "Expressionism"}),
+        ],
+    )
+    def test_its_artists_that_were_going_when_it_was_made(self, sweep, service, kandinsky, date, said):
+        work = service.add_artwork(title="A picture", artist_id=kandinsky.id, date_created=date)
+
+        sweep.run()
+
+        assert self.movements(service, work.id) == said
+
+    def test_its_own_and_not_its_artists_where_it_has_one(self, sweep, service, registry, kandinsky):
+        registry.work_topics["Q777"] = [self.CUBISM, WINTER]
+        work = service.add_artwork(title="A picture", artist_id=kandinsky.id, date_created="1925", wikidata_qid="Q777")
+
+        sweep.run()
+
+        assert self.movements(service, work.id) == {"cubism"}
+
+    def test_only_what_its_artist_is_known_for(self, sweep, service, registry, kandinsky):
+        registry.artist_topics["Q61064"] = [replace(self.BAUHAUS, works=2), replace(self.EXPRESSIONISM, works=6)]
+        work = service.add_artwork(title="A picture", artist_id=kandinsky.id, date_created="1925")
+
+        sweep.run()
+
+        assert self.movements(service, work.id) == {"Expressionism"}
 
 
 class TestWhatWikidataSaysOfAWorksYear:
