@@ -331,9 +331,10 @@ class TestTheIndex:
         )
         # A century none of yours is in: Wikidata knows none of its works here, and it says so.
         ui.page.locator("section[aria-labelledby='topics-period'] ul.topic-offered").scroll_into_view_if_needed()
-        expect(ui.page.locator("section[aria-labelledby='topics-period'] ul.topic-offered li").first).to_contain_text(
-            "No picture found"
-        )
+        none = ui.page.locator("section[aria-labelledby='topics-period'] ul.topic-offered li").first
+        expect(none).to_contain_text("No picture found")
+        # Which is said of the picture, and is no part of what the link is called.
+        expect(none.get_by_role("link")).to_have_accessible_name("13th century")
 
     def test_the_page_is_whole_while_wikidata_is_slow_and_nothing_moves_when_it_answers(self, ui, held):
         waiting = []

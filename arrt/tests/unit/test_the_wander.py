@@ -173,6 +173,13 @@ def test_five_doors_are_by_five_hands_where_there_are_five() -> None:
     assert (at(places, "time"), at(places, "colour")) == ("one", "another")
 
 
+def test_two_colours_shared_are_one_likeness_wherever_the_door_is() -> None:
+    both = [held(f"both {number}", ("palette", "Blue"), ("palette", "Grey")) for number in range(2)]
+
+    # One at the place for colours, and one where nothing else was left to stand.
+    assert words(hung(related=both)) == ["In the same blue and grey", "In the same blue and grey"]
+
+
 def test_a_door_gives_a_reason_no_other_has_where_it_can() -> None:
     white = [held(f"white {number}", ("palette", "White")) for number in range(3)]
     also_oil = held("also oil", ("palette", "White"), ("medium", "Oil on canvas"))
