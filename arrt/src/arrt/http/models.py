@@ -3410,10 +3410,12 @@ class BeyondOut(BaseModel):
 
 
 class TodayFindsOut(BaseModel):
-    """Up to eight works not held, another eight tomorrow; read from what a daily job gathered.
+    """Eight works not held, another eight tomorrow; read from what a daily job gathered.
 
-    `state` is `ready`, `gathering` (ask again later), or `unavailable` with a
-    `reason`, as `BeyondOut`'s.
+    Up to twelve on the days a small library begins with: four that follow from what
+    it holds beside eight chosen by the date. `state` is `ready`, `gathering` (ask
+    again later), or `unavailable` with a `reason`: `not_configured` or
+    `registry_unavailable`.
     """
 
     finds: list[OfferedWorkOut]

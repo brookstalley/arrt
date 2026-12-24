@@ -26,7 +26,15 @@ page a person opens has art on it, before a pass has run and with Wikidata silen
 After them come well known pictures of a few movements, others each day
 (`_BEGINNINGS`), and the carried ones again whenever a day has nothing else. They
 were chosen by the date and by nothing the household did, and that is the reason
-each gives. Such an edition gives way as soon as there is something to go on.
+each gives.
+
+**Keeping the first picture takes none of the others away.** One work leads to two
+by its painter, or to nothing until it is matched, and a day of two where there were
+eight is a poor answer to somebody's first act. So until what is held and loved fills
+a day by itself (`SHOWN`), the date goes on choosing eight, and up to four that follow
+from what is there stand first beside them. A day that began so ends so: what it was
+showing stays on it, less what the household took, and the day after may be all their
+own. An outage changes neither.
 
 **What it costs the registry.** At most a dozen artists and topics a day, one at
 a time, and one asked about within the week answers from what was kept.
@@ -34,6 +42,7 @@ a time, and one asked about within the week answers from what was kept.
 
 import logging
 import threading
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -76,6 +85,11 @@ log = logging.getLogger(__name__)
 SHOWN: Final[int] = 8
 _SPARE: Final[int] = 12
 
+#: How many that follow from what is held stand beside the date's own `SHOWN`, on a
+#: day the library cannot fill by itself, and how many its edition keeps.
+_BESIDE: Final[int] = 4
+_BESIDE_KEPT: Final[int] = 2 * _BESIDE
+
 #: The most finds by one artist.
 _EACH_ARTIST: Final[int] = 2
 
@@ -117,21 +131,20 @@ FINDS_TASK: Final[str] = "todays_finds"
 FINDS_THREAD_NAME: Final[str] = "todays-finds"
 
 INTERVAL_SECONDS: Final[float] = 86_400.0
-#: The wait after a pass that left today with nothing: an outage passes, and a
-#: new library has nothing matched until its first topic sweep.
+#: The wait after a pass Wikidata did not answer the whole of: an outage passes.
 _RETRY_SECONDS: Final[float] = 3_600.0
 _SHUTDOWN_JOIN_SECONDS: Final[float] = 5.0
 
 
 @dataclass(frozen=True, slots=True)
 class Edition:
-    """One day's finds: the first `SHOWN` are the day's, the rest stand in."""
+    """One day's finds: those the day shows (`_the_days`), and then those that stand in."""
 
     works: tuple[OfferedWork, ...]
     #: False when there were too few because the registry could not answer for
     #: some of them: shown while it is all there is, and gathered again.
     whole: bool = True
-    #: True where there was nothing to go on and these are somewhere to begin.
+    #: True where the date chose any of them, there being too little to go on.
     beginning: bool = False
 
 
@@ -216,8 +229,8 @@ class FindsService:
             state = OffersState.GATHERING if self._why is None else OffersState.UNAVAILABLE
             return FindsView(state=state, reason=self._why)
         standing = Standing(self._store, self._undertakings)
-        offers = [Offer(work=work, state=OfferState.IMAGE_FOUND) for work in _untouched(standing, edition.works)]
-        return FindsView(state=OffersState.READY, offers=offers[:SHOWN])
+        offers = [Offer(work=work, state=OfferState.IMAGE_FOUND) for work in _the_days(_untouched(standing, edition.works))]
+        return FindsView(state=OffersState.READY, offers=offers)
 
     # -- the job ---------------------------------------------------------------
 
@@ -236,7 +249,7 @@ class FindsService:
             if edition is not None and edition.whole and not (edition.beginning and self._questions(day)):
                 beginning = beginning or edition.beginning
                 continue
-            found = self._gather_for(day)
+            found = self._gather_for(day, begun=edition if day == today and edition is not None and edition.beginning else None)
             if isinstance(found, NoOffers):
                 why = why or found
             elif not self._stopping.is_set():
@@ -258,15 +271,44 @@ class FindsService:
         )
         return Gathering(gathered=tuple(done), reason=why)
 
-    def _gather_for(self, day: date) -> Edition | NoOffers:
+    def _gather_for(self, day: date, *, begun: Edition | None) -> Edition | NoOffers:
+        """The finds that follow from what is there, with the date's own while those are not a day.
+
+        `begun` is what the day has been showing, where the date chose any of it: that stays.
+        """
         found = self._edition(self._questions(day), day)
-        if found is not NoOffers.NOTHING_TO_GO_ON or self._store.accepted_artwork_ids():
+        follow, heard = ((), found is NoOffers.NOTHING_TO_GO_ON) if isinstance(found, NoOffers) else (found.works, found.whole)
+        if begun is not None:
+            by_date = begun
+            # What followed this morning is there at supper, before what follows from the afternoon.
+            follow = (*(work for work in begun.works if not _by_the_date(work)), *follow)
+        elif len(follow) >= SHOWN or not (heard or self._began_lately(day)):
+            # A day of its own; or, from a library that has had them, what an outage left of one.
             return found
-        shipped = _first_edition(day)
-        if not self._shown_before(day).keys() & {work.qid for work in shipped.works[:SHOWN]}:
-            return shipped
+        else:
+            by_date = self._chosen(day)
+            heard = heard and by_date.whole
+        standing = Standing(self._store, self._undertakings)
+        chosen = [work for work in _untouched(standing, by_date.works) if _by_the_date(work)]
+        # The date's own first, so that a work which is both keeps its place, and one
+        # that stands in never holds a place of its painter's from one that follows.
+        works = _varied([*chosen[:SHOWN], *_untouched(standing, follow)[:_BESIDE_KEPT], *chosen[SHOWN:]])
+        return Edition(works=tuple(works[: SHOWN + _SPARE]), whole=heard, beginning=True)
+
+    def _chosen(self, day: date) -> Edition:
+        """The date's own: the carried works while they are new here, and then the registry's, with the carried behind."""
+        carried = _first_edition(day)
+        if not self._shown_before(day).keys() & {work.qid for work in carried.works[:SHOWN]}:
+            return carried
         begun = self._edition(self._beginnings(day), day)
-        return begun if isinstance(begun, NoOffers) else replace(begun, beginning=True)
+        if isinstance(begun, NoOffers):
+            return replace(carried, whole=begun is not NoOffers.REGISTRY_UNAVAILABLE)
+        return replace(begun, works=(*begun.works, *carried.works), beginning=True)
+
+    def _began_lately(self, day: date) -> bool:
+        """Whether the date was still choosing, on `day` as it was last gathered or the day before."""
+        lately = (self._editions.get(each.isoformat()) for each in (day, day - timedelta(days=1)))
+        return any(edition is not None and edition.beginning for edition in lately)
 
     def _edition(self, questions: Sequence[_Question], day: date) -> Edition | NoOffers:
         if not questions:
@@ -307,7 +349,7 @@ class FindsService:
             earlier = day - timedelta(days=back)
             edition = self._editions.get(earlier.isoformat())
             if edition is not None:
-                shown.update((work.qid, earlier) for work in edition.works[:SHOWN])
+                shown.update((work.qid, earlier) for work in _the_days(edition.works))
         return shown
 
     def _questions(self, day: date) -> list[_Question]:
@@ -409,6 +451,29 @@ def _first_edition(day: date) -> Edition:
     return Edition(works=dealt_on(day, SHOWN)[: SHOWN + _SPARE], beginning=True)
 
 
+def _by_the_date(work: OfferedWork) -> bool:
+    return any(reason.kind is ReasonKind.CHOSEN for reason in work.reasons)
+
+
+def _the_days(works: Sequence[OfferedWork]) -> list[OfferedWork]:
+    """The ones a day shows: `SHOWN`, or that many of the date's own with a few that follow before them."""
+    chosen = [work for work in works if _by_the_date(work)]
+    follow = [work for work in works if not _by_the_date(work)]
+    return [*follow[:_BESIDE], *chosen[:SHOWN]] if chosen else follow[:SHOWN]
+
+
+def _varied(works: Sequence[OfferedWork]) -> list[OfferedWork]:
+    """These in their order, each once, no artist more than `_EACH_ARTIST` times, and the date the last reason any gives."""
+    by_maker: Counter[str] = Counter()
+    varied: list[OfferedWork] = []
+    for work in one_of_each(works):
+        maker = work.artist_qid or work.artist or work.qid
+        by_maker[maker] += 1
+        if by_maker[maker] <= _EACH_ARTIST:
+            varied.append(replace(work, reasons=tuple(sorted(work.reasons, key=lambda each: each.kind is ReasonKind.CHOSEN))))
+    return varied
+
+
 def _untouched(standing: Standing, works: Sequence[OfferedWork]) -> list[OfferedWork]:
     """The works neither held nor waiting, wanted, being got or turned down."""
     return [offer.work for offer in standing.placed(works) if offer.state is OfferState.IMAGE_FOUND]
@@ -451,7 +516,6 @@ def finds_job(finds: FindsService) -> periodic.Job:
 _NOTHING: Final[dict[NoOffers, str]] = {
     NoOffers.NOT_CONFIGURED: "Wikidata is not configured",
     NoOffers.REGISTRY_UNAVAILABLE: "Wikidata could not be asked",
-    NoOffers.NOTHING_TO_GO_ON: "no artist, movement or subject held is matched to Wikidata yet",
 }
 
 
