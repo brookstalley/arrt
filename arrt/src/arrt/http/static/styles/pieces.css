@@ -667,3 +667,36 @@ dialog.looking {
     padding: 0 var(--space-2);
   }
 }
+
+/* -- under a finger ---------------------------------------------------------------
+
+   A link in a line of words is as tall a target as a button is (`accessibility-spec.md`
+   § Touch targets). Padding on words in a line takes no room from the lines around it, so
+   nothing moves for it; where lines of them follow each other the lines are set as far
+   apart as that, so that no two targets share a place. */
+
+@media (pointer: coarse) {
+  body[data-frame="front"] :is(#view :is(p, span, dd, .card-title) > a:not(.action, .back-link, .badge), .brand-link) {
+    padding-block: calc((var(--control-h) - 1em) / 2);
+  }
+
+  /* The way back stands in a line of its own, and gives back what it reaches into. */
+  body[data-frame="front"] .back-link {
+    padding-block: 0.7rem;
+    margin-block: -0.45rem;
+  }
+
+  .status-indicator {
+    padding-block: 0.875rem;
+  }
+
+  :is(.work-story, .filed-under) dl.facts {
+    row-gap: 0;
+    line-height: var(--control-h);
+  }
+
+  .work-yours p:has(> a, > span > a) {
+    margin: 0;
+    line-height: var(--control-h);
+  }
+}
