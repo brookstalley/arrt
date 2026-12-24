@@ -19,7 +19,7 @@ import { TOPIC_KINDS, topicKinds, topicName, topicYears } from "../core/registry
 import { el, emptyState, fill, render } from "../core/render.js";
 import { go, link } from "../core/router.js";
 import { state } from "../core/state.js";
-import { artistWay, topicWay, ways } from "../core/ways.js";
+import { artistWay, onOnePage, topicWay, ways } from "../core/ways.js";
 
 /* What the search says when its request failed outright, rather than answering with
  * a state of its own: the server's own sentence for an outage. */
@@ -42,9 +42,10 @@ export async function viewTopics(generation) {
   const held = listing.kinds.some((group) => group.topics.length);
   // With nothing held, only the kinds the server offers topics of: the empty
   // state says once that no work is in a topic, rather than once per kind.
+  const page = onOnePage();
   const groups = held
-    ? listing.kinds.map((group) => kindSection(group))
-    : listing.kinds.filter((group) => offeredOf(group).length).map((group) => kindSection(group, { libraryEmpty: true }));
+    ? listing.kinds.map((group) => kindSection(group, page))
+    : listing.kinds.filter((group) => offeredOf(group).length).map((group) => kindSection(group, page, { libraryEmpty: true }));
   // A search that can only answer "not configured" is a dead end, so it is not
   // offered then (`information-architecture.md` § A control never offers a dead end).
   render(
@@ -61,14 +62,14 @@ export async function viewTopics(generation) {
           "A work's topics are read from Wikidata once it, or its artist, is matched to a Wikidata item.",
         ),
     ...groups,
-    artistsSection(artists),
+    artistsSection(artists, page),
   );
   if (configured && query) await paintFound(found, query);
 }
 
 /* One kind's topics, by name, each opening its page, with how many of your works
  * are in it. */
-function kindSection(group, { libraryEmpty = false } = {}) {
+function kindSection(group, page, { libraryEmpty = false } = {}) {
   const words = TOPIC_KINDS[group.kind] || [group.kind, group.kind];
   const id = `topics-${group.kind}`;
   const offers = offeredOf(group);
@@ -77,14 +78,14 @@ function kindSection(group, { libraryEmpty = false } = {}) {
       el("h2", { id, text: words[1] }),
       group.topics.length || libraryEmpty ? null : el("p", { text: `None of your works is in a ${words[0]}.` }),
     ]),
-    group.topics.length ? ways(group.topics.map(topicWay), { class: "topic-held" }) : null,
+    group.topics.length ? ways(group.topics.map(topicWay), { class: "topic-held" }, page) : null,
     offers.length ? el("h3", { class: "ways-more", text: offeredHeading(group) }) : null,
-    offers.length ? ways(offers.map(topicWay), { class: "topic-offered" }) : null,
+    offers.length ? ways(offers.map(topicWay), { class: "topic-offered" }, page) : null,
   ]);
 }
 
 /* The artists with the most of your works. */
-function artistsSection(artists) {
+function artistsSection(artists, page) {
   if (!artists.length) return null;
   const most = [...artists].sort((a, b) => b.held - a.held).slice(0, ARTISTS);
   return el("section", { class: "passage", "aria-labelledby": "topics-artist" }, [
@@ -92,7 +93,7 @@ function artistsSection(artists) {
       el("h2", { id: "topics-artist", text: "Artists" }),
       artists.length > most.length ? link({ view: "artist" }, { class: "action quiet", text: `All ${counted(artists.length, "artist")}` }) : null,
     ]),
-    ways(most.map(artistWay), { class: "topic-artists" }),
+    ways(most.map(artistWay), { class: "topic-artists" }, page),
   ]);
 }
 

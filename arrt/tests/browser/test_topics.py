@@ -314,6 +314,26 @@ class TestTheIndex:
             },
         )
 
+    def test_no_picture_is_shown_twice_while_another_work_would_do(self, ui, services, service, work_with_an_image):
+        """Three topics, and as many works to show them by: the one with a single work gets it."""
+        works = [work_with_an_image(title=title) for title in ("The Raft", "The Wave", "The Harbour")]
+        for value, qid, kind, among in [
+            ("16th century", SIXTEENTH, "era", works[:2]),
+            ("Baroque", BAROQUE, "movement", works[:1]),
+            ("winter", WINTER, "subject", works),
+        ]:
+            for work in among:
+                service.record_facet(artwork_id=work.id, kind=kind, value=value, derivation="sourced", value_qid=qid)
+        services.topic_sweep.run()
+        # All of the page in the window, so that every picture is asked for.
+        ui.page.set_viewport_size({"width": 1280, "height": 3000})
+        ui.open("#topics")
+
+        shown = ui.page.locator("ul.topic-held .way-picture img")
+        expect(shown).to_have_count(3)
+        sources = shown.evaluate_all("(all) => all.map((one) => one.getAttribute('src'))")
+        assert sorted(sources) == sorted(f"/api/works/{work.id}/thumbnail" for work in works)
+
     @pytest.mark.parametrize(("width", "to_a_row"), [(1280, 5), (390, 2)], ids=["desktop", "phone"])
     def test_a_kind_of_thirty_uses_the_width(self, ui, width, to_a_row):
         """The owner's ruling: by name, and set across the page, so a long kind uses the width."""
