@@ -16,7 +16,7 @@ import { api } from "./api.js";
 import { counted } from "./counting.js";
 import { openPanel } from "./editing.js";
 import { shownByAPlayer, wallsNow, whoSees } from "./hanging.js";
-import { hang } from "./hangsheet.js";
+import { hang, hungNow } from "./hangsheet.js";
 import { el } from "./render.js";
 import { covers, hungAs, tooSmallFor } from "./wallpicture.js";
 
@@ -26,12 +26,24 @@ export async function drawable(artworkId) {
   return { ...work, original, mat_colors };
 }
 
-/* What hangs on a wall now, as a sentence. The name comes last, since a theme's can be any
- * words at all. Works chosen by themselves hang under a made-up name that means nothing to
- * anybody, so it is not said. */
-export function hangsThere(wall) {
+/* What hangs on a wall now, as a sentence. The name comes last, since a theme's or a
+ * work's can be any words at all. Works chosen by themselves hang under a made-up name that
+ * means nothing to anybody, so one hung alone is called by its title, and several are
+ * counted, as Walls counts them. */
+export async function hangsThere(wall) {
   if (!wall.theme) return "Nothing hangs there now.";
-  return `Hanging there now: ${wall.theme.hidden ? "works chosen by themselves" : wall.theme.name}.`;
+  if (!wall.theme.hidden) return `Hanging there now: ${wall.theme.name}.`;
+  const now = await hungNow(wall);
+  if (!now) return "Something hangs there now, and what it is could not be read.";
+  const { length } = now.artwork_ids;
+  return `Hanging there now: ${length === 1 ? now.title : `a selection of ${counted(length, "work")}`}.`;
+}
+
+/* The walls of the house as they are now, each with what hangs on it in words (`there`), for
+ * a page about to offer them. */
+export async function wallsToHangOn() {
+  const walls = await wallsNow();
+  return Promise.all(walls.map(async (wall) => ({ ...wall, there: await hangsThere(wall) })));
 }
 
 /* Whether the wall takes a picture of this shape: false when it is outside the shapes the
@@ -70,8 +82,12 @@ export function suiting(work, walls) {
 }
 
 /* The sheet. `choice` is what is hung (`hang`, `core/hangsheet.js`), `work` the one work
- * of it that is drawn, `lead` a sentence over the walls, and `onHung` `hang`'s `then`,
- * called once the sheet has closed. */
+ * of it that is drawn, `walls` as `wallsToHangOn` gives them, `lead` a sentence over the
+ * walls, and `onHung` `hang`'s `then`, called once the sheet has closed.
+ *
+ * **It opens on the wall**, not on *Cancel*: hanging is what the sheet was opened for, it
+ * puts back with one press, and Escape leaves. A panel starts at *Close* (`openPanel`)
+ * because most hold something harder to undo. */
 export function openWallSheet({ choice, work, walls, lead = null, onHung }) {
   const many = Boolean(choice.artwork_ids && choice.artwork_ids.length > 1);
   let hanging = false;
@@ -92,7 +108,7 @@ export function openWallSheet({ choice, work, walls, lead = null, onHung }) {
     hanging = false;
   };
   const one = (wall) => {
-    const now = hangsThere(wall);
+    const now = wall.there;
     // Of several, each has its own size and shape, and only one is drawn.
     const warned = many ? null : warnings(work, wall);
     const unseen = hasScreen(wall) ? null : whoSees([wall]);
@@ -129,6 +145,14 @@ export function openWallSheet({ choice, work, walls, lead = null, onHung }) {
     closeLabel: "Cancel",
   });
   sheet.dialog.classList.add("hang-sheet");
+  const first = sheet.body.querySelector(".wall-choice");
+  if (first) {
+    // A key still held from the press that opened the sheet must not hang anything.
+    sheet.body.addEventListener("keydown", (event) => {
+      if (event.repeat && event.key === "Enter") event.preventDefault();
+    });
+    first.focus();
+  }
   return sheet;
 }
 
@@ -146,7 +170,7 @@ export async function hangOnAWall({ control, artworkIds, title, leftOut = 0, the
   const read = await readFirst(`hang ${title}`, control, `hang ${title}`, async () => {
     // Without its picture the walls are still walls, and can still be hung on.
     const drawn = drawable(artworkIds[0]).catch((failure) => console.warn(`The walls are shown bare: ${failure.message}`));
-    const [walls, work] = await Promise.all([wallsNow(), drawn]);
+    const [walls, work] = await Promise.all([wallsToHangOn(), drawn]);
     return { walls, work };
   });
   if (!read) return;

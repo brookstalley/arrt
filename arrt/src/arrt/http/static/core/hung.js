@@ -153,22 +153,32 @@ export function hungPlace({ changed = () => {}, before = () => [] } = {}) {
       }
     }
   };
+  // Tell the page, and then see that what was said is in the window: it can come up under a
+  // phone's bar in the place of a press near its foot. After the page has caught up, since
+  // that moves it, and only as far as shows it.
+  const caughtUp = async (hung) => {
+    await changed(hung);
+    // The sentence is written a task later (`say`).
+    await new Promise((done) => setTimeout(done, 0));
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    (acts.hidden ? said : acts).scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+  };
   const tell = (hung) => {
     say(
       hungSaid(hung).sentence,
       wayBack(hung, {
         then: async (back) => {
           say(hungSaid(back).sentence, ...before());
-          await changed(null);
+          await caughtUp(null);
         },
         taken: async () => {
           say(takenSaid(hung.wall), ...before());
-          await changed(null);
+          await caughtUp(null);
         },
       }),
       orderNote(hung),
     );
-    return changed(hung);
+    return caughtUp(hung);
   };
   const standing = before();
   fill(acts, ...standing);

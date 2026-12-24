@@ -639,9 +639,9 @@ dialog.panel-dialog.hang-sheet {
 .hang-sheet .panel-dialog-body {
   max-height: 72svh;
   gap: var(--space-6);
-  /* Room at its sides for a focus ring, which its scrolling would cut off. */
-  margin-inline: calc(-1 * var(--space-2));
-  padding-inline: var(--space-2);
+  /* Room round it for a focus ring, which its scrolling would cut off. */
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) var(--space-2);
+  padding: var(--space-2);
   background:
     linear-gradient(transparent, var(--surface-1) 60%) bottom / 100% 2.5rem no-repeat local,
     linear-gradient(transparent, color-mix(in srgb, var(--frame) 28%, transparent)) bottom / 100% 0.75rem no-repeat scroll;

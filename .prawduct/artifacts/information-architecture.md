@@ -1066,11 +1066,14 @@ Activation is the one act in the product that changes what other people in the
 house see. **Where the wall is drawn before the press, the press is the answer**
 *(2026-12-24, art-first Chunks 10 and 15)*: on Walls the curator opened that wall's
 own sheet; from a work, a selection, Today or Wander they are shown the walls, each
-drawn with the work in its frame at the size it would be, what hangs there now, and
+drawn with the work in its frame at the size it would be, what hangs there now (a
+theme by its name, one work hung alone by its title, "a selection of 4 works"), and
 what is against it (too small, not a shape it shows, no Player), so a question would
 ask what they have just answered. In its place the page says, where it was hung from,
 what was hung and when the room will show it, and offers what was there back in one
-press, or *Take it down* where nothing was. **A theme's own page still asks**, though
+press, or *Take it down* where nothing was. The sheet of walls opens on the first
+wall, and a page that is short of room moves just far enough to show what it said
+and the way back *(second walk, 2026-12-24)*. **A theme's own page still asks**, though
 it draws the walls too: its ticks hang on some and take down from others at once,
 which one press cannot put back, and its question is where the server says which
 works each wall cannot show. Either way the wall repaints from the published manifest
