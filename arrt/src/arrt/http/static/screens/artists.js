@@ -19,20 +19,24 @@ export async function viewArtists(generation) {
   render(
     generation,
     backRow(),
-    el("h1", { text: "Artists" }),
-    // The count where every list page says it: the line of facts under the
-    // name, above the toolbar.
-    listing.artists.length ? el("p", { class: "muted page-facts", text: count }) : null,
-    listing.artists.length
-      ? toolbar({
-          view: menuButton({
-            label: "View",
-            options: ARTIST_VIEWS,
-            current: shown,
-            onChoose: (value) => goWithParams({ view: value === POSTERS ? "" : value }),
-          }),
-        })
-      : null,
+    // The count where every list page says it: the line of facts beside the
+    // name, and the one control over the list at that line's end.
+    el("header", { class: "page-head" }, [
+      el("h1", { text: "Artists" }),
+      ...(listing.artists.length
+        ? [
+            el("p", { class: "page-facts", text: count }),
+            toolbar({
+              view: menuButton({
+                label: "View",
+                options: ARTIST_VIEWS,
+                current: shown,
+                onChoose: (value) => goWithParams({ view: value === POSTERS ? "" : value }),
+              }),
+            }),
+          ]
+        : []),
+    ]),
     listing.artists.length
       ? shown === TABLE
         ? artistTable(listing.artists, count)

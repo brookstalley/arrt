@@ -86,16 +86,6 @@
   margin-bottom: 1.4rem;
 }
 
-/* The one act on the page is a button; how the page is shown is words, until one is on. */
-.collection:not(.selecting) .page-toolbar-controls .action.quiet:not([aria-expanded="true"], :hover) {
-  border-color: transparent;
-  background: none;
-}
-
-.collection:not(.selecting) .page-toolbar-controls {
-  margin-right: calc(-1 * var(--space-4));
-}
-
 /* What is on, each a word that takes itself off. */
 .narrowed-by {
   display: flex;
@@ -606,20 +596,6 @@ dialog.narrow-sheet::backdrop {
 
   .view-link {
     font-size: 1rem;
-  }
-
-  /* One line for the act and the three words, on the narrowest phone there is. */
-  .collection:not(.selecting) .page-toolbar {
-    gap: var(--space-2) 0;
-  }
-
-  .collection:not(.selecting) .page-toolbar-controls {
-    gap: 0;
-    margin-right: calc(-1 * var(--space-2));
-  }
-
-  .collection .page-toolbar-controls .action {
-    padding-inline: var(--space-2);
   }
 
   .collection.narrowing {

@@ -64,7 +64,7 @@
 
 /* -- acts in a room, on a label, and beside a passage's name ---------------------- */
 
-:is(.room, .wall-label, .passage-head, .page-head) :is(button, a, summary).action {
+:is(.room, .wall-label, .passage-head) :is(button, a, summary).action {
   padding: var(--space-2) 1.1rem;
   font: 500 0.9375rem / 1.2 var(--font-ui);
   border-radius: var(--radius-sm);
@@ -76,7 +76,7 @@
   border-color: var(--ink, var(--accent));
 }
 
-:is(.room, .wall-label, .passage-head, .page-head) :is(button, a, summary).action.quiet {
+:is(.room, .wall-label, .passage-head) :is(button, a, summary).action.quiet {
   color: var(--ink, var(--text-strong));
   background: transparent;
   border-color: currentColor;
@@ -425,8 +425,37 @@
   color: var(--ink-muted, var(--text-muted));
 }
 
-/* The act on a whole passage or page stands at the end of its name's line. */
-:is(.page-head, .passage-head) > .action {
+/* How a list is shown is words, and only an act on it is a button: View, Sort, Narrow and
+   Select have no box until one is on, and their words end where the page does. */
+body[data-frame="front"] .page-toolbar:not(.selecting) .page-toolbar-controls {
+  margin-right: calc(-1 * var(--space-4));
+}
+
+body[data-frame="front"] .page-toolbar:not(.selecting) .page-toolbar-controls .action.quiet:not([aria-expanded="true"], :hover) {
+  border-color: transparent;
+  background: none;
+}
+
+@media (max-width: 52rem) {
+  /* One line for an act and three words, on the narrowest phone there is. */
+  body[data-frame="front"] .page-toolbar:not(.selecting) {
+    gap: var(--space-2) 0;
+  }
+
+  body[data-frame="front"] .page-toolbar:not(.selecting) .page-toolbar-controls {
+    gap: 0;
+    margin-right: calc(-1 * var(--space-2));
+  }
+
+  body[data-frame="front"] .page-toolbar-controls .action {
+    padding-inline: var(--space-2);
+  }
+}
+
+/* The act on a whole passage or page, and a list's one control, stand at the end of its
+   name's line. */
+:is(.page-head, .passage-head) > :is(.action, .page-toolbar) {
+  margin-block: 0;
   margin-left: auto;
 }
 

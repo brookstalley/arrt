@@ -301,7 +301,9 @@ classes the client never had.*
   - **Acts on the page's subject are on its label, or in the toolbar of a page that
     lists.** On a label the most wanted is filled and first, and the rare ones are under
     *More* or ⋯. In a toolbar the acts are on the left in order of use, and View, Sort,
-    Filters and Select on the right. An act on one card or picture among many (Skip on a
+    Filters and Select on the right, which at the front are words with no box until one
+    is on, so only an act looks like a button. A list with one act or one control has it
+    at the end of its name's line (New theme… on Themes, View on Artists). An act on one card or picture among many (Skip on a
     wall, *Keep* under a picture) sits with it, under what it acts on.
     One filled act per region (Buttons, below). An act that opens a dialog ends
     in "…".

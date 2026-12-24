@@ -57,8 +57,8 @@ def test_the_empty_pages_named_here_are_listed_pages():
     assert PAGES.keys() >= EMPTY_WHEN_NOTHING_IS_HELD
 
 
-#: The pages whose name is a `.page-head`, large and alone at the head of pictures.
-FRONT_NAMES = {"ask", "collection", "topics"}
+#: The pages at the front that list, whose name is a `.page-head`, large at the head of what they list.
+FRONT_NAMES = {"artist", "ask", "collection", "theme", "topics"}
 
 
 @pytest.mark.parametrize("key", sorted(PAGES))
@@ -66,8 +66,7 @@ def test_every_page_heading_has_the_one_h1_treatment(ui, key):
     """Every page names itself at the same size: Walls included, which once had
     a heading twice the others' as "the product's home".
 
-    A page of pictures whose name stands alone at its head (`FRONT_NAMES`) has the
-    larger one, the same on each of them.
+    A page at the front that lists (`FRONT_NAMES`) has the larger one, the same on each of them.
     """
     ui.open(f"#{key}")
     ui.page.wait_for_selector("#view h1")

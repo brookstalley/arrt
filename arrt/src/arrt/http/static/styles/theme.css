@@ -176,19 +176,6 @@
 
 /* -- every theme: posters ---------------------------------------------------------------- */
 
-.themes-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-5);
-  margin-bottom: var(--space-5);
-}
-
-#view .themes-line p {
-  margin: 0;
-}
-
 .posters {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));

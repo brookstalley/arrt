@@ -87,8 +87,7 @@ async function themeIndex(generation) {
 
   render(
     generation,
-    el("h1", { text: "Themes" }),
-    el("div", { class: "themes-line" }, [indexFacts(placements), opener]),
+    el("header", { class: "page-head" }, [el("h1", { text: "Themes" }), indexFacts(placements), opener]),
     shows.length
       ? el("ul", { class: "posters" }, shows.map((placement) => poster(placement, generation)))
       : emptyState(
@@ -104,7 +103,7 @@ async function themeIndex(generation) {
 function indexFacts(placements) {
   const chosen = placements.find(({ theme }) => theme.is_default);
   const facts = [counted(placements.length, "theme"), chosen ? `${chosen.theme.name} is the default` : null];
-  return el("p", { class: "muted page-facts", text: facts.filter(Boolean).join(" · ") });
+  return el("p", { class: "page-facts", text: facts.filter(Boolean).join(" · ") });
 }
 
 /* What a poster and the collection's own line both say under a title: how many works,

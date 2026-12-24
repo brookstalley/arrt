@@ -107,9 +107,9 @@ export async function viewSearch(generation) {
     "not-held": Object.fromEntries(KINDS.map(([kind]) => [kind, section("not-held", kind)])),
   };
   const nothingHeld = el("p", { class: "muted results-none", text: "Nothing you hold matches." });
-  // The page's count, where every list page says it: the line of facts under
+  // The page's count, where every list page says it: the line of facts beside
   // its name, before the toolbar. Kept as rows arrive (`settle`).
-  const facts = el("p", { class: "muted page-facts" });
+  const facts = el("p", { class: "page-facts" });
   // The Not held group's one line, whatever Wikidata did: asking, found,
   // nothing more, or why it could not be asked.
   const registryNote = el("p", { class: "muted", "aria-live": "polite", text: "Asking Wikidata…" });
@@ -144,8 +144,7 @@ export async function viewSearch(generation) {
   render(
     generation,
     backRow(),
-    el("h1", { text: `Results for “${query}”` }),
-    facts,
+    el("header", { class: "page-head" }, [el("h1", { text: `Results for “${query}”` }), facts]),
     toolbar({ selection }),
     top,
     el("section", { class: "panel", "aria-labelledby": "results-held" }, [
