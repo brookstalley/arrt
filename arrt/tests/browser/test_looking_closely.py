@@ -37,9 +37,15 @@ LOOK = """
 
 
 def box(ui) -> dict:
-    """Where the picture is on the screen, and how far in it is."""
-    return ui.page.locator(PICTURE).evaluate(
-        "(n) => { const b = n.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; }"
+    """Where the picture is on the screen, and how far in it is.
+
+    Found and measured in one step: the full copy takes the thumbnail's place at a
+    moment of its own, and an element found just before that has no size just after.
+    """
+    return ui.page.evaluate(
+        "(at) => { const b = document.querySelector(at).getBoundingClientRect();"
+        " return { x: b.x, y: b.y, width: b.width, height: b.height }; }",
+        PICTURE,
     )
 
 
