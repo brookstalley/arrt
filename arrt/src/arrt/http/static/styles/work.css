@@ -42,6 +42,10 @@
   border-color: currentColor;
 }
 
+.work-room .badge-tier > .tier-value {
+  color: inherit;
+}
+
 /* Where the one filled act stands with a sentence under it, they are one thing. */
 .work-room .label-acts .captioned,
 .work-room .label-acts .keep {
@@ -369,9 +373,9 @@
   display: none;
 }
 
-/* About a row of pictures and their captions. */
+/* A row of pictures with their captions and what can be done with each. */
 .passage[data-waiting] {
-  min-height: 28rem;
+  min-height: 32rem;
 }
 
 /* The ones nobody has a picture of, in columns. */
@@ -396,6 +400,11 @@
 .unseen li {
   padding: var(--space-1) 0;
   break-inside: avoid;
+}
+
+/* A way out of the app reads as the ways inside it do, by its underline. */
+:is(.work-about, .work-record, .artist-foot) a:not([class]) {
+  color: inherit;
 }
 
 .unseen a {
@@ -655,8 +664,18 @@
     grid-template-rows: none;
   }
 
+  .work-room > .wall-label {
+    margin-top: var(--space-3);
+  }
+
   .work-room:has(.mat-control:not([hidden])) {
-    --picture-tall: 44vh;
+    --picture-tall: 38vh;
+  }
+
+  /* Open, the choices stand right under the picture they are tried on, and the label
+     under them. */
+  .work-room:has(.mat-control:not([hidden])) > .wall-label {
+    order: 1;
   }
 
   /* Under the acts and the width of them, wherever *More* has wrapped to. */

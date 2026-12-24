@@ -168,6 +168,24 @@ def test_the_choices_open_where_the_picture_can_still_be_seen(ui, matted):
     assert bottom <= 900, "the choices are out of the window"
 
 
+def test_on_a_phone_the_choices_open_with_the_picture_still_in_sight(ui, matted):
+    """The colour is tried on the picture: a phone's column would put the whole label between
+    them, and the picture off the top of the window."""
+    ui.page.set_viewport_size({"width": 390, "height": 844})
+    open_control(ui, matted(1600, 1200))
+    expect(option(ui, MAT_PRESETS[0].label)).to_be_visible()
+
+    def in_sight():
+        return ui.page.evaluate("""() => {
+            const box = (at) => document.querySelector(at).getBoundingClientRect();
+            const choices = [...document.querySelectorAll('.mat-option')].map((one) => one.getBoundingClientRect().bottom);
+            return [box('.work-room > .picture').top >= -1, Math.max(...choices) <= innerHeight];
+        }""")
+
+    ui.page.wait_for_function("() => document.querySelector('.work-room > .picture').getBoundingClientRect().top >= -1")
+    assert in_sight() == [True, True]
+
+
 @pytest.mark.parametrize("close", ["Close", "Escape"])
 def test_closing_while_a_colour_is_tried_puts_the_room_back(ui, service, matted, close):
     work = matted(1600, 1200)

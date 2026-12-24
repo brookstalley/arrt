@@ -107,7 +107,7 @@ async function heldArtist(artistId, generation) {
       : null,
     notHeld: {},
   });
-  const tick = (work) => el("label", { class: "work-tick" }, [selection.heldBox(work), el("span", { "aria-hidden": "true", text: "Select" })]);
+  const tick = (work) => el("label", { class: "work-tick", "data-artwork": work.artwork_id }, [selection.heldBox(work), el("span", { "aria-hidden": "true", text: "Select" })]);
   const paintWall = () =>
     fill(wall, hung.length ? hang(hung, { name: "In your collection", act: tick }) : el("p", { class: "muted", text: "None of their works is in circulation." }));
   paintWall();

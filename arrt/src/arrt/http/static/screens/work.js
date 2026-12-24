@@ -106,6 +106,7 @@ const RESTORE_CONSEQUENCE = "It goes back into the rotation of every wall hangin
 /* Under a disabled *Hang…*, on a work with no picture yet: why it cannot be
  * pressed, in the words the picture's place already says ("No picture"). */
 const NO_PICTURE_TO_HANG = "No picture yet, so there is nothing to show on a wall.";
+const PICTURE_GONE_TO_HANG = "Its picture can't be found, so there is nothing to show on a wall.";
 
 /* Under *Commentary* in *Edit…*: what the line is for, and that it is the
  * label's first to go (`accessibility-spec.md`: the last thing admitted to a
@@ -221,7 +222,7 @@ function paint(detail, visit, { focus = null } = {}) {
         disabled: !seen,
         onclick: (event) => chooseWall(event.currentTarget, page),
       });
-  page.hangSlot = page.hang && page.hang.disabled ? captioned(page.hang, NO_PICTURE_TO_HANG) : page.hang;
+  page.hangSlot = page.hang && page.hang.disabled ? captioned(page.hang, detail.original ? PICTURE_GONE_TO_HANG : NO_PICTURE_TO_HANG) : page.hang;
   const restoring = archived ? el("button", { class: "action", type: "button", text: "Restore", onclick: (event) => restore(event.currentTarget, page) }) : null;
   page.add = el("button", {
     class: "action quiet",
@@ -238,7 +239,8 @@ function paint(detail, visit, { focus = null } = {}) {
     text: "More",
     items: [
       { label: "Edit…", act: (trigger) => editWork(trigger, page) },
-      mats ? { label: "Change the mat…", act: (trigger) => mats.open(trigger) } : null,
+      // The choices are tried on the picture, so opening them leaves both in the window.
+      mats ? { label: "Change the mat…", act: (trigger) => mats.open(trigger).then(() => frame.scrollIntoView({ block: "nearest" })) } : null,
       { label: "Match on Wikidata…", act: (trigger) => matchOnWikidata(trigger, page) },
       archived ? null : { label: "Archive…", act: (trigger) => archive(trigger, page) },
     ].filter(Boolean),
@@ -347,13 +349,12 @@ function howBig(work) {
 
 /* -- with you ------------------------------------------------------------------- */
 
-/* When it came and how it has hung, in sentences, from `GET /api/works/{id}/life`. The
- * page says nothing of it when that cannot be read: where it hangs now is below. */
+/* When it came and how it has hung, in sentences, from `GET /api/works/{id}/life`. */
 function lifeOf(work) {
   const place = el("div", { class: "work-life" });
   api(`${workPath(work.artwork_id)}/life`).then(
     (life) => fill(place, ...lifeWords(life).map((words) => el("p", { text: words }))),
-    () => place.remove(),
+    () => fill(place, el("p", { text: "When it came and how often it has hung could not be read just now." })),
   );
   return place;
 }

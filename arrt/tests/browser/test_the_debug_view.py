@@ -39,8 +39,11 @@ def a_prepared_work(work_with_an_image, service, settings, decodable_jpeg):
 
 def _work_page(ui, work, *, debug: bool):
     ui.open(f"{'?debug' if debug else ''}#work/{work.id}")
-    ui.page.wait_for_selector(".state-strip dl")
-    ui.page.wait_for_selector("h2:text-is('Where it can be obtained')")
+    ui.page.wait_for_selector(".state-strip .in-themes")
+    # Where it came from is a door a person opens; with the flag it stands open.
+    if not debug:
+        ui.page.click(".work-record > summary")
+    ui.page.wait_for_selector("h3:text-is('Where it can be obtained')")
 
 
 def _raw(fragment: str) -> re.Pattern:
@@ -74,7 +77,7 @@ def test_the_flag_survives_following_links_inside_the_app(ui, a_prepared_work):
     ui.open("?debug#sources")
     ui.page.get_by_role("link", name="Collection", exact=True).first.click()
     ui.page.locator(f'#view a[href^="#work/{a_prepared_work.id}"]').first.click()
-    ui.page.wait_for_selector("h2:text-is('What has been rendered')")
+    ui.page.wait_for_selector("h3:text-is('What has been rendered')")
 
     assert ui.page.evaluate("() => location.search") == "?debug"
 
@@ -217,6 +220,7 @@ def test_every_page_still_paints_when_the_source_names_cannot_be_read(ui, a_prep
     ui.serve("**/api/sources", [(500, {"detail": "down"})])
 
     ui.open(f"#work/{a_prepared_work.id}")
-    ui.page.wait_for_selector("h2:text-is('Where it can be obtained')")
+    ui.page.click(".work-record > summary")
+    ui.page.wait_for_selector("h3:text-is('Where it can be obtained')")
     # A built-in source is still named by its museum.
     expect(ui.view).to_contain_text("Art Institute of Chicago", use_inner_text=True)

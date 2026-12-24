@@ -38,16 +38,17 @@ const keep = (work) =>
 /* The nodes for `works`, in the order they are listed. `name` is what a screen reader
  * calls the hang; `selection`, from `core/selecting.js`, ticks the ones to get. */
 export function theirWork(works, { name, selection = null }) {
-  const tick = (work) => {
+  const tick = (work, words = null) => {
     if (!selection || !gettable(work)) return null;
-    return el("label", { class: "work-tick" }, [selection.registryBox(work.qid, named(work.title, work.qid))]);
+    const box = selection.registryBox(work.qid, named(work.title, work.qid));
+    return el("label", { class: "work-tick" }, [box, words ? el("span", { "aria-hidden": "true", text: words }) : null]);
   };
   const shown = works.filter((work) => (held(work) ? work.pictured_artwork_id : work.image));
   const unseen = works.filter((work) => !shown.includes(work));
   return [
     shown.length
       ? hang(shown.map(pictured), { name, height: 14, why: standing, act: (work) => {
-          const parts = [tick(work), keep(work)].filter(Boolean);
+          const parts = [tick(work, "Select"), keep(work)].filter(Boolean);
           return parts.length ? el("div", { class: "tile-acts" }, parts) : null;
         } })
       : null,

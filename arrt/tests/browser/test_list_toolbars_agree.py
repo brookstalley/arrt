@@ -173,13 +173,15 @@ def test_no_way_back_is_drawn_as_a_button(ui, dali, opened):
         "results from Walls": "#search?q=persistence&from=walls",
     }[opened]
     ui.open(address)
-    back = ui.page.locator("#view > p:first-child a")
+    back = ui.page.locator("#view > p:first-child a, #view > .room:first-child > p:first-child a")
     expect(back).to_have_text(re.compile(r"^← "))
     expect(back).to_have_class("back-link")
     expect(back).to_have_css("border-top-width", "0px")
     expect(back).not_to_have_css("text-decoration-line", "underline")
     # A breadcrumb: the page's first thing, above its name.
-    expect(ui.page.locator("#view > p.breadcrumb:first-child")).to_have_count(1)
+    expect(
+        ui.page.locator("#view > p.breadcrumb:first-child, #view > .room:first-child > p.breadcrumb:first-child")
+    ).to_have_count(1)
     above = back.evaluate(
         "(link) => Boolean(link.compareDocumentPosition(document.querySelector('#view h1'))"
         " & Node.DOCUMENT_POSITION_FOLLOWING)"

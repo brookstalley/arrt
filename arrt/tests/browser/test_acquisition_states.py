@@ -159,7 +159,7 @@ def test_a_work_holding_its_image_says_nothing_about_the_queue(ui, ready_work):
     expect(ui.view).to_contain_text("Pixels", use_inner_text=True)
     # This one's master is on record with no file behind it: that is not "no picture yet".
     expect(ui.page.locator(".picture-awaited")).to_contain_text("the file can't be found now", use_inner_text=True)
-    expect(ui.page.locator(".picture-awaited")).not_to_contain_text("yet", use_inner_text=True)
+    expect(ui.page.locator(".work-room")).not_to_contain_text("yet", use_inner_text=True)
     expect(ui.page.locator(".acquisition-line")).to_have_count(0)
 
 
