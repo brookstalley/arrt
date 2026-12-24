@@ -75,7 +75,7 @@ dependencies = [
     # because the image's stages install no git and uv fetches an archive over
     # HTTPS and hashes it in `uv.lock`. Where it comes from is
     # `[tool.uv.sources]`, since hatchling refuses a URL here.
-    "heresay-client==0.9.0",
+    "heresay-client==0.12.0",
     # The zone database a wall's dark hours are read in (`zoneinfo`). The
     # standard library reads the system's, which a slim container need not
     # carry; this package is zoneinfo's own fallback, so the household's zone
@@ -219,7 +219,7 @@ python-preference = "only-managed"
 arrt-contract = { path = "../contract", editable = true }
 # One commit of the client, as GitHub's archive of it (see its entry above).
 # The repository keeps the service's old name.
-heresay-client = { url = "https://github.com/brookstalley/hearsay-client/archive/b000230e8514b5b13fa32a48d580f1cd72c91f56.tar.gz" }
+heresay-client = { url = "https://github.com/brookstalley/hearsay-client/archive/dbac254caaf3f3c54be04e6396a998cad598fefd.tar.gz" }
 
 [build-system]
 requires = ["hatchling"]
