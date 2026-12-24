@@ -96,7 +96,7 @@ export function workName(work) {
 }
 
 /* A held work with no master image, the same on every screen that pictures one
- * (Artworks, Artists, a topic, the Work page): one sentence in the picture's
+ * (Works, Artists, a topic, the Work page): one sentence in the picture's
  * place. The server's note says why in its own words, an exception's as often
  * as not, and three wordings of it across four screens was the plumbing showing; the why is the Work page's *Picture*
  * panel's to say. With `?debug` the note is shown beneath, for whoever asked. */
@@ -172,7 +172,7 @@ function isNumberColumn(cells) {
 }
 
 /* Only ever shown when a list stopped short of its own total: the runaway guard
- * bit (`PAGE_CEILING`), or on Artworks, which pages as it scrolls, the server
+ * bit (`PAGE_CEILING`), or on Works, which pages as it scrolls, the server
  * stopped sending works before its total said it would. Named rather than
  * silent: a list that stops short without saying so is indistinguishable from a
  * catalogue that holds no more. */

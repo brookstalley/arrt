@@ -2,71 +2,91 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- `viewport-fit=cover` so a room reaches the edges of a phone; the bar at the
+         foot keeps clear of the phone's own with `env(safe-area-inset-bottom)`. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Arrt</title>
+    <!-- Tokens and shared rules first, then the frame and the shared pieces, then a
+         file for each screen at the front of the house. A rule for one screen goes
+         in that screen's file. -->
     <link rel="stylesheet" href="/static/app.css" />
+    <link rel="stylesheet" href="/static/styles/frame.css" />
+    <link rel="stylesheet" href="/static/styles/pieces.css" />
+    <link rel="stylesheet" href="/static/styles/today.css" />
+    <link rel="stylesheet" href="/static/styles/discover.css" />
+    <link rel="stylesheet" href="/static/styles/collection.css" />
+    <link rel="stylesheet" href="/static/styles/work.css" />
+    <link rel="stylesheet" href="/static/styles/theme.css" />
+    <link rel="stylesheet" href="/static/styles/walls.css" />
+    <link rel="stylesheet" href="/static/styles/arrivals.css" />
   </head>
-  <body>
+  <!-- Which of the product's two frames is showing: `front`, the rooms for looking
+       at art, or `manage`, the machinery beside its sidebar. Set on every
+       navigation by `core/masthead.js`; `information-architecture.md` § Direction. -->
+  <body data-frame="front">
     <a class="skip-link" href="#view">Skip to content</a>
-    <!-- The *arr layout (`information-architecture.md` § The *arr layout): a bar
-         across the top and a sidebar of sections down the left. -->
-    <header class="topbar">
-      <!-- Shown below 40rem only, where the sidebar becomes a drawer behind it. -->
-      <button class="menu-button" type="button" aria-controls="sidebar" aria-expanded="false">
-        <span class="glyph" aria-hidden="true">☰</span><span>Menu</span>
-      </button>
-      <!-- The product's name, and not a heading: each screen's own heading is the
-           page's `h1`, so a reader moving by heading lands on where they are.
-           A link home, as the name is in every *arr app; the router gives it
-           the home page's address, because the route table is where the home
-           is decided (`core/router.js`). The paragraph keeps the box that lines
-           the name up with the sidebar, and only the name is the link. -->
-      <p class="brand"><a class="brand-link" href="#" id="brand">Arrt</a></p>
-      <!-- Persistent, because at thousands of works search is the primary
-           retrieval mechanism and one you must first navigate to is one more
-           step on the most frequent action. -->
-      <form class="search" id="search-form" role="search">
-        <!-- Labelled "Search", named for what it searches: works, artists and
-             topics, Wikidata's among them. "Search artworks" would name one of the
-             three. -->
-        <label class="visually-hidden" for="search">Search works, artists and topics</label>
-        <input type="search" id="search" name="q" placeholder="Search" autocomplete="off" />
-        <!-- The magnifier inside the field is the submit button: Enter is not
-             discoverable to everyone, so there is still something to press, and
-             its name is the word a screen reader announces. On a phone the bar
-             keeps one row, and the button is hidden there but stays in the
-             accessibility tree (app.css, the 40rem rules). -->
-        <button class="search-submit" type="submit">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
-          <span class="visually-hidden">Search</span>
-        </button>
-      </form>
-      <!-- Always present, and never silent: reads "Well" or names what is wrong,
-           and opens System › Status. It stays beside the sidebar's System badge
-           rather than giving way to it, because a badge is a number and a state
-           needs a word (`core/status.js`). A link, because what it does is
-           take the curator to a page (`information-architecture.md` § Direction).
+    <header class="masthead">
+      <div class="masthead-line">
+        <!-- The product's name, and not a heading: each screen's own heading is the
+             page's `h1`, so a reader moving by heading lands on where they are.
+             A link home, which the router gives the home page's address, because the
+             route table is where the home is decided (`core/router.js`). -->
+        <p class="brand"><a class="brand-link" href="#" id="brand">Arrt</a></p>
+        <!-- The four rooms, filled by the router from the route table in app.js, so
+             the labels have one source. A bar at the foot of a phone. -->
+        <nav class="front" id="front" aria-label="Main"></nav>
+        <!-- On every page, because at thousands of works search is the primary
+             retrieval mechanism and one you must first navigate to is one more
+             step on the most frequent action. Small until it is used. -->
+        <form class="search" id="search-form" role="search">
+          <!-- Labelled "Search", named for what it searches: works, artists and
+               topics, Wikidata's among them. "Search artworks" would name one of the
+               three. -->
+          <label class="visually-hidden" for="search">Search works, artists and topics</label>
+          <input type="search" id="search" name="q" placeholder="Search" autocomplete="off" />
+          <!-- The magnifier inside the field is the submit button: Enter is not
+               discoverable to everyone, so there is still something to press, and
+               its name is the word a screen reader announces. -->
+          <button class="search-submit" type="submit">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+            <span class="visually-hidden">Search</span>
+          </button>
+        </form>
+        <!-- How the appliance is. Behind Manage it always says; at the front it is
+             silent while all is well, and shows a word beside Manage when it is not
+             (`core/status.js`, `styles/frame.css`). It opens System › Status. A link,
+             because what it does is take the curator to a page.
 
-           `aria-live` rather than `role="status"`, which means the same thing:
-           the review grid's re-search offer is the page's `role="status"` region
-           and its tests scope to it page-wide, so two spellings keep two
-           unrelated announcements tellable apart. It carries its own words
-           before the first reading lands, because a status surface that is blank
-           while it thinks is one a reader learns to ignore. -->
-      <a class="status-indicator" href="#health" id="status" aria-live="polite" title="Open System › Status">
-        <span class="glyph" aria-hidden="true">&#x25CC;</span><span>Reading the panel&hellip;</span>
-      </a>
+             `aria-live` rather than `role="status"`, which means the same thing:
+             the review grid's re-search offer is the page's `role="status"` region
+             and its tests scope to it page-wide, so two spellings keep two
+             unrelated announcements tellable apart. On a wrapper that is always
+             drawn, since a region that appears with its words is not announced. -->
+        <div class="status-live" aria-live="polite">
+          <a class="status-indicator" href="#health" id="status" title="Open System › Status">
+            <span class="glyph" aria-hidden="true">&#x25CC;</span><span class="status-words">Reading the panel&hellip;</span>
+          </a>
+        </div>
+        <a class="manage-link" id="manage" href="#health">Manage</a>
+        <!-- In Manage's place on a phone, behind Manage, where the sidebar is a
+             drawer. -->
+        <button class="menu-button" type="button" aria-controls="sidebar" aria-expanded="false">
+          <span class="glyph" aria-hidden="true">☰</span><span>Menu</span>
+        </button>
+      </div>
+      <!-- One line of pages for each front section that has them, filled by the
+           router and shown on those pages. -->
+      <div id="section-lines"></div>
     </header>
     <div class="shell">
-      <!-- Filled by the router from the route table in app.js, so the labels
-           have one source. -->
+      <!-- The machinery's sections, filled by the router from the same table. -->
       <nav class="sidebar" id="sidebar" aria-label="Sections"></nav>
       <main>
         <!-- Failures are announced, not only shown: a curator who learns about a
              refused operation by noticing a colour is a curator who misses it. -->
         <p class="note error" id="error" role="alert" hidden></p>
         <div id="view" tabindex="-1">
-          <p class="muted">Loading the Library&hellip;</p>
+          <p class="muted">Loading&hellip;</p>
         </div>
       </main>
     </div>

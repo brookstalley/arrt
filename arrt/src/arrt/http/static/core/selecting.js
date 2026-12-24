@@ -1,6 +1,6 @@
 /* Selecting works on a list, and acting on the selection: one model for every list.
  *
- * Artworks, an Artist's page, the search results and a Topic's page all offer
+ * Works, an Artist's page, the search results and a Topic's page all offer
  * the same thing, Sonarr's *Select* mode: a toggle whose label says which mode the page is in, ticks
  * on the works only while it is on, and the acts beside the toggle, in the
  * page's toolbar: *Select all* and every act valid for what is ticked. Held works can be added to a theme —
@@ -70,12 +70,12 @@ async function worksOfFilter(filter) {
  *     routes take it, when the list pages from the server; null when every
  *     work is loaded;
  *   - `total`: how many works the filter matches;
- *   - `hang`: true to offer *Hang…* (Artworks, an Artist's works, the search
+ *   - `hang`: true to offer *Hang…* (Works, an Artist's works, the search
  *     results, a Topic's). Not offered by default: a theme's page asks for a
  *     selection too, and has a *Hang…* of its own, which hangs the theme, so a
  *     second one beside it on that page would name two acts alike;
  *   - `hangOn`: `{ wall_id, name }` when the works are being chosen for one
- *     wall (Artworks, opened from that wall's card): *Hang…* names it and hangs
+ *     wall (Works, opened from that wall's card): *Hang…* names it and hangs
  *     there without asking which (`hangOnAWall`'s `wallId`), and `onHung(build)`
  *     is told instead of the bar saying "Hung…", since the page leaves;
  *   - `onAdded(theme, added)`, `onArchived(ids)`, `onRemoved(id)` and
@@ -473,7 +473,7 @@ export function selectionMode({ held = null, notHeld = null, onToggle = () => {}
     selecting: () => selecting,
 
     /* Turn the mode on as *Select* would, for a page that opens already
-     * selecting (Artworks, choosing works for a wall). Called once the page is
+     * selecting (Works, choosing works for a wall). Called once the page is
      * drawn, since the mode marks the toolbar that holds it. */
     start() {
       if (selecting) return;
@@ -481,7 +481,7 @@ export function selectionMode({ held = null, notHeld = null, onToggle = () => {}
       apply();
     },
 
-    /* The tick for one held work. `className` places it: Artworks' tiles lay it
+    /* The tick for one held work. `className` places it: Works' tiles lay it
      * over the picture. A work arriving on a later page while *Select all* is
      * in force is born ticked.
      *

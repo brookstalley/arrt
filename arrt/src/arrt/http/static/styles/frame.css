@@ -1,0 +1,821 @@
+/* The product's two frames (`information-architecture.md` § Direction).
+ *
+ * At the front of the house, the masthead and nothing else round the page. Behind
+ * Manage, the same masthead over the sidebar every *arr app has. `data-frame` on
+ * the body says which (`core/masthead.js`); no screen draws a frame. */
+
+/* Always there, where a browser draws one that takes room: a hang is laid out to the
+   width, and one whose own scrollbar came and went would be laid out for ever. */
+html {
+  overflow-y: scroll;
+}
+
+/* -- the masthead ------------------------------------------------------------
+
+   It stands in the room a page opens on: `core/masthead.js` gives it that room's
+   ground and ink, and with none it has the page's own. */
+
+.masthead {
+  background: var(--ground, var(--surface-0));
+  color: var(--ink, var(--text-strong));
+}
+
+.masthead.in-room {
+  --focus: var(--ink);
+}
+
+.masthead-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: clamp(1rem, 2.4vw, 2.25rem);
+  min-height: var(--masthead);
+  padding: var(--space-3) var(--gutter);
+}
+
+body[data-frame="manage"] .masthead {
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  margin: 0;
+  font: 500 1.6rem / 1 var(--font-label);
+  letter-spacing: -0.01em;
+  /* The name never shrinks: the elements after it do. */
+  flex: none;
+}
+
+/* The name keeps its own colour rather than a link's: it is the product's mark,
+   and an accent-coloured name would read as one more link in a row of them. The
+   underline on hover is what says it can be pressed. */
+.brand-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.brand-link:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.2em;
+}
+
+.front ul,
+.section-line ul {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.front ul {
+  flex-wrap: nowrap;
+  gap: clamp(0.9rem, 2vw, 1.9rem);
+}
+
+.front a {
+  display: block;
+  padding: var(--space-2) 0;
+  font: 400 var(--text-lg) / 1 var(--font-label);
+  color: var(--ink-muted, var(--text));
+  text-decoration: none;
+  border-bottom: 1.5px solid transparent;
+}
+
+.front a:hover {
+  color: var(--ink, var(--text-strong));
+}
+
+/* Where you are, by a rule as well as by the ink, and to a screen reader by
+   `aria-current`. */
+.front a[aria-current] {
+  color: var(--ink, var(--text-strong));
+  border-bottom-color: currentColor;
+}
+
+/* A section's own pages, on that section's pages: quieter than the four above,
+   and in the interface's face, so the two lines never read as one menu. */
+.section-line {
+  padding: 0 var(--gutter) var(--space-3);
+}
+
+.section-line ul {
+  gap: 0 var(--space-5);
+}
+
+.section-line a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h-compact);
+  font: var(--text-sm) / 1.3 var(--font-ui);
+  color: var(--ink-muted, var(--text-muted));
+  text-decoration: none;
+}
+
+.section-line a:hover .label {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+.section-line a[aria-current="page"] {
+  color: var(--ink, var(--text-strong));
+}
+
+.section-line a[aria-current="page"] .label {
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.35em;
+}
+
+/* How many are waiting: a figure in the line's own muted ink and no badge, since
+   they are something to look at and can wait for ever. */
+.arrivals-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.manage-link {
+  flex: none;
+  padding: var(--space-2) 0;
+  font: var(--text-sm) / 1.2 var(--font-ui);
+  color: var(--ink-muted, var(--text));
+  text-decoration: none;
+  border-bottom: 1.5px solid transparent;
+}
+
+.manage-link:hover {
+  color: var(--ink, var(--text-strong));
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.manage-link[aria-current] {
+  color: var(--ink, var(--text-strong));
+  border-bottom-color: currentColor;
+}
+
+/* -- search -------------------------------------------------------------------
+
+   A magnifier and the word until it is used, then a field. It grows where nothing
+   stands, so nothing in the masthead moves aside for it, and at once: only the
+   room's colour and an opening detail move (`design-direction.md` § Motion). */
+
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.search input {
+  appearance: none;
+  box-sizing: border-box;
+  /* The magnifier and the word, and no more. */
+  width: calc(var(--control-h-compact) + 4.25rem);
+  min-width: 0;
+  height: var(--control-h);
+  padding: var(--space-2) 0 var(--space-2) var(--control-h-compact);
+  border: 0;
+  border-bottom: 1.5px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: var(--text-sm) / 1.4 var(--font-ui);
+  cursor: pointer;
+}
+
+.search input::placeholder {
+  color: var(--ink-muted, var(--text));
+}
+
+.search:hover input::placeholder {
+  color: var(--ink, var(--text-strong));
+}
+
+.search:focus-within input,
+.search input:not(:placeholder-shown) {
+  width: min(24rem, 32vw);
+  border-bottom-color: currentColor;
+  cursor: text;
+}
+
+/* The magnifier, laid over the field's left edge. It is the form's submit
+   button, so it carries a hover and a focus ring like any other control. */
+.search-submit {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h-compact);
+  height: var(--control-h-compact);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted, var(--text));
+  cursor: pointer;
+}
+
+.search-submit:hover {
+  color: var(--ink, var(--text-strong));
+}
+
+/* The dropdown under the search box: library matches, then the row that hands
+   the words to Ask. `aria-selected` marks the highlighted option, and is
+   what the styling follows, so the highlight a sighted reader sees is the one a
+   screen reader announces. */
+.search-suggestions {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  /* From the right, since the field stands at the masthead's right end. */
+  right: 0;
+  z-index: 30;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(32rem, 90vw);
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+  background: var(--surface-0);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2);
+}
+
+.search-suggestions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.search-suggestions-label {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  color: var(--text-muted);
+  font: 600 var(--text-xs) / 1.4 var(--font-ui);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* The two halves, Held then Not held, each headed above its groups. Drawn for
+   the eye only: each group's own name carries its half to a screen reader. The
+   rule between them is what sets the second half apart from the first. */
+.search-suggestions-half {
+  padding: var(--space-2) var(--space-3) 0;
+  color: var(--text);
+  font: 700 var(--text-sm) / 1.4 var(--font-ui);
+}
+
+.search-suggestions-half ~ .search-suggestions-half {
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--border);
+}
+
+/* A half with nothing in it: one line, under its heading. */
+.search-suggestions-none {
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  color: var(--text-muted);
+  font: var(--text-sm) / 1.4 var(--font-ui);
+}
+
+/* The library's note and the registry's look alike and are not alike: the first
+   says the library was not searched, which guards a paid search; the second only
+   that Wikidata was not, so tests and readers tell them apart by class. The
+   third, *Asking Wikidata…*, says only that more is coming. */
+.search-suggestions-note,
+.search-suggestions-registry-note,
+.search-suggestions-pending {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-muted);
+  font: var(--text-sm) / 1.4 var(--font-ui);
+}
+
+.search-suggestions [role="option"] {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text);
+  font: var(--text-sm) / 1.4 var(--font-ui);
+  cursor: pointer;
+}
+
+/* A work's option leads with its picture, the library's own as well as
+   Wikidata's, beside its name rather than inside its state's badge. */
+.search-suggestions [role="option"]:has(> .work-pic) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.search-suggestions .work-pic {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.search-suggestions [role="option"]:hover,
+.search-suggestions [role="option"][aria-selected="true"] {
+  background: var(--surface-1);
+  color: var(--text-strong);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* -- how the appliance is ------------------------------------------------------
+
+   Glyph, words and colour — three carriers, of which colour is the last. The
+   `data-state` attribute is what this selects on rather than a class, so the
+   state is legible in the DOM to a reader who cannot see the hue. No box: a box
+   around it is a button, and this is a link to a page. */
+
+.status-live {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.status-indicator {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  font: var(--text-sm) / 1.2 var(--font-ui);
+  color: var(--ink, var(--text));
+  text-decoration: none;
+}
+
+/* The state in a word: at the front of the house, and on a phone (below). */
+.status-short {
+  display: none;
+}
+
+/* The steps still to take, said beside troubles: in the text colour and not the
+   fault's, because a step to take is no fault, and set off from the sentence
+   before it by a rule's width of space. */
+.status-indicator .status-setup {
+  color: var(--ink, var(--text));
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--border-strong);
+}
+
+.status-indicator:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Coloured on the page's own ground only: in a room the ink is the one colour
+   known to be readable, and the glyph and the word carry the state. */
+.masthead:not(.in-room) .status-indicator[data-state="well"] {
+  color: var(--good);
+}
+
+.masthead:not(.in-room) .status-indicator[data-state="unwell"] {
+  color: var(--warn);
+}
+
+/* Silent at the front while all is well, and until it is known not to be. */
+body[data-frame="front"] .status-indicator:not([data-state="unwell"], [data-state="setup"]) {
+  display: none;
+}
+
+/* One word for the eye, the sentence for a screen reader. */
+body[data-frame="front"] :is(.status-words, .status-setup) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+body[data-frame="front"] .status-short {
+  display: inline;
+  white-space: nowrap;
+}
+
+/* Shown only behind Manage on a phone; see the phone rules below. */
+.menu-button {
+  display: none;
+  appearance: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-3);
+  font: var(--text-sm) / 1.2 var(--font-ui);
+  background: var(--surface-0);
+  color: var(--text);
+  cursor: pointer;
+}
+
+/* -- the page under the masthead --------------------------------------------------- */
+
+main {
+  min-width: 0;
+}
+
+/* No widest width: a hang fills whatever wall it is given. Prose is held to a
+   measure of its own (`#view p`). */
+body[data-frame="front"] main {
+  padding: var(--space-5) var(--gutter) clamp(3rem, 6vw, 5.5rem);
+}
+
+/* A page that opens on a room starts at the masthead's foot, where that room does. */
+body[data-frame="front"] main:has(> #view > .room:first-child) {
+  padding-top: 0;
+}
+
+main:has(> #view > .room:first-child) > .note {
+  margin: 0;
+}
+
+/* No auto margins: in the shell's grid they would stop `main` stretching, and it
+   would shrink to whatever the view holds at the moment — a skeleton, then a
+   wider grid — so the page's width would jump as it loads. */
+body[data-frame="manage"] main {
+  padding: var(--space-5);
+  max-width: 96rem;
+}
+
+/* -- the sidebar behind Manage ------------------------------------------------- */
+
+body[data-frame="front"] nav.sidebar {
+  display: none;
+}
+
+/* The sidebar's edge is drawn by the shell, not the sidebar. The sidebar is
+   sticky, so it is only as tall as the viewport, and a rule drawn on it stopped
+   partway down any page longer than the window. The shell is as tall as the
+   page, so a one-pixel line painted on it at the sidebar's width runs the
+   whole way. */
+body[data-frame="manage"] .shell {
+  display: grid;
+  grid-template-columns: var(--sidebar) minmax(0, 1fr);
+  align-items: start;
+  min-height: calc(100vh - var(--masthead));
+  background-image: linear-gradient(var(--border), var(--border));
+  background-size: 1px 100%;
+  background-position: calc(var(--sidebar) - 1px) 0;
+  background-repeat: no-repeat;
+}
+
+/* No background of its own on a wide screen: it sits on the page's ground,
+   and a fill would cover the shell's rule beside it. The phone drawer gives it
+   one, since there it lies over the page. */
+nav.sidebar {
+  position: sticky;
+  top: 0;
+  padding: var(--space-5) 0;
+}
+
+nav.sidebar ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+nav.sidebar a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--control-h-compact);
+  box-sizing: border-box;
+  /* In line with the name above it, its 2px marker counted. */
+  padding: var(--space-2) var(--space-5) var(--space-2) calc(var(--gutter) - 2px);
+  color: var(--text);
+  font: var(--text-md) / 1.4 var(--font-ui);
+  text-decoration: none;
+  border-left: 2px solid transparent;
+}
+
+nav.sidebar a:hover {
+  color: var(--text-strong);
+}
+
+nav.sidebar .glyph {
+  width: 1.25em;
+  text-align: center;
+}
+
+/* The current section reads as open by weight; its pages sit indented under it.
+   The pages of every other section are hidden, as Sonarr hides them. */
+nav.sidebar li.section[data-open] > a.section-link {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+nav.sidebar ul.pages {
+  display: none;
+}
+
+nav.sidebar li.section[data-open] > ul.pages {
+  display: block;
+}
+
+nav.sidebar ul.pages a {
+  padding-left: calc(var(--gutter) - 2px + 1.25rem + var(--space-3));
+  font-size: var(--text-sm);
+}
+
+/* The page you are on is marked three ways — weight, a rule down its left edge,
+   and aria-current — so the sidebar reads correctly in greyscale and to a screen
+   reader, not only to someone who can see the accent. */
+nav.sidebar a[aria-current="page"] {
+  color: var(--text-strong);
+  font-weight: 600;
+  border-left-color: var(--accent);
+}
+
+/* Sonarr's badge: a count on the System link when something is wrong. Its words
+   are the link's accessible name, set by `core/status.js`; the number is what a
+   sighted reader scans for. */
+.status-slot {
+  margin-left: auto;
+}
+
+/* How many are wanted, beside Wanted. Neutral rather than the warning colour
+   System's badge uses, since a wanted work is not a fault. */
+nav.sidebar .count-slot {
+  margin-left: auto;
+}
+
+.awaiting-count {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text-strong);
+  font: 600 var(--text-xs) / 1.5 var(--font-ui);
+  white-space: nowrap;
+}
+
+.status-count {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-md);
+  background: var(--warn-quiet);
+  color: var(--warn);
+  font: 600 var(--text-xs) / 1.5 var(--font-ui);
+  text-align: center;
+}
+
+/* Inset as the nav's links are, so the budget's words start on the line the section
+   glyphs start on. */
+.sidebar .budget {
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--gutter);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+
+.sidebar .budget p {
+  margin: 0;
+}
+
+/* The line is the way to where spending is checked (History of the Gets), so it
+   is a link: set in the sidebar's ink, underlined so it reads as one, and
+   stripped of the padding `nav.sidebar a` gives a page's link, since the budget
+   block already insets it. */
+.sidebar .budget a.budget-line {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border-left: 0;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 0.2em;
+}
+
+.sidebar .budget a.budget-line:hover {
+  color: var(--text-strong);
+}
+
+/* On a touch screen the line is a finger's target, 44px tall as every control
+   is (`accessibility-spec.md` § Touch targets), by its height alone: no box,
+   no fill, still the underlined words, so the sidebar does not gain a button.
+   The block gives back the padding the taller line takes up, so its words sit
+   where they sat and the sidebar grows by as little as it can. */
+@media (pointer: coarse) {
+  .sidebar .budget {
+    padding-block: var(--space-1);
+  }
+
+  .sidebar .budget a.budget-line {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-h);
+  }
+
+  .sidebar .budget .budget-note {
+    margin-top: 0;
+    padding-bottom: var(--space-2);
+  }
+}
+
+.sidebar .budget .budget-note {
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* Only ever shown by the phone rules below, behind an open drawer. */
+.drawer-backdrop {
+  display: none;
+}
+
+/* -- narrow windows and phones --------------------------------------------------------
+
+   Below 52rem the four rooms are a bar at the foot of the window, where a thumb is,
+   and the search and Manage keep the top. */
+
+@media (max-width: 52rem) {
+  .masthead-line {
+    padding-block: var(--space-2);
+    gap: var(--space-3);
+  }
+
+  .front {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 18;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--surface-1);
+    border-top: 1px solid var(--border);
+  }
+
+  .front ul {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+  }
+
+  .front a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--front-bar);
+    padding: 0;
+    font-size: var(--text-md);
+    color: var(--text-muted);
+    border-bottom: 0;
+  }
+
+  .front a:hover {
+    color: var(--text-strong);
+  }
+
+  .front a[aria-current] {
+    color: var(--text-strong);
+    box-shadow: inset 0 2px 0 var(--text-strong);
+  }
+
+  /* On the page's own paper, whatever room the masthead is standing in. */
+  .front a:focus-visible {
+    outline: 2px solid var(--text-strong);
+    outline-offset: -4px;
+  }
+
+  /* The bar covers the foot of the window, so the page ends above it, and what the
+     keyboard moves to is scrolled clear of it. */
+  body {
+    padding-bottom: calc(var(--front-bar) + env(safe-area-inset-bottom));
+  }
+
+  html {
+    scroll-padding-bottom: calc(var(--front-bar) + env(safe-area-inset-bottom) + var(--space-4));
+  }
+
+  .section-line ul {
+    gap: 0 var(--space-4);
+  }
+
+  .manage-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-h);
+    padding: 0;
+  }
+
+  /* A magnifier until it is pressed, and then the whole line. The field itself lies
+     over the magnifier, so the press that opens it is a press on the field, which is
+     what brings up a phone's keyboard. */
+  .search:not(:focus-within) input {
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border-color: transparent;
+    color: transparent;
+    cursor: pointer;
+  }
+
+  .search:not(:focus-within) input::placeholder {
+    color: transparent;
+  }
+
+  .search:not(:focus-within) .search-submit {
+    left: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+
+  .search:focus-within {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    padding-inline: var(--gutter);
+    background: var(--ground, var(--surface-0));
+  }
+
+  .search:focus-within input {
+    width: 100%;
+    /* Under 16px a phone enlarges the page to the field it opens. */
+    font-size: var(--text-md);
+  }
+
+  .search:focus-within .search-submit {
+    left: var(--gutter);
+  }
+
+  .search:focus-within .search-suggestions {
+    inset-inline: var(--gutter);
+    width: auto;
+    max-width: none;
+  }
+
+  /* The state in a word, as at the front: a trouble's whole sentence is too long
+     for the line, and is a tap away on Status. */
+  body[data-frame="manage"] :is(.status-words, .status-setup) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  body[data-frame="manage"] .status-short {
+    display: inline;
+    white-space: nowrap;
+  }
+}
+
+/* Below 40rem the sidebar is a drawer, as the *arr apps make it, behind a button
+   that stands where Manage does on every other page. It overlays the page rather
+   than pushing it, and `data-open` is set by `core/sidebar.js`. */
+@media (max-width: 40rem) {
+  body[data-frame="manage"] .menu-button {
+    display: inline-flex;
+  }
+
+  body[data-frame="manage"] .manage-link {
+    display: none;
+  }
+
+  body[data-frame="manage"] .shell {
+    grid-template-columns: minmax(0, 1fr);
+    background-image: none;
+  }
+
+  body[data-frame="manage"] nav.sidebar {
+    display: none;
+    background: var(--surface-1);
+    position: fixed;
+    top: 0;
+    /* It ends at the bar of rooms, which stays in reach under it. */
+    bottom: calc(var(--front-bar) + env(safe-area-inset-bottom));
+    left: 0;
+    width: min(var(--sidebar), 85vw);
+    z-index: 20;
+    overflow-y: auto;
+    box-shadow: var(--shadow-2);
+  }
+
+  body[data-frame="manage"] nav.sidebar[data-open] {
+    display: block;
+    /* Its links start under the masthead, which sits above it while it is open
+       (below), so Menu, the control that opened it, stays there to close it. */
+    padding-top: var(--masthead);
+  }
+
+  body:has(nav.sidebar[data-open]) .masthead {
+    position: relative;
+    z-index: 21;
+  }
+
+  .drawer-backdrop[data-open] {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    background: var(--scrim);
+  }
+}

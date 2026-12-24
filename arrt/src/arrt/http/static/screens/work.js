@@ -2,7 +2,7 @@
  * acts that hang it, add it to a theme, take it out of circulation and put it
  * back.
  *
- * Contextual: reached from a tile in Artworks, a tile on a Wall, or a row in
+ * Contextual: reached from a tile in Works, a tile on a Wall, or a row in
  * Review, and it **returns to the page it was opened from**. That is the
  * requirement `information-architecture.md` states under Back/escape, and the
  * back control here reads it off the address rather than naming a fixed parent —

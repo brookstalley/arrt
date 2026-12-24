@@ -1,6 +1,6 @@
 /* Theme — a saved selection over the collection, and the acts that are its own.
  *
- * **Themes, under Artworks**, as Radarr keeps its Collections under Movies
+ * **Themes, under Works**, as Radarr keeps its Collections under Movies
  * (`information-architecture.md` § The *arr layout): a theme is a saved
  * selection over the library, not a parallel noun. What belongs here is what is
  * genuinely about the theme rather than about a work — its name, the order its
@@ -17,7 +17,7 @@
  *
  * **Works are added where the works are, and taken out here.** Putting works
  * into a theme is organising against the works being organised, so it is
- * Artworks' *Add to theme…* on a selection; a theme's page links there (the
+ * Works' *Add to theme…* on a selection; a theme's page links there (the
  * owner's ruling of 2026-10-29, `ia-proposal.md`). Taking one out is this
  * page's: a curator looking at this theme's order, deciding some do not belong,
  * selects them and removes them here.
@@ -87,7 +87,7 @@ async function themeIndex(generation) {
     toolbar({ actions: [newThemeOpener()] }),
     themes.themes.length
       ? el("ul", { class: "grid theme-cards" }, themes.themes.map(themeCard))
-      : emptyState("No themes yet.", "Make one with New theme…, then add works to it from Artworks."),
+      : emptyState("No themes yet.", "Make one with New theme…, then add to it from Works."),
     // About where acceptances go rather than about any card, and it does not
     // stop the index's job, so it is a quiet line after what it qualifies.
     noDefaultNote(themes.themes, { quiet: true }),
@@ -514,7 +514,7 @@ const ORDER_CAPTION = "In curated order.";
  * keyboard back on its handle. */
 function memberList(theme, { works, too_small_for: tooSmallFor = {} }, { paint, selection, said }) {
   if (!works.length) {
-    return el("p", { class: "muted", text: "This theme holds no works yet. Add works from Artworks." });
+    return el("p", { class: "muted", text: "This theme holds no works yet. Add some from Works." });
   }
   // The Size column only where some work has something to say in it: a column
   // empty on every row was a heading over nothing.
@@ -576,7 +576,7 @@ function memberList(theme, { works, too_small_for: tooSmallFor = {} }, { paint, 
    * the row the pointer is over is marked as where the work will land, and
    * letting go there moves it. Captured on the handle, so the drag keeps going
    * when the pointer leaves it, and `touch-action: none` on the handle keeps a
-   * phone from scrolling instead (`app.css`). */
+   * phone from scrolling instead (`styles/theme.css`). */
   const drag = (event, work, from) => {
     if (event.button !== 0) return;
     event.preventDefault();

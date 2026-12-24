@@ -29,18 +29,18 @@ STATIC_DIR: Final[Path] = Path(__file__).parent / "static"
 #: Every path the client renders a view for. Adding a view means adding it here;
 #: a view reachable only by clicking is a view nobody can bookmark.
 #:
-#: The root, then every sidebar page: `information-architecture.md` requires
-#: every screen and every consequential state to have a URL. The paths keep the
-#: spellings they had before the *arr labels (`/collection` is Artworks,
-#: `/discover` is Ask, `/health` is Status), because a bookmark is an address.
+#: The root, then every listed page: `information-architecture.md` requires
+#: every screen and every consequential state to have a URL. A page keeps its
+#: path when its label changes (`/collection` is Works, `/to_review` is New
+#: arrivals, `/health` is Status), because a bookmark is an address.
 #:
-#: `/works`, `/discovery`, `/themes` and `/manifest` are the spellings the
-#: surface answered to before its first reshape. They are kept
-#: because they have been real, bookmarkable paths since the client was built;
-#: `core/route.js` maps each onto the screen that took over its job, and rewrites
-#: the address bar to the new spelling on arrival. Nothing here generates one.
+#: `/works`, `/discovery`, `/themes` and `/manifest` are earlier spellings, kept
+#: because each has been a real, bookmarkable path. `core/route.js` maps each onto
+#: the screen that took over its job, and rewrites the address bar to the new
+#: spelling on arrival. Nothing here generates one.
 UI_PATHS: Final[tuple[str, ...]] = (
     "/",
+    "/today",
     "/walls",
     "/to_review",
     "/queue",
@@ -48,6 +48,7 @@ UI_PATHS: Final[tuple[str, ...]] = (
     "/wanted",
     "/collection",
     "/discover",
+    "/ask",
     "/theme",
     "/artist",
     "/topics",

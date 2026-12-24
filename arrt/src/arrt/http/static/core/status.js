@@ -1,12 +1,17 @@
-/* The top bar's status indicator, and the System badge beside it in the sidebar.
+/* The masthead's status indicator, and the System badge in the sidebar behind Manage.
  *
- * **The indicator is always present and never silent.** It reads "Well" or names
- * what is wrong, on every page and at every width, and opens System › Status.
+ * **Behind Manage it is always there and never silent.** It reads "Well" or names
+ * what is wrong, at every width, and opens System › Status.
  * `information-architecture.md` § The *arr layout keeps it beside Sonarr's
  * badge rather than replacing it with one: the badge is a number, and a state
  * shown by a number alone has no word, which `accessibility-spec.md` counts as a
- * bug at every viewport. The drawer also hides the badge on a phone, where the
- * indicator is the only status on screen.
+ * bug at every viewport.
+ *
+ * **At the front of the house it says nothing while all is well**, because someone
+ * looking at pictures is owed no report on the machine (§ Direction). When it is
+ * not, its glyph and its state in a word stand beside *Manage*, on every page. The
+ * stylesheet keeps the silence (`styles/frame.css`), so what is said is decided
+ * here once for both.
  *
  * **The badge is Sonarr's**: a count of the problems on the System link, shown
  * only when there is one, with the link's name saying the count in words — or
@@ -31,7 +36,7 @@
  * `HealthReading.setup_steps`), each in the household's words, and leaves them
  * out of `troubles`. The indicator therefore has three readings: troubles
  * (counted, in the server's words, ▲), setup to finish (not counted, ○, "Setting
- * up" on a phone, in the server's words, in the indicator's own `--text`: a step
+ * up" in short, in the server's words, in the indicator's own `--text`: a step
  * to take is no fault's colour), and well (●). A household whose only open items
  * are setup steps is not well, and a household with no wall never is: the server
  * always states that step. When there are troubles and steps both, the
@@ -91,7 +96,7 @@ function unwell(count, words) {
   return { state: "unwell", well: false, count, words, steps: [] };
 }
 
-/* The indicator's glyph, and its state in one word for a phone's top bar. A
+/* The indicator's glyph, and its state in one word. A
  * setup step is drawn as one (○: there is none yet), never as a fault, and is
  * given no colour of its own: the indicator's own `--text`. */
 const SHOWN = {
@@ -110,6 +115,8 @@ function stepsAfter(reading) {
  * every badge on this surface follows, on the one element that is on every
  * screen. `data-state` is what the stylesheet colours from, so the colour is a
  * third carrier rather than the only one. */
+const OPENS = "Open System › Status";
+
 function paint(reading) {
   const indicator = document.getElementById("status");
   const state = reading.state;
@@ -125,10 +132,12 @@ function paint(reading) {
   indicator.dataset.state = state;
   indicator.dataset.words = reading.words;
   indicator.dataset.setup = said;
-  // Two wordings: the whole sentence, and its state in one word for a phone's
-  // top bar, which has room for a word and not for "The hall has not
-  // reported". The stylesheet shows one; a screen reader always reads the
-  // sentence (`app.css`, `.status-short`).
+  // Two wordings: the whole sentence, and its state in one word for a phone and
+  // for the front of the house, which have room for a word and not for "The hall
+  // has not reported". The stylesheet shows one; a screen reader always reads the
+  // sentence, and so does a mouse resting on the word (`styles/frame.css`,
+  // `.status-short`).
+  indicator.title = state === "well" ? OPENS : `${reading.words}. ${OPENS}`;
   fill(indicator,
     el("span", { class: "glyph", text: SHOWN[state].glyph, "aria-hidden": true }),
     el("span", { class: "status-words", text: reading.words }),

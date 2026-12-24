@@ -1,6 +1,6 @@
 /* Topics — the periods, movements, subjects and media your works are in, and one topic's page.
  *
- * **Library › Topics** (`#topics`, the owner's ruling of 2026-10-02 in
+ * **Discover › Topics** (`#topics`, the owner's ruling of 2026-10-02 in
  * `build-plan-topics-and-destinations.md`) lists every topic the library's works
  * are in, by kind, each with how many, and searches Wikidata for any other.
  * Beside them it offers the centuries from the 13th to the 21st and a short list
@@ -56,10 +56,10 @@ import { state } from "../core/state.js";
  * page reads the same whichever of the two it was. */
 const UNAVAILABLE = "Wikidata could not be asked just now. Try again later.";
 
-/* -- Library › Topics ------------------------------------------------------- */
+/* -- Discover › Topics ------------------------------------------------------- */
 
 export async function viewTopics(generation) {
-  // `find`, not `q`: the top bar's box shows `q` on every page, and this is
+  // `find`, not `q`: the masthead's box shows `q` on every page, and this is
   // not a search of the artworks it would claim.
   const query = (state.params.find || "").trim();
   const listing = await api("/api/topics");

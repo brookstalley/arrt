@@ -1,0 +1,583 @@
+/* The shared pieces of the front of the house: the room, the label, a picture, the
+ * hang, a page's passages, and the viewer. Each is drawn by the module of its name in
+ * `core/`; what one looks like is decided here once, and a screen's own file never
+ * restyles it.
+ *
+ * Every piece reads the room it stands in before the page's own colours,
+ * `var(--ink, var(--text))`, so it needs no second form for standing in one. */
+
+/* -- the room (`core/room.js`) -------------------------------------------------
+
+   The full width of the window, on the work's own mat. Its colours are set on the
+   element, because they are the catalogue's data and not the interface's. */
+
+.room {
+  --focus: var(--ink);
+  margin-inline: calc(-1 * var(--gutter));
+  padding: clamp(1rem, 2.5vw, 2rem) var(--gutter) clamp(2rem, 4.5vw, 3.5rem);
+  background: var(--ground);
+  color: var(--ink);
+}
+
+/* The one colour on the page that moves: two works in turn stand in one room. */
+:is(.room, .masthead, .looking)[data-eases],
+.looking[data-eases] .looking-frame {
+  transition:
+    background-color 0.6s ease,
+    color 0.6s ease;
+}
+
+.room a:not(.action) {
+  color: inherit;
+}
+
+/* One work, large, and its label beside it at the foot, as on a gallery wall. */
+.room-work {
+  --picture-tall: min(74vh, 50rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(17rem, 23rem);
+  gap: clamp(2rem, 5vw, 5rem);
+  align-items: center;
+  min-height: min(94vh - var(--masthead), 60rem, 62vw);
+}
+
+.room-work > .picture {
+  justify-self: center;
+  box-shadow: var(--shadow-hung);
+}
+
+.room-work > .wall-label {
+  align-self: end;
+  padding-bottom: 1.2rem;
+}
+
+/* A piece of the page's own paper inside a room, or over a picture: it stops the
+   room's inks at its edge. */
+.on-paper {
+  --ground: initial;
+  --ink: initial;
+  --ink-muted: initial;
+  --focus: var(--text-strong);
+  background: var(--surface-1);
+  color: var(--text);
+}
+
+/* -- acts in a room, on a label, and beside a passage's name ---------------------- */
+
+:is(.room, .wall-label, .passage-head, .page-head) :is(button, a, summary).action {
+  padding: var(--space-2) 1.1rem;
+  font: 500 0.9375rem / 1.2 var(--font-ui);
+  border-radius: var(--radius-sm);
+}
+
+.room :is(button, a, summary).action {
+  color: var(--ground, var(--accent-text));
+  background: var(--ink, var(--accent));
+  border-color: var(--ink, var(--accent));
+}
+
+:is(.room, .wall-label, .passage-head, .page-head) :is(button, a, summary).action.quiet {
+  color: var(--ink, var(--text-strong));
+  background: transparent;
+  border-color: currentColor;
+}
+
+.room button.action:disabled,
+.room button.action:disabled:hover {
+  color: var(--ink-muted, var(--text-muted));
+  background: transparent;
+  border: 1px dashed currentColor;
+}
+
+/* -- the label (`core/label.js`) ------------------------------------------------ */
+
+.wall-label {
+  color: var(--ink, var(--text));
+}
+
+.wall-label p {
+  margin: 0;
+}
+
+.wall-label .label-kicker {
+  margin-bottom: 1.6rem;
+  font-size: 0.8125rem;
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.wall-label .label-artist {
+  font: 500 var(--text-lg) / 1.35 var(--font-ui);
+  color: var(--ink, var(--text-strong));
+}
+
+.label-artist a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.label-artist a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.wall-label .label-life {
+  font-size: var(--text-sm);
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.label-title {
+  margin: 0.7rem 0 0.35rem;
+  font: italic 400 clamp(1.6rem, 2.3vw, 2.15rem) / 1.15 var(--font-label);
+  letter-spacing: normal;
+  color: var(--ink, var(--text-strong));
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+
+/* One fact to a line, as a label is set. */
+.label-facts {
+  font-size: var(--text-sm);
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.label-facts > span {
+  display: block;
+}
+
+.wall-label .label-words {
+  margin-top: 1.1rem;
+  max-width: 34ch;
+  font: 400 1.0625rem / 1.5 var(--font-label);
+  white-space: pre-line;
+}
+
+.label-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1.5rem;
+}
+
+/* -- a picture (`core/picture.js`) --------------------------------------------------
+
+   As tall as its place allows (`--picture-tall`), as wide as its shape then makes it,
+   never past its own pixels, and all of that known before it arrives. */
+
+.picture {
+  display: block;
+  position: relative;
+  width: min(100%, var(--picture-tall, 100vh) * var(--shape, 1), var(--across, 100%));
+  aspect-ratio: var(--shape, 1);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* None, or one that would not load: its place, its shape and a line saying so. */
+.picture-absent {
+  display: grid;
+  place-items: center;
+  padding: var(--space-3);
+  font: var(--text-sm) / 1.4 var(--font-ui);
+  color: var(--ink-muted, var(--text-muted));
+  text-align: center;
+}
+
+.picture-absent .card-image-absent {
+  color: inherit;
+  background: none;
+}
+
+/* A picture that a press opens in the viewer, beside a button that says so. */
+.picture-opens {
+  cursor: zoom-in;
+}
+
+/* -- the hang (`core/hang.js`) --------------------------------------------------------
+
+   Widths and heights are the module's, set on each tile: `--stands` is how tall its
+   picture stands, `--drop` the space over it on a centre line. */
+
+.hang {
+  /* The module keeps the reader's place itself; the browser doing it too would move
+     them twice. */
+  overflow-anchor: none;
+}
+
+.hang ul {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2.2rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hang-line ul {
+  gap: 3rem clamp(1.5rem, 4vw, 4rem);
+}
+
+.hang li {
+  flex: none;
+  min-width: 0;
+}
+
+/* Hundreds of them: one off the screen is not drawn until it nears it. */
+.hang-many li {
+  content-visibility: auto;
+  contain-intrinsic-height: auto calc(var(--stands, 10rem) + 4.5rem);
+}
+
+.hang-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.hang .picture {
+  width: 100%;
+  height: var(--stands, 10rem);
+  margin-top: var(--drop, 0);
+  aspect-ratio: auto;
+  box-shadow: var(--shadow-art);
+}
+
+/* Its tile has its shape to within a hair, and `cover` spends the hair. */
+.hang .picture img {
+  object-fit: cover;
+}
+
+/* Narrower than a caption needs: whole, in the middle of its mat. */
+.hang li[data-matted] .picture {
+  background: var(--behind, var(--surface-2));
+}
+
+.hang li[data-matted] .picture img {
+  object-fit: contain;
+}
+
+.hang-title,
+.hang-byline,
+.hang-why {
+  display: block;
+  overflow-wrap: break-word;
+}
+
+.hang-title {
+  margin-top: 0.7rem;
+  font: italic 400 1.0625rem / 1.25 var(--font-label);
+  color: var(--ink, var(--text-strong));
+}
+
+.hang-link:hover .hang-title {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.hang-byline,
+.hang-why {
+  margin-top: 0.15rem;
+  font: 0.8125rem / 1.45 var(--font-ui);
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.hang-why {
+  color: var(--ink, var(--text));
+}
+
+.hang-act {
+  margin-top: var(--space-2);
+}
+
+/* The ring is drawn on the picture, which is what is being chosen, and inside its
+   edge, where neither its neighbour nor the edge of an undrawn tile can clip it. */
+.hang-link:focus-visible {
+  outline: none;
+}
+
+.hang-link:focus-visible .picture::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow:
+    inset 0 0 0 3px var(--focus),
+    inset 0 0 0 5px var(--ground, var(--surface-1));
+}
+
+.hang-link:focus-visible .hang-title {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+/* -- a page's name and its passages ------------------------------------------------------ */
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) 2.5rem;
+  margin-bottom: 1.8rem;
+}
+
+.page-head h1 {
+  margin: 0;
+  font-size: clamp(2.6rem, 5vw, 4rem);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.passage {
+  padding-top: clamp(3rem, 6vw, 5.5rem);
+}
+
+.passage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 1.5rem;
+  margin-bottom: 1.8rem;
+}
+
+.passage-head h2 {
+  margin: 0;
+  max-width: 24ch;
+  font: 400 clamp(1.7rem, 3vw, 2.5rem) / 1.1 var(--font-label);
+  letter-spacing: -0.012em;
+  color: var(--ink, var(--text-strong));
+  text-wrap: balance;
+}
+
+:is(.page-head, .passage-head) > p {
+  margin: 0;
+  max-width: 52ch;
+  color: var(--ink-muted, var(--text-muted));
+}
+
+/* The act on a whole passage or page stands at the end of its name's line. */
+:is(.page-head, .passage-head) > .action {
+  margin-left: auto;
+}
+
+/* -- looking closely (`core/looking.js`) -------------------------------------------------- */
+
+dialog.looking {
+  --focus: var(--ink);
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--ink);
+}
+
+.looking-frame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--ground);
+}
+
+/* The browser's own scrolling and pinching would take the touches this answers. */
+.looking-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  cursor: zoom-in;
+}
+
+.looking[data-close] .looking-stage {
+  cursor: grab;
+}
+
+.looking[data-close][data-held] .looking-stage {
+  cursor: grabbing;
+}
+
+.looking-picture {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  transform-origin: 0 0;
+  will-change: transform;
+  box-shadow: var(--shadow-hung);
+}
+
+.looking-absent {
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.looking-absent .card-image-absent {
+  color: inherit;
+  background: none;
+}
+
+/* On the room's own ground, so its words are read whatever part of the picture is
+   behind them. */
+.looking-bar {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: var(--space-3) var(--space-6);
+  padding: var(--space-4) var(--gutter) calc(var(--space-4) + env(safe-area-inset-bottom));
+  background: var(--ground);
+  transition:
+    background-color 0.6s ease,
+    opacity 0.4s ease;
+}
+
+.looking-label {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.looking-label .label-kicker {
+  margin-bottom: var(--space-2);
+}
+
+.looking-label .label-title {
+  margin-top: 0.2rem;
+  font-size: 1.25rem;
+}
+
+.looking-label .label-facts > span {
+  display: inline;
+}
+
+.looking-label .label-facts > span + span::before {
+  content: ", ";
+}
+
+.looking-acts,
+.looking-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.looking-acts {
+  gap: var(--space-2) var(--space-5);
+}
+
+.looking-act {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--control-h);
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: 500 var(--text-sm) / 1.2 var(--font-ui);
+  cursor: pointer;
+}
+
+.looking-act:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.looking-act[aria-pressed="true"] {
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.35em;
+}
+
+.looking-act[aria-disabled="true"] {
+  color: var(--ink-muted);
+  text-decoration: none;
+  cursor: default;
+}
+
+.looking-act.looking-close {
+  border-color: currentColor;
+}
+
+.looking-count {
+  min-width: 5.5em;
+  text-align: center;
+  font: var(--text-sm) / 1.2 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A mouse has rested: the picture is left alone until it moves. */
+.looking[data-resting] .looking-stage {
+  cursor: none;
+}
+
+.looking[data-resting] .looking-bar {
+  opacity: 0;
+}
+
+/* -- narrow windows and phones -------------------------------------------------------------- */
+
+@media (max-width: 52rem) {
+  .room {
+    padding-top: var(--space-2);
+  }
+
+  .room-work {
+    --picture-tall: 62vh;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.6rem;
+    min-height: 0;
+  }
+
+  .room-work > .wall-label {
+    padding-bottom: 0;
+  }
+
+  .wall-label .label-kicker {
+    margin-bottom: 0.9rem;
+  }
+
+  .hang ul {
+    gap: 1.5rem 1rem;
+  }
+
+  .hang-line ul {
+    gap: 2.2rem 1.5rem;
+  }
+
+  .looking-bar {
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+    padding-block-start: var(--space-3);
+  }
+
+  .looking-label {
+    flex-basis: 100%;
+  }
+
+  .looking-acts {
+    flex: 1;
+    justify-content: space-between;
+    gap: 0 var(--space-2);
+  }
+
+  .looking-act {
+    padding: 0 var(--space-2);
+  }
+}

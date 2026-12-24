@@ -1,0 +1,249 @@
+/* Collection › Works: `screens/collection.js`. The rails, the contact sheet and the
+   page as a phone draws it. Every colour is a token. */
+
+.collection {
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+/* Vertical and sticky, so a rail of six facets is still reachable from the
+   bottom of four thousand pictures. */
+.rails {
+  position: sticky;
+  top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  max-height: calc(100vh - var(--space-8));
+  overflow-y: auto;
+}
+
+.rail h2 {
+  margin: 0 0 var(--space-2);
+  font: 600 var(--text-xs) / 1.2 var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.rail-options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.rail-note {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.facet-option {
+  appearance: none;
+  font: var(--text-sm) / 1.3 var(--font-ui);
+  color: var(--text);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.facet-option {
+  width: 100%;
+  min-height: var(--control-h-compact);
+  /* The counts line up down the rail as a column of figures would. */
+  font-variant-numeric: tabular-nums;
+}
+
+.facet-option:hover:enabled {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+
+/* What is chosen is marked three ways — a boundary, a weight and
+   `aria-pressed` — so the rail reads in greyscale and to a screen reader, not
+   only to someone who can see the ground change. */
+.facet-option[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+/* Disabled and still perceivable. The rule is disabled-not-hidden precisely so
+   the vocabulary does not appear to shrink as filters are applied, which would
+   read as the collection having lost values rather than as an empty
+   intersection. */
+.facet-option:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/* The rails put away: the works take the whole width. */
+.collection.rails-hidden {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.collection-main > .grid-skeleton {
+  margin-top: var(--space-4);
+}
+
+/* The tick sits over the picture rather than beside it, so a tile stays the
+   shape of its own box at both densities.
+
+   Scoped to `.collection`, and that is not tidiness: `screens/review.js` builds
+   its candidate cards out of the same `.card` class, and giving every card on
+   that screen a new containing block would change where any absolutely
+   positioned descendant of one resolves against. This rule is the collection
+   grid's; it is not Review's. */
+.collection .card,
+.tile {
+  position: relative;
+}
+
+.tile-select {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 1;
+  width: 1.1rem;
+  height: 1.1rem;
+  cursor: pointer;
+}
+
+/* The contact sheet (Posters): uniform square pictures, each with its title
+   and artist beneath on the page's ground, as an artist's poster has its name
+   (`design-direction.md` § Tiles). An overlay shown on hover
+   and focus would never show on a phone, which has no hover. */
+
+/* Collection › Artists' posters: narrower than a work's card, since a card here
+   is a name and a picture rather than a work to judge — two to a row on a
+   phone, as Lidarr's poster index is, rather than one card per screen. */
+.grid.artist-posters {
+  grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr));
+  gap: var(--space-3);
+}
+
+.grid.contact-sheet,
+.grid-skeleton.contact-sheet {
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: var(--space-3);
+}
+
+/* Not boxed: the picture sits on its `--surface-2` mat, and the label on the
+   page's ground under it. */
+.tile {
+  display: flex;
+  flex-direction: column;
+}
+
+.tile .card-image {
+  /* Square and uniform, with the work letterboxed inside it: cropping an artwork
+     to fill a tile is the one thing an art tool must not do. */
+  aspect-ratio: 1 / 1;
+  border-radius: var(--radius-sm);
+}
+
+/* The archived mark sits over the picture, not in the label: a badge is not
+   metadata about the work, it is a mark on an exception — a work out of
+   circulation that looks identical to one on the wall is exactly the silence
+   the badge was written to end. */
+.tile-status {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  z-index: 1;
+}
+
+/* One line of title and one of artist, clamped, and the label reserves both
+   lines whatever its words, so every row of Posters is one height
+   (`design-direction.md` § Tiles: uniform rows, a label at least its longest
+   shape). */
+.tile-caption {
+  --tile-caption-line: 1.4;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: var(--space-2);
+  min-height: calc(var(--space-2) + 2 * var(--tile-caption-line) * var(--text-sm) + 2px);
+  box-sizing: border-box;
+  font-size: var(--text-sm);
+  line-height: var(--tile-caption-line);
+}
+
+.tile-title,
+.tile-artist {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tile-title {
+  font-family: var(--font-label);
+  color: var(--text-strong);
+  text-decoration: none;
+}
+
+.tile-title:hover {
+  text-decoration: underline;
+}
+
+.tile-artist {
+  color: var(--text-muted);
+}
+
+/* The IA's three shapes. The rail becomes a horizontal scroller rather than
+   disappearing: a filter you cannot reach on a narrow window is a collection
+   that got smaller. */
+@media (max-width: 60rem) {
+  .collection {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .rails {
+    position: static;
+    flex-direction: row;
+    gap: var(--space-4);
+    max-height: none;
+    overflow-x: auto;
+    padding-bottom: var(--space-2);
+    /* The pills run on past the edge, and the edge says so by fading; the end
+       padding lets the last one scroll clear of the fade. A mask reads only
+       alpha, so any opaque token draws it. */
+    padding-inline-end: var(--space-6);
+    mask-image: linear-gradient(to right, var(--text) calc(100% - var(--space-6)), transparent);
+  }
+
+  .rail-options {
+    flex-direction: row;
+    gap: var(--space-1);
+  }
+
+  .facet-option {
+    width: auto;
+    white-space: nowrap;
+    border-color: var(--border);
+    border-radius: var(--radius-md);
+  }
+}
+
+/* Two columns of pictures on the narrowest shape. Scoped for the same reason as
+   the rule above: `.grid` is Review's grid too, and this rule is not the place
+   a decision about the review grid's breakpoints gets made. */
+@media (max-width: 40rem) {
+  .collection .grid,
+  .collection .grid-skeleton,
+  .collection .grid.contact-sheet,
+  .collection .grid-skeleton.contact-sheet {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

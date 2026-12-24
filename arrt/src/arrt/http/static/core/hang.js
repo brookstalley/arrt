@@ -1,0 +1,192 @@
+/* The hang: pictures close together on a wall, as a salon hangs them.
+ *
+ * `hang(works, options)` answers one element. **Every row but the last fills the
+ * width exactly**, its pictures one height and each at its own shape, because a
+ * wall with holes in it reads as something missing (`core/rows.js` breaks them, and
+ * keeps a row of narrow ones from being blown up to fill). The order on the page is the
+ * order given, which is the order a keyboard and a screen reader take it in.
+ *
+ * `line: true` hangs a few works on one centre line instead, each given the same
+ * area of wall, as a gallery hangs works meant to be compared.
+ *
+ * `hangMore(node, works)` adds to the end, for a list that arrives in pages: rows
+ * already hung stay where they are, except the last, which was waiting for them.
+ *
+ * Laid out in script rather than by the stylesheet, which can grow a row's
+ * pictures to its width but cannot choose where to break it. Laid out again when
+ * the width changes, by setting widths and never by rebuilding, so whatever has
+ * the focus keeps it and the picture being looked at stays under the eye. */
+
+import { factsOf } from "./label.js";
+import { copiesOf, picture, shapeOf } from "./picture.js";
+import { el } from "./render.js";
+import { link } from "./router.js";
+import { lineOf, rowsOf } from "./rows.js";
+
+/* The height asked for when a caller names none, in rem. */
+const HEIGHT = 17;
+
+/* The narrowest a tile gets, in rem: room for a caption. A picture narrower than
+ * that at its row's height hangs in the middle of its tile, on its mat. */
+const NARROWEST = 5.5;
+
+/* No row asks for more height than this share of the width, so a phone shows two
+ * or three to a row where a desk shows five. */
+const SHARE = 0.42;
+
+/* A picture whose shape nobody has said, until it loads and shows it. */
+const ASSUMED = 1;
+
+/* On one line: the width each work is given at least before the line is broken
+ * into two, and the tallest any of them stands, in rem. */
+const LINE_EACH = 15;
+const LINE_TALLEST = 24;
+
+/* Above this many tiles the browser may leave the ones off the screen undrawn. */
+const MANY = 300;
+
+/* What each hang on the page is made of, by its element. */
+const hangs = new WeakMap();
+
+const widths = new ResizeObserver((entries) => {
+  for (const { target } of entries) lay(target);
+});
+
+/* Where a picture opens, when the caller has not said: the work's own page. */
+function opensOn(work) {
+  const held = work.artwork_id || (work.held_artwork_ids || [])[0];
+  return { view: "work", id: held || work.qid };
+}
+
+/* `height` is how tall the rows should stand, in rem; `opens(work)` the address a
+ * picture opens (`{ view, id, params }`), the work's page by default; `why(work)` a
+ * line saying why it is here; `act(work)` a control under it, outside its link;
+ * `name` what a screen reader calls the list. */
+export function hang(works, { height = HEIGHT, line = false, opens = opensOn, why = null, act = null, name = null } = {}) {
+  const list = el("ul", { "aria-label": name });
+  const node = el("div", { class: line ? "hang hang-line" : "hang" }, [list]);
+  hangs.set(node, { list, height, line, opens, why, act, tiles: [], rows: [], width: 0 });
+  hangMore(node, works);
+  widths.observe(node);
+  return node;
+}
+
+export function hangMore(node, works) {
+  const own = hangs.get(node);
+  const from = own.tiles.length;
+  own.tiles.push(...works.map((work) => tileOf(work, node, own)));
+  own.list.append(...own.tiles.slice(from).map((tile) => tile.item));
+  own.list.classList.toggle("hang-many", own.tiles.length > MANY);
+  if (own.width) lay(node, from);
+}
+
+function tileOf(work, node, own) {
+  const { title, artist, date } = factsOf(work);
+  // Named by the words under it, in the same link.
+  const frame = picture(work, { alt: "" });
+  const image = frame.querySelector("img");
+  const byline = [artist, date].filter(Boolean).join(", ");
+  const why = own.why && own.why(work);
+  const act = own.act && own.act(work);
+  const tile = {
+    item: el("li", {}, [
+      link(own.opens(work), { class: "hang-link" }, [
+        frame,
+        el("span", { class: "hang-title", text: title }),
+        byline ? el("span", { class: "hang-byline", text: byline }) : null,
+        why ? el("span", { class: "hang-why", text: why }) : null,
+      ]),
+      act ? el("div", { class: "hang-act" }, [act]) : null,
+    ]),
+    image,
+    shape: shapeOf(work),
+  };
+  if (work.mat) frame.style.setProperty("--behind", work.mat);
+  if (!tile.shape && copiesOf(work)) {
+    image.addEventListener("load", () => {
+      tile.shape = image.naturalWidth / image.naturalHeight;
+      reshaped(node, own, own.tiles.indexOf(tile));
+    });
+  }
+  return tile;
+}
+
+/* A picture has shown its shape: hang again from its row on, once for all that
+ * arrive together, so a page of them settles in one move and not in forty. */
+function reshaped(node, own, at) {
+  own.earliest = Math.min(own.earliest ?? at, at);
+  if (own.settling) return;
+  own.settling = setTimeout(() => {
+    own.settling = null;
+    const from = own.earliest;
+    own.earliest = null;
+    if (node.isConnected) lay(node, from);
+  }, 80);
+}
+
+/* Hang everything that a change from tile `from` can move, holding still whatever
+ * the reader is on. `from` null is a change of width, which moves it all. */
+function lay(node, from = null) {
+  const own = hangs.get(node);
+  const width = Math.floor(node.clientWidth);
+  if (!width || (from === null && width === own.width)) return;
+  const all = from === null || width !== own.width;
+  own.width = width;
+  steady(node, own, () => {
+    const styles = getComputedStyle(own.list);
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const gap = parseFloat(styles.columnGap) || 0;
+    // The list keeps the width it was laid out for until it is laid out again, so
+    // a window being dragged never breaks its rows in the wrong places first.
+    own.list.style.width = `${width}px`;
+    if (own.line) {
+      const shapes = own.tiles.map((tile) => tile.shape || ASSUMED);
+      lineOf(shapes, width, { gap, each: LINE_EACH * rem, tallest: LINE_TALLEST * rem }).forEach((place, at) => set(own.tiles[at], place));
+      return;
+    }
+    const height = Math.min(own.height * rem, width * SHARE);
+    const shapes = own.tiles.map((tile) => Math.max(tile.shape || ASSUMED, (NARROWEST * rem) / height));
+    // The first row that can change: the one the change is in, or every row.
+    const first = all ? 0 : Math.max(0, own.rows.findLastIndex((row) => row.from <= from));
+    const start = first ? own.rows[first].from : 0;
+    const rows = rowsOf(shapes.slice(start), width, { gap, height }).map((row) => ({ ...row, from: row.from + start, to: row.to + start }));
+    own.rows = [...own.rows.slice(0, first), ...rows];
+    for (const row of rows) {
+      for (let at = row.from; at < row.to; at += 1) set(own.tiles[at], { width: shapes[at] * row.height, height: row.height });
+    }
+  });
+}
+
+/* Rounded down, so a row's rounding never adds up to one picture too many. */
+const px = (value) => `${Math.floor(value * 100) / 100}px`;
+
+function set(tile, { width, height, drop = 0, before = 0, after = 0 }) {
+  const { style } = tile.item;
+  style.width = px(width);
+  style.setProperty("--stands", px(height));
+  style.setProperty("--drop", px(drop));
+  style.marginLeft = px(before);
+  style.marginRight = px(after);
+  // Narrower than its tile, it is shown whole on its mat; otherwise it is the tile.
+  tile.item.toggleAttribute("data-matted", Boolean(tile.shape) && width / height > tile.shape * 1.01);
+  if (tile.image) tile.image.sizes = `${Math.ceil(width)}px`;
+}
+
+/* Move the pictures and keep the reader's place: the tile with the focus if it is
+ * on the screen, else the first that is, stays where it was in the window. A hang
+ * wholly above the window is held by its foot, so the page below does not jump. */
+function steady(node, own, move) {
+  const seen = (rect) => rect.bottom > 0 && rect.top < window.innerHeight;
+  const focused = own.tiles.find((tile) => tile.item.contains(document.activeElement));
+  const bounds = node.getBoundingClientRect();
+  let anchor = null;
+  if (bounds.bottom <= 0) anchor = () => node.getBoundingClientRect().bottom;
+  else if (seen(bounds)) {
+    const held = [focused, ...own.tiles].find((tile) => tile && tile.item.style.width && seen(tile.item.getBoundingClientRect()));
+    if (held) anchor = () => held.item.getBoundingClientRect().top;
+  }
+  const before = anchor && anchor();
+  move();
+  const moved = anchor ? anchor() - before : 0;
+  if (Math.abs(moved) >= 1) window.scrollBy(0, moved);
+}

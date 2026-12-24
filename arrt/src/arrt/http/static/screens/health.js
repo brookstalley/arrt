@@ -7,7 +7,7 @@
  * state is its display state and a Player's its Player state, as the server
  * states them on `GET /api/health` and as Walls and Players draw them, in the
  * contract's words (`core/states.js`). "Needs attention" is the server's
- * `troubles`, the list the top bar and the System badge are made of; nothing on
+ * `troubles`, the list the masthead and the System badge are made of; nothing on
  * this page judges a reading again, and a setup step (a wall no Player shows, a
  * Player with no token or no report yet) is drawn as a step, never a fault.
  *
@@ -249,7 +249,7 @@ function heartbeatPanels(health, titles) {
     ];
   }
   // The server's own step for a household with no wall (`setup_steps`), said as
-  // the top bar says it: this panel holds no judgement of its own about it.
+  // the masthead says it: this panel holds no judgement of its own about it.
   const none = Array.isArray(health.setup_steps) ? health.setup_steps.find((step) => step.about === "no_wall") : null;
   if (none) {
     return [
@@ -279,7 +279,7 @@ function troubleTarget(trouble) {
   return null;
 }
 
-/* What needs attention: the server's troubles, the same list the top bar's
+/* What needs attention: the server's troubles, the same list the masthead's
  * words and the System badge's count are made of (`core/status.js`), each
  * linking to where it is mended. Nothing here judges a reading again, so the
  * page and the badge cannot count one fault differently. Setup steps are not
@@ -738,7 +738,7 @@ export async function viewHealth(generation) {
     // Only over more than one wall: over one it is the wall's own panel said a
     // second time, a line above it.
     health.description && (health.walls || []).length > 1 ? el("p", { class: "note", text: health.description }) : null,
-    // What the top bar and the System badge say, first, each linking to where
+    // What the masthead and the System badge say, first, each linking to where
     // it is mended; then the readings they were found in.
     troublesPanel(health),
     setupPanel(health),

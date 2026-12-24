@@ -1,4 +1,4 @@
-/* Artworks — everything acquired, in one place, with the organising beside it.
+/* Works — everything acquired, in one place, with the organising beside it.
  *
  * The home page, as the library is in every *arr app, at the address
  * `#collection` it had before the rename; and the page that has to survive
@@ -398,7 +398,7 @@ function skeletonGrid(density) {
 function skeletonScreen(density) {
   const railsShown = !railsHidden();
   return [
-    el("h1", { text: "Loading Artworks…" }),
+    el("h1", { text: "Loading your works…" }),
     el("div", { class: railsShown ? "collection" : "collection rails-hidden" }, [
       railsShown ? el("aside", { class: "rails", "aria-hidden": true }) : null,
       el("div", { class: "collection-main" }, [
@@ -561,7 +561,7 @@ function shownRail(options, total, narrowed) {
  * facets and the search on the server, and each option carries the count it
  * would select given every other filter, disabled at zero — the facet rule,
  * for the reason the facet rule exists. Themes themselves are reached from
- * Library › Themes, not from here (the owner's ruling). */
+ * Collection › Themes, not from here (the owner's ruling). */
 function themeRail(themes, narrowed) {
   if (!themes.length || offersNothing(themes, narrowed)) return null;
   return el("div", { class: "rail" }, [
@@ -687,7 +687,7 @@ function nothingShown(query, chosen, shownTheme) {
       "That is the normal answer, not a failed search: the Library holds what has been acquired, " +
         "not everything that exists. Ask, or Get from a search, is where more comes from.",
       [
-        link({ view: "discover" }, { class: "action", text: "Ask for some" }),
+        link({ view: "ask" }, { class: "action", text: "Ask for some" }),
         link({ view: "collection", params: viewing() }, { class: "action quiet", text: "Show everything" }),
       ],
     );
@@ -696,8 +696,8 @@ function nothingShown(query, chosen, shownTheme) {
   if (!query && !shownTheme && !anyFacetChosen(chosen)) {
     return emptyState(
       "Nothing is held yet.",
-      "Artworks fill from Ask and Get: ask for something, or get works you find, judge what comes back, and what you accept lands here.",
-      [link({ view: "discover" }, { class: "action", text: "Go to Ask" })],
+      "Works come from Ask and Get: ask for something, or get works you find, judge what comes back, and what you accept lands here.",
+      [link({ view: "ask" }, { class: "action", text: "Go to Ask" })],
     );
   }
 
@@ -737,7 +737,7 @@ function filterPhrase(query, chosen, shownTheme) {
  * Patterns, "How a page reads"): the same word as the sidebar's, whatever the
  * list is narrowed to. What it holds is the facts line under it. */
 function heading() {
-  return el("h1", { text: "Artworks" });
+  return el("h1", { text: "Works" });
 }
 
 /* -- choosing works for one wall ---------------------------------------------- */
@@ -749,7 +749,7 @@ function heading() {
  *
  * **The state is the address and nothing else.** Held in the address, it is on
  * the page exactly while the page says so: a reload or Back to this entry shows
- * it again, note and all; the sidebar's Artworks, Back to Walls, or any other
+ * it again, note and all; the sidebar's Works, Back to Walls, or any other
  * way off this address drops it, and a later *Hang…* asks which wall as every
  * selection's does. A flag kept in a module would outlive the page that said
  * it, and hang a later selection on a wall nobody named. The rail's filters
@@ -806,7 +806,7 @@ function leaveFor(wall) {
 }
 
 /* Said where the works are when the address names a wall that is not recorded:
- * the page is Artworks as usual, and *Hang…* asks which wall. */
+ * the page is Works as usual, and *Hang…* asks which wall. */
 function wallGoneNote() {
   return el("p", {
     class: "note hang-for-wall-gone",
@@ -864,7 +864,7 @@ export async function viewCollection(generation) {
   // paint draws the same heading, so nothing above the works moves. The facts
   // line waits for the count; a test waiting on `.page-facts` waits for the
   // works, where one waiting on the heading would be met here.
-  render(generation, heading(), el("p", { class: "muted", text: "Loading Artworks…" }));
+  render(generation, heading(), el("p", { class: "muted", text: "Loading your works…" }));
   const forWall = await chosenFor();
   const lead = forWall.wall ? forWallNote(forWall.wall) : forWall.gone ? wallGoneNote() : null;
 

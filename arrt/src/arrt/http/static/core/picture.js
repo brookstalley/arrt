@@ -1,0 +1,118 @@
+/* A work's picture, at its own shape, sized before it arrives.
+ *
+ * `picture(work)` answers a `.picture` frame: the image in the copy that suits
+ * the width it is drawn at, a name for it, and an honest line in its place when
+ * there is none or it will not load. **The frame has the picture's shape before
+ * the picture is here** (`--shape`, from the size the server says it is), so
+ * nothing on the page moves when it lands; one whose size nobody has said takes
+ * its shape as it loads.
+ *
+ * `copiesOf(work)` is where each copy of a work's picture is, for this and for the
+ * viewer (`core/looking.js`): the library's own, or the one Commons holds of a
+ * work the library does not. */
+
+import { noPicture } from "./badges.js";
+import { calledOf } from "./label.js";
+import { el, fill } from "./render.js";
+
+/* The longest edge of the library's two smaller copies, in pixels (`thumbnails.py`),
+ * and of the largest, which a browser fetches only to look closely. */
+const SMALL = 480;
+const LARGE = 1536;
+const FULL = 7680;
+
+/* The widths Commons draws a picture at; it answers any other with the next one
+ * up, so asking for these and no others is what keeps two screens sharing one
+ * download. */
+const COMMONS = [330, 500, 960, 1280];
+const COMMONS_FULL = 3840;
+
+/* A picture's size in pixels as the server says it, or null. */
+function pixelsOf(work) {
+  const size = work.picture || { width: work.image_width, height: work.image_height };
+  return size.width > 0 && size.height > 0 ? { width: size.width, height: size.height } : null;
+}
+
+/* Width over height, or null where nobody has said. */
+export function shapeOf(work) {
+  const pixels = pixelsOf(work);
+  return pixels ? pixels.width / pixels.height : null;
+}
+
+/* Where each copy of a work's picture is: `{ large, full, srcset, src, pixels }`,
+ * or null when there is no picture. `pixels` is the size of the full copy, null
+ * where nobody has said. */
+export function copiesOf(work) {
+  const pixels = pixelsOf(work);
+  if (typeof work.image === "string") {
+    const at = (width) => `${work.image}?width=${width}`;
+    return {
+      src: at(COMMONS[1]),
+      srcset: COMMONS.map((width) => `${at(width)} ${width}w`).join(", "),
+      large: at(COMMONS.at(-1)),
+      full: at(COMMONS_FULL),
+      pixels: pixels && within(pixels, COMMONS_FULL, pixels.width),
+    };
+  }
+  if (!work.artwork_id || !work.image || !work.image.available) return null;
+  const at = `/api/works/${encodeURIComponent(work.artwork_id)}`;
+  const large = `${at}/thumbnail?size=large`;
+  return {
+    src: `${at}/thumbnail`,
+    // A copy is so many pixels on its longer edge, and `srcset` counts across: a
+    // picture whose shape nobody has said is counted as if it were a wide one.
+    srcset: `${at}/thumbnail ${pixels ? within(pixels, SMALL).width : SMALL}w, ${large} ${pixels ? within(pixels, LARGE).width : LARGE}w`,
+    large,
+    full: `${at}/picture`,
+    pixels: pixels && within(pixels, FULL),
+  };
+}
+
+/* A picture's size once it is made to fit a longest edge; never enlarged. */
+function within(pixels, longest, edge = Math.max(pixels.width, pixels.height)) {
+  const scale = Math.min(1, longest / edge);
+  return { width: Math.round(pixels.width * scale), height: Math.round(pixels.height * scale) };
+}
+
+/* `sizes` is how wide it will be drawn, as `<img sizes>` says it, so the browser
+ * can choose a copy; `alt` its name, empty where words beside it in the same link
+ * already say it; `eager` for the one picture a page opens on. */
+export function picture(work, { sizes = "(max-width: 52rem) 100vw, 60vw", alt = calledOf(work), eager = false } = {}) {
+  const frame = el("span", { class: "picture" });
+  const copies = copiesOf(work);
+  if (!copies) {
+    frame.classList.add("picture-absent");
+    fill(frame, noPicture(work.image && work.image.note));
+    return frame;
+  }
+  const shape = shapeOf(work);
+  if (shape) {
+    takeShape(frame, shape);
+    // Never drawn wider than it is: a small scan stays small and sharp.
+    frame.style.setProperty("--across", `${copies.pixels.width}px`);
+  }
+  const image = el("img", {
+    alt,
+    loading: eager ? "eager" : "lazy",
+    decoding: "async",
+    fetchpriority: eager ? "high" : null,
+    // Commons is told nothing about the page that asked.
+    referrerpolicy: "no-referrer",
+    sizes,
+    srcset: copies.srcset,
+    src: copies.src,
+  });
+  image.addEventListener("load", () => {
+    if (!shape) takeShape(frame, image.naturalWidth / image.naturalHeight);
+  });
+  image.addEventListener("error", () => {
+    frame.classList.add("picture-absent");
+    fill(frame, el("span", { class: "no-picture", text: "The picture could not be loaded" }));
+  });
+  fill(frame, image);
+  return frame;
+}
+
+function takeShape(frame, shape) {
+  frame.style.setProperty("--shape", String(shape));
+}

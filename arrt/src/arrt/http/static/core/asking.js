@@ -12,7 +12,7 @@
  * app is, and a thread the server has forgotten is replaced by a new one.
  *
  * In `core/` because a screen never imports another, and Ask's screen is
- * `screens/discover.js`. */
+ * `screens/ask.js`. */
 
 import { attempt } from "./acting.js";
 import { api, apiLines } from "./api.js";
@@ -74,7 +74,7 @@ async function opened() {
 }
 
 /* The Ask panel: the thread so far, and the box to say the next thing in.
- * `term` fills the box and sends nothing, as the top bar's "Ask about …" asks. */
+ * `term` fills the box and sends nothing, as the search's "Ask about …" asks. */
 export async function askPanel({ term = "" } = {}) {
   const current = await thread();
   const turns = el("div", { class: "ask-turns" });
@@ -345,7 +345,7 @@ function firstPictured(works) {
   return sized((works || []).find((work) => work.image)?.image);
 }
 
-/* Where a card's picture comes from: a work's own; an artist's as Library ›
+/* Where a card's picture comes from: a work's own; an artist's as Collection ›
  * Artists pictures them when held, else their most renowned work Wikidata has a
  * picture of (the registry lists them by renown); a topic's first pictured
  * representative work. Asked after the card is drawn, from the routes the
