@@ -44,7 +44,7 @@ MANIFEST = REPO / ".testament.toml"
 #: The count is held exactly, so a new skip in a listed file needs its own decision.
 PROVISIONED: dict[str, tuple[int, str]] = {
     "arrt/tests/browser/": (
-        85,
+        87,
         "Playwright and Chromium: the browser suite runs only on the pool, whose setup syncs `--group browser` "
         "on runners labelled `chrome`; the fallback never runs it. A skip here is the provisioning failure the guard "
         "exists to catch.",
@@ -55,7 +55,7 @@ PROVISIONED: dict[str, tuple[int, str]] = {
     ),
     "arrt/tests/unit/client_modules.py": (1, "node, as above."),
     "arrt/tests/unit/test_route_parsing.py": (1, "node, as above."),
-    "arrt/tests/unit/test_client_vocabulary.py": (2, "node, as above."),
+    "arrt/tests/unit/test_client_vocabulary.py": (3, "node, as above."),
     "arrt/tests/unit/test_one_date_formatter.py": (1, "node, as above."),
     "arrt/tests/unit/test_pre_migration_snapshot.py": (
         1,

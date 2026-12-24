@@ -21,6 +21,7 @@ import pytest
 from client_modules import answer
 
 from arrt.http.pages import STATIC_DIR
+from arrt.library.acquisition.palette import CHARACTER_NAMES, COLOUR_NAMES
 from arrt.library.reasons import ReasonKind
 from arrt.library.services.get import SkipReason
 from arrt.library.services.look import SourceState
@@ -454,6 +455,15 @@ def test_every_trouble_and_step_is_given_a_side(side, kinds):
     sides = answer("core/status.js", f"m.AT_THE_FRONT.{side}")
     assert sides.keys() == {str(kind) for kind in kinds}
     assert set(sides.values()) <= {True, False}
+
+
+@pytest.mark.parametrize("word", COLOUR_NAMES + CHARACTER_NAMES)
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed; this check is opportunistic")
+@pytest.mark.uncacheable("runs the shipped client's JavaScript under node: the child process is what is tested")
+def test_a_palette_s_word_reads_as_a_colour_or_as_a_character(word):
+    """A picture can be "in the same blue" and cannot be "in the same vivid": the palette names both."""
+    said = answer("core/reasons.js", "m.reasonWords(given)", {"kind": "palette", "value": word})
+    assert said == (f"Also {word.lower()}" if word in CHARACTER_NAMES else f"In the same {word.lower()}")
 
 
 def test_every_reason_a_picture_is_offered_has_words():

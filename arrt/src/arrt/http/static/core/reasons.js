@@ -12,11 +12,15 @@
 
 import { day } from "./dates.js";
 
+/* The palette's words for a picture as a whole rather than a colour in it
+ * (`CHARACTER_NAMES`, `library/acquisition/palette.py`). */
+export const CHARACTERS = new Set(["Dark", "Light", "Muted", "Vivid"]);
+
 export const OFFERED_BECAUSE = {
   artist: (name) => `Also by ${name}`,
   movement: (name) => `Also ${name}`,
   subject: (name) => `Same subject: ${name}`,
-  palette: (colour) => `In the same ${lowered(colour)}`,
+  palette: (word) => (CHARACTERS.has(word) ? `Also ${lowered(word)}` : `In the same ${lowered(word)}`),
   year: (year) => `From the same few years: ${year}`,
   medium: (medium) => `Also ${lowered(medium)}`,
   decade: (decade) => `Also from the ${decade}`,
