@@ -262,12 +262,6 @@
   color: var(--text-muted);
 }
 
-/* The drawing's place is held from the start, so nothing under it moves when the units
-   have been read. */
-.size-place {
-  min-height: 16rem;
-}
-
 .size {
   margin: 0;
 }

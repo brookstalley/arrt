@@ -470,7 +470,7 @@ def test_the_act_on_a_picture_that_is_not_is_to_keep_it(ui, world):
         "media": ["canvas", "oil paint"], "height_cm": 77.2, "width_cm": 98.4, "image_width": None, "image_height": None,
     }  # fmt: skip
     world.let_go("Q12")
-    expect(ui.page.locator("#view .room .label-facts > span")).to_have_text(["1925", "Canvas, oil paint", "77.2 × 98.4 cm"])
+    expect(ui.page.locator("#view .room .label-facts > span")).to_have_text(["1925", "Canvas, oil paint", "30.4 × 38.7 in"])
     expect(acts.get_by_role("button", name="Keeping Fish Magic")).to_be_focused()
 
 

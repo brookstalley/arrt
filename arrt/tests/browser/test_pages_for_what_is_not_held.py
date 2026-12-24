@@ -178,7 +178,7 @@ class TestAWorkNotHeld:
         ui.open(f"#work/{HUNTERS}")
         ui.page.wait_for_selector("#view .picture-size")
 
-        expect(ui.page.locator(".work-room .label-facts span").last).to_have_text("117 × 162 cm")
+        expect(ui.page.locator(".work-room .label-facts span").last).to_have_text("46.1 × 63.8 in")
         expect(ui.page.locator(".work-size .size-words")).to_have_text("46.1 × 63.8 in")
         size = ui.page.locator("#view .picture-size")
         # Meeting the minimum is not news, so no badge follows the pixels.
@@ -192,8 +192,8 @@ class TestAWorkNotHeld:
             "The picture above is the one Wikidata names, 300 × 200 px. ▲ below minimum", use_inner_text=True
         )
         # The label is drawn with the size line, which has just shown: nobody knows how big
-        # the work is, so nothing says, and nothing is drawn. A pattern, so the leading space is kept.
-        expect(ui.page.locator(".work-room .label-facts")).not_to_contain_text(re.compile(" cm"), use_inner_text=True)
+        # the work is, so nothing says, in either unit, and nothing is drawn. A pattern, so the leading space is kept.
+        expect(ui.page.locator(".work-room .label-facts")).not_to_contain_text(re.compile(r"\d (cm|in)\b"), use_inner_text=True)
         expect(ui.page.locator(".work-size")).to_have_count(0)
 
     def test_with_one_dimension_and_no_picture_size_it_says_only_what_it_knows(self, ui):

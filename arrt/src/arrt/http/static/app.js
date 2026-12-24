@@ -54,6 +54,7 @@ import { viewTopics } from "./screens/topics.js";
 import { viewWalls } from "./screens/walls.js";
 import { viewWork } from "./screens/work.js";
 import { learnMuseums } from "./core/providers.js";
+import { learnUnits } from "./core/units.js";
 import { api } from "./core/api.js";
 
 /* The product's sections, in order: `information-architecture.md` § Navigation
@@ -219,14 +220,14 @@ installStatus();
 installSearch();
 installScrollRegions();
 
-// The installed plugins' own museum names, before the first paint names a
-// source. Without them every page still paints, naming a plugin from elsewhere
-// by its id, so a route that cannot be read costs only those names.
-try {
-  learnMuseums((await api("/api/sources")).sources);
-} catch { // prawduct:allow prawduct/broad-except -- a start-up nicety: any failure costs only plugin names
-  // The built-in names still apply; the Sources page says why the route could not be read.
-}
+// Before the first paint names a source or says a size: the installed plugins' own
+// museum names, and the units this household says sizes in. Without them every page
+// still paints, naming a plugin from elsewhere by its id and saying sizes in
+// centimetres, so a route that cannot be read costs only that.
+await Promise.allSettled([
+  api("/api/sources").then(({ sources }) => learnMuseums(sources)),
+  api("/api/settings").then(({ settings }) => learnUnits(settings)),
+]);
 
 install(ROUTES, {
   sections: SECTIONS,

@@ -58,7 +58,7 @@ def test_the_empty_pages_named_here_are_listed_pages():
 
 
 #: The pages whose name is a `.page-head`, large and alone at the head of pictures.
-FRONT_NAMES = {"ask", "topics"}
+FRONT_NAMES = {"ask", "collection", "topics"}
 
 
 @pytest.mark.parametrize("key", sorted(PAGES))
@@ -176,7 +176,7 @@ def test_an_empty_page_uses_the_one_empty_state(ui, key):
 @pytest.mark.parametrize(
     ("key", "listing", "lead"),
     [
-        pytest.param("collection", "**/api/works?*", "Nothing is held yet.", id="collection"),
+        pytest.param("collection", "**/api/works?*", "Nothing here yet.", id="collection"),
         pytest.param("artist", "**/api/artists", "No artists yet.", id="artist"),
     ],
 )

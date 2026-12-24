@@ -218,7 +218,7 @@ def test_the_label_says_who_when_what_and_how_big(ui, service):
 
     label = ui.page.locator(".work-room .wall-label")
     expect(label.locator(".label-artist, .label-life, .label-title, .label-facts span")).to_have_text(
-        ["Edward Hopper", "American, 1882–1967", "Automat", "1927", "Oil on canvas", "71.4 × 91.4 cm"], use_inner_text=True
+        ["Edward Hopper", "American, 1882–1967", "Automat", "1927", "Oil on canvas", "28.1 × 36 in"], use_inner_text=True
     )
     expect(label.locator(".label-artist a")).to_have_attribute("href", re.compile("^" + re.escape(f"#artist/{hopper.id}")))
 

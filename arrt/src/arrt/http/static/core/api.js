@@ -101,8 +101,9 @@ function facetQuery(chosen) {
  * and only those in circulation, are the Artist page's *In your library*; one
  * theme's works are Works' Theme filter. All narrow on the server, which
  * composes them. */
-function worksFilter(query, chosen, sort, { artistId = null, status = null, theme = null, notOnWall = false, shown = null } = {}) {
+function worksFilter(query, chosen, sort, { artistId = null, status = null, theme = null, notOnWall = false, shown = null, limit = null } = {}) {
   return (
+    (limit ? `&limit=${limit}` : "") +
     (query ? `&q=${encodeURIComponent(query)}` : "") +
     facetQuery(chosen) +
     (sort ? `&sort=${encodeURIComponent(sort)}` : "") +
@@ -153,7 +154,8 @@ export async function fetchFilterCounts(query = "", chosen = null, { theme = nul
  * For Works, which pages from the server as the curator scrolls rather than
  * walking to `PAGE_CEILING`: every work is reachable, however many there are. No `limit` is sent,
  * for the reason `fetchAllWorks` sends none; the page size is read back from
- * the answer's own `limit`. */
+ * the answer's own `limit`. A caller that wants every work and can take a refusal may
+ * pass `options.limit`. */
 export async function fetchWorksPage(query = "", chosen = null, sort = null, options = {}, offset = 0) {
   return api(`/api/works?offset=${offset}${worksFilter(query, chosen, sort, options)}`);
 }

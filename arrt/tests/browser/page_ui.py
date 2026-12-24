@@ -150,8 +150,17 @@ class Ui:
     def requests_matching(self, needle: str) -> list[str]:
         return [url for url in self.requests if needle in url]
 
+    def open_narrow(self) -> None:
+        """Open Works' *Narrow*, for a test about what is in it: it is shut until it is asked for.
+
+        It stays open as choices are made, so a test opens it once. On a phone it is
+        a sheet over the works.
+        """
+        self.page.locator("#view button.narrow-toggle[aria-expanded='false']").click()
+        self.page.wait_for_selector("#narrow-panel", state="visible")
+
     def show_more(self, *, until: int | None = None, presses: int = 400) -> None:
-        """Press Works' *Show more* until `until` tiles are on screen, or until it is gone.
+        """Press Works' *Show more* until `until` works are on the page, or until it is gone.
 
         As a keyboard user reaches the end of a grid that pages as it scrolls.
         The scroll asks for pages too — pressing brings the row into view — so
@@ -162,7 +171,7 @@ class Ui:
         # browser group installed, and only a browser test reaches this line.
         from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-        tiles = self.page.locator("ul.grid > li")
+        tiles = self.page.locator("#view .collection [data-artwork]")
         for _ in range(presses):
             # A loop that polls, rather than an assertion: each read decides
             # whether to press again, and the next turn reads again.
