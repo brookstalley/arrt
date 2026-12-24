@@ -39,6 +39,13 @@ export async function noteSettled(artworkId) {
   if (sending) await Promise.race([sending, new Promise((resolve) => setTimeout(resolve, SETTLED_MS))]);
 }
 
+/* A note as the server keeps it (`CatalogueService.set_note`): its line breaks spelled one
+ * way, and no space at either end. What is space is Python's to say and not `trim`'s. */
+const SPACE = "[\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+";
+const ENDS = new RegExp(`^${SPACE}|${SPACE}$`, "g");
+
+export const asStored = (words) => words.replace(/\r\n?/g, "\n").replace(ENDS, "");
+
 /* -- the words the server does not have yet, kept in this browser --------------- */
 
 const draftKey = (artworkId) => `arrt.note.${artworkId}`;
@@ -67,15 +74,26 @@ function readDraft(artworkId) {
 }
 
 const keepDraft = (artworkId, text, over) => kept(() => window.localStorage.setItem(draftKey(artworkId), JSON.stringify({ text, over })));
-const dropDraft = (artworkId) => kept(() => window.localStorage.removeItem(draftKey(artworkId)));
+
+/* Drop the draft, now that the server has `words`; not one that says something else, which a
+ * later page of the same work wrote. */
+function dropDraft(artworkId, words) {
+  const draft = readDraft(artworkId);
+  if (draft && draft.text === words) kept(() => window.localStorage.removeItem(draftKey(artworkId)));
+}
 
 /* What the field opens on: the server's note, and any words this browser kept that the
  * server never had. The note may have been written elsewhere since they were typed;
- * then both are shown, one after the other, and neither is thrown away. */
+ * then both are shown, one after the other, and neither is thrown away.
+ *
+ * A save can land as its page closes, with nobody there to be told, and the note is then
+ * these words, or the beginning of them. Words that begin with the whole of the note leave
+ * none of it out, so they are opened on alone. */
 function opensOn(server, at, draft) {
-  if (!draft || draft.text === server) return server;
-  if (draft.over === at || !server) return draft.text;
-  return draft.text ? `${server}\n\n${draft.text}` : server;
+  const words = draft ? asStored(draft.text) : "";
+  if (!draft || words === server) return server;
+  if (draft.over === at || words.startsWith(server)) return draft.text;
+  return words ? `${server}\n\n${draft.text}` : server;
 }
 
 /* The note on one work: `text` and `at`, the server's words and when it had them, null
@@ -115,8 +133,11 @@ export function noteField({ artworkId, title, text, at }) {
     // there is another note to choose between.
     if (sending || other) return;
     const words = field.value;
+    // Gone from the page, and other words kept since: a later page of this work has the note now.
+    const draft = node.isConnected ? null : readDraft(artworkId);
+    if (draft && draft.text !== words) return;
     if (words === had.text) {
-      dropDraft(artworkId);
+      dropDraft(artworkId, words);
       return;
     }
     sending = true;
@@ -136,7 +157,7 @@ export function noteField({ artworkId, title, text, at }) {
     unsure = null;
     had = { text: words, at: answer.note_updated_at };
     if (field.value === words) {
-      dropDraft(artworkId);
+      dropDraft(artworkId, words);
       say("Saved.");
       return;
     }
@@ -149,7 +170,7 @@ export function noteField({ artworkId, title, text, at }) {
   function changed({ note, note_updated_at: at }) {
     sending = false;
     const there = { text: note || "", at };
-    if (unsure !== null && there.text === unsure.trim()) {
+    if (unsure !== null && there.text === asStored(unsure)) {
       // Nobody else's: these words, from a save whose answer never came.
       unsure = null;
       had = there;
@@ -222,6 +243,8 @@ export function noteField({ artworkId, title, text, at }) {
   if (field.value !== had.text) {
     keepDraft(artworkId, field.value, had.at);
     resting = setTimeout(save, 0);
+  } else if (draft) {
+    dropDraft(artworkId, draft.text);
   }
   return node;
 }
