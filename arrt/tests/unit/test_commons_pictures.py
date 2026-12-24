@@ -54,6 +54,7 @@ def test_it_follows_commons_to_the_small_copy_under_the_deployments_name():
         "http://thumb.wikimedia.org/picture.jpg",
         "https://thumb.wikimedia.org.example.org/picture.jpg",
         "https://thumb.wikimedia.org:8443/picture.jpg",
+        # prawduct:allow prawduct/credential-shape -- made up: an address carrying a user name, which this test refuses
         "https://user:word@thumb.wikimedia.org/picture.jpg",
         "https://127.0.0.1/picture.jpg",
         "https://en.wikipedia.org/picture.jpg",
