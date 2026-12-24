@@ -382,6 +382,7 @@ def a_theme(**overrides) -> ThemeOut:
         "created_at": "2026-08-12T09:00:00+00:00",
         "is_default": False,
         "hidden": False,
+        "cover_work_id": None,
     }
     return ThemeOut(**(fields | overrides))
 

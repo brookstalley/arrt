@@ -74,6 +74,7 @@ from arrt.persistence.records import (
     Wall,
     WorkExclusion,
     WorkFacet,
+    WorkNote,
     WorkOrder,
 )
 
@@ -120,7 +121,12 @@ CREATE TABLE IF NOT EXISTS artworks (
     created_at    TEXT NOT NULL,
     commentary    TEXT,
     wikidata_qid  TEXT,
-    wikidata_qid_set_by TEXT
+    wikidata_qid_set_by TEXT,
+    -- The person's private note. Read and written only by `get_work_note` and
+    -- `set_work_note`, and no field of `Artwork`: that record is what labels,
+    -- feeds and models are built from.
+    note            TEXT,
+    note_updated_at TEXT
 );
 
 CREATE INDEX IF NOT EXISTS artworks_by_status ON artworks(status);
@@ -191,7 +197,10 @@ CREATE TABLE IF NOT EXISTS themes (
     description               TEXT,
     created_at                TEXT NOT NULL,
     is_default                INTEGER NOT NULL DEFAULT 0,
-    is_hidden                 INTEGER NOT NULL DEFAULT 0
+    is_hidden                 INTEGER NOT NULL DEFAULT 0,
+    -- The work that stands for the theme; no REFERENCES, as for every work id
+    -- Programming holds opaquely.
+    cover_work_id             TEXT
 );
 
 -- New works join the default theme, and there is at most one. "At most", not
@@ -885,6 +894,27 @@ class SqliteCatalogue(TableAdapter):
 
     def update_artwork(self, artwork: Artwork) -> None:
         self._update("artworks", BY_ID, _artwork_row(artwork), subject=f"artwork {artwork.id!r}")
+
+    def get_work_note(self, artwork_id: str) -> WorkNote | None:
+        row = self._store.fetch_one("artworks", {"id": artwork_id})
+        if row is None or row["note"] is None:
+            return None
+        return WorkNote(text=row["note"], updated_at=require_datetime(row["note_updated_at"], "note_updated_at"))
+
+    def set_work_note(self, artwork_id: str, note: WorkNote | None) -> None:
+        # The whole row, because the upsert beneath cannot write a partial one
+        # past the table's NOT NULL columns; read inside the transaction so
+        # nothing written meanwhile is put back.
+        with self._store.transaction():
+            artwork = self.get_artwork(artwork_id)
+            if artwork is None:
+                raise StorageError(f"Could not note artwork {artwork_id!r}: it is not stored.", reason="it is not stored.")
+            row = {
+                **_artwork_row(artwork),
+                "note": None if note is None else note.text,
+                "note_updated_at": None if note is None else to_iso(note.updated_at),
+            }
+            self._update("artworks", BY_ID, row, subject=f"artwork {artwork_id!r}")
 
     def list_artworks(self, query: WorkQuery, *, limit: int, offset: int, order: WorkOrder = WorkOrder.TITLE) -> ArtworkPage:
         selects = _matching(query)
@@ -1698,6 +1728,7 @@ def _theme_row(theme: Theme) -> dict[str, Any]:
         # `is_default` is not written from the record: only `mark_default_theme`
         # writes it, so saving a theme leaves the mark where it is.
         "is_hidden": int(theme.hidden),
+        "cover_work_id": theme.cover_work_id,
     }
 
 
@@ -1915,6 +1946,7 @@ def _theme(row: Mapping[str, Any]) -> Theme:
         description=row["description"],
         is_default=bool(row["is_default"]),
         hidden=bool(row["is_hidden"]),
+        cover_work_id=row["cover_work_id"],
     )
 
 

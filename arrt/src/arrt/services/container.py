@@ -699,6 +699,8 @@ class Services:
         # Before the walls, and outside their `OSError` guard: it writes no
         # manifest, only the catalogue, and a failure here is one to see.
         self.display.catch_up_offers()
+        # For an archive whose announcement was lost, as above.
+        self.display.drop_archived_covers()
         try:
             self.display.reconcile()
         except OSError:

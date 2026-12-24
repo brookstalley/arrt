@@ -170,6 +170,22 @@ class ThumbnailService:
             quality=WALL_PREVIEW_JPEG_QUALITY,
         )
 
+    def picture(self, artwork_id: str) -> Path:
+        """The work's presentation master: the largest copy the walls are given.
+
+        Always an RGB JPEG (`acquisition/master.py`), so a browser shows it as it
+        is. Only a current one: a master drawn from an image since replaced is
+        not given to a wall either. Answered as a path, never read here, because
+        it can be tens of megabytes.
+        """
+        self.tile_source(artwork_id)
+        for view in self._catalogue.list_renditions(artwork_id):
+            if view.rendition.kind is RenditionKind.PRESENTATION_MASTER and not view.stale:
+                path = self._settings.art_root / view.rendition.relative_path
+                if _made(path):
+                    return path
+        raise ThumbnailUnavailable("The full-size copy of this work's picture has not been made yet.")
+
     def _cached(
         self,
         artwork_id: str,

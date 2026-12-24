@@ -724,6 +724,9 @@ class Theme:
     #: made it as a theme and would not recognise it in a list of theirs. Set
     #: when the theme is made and never changed.
     hidden: bool = False
+    #: The member work that stands for the theme, or None. Cleared when that
+    #: work leaves the theme or is archived.
+    cover_work_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1124,3 +1127,16 @@ class BackupReading(observations.Observation):
         if self.age_seconds is None:
             return f"No backup has been recorded at {self.path}; nothing has written one yet."
         return f"The Library was last backed up {observations.ago(self.age_seconds)}."
+
+
+@dataclass(frozen=True, slots=True)
+class WorkNote:
+    """The person's private note on a work: their own diary line.
+
+    A record of its own, never a field of `Artwork`. Labels, feeds, model
+    prompts and assistant answers are all built from `Artwork`, so a note that
+    is not on it cannot reach them by being carried along.
+    """
+
+    text: str
+    updated_at: datetime

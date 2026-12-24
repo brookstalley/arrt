@@ -134,8 +134,14 @@ BEFORE = {
 #: reading read (`judge_sizes_of`), and the themes listing's one reading of the
 #: themes, who shows each wall hanging one and its sizes (`read_themes`). A
 #: wall's dark hours, set (`set_dark_hours`) and read with whether they apply
-#: (`dark_hours_of`).
+#: (`dark_hours_of`). A theme's cover: cleared once its work is archived
+#: (`drop_archived_covers`), and set by `update_theme`, whose signature gained it.
 ADDED = {
+    "drop_archived_covers": "(self, work_ids: 'Iterable[str] | None' = None) -> 'None'",
+    "update_theme": (
+        "(self, theme_id: 'str', *, name: 'str | None' = None, description: 'str | Unset | None' = UNSET, "
+        "cover_work_id: 'str | Unset | None' = UNSET) -> 'Theme'"
+    ),
     "dark_hours_of": "(self, wall: 'Wall') -> 'DarkHoursReading | None'",
     "feeds_over_bound": "(self) -> 'Mapping[str, int]'",
     "judge_sizes_of": "(self, wall: 'Wall') -> 'SizeJudgement'",

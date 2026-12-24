@@ -354,9 +354,10 @@ class DisplayService:
         *,
         name: str | None = None,
         description: str | Unset | None = UNSET,
+        cover_work_id: str | Unset | None = UNSET,
     ) -> Theme:
-        """Change a theme's name or description."""
-        return self._themes.update_theme(theme_id, name=name, description=description)
+        """Change a theme's name, description or cover."""
+        return self._themes.update_theme(theme_id, name=name, description=description, cover_work_id=cover_work_id)
 
     def delete_theme(self, theme_id: str) -> None:
         """Remove a theme and its membership rows. The works themselves are untouched."""
@@ -502,6 +503,7 @@ class DisplayService:
         offer is made once per work, so an acceptance announced for a restore
         offers nothing (`offer_destinations`).
         """
+        self.drop_archived_covers(event.work_ids)
         self.reconcile(event.work_ids, cause=event.change.value)
         if event.change is WorkChange.ACCEPTED:
             self.offer_destinations(event.work_ids)
@@ -509,6 +511,10 @@ class DisplayService:
     def reconcile(self, work_ids: Iterable[str] | None = None, *, cause: str = "startup") -> Reconciliation:
         """Make every published feed agree with what the Library will show (`FeedPublisher.reconcile`)."""
         return self._feeds.reconcile(work_ids, cause=cause)
+
+    def drop_archived_covers(self, work_ids: Iterable[str] | None = None) -> None:
+        """Clear every theme cover naming an archived work, among `work_ids` or all (`Themes.drop_archived_covers`)."""
+        self._themes.drop_archived_covers(work_ids)
 
     def feeds_over_bound(self) -> Mapping[str, int]:
         """Each wall held back because its next feed was over the bound, with its size (`FeedPublisher.feeds_over_bound`)."""

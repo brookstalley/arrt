@@ -857,6 +857,10 @@ class WorkDetailOut(BaseModel):
     #: which every grid card carries: one history read per card for a fact
     #: only the Work page shows.
     get: WorkGetOut | None
+    #: The person's private note and when it was last written; both null with no
+    #: note. On the detail only, and nowhere a wall or a model reads.
+    note: str | None = None
+    note_updated_at: str | None = None
 
 
 class ThemeOut(BaseModel):
@@ -882,6 +886,8 @@ class ThemeOut(BaseModel):
     #: Themes index and the theme pickers leave these out; a wall hanging one
     #: says "a selection" rather than printing this theme's made-up name.
     hidden: bool
+    #: The work that stands for the theme, or null.
+    cover_work_id: str | None
 
 
 class WallRefOut(BaseModel):
@@ -2404,6 +2410,9 @@ class EditTheme(BaseModel):
 
     name: str
     description: str | None = None
+    #: A work in the theme. Read only when the key is present, as `description`
+    #: is; null or "" clears it.
+    cover_work_id: str | None = None
 
 
 class CreateWall(BaseModel):
@@ -3090,3 +3099,9 @@ class TasksOut(BaseModel):
     """Every background job that runs on this server, in the order each started."""
 
     tasks: list[TaskOut]
+
+
+class SetNote(BaseModel):
+    """A work's private note; an empty or blank one clears it."""
+
+    note: str

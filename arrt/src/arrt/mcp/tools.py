@@ -1600,12 +1600,20 @@ ART_THEME: Final = ToolRecord(
         ),
         Action(
             name="update",
-            description="Change a theme's name or description. Omitted fields are left alone.",
+            description="Change a theme's name, description or cover. Omitted fields are left alone.",
             example="art_theme(action='update', theme_id='<a theme_id>', name='Winter light')",
             params=(
                 _THEME_ID,
                 Param(name="name", type="string", description="A new name for the theme."),
                 Param(name="description", type="string", description="A new description."),
+                Param(
+                    name="cover_work_id",
+                    type="string",
+                    description=(
+                        "The artwork_id of a work in this theme, to stand for it. An empty string clears it, and so "
+                        "does the work leaving the theme or being archived."
+                    ),
+                ),
             ),
             tips=(
                 (
