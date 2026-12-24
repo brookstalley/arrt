@@ -110,8 +110,7 @@ def test_the_front_links_are_real_addresses(ui, seeded_service):
 
 
 def test_a_place_pressed_on_its_own_filtered_page_clears_the_filter(ui, seeded_service):
-    """No `hashchange` fires for a link to the page showing, so only the click's own
-    handler can take the filter off."""
+    """The link is the page's address and no more, so what was asked of the page goes."""
     ui.open("#collection?q=Nighthawks")
     ui.page.wait_for_selector("#view .page-facts:has-text('filtered by the search')")
 
@@ -162,7 +161,11 @@ def test_changing_frames_leaves_nothing_of_the_page_before(ui, seeded_service):
     ui.open("#walls")
     on(ui, "Walls")
     held = []
-    ui.page.route("**/api/health", held.append)
+
+    def hold(route) -> None:
+        held.append(route)
+
+    ui.page.route("**/api/health", hold)
     ui.page.click("#manage")
 
     expect(ui.page.locator("nav.sidebar")).to_be_visible()

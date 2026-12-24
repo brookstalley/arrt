@@ -82,7 +82,11 @@ def test_nothing_moves_when_the_pictures_arrive(ui):
     """Their shapes came with the works, so the wall is hung before a picture is here."""
     ui.page.set_viewport_size({"width": 1440, "height": 900})
     held = []
-    ui.page.route("**/api/works/*/thumbnail*", held.append)
+
+    def hold(route) -> None:
+        held.append(route)
+
+    ui.page.route("**/api/works/*/thumbnail*", hold)
     on_a_page(ui, HANG, {"works": WORKS})
     ui.page.wait_for_function("() => document.querySelector('.hang li').style.width")
     before = ui.page.evaluate(ROWS)
@@ -199,5 +203,5 @@ def test_a_work_with_no_picture_has_its_place_and_says_so(ui):
     works = [WORKS[0], {**WORKS[1], "picture": None, "image": {"available": False, "note": "No master"}}, WORKS[2]]
     hung(ui, works)
 
-    expect(ui.page.locator(".hang li:nth-child(2) .picture-absent")).to_be_visible()
+    expect(ui.page.locator(".hang li:nth-child(2) .picture-absent")).to_have_text("No picture", use_inner_text=True)
     expect(ui.page.locator(".hang li:nth-child(2) .hang-title")).to_have_text("Study w1", use_inner_text=True)
