@@ -63,6 +63,20 @@
   outline: none;
 }
 
+/* What works are being chosen for, and the way back to it at the end of the line. */
+.collection .note:is(.hang-for-wall, .add-to-theme-note) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  width: fit-content;
+  max-width: 100%;
+}
+
+.collection .note:is(.hang-for-wall, .add-to-theme-note) .action {
+  margin-left: 0;
+}
+
 /* A long title takes a few lines and not one for every word, however narrow the page. */
 .collection .work-table td:has(> .row-title) {
   min-width: 12rem;
