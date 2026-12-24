@@ -480,7 +480,7 @@ export function look(works, index = null, { title = null, trigger = document.act
     "=": () => step(STEP),
     "-": () => step(1 / STEP),
     0: rest,
-    l: () => dialog.hasAttribute("data-card") || setLabelled(words.hidden),
+    l: () => setLabelled(words.hidden),
     f: fullScreen,
   };
   dialog.addEventListener(
