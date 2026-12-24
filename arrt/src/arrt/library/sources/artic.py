@@ -838,8 +838,8 @@ def _culture(display: object) -> str | None:
     text = _text(display)
     if not text:
         return None
-    first = text.splitlines()[0].strip()
-    return first or None
+    # `_text` trimmed it, so its first line holds its first printed character and is never blank.
+    return text.splitlines()[0].strip()
 
 
 def _rights(raw: object) -> RightsStatus:

@@ -177,7 +177,8 @@ def _parts(url: object) -> SplitResult | None:
         port = parts.port
     except ValueError:
         return None
-    if parts.scheme != "https" or port is not None or parts.username is not None or parts.password is not None:
+    # A password is never without a username: `https://:pw@host` splits with the username "".
+    if parts.scheme != "https" or port is not None or parts.username is not None:
         return None
     return parts
 
@@ -414,7 +415,7 @@ def _phrase(text: str) -> str:
 
 def search_query(*, title: str, artist: str) -> str:
     """The search a work is found by: its title as a phrase, the artist's last word, the art units, an image."""
-    surname = _phrase(artist).split()[-1:] if _phrase(artist) else []
+    surname = _phrase(artist).split()[-1:]
     terms = [f'"{_phrase(title)}"', *(f'"{word}"' for word in surname)]
     units = " OR ".join(_ART_UNITS)
     return " AND ".join([*terms, f"unit_code:({units})", "online_media_type:Images"])

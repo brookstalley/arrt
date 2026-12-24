@@ -192,6 +192,10 @@ def test_a_query_without_an_item_is_one_commons_cannot_answer_and_asks_nobody():
             lambda request: httpx.Response(302, json=recorded(request).json(), headers={"Location": "https://elsewhere/"}),
             id="a redirect carrying an answer that parses",
         ),
+        # Constructed: a query whose page list is empty is no page for the file asked about.
+        pytest.param(
+            lambda request: httpx.Response(200, json={"batchcomplete": True, "query": {"pages": []}}), id="no page at all"
+        ),
     ],
 )
 def test_a_commons_that_cannot_be_asked_raises_rather_than_answering_empty(answer):
@@ -352,6 +356,88 @@ def test_an_item_with_no_image_still_offers_the_files_marked_as_its_reproduction
     assert [image.estimated_width for image in images] == [812, 3648]
 
 
+def test_a_reproduction_the_search_names_but_commons_lacks_is_passed_over_and_the_rest_stand():
+    """The recorded search answer, its photograph's page edited by hand to `missing`, as a file deleted after indexing reads."""
+    answer = _fixture("p6243_still_life_3840.json")
+    for page in answer["query"]["pages"]:
+        if page["title"] == f"File:{STILL_LIFE_PHOTO}":
+            page.pop("imageinfo")
+            page["missing"] = True
+
+    def one_missing(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=answer) if "gsrsearch" in request.url.params else recorded(request)
+
+    images = a_source(still_life(file=None), handler=one_missing).find_images(
+        ImageQuery(title="Still Life with a Parrot", qid=ItemId("Q28065502"))
+    )
+
+    assert [image.url for image in images] == [
+        "https://upload.wikimedia.org/wikipedia/commons/b/b4/Robert_Delaunay_Nature_morte_au_perroquet.jpg"
+    ]
+
+
+def test_a_search_rank_that_is_not_a_number_leaves_the_pages_in_the_order_commons_listed_them():
+    """The recorded search answer with each `index` edited by hand into a string, which ranks nothing."""
+    answer = _fixture("p6243_still_life_3840.json")
+    for page in answer["query"]["pages"]:
+        page["index"] = str(page["index"])
+
+    def unranked(request: httpx.Request) -> httpx.Response:
+        if "gsrsearch" in request.url.params:
+            return httpx.Response(200, json=answer)
+        # The previews are asked in the order offered, the recorded batch's reversed; its pages answer by title.
+        return httpx.Response(200, json=_fixture(BATCHES[((STILL_LIFE, STILL_LIFE_PHOTO), PREVIEW_WIDTH)]))
+
+    images = a_source(still_life(file=None), handler=unranked).find_images(
+        ImageQuery(title="Still Life with a Parrot", qid=ItemId("Q28065502"))
+    )
+
+    assert [image.estimated_width for image in images] == [3648, 812]
+
+
+def test_a_reproduction_commons_gives_no_address_for_is_passed_over():
+    """The recorded search answer with the photograph's `url` removed by hand; the work's image still stands."""
+    answer = _fixture("p6243_still_life_3840.json")
+    for page in answer["query"]["pages"]:
+        if page["title"] == f"File:{STILL_LIFE_PHOTO}":
+            del page["imageinfo"][0]["url"]
+
+    def addressless(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=answer) if "gsrsearch" in request.url.params else recorded(request)
+
+    images = a_source(still_life(file=None), handler=addressless).find_images(
+        ImageQuery(title="Still Life with a Parrot", qid=ItemId("Q28065502"))
+    )
+
+    assert [image.estimated_width for image in images] == [812]
+
+
+def test_an_item_crediting_several_creators_is_offered_under_its_first():
+    """Constructed: the Still Life item given a second creator after Delaunay; the identity check compares the first."""
+    work = a_work("Q28065502", STILL_LIFE, title="Still Life with a Parrot", creator="Robert Delaunay")
+    work = RegistryWork(
+        qid=work.qid,
+        title=work.title,
+        sitelinks=work.sitelinks,
+        image=work.image,
+        creators=(*work.creators, RegistryCreator(qid=ItemId("Q123"), name=RegistryText("Sonia Delaunay"))),
+    )
+
+    images = a_source(FakeRegistry(works={"Q28065502": work})).find_images(
+        ImageQuery(title="Still Life with a Parrot", qid=ItemId("Q28065502"))
+    )
+
+    assert {image.artist for image in images} == {"Robert Delaunay"}
+
+
+def test_an_item_with_nothing_to_offer_asks_for_no_preview():
+    """A vector image and no reproduction: the image and the search are asked, and no preview of nothing."""
+    asked: list = []
+
+    assert find(FakeRegistry(works={"Q45585": a_work("Q45585", SVG)}), asked=asked) == ()
+    assert len(asked) == 2
+
+
 def test_the_search_is_for_the_items_statement_among_files_and_bounded():
     asked: list = []
 
@@ -369,6 +455,8 @@ def test_the_search_is_for_the_items_statement_among_files_and_bounded():
         pytest.param(httpx.Response(503, text="unwell"), id="a server error"),
         pytest.param(httpx.Response(200, json={"error": {"code": "srsearch-error"}}), id="an error answer"),
         pytest.param(httpx.Response(200, json={"batchcomplete": True, "query": {}}), id="a query with no pages"),
+        # Constructed: neither a `query` nor the bare `batchcomplete` that says nothing matched.
+        pytest.param(httpx.Response(200, json={"warnings": {"main": {"*": "x"}}}), id="no query and no batchcomplete"),
     ],
 )
 def test_a_search_for_reproductions_that_cannot_be_asked_is_could_not_be_asked_and_not_the_image_alone(answer):

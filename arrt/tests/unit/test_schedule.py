@@ -1228,6 +1228,36 @@ def test_a_wall_with_dark_hours_has_no_slot_in_them_and_is_lit_the_rest_of_the_h
     ]
 
 
+def test_a_lit_stretch_the_clocks_skip_leaves_no_slot_between_the_two_nights():
+    """Found by the property test above: dark 02:15 to 02:00 in New York, lit only from 02:00 to 02:15.
+
+    On 8 March 2026 the clocks skip 02:00 to 03:00, so that night's end and the next
+    night's start are the same instant (07:00 UTC) and the two spans meet with no
+    lit time between them. The wall is dark from then until 02:00 on the 9th.
+    """
+    dark = DarkHours(starts=time(2, 15), ends=time(2, 0), zone=ZoneInfo("America/New_York"))
+
+    schedule = _dark_wall(["w0"], dark, now=datetime(2026, 3, 8, 0, 0, tzinfo=UTC), slot_seconds=900)
+
+    spans = dark.spans(schedule.horizon_from, schedule.horizon_until)
+    assert (spans[0][1], spans[1][0]) == (datetime(2026, 3, 8, 7, 0, tzinfo=UTC),) * 2
+    for slot in schedule.slots:
+        assert not any(slot.overlaps(begins, ends) for begins, ends in spans), slot
+    assert schedule.slots[0].start == datetime(2026, 3, 9, 6, 0, tzinfo=UTC)
+
+
+def test_a_night_begun_the_evening_before_is_dark_after_midnight():
+    """Asked at 02:00 in New York, the span begun at 21:00 the evening before covers it: the wall is lit at 07:00."""
+    office = DarkHours(starts=time(21, 0), ends=time(7, 0), zone=ZoneInfo("America/New_York"))
+    # 02:00 EST on 5 March.
+    now = datetime(2026, 3, 5, 7, 0, tzinfo=UTC)
+
+    span = (datetime(2026, 3, 5, 2, 0, tzinfo=UTC), datetime(2026, 3, 5, 12, 0, tzinfo=UTC))
+    assert office.dark_at(now) == span
+    assert office.spans(now, now + timedelta(hours=1)) == (span,)
+    assert _dark_wall(["a", "b"], office, now=now).slots[0].start == span[1]
+
+
 def test_the_cycle_carries_on_after_a_dark_night_and_a_slot_ends_at_the_dark_start():
     office = DarkHours(starts=time(21, 0), ends=time(7, 0), zone=ZoneInfo("America/New_York"))
     # 19:30 in New York: an hour and a half before the dark.

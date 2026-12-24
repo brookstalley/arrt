@@ -312,7 +312,8 @@ def build(
         order.after(kept.work_id)
     elif isinstance(start, StartFresh) and start.first_work_id is not None:
         first = start.first_work_id
-        # A night's span is under a day, so the wall is lit again inside the horizon.
+        # Nights run together only where the clocks skip the lit stretch between
+        # them, so the wall is lit again inside the horizon.
         begins = lit.from_(now)
         until = min(begins + length, horizon_until, lit.next_dark(begins))
         slots.append(Slot(first, begins, until))
@@ -555,10 +556,16 @@ class _Lit:
         self._starts = [begins for begins, _ in self._spans]
 
     def from_(self, instant: datetime) -> datetime:
-        """`instant`, or the end of the dark span covering it."""
+        """`instant`, or the end of the dark spans covering it.
+
+        Spans, plural: where the clocks skip a night's whole lit stretch (lit
+        02:00 to 02:15 the night they go forward from 02:00 to 03:00), one
+        night's end is the next night's start, and the wall is lit only after both.
+        """
         at = bisect_right(self._starts, instant)
-        if at and self._spans[at - 1][1] > instant:
-            return self._spans[at - 1][1]
+        while at and self._spans[at - 1][1] > instant:
+            instant = self._spans[at - 1][1]
+            at = bisect_right(self._starts, instant)
         return instant
 
     def next_dark(self, instant: datetime) -> datetime:

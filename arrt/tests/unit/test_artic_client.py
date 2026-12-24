@@ -308,6 +308,11 @@ def _projecting(*records, capture: list | None = None):
         pytest.param("Japan", "Japan", id="one line"),
         pytest.param("India\nNagapattinam, Tamil Nadu", "India", id="the place after it is not the culture"),
         pytest.param("Central Ethiopia\nEastern and Southern Africa", "Central Ethiopia", id="two lines of place"),
+        # Constructed, each edited by hand from the recorded record.
+        pytest.param("India \nNagapattinam, Tamil Nadu", "India", id="constructed: space before the line break"),
+        pytest.param("", None, id="constructed: printed nothing"),
+        pytest.param("  ", None, id="constructed: printed only spaces"),
+        pytest.param(None, None, id="constructed: null"),
     ],
 )
 def test_a_makerless_record_carries_what_the_museum_prints_in_the_makers_place(printed, culture):
