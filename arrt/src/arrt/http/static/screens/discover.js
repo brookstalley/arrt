@@ -449,7 +449,7 @@ async function makeATheme(button) {
   const others = steps.filter((step) => !isHeld(step));
   const name = el("input", { type: "text", id: "walk-theme-name", autocomplete: "off", required: true });
   name.value = freeName(nameFor(steps), themes);
-  const act = el("button", { type: "submit", class: "action primary", form: "walk-theme", text: "Make theme" });
+  const act = el("button", { type: "submit", class: "action", form: "walk-theme", text: "Make theme" });
   const form = el("form", { id: "walk-theme", class: "field" }, [el("label", { for: "walk-theme-name", text: "Name" }), name]);
   const lead = [
     mine.length ? `${works(mine.length)} of yours ${mine.length === 1 ? "joins" : "join"} it at once.` : null,
@@ -509,7 +509,7 @@ function madeOf(theme, { mine, others, skipped }) {
     const step = others.find((each) => each.qid === qid);
     return el("li", { text: `${step ? factsOf(step).title : qid}: ${NOT_STARTED_WORDS[reason] || "it could not be kept."}` });
   });
-  const open = el("button", { type: "button", class: "action primary", text: "Open the theme" });
+  const open = el("button", { type: "button", class: "action", text: "Open the theme" });
   const panel = openPanel({
     title: `${theme.name} is made`,
     lead: said.filter(Boolean).join(" "),
