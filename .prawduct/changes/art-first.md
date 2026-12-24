@@ -15,7 +15,11 @@ is the plan. What each screen does is in `information-architecture.md`.
 - **The work sets the room.** A page that opens on a picture takes its colour from that picture's own mat, held or
   not. A picture is never cropped, and stands at its own shape everywhere.
 - **Today** opens on one picture a day, says why it was chosen, and offers ways on from it, what came lately and what
-  has not been seen for a while. A library with nothing in it is offered well-known works to begin with.
+  has not been seen for a while. A library with nothing in it opens on eight of two dozen well-known works, which ship
+  with the server as names and addresses, so the first page has pictures with Wikidata slow or silent.
+- **A reason is one a person would give.** *Same subject* is never a genre or a word as broad as *landscape*, and a
+  shared movement is said only where it is true of both. A drawing or a mock-up of a work is never offered as the work.
+- **Search** finds a work held by its nationality, movement, subject, medium, colour or decade, and says what matched.
 - **Look closely** fills the screen with the largest copy held and zooms into it, by mouse, touch or keyboard.
 - **Discover** wanders: pick any picture and go on from it, each step with its reason. Topics are pictures. Ask keeps
   its page.
@@ -29,7 +33,10 @@ is the plan. What each screen does is in `information-architecture.md`.
 - **Walls** draws each wall as it hangs, lit or dark, in its frame and mat. Hanging is one press, and one press puts
   back what was there.
 - **Keep** is one act. A work kept from any page is fetched, and is accepted by itself when its scan is confirmed and
-  large enough; a doubtful one waits in New arrivals and says why.
+  large enough; a doubtful one waits in New arrivals and says why. The page follows it to its end, and when the picture
+  is yours it is drawn on one of the household's walls, beside what hangs there now, with *Hang it*.
+- **Nothing is learnt after the hang that could be said before.** A picture too small for a wall is drawn there at its
+  own size first, and a theme somebody arranged says when the wall would shuffle it, with *Play in order*.
 - **No page waits blank, and Back goes back.** A work or an artist not held opens on the picture that was pressed, while
   Wikidata is asked for the rest. Back returns to the picture that was opened, wherever on the page it hung. What the
   household holds is *your collection* on every page at the front.
@@ -47,9 +54,12 @@ is the plan. What each screen does is in `information-architecture.md`.
 - **Catalogue:** new nullable columns for a work's note, the source of its description, a theme's cover and what a Get
   asked to keep, and a table recording which works' facts were looked up. Added to an existing file at startup; no
   migration and no schema generation change; an older release ignores them.
-- **API and MCP:** new reads `GET /api/today`, `/api/today/finds`, `/api/works/{id}/related`, `/life`, `/beyond` and
-  `/picture`, and `/api/registry/works/{qid}/beyond` and `/mat`; new write `PUT /api/works/{id}/note`, which answers
-  409 when the note changed since it was read. New tool `art_wander`, with a new `keep` on `art_discovery(action='get')`
-  and `cover_work_id` on `art_theme`. The note is on no tool: only the work's page shows it.
+- **Colours are read again.** By colour now files a picture under the vivid colour the eye goes to before a dull one
+  covering more. Each held work is read again by itself, on this machine, in the background after the first start.
+- **API and MCP:** new reads `GET /api/search`, `GET /api/today`, `/api/today/finds`, `/api/works/{id}/related`,
+  `/life`, `/beyond` and `/picture`, and `/api/registry/works/{qid}/beyond` and `/mat`; new write `PUT
+  /api/works/{id}/note`, which answers 409 when the note changed since it was read. New tool `art_wander` (its
+  `search` is the same search), with a new `keep` on `art_discovery(action='get')` and `cover_work_id` on `art_theme`.
+  The note is on no tool: only the work's page shows it.
 - **Player contract:** unchanged. No Player needs an update.
 - **Sizes** follow the *label units* setting on every page, so a page that said centimetres may now say inches.
