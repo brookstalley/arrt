@@ -30,8 +30,9 @@ not the picture.
 """
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from io import BytesIO
 from itertools import product
 from pathlib import Path
@@ -82,13 +83,23 @@ _Strips = tuple[float, float, float, float]
 _NONE: Final[_Strips] = (0.0, 0.0, 0.0, 0.0)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Glance:
     """A picture as it is compared: its shape, and its paint evened out on a small square."""
 
     width: int
     height: int
     paint: Image.Image
+
+    @cached_property
+    def bordered(self) -> Mapping[_Strips, bytes]:
+        """Its coarse cuts as a scan, by what each side gives up."""
+        return _coarse_cuts(self.paint, BORDER)
+
+    @cached_property
+    def trimmed(self) -> Mapping[_Strips, bytes]:
+        """Its coarse cuts as the picture scans are laid over: made once, however many are."""
+        return _coarse_cuts(self.paint, TRIM)
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,10 +174,11 @@ def _misshapen(picture: Glance, shape: float | None) -> bool:
 
 def lay(scan: Glance, over: Glance) -> Laid:
     """How well one picture lies over another, each side of either giving up a strip at most."""
-    starts = [Laid(alike=_alike(scan, over, _NONE, _COARSE_PX), strips=_NONE), *_coarsely(scan, over)]
+    laying = _Laying(scan, over)
+    starts = [Laid(alike=laying.alike(_NONE, _COARSE_PX), strips=_NONE), *_coarsely(scan, over)]
     best = max(starts, key=lambda start: start.alike)
     if best.alike >= _WORTH_REGISTERING:
-        best = max((_registered(scan, over, start.strips) for start in starts), key=lambda found: found.alike)
+        best = max((_registered(laying, start.strips) for start in starts), key=lambda found: found.alike)
     borders, trims = _apart(best.strips)
     apart = math.log(_shape_within(scan, borders) / _shape_within(over, trims))
     return Laid(alike=best.alike, strips=best.strips, stretch=math.exp(abs(apart)))
@@ -180,31 +192,25 @@ def _shape_within(picture: Glance, strips: _Strips) -> float:
 def _coarsely(scan: Glance, over: Glance) -> list[Laid]:
     """The few pairings of strips most alike when every one is tried on a very small copy."""
     shares = [share * (BORDER if share > 0 else TRIM) for share in _COARSE]
-    scans: dict[_Strips, bytes] = {}
-    overs: dict[_Strips, bytes] = {}
     tried: list[Laid] = []
     for left, top, right, bottom in product(shares, repeat=4):
         strips = (left, top, right, bottom)
         borders, trims = _apart(strips)
-        if borders not in scans:
-            scans[borders] = _cut(scan.paint, borders, _COARSE_PX)
-        if trims not in overs:
-            overs[trims] = _cut(over.paint, trims, _COARSE_PX)
-        tried.append(Laid(alike=_correlation(scans[borders], overs[trims]), strips=strips))
+        tried.append(Laid(alike=_correlation(scan.bordered[borders], over.trimmed[trims]), strips=strips))
     tried.sort(key=lambda laid: laid.alike, reverse=True)
     return tried[:_STARTS]
 
 
-def _registered(scan: Glance, over: Glance, start: _Strips) -> Laid:
+def _registered(laying: _Laying, start: _Strips) -> Laid:
     """The strips moved a little at a time, on finer and finer copies, while that brings the two nearer."""
     best = Laid(alike=-1.0, strips=start)
     for pixels, step in _FINER:
-        best = Laid(alike=_alike(scan, over, best.strips, pixels), strips=best.strips)
+        best = Laid(alike=laying.alike(best.strips, pixels), strips=best.strips)
         nearer = True
         while nearer:
             nearer = False
             for strips in _moves(best.strips, step):
-                alike = _alike(scan, over, strips, pixels)
+                alike = laying.alike(strips, pixels)
                 if alike > best.alike + 1e-6:
                     best, nearer = Laid(alike=alike, strips=strips), True
     return best
@@ -231,9 +237,60 @@ def _apart(strips: _Strips) -> tuple[_Strips, _Strips]:
     )
 
 
-def _alike(scan: Glance, over: Glance, strips: _Strips, pixels: int) -> float:
-    borders, trims = _apart(strips)
-    return _correlation(_cut(scan.paint, borders, pixels), _cut(over.paint, trims, pixels))
+class _Laying:
+    """One picture laid over another, which cuts and compares each way of doing it once.
+
+    Bringing the best few starts to register tries most ways several times over. Each cut
+    lets go of the interpreter and waits to have it back, which costs nothing on a quiet
+    server and five milliseconds beside one busy thread: a thousand cuts were 60 ms alone
+    and a second and a half during a Keep (2026-12-24).
+    """
+
+    def __init__(self, scan: Glance, over: Glance) -> None:
+        self._scan = scan
+        self._over = over
+        self._cuts: dict[tuple[bool, _Strips, int], bytes] = {}
+        self._alike: dict[tuple[_Strips, int], float] = {}
+
+    def alike(self, strips: _Strips, pixels: int) -> float:
+        """How alike the two are with these strips given up, at so many pixels a side."""
+        known = self._alike.get((strips, pixels))
+        if known is None:
+            borders, trims = _apart(strips)
+            known = _correlation(self._cut(borders, pixels, scan=True), self._cut(trims, pixels, scan=False))
+            self._alike[strips, pixels] = known
+        return known
+
+    def _cut(self, strips: _Strips, pixels: int, *, scan: bool) -> bytes:
+        kept = self._cuts.get((scan, strips, pixels))
+        if kept is None:
+            kept = _cut((self._scan if scan else self._over).paint, strips, pixels)
+            self._cuts[scan, strips, pixels] = kept
+        return kept
+
+
+def _coarse_cuts(paint: Image.Image, most: float) -> Mapping[_Strips, bytes]:
+    """`_cut` at the coarse size for every pairing of the coarse strips up to `most`, nine to a resize.
+
+    A resize takes the columns and then the rows, so the nine ways of cutting the sides
+    are laid beside each other and the top and bottom cut from all of them at once.
+    """
+    ways = list(product([share * most for share in _COARSE if share >= 0], repeat=2))
+    row = _COARSE_PX * len(ways)
+    beside = Image.new("L", (row, _SIDE))
+    for at, (left, right) in enumerate(ways):
+        box = (left * _SIDE, 0, (1 - right) * _SIDE, _SIDE)
+        beside.paste(paint.resize((_COARSE_PX, _SIDE), Image.Resampling.BILINEAR, box=box), (at * _COARSE_PX, 0))
+    cuts: dict[_Strips, bytes] = {}
+    for top, bottom in ways:
+        band = (0, top * _SIDE, row, (1 - bottom) * _SIDE)
+        cut = beside.resize((row, _COARSE_PX), Image.Resampling.BILINEAR, box=band).tobytes()
+        for at, (left, right) in enumerate(ways):
+            first = at * _COARSE_PX
+            cuts[left, top, right, bottom] = b"".join(
+                cut[line * row + first : line * row + first + _COARSE_PX] for line in range(_COARSE_PX)
+            )
+    return cuts
 
 
 def _cut(paint: Image.Image, strips: _Strips, pixels: int) -> bytes:
