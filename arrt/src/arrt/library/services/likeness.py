@@ -19,10 +19,14 @@ work's other versions from its other scans, since the five *Berceuse*s share a
 composition and not one brushstroke. A detail, a cover cut from the picture and a
 photograph of the room cannot be laid over it at all.
 
-**The work's recorded size is a second witness, and can only condemn.** A flat work's
-scan has the work's shape. Where the picture the page showed has not, it is a detail or a
-photograph of something else, or the size is wrong; nothing here can say which, so
-nothing is compared with it.
+**The work's recorded size is a second witness, and can only condemn**, once it is one a
+work can have (`registry/sizes.py`). A flat work's scan has the work's shape. Where the
+picture the page showed has not, either that is a detail or a photograph of something
+else, or the size is wrong. Nothing here can say which, so **neither is believed**: no scan
+is compared with the one or doubted by the other, and all of them wait for a person.
+
+**Every answer says what settled it** (`Why`), so that a scan turned away by a wrong size
+can be told from one that fell just short of being alike.
 
 What the numbers below were set on, and how they sort it, is the table the tests read:
 `tests/fixtures/scan_likeness.json`, described in `wikidata-findings.md` § A scan that is
@@ -32,6 +36,7 @@ not the picture.
 import math
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from functools import cached_property
 from io import BytesIO
 from itertools import product
@@ -40,11 +45,18 @@ from typing import Final
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
+from arrt.library.registry import RegistryImageSize
+from arrt.library.registry.sizes import plausible_size
 from arrt.library.services.imaging import UNREADABLE, draft_with_headroom
 
 #: The side of the square both pictures are read at. A square, whatever their shapes, so
 #: that a strip is a share of a side in both.
 _SIDE: Final[int] = 192
+
+#: What the paint is read between, as blurs of that square in pixels: finer than the first
+#: a small copy does not hold, and coarser than the second is where it is light and dark.
+_FINEST: Final[float] = 1
+_COARSEST: Final[float] = 7
 
 #: The widest strip a side may give up, as a share of it: what surrounds the picture in
 #: the scan, and what the scan was trimmed of.
@@ -129,9 +141,46 @@ def glance(source: Path | bytes) -> Glance | None:
     except UNREADABLE:
         return None
     even = ImageOps.equalize(square)
-    # The band between the finest a small copy holds and the masses of light and dark.
-    paint = ImageChops.subtract(even.filter(ImageFilter.GaussianBlur(1)), even.filter(ImageFilter.GaussianBlur(7)), offset=128)
+    paint = ImageChops.subtract(
+        even.filter(ImageFilter.GaussianBlur(_FINEST)), even.filter(ImageFilter.GaussianBlur(_COARSEST)), offset=128
+    )
     return Glance(width=width, height=height, paint=paint)
+
+
+class Why(StrEnum):
+    """What settled whether a scan shows the picture: one for each way there is, for whoever reads the log."""
+
+    #: Yes: it can be laid over the picture.
+    LIES_OVER = "lies_over"
+
+    #: No: it is not the shape the work's recorded size gives it.
+    OUT_OF_SHAPE = "out_of_shape"
+    #: No: it cannot be laid over the picture.
+    UNLIKE = "unlike"
+
+    #: Not known: it is unlike the picture, and of a thing in the round, which has other sides.
+    ANOTHER_SIDE = "another_side"
+    #: Not known: the picture and the work's recorded size disagree, so neither is believed.
+    SIZE_AT_ODDS = "size_at_odds"
+    #: Not known: there is no picture to compare with. Wikidata names none, or no item is known.
+    NO_PICTURE = "no_picture"
+    #: Not known: what Commons has is no picture that can be opened here, or is one too large to.
+    PICTURE_UNREADABLE = "picture_unreadable"
+    #: Not known: Commons did not give the picture this time.
+    COMMONS_SILENT = "commons_silent"
+    #: Not known: Wikidata did not say what the work's picture is this time.
+    WIKIDATA_SILENT = "wikidata_silent"
+    #: Not known: the scan's own small copy is not kept here.
+    NO_PREVIEW = "no_preview"
+    #: Not known: the scan's own small copy cannot be read as a picture.
+    PREVIEW_UNREADABLE = "preview_unreadable"
+    #: Not known: whoever asked had no more time for it.
+    OUT_OF_TIME = "out_of_time"
+
+    @property
+    def may_pass(self) -> bool:
+        """Whether asking again soon may well answer: it was somebody's silence or haste, and nothing about the two pictures."""
+        return self in {Why.COMMONS_SILENT, Why.WIKIDATA_SILENT, Why.OUT_OF_TIME}
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,40 +189,67 @@ class Pictured:
 
     #: Its picture, or `None` where there is none that could be read or trusted.
     glance: Glance | None
-    #: Its recorded height over its width, or `None` where that is not recorded.
+    #: Its recorded height over its width, or `None` where that is not recorded or not believed.
     shape: float | None
     #: Whether it is a thing in the round, which another honest photograph shows from
     #: another side: likeness can then vouch for a scan, and nothing here can doubt one.
     in_the_round: bool
+    #: Why there is no `glance`. Says nothing where there is one.
+    without: Why = Why.NO_PICTURE
+
+    @property
+    def says_something(self) -> bool:
+        """Whether there is anything to compare a scan with."""
+        return self.glance is not None or self.shape is not None
 
 
-def pictured(glance: Glance | None, *, height_cm: float | None, width_cm: float | None, in_the_round: bool) -> Pictured:
-    """The work's picture as a reference, set aside where the work's recorded size says it cannot be the whole of it."""
-    shape = height_cm / width_cm if height_cm and width_cm and not in_the_round else None
-    trusted = glance if glance is None or not _misshapen(glance, shape) else None
-    return Pictured(glance=trusted, shape=shape, in_the_round=in_the_round)
+def pictured(
+    glance: Glance | None,
+    *,
+    height_cm: float | None,
+    width_cm: float | None,
+    in_the_round: bool,
+    without: Why = Why.NO_PICTURE,
+) -> Pictured:
+    """The work as a reference: its picture and its recorded shape, or neither where the two disagree.
 
-
-def shows(scan: Glance | None, work: Pictured) -> bool | None:
-    """Whether a scan shows the whole of the picture the page showed, or `None` when the two could not be compared.
-
-    `None` is never a yes. A scan nobody could read, or a work with no picture to trust,
-    leaves the question open, and so does a scan unlike the picture of a thing in the round.
+    `without` is why there is no `glance`, where there is none.
     """
-    if scan is None:
-        return None
-    if _misshapen(scan, work.shape):
-        return False
+    height, width = (None, None) if in_the_round else plausible_size(height_cm, width_cm, None)
+    if height is None or width is None:
+        return Pictured(glance=glance, shape=None, in_the_round=in_the_round, without=without)
+    if glance is not None and None in plausible_size(height, width, RegistryImageSize(width=glance.width, height=glance.height)):
+        return Pictured(glance=None, shape=None, in_the_round=False, without=Why.SIZE_AT_ODDS)
+    return Pictured(glance=glance, shape=height / width, in_the_round=False, without=without)
+
+
+@dataclass(frozen=True, slots=True)
+class Compared:
+    """What comparing one scan with its work's picture said, and what settled it."""
+
+    #: Whether the scan shows the whole of the picture, or `None` when nobody can say, which is never a yes.
+    shows: bool | None
+    why: Why
+    #: How the one lay over the other, where it came to that.
+    laid: Laid | None = None
+
+
+def compare(scan: Glance, work: Pictured) -> Compared:
+    """Whether a scan shows the whole of the picture the page showed.
+
+    A work with no picture to trust leaves the question open, and so does a scan unlike
+    the picture of a thing in the round.
+    """
+    if work.shape is not None and abs(math.log(scan.height / scan.width / work.shape)) > math.log(SHAPE):
+        return Compared(shows=False, why=Why.OUT_OF_SHAPE)
     if work.glance is None:
-        return None
-    if lay(scan, work.glance).matches:
-        return True
-    return None if work.in_the_round else False
-
-
-def _misshapen(picture: Glance, shape: float | None) -> bool:
-    """Whether a picture's shape is not one the work's recorded size allows."""
-    return shape is not None and abs(math.log(picture.height / picture.width / shape)) > math.log(SHAPE)
+        return Compared(shows=None, why=work.without)
+    laid = lay(scan, work.glance)
+    if laid.matches:
+        return Compared(shows=True, why=Why.LIES_OVER, laid=laid)
+    if work.in_the_round:
+        return Compared(shows=None, why=Why.ANOTHER_SIDE, laid=laid)
+    return Compared(shows=False, why=Why.UNLIKE, laid=laid)
 
 
 def lay(scan: Glance, over: Glance) -> Laid:

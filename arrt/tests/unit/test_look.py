@@ -51,6 +51,7 @@ from arrt.library.services.look import (
 )
 from arrt.library.services.pictures import PictureStore, picture_key
 from arrt.library.services.registry_works import RegistryWorkService, RegistryWorkState, RegistryWorkView
+from arrt.library.services.small_copies import KeptSmallPictures
 from arrt.library.services.witness import PictureWitness
 from arrt.logs import RunCorrelationFilter
 from arrt.mcp import bindings
@@ -182,7 +183,9 @@ def build(services, settings, registry, clock):
             pictures=pictures,
             now=clock,
             preview_fetches=preview_fetches,
-            witness=PictureWitness(services.registry_works, small, pictures, now=clock),
+            witness=PictureWitness(
+                services.registry_works, None if small is None else KeptSmallPictures(small, pictures), pictures, now=clock
+            ),
         )
 
     return build
@@ -1190,3 +1193,41 @@ def test_a_source_too_slow_to_compare_is_answered_without(build, registry, a_mus
     view = build(a_museum_of_three, small=small).look(TANTRA, hold=SETTLE)
 
     assert [shows for _, shows in said_of(view)] == [None, None, None]
+
+
+def test_an_order_commons_could_not_help_with_is_kept_no_longer_than_an_outage(build, registry, a_museum_of_three, clock):
+    small = the_page_shows(registry, RegistryUnavailable("down"))
+    look = build(a_museum_of_three, small=small)
+    assert [shows for _, shows in said_of(look.look(TANTRA, hold=SETTLE))] == [None, None, None]
+    small.copies[registry.works[TANTRA].image] = as_jpeg(a_painting())
+
+    clock.advance(seconds=UNREACHABLE_KEPT_FOR.total_seconds() + 1)
+
+    assert said_of(look.look(TANTRA, hold=SETTLE)) == [("whole", True), ("detail", False), ("nothing", False)]
+
+
+def test_an_order_there_was_no_time_for_is_kept_no_longer_than_an_outage(build, registry, a_museum_of_three, clock, monkeypatch):
+    look = build(a_museum_of_three, small=the_page_shows(registry, as_jpeg(a_painting())))
+    with monkeypatch.context() as hurried:
+        hurried.setattr(look_module, "COMPARING_SECONDS", 0.0)
+        look.look(TANTRA, hold=SETTLE)
+
+    clock.advance(seconds=UNREACHABLE_KEPT_FOR.total_seconds() + 1)
+
+    assert said_of(look.look(TANTRA, hold=SETTLE))[0] == ("whole", True)
+
+
+@pytest.mark.parametrize(
+    "picture", [None, b"not a picture", as_jpeg(a_painting())], ids=["none named", "none that can be read", "one compared with"]
+)
+def test_an_order_that_asking_again_would_not_change_is_kept_as_any_answer_is(build, registry, a_museum_of_three, clock, picture):
+    small = the_page_shows(registry, picture)
+    if picture is None:
+        registry.works[TANTRA] = replace(registry.works[TANTRA], image=None)
+    look = build(a_museum_of_three, small=small)
+    look.look(TANTRA, hold=SETTLE)
+
+    clock.advance(seconds=ANSWER_KEPT_FOR.total_seconds() - 60)
+    look.look(TANTRA, hold=SETTLE)
+
+    assert len(a_museum_of_three.asked) == 1

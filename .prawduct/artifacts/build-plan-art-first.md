@@ -269,6 +269,8 @@ all a Keep asked.
   § A scan that is not the picture; a model would cost money at every Keep and answer differently twice]`
 - `[DECISION: what cannot be compared waits, with its own reason | nothing says it shows the picture; it costs a press in
   New arrivals, where a wrong picture costs a wall. A work Wikidata has no picture of always waits]`
+- `[DECISION: where the work's recorded size and its picture disagree, neither is believed and every scan waits | sizes
+  are swapped on Wikidata, and pictures are of a room; believing either one takes or refuses the wrong scan]`
 - `[DECISION: another impression of a print is the picture; the maker's other version of a painting is not | the plate is
   one, the canvases are two]`
 - `[DECISION: a sculpture from another side is not compared, rather than something else | the angle is honest, and nothing

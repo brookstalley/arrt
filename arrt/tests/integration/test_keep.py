@@ -13,6 +13,7 @@ service-level test would pass with the binding dropping `keep` on the floor.
 
 import contextlib
 import json
+import logging
 import threading
 from dataclasses import replace
 
@@ -335,11 +336,41 @@ class TestItKeepsThePictureThatWasPressed:
         assert pressed()["not_kept_because"] == "not_compared"
 
     def test_a_picture_of_the_wrong_shape_for_the_work_vouches_for_nothing(self, registry, scans, pressed):
-        """*Whaam!* is recorded 4.06 m wide, and Wikidata's picture of it is of Lichtenstein standing before it."""
+        """*Whaam!* is recorded 4.06 m wide, and Wikidata's picture of it is of Lichtenstein standing before it.
+
+        Or the size is the wrong one of the two, so the scan is not called another picture either.
+        """
         registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], height_cm=170.0, width_cm=400.0)
         scans((THE_WHOLE, 9000, 7000))
 
-        assert pressed()["not_kept_because"] == "another_picture"
+        work = pressed()
+
+        assert (work["verdict"], work["not_kept_because"]) == ("pending", "not_compared")
+
+    def test_with_its_sides_swapped_on_wikidata_a_detail_is_not_put_before_the_whole(self, http, registry, scans, pressed):
+        """A tall detail has the shape the size gives, and the whole has not: neither says anything, and the larger leads."""
+        registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], height_cm=90.0, width_cm=70.0)
+        whole, _detail = scans((THE_WHOLE, 9000, 7000), (as_jpeg(a_painting().crop((0, 0, 544, 700))), 5440, 7000))
+
+        work = pressed()
+
+        listed = http.get(f"/api/candidates/{work['work_id']}/images").json()["instances"]
+        assert [scan["shows_picture"] for scan in listed] == [None, None]
+        assert listed[0]["url"] == whole
+
+    def test_what_settled_each_scan_is_in_the_log(self, scans, pressed, caplog):
+        whole, detail, unseen = scans((THE_WHOLE, 9000, 7000), (A_DETAIL, 9000, 7600), (None, 9000, 7000))
+
+        with caplog.at_level(logging.INFO):
+            pressed()
+
+        lines = [record for record in caplog.records if getattr(record, "event", None) == "likeness.compared"]
+        assert {line.image_url: (line.qid, line.shows_picture, line.reason) for line in lines} == {
+            whole: (ELEPHANTS, True, "lies_over"),
+            detail: (ELEPHANTS, False, "unlike"),
+            unseen: (ELEPHANTS, None, "no_preview"),
+        }
+        assert len(lines) == 3, "once a scan"
 
     def test_a_sculpture_seen_from_elsewhere_is_neither_taken_nor_doubted(self, http, registry, scans, pressed):
         registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], form=WorkForm.OBJECT, height_cm=180.0, width_cm=60.0)
@@ -395,6 +426,19 @@ class TestAWorkWaitingFromBeforeScansWereCompared:
 
         assert press(http, ELEPHANTS)["skipped"] == [{"qid": ELEPHANTS, "reason": "in_review"}]
         assert works_of(http, waiting)[ELEPHANTS]["not_kept_because"] == "another_picture"
+
+    @pytest.mark.parametrize(("turned_down", "became"), [(False, None), (True, NotKept.ANOTHER_PICTURE)])
+    def test_what_became_of_it_is_in_the_log(self, http, services, waiting, caplog, turned_down, became):
+        work_id = works_of(http, waiting)[ELEPHANTS]["work_id"]
+        if turned_down:
+            (whole,) = [image for image in services.discovery.list_candidate_images(work_id) if image.url.endswith("whole")]
+            services.discovery.reject_image(whole.id)
+
+        with caplog.at_level(logging.INFO):
+            press(http, ELEPHANTS)
+
+        settled = [record for record in caplog.records if getattr(record, "event", None) == "keep.settled"]
+        assert [(line.work_title, line.not_kept_because) for line in settled] == [("The Elephants", became)]
 
 
 class TestAScanAPersonChose:
