@@ -34,7 +34,7 @@ class ArtworkStatus(StrEnum):
 
 
 class WorkOrder(StrEnum):
-    """The orders a works listing can come back in: the toolbar's Sort.
+    """The orders the store can list works in: the toolbar's Sort (`ordering.WorkSort`), less what no column holds.
 
     Kept apart from `WorkQuery` deliberately. A query says *which* works, and its
     one object is what keeps a page, its total and its facet counts describing
@@ -984,6 +984,17 @@ class Showing:
     #: When the wall reported something else, and null until it does: a wall
     #: still showing it, or one that has stopped reporting.
     ended_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WallHangings:
+    """How often one wall has shown one work, and when it first and last did: a wall's `Showing`s of it, counted."""
+
+    #: As a `Showing` names it: the wall may have been removed since.
+    wall_id: str
+    times: int
+    first_at: datetime
+    last_at: datetime
 
 
 class SceneStatus(StrEnum):

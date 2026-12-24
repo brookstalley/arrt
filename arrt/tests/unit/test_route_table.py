@@ -144,6 +144,12 @@ RECORDED: tuple[tuple[str, str, str, str | None], ...] = (
     ("GET", "/api/system/tasks", "get_tasks", "TasksOut"),
     ("PUT", "/api/works/{artwork_id}/note", "set_work_note", "WorkDetailOut"),
     ("GET", "/api/works/{artwork_id}/picture", "get_picture", None),
+    ("GET", "/api/works/{artwork_id}/related", "get_related_works", "RelatedOut"),
+    ("GET", "/api/works/{artwork_id}/life", "get_work_life", "WorkLifeOut"),
+    ("GET", "/api/today", "get_today", "TodayOut"),
+    ("GET", "/api/today/finds", "get_today_finds", "TodayFindsOut"),
+    ("GET", "/api/works/{artwork_id}/beyond", "get_beyond_work", "BeyondOut"),
+    ("GET", "/api/registry/works/{qid}/beyond", "get_beyond_registry_work", "BeyondOut"),
 )
 
 
