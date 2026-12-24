@@ -182,14 +182,14 @@ def tick_the_harvesters_and_get(ui):
     """Tick a work and open the Get's dialog, ready to choose where it goes."""
     ui.open(f"#artist/{BRUEGEL}")
     select_mode(ui)
-    ui.page.locator("section table tr:has-text('The Harvesters') input[type='checkbox']").check()
+    ui.page.locator("section[aria-labelledby='their-work'] li:has-text('The Harvesters') input[type='checkbox']").check()
     open_get(ui)
 
 
 def reopen_with(ui, row: str) -> None:
     """Tick another work and open the dialog again: a Get clears the ticks and
     closes the dialog, so what it left chosen is read in the next one."""
-    ui.page.locator(f"section table tr:has-text('{row}') input[type='checkbox']").check()
+    ui.page.locator(f"section[aria-labelledby='their-work'] li:has-text('{row}') input[type='checkbox']").check()
     open_get(ui)
 
 
@@ -211,21 +211,20 @@ def test_their_work_gets_exactly_the_ticked_works_the_library_does_not_hold(ui, 
     sent = answer_gets(ui, a_get())
     ui.open(f"#artist/{BRUEGEL}")
     select_mode(ui)
-    table = ui.page.locator("section table")
-    table.wait_for()
+    theirs = ui.page.locator("section[aria-labelledby='their-work']")
 
-    # A box is there on a row the library does not hold, so the rows have drawn
-    # when the held row is found to have none.
-    expect(table.locator("tr:has-text('The Harvesters') input[type='checkbox']")).to_have_count(1)
-    expect(table.locator("tr:has-text('The Hunters in the Snow') input[type='checkbox']"), "a held row has no box").to_have_count(
-        0
-    )
+    # A box is there on a work the library does not hold, so the works have drawn
+    # when the held one is found to have none.
+    expect(theirs.locator("li:has-text('The Harvesters') input[type='checkbox']")).to_have_count(1)
+    expect(
+        theirs.locator("li:has-text('The Hunters in the Snow') input[type='checkbox']"), "a held work has no box"
+    ).to_have_count(0)
     # In the toolbar, *Get…* opens the choice; the dialog's button is the Get.
     button = ui.page.locator("#view button.get-open")
     expect(button).to_have_text("Get…", use_inner_text=True)
     expect(button).to_be_disabled()
-    table.locator("tr:has-text('The Harvesters') input[type='checkbox']").check()
-    table.locator("tr:has-text('The Corn Harvest') input[type='checkbox']").check()
+    theirs.locator("li:has-text('The Harvesters') input[type='checkbox']").check()
+    theirs.locator("li:has-text('The Corn Harvest') input[type='checkbox']").check()
     expect(button).to_have_text("Get 2 works…", use_inner_text=True)
     open_get(ui)
     expect(ui.page.locator("dialog button.get-confirm")).to_have_text("Get 2 works", use_inner_text=True)
@@ -238,7 +237,7 @@ def test_their_work_gets_exactly_the_ticked_works_the_library_does_not_hold(ui, 
     # have handed focus back to *Get…* over it.
     expect(ui.page.locator("dialog[open]")).to_have_count(0)
     assert ui.page.evaluate("() => document.activeElement.classList.contains('get-status')")
-    expect(table.locator("input[type='checkbox']:checked"), "the ticks are cleared once got").to_have_count(0)
+    expect(theirs.locator("input[type='checkbox']:checked"), "the ticks are cleared once got").to_have_count(0)
     expect(button).to_be_disabled()
 
 
@@ -257,13 +256,15 @@ def test_leaving_the_get_dialog_gets_nothing_and_returns_to_get(ui, all_works, l
     ui.page.wait_for_selector("dialog", state="detached")
     assert bodies == []
     assert ui.page.evaluate("() => document.activeElement.classList.contains('get-open')")
-    expect(ui.page.locator("section table tr:has-text('The Harvesters') input[type='checkbox']")).to_be_checked()
+    expect(
+        ui.page.locator("section[aria-labelledby='their-work'] li:has-text('The Harvesters') input[type='checkbox']")
+    ).to_be_checked()
 
 
 def test_unticking_the_last_work_disables_get_again(ui):
     ui.open(f"#artist/{BRUEGEL}")
     select_mode(ui)
-    box = ui.page.locator("section table tr:has-text('The Harvesters') input[type='checkbox']")
+    box = ui.page.locator("section[aria-labelledby='their-work'] li:has-text('The Harvesters') input[type='checkbox']")
     box.wait_for()
     button = ui.page.locator("#view button.get-open")
 
@@ -281,7 +282,7 @@ def test_the_announcement_opens_the_run(ui):
     ui.serve(f"**/api/runs/{GET_ID}", a_run_view(a_run(run_id=GET_ID, kind="get", intent=None)))
     ui.open(f"#artist/{BRUEGEL}")
     select_mode(ui)
-    ui.page.locator("section table tr:has-text('The Harvesters') input[type='checkbox']").check()
+    ui.page.locator("section[aria-labelledby='their-work'] li:has-text('The Harvesters') input[type='checkbox']").check()
     get_ticked(ui)
 
     ui.page.click("#view .get-status a:text-is('Open the Get')")
@@ -308,9 +309,9 @@ def test_what_a_get_left_out_is_said(ui, answer, said, all_works):
     answer_gets(ui, answer)
     ui.open(f"#artist/{BRUEGEL}")
     select_mode(ui)
-    table = ui.page.locator("section table")
-    table.locator("tr:has-text('The Harvesters') input[type='checkbox']").check()
-    table.locator("tr:has-text('The Corn Harvest') input[type='checkbox']").check()
+    theirs = ui.page.locator("section[aria-labelledby='their-work']")
+    theirs.locator("li:has-text('The Harvesters') input[type='checkbox']").check()
+    theirs.locator("li:has-text('The Corn Harvest') input[type='checkbox']").check()
 
     get_ticked(ui)
 
@@ -327,7 +328,7 @@ def test_a_refused_get_is_said_beside_get_and_keeps_the_ticks(ui):
     )
     ui.open(f"#artist/{BRUEGEL}")
     select_mode(ui)
-    box = ui.page.locator("section table tr:has-text('The Harvesters') input[type='checkbox']")
+    box = ui.page.locator("section[aria-labelledby='their-work'] li:has-text('The Harvesters') input[type='checkbox']")
     box.check()
     open_get(ui)
     # The dialog's Get, which stays open on a refusal so trying again is one press.
@@ -527,7 +528,7 @@ def test_themes_that_cannot_be_read_start_nothing_and_say_why(ui, all_works):
     ui.serve("**/api/themes", (500, {"error": "The theme listing failed."}))
     ui.open(f"#artist/{BRUEGEL}")
     select_mode(ui)
-    ui.page.locator("section table tr:has-text('The Harvesters') input[type='checkbox']").check()
+    ui.page.locator("section[aria-labelledby='their-work'] li:has-text('The Harvesters') input[type='checkbox']").check()
     ui.page.click("#view button.get-open")
     ui.page.wait_for_selector("dialog .get-into option:text-is('The themes could not be read')", state="attached")
 
@@ -871,6 +872,6 @@ def test_review_still_opens_when_the_themes_cannot_be_read(ui):
 def test_an_artist_with_no_description_shows_nothing_in_its_place(ui):
     """An absent description was passed to the page as `null` and printed as the word."""
     ui.open(f"#artist/{BRUEGEL}")
-    ui.page.locator("section table").wait_for()
+    ui.page.locator("section[aria-labelledby='their-work'] .hang").wait_for()
 
     expect(ui.view).not_to_contain_text("null", use_inner_text=True)

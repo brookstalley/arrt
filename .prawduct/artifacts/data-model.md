@@ -449,7 +449,7 @@ only entity the curator thinks of as "a piece of art".
 | `accepted_at` | datetime | nullable | Set on creation from an accepted CandidateWork. |
 | `created_at` | datetime | auto | |
 | `note` | text | nullable, at most 4,000 characters | The person's private note on the work. Trimmed at its ends, line breaks kept; blank clears it. **No field of the `Artwork` record**: it is read and written on its own (`WorkNote`), so nothing built from a work carries it (`security-model.md` § The private note). |
-| `note_updated_at` | datetime | nullable | When the note was last written; null with no note. |
+| `note_updated_at` | datetime | nullable | When the note was last written; null with no note. A save may name the note it replaces by it, and is refused where another is there (`CatalogueService.set_note`). |
 
 > **`commentary` is a separate field from `description` on purpose, added
 > 2026-08-11.** Rendering the institution's paragraph where a label line belongs
@@ -478,18 +478,31 @@ only entity the curator thinks of as "a piece of art".
 > `nationality`, `born` and `died`, are filled **only where they are empty**, from
 > the first of these that says: the accepted source's own museum record
 > (`CandidateImage.facts`, read when the scan was found, and written with the
-> acceptance), then Wikidata by QID, then, for the description alone, Wikipedia by
-> the article the item links. The last two, and the museum for a work accepted
-> before records were kept, are asked by the *Label facts* job
-> (`library/services/fact_sweep.py`), woken by an acceptance and daily. The rules
+> acceptance); **another museum it was found at, where the work's own Wikidata item
+> records that page** *(2026-12-24)*, which is where the words are when the best scan
+> was on Commons (a title and an artist in common are not enough: two versions of
+> one picture have both, and it says nothing of the artist's life); then Wikidata by
+> QID; then, for the description alone, Wikipedia by the article the item links. All
+> but the first, and the first for a work accepted before records were kept, are
+> asked by the *Label facts* job (`library/services/fact_sweep.py`), woken by an
+> acceptance and by an item given to a work or an artist, and daily. A source that
+> does not answer is asked again after five minutes, then after three times as long
+> each time; a silent museum keeps a work from Wikidata's answer until the third day,
+> and never the artist from theirs. The rules
 > are `library/services/facts.py`'s: a held fact is never written over, whoever
 > wrote it; a description is kept only with its credit; an artist's facts come from
 > a museum's record only when the match was confirmed, and not at all from a source
 > that gives another year of birth or death; and a value a source is not sure of (a
 > date known to its decade, two that disagree, a citizen of two countries) is left
 > empty. Where a filled fact came from is recorded for the description only; the
-> rest are logged (`facts.work_filled`). So a wrong QID corrected later leaves the
-> facts it brought, for a person to correct.
+> rest are logged (`facts.work_filled`). **What was learned through an item goes with
+> it** *(2026-12-24)*: when a person gives a work or an artist another item, or none,
+> each fact the old one told that still reads as it was filled in is emptied in the
+> same act (Wikidata's, Wikipedia's words, and a museum's whose page the item
+> recorded), and the *Label facts* job, woken by the change, asks the new one. A fact
+> someone has changed since, one they took out, and what the accepted picture's own
+> museum said all stay as they are. A work filled before this was kept has no such
+> record, and keeps its facts.
 
 > **Registry identity** *(the owner's ruling 7, built 2026-10-01; `wikidata-findings.md`)*.
 > Two fields, on Artwork and on Artist alike:
@@ -721,16 +734,17 @@ the art tree that rsync carries and git does not.
 
 What was last asked, for one work or one artist, to fill its empty facts (§
 Artwork, Filled facts). Added 2026-12-23, table `fact_lookups`. **It makes a second
-pass free**: a question is put again only when the work's item or primary source
-is another one, or after 180 days.
+pass free**: a question is put again only when the work's item is another one, a
+source of it is one whose record was not read, or after 180 days.
 
 | Field | Type | Constraints | Description |
 |---|---|---|---|
 | `subject_id` | UUID | PK | The Artwork's id or the Artist's. No foreign key, since it is either; a row outliving its subject is never read. |
 | `looked_at` | datetime | required | When the last answer was written down. |
 | `wikidata_qid` | string | nullable | The item Wikidata (and Wikipedia, through it) last answered about. Null ⇒ not asked. |
-| `source_url` | string | nullable | The primary source whose museum record was last read. Null ⇒ not read. |
+| `sources` | JSON array of URLs | nullable | The work's sources whose museum's record was read: its own picture's, and since 2026-12-24 the others'. Null ⇒ none. |
 | `had` | JSON array of field names | required | The facts known to have held a value. One of them found empty was emptied by someone, and is never filled again. A fact typed and taken out between two passes is not known to have been there. |
+| `from_item` | JSON object, field name to value | nullable | What was learned through `wikidata_qid`, as it was written, so that it can be told from what a person wrote and taken back when the item is corrected (§ Artwork, Filled facts). Null ⇒ nothing. Added 2026-12-24. |
 
 ### AcquisitionQueue
 
@@ -2729,6 +2743,25 @@ page sections are its first users (namespaces `registry.artist`,
 `registry.similar`, `registry.work`, `registry.search`, and since 2026-10-06
 `registry.people` (an unlinked artist's name search, keyed by the name), each
 7 days and 512 answers).
+
+Two namespaces since 2026-12-23 (`build-plan-art-first.md` Chunk 03).
+`registry.work_topics` holds the topics Wikidata gives a work not held, keyed by
+its QID, as the others are kept. **`today.finds` holds one day's finds**, keyed
+by the household's date ("2026-12-23"): up to twenty works not held, the first
+eight that day's and the rest to stand in for one accepted or turned down during
+it, each with its reasons and its `form` (`picture`, `object` or `unsaid`: whether it was made to
+hang, which the artist's, topic's and work's kept answers carry too), `whole`, false when the registry could not answer
+for enough of them, so the next pass gathers the day again, and `beginning`, true
+where there was nothing to go on and these are somewhere to begin, which the next
+pass gathers again once there is. Kept 23 days, so the
+job can tell what was shown lately and offer something else. Losing the file
+costs one pass of the job. What the household has done about a find is never in
+it: held, waiting, wanted and declined are read fresh on every call.
+
+`registry.picture_mat`, since 2026-12-24, is the mat a picture on Commons gives,
+keyed by the picture's address: `{mat}`, a `#rrggbb`, or null for a file that is no
+picture or too large a one, which is an answer and is kept like any other. Not being
+able to fetch it is not kept.
 
 | Field | Type | Constraints | Description |
 |---|---|---|---|

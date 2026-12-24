@@ -9,12 +9,17 @@ tested behaviour still ends up doing nothing.
 
 import asyncio
 import threading
+import time
 from dataclasses import replace
 from datetime import UTC, datetime
+
+import pytest
+from fakes import FakeRegistry
 
 from arrt.app import MCP_PATH, MCP_SESSION_IDLE_TIMEOUT_SECONDS, create_app
 from arrt.library.services.catalogue import CatalogueService
 from arrt.library.services.discovery import DiscoveryService
+from arrt.library.services.finds import FINDS_TASK, FINDS_THREAD_NAME
 from arrt.library.services.pictures import PictureStore
 from arrt.library.services.topic_sweep import TOPIC_SWEEP_THREAD_NAME
 from arrt.library.services.topics import TopicWarming
@@ -133,6 +138,26 @@ async def test_the_application_sweeps_topics_while_it_is_serving(services):
         assert spy.swept.wait(timeout=5), "the application served without ever sweeping topics"
 
     assert spy.passes >= 1
+
+
+class TestTodaysFinds:
+    @pytest.fixture
+    def registry(self):
+        return FakeRegistry()
+
+    async def test_the_application_gathers_them_while_it_is_serving_and_stops_after(self, services):
+        """The job runs only because the lifespan starts it; System › Tasks is where it is seen to have run."""
+        app = create_app(services, gather_finds=True)
+
+        async with app.router.lifespan_context(app):
+            deadline = time.monotonic() + 30
+            while not (ended := [task for task in services.tasks.readings() if task.last_ended_at]):
+                assert time.monotonic() < deadline, "the application served without ever gathering finds"
+                await asyncio.sleep(0.01)
+            assert [task.task for task in ended] == [FINDS_TASK]
+            assert any(thread.name == FINDS_THREAD_NAME for thread in threading.enumerate())
+
+        assert not any(thread.name == FINDS_THREAD_NAME for thread in threading.enumerate())
 
 
 async def test_the_application_stops_sweeping_topics_when_it_stops_serving(services):

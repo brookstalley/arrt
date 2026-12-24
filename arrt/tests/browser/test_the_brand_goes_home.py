@@ -115,12 +115,12 @@ def test_on_a_phone_the_name_is_still_the_way_home(ui, seeded_service):
 
 def test_pressed_on_the_home_page_itself_it_arrives_afresh(ui, seeded_service):
     """The address does not change, so no `hashchange` fires and only the click
-    handler's `go` can repaint. A page arrived at afresh reads its works again; one
+    handler's `go` can repaint. A page arrived at afresh reads its day again; one
     left alone would keep showing what was there."""
     ui.open(f"#{HOME}")
     ui.page.wait_for_selector("#view h1:text-is('Today')", state="attached")
 
-    with ui.page.expect_request("**/api/works?sort=newest*"):
+    with ui.page.expect_request("**/api/today"):
         ui.page.click(BRAND)
 
     assert ui.page.evaluate("() => location.hash") == f"#{HOME}"

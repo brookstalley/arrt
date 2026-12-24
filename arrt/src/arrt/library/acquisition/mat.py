@@ -43,7 +43,7 @@ from arrt.library.acquisition.color import (
     scale_lightness,
 )
 from arrt.library.discovery.openrouter import Completion, CostUnknown, ImageAttachment, OpenRouterClient, OpenRouterError
-from arrt.library.services.imaging import draft_with_headroom, reading
+from arrt.library.services.imaging import UNREADABLE, draft_with_headroom, reading
 from arrt.persistence.records import MatMethod
 
 log = logging.getLogger(__name__)
@@ -640,6 +640,27 @@ def derive(image_path: Path, *, recording: bool = True) -> MatChoice:
     )
 
 
+#: The most pixels `derived_from` decodes: a hundred times a small copy's, and few
+#: enough that a file made to swell in memory cannot fill it.
+_IN_HAND_MAX_PIXELS: Final[int] = 16_000_000
+
+
+def derived_from(picture: bytes) -> str | None:
+    """`derive`'s colour for a picture in hand, as a hex: the same rule, floor and ceiling.
+
+    For a picture that belongs to no work here, so nothing is recorded and nothing
+    logged. None for bytes that are no picture, or a picture too large to be a copy.
+    """
+    try:
+        with Image.open(BytesIO(picture)) as image:
+            if image.width * image.height > _IN_HAND_MAX_PIXELS:
+                return None
+        rgb = dominant_color(BytesIO(picture))
+    except UNREADABLE:
+        return None
+    return format_hex(_over_the_floor(_under_the_corpus_bar(scale_lightness(rgb, _FALLBACK_LIGHTNESS))))
+
+
 def _under_the_corpus_bar(rgb: tuple[int, int, int]) -> tuple[int, int, int]:
     """The same colour, no lighter than the lightest mat the corpus contains.
 
@@ -746,7 +767,7 @@ def _again(dark_hex: str) -> str:
     )
 
 
-def dominant_color(image_path: Path) -> tuple[int, int, int]:
+def dominant_color(image_path: Path | BytesIO) -> tuple[int, int, int]:
     """The colour that covers most of the image.
 
     Median-cut quantisation through Pillow rather than k-means through OpenCV,

@@ -90,3 +90,13 @@ def test_a_missing_fact_is_nothing_rather_than_a_word_for_it():
 def test_a_size_is_in_centimetres_or_as_the_museum_wrote_it():
     assert facts({"height_cm": 84.13, "width_cm": 152.4})["size"] == "84.1 × 152.4 cm"
     assert facts({"dimensions": "84.1 × 152.4 cm (33 1/8 × 60 in.)"})["size"] == "84.1 × 152.4 cm"
+
+
+def test_a_work_wikidata_has_no_title_for_says_so_and_is_not_called_by_its_item():
+    assert facts({"qid": "Q138479510", "title": "Q138479510"})["title"] == "No English title (Q138479510)"
+    assert facts({"qid": "Q1", "title": "Nighthawks"})["title"] == "Nighthawks"
+
+
+def test_wikidatas_words_for_what_it_is_made_of_begin_as_a_label_does():
+    assert facts({"qid": "Q1", "title": "Nighthawks", "media": ["canvas", "oil paint"]})["medium"] == "Canvas, oil paint"
+    assert facts({"qid": "Q1", "title": "Nighthawks", "media": []})["medium"] is None

@@ -1,2 +1,552 @@
-/* Discover › Wander: `screens/discover.js`. Rules for this screen alone; what it
-   shares is in `pieces.css`. */
+/* Discover: Wander, and the pages beside it. The shared pieces are `pieces.css`'s. */
+
+/* -- Wander (`screens/discover.js`) ----------------------------------------------------
+
+   One room: the picture and its label, the doors under them, and the walk along the
+   bottom. The picture gives up some height so the doors are seen to be there. */
+
+.wander {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(1.6rem, 3.4vh, 2.6rem);
+  align-content: start;
+  min-height: calc(100vh - var(--masthead));
+}
+
+.wander-centre {
+  --picture-tall: clamp(16rem, 52vh, 40rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(17rem, 23.5rem);
+  gap: clamp(2rem, 4vw, 3.5rem);
+  align-items: end;
+  /* The tallest the picture gets, so a wide one is followed by a tall one with
+     nothing under it moving. */
+  min-height: var(--picture-tall);
+}
+
+.wander-centre > .picture {
+  justify-self: center;
+  align-self: center;
+  background-size: 100% 100%;
+  box-shadow: var(--shadow-hung);
+}
+
+.wander .label-title:focus-visible {
+  outline-offset: 0.3rem;
+}
+
+.doors {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.door {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* As tall for a picture that has not come as for one that has. */
+.door-picture {
+  --picture-tall: 11rem;
+  display: flex;
+  align-items: end;
+  height: 11rem;
+}
+
+.door-picture .picture {
+  box-shadow: var(--shadow-art);
+}
+
+.door-waiting .door-picture::before {
+  content: "";
+  width: 8.8rem;
+  max-width: 100%;
+  height: 100%;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.door-reason,
+.door-title,
+.door-by {
+  display: block;
+  overflow-wrap: break-word;
+}
+
+.door-reason {
+  margin-top: 0.7rem;
+  font: 400 1.0625rem / 1.25 var(--font-label);
+}
+
+.door-waiting .door-reason {
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.door-title,
+.door-by {
+  font: 0.8125rem / 1.45 var(--font-ui);
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.door-title {
+  margin-top: 0.2rem;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--ink, var(--text));
+}
+
+a.door:hover .door-reason,
+.door:focus-visible .door-reason {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.wander-note {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.wander-note:empty {
+  display: none;
+}
+
+.wander-walk,
+.walk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.2rem;
+}
+
+.walk {
+  min-width: 0;
+  gap: 0.6rem;
+}
+
+.walk h2 {
+  margin: 0;
+  font: 0.8125rem / 1.4 var(--font-ui);
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.walk-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 3px;
+  list-style: none;
+}
+
+/* A touch target whatever the picture's shape: a narrow one stands in the middle. */
+.walk-steps a {
+  display: grid;
+  place-items: center;
+  min-width: var(--control-h);
+  height: var(--control-h);
+}
+
+.walk-steps .picture {
+  width: auto;
+  max-width: 7rem;
+  height: var(--control-h);
+}
+
+.walk-steps [aria-current] {
+  outline: 2px solid var(--ink, var(--text-strong));
+  outline-offset: 2px;
+}
+
+.wander-elsewhere {
+  margin-left: auto;
+}
+
+.wander-walk .link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--control-h);
+  min-height: var(--control-h);
+  color: inherit;
+}
+
+/* -- a line of words that opens Ask ---------------------------------------------------- */
+
+.mood {
+  padding-top: clamp(2.6rem, 5vw, 4.5rem);
+  max-width: 52rem;
+}
+
+.mood label {
+  display: block;
+  font-size: var(--text-md);
+  color: var(--text-muted);
+}
+
+.mood-line {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.4rem 0;
+  border-bottom: 1.5px solid var(--text-strong);
+}
+
+.mood-line input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 clamp(1.3rem, 2.4vw, 1.9rem) / 1.2 var(--font-label);
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+}
+
+.mood-line input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+/* -- ways in (`core/ways.js`) -------------------------------------------------------------
+
+   As the doors are: a picture at its own shape, standing on one line with its
+   neighbours, and what it is under it. */
+
+.ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+  gap: 2.2rem 1.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.way {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.way-picture {
+  --picture-tall: 11rem;
+  display: flex;
+  align-items: end;
+  height: 11rem;
+}
+
+.way-picture .picture {
+  box-shadow: var(--shadow-art);
+}
+
+.way-waiting::before,
+.way-none {
+  display: grid;
+  place-items: center;
+  width: 8.8rem;
+  max-width: 100%;
+  height: 100%;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.way-waiting::before {
+  content: "";
+}
+
+.way-none {
+  padding: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.way-name,
+.way-count {
+  display: block;
+  overflow-wrap: break-word;
+}
+
+.way-name {
+  margin-top: 0.7rem;
+  font: 400 1.25rem / 1.2 var(--font-label);
+  color: var(--text-strong);
+}
+
+.way-count {
+  margin-top: 0.15rem;
+  font: 0.8125rem / 1.45 var(--font-ui);
+  color: var(--text-muted);
+}
+
+.way:hover .way-name,
+.way:focus-visible .way-name {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.ways-more {
+  margin: 2.6rem 0 1.2rem;
+  font: 400 var(--text-xl) / 1.25 var(--font-label);
+  color: var(--text-strong);
+}
+
+/* -- Topics (`screens/topics.js`) ------------------------------------------------------------ */
+
+.topic-search {
+  align-items: end;
+  margin-left: auto;
+}
+
+/* -- one topic (`screens/topic.js`) ------------------------------------------------------------ */
+
+.topic-open {
+  --picture-tall: clamp(15rem, 56vh, 42rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(17rem, 25rem);
+  gap: clamp(2rem, 4vw, 4rem);
+}
+
+/* Kept whatever comes into it, and whenever. */
+.topic-picture {
+  display: grid;
+  place-items: center;
+  min-height: var(--picture-tall);
+}
+
+.topic-picture .picture {
+  box-shadow: var(--shadow-hung);
+}
+
+.topic-waiting {
+  margin: 0;
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.topic-words {
+  align-self: end;
+  padding-bottom: 0.4rem;
+}
+
+.topic-words p {
+  margin: 0;
+}
+
+.topic-words .topic-kind,
+.topic-words .topic-shown,
+.topic-words .topic-out {
+  font-size: var(--text-sm);
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.topic-name {
+  margin: 0.4rem 0 0.8rem;
+  font-size: clamp(2.4rem, 4.4vw, 3.8rem);
+  font-weight: 400;
+  line-height: 1.02;
+  letter-spacing: -0.015em;
+  color: var(--ink, var(--text-strong));
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+
+.topic-about p {
+  max-width: 34ch;
+  font: 400 1.1875rem / 1.45 var(--font-label);
+}
+
+.topic-words .topic-count {
+  margin-top: 0.9rem;
+}
+
+.topic-words .topic-shown {
+  margin-top: 1.4rem;
+}
+
+.topic-room .breadcrumb {
+  margin-bottom: 1rem;
+}
+
+.topic-as {
+  display: flex;
+  justify-content: flex-end;
+  margin: 1.2rem 0 0;
+}
+
+.topic-as a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h);
+}
+
+.topic-more {
+  margin-top: 1.6rem;
+}
+
+/* About as tall as the first row of what will come. */
+.topic-space {
+  min-height: 20rem;
+}
+
+.topic-unseen {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+  column-gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.topic-unseen li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 1.5rem;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.topic-people {
+  columns: 24rem;
+  column-gap: var(--space-8);
+}
+
+.topic-people li {
+  break-inside: avoid;
+}
+
+/* -- Ask's opening (`screens/ask.js`) --------------------------------------------------------
+
+   Before anything is said the page is a few things to say and a place to say them,
+   in the size of a thing worth saying. */
+
+.ask-examples {
+  margin-bottom: var(--space-6);
+}
+
+.ask-examples p {
+  margin: 0 0 var(--space-3);
+}
+
+.ask-examples ul {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ask-examples .link {
+  min-height: var(--control-h);
+  font: 400 clamp(1.3rem, 2.4vw, 1.9rem) / 1.25 var(--font-label);
+  color: var(--text-strong);
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--border-strong);
+}
+
+.ask-examples .link:hover {
+  text-decoration-color: currentColor;
+}
+
+.ask-opening .field {
+  max-width: 52rem;
+}
+
+.ask-opening #ask-words {
+  width: 100%;
+  max-width: none;
+  font: 400 clamp(1.2rem, 2vw, 1.5rem) / 1.35 var(--font-label);
+}
+
+@media (max-width: 52rem) {
+  .wander-centre {
+    --picture-tall: 40vh;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.4rem;
+    min-height: 0;
+  }
+
+  /* Three acts on one line, and the doors that much nearer. */
+  .wander .label-acts .action {
+    padding-inline: 0.8rem;
+  }
+
+  /* The doors are what the page is for, and a phone has room for them or for this:
+     it is on the work's own page. */
+  .wander .label-words {
+    display: none;
+  }
+
+  /* The row runs off the edge, which is what says there is more of it. */
+  .doors {
+    display: flex;
+    margin-inline: calc(-1 * var(--gutter));
+    padding-inline: var(--gutter);
+    padding-block: 4px;
+    overflow-x: auto;
+    scroll-padding-inline: var(--gutter);
+    scroll-snap-type: x proximity;
+  }
+
+  .doors li {
+    flex: 0 0 10rem;
+    scroll-snap-align: start;
+  }
+
+  .walk {
+    flex-basis: 100%;
+  }
+
+  .walk-steps {
+    flex: 1;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .walk-steps li {
+    flex: none;
+  }
+
+  .wander-elsewhere {
+    margin-left: 0;
+  }
+
+  .mood-line {
+    flex-wrap: wrap;
+    border-bottom: 0;
+  }
+
+  .mood-line input[type="text"] {
+    flex-basis: 100%;
+    border-bottom: 1.5px solid var(--text-strong);
+  }
+
+  .ways {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.6rem 1rem;
+  }
+
+  .way-picture {
+    --picture-tall: 9rem;
+    height: 9rem;
+  }
+
+  .topic-search {
+    margin-left: 0;
+  }
+
+  .topic-open {
+    --picture-tall: 46vh;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.4rem;
+  }
+}

@@ -74,8 +74,9 @@ async function opened() {
 }
 
 /* The Ask panel: the thread so far, and the box to say the next thing in.
- * `term` fills the box and sends nothing, as the search's "Ask about …" asks. */
-export async function askPanel({ term = "" } = {}) {
+ * `term` fills the box and sends nothing, as the search's "Ask about …" asks.
+ * `examples` are what an empty thread offers to start from. */
+export async function askPanel({ term = "", examples: offered = EXAMPLES } = {}) {
   const current = await thread();
   const turns = el("div", { class: "ask-turns" });
   // Announced, not shown: the reply's own ending already says how it ended
@@ -129,6 +130,7 @@ export async function askPanel({ term = "" } = {}) {
     turns.append(view.node);
     restart.hidden = false;
     if (examples) examples.remove();
+    panel.classList.remove("ask-opening");
     words.value = "";
     send.disabled = true;
     status.textContent = "Ask is answering…";
@@ -180,8 +182,8 @@ export async function askPanel({ term = "" } = {}) {
   const waiting = current.replying
     ? el("p", { class: "muted ask-waiting", text: "Still answering what you last asked. This fills in when it finishes." })
     : null;
-  const examples = current.turns.length || !current.available ? null : startingPoints(words);
-  const panel = el("div", { class: "panel ask" }, [
+  const examples = current.turns.length || !current.available ? null : startingPoints(words, offered);
+  const panel = el("div", { class: examples ? "panel ask ask-opening" : "panel ask" }, [
     turns,
     waiting,
     examples,
@@ -202,26 +204,27 @@ export async function askPanel({ term = "" } = {}) {
   return panel;
 }
 
-/* The examples under an empty thread, each a quiet button that fills the box.
+/* The examples over an empty thread's box, each a quiet button that fills it.
  * Gone once something has been said: they are a way in, not a menu. */
-function startingPoints(words) {
-  const row = el("p", { class: "ask-examples muted" }, ["Try: "]);
-  EXAMPLES.forEach((example, index) => {
-    if (index) row.append(" · ");
-    row.append(
-      el("button", {
-        class: "link",
-        type: "button",
-        text: example,
-        onclick: () => {
-          words.value = example;
-          words.focus();
-          row.remove();
-        },
-      }),
-    );
-  });
-  return row;
+function startingPoints(words, offered) {
+  const points = el("div", { class: "ask-examples" }, [
+    el("p", { class: "muted", id: "ask-examples", text: "Start with one of these, and change it as you like:" }),
+    el("ul", { "aria-labelledby": "ask-examples" }, offered.map((example) =>
+      el("li", {}, [
+        el("button", {
+          class: "link",
+          type: "button",
+          text: example,
+          onclick: () => {
+            words.value = example;
+            words.focus();
+            points.remove();
+          },
+        }),
+      ]),
+    )),
+  ]);
+  return points;
 }
 
 /* How often a page opened mid-reply asks whether the reply has ended. */

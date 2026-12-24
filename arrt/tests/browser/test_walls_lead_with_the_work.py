@@ -801,13 +801,19 @@ def test_the_theme_page_marks_a_work_too_small_for_the_wall_hanging_it(ui, servi
     _, automat = two_works
     report_with_screen(services, the_wall, automat.id)
     ui.open(f"#theme/{small_and_large.id}")
-    ui.page.wait_for_selector("table tbody tr")
 
-    rows = ui.page.locator("table tbody tr")
-    small_row = rows.filter(has_text="Nighthawks")
-    large_row = rows.filter(has_text="Automat")
-    expect(small_row.locator(".badge", has_text=f"too small for {the_wall.name}")).to_have_count(1)
-    expect(large_row.locator(".badge", has_text="too small")).to_have_count(0)
+    works = ui.page.locator("#view .show-works .hang li")
+    small, large = works.filter(has_text="Nighthawks"), works.filter(has_text="Automat")
+    expect(small.locator(".hang-why")).to_have_text(f"Too small for {the_wall.name}", use_inner_text=True)
+    expect(large).to_have_count(1)
+    expect(large.locator(".hang-why")).to_have_count(0)
+
+    ui.open(f"#theme/{small_and_large.id}?arrange=order")
+    tiles = ui.page.locator("#view .table-tile")
+    small, large = tiles.filter(has_text="Nighthawks"), tiles.filter(has_text="Automat")
+    expect(small.locator(".badge", has_text=f"too small for {the_wall.name}")).to_have_count(1)
+    expect(large).to_have_count(1)
+    expect(large.locator(".badge", has_text="too small")).to_have_count(0)
 
 
 def test_the_walls_api_says_what_the_judgement_was_made_against(ui, services, the_wall, two_works, small_and_large):

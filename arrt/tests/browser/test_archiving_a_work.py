@@ -59,19 +59,18 @@ def open_work(ui, work, *, debug=False):
     ui.page.wait_for_selector("#view h1")
 
 
-MORE = ".page-toolbar .action-menu-trigger"
+MORE = ".work-room .action-menu-trigger"
 
 
 def ask(ui, label):
     """Take the act and wait for the platform to make its question modal.
 
-    Archive… is behind ⋯ and Restore is the toolbar's filled act on an archived
-    work (ruling 8 of 2026-10-27)."""
+    Archive… is under More and Restore is the filled act on an archived work."""
     if label == "Archive":
         ui.page.click(MORE)
         ui.page.click(".toolbar-menu [role='menuitem']:text-is('Archive…')")
     else:
-        ui.page.click(f".page-toolbar button:text-is('{label}')")
+        ui.page.click(f".work-room .label-acts button:text-is('{label}')")
     ui.page.wait_for_selector("dialog.confirm[open]")
 
 
@@ -79,7 +78,7 @@ def ask(ui, label):
 
 
 def test_the_act_reads_archive_and_is_behind_more(ui, service):
-    """Behind ⋯: not `danger`, and not the filled primary either.
+    """Under More: not `danger`, and not the filled primary either.
 
     Archive's whole point is that Restore exists. Dressing a cheap reversible act
     as a destructive one produces exactly the hesitation the IA argues the word
@@ -87,13 +86,12 @@ def test_the_act_reads_archive_and_is_behind_more(ui, service):
     which is the wrong lesson on the day one of them is not. And it is not the
     page's primary: a wall card opens this page, and the loudest button in reach
     of a curator who wanted one picture off one wall must not take it out of the
-    whole library. Ruling 8 of 2026-10-27
-    moves it from a quiet button under the facts to ⋯, with "…" because it asks.
+    whole library. It has its "…" because it asks.
     """
     work = service.add_artwork(title="Chop Suey")
     open_work(ui, work)
 
-    # The toolbar is drawn (its ⋯ is there), so a missing button is missing from a drawn page.
+    # The acts are drawn (More is there), so a missing button is missing from a drawn page.
     expect(ui.page.locator(MORE)).to_be_visible()
     expect(ui.page.locator("#view button", has_text="Archive")).to_have_count(0)
     ui.page.click(MORE)
@@ -295,7 +293,7 @@ def test_declining_the_question_leaves_the_work_where_it_was(ui, ready_work, han
     ui.page.wait_for_selector("dialog.confirm", state="detached")
 
     assert service.get_artwork(work.id).artwork.status == "accepted"
-    # Archive… stays behind ⋯, and the keyboard is back on ⋯ (ruling 8).
+    # Archive… stays under More, and the keyboard is back on it.
     expect(ui.page.locator(MORE)).to_be_visible()
     expect(ui.page.locator("#view button", has_text="Restore")).to_have_count(0)
     assert ui.page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "More acts on Nighthawks"
@@ -336,11 +334,11 @@ def test_restoring_says_which_act_it_is_and_what_the_wall_will_do(ui, ready_work
     )
 
     ui.page.click(".confirm-actions button:has-text('Restore')")
-    ui.page.wait_for_selector(".page-toolbar button:text-is('Restore')", state="detached")
+    ui.page.wait_for_selector(".work-room button:text-is('Restore')", state="detached")
 
     assert service.get_artwork(work.id).artwork.status == "accepted"
     # This work has no picture to hang, so the keyboard goes to the first act
-    # that stands where Restore stood (ruling 8; `test_the_work_page.py` holds Hang…).
+    # that stands where Restore stood (`test_the_work_page.py` holds Hang…).
     assert ui.focused() == "Add to theme…"
 
 
@@ -374,7 +372,7 @@ def test_a_refused_archive_is_announced_rather_than_silently_ignored(ui, service
 
     ask(ui, "Archive")
     ui.page.click(".confirm-actions button:has-text('Archive')")
-    # Beside ⋯, the control that was pressed (ruling 8).
+    # Beside More, the control that was pressed.
     said = ui.said_beside(ui.page.locator(MORE))
 
     assert said.startswith("Couldn't archive Chop Suey: ")
@@ -421,7 +419,7 @@ def test_the_footnote_sits_below_the_facts_it_qualifies(ui, service):
 
     open_work(ui, work)
 
-    panel = ui.page.locator(".panel", has=ui.page.locator("dl.facets"))
+    panel = ui.page.locator(".filed-under", has=ui.page.locator("dl.facets"))
     footnote = "inferred unless it carries ✓"
     expect(panel).to_contain_text(footnote, use_inner_text=True)
     # The value comes before the first place the footnote is said: a prefix

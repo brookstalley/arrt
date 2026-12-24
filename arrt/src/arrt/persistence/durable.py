@@ -422,6 +422,25 @@ class SqliteDurableStore:
         """
         return self._owner == threading.get_ident()
 
+    def written_mark(self) -> tuple[int, int] | None:
+        """A value that changes with every write to the file, whoever made it; None inside a transaction.
+
+        For a reader that keeps something it worked out of the whole file: while
+        the mark is the same, so is what it would read. It moves with any
+        table's write, so it may change where the reader's answer would not, and
+        is never the same where it would.
+
+        `total_changes` counts this connection's rows written and
+        `data_version` moves when another connection commits; neither sees what
+        the other does. A transaction may yet be rolled back, which the count
+        does not take back, so nothing read inside one may be kept.
+        """
+        with self._lock, _host_faults():
+            if self._depth:
+                return None
+            version = self._connection.execute("PRAGMA data_version").fetchone()
+            return self._connection.total_changes, int(version[0])
+
     def after_commit(self, callback: Callable[[], None]) -> None:
         """Run `callback` once the writes made so far are committed, and not before.
 

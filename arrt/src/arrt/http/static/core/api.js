@@ -29,8 +29,10 @@ export async function api(path, options) {
         : `The server answered ${response.status} for ${path}.`;
     const failure = new Error(message);
     // Carried so a screen can tell a refusal it expects (an address naming
-    // nothing) from a fault, which belongs in the error banner.
+    // nothing) from a fault, which belongs in the error banner; and with it what
+    // the refusal said, which may be the very thing that stood in the way.
     failure.status = response.status;
+    failure.answer = body;
     throw failure;
   }
   return body;

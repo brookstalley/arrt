@@ -109,10 +109,8 @@ def test_an_artist_page_spaces_its_wikidata_line_and_reactions_alike(ui, service
     """The page the owner walked: the Wikidata line, More like this / Not this,
     each a step below what precedes it rather than flush.
 
-    The reactions are acts on the artist, so they stand on the
-    left of the page's one toolbar rather than in a row of their own under the
-    Wikidata line. The identity line is
-    still a row; the toolbar holding the reactions is measured as itself."""
+    The reactions are about the artist, so they stand under who they are; the
+    identity line is a row at the page's foot."""
     artist = service.add_artist(name="Charles Demuth", born=1883, died=1935)
     service.add_artwork(title="Eggplant and Plums", artist_id=artist.id, date_created="1927")
     ui.open(f"#artist/{artist.id}")
@@ -122,12 +120,12 @@ def test_an_artist_page_spaces_its_wikidata_line_and_reactions_alike(ui, service
     assert any(text.startswith("Wikidata") for text, _ in gaps), f"expected the identity line, measured {gaps}"
     assert not flush, flush
     step = ui.page.evaluate(MEASURE, "var(--space-4)")
-    reactions = ui.page.locator("#view .page-toolbar:has(button:text-is('More like this'))")
+    reactions = ui.page.locator("#view .artist-taste:has(button:text-is('More like this'))")
     expect(reactions.locator("button:text-is('Not this')")).to_have_count(1)
     gap = reactions.evaluate(
         "(bar) => bar.getBoundingClientRect().top - bar.previousElementSibling.getBoundingClientRect().bottom"
     )
-    assert gap >= step - 0.5, f"the reactions' toolbar is {gap}px below what precedes it, under one step ({step}px)"
+    assert gap >= step - 0.5, f"the reactions' row is {gap}px below what precedes it, under one step ({step}px)"
 
 
 @pytest.mark.parametrize("key", PAGES)

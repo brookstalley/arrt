@@ -246,6 +246,7 @@ between planes.
 > | `look.source_unreachable` | at WARNING: a source could not be asked for a look, with its `reason`; kept for ten minutes and asked again after, never recorded as holding nothing. Also, with a traceback, when a finder or the judge raised something unexpected, and when the thread asking a source stopped or could not be started, whose waiting asks are all answered this way |
 > | `look.abandoned` | a queued ask was dropped before it started: nobody had polled the work for 20 seconds (`unwatched`), or the look was no longer kept (`forgotten`) |
 > | `look.picture_served` | a look's picture was served from the picture store, by `key` and `size`; the store's own `picture.kept` / `picture.absent` say whether it had to be fetched |
+> | `picture_mat.unavailable` | at WARNING: the small copy a registry work's mat is read off could not be fetched from Commons, with why; its page keeps the ground for a work with no mat, and the next to show it asks again |
 >
 > **The supplement's events, which are a separate subsystem.** A run may offer
 > works from a wired collection when phase 2 cannot confirm what phase 1 named,
@@ -382,7 +383,8 @@ between planes.
 > | `facts.off` | INFO | logged **once, at start**: no image source is installed and `WIKIDATA_USER_AGENT` is unset, so there is nobody to ask |
 > | `facts.swept` | INFO | a pass finished: works asked about, works filled, facts written, works waiting for a source to answer, and whether Wikimedia's silence ended it early. Logged on every pass, including one that asked nothing |
 > | `facts.work_filled`, `facts.artist_filled` | INFO | which facts one source wrote, by field name, and to which work or artist; an acceptance logs them too |
-> | `facts.lookup_unavailable` | WARNING | Wikidata or Wikipedia could not be asked about one work, which the next pass asks again; three in a row end the pass |
+> | `facts.taken_back` | INFO | a person corrected a work's or an artist's Wikidata item, and these facts, by field name, went with the old one; the pass the correction wakes fills them from the new |
+> | `facts.lookup_unavailable` | WARNING | Wikidata or Wikipedia could not be asked about one work, which a pass within minutes asks again; three in a row end the pass |
 > | `facts.work_failed` | ERROR | one work raised, with its traceback; the pass goes on, and takes that work last from then on |
 > | `facts.sweep_error` | ERROR | a whole pass raised, with its traceback; the loop continues |
 > | `facts.sweep_wedged` | WARNING | shutdown asked the job to stop and it did not within five seconds |
@@ -424,6 +426,20 @@ between planes.
 > `acquisition.queue_pass` is at least one line a day and one per acceptance, so
 > its absence over a day, or after an acceptance, is the signal that the worker
 > died.
+
+> **Today's finds' events, added 2026-12-23** (`library/services/finds.py`,
+> `build-plan-art-first.md` Chunk 03). A daily job gathers the works not held that
+> the first page offers. Its failure mode is that page saying *gathering* for
+> ever, or showing the last thing it had.
+>
+> | Event | Level | Says |
+> |---|---|---|
+> | `finds.off` | INFO | logged **once, at start**, when `WIKIDATA_USER_AGENT` is unset: the job is not started |
+> | `finds.gathered` | INFO | a pass finished: the days gathered with how many works each holds, and why there was nothing, when there was not. Logged on every pass, including one with nothing to do |
+> | `finds.unavailable` | WARNING | Wikidata could not be asked for some of a day's works; what the rest gave is used, and a day left short is gathered again within the hour |
+> | `finds.error` | ERROR | a whole pass raised, with its traceback; the loop continues |
+> | `finds.wedged` | WARNING | shutdown asked the job to stop and it did not within five seconds |
+> | `beyond.failed`, `beyond-facts.failed` | WARNING | one question of *Beyond* a work failed; the page shows the rest |
 
 > **The kept answers file's events, added 2026-10-02** (`persistence/kept.py`).
 > The file is disposable and every way it fails is a miss, so a page never

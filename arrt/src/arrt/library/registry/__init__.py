@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Final, NewType, Protocol
 
+from arrt.library.forms import WorkForm
 from arrt.library.registry.identifiers import IdentifierScheme
 
 #: A Wikidata item id, as the service writes it and as the library stores it. One
@@ -60,6 +61,14 @@ RASTER_TYPES: frozenset[str] = frozenset({"image/jpeg", "image/png", "image/tiff
 WorkPage = NewType("WorkPage", str)
 
 
+#: How many pictures made to hang, each with an image, a list of an artist's or a
+#: topic's works is brought up to. Renown alone would leave a modern movement with
+#: the statues Commons may show: of the fifty best known works of abstract
+#: expressionism, fourteen had an image and one of those was a painting, where
+#: sixty more paintings with an image stood further down (measured 2026-12-24).
+PICTURES_WANTED: Final[int] = 24
+
+
 @dataclass(frozen=True, slots=True)
 class RegistryPerson:
     """A person a registry knows by a name, with what can tell two of them apart."""
@@ -83,6 +92,8 @@ class RegistryWorkEntry:
     year: int | None = None
     #: A free image of it, where the registry has one.
     image: CommonsFile | None = None
+    #: Whether it was made to hang (`library/forms.py`).
+    form: WorkForm = WorkForm.UNSAID
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +121,8 @@ class RegistryArtist:
     died: int | None = None
     description: RegistryText | None = None
     movements: tuple[RegistryText, ...] = ()
-    #: The most renowned first, capped; `works_total` is how many there are.
+    #: The most renowned first, capped; then, where few of those are pictures that
+    #: can be seen, the most renowned that are. `works_total` is how many there are.
     works: tuple[RegistryWorkEntry, ...] = ()
     works_total: int = 0
     holdings: tuple[RegistryHolding, ...] = ()
@@ -153,6 +165,8 @@ class RegistryWork:
     #: and two sources that disagree have no answer to pick.
     height_cm: float | None = None
     width_cm: float | None = None
+    #: Whether it was made to hang (`library/forms.py`).
+    form: WorkForm = WorkForm.UNSAID
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,6 +258,8 @@ class RegistryTopicWork:
     #: Whether a maker is recorded as unknown: a statement that somebody made it
     #: and nobody knows who, which is not an item and has no name.
     creator_unknown: bool = False
+    #: Whether it was made to hang (`library/forms.py`).
+    form: WorkForm = WorkForm.UNSAID
 
 
 @dataclass(frozen=True, slots=True)
@@ -335,6 +351,9 @@ class Registry(Protocol):
     def artist(self, qid: str, *, works: int, holdings: int, include: Sequence[str] = ()) -> RegistryArtist:
         """What the registry knows about this person: the `works` most renowned, the `holdings` largest collections.
 
+        Where few of those works are pictures made to hang that have an image, the
+        most renowned that are come after them (`PICTURES_WANTED`).
+
         `include` names works to list whatever their renown (the ones the library
         holds), after the most renowned and in the same shape.
         """
@@ -374,7 +393,11 @@ class Registry(Protocol):
         ...
 
     def topic_works(self, topic: RegistryTopic, *, limit: int) -> Sequence[RegistryTopicWork]:
-        """Works of visual art in the topic, by its kind, the most renowned first: the last of `topic_works_in_stages`."""
+        """Works of visual art in the topic, by its kind, the most renowned first: the last of `topic_works_in_stages`.
+
+        The `limit` most renowned, and then as `artist` adds pictures to its own, for
+        a movement and a subject.
+        """
         ...
 
     def topic_works_in_stages(self, topic: RegistryTopic, *, limit: int) -> Iterator[RegistryTopicWorksStage]:

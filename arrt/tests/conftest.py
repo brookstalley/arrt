@@ -68,6 +68,7 @@ from arrt.library.acquisition.preparation import PreparationSettings
 from arrt.library.discovery.openrouter import KeyStatus
 from arrt.library.facade import LibraryFacade
 from arrt.library.registry import Registry
+from arrt.library.registry.pictures import SmallPictures
 from arrt.library.services.catalogue import CatalogueService, machine_now
 from arrt.library.services.discovery import DiscoveryService
 from arrt.library.services.look import LOOK_THREAD_NAME
@@ -595,6 +596,7 @@ def services(
     heresay_outbox: Outbox | None,
     heresay_sending: Callable[[], SenderStatus],
     mat_engine: MatEngine | None,
+    small_pictures: SmallPictures | None,
 ) -> Services:
     """Every service, wired the way the entry point wires them, over the one clock and id source (`shared_clock`)."""
     return Services.bind(
@@ -629,6 +631,7 @@ def services(
         heresay=heresay_outbox,
         heresay_sending=heresay_sending,
         mat_engine=mat_engine,
+        small_pictures=small_pictures,
         now=shared_clock,
         mint_id=shared_ids,
     )
@@ -685,6 +688,12 @@ def registry() -> Registry | None:
     A module that tests what the registry answers overrides this with a
     `FakeRegistry`, so no test reaches Wikidata through the container.
     """
+    return None
+
+
+@pytest.fixture
+def small_pictures() -> SmallPictures | None:
+    """Nowhere to read a registry work's picture, so no test reaches Commons through the container."""
     return None
 
 

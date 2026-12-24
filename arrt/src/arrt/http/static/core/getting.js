@@ -283,11 +283,12 @@ export function getSelection({ defaultName = null, onChange = () => {} } = {}) {
 }
 
 /* *Get this work*, for the page of one work the library does not hold. `bare`
- * is Ask's card: into the default theme, with no *Add to* and no tier. */
-export function getOne(qid, { defaultName = null, bare = false } = {}) {
+ * is Ask's card: into the default theme, with no *Add to* and no tier. `quiet`, beside
+ * a *Keep*, which is then the page's one filled act. */
+export function getOne(qid, { defaultName = null, bare = false, quiet = false } = {}) {
   const status = aStatus();
   const destination = bare ? defaultDestination() : destinationControl({ defaultName });
-  const button = el("button", { class: "action", type: "button", text: "Get this work" });
+  const button = el("button", { class: quiet ? "action quiet" : "action", type: "button", text: "Get this work" });
   button.addEventListener("click", () =>
     attempt(button, "get this work", async () => {
       button.disabled = true;

@@ -313,6 +313,20 @@ class TestWhichWorksAPassAsksAbout:
         assert timed.run().due == 1
         assert [value for _, value, *_ in rows(service, hunters.id)] == ["16th century"]
 
+    def test_after_an_outage_the_next_pass_comes_in_minutes(self, sweep, service, registry):
+        """A new artist's item waits on it, and their life on that; an outage that lasts is asked about less and less."""
+        service.add_artwork(title="The Hunters in the Snow", wikidata_qid=HUNTERS)
+        registry.failing = True
+        waits = []
+        for _ in range(3):
+            sweep.run()
+            waits.append(sweep.due_in())
+        registry.failing = False
+        sweep.run()
+
+        assert waits == [300, 900, 2700]
+        assert sweep.due_in() == sweep.interval_seconds
+
 
 class TestWithNoRegistry:
     @pytest.fixture
@@ -651,6 +665,20 @@ class TestEachPassMatchesTheLibraryFirst:
         timed.run()
         assert registry.searched == ["Franz Kline"]
         assert store.get_artist(kline.id).wikidata_qid == KLINE
+
+    def test_an_artist_wikidata_did_not_answer_about_is_asked_about_again_in_minutes(self, sweep, registry, store, service):
+        """Though it answered about the topics: who made a work just accepted is what their life waits on."""
+        registry.people["Franz Kline"] = [RegistryPerson(qid=KLINE, label="Franz Kline", born=1910, died=1962)]
+        kline = service.add_artist(name="Franz Kline", born=1910, died=1962)
+        registry.matching_fails = RegistryUnavailable("Wikidata answered HTTP 429.")
+
+        assert sweep.run().unavailable is False
+        assert sweep.due_in() == 300
+        registry.matching_fails = None
+        sweep.run()
+
+        assert store.get_artist(kline.id).wikidata_qid == KLINE
+        assert sweep.due_in() == sweep.interval_seconds
 
     def test_every_pass_logs_what_matching_matched_and_left_open_even_when_it_matched_nothing(
         self, timed, clock, registry, store, service, caplog

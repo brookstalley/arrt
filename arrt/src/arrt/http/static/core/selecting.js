@@ -80,7 +80,9 @@ async function worksOfFilter(filter) {
  *     is told instead of the bar saying "Hung…", since the page leaves;
  *   - `onAdded(theme, added)`, `onArchived(ids)`, `onRemoved(id)` and
  *     `afterRemoval({ removed, complete })`: what the page does about an act's
- *     outcome, since only it knows its tiles and its counts.
+ *     outcome, since only it knows its tiles and its counts;
+ *   - `onChange(ids)`: the works ticked, each time that may have changed, for a
+ *     page with an act of its own on them (a theme's *Arrange*, which moves one).
  * `notHeld`, for registry works: `{ defaultName }`, passed on to Get's *Add to*.
  * `onToggle(selecting)` is told when the mode changes. */
 export function selectionMode({ held = null, notHeld = null, onToggle = () => {} } = {}) {
@@ -193,6 +195,7 @@ export function selectionMode({ held = null, notHeld = null, onToggle = () => {}
     selectAll.textContent = allTicked() ? "Select none" : `Select all ${counted(reachable, "work")}`;
     selectAll.disabled = reachable === 0;
     say(count === 0 ? "No works selected." : `${number(count)} selected.`);
+    if (held && held.onChange) held.onChange(everything ? [...heldBoxes.keys()].filter(isTicked) : [...ticked]);
   }
 
   /* -- ticking -------------------------------------------------------------- */

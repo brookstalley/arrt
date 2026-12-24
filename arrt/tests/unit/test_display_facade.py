@@ -149,6 +149,8 @@ ADDED = {
     "read_themes": "(self) -> 'ThemesSeen'",
     "read_walls": "(self, wall_id: 'str | None' = None) -> 'WallsSeen'",
     "set_dark_hours": "(self, wall_id: 'str', *, dark_from: 'str | None', dark_until: 'str | None') -> 'Wall'",
+    "hangings_of": "(self, work_id: 'str') -> 'WorkHangings'",
+    "last_shown_before": "(self, moment: 'datetime') -> 'Mapping[str, datetime]'",
 }
 
 #: Every public module-level name `display.py` had before the split, by the

@@ -12,20 +12,20 @@
 
 import { day } from "./dates.js";
 
-export const REASON_WORDS = {
+export const OFFERED_BECAUSE = {
   artist: (name) => `Also by ${name}`,
   movement: (name) => `Also ${name}`,
-  subject: (name) => `The same subject: ${name}`,
-  palette: (colour) => `The same ${colour}`,
+  subject: (name) => `Same subject: ${name}`,
+  palette: sameColours,
   year: (year) => `From the same few years: ${year}`,
   medium: (medium) => `Also ${lowered(medium)}`,
   decade: (decade) => `Also from the ${decade}`,
   surprise: () => "Something else entirely",
   on_wall: (wall) => `On ${wall} now`,
   anniversary: (years) => `${years} years old this year`,
-  oldest: () => "The oldest work you have",
-  largest: (size) => `The largest work you have, ${size}`,
-  smallest: (size) => `The smallest work you have, ${size}`,
+  oldest: () => "Nothing you have is older",
+  largest: (size) => `Nothing you have is larger: ${size}`,
+  smallest: (size) => `Nothing you have is smaller: ${size}`,
   only_decade: (decade) => `Your only work from the ${decade}`,
   only_medium: (medium) => `Your only work in ${lowered(medium)}`,
   only_by: (name) => `Your only work by ${name}`,
@@ -37,6 +37,12 @@ export const REASON_WORDS = {
   chosen: () => "Chosen for today",
 };
 
+/* A kind only the client gives (`core/wander.js`): a held work beside one the library
+ * does not hold and was not asked to compare. */
+const OFFERED_HERE = {
+  chance: () => "One of yours, by chance",
+};
+
 /* The kinds that read differently beside something you do not have. */
 const AGAINST_THE_COLLECTION = {
   artist: (name) => `You have work by ${name}`,
@@ -46,6 +52,18 @@ const AGAINST_THE_COLLECTION = {
   decade: (decade) => `You have others from the ${decade}`,
 };
 
+/* The words of a palette that say how a picture's colours are and not which: the
+ * server's `CHARACTER_NAMES` (`palette.py`), in the lower case a sentence takes. */
+export const TONES = new Set(["dark", "light", "muted", "vivid"]);
+
+/* One colour, or two joined by "and". A tone is said only where it is all there is:
+ * nothing is "in the same vivid". */
+function sameColours(value) {
+  const named = value.toLowerCase().split(" and ");
+  const colours = named.filter((word) => !TONES.has(word));
+  return colours.length ? `In the same ${colours.join(" and ")}` : `Just as ${named.join(" and ")}`;
+}
+
 /* A medium as it reads inside a sentence: museums begin one with a capital. */
 function lowered(text) {
   return text ? text.charAt(0).toLowerCase() + text.slice(1) : text;
@@ -54,7 +72,7 @@ function lowered(text) {
 /* One reason in words, or null for a kind with none. */
 export function reasonWords(reason, { against = "work" } = {}) {
   if (!reason) return null;
-  const words = (against === "collection" && AGAINST_THE_COLLECTION[reason.kind]) || REASON_WORDS[reason.kind];
+  const words = (against === "collection" && AGAINST_THE_COLLECTION[reason.kind]) || OFFERED_BECAUSE[reason.kind] || OFFERED_HERE[reason.kind];
   return words ? words(reason.value) : null;
 }
 

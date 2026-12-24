@@ -13,8 +13,8 @@ would make the row a claim about one configuration that goes silently wrong the
 day the minimum changes.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -34,7 +34,7 @@ class ArtworkStatus(StrEnum):
 
 
 class WorkOrder(StrEnum):
-    """The orders a works listing can come back in: the toolbar's Sort.
+    """The orders the store can list works in: the toolbar's Sort (`ordering.WorkSort`), less what no column holds.
 
     Kept apart from `WorkQuery` deliberately. A query says *which* works, and its
     one object is what keeps a page, its total and its facet counts describing
@@ -415,11 +415,16 @@ class FactLookup:
     #: The artwork's id or the artist's. Both are minted ids, so neither can be the other's.
     subject_id: str
     looked_at: datetime
-    #: The Wikidata item the registry last answered about, and the address of the
-    #: source whose museum record was last read; a different one is a new question.
+    #: The Wikidata item the registry last answered about, and the addresses of the
+    #: sources whose museum's record was read; another one is a new question.
     wikidata_qid: str | None = None
-    source_url: str | None = None
+    sources: frozenset[str] = frozenset()
     had: frozenset[str] = frozenset()
+    #: What was learned through the item, by field, as it was written: Wikidata's
+    #: facts, and the words of an article or a museum's page the item records. A
+    #: field that still reads the same is the item's word and nobody else's, so it
+    #: goes when a person says the item was the wrong one.
+    from_item: Mapping[str, str | int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -984,6 +989,17 @@ class Showing:
     #: When the wall reported something else, and null until it does: a wall
     #: still showing it, or one that has stopped reporting.
     ended_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WallHangings:
+    """How often one wall has shown one work, and when it first and last did: a wall's `Showing`s of it, counted."""
+
+    #: As a `Showing` names it: the wall may have been removed since.
+    wall_id: str
+    times: int
+    first_at: datetime
+    last_at: datetime
 
 
 class SceneStatus(StrEnum):

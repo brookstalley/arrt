@@ -43,18 +43,22 @@ function centimetres(value) {
   return String(Math.round(value * 10) / 10);
 }
 
+/* As a label sets it: Wikidata's words for a material begin small. */
+const capital = (words) => words.charAt(0).toLocaleUpperCase("en") + words.slice(1);
+
 /* A work's facts in the label's order, each a string or null. `words` is the
  * line written for its label, or the opening of the museum's own account of it. */
 export function factsOf(work) {
   const by = maker(work);
   const dated = work.date_created || (work.year === null || work.year === undefined ? null : year(work.year));
   return {
-    title: work.title || !work.qid ? work.title || "Untitled" : named(work.title, work.qid),
+    // Wikidata's item for a title it has none for, which is no name for anything.
+    title: work.qid ? named(work.title, work.qid) : work.title || "Untitled",
     artist: by.name || null,
     artistId: by.id || null,
     life: lifeOf(by.person),
     date: dated,
-    medium: work.medium || (work.media || []).join(", ") || null,
+    medium: work.medium || capital((work.media || []).join(", ")) || null,
     size: sizeOf(work),
     words: work.commentary || work.description || null,
   };

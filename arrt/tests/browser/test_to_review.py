@@ -1,8 +1,9 @@
 """New arrivals, and its count beside its name, in a real browser against a real server.
 
-The page lists the runs holding works that wait for a verdict, each opening
-Review. The count sits on its own link as a quiet number after the words *New
-arrivals*, and is said in words to a screen reader, so it is never a bare number.
+The page brings the works that wait for a verdict, whichever Get each came with, and
+leads to that Get (`test_new_arrivals.py` holds the looking and the deciding). The count
+sits on its own link as a quiet number after the words *New arrivals*, and is said in
+words to a screen reader, so it is never a bare number.
 A verdict takes a work off the count at once. The listing is answered by the test, which is
 what lets a count change between two reads.
 """
@@ -44,40 +45,67 @@ TWO_RUNS = waiting(
 NOTHING = waiting([], {})
 
 
-def test_it_lists_the_runs_waiting_with_how_many_each_holds(ui):
+def bring(ui) -> None:
+    """The works of `TWO_RUNS`, two of the Get's and one of the search's."""
+    for run_id, names, fields in (
+        (GET_ID, ("Nighthawks", "Automat"), {"kind": "get", "intent": None}),
+        (SEARCH_ID, ("Mountain Lake",), {"intent": "Quiet interiors"}),
+    ):
+        provenance = "chosen" if run_id == GET_ID else "proposed"
+        cards = [a_card(work=a_candidate(work_id=name, title=name, provenance=provenance)) for name in names]
+        ui.serve(f"**/api/runs/{run_id}/candidates*", a_candidate_page(cards, run=a_run(run_id=run_id, **fields)))
     ui.serve("**/api/runs?awaiting=true", TWO_RUNS)
-    ui.open("#to_review")
-    ui.page.wait_for_selector("#view h1:text-is('New arrivals')")
+    ui.serve_image("**/api/candidate-images/*/preview*")
 
-    # Each row's cells are read as one line, as the whitespace-joined read did:
-    # a pattern is matched against the raw innerText, so a space is `\s+`.
-    rows = ui.page.locator("#view tbody tr")
-    expect(ui.page.locator("#view h2").first).to_have_text("3 works to review", use_inner_text=True)
-    expect(rows.nth(0)).to_have_text(re.compile(r"^Works\s+you\s+chose\s+Get\s+of\s+chosen\s+works\s+2\s"), use_inner_text=True)
-    expect(rows.nth(1)).to_have_text(re.compile(r"^Quiet\s+interiors\s+Get\s+from\s+Ask\s+1\s"), use_inner_text=True)
+
+def test_it_brings_what_every_get_is_waiting_on_and_says_which_get(ui):
+    """Every waiting work of every Get, in the order the Gets are listed.
+
+    This read a table of the Gets, headed *3 works to review*, until the page became the
+    pictures themselves. What waits and which Get each came with are held as before; the
+    heading's count is gone from the page on purpose (`experience-vision.md`, rule 6),
+    and the number beside the page's name is held below.
+    """
+    bring(ui)
+    ui.open("#to_review")
+
+    title, kicker = ui.page.locator("#view .label-title"), ui.page.locator("#view .label-kicker")
+    for name, why in (
+        ("Nighthawks", "You chose it"),
+        ("Automat", "You chose it"),
+        ("Mountain Lake", "You asked for “Quiet interiors”"),
+        ("Nighthawks", "You chose it"),
+    ):
+        expect(title).to_have_text(name)
+        expect(kicker).to_have_text(why)
+        ui.page.get_by_role("button", name="Next").click()
 
 
 def test_a_get_opens_on_its_own_page_where_it_is_reviewed(ui):
-    """A Get's page is its review (the owner's ruling, 2026-10-02).
-
-    This test opened `#review/<get>` until then. The claim it guards — the
-    row's Review leads to where that run's works are judged — is unchanged;
-    where that is moved, for a Get.
-    """
-    ui.serve("**/api/runs?awaiting=true", TWO_RUNS)
+    """A Get's page is its review (the owner's ruling, 2026-10-02): the line saying why a
+    picture is here leads to it, and no second way to Review is offered."""
+    bring(ui)
     ui.open("#to_review")
 
-    ui.page.locator("#view tbody tr").first.locator("a:text-is('Review')").click()
+    ui.page.click(".arrival-more button[aria-haspopup]")
+    ui.page.get_by_role("menuitem", name="How it was found").click()
+    expect(ui.page.get_by_role("link", name="Open the Get it came from")).to_be_visible()
+    expect(ui.page.get_by_role("link", name="See everything it found")).to_have_count(0)
+    ui.page.keyboard.press("Escape")
+    ui.page.locator("#view .label-kicker a").click()
 
     ui.page.wait_for_function(f"() => window.location.hash.startsWith('#get/{GET_ID}')")
 
 
 def test_a_search_still_opens_review(ui):
     """The paired negative: only a Get moved. A discovery run's works are judged on Review."""
-    ui.serve("**/api/runs?awaiting=true", TWO_RUNS)
-    ui.open("#to_review")
+    bring(ui)
+    ui.open("#to_review?work=Mountain%20Lake")
+    expect(ui.page.locator("#view .label-title")).to_have_text("Mountain Lake")
 
-    ui.page.locator("#view tbody tr").nth(1).locator("a:text-is('Review')").click()
+    ui.page.click(".arrival-more button[aria-haspopup]")
+    ui.page.get_by_role("menuitem", name="How it was found").click()
+    ui.page.get_by_role("link", name="See everything it found").click()
 
     ui.page.wait_for_function(f"() => window.location.hash.startsWith('#review/{SEARCH_ID}')")
 
@@ -86,8 +114,9 @@ def test_with_nothing_waiting_it_says_so(ui):
     ui.serve("**/api/runs?awaiting=true", NOTHING)
     ui.open("#to_review")
 
-    ui.page.wait_for_selector("#view p:has-text('Nothing waits for you.')")
-    expect(ui.page.locator("#view table")).to_have_count(0)
+    expect(ui.page.locator("#view .empty-lead")).to_have_text("Nothing new has arrived.")
+    expect(ui.page.locator("#view .empty").get_by_role("link")).to_have_text(["Go to Today", "Go to Discover"])
+    expect(ui.page.locator("#view .arrival")).to_have_count(0)
 
 
 #: The page's own link, on Collection's line under the masthead.

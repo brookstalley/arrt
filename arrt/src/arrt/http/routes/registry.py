@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from arrt.http.models import (
     ArtistRegistryOut,
+    BeyondOut,
     LookOut,
     LookPictureOut,
     LookSourceOut,
@@ -15,12 +16,13 @@ from arrt.http.models import (
     RegistryPersonFoundOut,
     RegistrySearchOut,
     RegistryWorkFoundOut,
+    RegistryWorkMatOut,
     RegistryWorkPageOut,
     SimilarArtistOut,
     SimilarArtistsOut,
 )
 from arrt.http.routes.common import API_PREFIX, PREVIEW_CACHE_CONTROL, services_of
-from arrt.http.routes.shapes import artist_registry_out, fit_out, in_review_out
+from arrt.http.routes.shapes import artist_registry_out, beyond_out, fit_out, in_review_out
 from arrt.library.services.look import LookPicture, LookView, SourceLook
 
 router = APIRouter(prefix=API_PREFIX)
@@ -144,6 +146,17 @@ def get_registry_work(request: Request, qid: str) -> RegistryWorkPageOut:
     )
 
 
+@router.get("/registry/works/{qid}/mat")
+def get_registry_work_mat(request: Request, qid: str) -> RegistryWorkMatOut:
+    """The mat of the picture Wikidata names for the work, by the rule that gives a held work its mat "from the picture".
+
+    Asked after the picture is on the page: a small copy is read from Commons the
+    first time, and the answer kept. Null where there is no picture, it cannot be
+    read, or it did not come within six seconds. A malformed QID is a 400.
+    """
+    return RegistryWorkMatOut(mat=services_of(request).picture_mats.mat(qid))
+
+
 #: What a browser is told when a picture key is not one a work's current look
 #: names: another work's, a refused find's, or one from a look no longer kept.
 LOOK_AGAIN: str = "This picture is not part of a current look at this work. Look again."
@@ -219,3 +232,9 @@ def _look_picture(picture: LookPicture) -> LookPictureOut:
         rights_status=None if found.rights_status is None else str(found.rights_status),
         selection_rationale=judged.rationale,
     )
+
+
+@router.get("/registry/works/{qid}/beyond")
+def get_beyond_registry_work(request: Request, qid: str) -> BeyondOut:
+    """The works not held that a work Wikidata knows leads to, as a held work's `/beyond`. A malformed QID is a 400."""
+    return beyond_out(services_of(request).beyond.from_registry(qid))

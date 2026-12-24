@@ -43,11 +43,14 @@ PHONE = {"width": 390, "height": 844}
 #: half-leading sits inside the gap (`HALF_LEADING`).
 GAP_UNDER_THE_NAME = """() => {
   const h1 = document.querySelector('#view h1');
-  let next = h1.nextElementSibling;
+  // A page's name may stand in a line of its own with a search or an act at its end,
+  // and the gap is then the line's.
+  const name = h1.closest('.page-head') || h1;
+  let next = name.nextElementSibling;
   // Passed over: anything not drawn, and a live region hidden to the eye (1px).
   while (next && (next.hidden || next.getBoundingClientRect().height <= 1)) next = next.nextElementSibling;
   if (!next) return null;
-  const below = h1.getBoundingClientRect().bottom;
+  const below = name.getBoundingClientRect().bottom;
   if (parseFloat(getComputedStyle(next).borderTopWidth) > 0) return Math.round(next.getBoundingClientRect().top - below);
   const tops = [];
   const walker = document.createTreeWalker(next, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
@@ -68,6 +71,10 @@ GAP_UNDER_THE_NAME = """() => {
   return tops.length ? Math.round(Math.min(...tops) - below) : null;
 }"""
 
+#: Pages whose name is for a screen reader alone, a picture standing where it would:
+#: no gap is seen under a name that is not. A page drops out of the rule only here.
+NAMED_FOR_THE_EAR = {"today"}
+
 #: A line box's half-leading above its words, at most: the gap may grow by this
 #: much from a line's own spacing without a second gap having been added.
 HALF_LEADING = 8
@@ -81,7 +88,12 @@ def test_a_pages_name_has_one_gap_to_what_follows_it(ui, route):
     ui.open(f"#{route.key}")
     ui.page.wait_for_selector("#view h1")
     ui.page.wait_for_load_state("networkidle")
-    expected = ui.page.locator("#view h1").evaluate("(h1) => Math.round(parseFloat(getComputedStyle(h1).marginBottom))")
+    if route.key in NAMED_FOR_THE_EAR:
+        expect(ui.page.locator("#view h1")).to_have_class("visually-hidden")
+        return
+    expected = ui.page.locator("#view h1").evaluate(
+        "(h1) => Math.round(parseFloat(getComputedStyle(h1.closest('.page-head') || h1).marginBottom))"
+    )
     gap = ui.page.evaluate(GAP_UNDER_THE_NAME)
     assert expected <= gap <= expected + HALF_LEADING, f"{gap}px under the page's name"
 
@@ -140,10 +152,12 @@ def an_artist_with_a_work(service):
     return artist, work
 
 
-def test_a_tiles_title_has_no_heading_margin_inside_a_panel(ui, an_artist_with_a_work):
-    artist, work = an_artist_with_a_work
-    ui.open(f"#artist/{artist.id}")
-    title = ui.page.locator(f".panel li.card[data-artwork='{work.id}'] .card-title")
+def test_a_tiles_title_has_no_heading_margin_inside_a_section(ui, service, an_artist_with_a_work):
+    """On a Topic's page as a list, whose held works are tiles in a section with a heading of its own."""
+    _artist, work = an_artist_with_a_work
+    service.record_facet(artwork_id=work.id, kind="subject", value="winter", derivation="sourced", value_qid="Q1311")
+    ui.open("#topic/Q1311?as=list")
+    title = ui.page.locator(f".passage li.card[data-artwork='{work.id}'] .card-title")
     title.wait_for()
     margins = title.evaluate("(n) => { const s = getComputedStyle(n); return [s.marginTop, s.marginBottom, s.fontWeight]; }")
     assert margins == ["0px", "0px", "400"]

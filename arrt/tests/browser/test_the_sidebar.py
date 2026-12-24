@@ -577,7 +577,7 @@ def test_the_indicator_names_a_backup_that_has_never_run(ui, a_health_reading, a
     going quiet costs an evening's pictures, and no backup costs everything.
     """
     ui.serve("**/api/health", a_health_reading(backup=a_backup_reading(absent=True)))
-    ui.open("#collection")
+    ui.open("#queue")
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
     expect(ui.page.locator("#status")).to_contain_text("The Library has never been backed up", use_inner_text=True)
@@ -721,7 +721,7 @@ def test_failed_fetches_put_a_count_on_the_badge_and_status_opens_the_queue(ui, 
     reading = a_health_reading(failed=_failed_works(3))
     assert [trouble["about"] for trouble in reading["troubles"]] == ["failed_fetches"]
     ui.serve("**/api/health", reading)
-    ui.open("#collection")
+    ui.open("#logs")
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
     expect(system_link(ui).locator(".status-count")).to_have_text("1", use_inner_text=True)
