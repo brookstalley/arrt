@@ -12,6 +12,7 @@ import logging
 import sqlite3
 import threading
 import time
+from datetime import timedelta
 
 import pytest
 from fakes import an_image
@@ -452,6 +453,30 @@ def test_a_source_the_pass_held_back_is_could_not_be_asked_and_writes_no_search(
 
     assert answer.unreachable == ("held",)
     assert set(kept.rows) == {("c1", "quick")}
+
+
+@pytest.mark.parametrize("others", ["silent", "answered"])
+def test_the_longest_any_source_asked_to_be_left_alone_is_told_with_those_it_could_not_ask(others):
+    class Busy(Source):
+        def __init__(self, provider: str, wait: timedelta | None) -> None:
+            super().__init__(provider)
+            self.wait = wait
+
+        def find_images(self, query: ImageQuery):
+            raise ImageSearchFailure("busy", retry_after=self.wait)
+
+    waits = [Busy("met", timedelta(minutes=2)), Busy("tate", timedelta(minutes=9)), Busy("moma", None)]
+    pool = ImageSourcePool([*waits, Source("quick", fails=others == "silent")])
+
+    if others == "silent":
+        with pytest.raises(SourcesNotAsked) as failure:
+            pool.find_images(query())
+        assert failure.value.retry_after == timedelta(minutes=9)
+    else:
+        assert pool.find_images(query()).retry_after == timedelta(minutes=9)
+    with pytest.raises(SourcesNotAsked) as failure:
+        PhaseTwoEngine(pool, profile=PROFILE).resolve(query())
+    assert failure.value.retry_after == timedelta(minutes=9)
 
 
 def test_phase_twos_sentence_names_the_museums_it_could_not_ask_and_those_still_owed():

@@ -413,6 +413,8 @@ class FakeFinder:
 
     holdings: dict[str, Sequence[FoundImage]] = field(default_factory=dict)
     unreachable: bool = False
+    #: How long it asks to be left alone while it cannot be reached, as a `Retry-After` says.
+    asks_to_wait: timedelta | None = None
     fails_for: set[str] = field(default_factory=set)
     asked: list[str] = field(default_factory=list)
     fetched: list[str] = field(default_factory=list)
@@ -431,7 +433,7 @@ class FakeFinder:
     def find_images(self, query: ImageQuery) -> Sequence[FoundImage]:
         self.asked.append(query.title)
         if self.unreachable or query.title in self.fails_for:
-            raise ImageSearchFailure(f"could not reach the collection for {query.title!r}")
+            raise ImageSearchFailure(f"could not reach the collection for {query.title!r}", retry_after=self.asks_to_wait)
         if query.title in self.holdings:
             return self.holdings[query.title]
         # A near-match rather than an empty list, which is what the live API

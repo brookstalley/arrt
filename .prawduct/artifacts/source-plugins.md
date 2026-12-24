@@ -626,6 +626,14 @@ label only says which of its reads to copy.
   and the Rijksmuseum (CC0). Facts Arrt cannot keep are dropped with a journal line
   (`source.plugin_facts_refused`) and the image stands, since a picture is not lost
   for a label line. A plugin built for 1.10 gives none and loads unchanged.
+- **1.12 (2026-12-24) added `ImageSearchFailure.retry_after`**, a defaulted keyword: how
+  long the holder asked to be left alone, as a `timedelta`, and `retry_after(header)`,
+  which reads one from a `Retry-After` in either of its forms. Only a Keep reads it: a
+  work somebody asked to keep is searched for again by itself (`data-model.md`
+  § CandidateWork, `asked_again_at`), never sooner than the longest wait any of its
+  sources asked for. Commons sets it. No other built-in's holder was seen to send one
+  (each `*-api-findings.md`), and a plugin built for 1.11 loads unchanged and is asked
+  again after Arrt's own wait.
 - **`arrt.library.sources` is the only import path a plugin may use.** It lives
   under `arrt.library` rather than at the top level because the Library/Programming
   import guard (`tests/preferences/test_seam_imports.py`) walks `arrt.library` (and

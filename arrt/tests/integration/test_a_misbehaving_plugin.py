@@ -634,4 +634,4 @@ def test_a_plugin_needing_interface_1_11_is_refused_at_load_by_name_and_the_get_
     assert view["run"]["status"] == "completed", view["run"]
     steady_still_answers(http, view)
     newer = in_settings(http, "newer")
-    assert (newer["state"], newer["reason"]) == ("failed", "it needs source interface 1.12, and this Arrt is 1.11")
+    assert (newer["state"], newer["reason"]) == ("failed", "it needs source interface 1.13, and this Arrt is 1.12")

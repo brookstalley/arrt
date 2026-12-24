@@ -1029,6 +1029,8 @@ def _scrubbed[Failure: Exception](exc: Failure, kind: type[Failure]) -> Failure:
     if cleaned == str(exc):
         return exc
     replacement = kind(cleaned)
+    if isinstance(exc, ImageSearchFailure) and isinstance(replacement, ImageSearchFailure):
+        replacement.retry_after = exc.retry_after
     replacement.__suppress_context__ = True
     return replacement
 

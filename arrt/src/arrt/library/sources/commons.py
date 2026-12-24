@@ -69,6 +69,7 @@ from arrt.library.sources import (
     SourcePlugin,
     TellFetch,
     read_preview,
+    retry_after,
 )
 
 log = logging.getLogger(__name__)
@@ -324,7 +325,9 @@ class CommonsFinder:
             raise ImageSearchFailure(f"Commons could not be reached: {exc}") from exc
         if response.status_code != httpx.codes.OK:
             # A redirect lands here too: the endpoint is asked with none followed.
-            raise ImageSearchFailure(f"Commons answered HTTP {response.status_code}.")
+            raise ImageSearchFailure(
+                f"Commons answered HTTP {response.status_code}.", retry_after=retry_after(response.headers.get("retry-after"))
+            )
         try:
             answer = response.json()
         except ValueError as exc:
