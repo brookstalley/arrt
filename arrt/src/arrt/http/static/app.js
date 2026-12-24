@@ -118,7 +118,8 @@ const ROUTES = {
   // Labelled as its section, so it is the section's link and has no line of
   // pages under it; Walls likewise.
   today: { render: viewToday, section: "today", page: "Today" },
-  discover: { render: viewDiscover, section: "discover", page: "Wander" },
+  // From one picture to the next, each a step a person can go back from.
+  discover: { render: viewDiscover, section: "discover", page: "Wander", steps: "at" },
   // One thread with Ask's agent. After Wander, which costs nothing: a page that
   // spends is never the one a section opens on.
   ask: { render: viewAsk, section: "discover", page: "Ask" },
