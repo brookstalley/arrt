@@ -87,7 +87,7 @@ export function look(works, index = 0, { title = null, trigger = document.active
   const words = el("div", { class: "looking-label", "aria-live": "polite" });
   const closer = button("+", "Closer", () => step(STEP));
   const further = button("−", "Further away", () => step(1 / STEP));
-  const whole = button("Whole", "The whole picture", () => rest());
+  const whole = button("Whole", "Whole picture", () => rest());
   const labelled = button("Label", "Label", () => setLabelled(words.hidden));
   const alone = button("Slideshow", "Slideshow", () => setAlone(!running()));
   const wide = button("Full screen", "Full screen", () => fullScreen());

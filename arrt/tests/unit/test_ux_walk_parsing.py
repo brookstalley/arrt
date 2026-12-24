@@ -48,7 +48,7 @@ def test_it_reads_the_shipped_table_in_its_order():
     """The first route is the home page (`app.js`), which the crawl relies on when the shell lands on no hash."""
     routes = ux_walk.declared_routes(ux_walk.APP_JS.read_text(encoding="utf-8"))
 
-    assert next(iter(routes)) == "collection"
+    assert next(iter(routes)) == "today"
     assert {"work", "get", "review", "topic"} <= {k for k, r in routes.items() if r.detail == "required"}
     assert routes["theme"].detail == "optional"
 

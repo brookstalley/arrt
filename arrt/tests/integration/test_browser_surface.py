@@ -19,10 +19,12 @@ import pathlib
 import re
 from datetime import datetime, timedelta
 from typing import ClassVar
+from urllib.parse import urljoin
 
 import httpx
 import pytest
 from PIL import Image
+from stylesheets import served_at, stylesheets
 
 from arrt.http.pages import STATIC_DIR, UI_PATHS
 from arrt.persistence.backup import BACKUP_RECEIPT_FILENAME
@@ -213,9 +215,8 @@ class TestTheClientIsServed:
         assert response.status_code == 200
         assert "text/html" in response.headers["content-type"]
         assert "<title>Arrt</title>" in response.text
-        # The product's name, inside the box that lines it up with the sidebar,
-        # as the link home every *arr app makes of it. Its address is the
-        # router's to set, so the shell names no page.
+        # The product's name, as the link home. Its address is the router's to
+        # set, so the shell names no page.
         assert '<p class="brand"><a class="brand-link" href="#" id="brand">Arrt</a></p>' in response.text
         # Each screen's heading is its h1, so the shell itself carries none.
         assert "<h1" not in response.text
@@ -258,6 +259,8 @@ class TestTheClientIsServed:
         css = http.get("/static/app.css")
         assert css.status_code == 200
         assert "--surface-0" in css.text
+        for path in stylesheets():
+            assert http.get(served_at(path)).status_code == 200, path.name
 
         static = pathlib.Path(STATIC_DIR)
         modules = sorted(path.relative_to(static).as_posix() for path in static.rglob("*.js"))
@@ -270,15 +273,19 @@ class TestTheClientIsServed:
 
         `font-display: swap` draws that page as if nothing were wrong, so a
         renamed file or a typo in a `url()` is invisible in a browser. The list
-        is read from the stylesheet, not from the directory, because the
-        stylesheet is what the browser asks for.
+        is read from the stylesheets, not from the directory, because a
+        stylesheet is what the browser asks for, and each `url()` is resolved
+        against the file that holds it, as the browser resolves it.
         """
-        css = (pathlib.Path(STATIC_DIR) / "app.css").read_text(encoding="utf-8")
-        faces = re.findall(r"@font-face\s*\{[^}]*\}", css)
-        named = sorted({url for face in faces for url in re.findall(r'url\("([^"]+)"\)', face)})
+        faces = [
+            (served_at(path), face)
+            for path in stylesheets()
+            for face in re.findall(r"@font-face\s*\{[^}]*\}", path.read_text(encoding="utf-8"))
+        ]
+        named = sorted({urljoin(sheet, url) for sheet, face in faces for url in re.findall(r'url\("([^"]+)"\)', face)})
         assert len(faces) == len(named) >= 4, "each face names one file, and both families are declared"
         for url in named:
-            response = http.get(f"/static/{url}")
+            response = http.get(url)
             assert response.status_code == 200, url
             assert response.headers["content-type"] == "font/woff2", url
             assert response.content[:4] == b"wOF2", url
@@ -286,9 +293,9 @@ class TestTheClientIsServed:
     def test_the_client_revalidates_every_file_so_a_deploy_never_mixes_versions(self, http):
         """Why, and what a phone did without it: `pages.CLIENT_CACHE_CONTROL`."""
         static = pathlib.Path(STATIC_DIR)
-        assets = ["app.css", *sorted(path.relative_to(static).as_posix() for path in static.rglob("*.js"))]
+        assets = [served_at(path) for path in [*stylesheets(), *sorted(static.rglob("*.js"))]]
         for asset in assets:
-            assert "no-cache" in http.get(f"/static/{asset}").headers.get("cache-control", ""), asset
+            assert "no-cache" in http.get(asset).headers.get("cache-control", ""), asset
         for path in UI_PATHS:
             assert "no-cache" in http.get(path).headers.get("cache-control", ""), path
 

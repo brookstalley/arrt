@@ -29,9 +29,14 @@ does, the stylesheet wins; where it states a rule, the rule binds.
 
 **The stylesheet is the source of truth for token values, and this artifact is the
 source of truth for the rules about them.** `arrt/src/arrt/http/static/app.css`
-holds the values; `arrt/tests/unit/test_design_tokens.py` reads that file,
-computes every text and control pair in both colour schemes, and **refuses any
-colour written outside the token blocks**.
+holds the values and the shared rules; the frame, the shared pieces and each front screen
+have a file of their own in `static/styles/`. `arrt/tests/unit/test_design_tokens.py` reads
+all of them, computes every text and control pair in both colour schemes, and **refuses any
+colour written outside the token blocks**, which are only in `app.css`.
+
+**One colour is not a token: a room's** (§ The room). It is the work's own, so
+`core/room.js` computes it and what is written on it, and
+`arrt/tests/unit/test_the_room.py` holds that to AA for every colour there is.
 
 > **Why:** a design artifact that restated hex values would be a second copy of a
 > thing a test already enforces, and the copy is what goes stale. Naming the
@@ -161,6 +166,35 @@ schemes, and are not exempt from the token test.** They are stated here as
 requirements rather than as measurements, because the measurement belongs to the
 test.
 
+| `--frame`, `--card`, `--card-text`, `--card-muted`, `--shadow-hung` *(2026-12-23)* | A work as it hangs in the house: its frame, the card beside it, the light on it | A frame and a card are things in the room, not surfaces of the app, and stay what they are when the app's surfaces change |
+
+## The front of the house
+
+*Added 2026-12-23 (`build-plan-art-first.md` Chunk 05). What each screen is for is
+`experience-vision.md`; this is what they are made of, once each, in `core/` and
+`styles/pieces.css`.*
+
+- **The room** (`core/room.js`). A picture shown large stands on its own mat colour, the full
+  width of the window, and the masthead over it takes the same ground and ink. The ink is
+  paper or print, whichever reads; where neither clears 4.5:1 the ground's lightness moves,
+  and only as far as it must. Quieter text is a tested mixture of the two, never opacity. A
+  work with no mat yet has a dark neutral room. Nothing in a room uses the accent or a status
+  colour: there the glyph and the word carry a state alone.
+- **The hang** (`core/hang.js`). Pictures at their own shapes in rows that fill the wall
+  exactly, never cropped to fit and never more than about a third taller than their
+  neighbours. The label is under each: title in italic, then maker and date, then why it is
+  here when Arrt chose it. The *line* hangs them apart on one centre line, for a few works
+  that belong together. The order read, tabbed and drawn is one order.
+- **The label** (`core/label.js`). What a museum prints beside a work, in its order: maker,
+  life, title, date, medium, size, a few words. A fact nobody has leaves no trace, never a
+  dash or "unknown".
+- **The viewer** (`core/looking.js`). One picture and the whole screen, on its room. It goes
+  in to two screen pixels for each of the picture's own and no further. Everything a key does
+  a visible button does.
+- **The frame and the machinery do not share a voice.** The four places and every work's title
+  are in the label serif; the section lines, *Manage* and everything behind it are in the
+  interface's sans.
+
 ## Typography
 
 *Rewritten 2026-10-08, when the owner chose the "Wall label" direction
@@ -203,7 +237,8 @@ one is the same size on every page, Walls included.)*
 
 ## Spacing & Layout
 
-4px base, `--space-1` … `--space-8`. Content max-width 96rem. Radii stay crisp —
+4px base, `--space-1` … `--space-8`. Content max-width 96rem behind Manage; at the front a
+page is as wide as the window, inside `--gutter`, and a room reaches both edges. Radii stay crisp —
 `--radius-sm: 2px`, `--radius-md: 4px` — because *a museum label is not a pill*.
 
 **Breakpoints**, as the IA's three shapes:
@@ -212,18 +247,19 @@ one is the same size on every page, Walls included.)*
 |---|---|
 | ≥ 60rem | Full layout. Theme rail vertical and sticky |
 | 40–60rem | Rail becomes a horizontal scroller of pill filters; work detail stacks |
-| < 40rem | The sidebar becomes a drawer behind a menu button, as in the *arr apps (`information-architecture.md` § The *arr layout); the top bar keeps the menu button, search and status; grid at two columns. *(Until 2026-09-30 this row said destinations moved to a bottom bar. That was never built.)* |
+| < 52rem | The four places move to a bar at the foot of the window; the masthead keeps the name, search and *Manage*; a room's label goes under its picture |
+| < 40rem | Behind Manage the sidebar becomes a drawer behind a menu button, as in the *arr apps (`information-architecture.md` § The *arr layout); grid at two columns |
 
-**Every element in the top bar after the brand must be allowed to compress**
+**Every element in the masthead after the brand must be allowed to compress**
 (`flex: 0 1 auto; min-width: 0`), and long labels ellipsize. This is stated as a
 rule because its absence was a defect the built surface had — five non-wrapping
 tabs overflowed a 375px viewport — and the prototype reproduced the same failure
-at *tablet* width the moment the status label grew. A top bar whose items cannot
+at *tablet* width the moment the status label grew. A masthead whose items cannot
 shrink will overflow again the next time a word gets longer.
 
 **The status indicator is the exception: it never shrinks below a whole word.**
-Below 40rem it shows its state in one word ("Well", "Unwell") and gives up no
-room; the search field shrinks first. The sentence naming what is wrong stays
+At the front of the house, and below 52rem behind Manage, it shows its state in one
+word ("Unwell", "Setting up") and gives up no room; the search field shrinks first. The sentence naming what is wrong stays
 in it for a screen reader and is whole on Status. Ellipsized, it read "● W…",
 which is a state with no word (§ Visual Identity 3; #357, 2026-10-14).
 
@@ -357,12 +393,14 @@ classes the client never had.*
 
 ## Motion & Transitions
 
-**Almost none, and that is the direction rather than an omission.** Opacity on
-hover-revealed metadata (120ms), width on a progress bar, nothing else. No screen
-transitions, no scroll-triggered reveals, no entrance animation on a grid of
-paintings.
+**Almost none, and that is the direction rather than an omission.** Three things may move,
+each because it says something: **a room's colour** eases when one picture gives way to another
+in the same room; **a detail** may open into the whole it came from; and the viewer's controls
+fade while a mouse rests. Beyond those, opacity on hover-revealed metadata (120ms) and width on
+a progress bar. No screen transitions, no scroll-triggered reveals, no entrance animation on a
+wall of paintings, and a hang never slides into place.
 
-`prefers-reduced-motion: reduce` collapses every duration to ~0. Note that this
+`prefers-reduced-motion: reduce` collapses every duration to ~0, and the viewer's controls then stay. Note that this
 covers the skeleton pulse, which is the only ambient animation in the product.
 
 **The one motion rule that is about correctness rather than taste: a poll must

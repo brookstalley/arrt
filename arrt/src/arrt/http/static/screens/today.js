@@ -41,7 +41,7 @@ export async function viewToday(generation) {
         el("h1", { class: "visually-hidden", text: "Today" }),
         picture(first, { eager: true }),
         label(first, {
-          kicker: "The newest in your library",
+          kicker: "Newest in your library",
           acts: [closely, link({ view: "work", id: first.artwork_id }, { class: "action quiet", text: "More about it" })],
         }),
       ],
