@@ -29,7 +29,7 @@ from fakes import stored_awaiting_approval
 
 from arrt import clock as ambient
 from arrt.library.services.catalogue import CatalogueService, FacetClaim
-from arrt.library.services.discovery import ChosenWork, DiscoveryService
+from arrt.library.services.discovery import ASKED_AGAIN_AFTER, ChosenWork, DiscoveryService
 from arrt.library.services.spend import SpendService
 from arrt.persistence.catalogue import WorkQuery
 from arrt.persistence.discovery_records import InitiatedBy, RunKind, SpendCategory, Verdict
@@ -133,8 +133,17 @@ def _everything(lib: Library) -> dict[tuple[str, str], Any]:
     return held
 
 
+#: The times written of something still to come, each with how long after the act it is.
+_LATER = {"search_due_at": ASKED_AGAIN_AFTER[0]}
+
+
 def _times(record: Any) -> dict[str, datetime]:
-    return {f.name: getattr(record, f.name) for f in dataclasses.fields(record) if isinstance(getattr(record, f.name), datetime)}
+    """Each time the record holds, one still to come told as the instant it was counted from."""
+    return {
+        f.name: getattr(record, f.name) - _LATER.get(f.name, timedelta(0))
+        for f in dataclasses.fields(record)
+        if isinstance(getattr(record, f.name), datetime)
+    }
 
 
 @dataclass
@@ -353,6 +362,12 @@ def _keep_a_settled_work(lib: Library) -> Act:
     return lambda: lib.discovery.keep(work)
 
 
+def _find_a_museum_silent(lib: Library) -> Act:
+    (work,) = lib.discovery.list_candidate_works(_get_run(lib))
+    lib.discovery.keep(work.id)
+    return lambda: lib.discovery.keep_not_asked(work.id, sources=["commons"])
+
+
 def _resolve_a_kept_work(lib: Library) -> Act:
     work = _found_work(lib, artist="Edward Hopper")
     lib.discovery.keep(work)
@@ -491,6 +506,7 @@ CASES: dict[str, tuple[Callable[[Library], Act], bool, bool]] = {
     "catalogue.fill_artist": (_fill_artist, True, False),
     "catalogue.set_note": (_set_note, True, False),
     "discovery.keep": (_keep_a_settled_work, True, True),
+    "discovery.keep_not_asked": (_find_a_museum_silent, True, False),
     "discovery.record_resolution": (_resolve_a_kept_work, True, True),
     "discovery.start_discovery_run": (_start_discovery_run, True, True),
     "discovery.start_get_run": (_start_get_run, True, True),
@@ -512,6 +528,8 @@ CASES: dict[str, tuple[Callable[[Library], Act], bool, bool]] = {
     "discovery.reconcile": (_reconcile, True, True),
     # A reading, not a writer: what "this month" is for the ledger, by the clock it is stamped with.
     "spend.now": (lambda lib: lib.spend.now, False, False),
+    # A reading too: which searches are owed by now.
+    "discovery.kept_works_due": (lambda lib: lib.discovery.kept_works_due, False, False),
 }
 
 

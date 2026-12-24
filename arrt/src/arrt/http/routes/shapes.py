@@ -310,6 +310,8 @@ def candidate_work_out(work: CandidateWork) -> CandidateWorkOut:
         confirmation=str(work.confirmation),
         keep=work.keep,
         not_kept_because=None if work.not_kept_because is None else str(work.not_kept_because),
+        not_asked_of=list(work.not_asked_of),
+        asked_again_at=work.asked_again_at,
     )
 
 
@@ -323,6 +325,7 @@ def candidate_card_out(view: CandidateView) -> CandidateCardOut:
         held_artwork_id=view.held_artwork_id,
         date_created=view.date_created,
         medium=view.medium,
+        registry_image=view.registry_image,
     )
 
 

@@ -1912,13 +1912,20 @@ class CandidateWorkOut(BaseModel):
     #: Whether the curator asked to keep the work as they chose it.
     keep: bool = False
     #: Why the search left such a work for review: `doubtful_match`,
-    #: `below_minimum`, `size_unknown`, `not_found`, `not_asked` (no source could
-    #: be reached), `turned_down` (the curator has turned down a scan of it),
+    #: `below_minimum` (the best copy that shows the picture is too small, whatever could
+    #: not be asked), `size_unknown`, `not_found`, `not_asked` (nothing to show, and
+    #: `not_asked_of` could not be asked), `turned_down` (the curator has turned down a scan of it),
     #: `already_held`, `another_picture` (no scan large enough shows the picture the
     #: curator pressed) or `not_compared` (nothing could be compared with it). Null
     #: until a search has settled it, once it is accepted, and on a work never asked
     #: to be kept.
     not_kept_because: str | None = None
+    #: The sources, by provider id, that could not be asked about such a work in its
+    #: last search, where that leaves it unsettled; empty otherwise.
+    not_asked_of: list[str] = Field(default_factory=list)
+    #: When the server searches for it again by itself, and null where it does not: a
+    #: client promises another try only from this.
+    asked_again_at: datetime | None = None
 
 
 class RunTallyOut(BaseModel):
@@ -2226,6 +2233,10 @@ class CandidateCardOut(BaseModel):
     #: scan's own record, the registry's kept answer nor the held work says.
     date_created: str | None = None
     medium: str | None = None
+    #: The picture Wikidata names for the work, by its address on Commons, while its
+    #: answer is kept: what a card shows of a work no scan was found of. No scan, and
+    #: nothing a verdict can accept.
+    registry_image: str | None = None
 
 
 class CandidatePageOut(BaseModel):

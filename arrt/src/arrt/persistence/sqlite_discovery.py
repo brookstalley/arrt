@@ -226,7 +226,14 @@ CREATE TABLE IF NOT EXISTS candidate_works (
     -- were all left for review. A release from before these columns ignores them
     -- and leaves such a work in review, which is where it would have gone.
     keep               INTEGER,
-    not_kept_because   TEXT
+    not_kept_because   TEXT,
+    -- For such a work a museum could not be asked about: which, as a JSON list of
+    -- provider ids, when the server asks again by itself, and how many times it has.
+    -- Nullable so widening reaches older files. A release from before these columns
+    -- ignores them, and asks again as each start does.
+    not_asked_of       TEXT,
+    search_due_at      TEXT,
+    times_asked_again  INTEGER
 );
 
 -- Work-scoped suppression is a lookup by this key on every proposal, and it
@@ -820,6 +827,9 @@ def _candidate_work_row(work: CandidateWork) -> dict[str, Any]:
         "decided_at": to_iso(work.decided_at),
         "keep": int(work.keep),
         "not_kept_because": None if work.not_kept_because is None else str(work.not_kept_because),
+        "not_asked_of": json.dumps(work.not_asked_of) if work.not_asked_of else None,
+        "search_due_at": to_iso(work.search_due_at),
+        "times_asked_again": work.times_asked_again or None,
     }
 
 
@@ -998,6 +1008,9 @@ def _candidate_work(row: Mapping[str, Any]) -> CandidateWork:
         decided_at=from_iso(row["decided_at"]),
         keep=bool(row["keep"]),
         not_kept_because=NotKept(row["not_kept_because"]) if row["not_kept_because"] else None,
+        not_asked_of=tuple(json.loads(row["not_asked_of"])) if row["not_asked_of"] else (),
+        search_due_at=from_iso(row["search_due_at"]),
+        times_asked_again=row["times_asked_again"] or 0,
     )
 
 

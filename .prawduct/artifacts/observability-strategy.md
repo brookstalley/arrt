@@ -238,6 +238,8 @@ between planes.
 > | `commons.not_raster` | the image a Wikidata item names on Commons is not a picture the acquisition path can decode (SVG, PDF, video), naming its type; the work is answered as having none there |
 > | `get.asked` | a Get was asked for, with the run it started (`started_run_id`), the theme its accepted works join (`destination_theme_id`, null for the default), how many works it chose, how many it skipped for each reason, and `keep`, whether it asked for what it finds to be kept on sight |
 > | `keep.settled` | what became of a work somebody pressed *Keep* on: accepted, or waiting in New arrivals with `not_kept_because`. The line to look for when a kept picture did not arrive |
+> | `keep.not_asked` | a kept work's search could not ask every museum and found no copy of the picture: which (`sources`), how often it has been asked again (`times_asked_again`) and when it is next (`asked_again_at`, null when it is not) |
+> | `keep.not_searched_again` | the searches owed to kept works could not be started (`run_id`, `works`), with why; the works stay due and the next pass tries again |
 > | `catalogue.note_set` | a work's private note was set or cleared, by the work's id; the words are never logged |
 > | `source.plugin_facts_refused` | at WARNING: a plugin's facts about a work were not of a kind Arrt can keep, with why; the image is kept without them (`source-plugins.md`) |
 > | `phase_two.verdict_stands` | a resolution finished against a work the curator had already decided; the result is reported, not applied |
@@ -825,7 +827,7 @@ was.
 | `spend.cost_unknown` | WARNING | a paid call was sent and never said what it cost; its spend row is recorded with cost unknown (`spend_id`, `category`, `model_id`, `run_id`) |
 | `feeds.reconciled` | INFO | the periodic reconciliation corrected a feed: `walls`, `republished`, `refused`, `cause`, `startup` (`programming/feeds.py`) |
 | `feed.over_bound` | WARNING | a feed would exceed the contract's `max_bytes` and was not published; the wall keeps its old feed; said once per wall |
-| `scheduler.pass` | INFO | now also once per pass for the job `feeds`, which reconciles at the first pass and every sixth (`RECONCILE_EVERY_PASSES`, thirty minutes); its counts are walls looked at, walls rewritten and works refused |
+| `scheduler.pass` | INFO | now also once per pass for the job `keeps`, which searches again for the kept works that are due, at most five a pass (`ASKED_AGAIN_PER_PASS`), and for the job `feeds`, which reconciles at the first pass and every sixth (`RECONCILE_EVERY_PASSES`, thirty minutes); its counts are walls looked at, walls rewritten and works refused |
 | `client.request_refused`, `client.token_issued` | WARNING, INFO | gain the `event` field they lacked (`programming/access.py`) |
 
 Ask's reply line (`arrt.ask`, § Signals) gains `unanswered=`: the model calls that

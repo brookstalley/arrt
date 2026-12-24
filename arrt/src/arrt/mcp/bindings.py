@@ -3163,6 +3163,10 @@ def _work_summary(work: CandidateWork) -> dict[str, Any]:
             if work.keep
             else {}
         ),
+        # Of such a work, the sources that could not be asked and when Arrt asks
+        # again by itself: absent where every one was, which is nearly always.
+        **({"not_asked_of": list(work.not_asked_of)} if work.not_asked_of else {}),
+        **({"asked_again_at": work.asked_again_at.isoformat()} if work.asked_again_at is not None else {}),
     }
 
 

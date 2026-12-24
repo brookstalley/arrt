@@ -86,7 +86,7 @@ from arrt.library.services.registry_works import RegistryWorkService
 from arrt.library.services.related import RelatedService
 from arrt.library.services.review import ReviewService
 from arrt.library.services.runner import DiscoveryRunner, DiscoverySettings
-from arrt.library.services.scheduler import PassResult, Scheduler, WatchJob
+from arrt.library.services.scheduler import KeepsJob, PassResult, Scheduler, WatchJob
 from arrt.library.services.settings import LABEL_UNITS, TIME_ZONE, Limits, SettingsService
 from arrt.library.services.sightings import SightingService
 from arrt.library.services.small_copies import KeptSmallPictures
@@ -468,6 +468,8 @@ class Services:
             catalogue_service,
             quality_profile,
             precedence=None if pool is None else pool.precedence,
+            # `registry_works` is assigned below, before anything is searched for.
+            named_picture=lambda qid: None if (kept := registry_works.kept(qid)) is None else kept.image,
             now=now,
             mint_id=mint_id,
         )
@@ -754,6 +756,7 @@ class Services:
                         settings,
                         estimate=lambda: discovery_settings.phase1_estimate_usd,
                     ),
+                    KeepsJob(discovery_service, runner_service),
                     FeedsJob(display_service),
                 ]
             ),

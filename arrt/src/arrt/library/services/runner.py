@@ -36,7 +36,7 @@ that the figure a curator authorised is one the run cannot freely exceed.
 import logging
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
@@ -59,7 +59,7 @@ from arrt.library.discovery.engine import (
     WorkListRequest,
 )
 from arrt.library.discovery.images import FoundImage, ImageQuery, ImageSearchFailure
-from arrt.library.discovery.phase_two import JudgedImage, PhaseTwoEngine
+from arrt.library.discovery.phase_two import FoundTooSmall, JudgedImage, PhaseTwoEngine
 from arrt.library.discovery.pool import NoSourceCanAnswer, SourcesNotAsked
 from arrt.library.discovery.supplement import CollectionSupplement
 from arrt.library.discovery_settings import DiscoverySettings
@@ -72,7 +72,7 @@ from arrt.library.services.previews import PreviewCache
 from arrt.library.services.sightings import SightingService, page_host
 from arrt.library.services.spend import SpendService, SpendTotal
 from arrt.library.services.spending import CostTier, cost_tier
-from arrt.library.services.witness import PictureWitness, Pressed
+from arrt.library.services.witness import PictureWitness
 from arrt.library.sources.loading import one_pass
 from arrt.library.sources.names import museum_name
 from arrt.logs import run_context, scrub
@@ -83,6 +83,7 @@ from arrt.persistence.discovery_records import (
     ResolutionStatus,
     RunKind,
     RunStatus,
+    UnresolvedReason,
     WorkProvenance,
 )
 from arrt.persistence.records import RecordFacts
@@ -170,6 +171,17 @@ class WorkOutcome(StrEnum):
     UNRESOLVED = "unresolved"
     UNREACHABLE = "unreachable"
     VERDICT_STOOD = "verdict_stood"
+
+
+@dataclass(frozen=True, slots=True)
+class _Seen:
+    """One judged instance, with what was made of its picture."""
+
+    entry: JudgedImage
+    #: Where its preview is kept, or None where there is none.
+    kept_at: str | None
+    #: As `CandidateImage.shows_picture`.
+    shows: bool | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -718,7 +730,9 @@ class DiscoveryRunner:
         """Stop a run from wherever it is. Money already spent stays recorded."""
         return self._transition(self._discovery.cancel_run, run_id, event="run.cancelled")
 
-    def resolve_images(self, *, candidate_work_ids: Sequence[str], initiated_by: InitiatedBy) -> DiscoveryRun:
+    def resolve_images(
+        self, *, candidate_work_ids: Sequence[str], initiated_by: InitiatedBy, by_itself: bool = False
+    ) -> DiscoveryRun:
         """Look again for images of works whose instances the curator turned down.
 
         Returns a handle at once and re-searches behind it, exactly as `start`
@@ -732,6 +746,10 @@ class DiscoveryRunner:
         the run's work list is real and was worth producing whatever happens
         next; a re-search has nothing else in it, so the same tolerance would
         mint a row that nothing will ever pick up and report it as under way.
+
+        `by_itself` is for a search the server makes for a work somebody asked to keep
+        with nobody asking now, which it does a few times and no more
+        (`DiscoveryService.keep_searched_again`).
         """
         images = self._images
         if images is None:
@@ -744,6 +762,7 @@ class DiscoveryRunner:
             initiated_by=initiated_by,
             price=self._settings.phase2_estimate_usd,
         )
+        self._discovery.keep_searched_again(candidate_work_ids, by_itself=by_itself)
         # Registered before the work is handed off, so a `status` arriving in
         # the gap between the handle being returned and the worker starting
         # still sees a run in flight and holds for it.
@@ -837,10 +856,15 @@ class DiscoveryRunner:
         """
         if self._images is None:
             return ()
-        return [
-            self.resolve_images(candidate_work_ids=work_ids, initiated_by=self._discovery.get_run(run_id).initiated_by)
-            for run_id, work_ids in self._discovery.kept_works_unsettled().items()
-        ]
+        return [self.search_again(run_id, work_ids) for run_id, work_ids in self._discovery.kept_works_unsettled().items()]
+
+    def search_again(self, run_id: str, candidate_work_ids: Sequence[str]) -> DiscoveryRun:
+        """Search by itself for kept works of the Get `run_id`, in the name of whoever pressed Keep."""
+        return self.resolve_images(
+            candidate_work_ids=candidate_work_ids,
+            initiated_by=self._discovery.get_run(run_id).initiated_by,
+            by_itself=True,
+        )
 
     # -- phase 1 --------------------------------------------------------------
 
@@ -1380,20 +1404,47 @@ class DiscoveryRunner:
                     "work_title": work.proposed_title,
                 },
             )
-            self._discovery.keep_not_asked(work.id)
-            return WorkOutcome.UNREACHABLE
+            return self._kept_waiting(work, exc, previews)
         if self._sightings is not None:
             # Recorded from an attempt that answered, whatever it found. Phase 2
             # raises for one that could not be asked, and that attempt's pages go
             # with it; a later search of the work records them.
             self._sightings.record(work.wikidata_qid, resolution.pages, work_title=work.proposed_title)
-        pressed = self._witness.of(work.wikidata_qid) if self._witness is not None and resolution.instances else None
-        for entry in resolution.instances:
-            self._record_instance(work, entry, previews, pressed)
-        # The refusals travel on because they cannot be recovered from the store:
-        # a result the search discarded never became a row, so which gate turned
-        # it away is knowable only here, at the attempt that made the judgement.
-        outcome = self._discovery.record_resolution(work.id, refusals=resolution.refusals)
+        self._record(work, self._compared(work, resolution.instances, previews))
+        return self._settle_work(work, refusals=resolution.refusals)
+
+    def _kept_waiting(self, work: CandidateWork, failure: ImageSearchFailure, previews: PreviewCache) -> WorkOutcome:
+        """What is recorded and told of a work some source could not be asked about, where somebody asked to keep it.
+
+        **Where the others hold a copy of the picture that is only too small, that settles
+        it**: the person is shown that copy and may take it, and a work waiting with a scan
+        to judge is theirs, so nothing searches for it again by itself. Of any other small
+        scan nothing is recorded, nor of a work nobody asked to keep: its next search finds
+        them again.
+        """
+        # Read again: a Keep pressed while this search ran is on the row and not on `work`.
+        if isinstance(failure, FoundTooSmall) and self._discovery.get_candidate_work(work.id).keep:
+            seen = self._compared(work, failure.instances, previews)
+            if any(
+                self._discovery.shows_what_was_pressed(work, url=one.entry.found.url, shows_picture=one.shows) for one in seen
+            ):
+                self._record(work, seen)
+                return self._settle_work(work)
+        self._discovery.keep_not_asked(
+            work.id,
+            sources=failure.sources if isinstance(failure, SourcesNotAsked) else (),
+            retry_after=failure.retry_after,
+        )
+        return WorkOutcome.UNREACHABLE
+
+    def _settle_work(self, work: CandidateWork, *, refusals: frozenset[UnresolvedReason] = frozenset()) -> WorkOutcome:
+        """Record what became of a work whose scans are on record.
+
+        The refusals travel on because they cannot be recovered from the store:
+        a result the search discarded never became a row, so which gate turned
+        it away is knowable only at the attempt that made the judgement.
+        """
+        outcome = self._discovery.record_resolution(work.id, refusals=refusals)
         if not outcome.applied:
             log.info(
                 "a resolution finished against a work the curator had already decided; reporting, not applying",
@@ -1402,38 +1453,48 @@ class DiscoveryRunner:
             return WorkOutcome.VERDICT_STOOD
         return WorkOutcome.RESOLVED if outcome.resolution_status is ResolutionStatus.RESOLVED else WorkOutcome.UNRESOLVED
 
-    def _record_instance(self, work: CandidateWork, entry: JudgedImage, previews: PreviewCache, pressed: Pressed | None) -> None:
-        """Write down one judged instance, keeping its picture on the way in and comparing it with the one `pressed`.
+    def _compared(self, work: CandidateWork, entries: Sequence[JudgedImage], previews: PreviewCache) -> list[_Seen]:
+        """Every instance judged to be this work, its picture kept and compared with the one the work's page showed.
 
         The picture store answers from what it keeps, fetching the preview only
         on a miss, before the row is written, so the path is recorded
         with it rather than by a second update — a row written first and patched
         after is a row that is briefly wrong, and on a crash permanently so.
         """
-        found = entry.found
-        kept_at = previews.store(found.provider, found.url, found.preview_url) if found.preview_url else None
-        shows = None
-        if self._witness is not None and pressed is not None:
-            shows = self._witness.compare(pressed, scan=found.url, stored=kept_at).shows
-        self._discovery.record_image(
-            candidate_work_id=work.id,
-            url=found.url,
-            provider=found.provider,
-            source_class=found.source_class,
-            acquisition_method=found.acquisition_method,
-            confidence=entry.confidence,
-            preview_url=found.preview_url,
-            preview_path=kept_at,
-            shows_picture=shows,
-            estimated_width=found.estimated_width,
-            estimated_height=found.estimated_height,
-            rights_status=found.rights_status,
-            quality_score=entry.quality_score,
-            selection_rationale=entry.rationale,
-            # A finder that gave none was still asked, which is what an empty
-            # record says and a missing one does not (`CandidateImage.facts`).
-            facts=found.facts if found.facts is not None else RecordFacts(),
-        )
+        pressed = self._witness.of(work.wikidata_qid) if self._witness is not None and entries else None
+        seen = []
+        for entry in entries:
+            found = entry.found
+            kept_at = previews.store(found.provider, found.url, found.preview_url) if found.preview_url else None
+            shows = None
+            if self._witness is not None and pressed is not None:
+                shows = self._witness.compare(pressed, scan=found.url, stored=kept_at).shows
+            seen.append(_Seen(entry, kept_at=kept_at, shows=shows))
+        return seen
+
+    def _record(self, work: CandidateWork, seen: Iterable[_Seen]) -> None:
+        """Write down each instance as it was judged and compared."""
+        for one in seen:
+            found = one.entry.found
+            self._discovery.record_image(
+                candidate_work_id=work.id,
+                url=found.url,
+                provider=found.provider,
+                source_class=found.source_class,
+                acquisition_method=found.acquisition_method,
+                confidence=one.entry.confidence,
+                preview_url=found.preview_url,
+                preview_path=one.kept_at,
+                shows_picture=one.shows,
+                estimated_width=found.estimated_width,
+                estimated_height=found.estimated_height,
+                rights_status=found.rights_status,
+                quality_score=one.entry.quality_score,
+                selection_rationale=one.entry.rationale,
+                # A finder that gave none was still asked, which is what an empty
+                # record says and a missing one does not (`CandidateImage.facts`).
+                facts=found.facts if found.facts is not None else RecordFacts(),
+            )
 
     def _close_phase_two(
         self,

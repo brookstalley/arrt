@@ -927,9 +927,11 @@ ART_DISCOVERY: Final = ToolRecord(
                 (
                     "Use keep when the curator has said they want these works: it is their decision, given early. A work "
                     "it could not be sure of waits in New arrivals, and action='status' says why in its "
-                    "`not_kept_because`: doubtful_match, below_minimum, size_unknown, not_found, not_asked (no source "
-                    "could be reached), turned_down, already_held, another_picture (no scan large enough shows the picture "
-                    "Wikidata names for the work) or not_compared. Works carry `keep` and "
+                    "`not_kept_because`: doubtful_match, below_minimum (the best copy of the picture is too small), "
+                    "size_unknown, not_found, not_asked (nothing found, and the sources in `not_asked_of` could not be "
+                    "asked), turned_down, already_held, another_picture (no scan shows the picture Wikidata names for the "
+                    "work) or not_compared. Where Arrt asks those sources again by itself, `asked_again_at` says when, and "
+                    "you need not. Works carry `keep` and "
                     "`not_kept_because` only when the work was asked to be kept. With keep, a skip reason "
                     "of `kept` means the work was waiting in New arrivals and is accepted now."
                 ),
