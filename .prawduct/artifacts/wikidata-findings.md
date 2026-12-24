@@ -914,6 +914,14 @@ Measured for `build-plan-art-first.md` Chunk 14, one query at a time.
 - **Choose first, then describe.** Ranking and capping in an inner `SELECT`, with
   every other property `OPTIONAL` outside it, answers in about a second where the
   same properties joined inside took 34 to 60 s or a 500.
+- **Movements a new library can begin with.** Asked one at a time, the fifty best
+  known works of sixteen of them each held 42 to 50 pictures made to hang that can
+  be seen, in 1 to 16 s: Impressionism, Post-Impressionism, ukiyo-e, High
+  Renaissance, Dutch Golden Age painting, Romanticism, Symbolism, Expressionism,
+  Baroque, the Pre-Raphaelites, Rococo, Northern Renaissance, the Hudson River
+  School, realism, Rinpa and Persian miniature. Mexican muralism had 16, Mughal
+  painting 16, Pictorialism 8, and the items for photography and for Chinese
+  painting next to none.
 - **What `/beyond` offers, before and after**, run on both trees through the
   service with nothing held (pictures + sculpture and buildings):
 

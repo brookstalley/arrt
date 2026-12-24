@@ -20,6 +20,11 @@ and each time it is read, so a work accepted at noon is not still offered at one
 is among them where the household has or loves its artist, and otherwise only on a
 day that would show fewer than `SHOWN`.
 
+**A library with nothing in it is offered somewhere to begin**: well known pictures
+of a few movements, others each day (`_BEGINNINGS`). They were chosen by the date
+and by nothing the household did, and that is the reason each gives. Such an
+edition gives way as soon as there is something to go on.
+
 **What it costs the registry.** At most a dozen artists and topics a day, one at
 a time, and one asked about within the week answers from what was kept.
 """
@@ -27,7 +32,7 @@ a time, and one asked about within the week answers from what was kept.
 import logging
 import threading
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from functools import partial
 from typing import Final
@@ -75,6 +80,30 @@ _LOVED_A_DAY: Final[int] = 4
 _ARTISTS_A_DAY: Final[int] = 5
 _TOPICS_A_DAY: Final[int] = 3
 
+#: Where a library with nothing in it might begin: movements whose best known works
+#: are mostly pictures made to hang, by many hands and from several countries, by
+#: their Wikidata items. The works are whatever the registry lists in them. Measured
+#: 2026-12-24: 42 to 50 pictures that can be seen in each (`wikidata-findings.md`).
+_BEGINNINGS: Final[tuple[str, ...]] = (
+    "Q40415",  # Impressionism
+    "Q166713",  # Post-Impressionism
+    "Q185905",  # ukiyo-e
+    "Q1474884",  # High Renaissance
+    "Q2352880",  # Dutch Golden Age painting
+    "Q37068",  # Romanticism
+    "Q164800",  # Symbolism
+    "Q80113",  # Expressionism
+    "Q37853",  # Baroque
+    "Q184814",  # the Pre-Raphaelites
+    "Q122960",  # Rococo
+    "Q610877",  # Northern Renaissance
+    "Q943853",  # Hudson River School
+    "Q10857409",  # realism
+    "Q3179819",  # Rinpa
+    "Q678664",  # Persian miniature
+)
+_BEGINNINGS_A_DAY: Final[int] = 4
+
 #: How far back an edition looks for what was shown, and how long one is kept.
 _LOOKED_BACK: Final[int] = 21
 _EDITIONS_KEPT_FOR: Final[timedelta] = timedelta(days=_LOOKED_BACK + 2)
@@ -98,6 +127,8 @@ class Edition:
     #: False when there were too few because the registry could not answer for
     #: some of them: shown while it is all there is, and gathered again.
     whole: bool = True
+    #: True where there was nothing to go on and these are somewhere to begin.
+    beginning: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +183,8 @@ class FindsService:
         )
         #: Why the last pass left a day with nothing. In memory: a new process passes at once.
         self._why: NoOffers | None = None
+        #: Whether the last pass left a day with only somewhere to begin.
+        self._beginning = False
         self._wake = threading.Event()
         self._stopping = threading.Event()
 
@@ -187,9 +220,13 @@ class FindsService:
         today = self._day()
         done: list[tuple[date, int]] = []
         why: NoOffers | None = None
+        beginning = False
         for day in (today, today + timedelta(days=1)):
             edition = self._editions.get(day.isoformat())
-            if self._stopping.is_set() or (edition is not None and edition.whole):
+            if self._stopping.is_set():
+                continue
+            if edition is not None and edition.whole and not (edition.beginning and self._questions(day)):
+                beginning = beginning or edition.beginning
                 continue
             found = self._gather_for(day)
             if isinstance(found, NoOffers):
@@ -197,9 +234,10 @@ class FindsService:
             elif not self._stopping.is_set():
                 self._editions.put(day.isoformat(), found)
                 done.append((day, len(found.works)))
+                beginning = beginning or found.beginning
                 if not found.whole:
                     why = why or NoOffers.REGISTRY_UNAVAILABLE
-        self._why = why
+        self._why, self._beginning = why, beginning
         # At INFO on every pass, including one that found both days gathered: a
         # periodic job that logs only when it acts cannot be told from one that died.
         log.info(
@@ -213,7 +251,13 @@ class FindsService:
         return Gathering(gathered=tuple(done), reason=why)
 
     def _gather_for(self, day: date) -> Edition | NoOffers:
-        questions = self._questions(day)
+        found = self._edition(self._questions(day), day)
+        if found is not NoOffers.NOTHING_TO_GO_ON or self._store.accepted_artwork_ids():
+            return found
+        begun = self._edition(self._beginnings(day), day)
+        return begun if isinstance(begun, NoOffers) else replace(begun, beginning=True)
+
+    def _edition(self, questions: Sequence[_Question], day: date) -> Edition | NoOffers:
         if not questions:
             return NoOffers.NOTHING_TO_GO_ON
         standing, shown = Standing(self._store, self._undertakings), self._shown_before(day)
@@ -283,6 +327,13 @@ class FindsService:
             ),
         ]
 
+    def _beginnings(self, day: date) -> list[_Question]:
+        """A few of the movements a library might begin with, chosen by the day, which is all the reason there is."""
+        return [
+            partial(self._in, qid, Reason(ReasonKind.CHOSEN))
+            for qid in shuffled(_BEGINNINGS, seed=f"{day} beginnings")[:_BEGINNINGS_A_DAY]
+        ]
+
     def _loved(self, affinity: Affinity) -> Sequence[OfferedWork]:
         """Works by, or in, something the household said it loves; none where its word names nothing certain."""
         reason = Reason(ReasonKind.TASTE, affinity.value)
@@ -316,8 +367,8 @@ class FindsService:
     # -- the loop's side -------------------------------------------------------
 
     def topics_swept(self) -> None:
-        """Hear that the library's works were matched and given topics: a day with nothing has something to go on now."""
-        if self._why is not None:
+        """Hear that the library's works were matched and given topics: a day with nothing may have something to go on now."""
+        if self._why is not None or self._beginning:
             self._wake.set()
 
     def stop(self) -> None:

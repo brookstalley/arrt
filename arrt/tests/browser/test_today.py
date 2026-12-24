@@ -21,7 +21,7 @@ pytest.importorskip(
 
 import itertools
 
-from payloads import a_beyond_answer, a_day, a_finds_answer, a_run, a_theme, an_artist, an_offered_work
+from payloads import a_day, a_finds_answer, a_run, a_theme, an_artist, an_offered_work
 from pictures import a_jpeg, a_pictured_work, serve_pictures
 from playwright.sync_api import expect
 
@@ -536,11 +536,9 @@ def test_the_way_to_a_second_gives_way_to_pictures(ui):
 
 
 def test_an_empty_collection_is_told_what_arrt_is_and_shown_pictures(ui):
-    ui.serve(
-        "**/api/registry/works/*/beyond",
-        a_beyond_answer(an_offered_work("Q1", title="Irises"), an_offered_work("Q2", title="The Sower")),
-    )
-    open_today(ui, a_day())
+    chosen = [{"kind": "chosen", "value": None}]
+    offered = [an_offered_work(qid, title=title, reasons=chosen) for qid, title in (("Q1", "Irises"), ("Q2", "The Sower"))]
+    open_today(ui, a_day(), a_finds_answer(*offered))
 
     welcome = ui.page.locator("#view > .room")
     expect(welcome).to_contain_text("hangs them on the walls of your home", use_inner_text=True)
@@ -549,22 +547,28 @@ def test_an_empty_collection_is_told_what_arrt_is_and_shown_pictures(ui):
     begin = section(ui, "Or start with one of these")
     expect(begin.locator(".hang-title")).to_have_text(["Irises", "The Sower"], use_inner_text=True)
     expect(begin.get_by_role("button", name=re.compile("^Keep"))).to_have_count(2)
-
-
-def test_the_museums_own_finds_are_an_empty_collection_s_first_choice(ui):
-    open_today(ui, a_day(), a_finds_answer(an_offered_work("Q9", title="Wheatfield")))
-
-    expect(section(ui, "Or start with one of these").locator(".hang-title")).to_have_text(["Wheatfield"], use_inner_text=True)
+    # The server chooses them: the page names no work of its own to ask about.
     assert not ui.requests_matching("/beyond")
 
 
-@pytest.mark.parametrize("answer", [a_beyond_answer(state="unavailable", reason="not_configured"), (500, {"error": "no"})])
+def test_an_empty_collection_s_pictures_arrive_by_themselves_once_gathered(ui):
+    """A new server is still gathering its first when the page it opens on is first seen."""
+    ui.page.clock.install()
+    open_today(ui, a_day(), [a_finds_answer(state="gathering"), a_finds_answer(an_offered_work("Q1", title="Irises"))])
+    expect(ui.page.get_by_role("link", name="Find a first picture")).to_be_visible()
+    expect(headings(ui)).to_have_count(0)
+
+    ui.page.clock.run_for(20_000)
+
+    expect(section(ui, "Or start with one of these").locator(".hang-title")).to_have_text(["Irises"], use_inner_text=True)
+
+
+@pytest.mark.parametrize("answer", [a_finds_answer(state="unavailable", reason="not_configured"), (500, {"error": "no"})])
 def test_an_empty_collection_with_no_pictures_to_show_is_still_a_page(ui, answer):
     failures = []
     ui.page.on("pageerror", lambda error: failures.append(str(error)))
-    ui.serve("**/api/registry/works/*/beyond", answer)
-    with ui.page.expect_response("**/api/registry/works/*/beyond"):
-        open_today(ui, a_day(waiting=1))
+    with ui.page.expect_response("**/api/today/finds"):
+        open_today(ui, a_day(waiting=1), answer)
 
     expect(ui.page.get_by_role("link", name="Find a first picture")).to_be_visible()
     expect(ui.page.locator("#view .today-waiting")).to_be_visible()
