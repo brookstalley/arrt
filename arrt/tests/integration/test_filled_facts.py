@@ -11,11 +11,12 @@ from dataclasses import replace
 
 import httpx
 import pytest
-from fakes import FakeCommons, FakeEncyclopedia, FakeFinder, FakeRegistry, a_roster, an_image
+from fakes import FakeCommons, FakeEncyclopedia, FakeFinder, FakePictures, FakeRegistry, a_painting, a_roster, an_image, as_jpeg
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from arrt.library.registry import (
+    CommonsFile,
     ItemId,
     RegistryCreator,
     RegistryPerson,
@@ -33,12 +34,21 @@ VARO = RegistryCreator(qid=ItemId("Q242128"), name=RegistryText("Remedios Varo")
 BIRDS, SCIENCE = ItemId("Q1003"), ItemId("Q1004")
 CREDIT = TextCredit(source="The Museum", url="https://museum.example/birds", licence="CC0")
 
+#: What both works look like, on their pages and in every scan of them: a Keep takes only
+#: a scan that shows the picture that was pressed.
+THE_PICTURE = as_jpeg(a_painting())
+
+
+def the_file(qid: str) -> CommonsFile:
+    """The picture Wikidata names for a work, which its page shows."""
+    return CommonsFile(f"https://commons.wikimedia.org/wiki/Special:FilePath/{qid}.jpg")
+
 
 @pytest.fixture
 def registry() -> FakeRegistry:
     return FakeRegistry(
         works={
-            qid: RegistryWork(qid=qid, title=RegistryText(title), sitelinks=10, creators=(VARO,))
+            qid: RegistryWork(qid=qid, title=RegistryText(title), sitelinks=10, image=the_file(qid), creators=(VARO,))
             for qid, title in ((BIRDS, "Creation of the Birds"), (SCIENCE, "Useless Science"))
         },
         work_facts={
@@ -80,7 +90,8 @@ def museum() -> FakeFinder:
                 ),
             ),
             "Useless Science": (an_image("Useless Science", artist="Remedios Varo"),),
-        }
+        },
+        preview_bytes=THE_PICTURE,
     )
 
 
@@ -106,6 +117,7 @@ def bind(
             discovery_settings=settings.discovery_settings,
             sources=a_roster(*finders),
             registry=registry,
+            small_pictures=FakePictures({the_file(qid): THE_PICTURE for qid in (BIRDS, SCIENCE)}),
             encyclopedia=FakeEncyclopedia(
                 {
                     "Useless Science": ArticleOpening(
@@ -221,7 +233,7 @@ class TestTheBestScanWasOnCommons:
         whole, _ = museum.holdings["Creation of the Birds"]
         museum.holdings["Creation of the Birds"] = (replace(whole, url=CREDIT.url, estimated_width=1200, estimated_height=1500),)
         ours = an_image("Creation of the Birds", artist="Remedios Varo", provider="commons", url=self.SCAN)
-        return [museum, FakeCommons(holdings={"Creation of the Birds": (ours,)})]
+        return [museum, FakeCommons(holdings={"Creation of the Birds": (ours,)}, preview_bytes=THE_PICTURE)]
 
     SCAN = "https://commons.wikimedia.org/wiki/File:Birds.jpg"
 

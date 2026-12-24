@@ -24,21 +24,20 @@ the library holds is not asked about: its page goes to the library's own, and
 should not wait on Commons first.
 
 **The work's size is checked for plausibility before the page shows it**
-(`plausible_size`), as the owner ruled for anything that reads a size from the
-registry (`procurement-corpus.md` § Gaps, 4): Wikidata holds sizes swapped,
-wrong and mis-scaled. A size that fails is unknown, not shown with a doubt.
+(`registry/sizes.py`), against its picture: one that fails is unknown, not shown
+with a doubt.
 Its year is checked where the client reads it (`wikidata.plausible_year`), so
 the work arrives here with an implausible year already unknown.
 """
 
 import logging
-import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import Final, Protocol
+from typing import Protocol
 
 from arrt.library.registry import CommonsFile, Registry, RegistryImageSize, RegistryUnavailable, RegistryWork
+from arrt.library.registry.sizes import believed_size
 from arrt.library.services.artists import REGISTRY_KEPT_FOR, WantedItems, artist_ids_by_qid
 from arrt.library.services.discovery import AskedFor
 from arrt.library.services.quality import Fit, QualityProfile
@@ -47,23 +46,6 @@ from arrt.persistence.catalogue import CatalogueStore
 from arrt.persistence.kept import JsonCodec, Kept, KeptAnswers
 
 log = logging.getLogger(__name__)
-
-#: How far a work's shape (height over width) may differ from its picture's
-#: before the size is doubted, as a factor either way. Measured 2026-10-05: 14
-#: well-recorded works, a photograph with its frame among them, were within
-#: 1.034; the corpus's two known-bad sizes were 2.27 (*Whaam!*, row 33) and about
-#: 100 (*Tête Dada*, row 12) off. A picture that is a detail or an installation
-#: view fails too, which costs a true size its showing, not a wrong one.
-SHAPE_TOLERANCE: Final[float] = 1.25
-
-#: The sides a work can have, in centimetres: a miniature's half centimetre to a
-#: panorama's 120 m (the Racławice Panorama is 114 m long).
-SMALLEST_CM: Final[float] = 0.5
-LARGEST_CM: Final[float] = 12_000.0
-
-#: How much longer than wide a work can be, either way. A Chinese handscroll
-#: runs to about 21 : 1; *Tête Dada* as Wikidata records it is 210 : 1.
-MOST_ELONGATED: Final[float] = 50.0
 
 
 class RegistryWorkState(StrEnum):
@@ -142,17 +124,7 @@ class RegistryWorkService:
             return found
         ours = artist_ids_by_qid(self._store)
         size = None if known.image is None or found.held else self._size(known.image, registry)
-        height_cm, width_cm = plausible_size(known.height_cm, known.width_cm, size)
-        if (height_cm, width_cm) != (known.height_cm, known.width_cm):
-            log.info(
-                "an implausible size from Wikidata is treated as unknown",
-                extra={
-                    "event": "registry.size_implausible",
-                    "qid": qid,
-                    "height_cm": known.height_cm,
-                    "width_cm": known.width_cm,
-                },
-            )
+        height_cm, width_cm = believed_size(qid, known.height_cm, known.width_cm, size)
         return replace(
             found,
             artists={creator.qid: ours[creator.qid] for creator in known.creators if creator.qid in ours},
@@ -229,29 +201,3 @@ class RegistryWorkService:
             return None
         self._kept.put(qid, known)
         return known
-
-
-def plausible_size(
-    height_cm: float | None, width_cm: float | None, picture: RegistryImageSize | None
-) -> tuple[float | None, float | None]:
-    """A registry's size for a work, or `(None, None)` when it is not believable.
-
-    Each side must be one a work can have (`SMALLEST_CM`, `LARGEST_CM`); with both,
-    the work no more elongated than any is (`MOST_ELONGATED`), and, where its
-    picture's size is known, its shape that picture's within `SHAPE_TOLERANCE`.
-    Swapped sides fail the last, and a side entered in the wrong unit fails one
-    of the first two. Doubt about either side withdraws both, since a height
-    beside a mis-scaled width would be read as the pair it was entered as.
-    """
-    sides = [side for side in (height_cm, width_cm) if side is not None]
-    if any(not SMALLEST_CM <= side <= LARGEST_CM for side in sides):
-        return None, None
-    if height_cm is None or width_cm is None:
-        return height_cm, width_cm
-    if max(height_cm, width_cm) / min(height_cm, width_cm) > MOST_ELONGATED:
-        return None, None
-    if picture is not None:
-        disagreement = abs(math.log((height_cm / width_cm) / (picture.height / picture.width)))
-        if disagreement > math.log(SHAPE_TOLERANCE):
-            return None, None
-    return height_cm, width_cm

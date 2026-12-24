@@ -479,20 +479,6 @@ def test_the_entry_point_asks_for_labels_to_be_filled_in_and_gives_the_job_an_en
     assert encyclopedia._http.headers["User-Agent"] == "arrt tests (+https://example.org)"
 
 
-def test_the_entry_point_asks_for_the_scans_already_kept_to_be_looked_over(tmp_path, monkeypatch):
-    """Without that one argument nothing kept before scans were compared is ever asked about, and every other test passes."""
-    art_root = tmp_path / "art"
-    art_root.mkdir()
-    _stub_settings(monkeypatch, art_root)
-    built: dict = {}
-    monkeypatch.setattr(entry_point, "create_app", lambda _services, **kwargs: built.update(kwargs))
-    monkeypatch.setattr(entry_point.uvicorn, "run", lambda app, **kwargs: None)
-
-    entry_point.main()
-
-    assert built["look_over_scans"] is True
-
-
 def test_the_entry_point_asks_for_todays_finds(tmp_path, monkeypatch):
     """`create_app` gathers finds only when asked, and this entry point is the one that asks.
 

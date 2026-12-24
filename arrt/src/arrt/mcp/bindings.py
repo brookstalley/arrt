@@ -2431,7 +2431,6 @@ def _today(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
             else {"years": anniversary.years, "works": [card(work_id) for work_id in anniversary.work_ids]}
         ),
         waiting=today.waiting,
-        scans_to_check=[{"artwork_id": each.artwork_id, "title": each.title} for each in today.scans_to_check],
     )
 
 

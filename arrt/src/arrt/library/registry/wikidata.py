@@ -947,13 +947,14 @@ class WikidataRegistry:
         # Each statement of a date or a material is a row of its own, beside one
         # row (or a few) for what the work has one of: a date and its bounds are
         # read together, which a join of everything would lose.
-        rows = self._select(f"""SELECT ?links ?article ?height ?width ?bornYear ?diedYear
+        rows = self._select(f"""SELECT ?links ?article ?height ?width ?image ?bornYear ?diedYear
                    ?dated ?time ?precision ?certainty ?from ?fromPrecision ?to ?toPrecision
                    ?material ?materialLabel ?support WHERE {{
               {{ VALUES ?work {{ wd:{item} }}
                  ?work wikibase:sitelinks ?links .
                  OPTIONAL {{ SELECT {_LIVES} WHERE {{ {_makers_lived(f"wd:{item}")} }} }}
                  OPTIONAL {{ ?page schema:about ?work ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?article . }}
+                 OPTIONAL {{ ?work wdt:P18 ?image }}
                  {_measured("P2048", "height")}
                  {_measured("P2049", "width")} }}
               UNION
@@ -973,6 +974,7 @@ class WikidataRegistry:
         if not known:
             return None
         articles = {_value(row, "article") for row in known if "article" in row}
+        images = {_commons_file(_value(row, "image")) for row in known if "image" in row}
         year, year_to, circa = _made(item, rows, _integer(known[0], "bornYear"), _integer(known[0], "diedYear"))
         materials, supports = _made_of(rows)
         return RegistryWorkFacts(
@@ -983,6 +985,7 @@ class WikidataRegistry:
             supports=supports,
             height_cm=_centimetres(known, "height"),
             width_cm=_centimetres(known, "width"),
+            image=min((image for image in images if image is not None and _shows(image, None)), default=None),
             article=RegistryText(articles.pop()) if len(articles) == 1 else None,
         )
 

@@ -15,8 +15,9 @@ import pytest
 from fakes import a_detail, a_painting, as_jpeg
 from PIL import Image, ImageEnhance, ImageOps
 
+from arrt.library.registry.sizes import plausible_size
 from arrt.library.services import likeness
-from arrt.library.services.likeness import Pictured, glance, pictured, shows
+from arrt.library.services.likeness import Compared, Glance, Pictured, Why, compare, glance, pictured
 
 TABLE = json.loads((Path(__file__).parent.parent / "fixtures" / "scan_likeness.json").read_text())
 PAIRS = [dict(zip(TABLE["pair_columns"], row, strict=True)) for row in TABLE["pairs"]]
@@ -36,8 +37,11 @@ class TestTheTableTheRuleWasSetOn:
         """What is measured depends on these, so one changed makes the table another rule's: measure it again."""
         assert TABLE["measured_with"] == {
             "side": likeness._SIDE,
+            "finest": likeness._FINEST,
+            "coarsest": likeness._COARSEST,
             "border": likeness.BORDER,
             "trim": likeness.TRIM,
+            "coarse": list(likeness._COARSE),
             "coarse_px": likeness._COARSE_PX,
             "starts": likeness._STARTS,
             "worth_registering": likeness._WORTH_REGISTERING,
@@ -71,8 +75,17 @@ class TestTheTableTheRuleWasSetOn:
 
         assert [size["work"] for size in flat if out_of_shape(size)] == ["Whaam!"]
 
+    def test_no_work_in_it_has_a_size_that_could_not_be_one(self):
+        """So believing a size only where it can be right leaves every pair of the table judged as it was."""
+        assert [size["work"] for size in SIZES if None in plausible_size(size["height_cm"], size["width_cm"], None)] == []
+
 
 # -- drawings -----------------------------------------------------------------------------
+
+
+def shows(scan: Glance, work: Pictured) -> bool | None:
+    return compare(scan, work).shows
+
 
 PAINTING = a_painting(width=900, height=700)
 DARKENED = PAINTING.point([round(255 * (level / 255) ** 4) for level in range(256)] * 3)
@@ -177,9 +190,6 @@ def test_something_else_does_not(scan):
 
 
 class TestWhatCannotBeComparedIsNoMatch:
-    def test_a_scan_nobody_could_read(self):
-        assert shows(None, the_work()) is None
-
     def test_a_work_with_no_picture_to_compare_with(self):
         assert shows(glance(as_jpeg(PAINTING)), pictured(None, height_cm=None, width_cm=None, in_the_round=False)) is None
 
@@ -196,6 +206,20 @@ class TestTheRecordedSizeIsASecondWitness:
         assert work.glance is None
         assert shows(glance(as_jpeg(whole)), work) is None
 
+    @pytest.mark.parametrize("scan", [PAINTING, a_painting(width=700, height=900)], ids=["the whole", "of the size's shape"])
+    def test_a_size_that_disagrees_with_the_picture_doubts_nothing_either(self, scan):
+        """Its sides are swapped on Wikidata, or its picture is of a room: nothing here can say which."""
+        work = the_work(height_cm=90.0, width_cm=70.0)
+
+        assert compare(glance(as_jpeg(scan)), work) == Compared(shows=None, why=Why.SIZE_AT_ODDS)
+
+    @pytest.mark.parametrize("size", [(2943.0, 14.0), (70.0, 90000.0)], ids=["longer than any work is", "in the wrong unit"])
+    def test_a_size_no_work_can_have_is_no_size_and_the_picture_stands(self, size):
+        work = the_work(height_cm=size[0], width_cm=size[1])
+
+        assert shows(glance(as_jpeg(PAINTING)), work) is True
+        assert shows(glance(as_jpeg(a_detail(PAINTING))), work) is False
+
     def test_it_doubts_a_scan_of_another_shape_with_no_reference_at_all(self):
         work = pictured(None, height_cm=100.0, width_cm=250.0, in_the_round=False)
         assert shows(glance(as_jpeg(PAINTING)), work) is False
@@ -206,6 +230,34 @@ class TestTheRecordedSizeIsASecondWitness:
     @pytest.mark.parametrize("half", [{"height_cm": 70.0}, {"width_cm": 90.0}, {"height_cm": 0.0, "width_cm": 90.0}])
     def test_half_a_size_says_nothing(self, half):
         assert the_work(**half).shape is None
+
+
+class TestWhatSettledIt:
+    """Each answer says why, and how near it came where that was measured, so a wrong size is told from a near miss."""
+
+    @pytest.mark.parametrize(
+        ("scan", "recorded", "said"),
+        [
+            pytest.param(PAINTING, {}, (True, Why.LIES_OVER), id="the picture"),
+            pytest.param(a_painting("another"), {}, (False, Why.UNLIKE), id="another"),
+            pytest.param(a_painting("another"), {"in_the_round": True}, (None, Why.ANOTHER_SIDE), id="another side"),
+        ],
+    )
+    def test_where_the_two_were_laid_over_each_other(self, scan, recorded, said):
+        found = compare(glance(as_jpeg(scan)), the_work(**recorded))
+
+        assert (found.shows, found.why) == said
+        assert found.laid == likeness.lay(glance(as_jpeg(scan)), glance(as_jpeg(PAINTING)))
+
+    def test_where_the_size_alone_refused_it(self):
+        scan = glance(as_jpeg(a_painting(width=700, height=900)))
+
+        assert compare(scan, the_work(height_cm=70.0, width_cm=90.0)) == Compared(shows=False, why=Why.OUT_OF_SHAPE)
+
+    def test_where_there_was_no_picture(self):
+        silent = pictured(None, height_cm=70.0, width_cm=90.0, in_the_round=False, without=Why.COMMONS_SILENT)
+
+        assert compare(glance(as_jpeg(PAINTING)), silent) == Compared(shows=None, why=Why.COMMONS_SILENT)
 
 
 class TestAThingInTheRound:

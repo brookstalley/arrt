@@ -29,7 +29,6 @@ from arrt.library.services.collection import Collection as Held
 from arrt.library.services.collection import CollectionService, HeldTraits
 from arrt.library.services.detail import DetailService, Region
 from arrt.library.services.discovery import DiscoveryService
-from arrt.library.services.kept_scans import KeptScans, OpenQuestion
 from arrt.library.services.survey import SurveyService, WorkSurvey
 from arrt.library.services.taste import TasteService
 from arrt.persistence.discovery_records import AffinitySentiment
@@ -176,8 +175,6 @@ class Today:
     anniversary: Anniversary | None = None
     #: The works in New arrivals.
     waiting: int = 0
-    #: Held works whose scan may show something else, for a person to say.
-    scans_to_check: Sequence[OpenQuestion] = ()
     #: The card of every work named above.
     cards: Mapping[str, WorkSurvey] = field(default_factory=dict)
 
@@ -191,7 +188,6 @@ class TodayService:
         collection: CollectionService,
         display: DisplayService,
         discovery: DiscoveryService,
-        kept_scans: KeptScans,
         taste: TasteService,
         details: DetailService,
         survey: SurveyService,
@@ -201,7 +197,6 @@ class TodayService:
         self._collection = collection
         self._display = display
         self._discovery = discovery
-        self._kept_scans = kept_scans
         self._taste = taste
         self._details = details
         self._survey = survey
@@ -216,9 +211,8 @@ class TodayService:
         day, zone = self.day(), self._time_zone()
         held = self._collection.read()
         waiting = len(self._discovery.works_awaiting_review())
-        scans_to_check = self._kept_scans.questions()
         if not held.works:
-            return Today(date=day, waiting=waiting, scans_to_check=scans_to_check)
+            return Today(date=day, waiting=waiting)
         # As the day began, so a work a wall takes up at noon does not deal the
         # rest of the page again.
         began = datetime.combine(day, time.min, tzinfo=zone).astimezone(UTC)
@@ -260,7 +254,6 @@ class TodayService:
             unseen=unseen,
             anniversary=anniversary,
             waiting=waiting,
-            scans_to_check=scans_to_check,
             cards=cards,
         )
 

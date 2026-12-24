@@ -283,15 +283,6 @@ class NotKept(StrEnum):
     NOT_COMPARED = "not_compared"
 
 
-class ScanQuestion(StrEnum):
-    """Whether a person has been asked if a kept work's scan is the right picture."""
-
-    #: The scan seems to show something else, and nobody has said since.
-    ASKED = "asked"
-    #: Somebody chose the scan with their own eyes, so it is not asked about, or not again.
-    ANSWERED = "answered"
-
-
 class Verdict(StrEnum):
     """What the curator decided about a proposed work.
 
@@ -509,9 +500,6 @@ class CandidateWork:
     #: Why the last search left a work asked to be kept for review; `None` until
     #: one has, on a work never asked to be kept, and once it is accepted.
     not_kept_because: NotKept | None = None
-    #: Whether the scan a Keep took is in question (`kept_scans.py`); `None` where nothing
-    #: has asked and nobody has looked.
-    scan_question: ScanQuestion | None = None
 
     @property
     def confirmation(self) -> Confirmation:
@@ -605,6 +593,10 @@ class CandidateImage:
     #: where the two were not compared, which every row written before this was kept
     #: is. **Null is never a yes** (`library/services/likeness.py`).
     shows_picture: bool | None = None
+    #: Whether a person chose this scan, themselves or through an agent, where a search
+    #: chose it otherwise. Read of the selected one alone, whose choosing it tells of:
+    #: a Keep takes that scan and a later search leaves it on offer.
+    selected_by_person: bool = False
 
 
 @dataclass(frozen=True, slots=True)

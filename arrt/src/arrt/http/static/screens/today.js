@@ -61,7 +61,7 @@ export async function viewToday(generation) {
     anniversaryPassage(today.anniversary),
     unseenPassage(today.unseen),
   ].filter(Boolean);
-  render(generation, leadRoom(today), ...passages, waitingLine(today.waiting), checkLine(today.scans_to_check));
+  render(generation, leadRoom(today), ...passages, waitingLine(today.waiting));
   // Alone, one picture is a page with a way on from it and not half a page.
   if (passages.length === 1) finds.then((answer) => alone(generation, answer));
 }
@@ -269,24 +269,6 @@ function waitingLine(waiting) {
   return el("p", { class: "today-waiting" }, [
     waiting === 1 ? "One new arrival is waiting, whenever you like. " : `${opened(waiting)} new arrivals are waiting, whenever you like. `,
     link({ view: "to_review" }, { class: "link", text: waiting === 1 ? "See it" : "See them" }),
-  ]);
-}
-
-/* The most works whose scans are asked about on one day; the next come as these are answered. */
-const CHECKED_AT_ONCE = 3;
-
-/* Works kept before scans were compared, whose scan may not be the whole picture. */
-function checkLine(works) {
-  if (!works.length) return null;
-  const shown = works.slice(0, CHECKED_AT_ONCE);
-  const named = shown.flatMap((work, at) => [
-    at === 0 ? null : at === shown.length - 1 ? " and " : ", ",
-    link({ view: "work", id: work.artwork_id }, { class: "link", text: work.title }),
-  ]);
-  return el("p", { class: "today-waiting" }, [
-    shown.length === 1 ? "Your scan of " : "Your scans of ",
-    ...named.filter(Boolean),
-    " may show only part of the picture.",
   ]);
 }
 

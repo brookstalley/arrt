@@ -114,10 +114,6 @@
   color: var(--text-muted);
 }
 
-.today-waiting + .today-waiting {
-  margin-top: var(--space-5);
-}
-
 /* -- before there is anything --------------------------------------------------------------------- */
 
 .today-welcome {

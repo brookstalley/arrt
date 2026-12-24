@@ -4,7 +4,6 @@ from fastapi import APIRouter, Request
 
 from arrt.http.models import (
     RegionOut,
-    ScanToCheckOut,
     TodayAnniversaryOut,
     TodayDetailOut,
     TodayFindsOut,
@@ -77,7 +76,6 @@ def get_today(request: Request) -> TodayOut:
             )
         ),
         waiting=today.waiting,
-        scans_to_check=[ScanToCheckOut(artwork_id=each.artwork_id, title=each.title) for each in today.scans_to_check],
     )
 
 
