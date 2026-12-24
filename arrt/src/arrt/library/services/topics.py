@@ -17,8 +17,9 @@ answer is kept; which of its works the library holds in circulation is
 read from the catalogue on every call, so a work accepted a minute ago is
 marked *Held* without forgetting the topic.
 
-**Its works are pictures first**: made to hang before made to stand
-(`library/forms.py`), renown deciding within each. The rule is laid over the
+**Its works are pictures first, and each once**: made to hang before made to stand
+(`library/forms.py`), renown deciding within each, and one entry for a work the
+registry has several items for (`library/repeats.py`). The rule is laid over the
 kept answer, never kept in it. A medium's works stand as renown has them, since
 they are all of the kind somebody asked for.
 
@@ -34,7 +35,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Final
 
-from arrt.library.forms import made_to_hang_first
+from arrt.library.forms import WorkForm, made_to_hang_first, standing
 from arrt.library.registry import (
     Registry,
     RegistrySimilar,
@@ -43,6 +44,7 @@ from arrt.library.registry import (
     RegistryUnavailable,
     TopicKind,
 )
+from arrt.library.repeats import one_entry_each, work_name
 from arrt.library.services.artists import REGISTRY_KEPT_FOR, WantedItems, artist_ids_by_qid
 from arrt.library.services.remembered import REMEMBERED, checked_qid
 from arrt.persistence.catalogue import CatalogueStore, TopicTally
@@ -426,7 +428,7 @@ class TopicService:
         # "Held" means in circulation, as on the Artist page, so an archived
         # work is not marked.
         holdings = self._store.circulating_ids_by_qid()
-        listed = ranked if kind is TopicKind.MEDIUM else made_to_hang_first(ranked)
+        listed = _once_each(ranked if kind is TopicKind.MEDIUM else made_to_hang_first(ranked), held=holdings)
         wanted = self._wanted.wanted_qids()
         ours = artist_ids_by_qid(self._store)
         makers = {creator.qid for work in listed for creator in work.creators}
@@ -527,6 +529,20 @@ class TopicService:
             # who mistyped will try again with the right one.
             self._topics.put(qid, known)
         return known
+
+
+def _once_each(works: Sequence[RegistryTopicWork], *, held: Mapping[str, Sequence[str]]) -> list[RegistryTopicWork]:
+    """One entry for each work: the one the library holds, else one with a picture to show, else the best known."""
+
+    def worse(work: RegistryTopicWork) -> tuple[bool, bool, int]:
+        return work.qid not in held, work.image is None, standing(work.form, WorkForm.PICTURE)
+
+    entries = one_entry_each(
+        works,
+        name=lambda work: work_name(work.title, work.creators[0].name if work.creators else None),
+        image=lambda work: work.image,
+    )
+    return [min(entry, key=worse) for entry in entries]
 
 
 def _marked(work: RegistryTopicWork, held: Sequence[str], *, wanted: bool) -> TopicWork:

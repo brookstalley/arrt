@@ -331,7 +331,7 @@ def test_wanted_is_read_fresh_while_the_registrys_answer_is_remembered():
     assert registry.asked.count(("topic_works", "Q1311")) == 1
 
 
-# -- pictures first ----------------------------------------------
+# -- pictures first, and each work once ----------------------------------------------
 
 
 def _work(qid: str, title: str, *, form: WorkForm = WorkForm.PICTURE, maker: str | None = None, image: str | None = "own"):
@@ -366,3 +366,20 @@ def test_a_mediums_works_stand_by_renown_whatever_each_is_called():
     sculpture = RegistryTopic(qid=ItemId("Q860861"), label=RegistryText("sculpture"), kinds=(TopicKind.MEDIUM,))
 
     assert _listed(sculpture, _work("Q1", "David", form=WorkForm.OBJECT), _work("Q2", "A painted one")) == ["Q1", "Q2"]
+
+
+def test_a_work_the_registry_has_twice_is_listed_once_by_the_item_with_a_picture():
+    unseen, seen = _work("Q1", "Maman", maker="Louise Bourgeois", image=None), _work("Q2", "Maman", maker="Louise Bourgeois")
+
+    assert _listed(WINTER, unseen, _work("Q3", "Other"), seen) == ["Q2", "Q3"]
+
+
+def test_the_item_the_library_holds_is_the_one_listed():
+    """Else the page would offer to keep a work that hangs in the living room."""
+    first, held = _work("Q1", "Maman", maker="Louise Bourgeois"), _work("Q2", "Maman", maker="Louise Bourgeois")
+
+    assert _listed(WINTER, first, held, held={"Q2": ["work-1"]}) == ["Q2"]
+
+
+def test_three_untitled_works_in_a_topic_are_three():
+    assert _listed(WINTER, *(_work(f"Q{n}", "Untitled", maker="Mark Rothko") for n in range(1, 4))) == ["Q1", "Q2", "Q3"]

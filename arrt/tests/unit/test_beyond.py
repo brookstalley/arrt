@@ -347,6 +347,41 @@ class TestWhatIsMadeToHang:
         assert offered < {f"Q5{number}" for number in range(12)}
         assert offered != {f"Q5{number}" for number in range(4)}
 
+    def test_one_work_with_several_items_is_offered_once_with_every_reason(self, services, registry, sunrise):
+        registry.artists[MONET] = an_artist(MONET, "Claude Monet", [an_entry("Q90", "The Magpie", year=1868)])
+        registry.topic_works_of[SEA] = [
+            in_a_topic("Q91", "The Magpie", maker=(MONET, "Claude Monet"), year=1869),
+            in_a_topic("Q92", "The Magpie", maker=("Q999", "Somebody Else")),
+        ]
+
+        magpies = [offer.work for offer in services.beyond.from_held(sunrise.id).offers if offer.work.title == "The Magpie"]
+
+        assert [(work.artist, {reason.kind for reason in work.reasons}) for work in magpies] == [
+            ("Claude Monet", {ReasonKind.ARTIST, ReasonKind.SUBJECT}),
+            ("Somebody Else", {ReasonKind.SUBJECT}),
+        ]
+
+    def test_three_untitled_works_by_one_artist_are_all_offered(self, services, registry, sunrise):
+        registry.artists[MONET] = an_artist(MONET, "Claude Monet", [an_entry(f"Q9{number}", "Untitled") for number in range(3)])
+
+        offers = services.beyond.from_held(sunrise.id).offers
+
+        assert {offer.work.qid for offer in offers if offer.work.title == "Untitled"} == {"Q90", "Q91", "Q92"}
+
+    def test_a_work_does_not_lead_to_another_cast_of_itself(self, services, registry):
+        maman = a_picture(services, "Maman", artist="Louise Bourgeois", medium="Bronze", qid="Q180887")
+        services.identity.set_artist_identity(maman.artist_id, self.BOURGEOIS)
+        registry.artists[self.BOURGEOIS] = an_artist(
+            self.BOURGEOIS,
+            "Louise Bourgeois",
+            [
+                an_entry("Q66913618", "Maman", form=WorkForm.OBJECT),
+                an_entry("Q3523338", "The Welcoming Hands", form=WorkForm.OBJECT),
+            ],
+        )
+
+        assert [offer.work.qid for offer in services.beyond.from_held(maman.id).offers] == ["Q3523338"]
+
 
 class TestFromTheRegistry:
     @pytest.fixture

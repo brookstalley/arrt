@@ -16,7 +16,7 @@ it said it wants no more of is not asked about. A work the library holds,
 has waiting, wants or was refused is left out, both when an edition is gathered
 and each time it is read, so a work accepted at noon is not still offered at one.
 
-**Pictures made to hang** (`offers.py` § the module). A sculpture
+**Pictures made to hang**, and no work twice (`offers.py` § the module). A sculpture
 is among them where the household has or loves its artist, and otherwise only on a
 day that would show fewer than `SHOWN`.
 
@@ -49,6 +49,7 @@ from arrt.library.services.offers import (
     dealt,
     gathered,
     in_topic,
+    one_of_each,
     worth_offering,
 )
 from arrt.library.services.taste import TasteService
@@ -229,7 +230,7 @@ class FindsService:
                 # The untouched ones, those never shown first, before `gathered` takes
                 # so many of each artist: else two shown yesterday would hold the
                 # places of the forty that never were.
-                offered = dealt(question(), seed=f"finds {day}")
+                offered = dealt(one_of_each(question()), seed=f"finds {day}")
                 lists.append(sorted(_untouched(standing, offered), key=last_shown))
             except RegistryUnavailable as exc:
                 # The rest are still asked: most answer from what is kept.

@@ -145,6 +145,14 @@ def test_a_loved_artists_sculpture_is_reason_enough_and_a_loved_subjects_is_not(
     assert [work.title for work in kept.works if work.form is WorkForm.OBJECT] == ["A puppet"]
 
 
+def test_a_print_in_three_museums_is_one_find(held, registry):
+    registry.artists[MONET] = an_artist(MONET, "Claude Monet", [an_entry(f"Q1{number}", "The Wave") for number in range(3)])
+
+    held.finds.gather()
+
+    assert [offer.work.title for offer in held.finds.today().offers].count("The Wave") == 1
+
+
 def test_what_is_loved_is_followed_though_nothing_of_it_is_held(services):
     services.taste.set_affinity(kind="artist", value="Paul Klee", sentiment="loves", open_to_more=True)
     services.taste.set_affinity(kind="subject", value="Sea", sentiment="likes", open_to_more=True)

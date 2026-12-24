@@ -25,6 +25,7 @@ from typing import Final
 from arrt.library.forms import WorkForm, form_held
 from arrt.library.reasons import Reason, ReasonKind
 from arrt.library.registry import ItemId, Registry, RegistryText, RegistryTopicRef, RegistryUnavailable, TopicKind
+from arrt.library.repeats import work_name
 from arrt.library.services.artists import REGISTRY_KEPT_FOR, ArtistService, RegistryState
 from arrt.library.services.asking import Asker
 from arrt.library.services.offers import (
@@ -39,6 +40,7 @@ from arrt.library.services.offers import (
     dealt,
     gathered,
     in_topic,
+    one_of_each,
     worth_offering,
 )
 from arrt.library.services.registry_works import RegistryWorkService, RegistryWorkState
@@ -93,6 +95,8 @@ class _LeadsOut:
     itself: str | None
     artist_qid: str | None
     topics: Sequence[RegistryTopicRef]
+    #: What it goes by (`repeats.work_name`), so that another cast of it is not where it leads.
+    name: str | None = None
     #: The form of work it leads to first: its own, or a picture where nothing says.
     wanted: WorkForm = WorkForm.PICTURE
 
@@ -145,6 +149,7 @@ class BeyondService:
                 itself=work.wikidata_qid,
                 artist_qid=None if artist is None else artist.wikidata_qid,
                 topics=topics,
+                name=work_name(work.title, None if artist is None else artist.name),
                 wanted=_led_to(
                     form_held(
                         work.medium,
@@ -186,6 +191,7 @@ class BeyondService:
             itself=qid,
             artist_qid=artist_qid,
             topics=topics,
+            name=None if view.known is None else work_name(view.known.title, makers[0].name if makers else None),
             wanted=_led_to(WorkForm.UNSAID if view.known is None else view.known.form),
         )
 
@@ -203,8 +209,17 @@ class BeyondService:
         if not answers.found:
             return BeyondView(state=OffersState.UNAVAILABLE, reason=NoOffers.REGISTRY_UNAVAILABLE, complete=False)
         wanted = leads.wanted
-        lists = [dealt(answers.found[key], seed=leads.seed, wanted=wanted) for key in questions if key in answers.found]
-        works = [work for work in gathered(lists, each_artist=_EACH_ARTIST, wanted=wanted) if work.qid != leads.itself]
+        lists = [
+            # One entry for a work before the deal, so the likeliest is dealt and not whichever cast came up.
+            dealt(one_of_each(answers.found[key], wanted=wanted), seed=leads.seed, wanted=wanted)
+            for key in questions
+            if key in answers.found
+        ]
+        works = [
+            work
+            for work in gathered(lists, each_artist=_EACH_ARTIST, wanted=wanted)
+            if work.qid != leads.itself and (leads.name is None or work_name(work.title, work.artist) != leads.name)
+        ]
         offers = Standing(self._store, self._undertakings).placed(works)
         # What was turned down stays reachable, and stands last: it fills no thin answer.
         declined = [offer for offer in offers if offer.state is OfferState.DECLINED]

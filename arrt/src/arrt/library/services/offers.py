@@ -6,7 +6,8 @@ title a person can read, and a reason that is true of it; and each says what the
 household has already done about it, read fresh from the library whatever age
 the registry's answer is.
 
-**Pictures made to hang come first** (`library/forms.py`). A
+**Pictures made to hang come first** (`library/forms.py`), and one work is one
+offer however many items the registry has for it (`library/repeats.py`). A
 sculpture or a building is offered where its reason is strong, which is that it is
 by the same artist, and otherwise only to bring a thin answer up to a few. Led
 from a sculpture, the preference turns round.
@@ -21,6 +22,7 @@ from arrt.library.discovery.dedup import work_dedup_key
 from arrt.library.forms import WorkForm, made_to_hang_first, standing
 from arrt.library.reasons import Reason, ReasonKind, shuffled
 from arrt.library.registry import CommonsFile, ItemId, RegistryText
+from arrt.library.repeats import one_entry_each, work_name
 from arrt.library.services.artists import RegistryView
 from arrt.library.services.topics import TopicWorksView
 from arrt.library.services.twins import AwaitingReview, InReview, Twins
@@ -206,14 +208,19 @@ def _is_named(name: str, qid: str) -> bool:
     return name != qid
 
 
-def one_of_each(works: Iterable[OfferedWork]) -> list[OfferedWork]:
-    """These works with one entry for each item, where its first stood and with every reason given for it."""
-    entries: dict[ItemId, list[OfferedWork]] = {}
-    for work in works:
-        entries.setdefault(work.qid, []).append(work)
+def one_of_each(works: Iterable[OfferedWork], *, wanted: WorkForm = WorkForm.PICTURE) -> list[OfferedWork]:
+    """These works with one entry for each, where its first stood and with every reason given for any of them.
+
+    The entry kept is the one of the wanted form, then the first, which is the
+    best known: whose file is the largest is a question to Commons for each.
+    """
+    entries = one_entry_each(works, name=lambda work: work_name(work.title, work.artist), image=lambda work: work.image)
     return [
-        replace(entry[0], reasons=tuple(dict.fromkeys(reason for work in entry for reason in work.reasons)))
-        for entry in entries.values()
+        replace(
+            min(entry, key=lambda work: standing(work.form, wanted)),
+            reasons=tuple(dict.fromkeys(reason for work in entry for reason in work.reasons)),
+        )
+        for entry in entries
     ]
 
 
@@ -240,7 +247,7 @@ def gathered(
     chosen: list[OfferedWork] = []
     by_maker: dict[str, int] = {}
     # A stable sort, so the turns taken above stand among works with as many reasons.
-    for work in sorted(one_of_each(in_turn), key=lambda each: (standing(each.form, wanted), -len(each.reasons))):
+    for work in sorted(one_of_each(in_turn, wanted=wanted), key=lambda each: (standing(each.form, wanted), -len(each.reasons))):
         maker = work.artist_qid or work.artist or work.qid
         if by_maker.get(maker, 0) < each_artist:
             by_maker[maker] = by_maker.get(maker, 0) + 1
