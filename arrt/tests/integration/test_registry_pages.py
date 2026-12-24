@@ -13,6 +13,7 @@ import httpx
 import pytest
 from fakes import FakeRegistry, NothingWaiting, NothingWanted
 
+from arrt.library.forms import WorkForm
 from arrt.library.registry import (
     ItemId,
     RegistryArtist,
@@ -185,6 +186,14 @@ class TestAWorkByQid:
 
         assert page["held_artwork_ids"]
         assert registry.sizes_asked == []
+
+    def test_a_sculptures_size_is_not_checked_against_its_photograph(self, http, registry):
+        """Its picture is wide because the photograph is: the true size of a tall figure stays on its page."""
+        registry.works[HUNTERS] = replace(registry.works[HUNTERS], form=WorkForm.OBJECT, height_cm=162.0, width_cm=117.0)
+
+        page = http.get(f"/api/registry/works/{HUNTERS}").raise_for_status().json()
+
+        assert (page["height_cm"], page["width_cm"]) == (162.0, 117.0)
 
     def test_a_pictures_size_is_asked_once(self, http, registry):
         for _ in range(2):

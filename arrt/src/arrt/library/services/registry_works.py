@@ -124,7 +124,7 @@ class RegistryWorkService:
             return found
         ours = artist_ids_by_qid(self._store)
         size = None if known.image is None or found.held else self._size(known.image, registry)
-        height_cm, width_cm = believed_size(qid, known.height_cm, known.width_cm, size)
+        height_cm, width_cm = believed_size(qid, known.height_cm, known.width_cm, size, form=known.form)
         return replace(
             found,
             artists={creator.qid: ours[creator.qid] for creator in known.creators if creator.qid in ours},
