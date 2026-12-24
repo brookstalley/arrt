@@ -709,6 +709,15 @@ dialog.looking {
     padding-block: calc((var(--control-h) - 1em) / 2);
   }
 
+  /* A search's rows: each as far from the next as its name's target is tall. */
+  body[data-frame="front"] .results-list a.row-title {
+    padding-block: calc((var(--control-h) - 1em) / 2);
+  }
+
+  body[data-frame="front"] .results-list li:not(.row-pictured) {
+    padding-block: calc((var(--control-h) - 1.2em) / 2);
+  }
+
   /* The way back stands in a line of its own, and gives back what it reaches into. */
   body[data-frame="front"] .back-link {
     padding-block: 0.7rem;

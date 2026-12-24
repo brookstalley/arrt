@@ -9,6 +9,7 @@ point builds Wikidata's.
 """
 
 import json
+from itertools import pairwise
 
 import pytest
 
@@ -413,3 +414,17 @@ def test_too_few_letters_says_why_wikidata_was_not_asked(ui, seeded_service, reg
 
     expect(_note(ui)).to_have_text("Wikidata is searched from three letters.", use_inner_text=True)
     assert registry.searched == []
+
+
+def test_every_result_s_name_is_a_finger_s_height_and_its_own_place(ui_in_a_hand, matched):
+    ui = ui_in_a_hand
+    ui.open("#search?q=dali")
+    ui.page.wait_for_selector("section[aria-labelledby=results-not-held-artists] a.row-title")
+
+    names = ui.page.locator("#view .results-list a.row-title:visible").evaluate_all("""(links) => links.map((link) => {
+          const { top, bottom, height } = link.getBoundingClientRect();
+          return { name: link.textContent, top, bottom, height };
+        })""")
+    assert len(names) > 2
+    assert [one for one in names if one["height"] < 43.5] == []
+    assert [(one["name"], after["name"]) for one, after in pairwise(names) if after["top"] < one["bottom"] - 1] == []
