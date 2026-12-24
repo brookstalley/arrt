@@ -19,7 +19,7 @@
 
 import { attempt } from "../core/acting.js";
 import { decide, doubtsOf, joinsWords, keptLately, readAgain, readArrivals, takeBack, whyHere } from "../core/arriving.js";
-import { facts, pixelSize, REASON_SENTENCES } from "../core/badges.js";
+import { ANOTHER_PICTURE, facts, pixelSize, REASON_SENTENCES } from "../core/badges.js";
 import { paintWanted } from "../core/awaiting.js";
 import { api } from "../core/api.js";
 import { compare } from "../core/comparing.js";
@@ -322,7 +322,8 @@ function drawOne(generation, reading, first) {
   }
 
   function drawAbout() {
-    about.textContent = scan ? [museumName(scan.provider), pixelSize(scan.width, scan.height)].filter(Boolean).join(", ") : "";
+    const whose = scan ? [museumName(scan.provider), pixelSize(scan.width, scan.height)].filter(Boolean).join(", ") : "";
+    about.textContent = scan && scan.shows_picture === false ? `${whose}. ${ANOTHER_PICTURE}.` : whose;
     about.hidden = !scan;
   }
 

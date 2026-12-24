@@ -18,14 +18,18 @@ from __future__ import annotations
 import base64
 import hashlib
 import itertools
+import random
 import threading
 import uuid
 from collections.abc import Callable, MutableSequence, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from io import BytesIO
 from pathlib import Path
 from typing import Any
+
+from PIL import Image, ImageDraw
 
 from arrt.clock import Sources
 from arrt.library.discovery.browse import BrowseQuery, CollectionBrowseFailure, OfferedGroup
@@ -359,13 +363,38 @@ def a_decodable_jpeg(width: int = 1200, height: int = 900) -> bytes:
     only what decodes, so a stub would leave a review surface looking broken for
     a reason that is the fixture's.
     """
-    from io import BytesIO
-
-    from PIL import Image
-
     buffer = BytesIO()
     Image.new("RGB", (width, height), (84, 66, 132)).save(buffer, format="JPEG", quality=90)
     return buffer.getvalue()
+
+
+def a_painting(name: str = "a painting", *, width: int = 900, height: int = 700) -> Image.Image:
+    """A picture with something in it: a few hundred strokes, the same ones every time for one name.
+
+    What a flat colour cannot stand for wherever two pictures are compared. Two names
+    are two pictures; a crop of one is a detail of it.
+    """
+    strokes = random.Random(name)
+    painted = Image.new("RGB", (width, height), (96, 104, 120))
+    brush = ImageDraw.Draw(painted)
+    for _ in range(400):
+        x, y = strokes.uniform(-0.1, 1.0) * width, strokes.uniform(-0.1, 1.0) * height
+        across, down = strokes.uniform(0.02, 0.18) * width, strokes.uniform(0.02, 0.18) * height
+        brush.ellipse((x, y, x + across, y + down), fill=tuple(strokes.randrange(256) for _ in range(3)))
+    return painted
+
+
+def as_jpeg(picture: Image.Image) -> bytes:
+    """A picture as a source would serve it."""
+    buffer = BytesIO()
+    picture.save(buffer, format="JPEG", quality=90)
+    return buffer.getvalue()
+
+
+def a_detail(picture: Image.Image) -> Image.Image:
+    """Part of a picture, cut out of the middle: what a search finds beside the whole."""
+    width, height = picture.size
+    return picture.crop((width // 4, height // 5, width // 4 + width // 2, height // 5 + height // 2))
 
 
 @dataclass
@@ -391,6 +420,9 @@ class FakeFinder:
     #: source serves and refuses what is not a picture, so a stub here would leave
     #: every instance without one.
     preview_bytes: bytes | None = field(default_factory=a_decodable_jpeg)
+    #: The preview of one instance, by the instance's `preview_url`, where a test gives
+    #: a work's scans different pictures.
+    previews: dict[str, bytes | None] = field(default_factory=dict)
 
     @property
     def provider(self) -> str:
@@ -409,7 +441,7 @@ class FakeFinder:
 
     def fetch_preview(self, url: str) -> bytes | None:
         self.fetched.append(url)
-        return self.preview_bytes
+        return self.previews.get(url, self.preview_bytes)
 
 
 class FakeCommons(FakeFinder):

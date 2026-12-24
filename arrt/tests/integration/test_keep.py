@@ -14,14 +14,16 @@ service-level test would pass with the binding dropping `keep` on the floor.
 import contextlib
 import json
 import threading
+from dataclasses import replace
 
 import httpx
 import pytest
-from fakes import FakeFinder, FakeRegistry, a_roster, an_image
+from fakes import FakeFinder, FakePictures, FakeRegistry, a_detail, a_painting, a_roster, an_image, as_jpeg
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from arrt.library.registry import CommonsFile, ItemId, RegistryCreator, RegistryText, RegistryWork
+from arrt.library.forms import WorkForm
+from arrt.library.registry import CommonsFile, ItemId, RegistryCreator, RegistryText, RegistryUnavailable, RegistryWork
 from arrt.persistence.discovery_records import InitiatedBy, NotKept, RunKind, RunStatus, Verdict
 from arrt.persistence.records import EventKind
 from arrt.services.container import Services
@@ -33,12 +35,34 @@ SLEEP = ItemId("Q1005")
 NOWHERE = ItemId("Q1006")
 
 
+#: What every work here looks like, on its page and in the scans the museum holds.
+THE_PICTURE = a_painting()
+THE_WHOLE = as_jpeg(THE_PICTURE)
+A_DETAIL = as_jpeg(a_detail(THE_PICTURE))
+
+
+def the_file(qid: str) -> CommonsFile:
+    """The picture Wikidata names for a work, which its page shows."""
+    return CommonsFile(f"https://commons.wikimedia.org/wiki/Special:FilePath/{qid}.jpg")
+
+
+class EveryPicture(FakePictures):
+    """Commons, answering with the one picture for every file but those a test says otherwise of."""
+
+    def __init__(self) -> None:
+        super().__init__({})
+
+    def small_copy(self, image):
+        self.copies.setdefault(image, THE_WHOLE)
+        return super().small_copy(image)
+
+
 def a_registry_work(qid: str, title: str) -> RegistryWork:
     return RegistryWork(
         qid=ItemId(qid),
         title=RegistryText(title),
         sitelinks=10,
-        image=CommonsFile(f"https://commons.wikimedia.org/wiki/Special:FilePath/{qid}.jpg"),
+        image=the_file(qid),
         creators=(DALI,),
     )
 
@@ -63,12 +87,30 @@ def museum() -> FakeFinder:
             "The Elephants": (an_image("The Elephants"),),
             "Swans Reflecting Elephants": (an_image("Swans Reflecting Elephants", artist=None),),
             "Sleep": (an_image("Sleep", width=300, height=240),),
-        }
+        },
+        preview_bytes=THE_WHOLE,
     )
 
 
 @pytest.fixture
-def bind(store, discovery_store, wall_settings, thumbnail_settings, settings, engine, registry, museum, shared_clock, shared_ids):
+def commons() -> EveryPicture:
+    return EveryPicture()
+
+
+@pytest.fixture
+def bind(
+    store,
+    discovery_store,
+    wall_settings,
+    thumbnail_settings,
+    settings,
+    engine,
+    registry,
+    museum,
+    commons,
+    shared_clock,
+    shared_ids,
+):
     """Build the server over this test's catalogue, again if asked: a second is the process after a restart."""
 
     def _bind() -> Services:
@@ -82,6 +124,7 @@ def bind(store, discovery_store, wall_settings, thumbnail_settings, settings, en
             discovery_settings=settings.discovery_settings,
             sources=a_roster(museum),
             registry=registry,
+            small_pictures=commons,
             now=shared_clock,
             mint_id=shared_ids,
         )
@@ -199,6 +242,159 @@ class TestWhatItIsNotSureOfWaitsWithAReason:
 
         work = works_of(http, body["run"])[SWANS]
         assert (work["verdict"], work["not_kept_because"]) == ("accepted", None)
+
+
+class TestItKeepsThePictureThatWasPressed:
+    """A detail, a book's cover and a photograph of the room are all confirmed by title and maker, and all large.
+
+    Four of nine real Keeps came back as one of them on 2026-12-24.
+    """
+
+    @pytest.fixture
+    def scans(self, museum):
+        """Give *The Elephants* these scans, each a preview and its size, the best by the old ranking first."""
+
+        def _scans(*given: tuple[bytes | None, int, int]) -> list[str]:
+            held = [
+                an_image("The Elephants", width=w, height=h, url=f"https://museum.test/{n}") for n, (_, w, h) in enumerate(given)
+            ]
+            held = [replace(image, preview_url=f"{image.url}/small") for image in held]
+            museum.holdings["The Elephants"] = tuple(held)
+            museum.previews = {str(image.preview_url): given[n][0] for n, image in enumerate(held)}
+            return [image.url for image in held]
+
+        return _scans
+
+    @pytest.fixture
+    def pressed(self, http):
+        def _pressed() -> dict:
+            return works_of(http, press(http, ELEPHANTS)["run"])[ELEPHANTS]
+
+        return _pressed
+
+    def the_scan_taken(self, services, work: dict) -> str:
+        (source,) = [source for source in services.catalogue.list_sources(work["artwork_id"]) if source.is_primary]
+        return source.url
+
+    def test_a_larger_detail_does_not_win_over_the_whole(self, services, scans, pressed):
+        _detail, whole = scans((A_DETAIL, 9000, 7600), (THE_WHOLE, 4500, 3500))
+
+        work = pressed()
+
+        assert work["verdict"] == "accepted"
+        assert self.the_scan_taken(services, work) == whole
+
+    def test_among_the_wholes_the_best_is_taken(self, services, scans, pressed):
+        _detail, _small, best = scans((A_DETAIL, 9000, 7600), (THE_WHOLE, 2200, 1700), (THE_WHOLE, 9000, 7000))
+
+        assert self.the_scan_taken(services, pressed()) == best
+
+    @pytest.mark.parametrize(
+        "other", [pytest.param(A_DETAIL, id="a detail"), pytest.param(as_jpeg(a_painting("the room")), id="something else")]
+    )
+    def test_with_nothing_but_another_picture_it_waits(self, http, services, scans, pressed, other):
+        scans((other, 9000, 7600))
+
+        work = pressed()
+
+        assert (work["verdict"], work["not_kept_because"]) == ("pending", "another_picture")
+        assert holding(services, ELEPHANTS) == []
+
+    def test_what_waits_can_be_accepted_by_a_person_who_has_seen_it(self, http, services, scans, pressed):
+        scans((A_DETAIL, 9000, 7600))
+        work = pressed()
+
+        http.post(f"/api/candidates/{work['work_id']}/verdict", json={"verdict": "accepted"}).raise_for_status()
+
+        assert len(holding(services, ELEPHANTS)) == 1
+
+    def test_a_whole_too_small_does_not_vouch_for_a_large_detail(self, scans, pressed):
+        scans((A_DETAIL, 9000, 7600), (THE_WHOLE, 400, 320))
+
+        assert pressed()["not_kept_because"] == "another_picture"
+
+    def test_a_scan_whose_preview_will_not_come_is_not_taken_for_a_match(self, services, scans, pressed):
+        scans((None, 9000, 7000))
+
+        work = pressed()
+
+        assert (work["verdict"], work["not_kept_because"]) == ("pending", "not_compared")
+
+    def test_a_picture_commons_will_not_give_leaves_every_scan_to_the_person(self, commons, scans, pressed):
+        commons.copies[the_file(ELEPHANTS)] = RegistryUnavailable("down")
+        scans((THE_WHOLE, 9000, 7000))
+
+        work = pressed()
+
+        assert (work["verdict"], work["not_kept_because"]) == ("pending", "not_compared")
+
+    def test_a_work_wikidata_has_no_picture_of_is_left_to_the_person(self, registry, scans, pressed):
+        registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], image=None)
+        scans((THE_WHOLE, 9000, 7000))
+
+        assert pressed()["not_kept_because"] == "not_compared"
+
+    def test_a_picture_of_the_wrong_shape_for_the_work_vouches_for_nothing(self, registry, scans, pressed):
+        """*Whaam!* is recorded 4.06 m wide, and Wikidata's picture of it is of Lichtenstein standing before it."""
+        registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], height_cm=170.0, width_cm=400.0)
+        scans((THE_WHOLE, 9000, 7000))
+
+        assert pressed()["not_kept_because"] == "another_picture"
+
+    def test_a_sculpture_seen_from_elsewhere_is_neither_taken_nor_doubted(self, http, registry, scans, pressed):
+        registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], form=WorkForm.OBJECT, height_cm=180.0, width_cm=60.0)
+        scans((as_jpeg(a_painting("from behind")), 9000, 7000))
+
+        work = pressed()
+
+        assert (work["verdict"], work["not_kept_because"]) == ("pending", "not_compared")
+
+    def test_a_sculpture_is_kept_as_it_was_pictured(self, services, registry, scans, pressed):
+        registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], form=WorkForm.OBJECT, height_cm=180.0, width_cm=60.0)
+        _elsewhere, as_shown = scans((as_jpeg(a_painting("from behind")), 9000, 7000), (THE_WHOLE, 4500, 3500))
+
+        assert self.the_scan_taken(services, pressed()) == as_shown
+
+    def test_the_picture_is_read_once_for_all_its_scans(self, commons, scans, pressed):
+        scans(*[(THE_WHOLE, 9000 - n, 7000) for n in range(5)])
+
+        pressed()
+
+        assert commons.asked == [the_file(ELEPHANTS)]
+
+
+class TestAWorkWaitingFromBeforeScansWereCompared:
+    @pytest.fixture
+    def waiting(self, http, services, bind, museum, commons) -> dict:
+        """Two scans on record with nothing said of what they show, the detail on offer."""
+        detail, whole = (
+            replace(an_image("The Elephants", width=w, height=h, url=url), preview_url=f"{url}/small")
+            for url, w, h in (("https://museum.test/detail", 9000, 7600), ("https://museum.test/whole", 4500, 3500))
+        )
+        museum.holdings["The Elephants"] = (detail, whole)
+        museum.previews = {str(detail.preview_url): A_DETAIL, str(whole.preview_url): THE_WHOLE}
+        commons.copies[the_file(ELEPHANTS)] = RegistryUnavailable("as if nothing compared them")
+        run = press(http, ELEPHANTS, keep=False)["run"]
+        work = works_of(http, run)[ELEPHANTS]
+        assert {image.shows_picture for image in services.discovery.list_candidate_images(work["work_id"])} == {None}
+        commons.copies[the_file(ELEPHANTS)] = THE_WHOLE
+        services.runner._witness._refused.clear()
+        return run
+
+    def test_keep_takes_the_scan_of_the_picture_pressed(self, http, services, waiting):
+        assert press(http, ELEPHANTS)["skipped"] == [{"qid": ELEPHANTS, "reason": "kept"}]
+
+        work = works_of(http, waiting)[ELEPHANTS]
+        (taken,) = [source.url for source in services.catalogue.list_sources(work["artwork_id"]) if source.is_primary]
+        assert taken == "https://museum.test/whole"
+
+    def test_with_the_whole_turned_down_it_goes_on_waiting(self, http, services, waiting):
+        work_id = works_of(http, waiting)[ELEPHANTS]["work_id"]
+        (whole,) = [image for image in services.discovery.list_candidate_images(work_id) if image.url.endswith("whole")]
+        services.discovery.reject_image(whole.id)
+
+        assert press(http, ELEPHANTS)["skipped"] == [{"qid": ELEPHANTS, "reason": "in_review"}]
+        assert works_of(http, waiting)[ELEPHANTS]["not_kept_because"] == "another_picture"
 
 
 class TestPressedAgain:

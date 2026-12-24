@@ -1033,6 +1033,10 @@ class DiscoveryService:
         down earlier does not hold it back here**, as it does in
         `record_resolution`: the curator is asking now, with the scan on offer in
         front of them. A decided work is returned as it stands.
+
+        **Where the scan on offer is not known to show the picture they pressed and
+        another is, that one is taken**: the press is on the picture, and says which
+        scan was meant more surely than a search that ran before scans were compared.
         """
         at = self._now()
         with self._store.transaction():
@@ -1043,8 +1047,13 @@ class DiscoveryService:
             if work.resolution_status is not ResolutionStatus.PENDING:
                 held = self._store.list_candidate_images(work.id)
                 on_offer = next((image for image in held if image.is_selected and image.rejected_at is None), None)
+                if on_offer is None or not on_offer.shows_picture:
+                    best = selection.best(held, profile=self._profile, precedence=self.precedence)
+                    on_offer = best if best is not None and best.shows_picture else on_offer
                 because = self._not_kept_because(asked, on_offer)
                 if because is None:
+                    if on_offer is not None and not on_offer.is_selected:
+                        self._select(on_offer, rationale=None)
                     return self._accepted(asked, at=at).work
                 asked = replace(asked, not_kept_because=because)
             store_write(self._store.update_candidate_work, asked)
@@ -1101,6 +1110,7 @@ class DiscoveryService:
         quality_score: float | None = None,
         selection_rationale: str | None = None,
         facts: RecordFacts | None = None,
+        shows_picture: bool | None = None,
     ) -> CandidateImage | None:
         """Record one image instance found for a work, or decline to.
 
@@ -1120,7 +1130,8 @@ class DiscoveryService:
         stamp on the wall on nobody's authority.
 
         **A URL the work already holds returns the instance already held**, and
-        writes nothing. A rejection is a fact about the scan at that address, not
+        writes nothing but what a comparison has now said of a scan never compared
+        before. A rejection is a fact about the scan at that address, not
         about the row that happens to carry it, so a second row for the same URL
         would come back with a null `rejected_at` and be handed straight back to
         the curator who turned it down — suppression lasting only until something
@@ -1154,7 +1165,7 @@ class DiscoveryService:
                     work.proposed_title,
                     extra={"event": "image.already_held", "rejected": already.rejected_at is not None},
                 )
-                return already
+                return self._compared(already, shows_picture=shows_picture)
             image = CandidateImage(
                 id=self._mint_id(),
                 candidate_work_id=work.id,
@@ -1174,6 +1185,7 @@ class DiscoveryService:
                 quality_score=quality_score,
                 selection_rationale=selection_rationale,
                 facts=facts,
+                shows_picture=shows_picture,
             )
             # Decided from the built row rather than from the arguments, so the
             # minimum is judged against exactly the dimensions being stored.
@@ -1194,6 +1206,16 @@ class DiscoveryService:
             if image.rejected_at is not None:
                 raise ServiceError(f"Image {candidate_image_id!r} was rejected for this work, so it cannot be selected again.")
             return self._select(image, rationale=rationale)
+
+    def record_comparison(self, candidate_image_id: str, *, shows_picture: bool) -> CandidateImage:
+        """Record whether a scan on record shows the picture its work's page showed, if nothing has said so before.
+
+        For the scans a search recorded before scans were compared. Allowed on a
+        decided work, as `repoint_preview` is: it says what a scan shows, and
+        changes nothing a curator decided.
+        """
+        with self._store.transaction():
+            return self._compared(self.get_candidate_image(candidate_image_id), shows_picture=shows_picture)
 
     def repoint_preview(self, candidate_image_id: str, path: str) -> CandidateImage:
         """Point one row's `preview_path` at where its picture is now kept.
@@ -1453,11 +1475,14 @@ class DiscoveryService:
     def _not_kept_because(self, work: CandidateWork, chosen: CandidateImage | None) -> NotKept | None:
         """Why a work asked to be kept may not be accepted on this scan without its curator, or None to accept it.
 
-        Stricter than a curator's own Accept in the two ways nobody is looking to
-        judge: the match must be **confirmed**, title and artist both, and the
-        scan's size known and at the minimum. `chosen` is the best the minimum
-        allows, and confidence leads that ranking, so a doubtful one means no
-        confirmed scan was large enough either.
+        Stricter than a curator's own Accept in the three ways nobody is looking to
+        judge: the match must be **confirmed**, title and artist both; the scan's
+        size known and at the minimum; and the scan must **show the picture they
+        pressed** (`CandidateImage.shows_picture`), since a detail of a painting is
+        confirmed by title and maker as surely as the whole. `chosen` is the best the
+        minimum allows, and a scan that shows the picture leads that ranking, so one
+        that does not means none large enough does. A scan nobody could compare
+        waits too: not knowing is not a match.
 
         A work the catalogue already holds waits as well, whatever the scan: a
         curator may accept a second copy knowingly, and nothing else may.
@@ -1466,6 +1491,10 @@ class DiscoveryService:
             return NotKept.ALREADY_HELD
         if chosen is None:
             return _NOTHING_CHOSEN.get(work.unresolved_reason, NotKept.NOT_FOUND)
+        return self._doubt_about(chosen)
+
+    def _doubt_about(self, chosen: CandidateImage) -> NotKept | None:
+        """Why the scan chosen is not one to take unseen, or None where it is."""
         if chosen.confidence < CONFIDENT:
             return NotKept.DOUBTFUL_MATCH
         if chosen.estimated_width is None or chosen.estimated_height is None:
@@ -1474,7 +1503,9 @@ class DiscoveryService:
             # Reachable only on a scan the curator selected by hand, since the
             # minimum is never waived for them: selecting it was not accepting it.
             return NotKept.BELOW_MINIMUM
-        return None
+        if chosen.shows_picture is None:
+            return NotKept.NOT_COMPARED
+        return None if chosen.shows_picture else NotKept.ANOTHER_PICTURE
 
     def _already_held(self, work: CandidateWork) -> bool:
         """Whether the catalogue holds this work, as its review card would say."""
@@ -1652,6 +1683,14 @@ class DiscoveryService:
         instances against a rule nobody wrote.
         """
         return self._profile is not None and selection.below_minimum(image, self._profile)
+
+    def _compared(self, image: CandidateImage, *, shows_picture: bool | None) -> CandidateImage:
+        """Record what a comparison said of a scan on record; what is already known of one is left as it is."""
+        if shows_picture is None or image.shows_picture is not None:
+            return image
+        compared = replace(image, shows_picture=shows_picture)
+        store_write(self._store.update_candidate_image, compared)
+        return compared
 
     def _select(self, image: CandidateImage, *, rationale: str | None) -> CandidateImage:
         """Make one instance the selected one, standing every other one down."""

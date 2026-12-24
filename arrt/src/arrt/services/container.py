@@ -99,6 +99,7 @@ from arrt.library.services.topics import TopicService, TopicWarming
 from arrt.library.services.unattended import UnattendedAllowance
 from arrt.library.services.watches import WatchService
 from arrt.library.services.wikidata_match import WikidataMatchService
+from arrt.library.services.witness import PictureWitness
 from arrt.library.sources.loading import SourceRoster
 from arrt.logs import RING, LogRing
 from arrt.persistence.backup import receipt_path
@@ -606,6 +607,10 @@ class Services:
         catalogue_service.subscribe(lambda event: acquisition_queue.nudge() if event.change is WorkChange.ACCEPTED else None)
 
         sighting_service = SightingService(discovery, catalogue, route=sources.route)
+        registry_works = RegistryWorkService(catalogue, registry, kept=kept, wanted=discovery_service, profile=quality_profile)
+        # One witness for a run, a look and the pass over works already kept, so none of
+        # them can say of a scan what another would not.
+        witness = PictureWitness(registry_works, small_pictures, pictures, now=now)
         # One judge for a run and a look, so the two cannot judge a find apart.
         judge = None if pool is None else PhaseTwoEngine(pool, profile=quality_profile, registry=registry)
         # One taste service, whose brief both Ask's prompt and phase 1's read.
@@ -627,12 +632,12 @@ class Services:
             # An artist at a gallery phase 1 names is listed by the plugin that
             # claims the page, as acquisition would route it.
             list_works=sources.list_works,
+            witness=witness,
             # The pages a run's search cited reach a plugin only past the fetch
             # policy, resolving names the way acquisition does: a suite's stated
             # answers, or the system's.
             **runner_options,
         )
-        registry_works = RegistryWorkService(catalogue, registry, kept=kept, wanted=discovery_service, profile=quality_profile)
         clients = ClientService(catalogue, display_settings, library, now=now, mint_id=mint_id)
         # Built before the services are gathered, because the queue's failure
         # causes name their museum by it (`museum_of` above). The receipt is
@@ -724,6 +729,7 @@ class Services:
                 pool=pool,
                 judge=judge,
                 pictures=pictures,
+                witness=witness,
                 now=now if look_now is None else look_now,
             ),
             topics=topic_service,

@@ -233,6 +233,7 @@ def _look_picture(picture: LookPicture) -> LookPictureOut:
         confidence=judged.confidence,
         rights_status=None if found.rights_status is None else str(found.rights_status),
         selection_rationale=judged.rationale,
+        shows_picture=picture.shows_picture,
     )
 
 

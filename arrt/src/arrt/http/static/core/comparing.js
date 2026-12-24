@@ -17,6 +17,7 @@
  * Every listener belongs to one `AbortController` and ends with it, on closing and on any
  * navigation. */
 
+import { ANOTHER_PICTURE } from "./badges.js";
 import { GLYPHS } from "./glyphs.js";
 import { calledOf } from "./label.js";
 import { museumName } from "./providers.js";
@@ -127,7 +128,7 @@ export function compare(card, scans, { showing, looks = new Map(), keep, left = 
         el("strong", { text: museumName(scan.provider) }),
         scan === taken ? el("span", { class: "scan-taken" }, [el("span", { "aria-hidden": true, text: ` ${GLYPHS.picked} ` }), "Arrt would take this one"]) : null,
       ]),
-      el("p", { class: "comparing-facts", text: [sizeWords(scan, scans), beside].filter(Boolean).join(". ") }),
+      el("p", { class: "comparing-facts", text: [sizeWords(scan, scans), beside, scan.shows_picture === false ? ANOTHER_PICTURE : ""].filter(Boolean).join(". ") }),
     );
   }
 

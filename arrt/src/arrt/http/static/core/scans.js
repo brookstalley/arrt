@@ -19,7 +19,7 @@
  * Every source string — titles, artists, the rationale — is text, set as text. */
 
 import { api } from "./api.js";
-import { absentImage, fitBadge, pixelSize } from "./badges.js";
+import { absentImage, anotherPictureBadge, fitBadge, pixelSize } from "./badges.js";
 import { counted } from "./counting.js";
 import { enlarge } from "./enlarge.js";
 import { GLYPHS } from "./glyphs.js";
@@ -205,7 +205,7 @@ function lookPicture(picture, qid) {
   return el("li", { class: "card look-picture" }, [
     frame,
     el("div", { class: "card-body" }, [
-      el("div", { class: "row card-meta" }, [el("span", { text: pixelSize(picture.width, picture.height) }), fitBadge(picture)]),
+      el("div", { class: "row card-meta" }, [el("span", { text: pixelSize(picture.width, picture.height) }), fitBadge(picture), anotherPictureBadge(picture)]),
       el("p", { class: "card-meta", text: `From ${museumName(picture.provider)}` }),
       el("p", { class: "card-meta", text: picture.selection_rationale }),
     ]),

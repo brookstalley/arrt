@@ -68,10 +68,12 @@ from arrt.library.registry import ItemId
 #: Re-exported from `arrt.library.discovery_settings`, where they are declared: importing them from here gives the same object.
 __all__ = ["DiscoverySettings"]
 from arrt.library.services.discovery import ChosenWork, DiscoveryService
+from arrt.library.services.likeness import Pictured
 from arrt.library.services.previews import PreviewCache
 from arrt.library.services.sightings import SightingService, page_host
 from arrt.library.services.spend import SpendService, SpendTotal
 from arrt.library.services.spending import CostTier, cost_tier
+from arrt.library.services.witness import PictureWitness
 from arrt.library.sources.loading import one_pass
 from arrt.library.sources.names import museum_name
 from arrt.logs import run_context, scrub
@@ -425,8 +427,12 @@ class DiscoveryRunner:
         check_page: Callable[[str], str] = check_fetchable,
         taste: Callable[[], str] = lambda: "",
         list_works: ListWorks | None = None,
+        witness: PictureWitness | None = None,
     ) -> None:
         self._discovery = discovery
+        #: Says whether a scan shows the picture a work's page showed. Optional:
+        #: without it no scan is compared, and a work asked to be kept waits.
+        self._witness = witness
         #: How an artist at a gallery phase 1 named is listed (`ListWorks`).
         #: Optional: without it a run proposes only the works phase 1 named,
         #: as before galleries.
@@ -758,6 +764,27 @@ class DiscoveryRunner:
             )
         self._spawn(lambda: self._resolve_run(run.id))
         return run
+
+    def compare_waiting(self, candidate_work_id: str) -> None:
+        """Compare the scans of a work already found with the picture its page shows, where no search has yet.
+
+        For a work waiting from before scans were compared, when its curator presses
+        *keep* on it: from the previews already kept, so it asks Commons for one small
+        picture and no museum for anything.
+        """
+        witness = self._witness
+        uncompared = [
+            image
+            for image in self._discovery.list_candidate_images(candidate_work_id)
+            if image.shows_picture is None and image.rejected_at is None and image.preview_path is not None
+        ]
+        if witness is None or not uncompared:
+            return
+        pressed = witness.of(self._discovery.get_candidate_work(candidate_work_id).wikidata_qid)
+        for image in uncompared:
+            shows = witness.shows(pressed, stored=image.preview_path)
+            if shows is not None:
+                self._discovery.record_comparison(image.id, shows_picture=shows)
 
     def get(
         self,
@@ -1361,8 +1388,9 @@ class DiscoveryRunner:
             # raises for one that could not be asked, and that attempt's pages go
             # with it; a later search of the work records them.
             self._sightings.record(work.wikidata_qid, resolution.pages, work_title=work.proposed_title)
+        pressed = self._witness.of(work.wikidata_qid) if self._witness is not None and resolution.instances else None
         for entry in resolution.instances:
-            self._record_instance(work, entry, previews)
+            self._record_instance(work, entry, previews, pressed)
         # The refusals travel on because they cannot be recovered from the store:
         # a result the search discarded never became a row, so which gate turned
         # it away is knowable only here, at the attempt that made the judgement.
@@ -1375,8 +1403,8 @@ class DiscoveryRunner:
             return WorkOutcome.VERDICT_STOOD
         return WorkOutcome.RESOLVED if outcome.resolution_status is ResolutionStatus.RESOLVED else WorkOutcome.UNRESOLVED
 
-    def _record_instance(self, work: CandidateWork, entry: JudgedImage, previews: PreviewCache) -> None:
-        """Write down one judged instance, keeping its picture on the way in.
+    def _record_instance(self, work: CandidateWork, entry: JudgedImage, previews: PreviewCache, pressed: Pictured | None) -> None:
+        """Write down one judged instance, keeping its picture on the way in and comparing it with the one `pressed`.
 
         The picture store answers from what it keeps, fetching the preview only
         on a miss, before the row is written, so the path is recorded
@@ -1384,6 +1412,7 @@ class DiscoveryRunner:
         after is a row that is briefly wrong, and on a crash permanently so.
         """
         found = entry.found
+        kept_at = previews.store(found.provider, found.url, found.preview_url) if found.preview_url else None
         self._discovery.record_image(
             candidate_work_id=work.id,
             url=found.url,
@@ -1392,7 +1421,8 @@ class DiscoveryRunner:
             acquisition_method=found.acquisition_method,
             confidence=entry.confidence,
             preview_url=found.preview_url,
-            preview_path=previews.store(found.provider, found.url, found.preview_url) if found.preview_url else None,
+            preview_path=kept_at,
+            shows_picture=None if self._witness is None else self._witness.shows(pressed, stored=kept_at),
             estimated_width=found.estimated_width,
             estimated_height=found.estimated_height,
             rights_status=found.rights_status,

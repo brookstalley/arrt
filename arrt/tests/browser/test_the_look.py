@@ -167,6 +167,18 @@ def test_rows_fill_in_over_successive_polls_and_focus_never_moves(ui):
     assert len(ui.requests_matching("/look")) == looks, "once no source is asking, the page stops polling"
 
 
+def test_a_find_that_seems_a_detail_says_so_and_one_nobody_compared_does_not(ui):
+    finds = [a_look_picture(_key(1), shows_picture=True), a_look_picture(_key(2)), a_look_picture(_key(3), shows_picture=False)]
+    ui.serve(LOOK, a_look(TANTRA, [a_look_source("smk", "found", found=3)], finds))
+    ui.serve_image(PICTURES)
+    ui.open(f"#work/{TANTRA}")
+
+    cards = ui.page.locator("#view .look-pictures > li")
+    expect(cards).to_have_count(3)
+    expect(cards.filter(has_text="Seems a detail, or another picture")).to_have_count(1)
+    expect(cards.nth(2)).to_contain_text("Seems a detail, or another picture")
+
+
 def test_the_live_region_says_each_change_once_and_never_the_same_text_twice(ui):
     asking = a_look(TANTRA, [a_look_source("smk"), a_look_source("met", "holds_none")])
     ui.serve(

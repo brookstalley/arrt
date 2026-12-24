@@ -977,6 +977,7 @@ def _look_picture_fields(picture: LookPicture, image_block_index: int | None) ->
         "confidence": judged.confidence,
         "rights_status": None if found.rights_status is None else str(found.rights_status),
         "selection_rationale": judged.rationale,
+        "shows_picture": picture.shows_picture,
         "image_block_index": image_block_index,
     }
 
@@ -3473,6 +3474,7 @@ def _instance_fields(instance: InstanceView, pictures: _Pictures) -> dict[str, A
         "confidence": image.confidence,
         "quality_score": image.quality_score,
         "selection_rationale": image.selection_rationale,
+        "shows_picture": image.shows_picture,
     }
 
 

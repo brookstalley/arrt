@@ -202,6 +202,7 @@ class GetService:
 
     def _keep(self, candidate_work_id: str, otherwise: SkipReason) -> SkipReason:
         """Ask to keep a work already proposed: `KEPT` when that accepted it, else why it was skipped anyway."""
+        self._runner.compare_waiting(candidate_work_id)
         kept = self._discovery.keep(candidate_work_id)
         return SkipReason.KEPT if kept.verdict is Verdict.ACCEPTED else otherwise
 

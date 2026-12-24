@@ -68,6 +68,7 @@ from arrt.persistence.discovery_records import (
     Verdict,
     Watch,
     WorkProvenance,
+    likeness_rank,
 )
 from arrt.persistence.durable import OrderBy
 from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus, SourceClass, TextCredit, VocabularyKind
@@ -250,7 +251,11 @@ CREATE TABLE IF NOT EXISTS candidate_images (
     selection_rationale  TEXT,
     is_selected          INTEGER NOT NULL,
     rejected_at          TEXT,
-    facts                TEXT
+    facts                TEXT,
+    -- Whether the scan shows the whole of the picture the work's page showed: 1, 0,
+    -- or null where the two were not compared. Nullable so widening reaches older
+    -- files, whose scans were never compared. A release from before it ignores it.
+    shows_picture        INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS candidate_images_by_work ON candidate_images(candidate_work_id);
@@ -598,7 +603,10 @@ class SqliteDiscovery(TableAdapter):
         self._update("candidate_images", BY_ID, _candidate_image_row(image), subject=f"candidate image {image.id!r}")
 
     def list_candidate_images(self, candidate_work_id: str) -> Sequence[CandidateImage]:
-        return self._list("candidate_images", {"candidate_work_id": candidate_work_id}, _BY_SELECTION, _candidate_image)
+        ranked = self._list("candidate_images", {"candidate_work_id": candidate_work_id}, _BY_SELECTION, _candidate_image)
+        # A stable sort over the store's own order, because no column sorts an unset
+        # value between the other two.
+        return sorted(ranked, key=lambda image: (not image.is_selected, likeness_rank(shows_picture=image.shows_picture)))
 
     # -- affinities -----------------------------------------------------------
 
@@ -831,6 +839,7 @@ def _candidate_image_row(image: CandidateImage) -> dict[str, Any]:
         "is_selected": int(image.is_selected),
         "rejected_at": to_iso(image.rejected_at),
         "facts": None if image.facts is None else _facts_text(image.facts),
+        "shows_picture": None if image.shows_picture is None else int(image.shows_picture),
     }
 
 
@@ -1007,6 +1016,7 @@ def _candidate_image(row: Mapping[str, Any]) -> CandidateImage:
         selection_rationale=row["selection_rationale"],
         rejected_at=from_iso(row["rejected_at"]),
         facts=None if row["facts"] is None else _facts(row["facts"]),
+        shows_picture=None if row["shows_picture"] is None else bool(row["shows_picture"]),
     )
 
 

@@ -8,9 +8,10 @@ the result so repeated similar searches don't do too many queries."
 **A look asks what a Get would ask and judges as a Get judges.** The question is
 built by Get's own builders (`get.chosen_work`, `runner.image_query`), each
 source is asked through the pool's own `ask`, and each answer is judged by
-phase 2's own `judge` and ordered by its `rank`. So a picture shown here is one a
-Get of the work would find, refused or kept for the same reasons, and a test
-holds the two questions equal.
+phase 2's own `judge` and ordered by its `rank`, after whether it shows the picture
+the work's page showed, which is a Get's order too (`witness.py`). So a picture shown
+here is one a Get of the work would find, refused or kept for the same reasons, and a
+test holds the two questions equal.
 
 **It writes nothing to the catalogue.** No run, no candidate work, no instance:
 a look is a question about the sources' present, and its answers live in this
@@ -63,7 +64,7 @@ import time
 from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future, wait
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 from functools import partial
@@ -87,8 +88,9 @@ from arrt.library.services.previews import (
 )
 from arrt.library.services.registry_works import RegistryWorkService, RegistryWorkState
 from arrt.library.services.runner import image_query
+from arrt.library.services.witness import PictureWitness
 from arrt.logs import look_context
-from arrt.persistence.discovery_records import UnresolvedReason
+from arrt.persistence.discovery_records import UnresolvedReason, likeness_rank
 from arrt.services.errors import ServiceError
 from arrt.services.fields import require_text
 
@@ -112,6 +114,11 @@ MAX_LOOKS: Final[int] = 256
 #: How long a work nobody has looked at keeps its queued asks. The page polls
 #: every two seconds, so ten missed polls means the curator has left it.
 UNWATCHED_AFTER: Final[timedelta] = timedelta(seconds=20)
+
+#: How long a source's pictures may take to compare with the work's own before its
+#: answer is given without the rest compared: a person is waiting for that answer, and
+#: a fetch that will not come is worth less to them than the pictures that have.
+COMPARING_SECONDS: Final[float] = 8.0
 
 #: How often an ask waiting behind a run checks whether anyone still wants it.
 _RECHECK_SECONDS: Final[float] = 1.0
@@ -208,6 +215,9 @@ class LookPicture:
 
     key: str | None
     judged: JudgedImage
+    #: Whether it shows the picture the work's page showed, as a Get would find
+    #: (`CandidateImage.shows_picture`); `None` where the two were not compared.
+    shows_picture: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -390,6 +400,7 @@ class LookService:
         now: Callable[[], datetime] = ambient.now,
         spawn: Callable[[Callable[[], None]], None] = _daemon_thread,
         preview_fetches: int = PREVIEW_FETCHES_AT_ONCE,
+        witness: PictureWitness | None = None,
     ) -> None:
         if (pool is None) != (judge is None):
             raise ServiceError("A look needs both the image sources and phase 2's judge, or neither.")
@@ -398,6 +409,7 @@ class LookService:
         self._pool = pool
         self._judge = judge
         self._pictures = pictures
+        self._witness = witness
         self._now = now
         self._spawn = spawn
         #: Guards every look, slot and lane, and wakes a held look when any
@@ -597,7 +609,7 @@ class LookService:
             with self._changed:
                 query, link = entry.query, entry.link
             answer = pool.ask(provider, query)
-            result = self._judged(query, link, answer, judge)
+            result = self._compared(entry.qid, self._judged(query, link, answer, judge))
             # Judged without the item's pages or its creators' names, because
             # Wikidata could not be asked: what was found stands, but the answer
             # is kept no longer than an outage, whatever it found, since a find
@@ -704,6 +716,30 @@ class LookService:
             refusals=frozenset(refusals),
         )
 
+    def _compared(self, qid: str, answer: SourceLook) -> SourceLook:
+        """The answer with each of its pictures compared with the one the work's page showed, as a Get compares them.
+
+        Before the answer is given, so the pictures come in the order they will stay
+        in. It costs each one the fetch the page would make for it next, into the store
+        the page is then answered from. A source with many, or a slow one, is given
+        `COMPARING_SECONDS`; what is not compared by then says so by `None`.
+        """
+        witness = self._witness
+        pressed = None if witness is None or not answer.pictures else witness.of(qid)
+        if witness is None or pressed is None:
+            return answer
+        by = time.monotonic() + COMPARING_SECONDS
+        compared: list[LookPicture] = []
+        for picture in answer.pictures:
+            found = picture.judged.found
+            stored = None
+            if found.preview_url is not None and time.monotonic() < by:
+                stored = self._pictures.keep(found.provider, found.url, found.preview_url)
+            compared.append(replace(picture, shows_picture=witness.shows(pressed, stored=stored)))
+        # A stable sort, so that among those alike the answer's own order stands.
+        compared.sort(key=lambda picture: likeness_rank(shows_picture=picture.shows_picture))
+        return replace(answer, pictures=tuple(compared))
+
     def _view(self, entry: _Look, pool: ImageSourcePool, judge: PhaseTwoEngine) -> LookView:
         """The look as it stands: a row for every configured image source. Holds `_changed`.
 
@@ -717,7 +753,10 @@ class LookService:
             answer = None if slot is None else slot.answer
             sources.append(answer if answer is not None else SourceLook(provider=provider, state=SourceState.ASKING))
         pictures = tuple(
-            sorted((picture for source in sources for picture in source.pictures), key=lambda p: judge.rank(p.judged))
+            sorted(
+                (picture for source in sources for picture in source.pictures),
+                key=lambda p: (likeness_rank(shows_picture=p.shows_picture), judge.rank(p.judged)),
+            )
         )
         asking = any(source.state is SourceState.ASKING for source in sources)
         note = None

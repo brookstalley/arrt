@@ -70,6 +70,20 @@ export function fitBadge(sized, absentWord = "no size known") {
   ]);
 }
 
+/* What is said of a scan that does not show the picture its work's page shows: a detail,
+ * a photograph of the room, a book's cover. Which of them it is nobody has looked. */
+export const ANOTHER_PICTURE = "Seems a detail, or another picture";
+
+/* That, for a scan the server says it of. Nothing for one that shows the picture, and
+ * nothing for one that was not compared, since nobody can say either of it. */
+export function anotherPictureBadge(scan) {
+  if (scan.shows_picture !== false) return null;
+  return el("span", { class: "badge badge-unknown" }, [
+    el("span", { class: "glyph", text: GLYPHS.unknown, "aria-hidden": true }),
+    el("span", { text: ANOTHER_PICTURE }),
+  ]);
+}
+
 /* Shown only when a work is out of circulation. An archived work is still
  * listed — the catalogue lists accepted and archived together, because that is
  * what "everything we hold" means — and with no badge it looks exactly like a

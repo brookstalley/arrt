@@ -276,6 +276,8 @@ class LookPictureOut(BaseModel):
     #: Why phase 2 keeps it, in the words a review card uses, under the name a
     #: scan's carries everywhere else (`InstanceOut`, `list_images`).
     selection_rationale: str
+    #: As `InstanceOut.shows_picture`.
+    shows_picture: bool | None = None
 
 
 class LookSourceOut(BaseModel):
@@ -1911,9 +1913,11 @@ class CandidateWorkOut(BaseModel):
     keep: bool = False
     #: Why the search left such a work for review: `doubtful_match`,
     #: `below_minimum`, `size_unknown`, `not_found`, `not_asked` (no source could
-    #: be reached), `turned_down` (the curator has turned down a scan of it) or
-    #: `already_held`. Null until a search has settled it, once it is accepted,
-    #: and on a work never asked to be kept.
+    #: be reached), `turned_down` (the curator has turned down a scan of it),
+    #: `already_held`, `another_picture` (no scan large enough shows the picture the
+    #: curator pressed) or `not_compared` (nothing could be compared with it). Null
+    #: until a search has settled it, once it is accepted, and on a work never asked
+    #: to be kept.
     not_kept_because: str | None = None
 
 
@@ -2172,6 +2176,11 @@ class InstanceOut(BaseModel):
     rejected: bool
     rights_status: str | None
     selection_rationale: str | None
+    #: Whether the scan shows the whole of the picture the work's page shows: false
+    #: where it seems a detail of it or something else, and null where the two were
+    #: not compared. Scans that show it are listed first. It refuses nothing: a
+    #: curator may choose any scan. Additive: a client that ignores it says less.
+    shows_picture: bool | None = None
     #: The scan's own size in pixels, as its provider reported it, or null when
     #: nobody recorded it. What the browser shows a curator as the scan's
     #: resolution, and the fit below says whether those pixels meet the quality

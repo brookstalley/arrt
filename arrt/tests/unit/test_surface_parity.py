@@ -872,7 +872,9 @@ def _a_look() -> LookView:
     found = an_image("Tantra-Vision", artist="Ejler Bille", width=2201, height=2221, provider="smk")
     fit = Fit.MEETS_MINIMUM
     picture = LookPicture(
-        key="a" * 64, judged=JudgedImage(found=found, confidence=0.95, quality_score=0.8, rationale="Why.", fit=fit)
+        key="a" * 64,
+        judged=JudgedImage(found=found, confidence=0.95, quality_score=0.8, rationale="Why.", fit=fit),
+        shows_picture=False,
     )
     source = SourceLook(
         provider="smk",

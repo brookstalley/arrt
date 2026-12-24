@@ -254,7 +254,8 @@ class NotKept(StrEnum):
     """Why a work the curator asked to keep on sight was left in New arrivals instead.
 
     A Get asked with `keep` accepts what it finds without a second act, and only
-    what it is sure of: a confirmed match, at or above the quality minimum. Each
+    what it is sure of: a confirmed match, at or above the quality minimum, that
+    shows the picture the curator pressed. Each
     value here is one way a search fell short of that, for a client to word.
     Written by the attempt that decided it (`DiscoveryService.record_resolution`),
     as `UnresolvedReason` is, and cleared when the work is accepted.
@@ -274,6 +275,12 @@ class NotKept(StrEnum):
     TURNED_DOWN = "turned_down"
     #: The catalogue came to hold it by another way while this search ran.
     ALREADY_HELD = "already_held"
+    #: No scan of it that is large enough shows the picture the curator pressed: each
+    #: seems a detail of it, or something else (`CandidateImage.shows_picture`).
+    ANOTHER_PICTURE = "another_picture"
+    #: The scans could not be compared with that picture, or there is none to compare
+    #: them with, so nothing says they show it.
+    NOT_COMPARED = "not_compared"
 
 
 class Verdict(StrEnum):
@@ -510,6 +517,16 @@ class CandidateWork:
         return Confirmation.CONFIRMED if self.source_confirmed else Confirmation.UNCONFIRMED
 
 
+def likeness_rank(*, shows_picture: bool | None) -> int:
+    """Where a scan stands among its work's by what it shows: the picture first, then one not compared, then something else.
+
+    The one order for it, read by whatever lists scans or chooses among them.
+    """
+    if shows_picture is None:
+        return 1
+    return 0 if shows_picture else 2
+
+
 @dataclass(frozen=True, slots=True)
 class CandidateImage:
     """One image instance found for a candidate work. Many per work, one selected.
@@ -571,6 +588,11 @@ class CandidateImage:
     #: Null on a row written before it was kept, which is not a record that said
     #: nothing: that one is an empty `RecordFacts`.
     facts: RecordFacts | None = None
+    #: Whether the scan shows the whole of the picture the work's page showed: true
+    #: where it does, false where it seems a detail of it or something else, and null
+    #: where the two were not compared, which every row written before this was kept
+    #: is. **Null is never a yes** (`library/services/likeness.py`).
+    shows_picture: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)

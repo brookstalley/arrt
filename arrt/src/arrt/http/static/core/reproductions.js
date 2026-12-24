@@ -11,7 +11,7 @@
  * nobody here can know. */
 
 import { api } from "./api.js";
-import { pixelSize } from "./badges.js";
+import { ANOTHER_PICTURE, pixelSize } from "./badges.js";
 import { GLYPHS } from "./glyphs.js";
 import { calledOf } from "./label.js";
 import { picture, within } from "./picture.js";
@@ -166,6 +166,7 @@ export function scanStrip(card, scans, { showing, choose }) {
       el("span", { class: "scan-whose", text: museumName(scan.provider) }),
       el("span", { class: "scan-size", text: sizeWords(scan, scans) }),
       colour,
+      scan.shows_picture === false ? el("span", { class: "scan-another", text: ANOTHER_PICTURE }) : null,
       scan === taken ? el("span", { class: "scan-taken" }, [el("span", { "aria-hidden": true, text: `${GLYPHS.picked} ` }), "Arrt would take this one"]) : null,
     ]);
     button.addEventListener("click", () => choose(scan));

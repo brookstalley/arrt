@@ -338,6 +338,7 @@ def instance_out(view: InstanceView) -> InstanceOut:
         rejected=view.rejected,
         rights_status=None if image.rights_status is None else str(image.rights_status),
         selection_rationale=image.selection_rationale,
+        shows_picture=image.shows_picture,
         width=image.estimated_width,
         height=image.estimated_height,
         fit=None if view.fit is None else fit_out(view.fit),
