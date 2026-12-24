@@ -25,6 +25,7 @@ import { api } from "../core/api.js";
 import { compare } from "../core/comparing.js";
 import { confirmAct } from "../core/confirm.js";
 import { counted } from "../core/counting.js";
+import { stamp } from "../core/dates.js";
 import { destinationOf, readThemes } from "../core/destination.js";
 import { openPanel } from "../core/editing.js";
 import { hang, hangMore } from "../core/hang.js";
@@ -36,6 +37,7 @@ import { el, emptyState, fill, guard, render } from "../core/render.js";
 import { prose } from "../core/reviewing.js";
 import { room } from "../core/room.js";
 import { hrefFor, link } from "../core/router.js";
+import { runKind } from "../core/runs.js";
 import { asWork, readScans, scanStrip, sizeWords, stripWaiting } from "../core/scans.js";
 import { state } from "../core/state.js";
 import { actionMenu, toolbar } from "../core/toolbar.js";
@@ -145,14 +147,11 @@ const titled = (title) => el("em", { text: title });
  * some came to nothing and wait again, and `stand()`, where the focus goes when the
  * control it was on is no more. */
 function act(reading, chosen, verb, { reason = null } = {}) {
-  const places = chosen.map(({ arrival }) => reading.waiting.indexOf(arrival));
   const works = chosen.map(({ arrival }) => arrival);
   const wanting = verb === "keep" ? chosen.filter(({ scan }) => !scan).length : 0;
+  // Back among the others where each was, whatever has gone from between them since.
   const bring = (some) => {
-    // Each to where it was, the first first, so the order they came in is the order kept.
-    works.forEach((arrival, at) => {
-      if (some.includes(arrival) && !reading.waiting.includes(arrival)) reading.waiting.splice(Math.min(places[at], reading.waiting.length), 0, arrival);
-    });
+    reading.waiting = [...new Set([...reading.waiting, ...some])].sort((a, b) => a.came - b.came);
   };
   const live = () => page && page.reading === reading && page.node.isConnected;
   const record = decide(chosen, verb, {
@@ -465,7 +464,7 @@ function drawOne(generation, reading, first) {
     if (!done || line.undo.hidden) keep.focus();
     show(back.works[0]);
     drawKeys();
-    said.say(`Undone. ${nameOf(now)} is back.`);
+    said.say(`Undone. ${titleOf(now)} is back.`);
   }
 
   function turn(by) {
@@ -543,7 +542,7 @@ function drawOne(generation, reading, first) {
     else localStorage.removeItem(KEYS_OFF);
     drawKeys();
     drawMore();
-    said.say(keysOn() ? "The keys are on: K keeps, P passes." : "The keys are off.");
+    said.say(keysOn() ? "Keys are on: K keeps, P passes." : "Keys are off. Every act still has its button.");
   }
 
   // -- keys --------------------------------------------------------------------------------------
@@ -604,6 +603,7 @@ function howFound({ card, run }, scan) {
             ["Picture", scan.preview_note],
           ])
         : null,
+      el("p", { class: "muted" }, [`${runKind(run)}, `, el("time", stamp(run.started_at)), "."]),
       where,
       el("div", { class: "row" }, [
         // A Get of chosen works is reviewed on its own page; any other on Review.

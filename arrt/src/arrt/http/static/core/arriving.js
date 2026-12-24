@@ -1,9 +1,9 @@
 /* What Arrt has found and is unsure of: reading it, saying why each is here, and
  * deciding on it.
  *
- * An **arrival** is `{ card, run }`: a work waiting for somebody to look at it, as
- * its review card says it (`GET /api/runs/{id}/candidates`), and the Get that found
- * it. New arrivals draws them (`screens/arrivals.js`).
+ * An **arrival** is `{ card, run, came }`: a work waiting for somebody to look at it, as
+ * its review card says it (`GET /api/runs/{id}/candidates`), the Get that found it, and
+ * its place among them all. New arrivals draws them (`screens/arrivals.js`).
  *
  * **No route lists them across Gets**, so `readArrivals` asks which Gets hold any and
  * reads those, the newest first. What is waiting is the server's rule
@@ -44,6 +44,7 @@ const isWaiting = ({ work }) => work.verdict === "pending" && (work.resolution_s
 export function readArrivals({ arrived = () => {} } = {}) {
   const began = Date.now();
   const reading = { waiting: [], whole: false, missed: 0, more: false };
+  let came = 0;
   let open;
   let fail;
   reading.opened = new Promise((resolve, reject) => {
@@ -53,6 +54,7 @@ export function readArrivals({ arrived = () => {} } = {}) {
   const add = (some) => {
     const fresh = some.filter(({ card }) => !(DECIDED.get(card.work.work_id) >= began));
     if (!fresh.length) return;
+    for (const arrival of fresh) arrival.came = came++;
     reading.waiting.push(...fresh);
     open();
     arrived(fresh);
