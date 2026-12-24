@@ -631,3 +631,13 @@ def ui(page, server_url, request):
     # With its slash, so a port that merely begins with this one's digits is outside.
     page.route(lambda url: not url.startswith(f"{server_url}/"), lambda route: route.abort())
     return Ui(page, server_url)
+
+
+@pytest.fixture
+def ui_in_a_hand(browser, server_url):
+    """`ui` on a phone held in a hand: 390 × 844 and a finger, which is what makes a control 44px tall."""
+    context = browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    page.route(lambda url: not url.startswith(f"{server_url}/"), lambda route: route.abort())
+    yield Ui(page, server_url)
+    context.close()

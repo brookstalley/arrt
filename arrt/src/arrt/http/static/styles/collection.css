@@ -1,31 +1,170 @@
-/* Collection › Works: `screens/collection.js`. The rails, the contact sheet and the
-   page as a phone draws it. Every colour is a token. */
+/* Collection › Works: `screens/collection.js`, `core/narrowing.js` and `core/scale.js`.
+   Every colour is a token, but for the rooms of *By colour*, whose colours are set on
+   them (`core/colours.js`). */
+
+/* -- the ways of seeing them ------------------------------------------------------ */
+
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.4rem;
+  margin-left: auto;
+}
+
+.view-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h);
+  font: 400 1.0625rem / 1.2 var(--font-label);
+  color: var(--text-muted);
+  text-decoration: none;
+  border-bottom: 1.5px solid transparent;
+}
+
+.view-link:hover {
+  color: var(--text-strong);
+}
+
+.view-link[aria-current] {
+  color: var(--text-strong);
+  border-bottom-color: currentColor;
+}
+
+.page-head:has(.views) {
+  margin-bottom: var(--space-3);
+}
+
+/* -- the page --------------------------------------------------------------------------- */
 
 .collection {
   display: grid;
-  grid-template-columns: var(--rail) minmax(0, 1fr);
-  gap: var(--space-6);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.collection.narrowing {
+  grid-template-columns: 15rem minmax(0, 1fr);
+  gap: var(--space-8);
   align-items: start;
 }
 
-/* Vertical and sticky, so a rail of six facets is still reachable from the
-   bottom of four thousand pictures. */
-.rails {
+/* The next works are on their way. After a moment, so an answer that comes at once does
+   not flicker; a change of state, not a movement. */
+.collection[aria-busy="true"] .collection-main {
+  opacity: 0.5;
+  transition: opacity 0s 0.4s;
+}
+
+/* What is under a picture is read across the room its picture is seen across. */
+.collection .hang-byline {
+  font-size: var(--text-sm);
+}
+
+.collection-main :is(.hang ul, .work-table, .scale ul):focus {
+  outline: none;
+}
+
+/* What works are being chosen for, and the way back to it at the end of the line. */
+.collection .note:is(.hang-for-wall, .add-to-theme-note) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  width: fit-content;
+  max-width: 100%;
+}
+
+.collection .note:is(.hang-for-wall, .add-to-theme-note) .action {
+  margin-left: 0;
+}
+
+/* A long title takes a few lines and not one for every word, however narrow the page. */
+.collection .work-table td:has(> .row-title) {
+  min-width: 12rem;
+}
+
+.collection .page-toolbar {
+  margin-bottom: 1.4rem;
+}
+
+/* The one act on the page is a button; how the page is shown is words, until one is on. */
+.collection:not(.selecting) .page-toolbar-controls .action.quiet:not([aria-expanded="true"], :hover) {
+  border-color: transparent;
+  background: none;
+}
+
+.collection:not(.selecting) .page-toolbar-controls {
+  margin-right: calc(-1 * var(--space-4));
+}
+
+/* What is on, each a word that takes itself off. */
+.narrowed-by {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-2)) 0 1.4rem;
+}
+
+.narrowed-word {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  max-width: 100%;
+  min-height: var(--control-h-compact);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: none;
+  color: var(--text-strong);
+  font: var(--text-sm) / 1.3 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.narrowed-word::after {
+  content: "×";
+  font-size: 1.15em;
+  line-height: 1;
+  color: var(--text-muted);
+}
+
+.narrowed-word:hover {
+  background: var(--surface-2);
+}
+
+.narrowed-by .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h-compact);
+  padding-inline: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+/* -- narrowing them ------------------------------------------------------------------------ */
+
+/* Beside the works, and in reach from the bottom of four thousand of them. */
+.collection.narrowing > .narrow {
   position: sticky;
   top: var(--space-4);
+}
+
+.rails {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
   max-height: calc(100vh - var(--space-8));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Room for the ring round a choice, which the edge of a box that scrolls cuts off. */
+  margin: -4px;
+  padding: 4px;
 }
 
 .rail h2 {
   margin: 0 0 var(--space-2);
-  font: 600 var(--text-xs) / 1.2 var(--font-ui);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+  font: 500 var(--text-lg) / 1.2 var(--font-label);
+  color: var(--text-strong);
 }
 
 .rail-options {
@@ -45,21 +184,18 @@
 
 .facet-option {
   appearance: none;
-  font: var(--text-sm) / 1.3 var(--font-ui);
-  color: var(--text);
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  padding: var(--space-1) var(--space-2);
-  text-align: left;
-  cursor: pointer;
-}
-
-.facet-option {
   width: 100%;
   min-height: var(--control-h-compact);
-  /* The counts line up down the rail as a column of figures would. */
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: var(--text-sm) / 1.3 var(--font-ui);
   font-variant-numeric: tabular-nums;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
 .facet-option:hover:enabled {
@@ -67,9 +203,8 @@
   color: var(--text-strong);
 }
 
-/* What is chosen is marked three ways — a boundary, a weight and
-   `aria-pressed` — so the rail reads in greyscale and to a screen reader, not
-   only to someone who can see the ground change. */
+/* Marked three ways, a boundary, a weight and `aria-pressed`, so what is on is read in
+   greyscale and by a screen reader too. */
 .facet-option[aria-pressed="true"] {
   border-color: var(--border-strong);
   background: var(--surface-2);
@@ -77,173 +212,442 @@
   font-weight: 600;
 }
 
-/* Disabled and still perceivable. The rule is disabled-not-hidden precisely so
-   the vocabulary does not appear to shrink as filters are applied, which would
-   read as the collection having lost values rather than as an empty
-   intersection. */
+/* Still there to be read: a list that got shorter as it was used would read as works
+   lost. */
 .facet-option:disabled {
   color: var(--text-muted);
   cursor: not-allowed;
 }
 
-/* The rails put away: the works take the whole width. */
-.collection.rails-hidden {
-  grid-template-columns: minmax(0, 1fr);
+/* On a phone, a sheet from the foot of the window: the works stay in sight above it. */
+dialog.narrow-sheet {
+  width: 100vw;
+  max-width: none;
+  height: auto;
+  max-height: 82dvh;
+  margin: auto 0 0;
+  padding: var(--space-5) var(--gutter) 0;
+  border: 0;
+  border-radius: 1rem 1rem 0 0;
+  background: var(--surface-1);
+  color: var(--text);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-.collection-main > .grid-skeleton {
-  margin-top: var(--space-4);
+dialog.narrow-sheet::backdrop {
+  background: var(--scrim);
 }
 
-/* The tick sits over the picture rather than beside it, so a tile stays the
-   shape of its own box at both densities.
+.narrow-sheet .rails {
+  max-height: none;
+  overflow: visible;
+}
 
-   Scoped to `.collection`, and that is not tidiness: `screens/review.js` builds
-   its candidate cards out of the same `.card` class, and giving every card on
-   that screen a new containing block would change where any absolutely
-   positioned descendant of one resolves against. This rule is the collection
-   grid's; it is not Review's. */
-.collection .card,
-.tile {
+.narrow-sheet .skip-filters {
+  display: none;
+}
+
+.narrow-sheet .rail-options {
+  flex-flow: row wrap;
+  gap: var(--space-2);
+}
+
+.narrow-sheet .facet-option {
+  width: auto;
+  padding-inline: var(--space-3);
+  border-color: var(--border);
+  border-radius: 999px;
+}
+
+.narrow-sheet .facet-option[aria-pressed="true"] {
+  border-color: var(--border-strong);
+}
+
+/* Always in sight, however many choices there are. */
+.narrow-done {
+  position: sticky;
+  bottom: 0;
+  margin-top: var(--space-5);
+  padding-block: var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom));
+  background: var(--surface-1);
+  border-top: 1px solid var(--border);
+}
+
+.narrow-done .action {
+  width: 100%;
+}
+
+/* -- hung, and the marks over a picture ------------------------------------------------------- */
+
+.collection .hang li {
   position: relative;
 }
 
-.tile-select {
+/* Over the picture, so they take no room under it from works that have none. Presses go
+   through to the picture but for the tick itself. */
+.collection .hang-act {
   position: absolute;
-  top: var(--space-2);
-  left: var(--space-2);
-  z-index: 1;
-  width: 1.1rem;
-  height: 1.1rem;
-  cursor: pointer;
+  inset: 0 0 auto;
+  margin: 0;
+  pointer-events: none;
 }
 
-/* The contact sheet (Posters): uniform square pictures, each with its title
-   and artist beneath on the page's ground, as an artist's poster has its name
-   (`design-direction.md` § Tiles). An overlay shown on hover
-   and focus would never show on a phone, which has no hover. */
+.tile-marks {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: var(--space-2);
+}
 
-/* Collection › Artists' posters: narrower than a work's card, since a card here
-   is a name and a picture rather than a work to judge — two to a row on a
-   phone, as Lidarr's poster index is, rather than one card per screen. */
+.tile-status {
+  margin-left: auto;
+}
+
+.tile-select {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* On a ground of its own: the picture behind it may be any colour. */
+.tile-marks .tile-select {
+  outline: 3px solid var(--surface-0);
+  outline-offset: 0;
+  border-radius: var(--radius-sm);
+}
+
+.tile-marks .tile-select:focus-visible {
+  outline-color: var(--focus);
+}
+
+.selecting .hang-link {
+  cursor: default;
+}
+
+.selecting .hang li:has(.tile-select:checked) .picture::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow:
+    inset 0 0 0 4px var(--accent),
+    inset 0 0 0 6px var(--surface-0);
+}
+
+/* -- by year ---------------------------------------------------------------------------------------- */
+
+.stretch {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr);
+  gap: var(--space-6);
+  padding-block: 0 clamp(2.5rem, 5vw, 4rem);
+}
+
+/* Beside its works for as long as any of them is in sight. */
+.stretch h2 {
+  position: sticky;
+  top: var(--space-5);
+  align-self: start;
+  margin: 0;
+  font: 400 clamp(1.7rem, 2.6vw, 2.25rem) / 1.1 var(--font-label);
+  letter-spacing: -0.012em;
+  color: var(--text-strong);
+}
+
+.years-nothing {
+  margin: 0 0 clamp(2.5rem, 5vw, 4rem) calc(10rem + var(--space-6));
+  font: italic 400 1.0625rem / 1.4 var(--font-label);
+  color: var(--text-muted);
+}
+
+/* -- by colour ------------------------------------------------------------------------------------------ */
+
+.colour {
+  padding-top: 0;
+}
+
+/* From the colour before into this one, over the air between the last pictures of the one
+   and the first words of the other. */
+.colour::before {
+  content: "";
+  display: block;
+  height: clamp(6rem, 14vw, 11rem);
+  margin-inline: calc(-1 * var(--gutter));
+  background: linear-gradient(var(--before), var(--ground));
+  background: linear-gradient(in oklab, var(--before), var(--ground));
+}
+
+.colour h2 {
+  margin: 0 0 1.4rem;
+  font: 400 clamp(1.7rem, 3vw, 2.5rem) / 1.1 var(--font-label);
+  letter-spacing: -0.012em;
+  color: var(--ink);
+}
+
+.colours + .show-more-row {
+  margin-top: var(--space-6);
+}
+
+/* Works arrive above it, and a browser holding still what it is on would keep the end of the
+ * page in the window while they did: one press would bring every work there is. */
+.collection .show-more-row {
+  overflow-anchor: none;
+}
+
+.collection .show-more-row:empty {
+  display: none;
+}
+
+/* The last colour is the foot of the page: down through the space the page keeps there. */
+.colours:has(+ .show-more-row:empty) {
+  margin-bottom: calc(-1 * clamp(3rem, 6vw, 5.5rem));
+}
+
+/* A room reaches the edges of the window, but not under what stands beside it. */
+.collection.narrowing .colour {
+  margin-inline-start: 0;
+  padding-inline-start: var(--gutter);
+}
+
+/* -- at their real sizes -------------------------------------------------------------------------------------- */
+
+/* A plastered wall by day. By lamplight it is still the lightest thing in the room, or
+   the person before it would be a pale ghost. */
+.scale {
+  --wall: var(--surface-1);
+  --wall-foot: var(--surface-0);
+  --ground-floor: var(--surface-2);
+  --somebody: color-mix(in srgb, var(--text-strong) 82%, var(--surface-1));
+  margin-inline: calc(-1 * var(--gutter));
+}
+
+@media (prefers-color-scheme: dark) {
+  .scale {
+    --wall: color-mix(in srgb, var(--surface-2) 78%, var(--text));
+    --wall-foot: var(--surface-2);
+    --ground-floor: var(--surface-1);
+    --somebody: var(--frame);
+  }
+}
+
+.collection.narrowing .scale {
+  margin-inline-start: 0;
+}
+
+.scale-wall {
+  --floor: 6.5rem;
+  position: relative;
+  height: clamp(26rem, 100vh - 20rem, 56rem);
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  background: var(--wall);
+}
+
+.scale-run {
+  display: flow-root;
+  position: relative;
+  min-width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding-inline: var(--gutter);
+  background: linear-gradient(var(--wall), var(--wall-foot)) 0 0 / 100% calc(100% - var(--floor)) no-repeat;
+}
+
+.scale-floor {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--floor);
+  background: var(--ground-floor);
+}
+
+/* They walk along with whoever is looking: whatever is on the screen, somebody is
+   standing in front of it. */
+.scale-visitor {
+  position: sticky;
+  left: var(--gutter);
+  z-index: 2;
+  display: block;
+  fill: var(--somebody);
+  pointer-events: none;
+}
+
+.scale-run ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scale-run li {
+  position: absolute;
+  bottom: 0;
+}
+
+/* From the top of the picture to the last of its words: something a few pixels high is
+   pressed anywhere in between. */
+.scale-link {
+  display: block;
+  position: relative;
+  height: calc(var(--floor) + var(--foot) + var(--tall));
+  color: inherit;
+  text-decoration: none;
+}
+
+.scale-work {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--wide);
+  height: var(--tall);
+}
+
+.scale .picture {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  box-shadow: var(--shadow-hung);
+}
+
+.scale .picture img {
+  object-fit: cover;
+}
+
+.scale .picture-absent {
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+/* A stamp has no room for words on it; they are still there to be read out. */
+.scale .picture-absent > * {
+  opacity: 0;
+}
+
+.scale-plinth {
+  position: absolute;
+  bottom: var(--floor);
+  left: -0.5rem;
+  width: calc(var(--wide) + 1rem);
+  height: var(--plinth);
+  background: var(--ground-floor);
+  box-shadow: inset 0 1px 0 var(--border);
+}
+
+.scale-words {
+  position: absolute;
+  inset: calc(100% - var(--floor)) 0 0;
+  padding-top: var(--space-3);
+}
+
+.scale-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font: italic 400 0.9375rem / 1.25 var(--font-label);
+  color: var(--text-strong);
+}
+
+.scale-size {
+  display: block;
+  margin-top: 0.2rem;
+  font: var(--text-sm) / 1.35 var(--font-ui);
+  color: var(--text-muted);
+}
+
+.scale-link:is(:hover, :focus-visible) .scale-title {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.scale-link:focus-visible {
+  outline: none;
+}
+
+.scale-link:focus-visible .scale-work {
+  outline: 3px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.scale-unmeasured {
+  margin: var(--space-3) var(--gutter) 0;
+  color: var(--text-muted);
+}
+
+.page-toolbar .scale-move {
+  min-width: var(--control-h);
+  padding-inline: var(--space-2);
+}
+
+.scale-move[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* -- Collection › Artists' posters (`screens/artists.js`) ------------------------------------------------------- */
+
+/* Narrower than a work's card, since a card here is a name and a picture: two to a row on
+   a phone rather than one to a screen. */
 .grid.artist-posters {
   grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr));
   gap: var(--space-3);
 }
 
-.grid.contact-sheet,
-.grid-skeleton.contact-sheet {
-  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
-  gap: var(--space-3);
-}
+/* -- narrow windows and phones ----------------------------------------------------------------------------------------- */
 
-/* Not boxed: the picture sits on its `--surface-2` mat, and the label on the
-   page's ground under it. */
-.tile {
-  display: flex;
-  flex-direction: column;
-}
+@media (max-width: 52rem) {
+  .views {
+    justify-content: space-between;
+    width: 100%;
+    margin-left: 0;
+  }
 
-.tile .card-image {
-  /* Square and uniform, with the work letterboxed inside it: cropping an artwork
-     to fill a tile is the one thing an art tool must not do. */
-  aspect-ratio: 1 / 1;
-  border-radius: var(--radius-sm);
-}
+  .view-link {
+    font-size: 1rem;
+  }
 
-/* The archived mark sits over the picture, not in the label: a badge is not
-   metadata about the work, it is a mark on an exception — a work out of
-   circulation that looks identical to one on the wall is exactly the silence
-   the badge was written to end. */
-.tile-status {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  z-index: 1;
-}
+  /* One line for the act and the three words, on the narrowest phone there is. */
+  .collection:not(.selecting) .page-toolbar {
+    gap: var(--space-2) 0;
+  }
 
-/* One line of title and one of artist, clamped, and the label reserves both
-   lines whatever its words, so every row of Posters is one height
-   (`design-direction.md` § Tiles: uniform rows, a label at least its longest
-   shape). */
-.tile-caption {
-  --tile-caption-line: 1.4;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-top: var(--space-2);
-  min-height: calc(var(--space-2) + 2 * var(--tile-caption-line) * var(--text-sm) + 2px);
-  box-sizing: border-box;
-  font-size: var(--text-sm);
-  line-height: var(--tile-caption-line);
-}
+  .collection:not(.selecting) .page-toolbar-controls {
+    gap: 0;
+    margin-right: calc(-1 * var(--space-2));
+  }
 
-.tile-title,
-.tile-artist {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+  .collection .page-toolbar-controls .action {
+    padding-inline: var(--space-2);
+  }
 
-.tile-title {
-  font-family: var(--font-label);
-  color: var(--text-strong);
-  text-decoration: none;
-}
+  .collection.narrowing {
+    display: block;
+  }
 
-.tile-title:hover {
-  text-decoration: underline;
-}
+  .collection.narrowing > .narrow {
+    position: static;
+  }
 
-.tile-artist {
-  color: var(--text-muted);
-}
+  .collection.narrowing :is(.colour, .scale) {
+    margin-inline-start: calc(-1 * var(--gutter));
+  }
 
-/* The IA's three shapes. The rail becomes a horizontal scroller rather than
-   disappearing: a filter you cannot reach on a narrow window is a collection
-   that got smaller. */
-@media (max-width: 60rem) {
-  .collection {
+  .stretch {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
   }
 
-  .rails {
+  .stretch h2 {
     position: static;
-    flex-direction: row;
-    gap: var(--space-4);
-    max-height: none;
-    overflow-x: auto;
-    padding-bottom: var(--space-2);
-    /* The pills run on past the edge, and the edge says so by fading; the end
-       padding lets the last one scroll clear of the fade. A mask reads only
-       alpha, so any opaque token draws it. */
-    padding-inline-end: var(--space-6);
-    mask-image: linear-gradient(to right, var(--text) calc(100% - var(--space-6)), transparent);
   }
 
-  .rail-options {
-    flex-direction: row;
-    gap: var(--space-1);
+  .years-nothing {
+    margin-left: 0;
   }
 
-  .facet-option {
-    width: auto;
-    white-space: nowrap;
-    border-color: var(--border);
-    border-radius: var(--radius-md);
-  }
-}
-
-/* Two columns of pictures on the narrowest shape. Scoped for the same reason as
-   the rule above: `.grid` is Review's grid too, and this rule is not the place
-   a decision about the review grid's breakpoints gets made. */
-@media (max-width: 40rem) {
-  .collection .grid,
-  .collection .grid-skeleton,
-  .collection .grid.contact-sheet,
-  .collection .grid-skeleton.contact-sheet {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .scale-wall {
+    height: clamp(24rem, 100dvh - var(--front-bar) - 21rem, 40rem);
   }
 }

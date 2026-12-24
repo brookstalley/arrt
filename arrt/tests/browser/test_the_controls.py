@@ -87,19 +87,19 @@ def test_a_row_of_acts_sits_a_step_below_what_precedes_it(ui, key):
     assert not flush, f"rows closer than one step to what precedes them: {flush}"
 
 
-def test_a_wall_cards_rows_are_a_step_apart(ui):
-    """A wall's card spaces its parts by its column's gap: at least one step, so
-    a row of acts in it is never flush with what precedes it."""
+def test_a_walls_own_rows_are_a_step_apart(ui):
+    """What a wall says of itself is spaced by its column's gap: at least one step,
+    so a row of acts in it is never flush with what precedes it."""
     _settled(ui, "walls")
     step = ui.page.evaluate(MEASURE, "var(--space-4)")
-    gap = ui.page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('section.wall')).rowGap)")
-    display = ui.page.evaluate("() => getComputedStyle(document.querySelector('section.wall')).display")
+    gap = ui.page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('section.wall > .wall-voice')).rowGap)")
+    display = ui.page.evaluate("() => getComputedStyle(document.querySelector('section.wall > .wall-voice')).display")
     assert display == "flex"
-    assert gap >= step - 0.5, f"a wall card's rows are {gap}px apart, under one step ({step}px)"
+    assert gap >= step - 0.5, f"a wall's rows are {gap}px apart, under one step ({step}px)"
     # And spaced once: the row rule's margin is not added on top of the gap
     # (`app.css`: a flex column of rows is left to its gap).
     margins = ui.page.evaluate(
-        "() => [...document.querySelectorAll('section.wall > .row')].map((n) => getComputedStyle(n).marginTop)"
+        "() => [...document.querySelectorAll('section.wall > .wall-voice > .row')].map((n) => getComputedStyle(n).marginTop)"
     )
     assert margins, "the suite's wall drew no row to measure"
     assert all(margin == "0px" for margin in margins), margins

@@ -39,7 +39,9 @@ def masterless(service, ekster):
 
 def placeholder_for(ui, work):
     """The work's placeholder, once drawn: the locator, for the caller to assert its words on."""
-    card = ui.page.locator(f"#view li:has([href^='#work/{work.id}'], [data-artwork='{work.id}']) .card-image-absent").first
+    card = ui.page.locator(
+        f"#view li:has([href^='#work/{work.id}'], [data-artwork='{work.id}']) :is(.card-image-absent, .no-picture)"
+    ).first
     card.wait_for()
     return card
 
@@ -77,11 +79,11 @@ def test_the_artists_index_pictures_an_artist_with_no_master_by_the_placeholder(
 
 def test_the_servers_reason_is_shown_only_to_debug(ui, masterless):
     ui.open("#collection")
-    ui.page.locator(f"#view [data-artwork='{masterless.id}'] .card-image-absent").wait_for()
+    ui.page.locator(f"#view [data-artwork='{masterless.id}'] .no-picture").first.wait_for()
     expect(ui.page.locator(f"#view [data-artwork='{masterless.id}'] .no-picture-note")).to_have_count(0)
 
     ui.page.goto(f"{ui.base_url}/?debug#collection")
-    ui.page.locator(f"#view [data-artwork='{masterless.id}'] .card-image-absent").wait_for()
+    ui.page.locator(f"#view [data-artwork='{masterless.id}'] .no-picture").first.wait_for()
     note = ui.page.locator(f"#view [data-artwork='{masterless.id}'] .no-picture-note")
     expect(note).to_have_count(1)
     expect(note).to_have_text(re.compile(r"\S"), use_inner_text=True)  # any words: the reason is the server's, not this test's

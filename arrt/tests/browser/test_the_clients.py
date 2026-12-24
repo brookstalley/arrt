@@ -189,7 +189,7 @@ def test_a_row_offers_only_edit_and_never_assigns_or_captions(ui, services, sett
 PAINTED = {
     "today": "#view :is(.empty, .room)",
     "discover": "#view .empty",
-    "collection": "#view ul.grid li[data-artwork]",
+    "collection": "#view .hang li[data-artwork]",
     "ask": "#view .panel.ask",
     "theme": "#view .page-facts",
     "topics": "#view :is(.empty, section)",

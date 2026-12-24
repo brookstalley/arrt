@@ -73,6 +73,10 @@ def test_a_unit_chosen_here_reaches_the_next_label_with_no_restart(ui, services,
     expect(ui.page.locator("[data-setting=label_units] .setting-source")).to_have_text(
         re.compile("^Changed "), use_inner_text=True
     )
+    # And on the pages here, which learnt the units when the client started: no reload either.
+    ui.page.evaluate("(id) => { location.hash = `#work/${id}`; }", work.id)
+    for said in (".work-room .label-facts span", ".work-size .size-words"):
+        expect(ui.page.locator(said).last).to_have_text("76.5 × 97.3 cm")
 
 
 def test_a_setting_nobody_has_changed_says_nothing_about_where_it_came_from(ui):

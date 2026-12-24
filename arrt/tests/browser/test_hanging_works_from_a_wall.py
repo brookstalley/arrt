@@ -27,6 +27,7 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from hang_sheet import choice, open_sheet
 from playwright.sync_api import expect
 
 SELECTION = re.compile(r"/api/walls/[^/]+/selection$")
@@ -128,7 +129,7 @@ def test_choosing_works_for_a_wall_hangs_them_there_without_asking_which(ui, api
     assert len(selection_posts(ui)) == 1
     # Back on Walls, at that wall, which shows what it now hangs, with the keyboard on its card.
     expect(ui.page).to_have_url(re.compile(rf"#walls\?wall={study.id}$"))
-    expect(card(ui, study).locator(".wall-hanging")).to_have_text(re.compile(r"^Hanging a selection\."), use_inner_text=True)
+    expect(card(ui, study).locator(".wall-hanging")).to_contain_text("Hanging a selection of 2 works", use_inner_text=True)
     expect(ui.page.locator(f"#view section.wall[data-wall='{study.id}'] h2.wall-title")).to_be_focused()
     assert hanging_on(api, study.id) == [work.id for work in two_works]
     assert hanging_on(api, hall.id) == []
@@ -271,7 +272,9 @@ def test_back_from_a_work_opened_from_a_tile_shows_it_again(ui, walls, two_works
     _, study = walls
     choose_works_for(ui, study)
 
-    ui.page.locator(f"#view [data-artwork='{two_works[0].id}'] a[href^='#work/']").first.click()
+    # From the keyboard: while works are being chosen a press on a picture picks it.
+    ui.page.locator(f"#view [data-artwork='{two_works[0].id}'] a[href^='#work/']").first.focus()
+    ui.page.keyboard.press("Enter")
     ui.page.locator("#view a.back-link").wait_for()
     ui.page.locator("#view a.back-link").click()
 
@@ -323,9 +326,10 @@ def test_a_theme_filter_chosen_while_choosing_keeps_the_wall_and_the_hang_still_
     services.display.add_to_theme(theme_id=theme.id, artwork_id=two_works[0].id)
     choose_works_for(ui, study)
 
+    ui.open_narrow()
     ui.page.locator(f"#view button.facet-option[data-theme='{theme.id}']").click()
 
-    expect(ui.page.locator("#view ul.grid li[data-artwork]")).to_have_count(1)
+    expect(ui.page.locator("#view .hang li[data-artwork]")).to_have_count(1)
     assert address_keys(ui) == {"hang_on": study.id, "theme": theme.id}
     expect(ui.page.locator("#view .hang-for-wall")).to_contain_text("Choosing works to hang on The study.", use_inner_text=True)
     tick(ui, two_works[0])
@@ -346,7 +350,7 @@ def test_a_theme_the_address_names_that_is_gone_says_so_and_the_page_is_still_ch
     expect(ui.page.locator("#view .stale-theme-note")).to_contain_text("is not in the Library", use_inner_text=True)
     expect(ui.page.locator("#view .hang-for-wall")).to_contain_text("Choosing works to hang on The study.", use_inner_text=True)
     for work in two_works:
-        expect(ui.page.locator(f"#view ul.grid li[data-artwork='{work.id}']")).to_have_count(1)
+        expect(ui.page.locator(f"#view .hang li[data-artwork='{work.id}']")).to_have_count(1)
     assert address_keys(ui)["hang_on"] == study.id
     expect(ui.page.locator("#error")).to_be_hidden()
     tick(ui, two_works[0])
@@ -361,7 +365,7 @@ def test_an_address_with_a_search_beside_the_wall_keeps_both_and_the_hang_names_
     found = work_with_an_image("Hunters in the Snow")
     ui.open(f"#collection?hang_on={study.id}&q=Hunters%20in%20the%20Snow")
 
-    expect(ui.page.locator("#view ul.grid li[data-artwork]")).to_have_count(1)
+    expect(ui.page.locator("#view .hang li[data-artwork]")).to_have_count(1)
     expect(ui.page.locator("#view .hang-for-wall")).to_contain_text("Choosing works to hang on The study.", use_inner_text=True)
     assert address_keys(ui) == {"hang_on": study.id, "q": "Hunters in the Snow"}
     tick(ui, found)
@@ -381,7 +385,7 @@ def test_stop_selecting_clears_the_wall_from_the_address_and_nothing_else(ui, se
 
     expect(ui.page.locator("#view .hang-for-wall")).to_have_count(0)
     assert address_keys(ui) == {"q": "Study", "theme": theme.id}
-    expect(ui.page.locator("#view ul.grid li[data-artwork]")).to_have_count(1)
+    expect(ui.page.locator("#view .hang li[data-artwork]")).to_have_count(1)
 
 
 def test_a_hang_from_the_card_of_a_wall_whose_player_has_no_token_yet_is_recorded_and_shown(ui, api, services, walls, two_works):
@@ -409,39 +413,37 @@ def test_a_hang_from_the_card_of_a_wall_whose_player_has_no_token_yet_is_recorde
         ui.page.click(".confirm-actions button:text-is('Hang')")
 
     expect(ui.page).to_have_url(re.compile(rf"#walls\?wall={study.id}$"))
-    expect(card(ui, study).locator(".wall-hanging")).to_have_text(re.compile(r"^Hanging a selection\."), use_inner_text=True)
+    expect(card(ui, study).locator(".wall-hanging")).to_have_text(f"Hanging {two_works[0].title} by itself.", use_inner_text=True)
     assert hanging_on(api, study.id) == [two_works[0].id]
 
 
-# -- the sentence beside the link ---------------------------------------------
+# -- the two ways to hang something -------------------------------------------
 
 
-def _reason_on(ui, wall):
-    return card(ui, wall).locator("p.muted", has_text="Nothing is hanging on")
+def test_a_wall_with_no_theme_offers_both_ways_to_hang_something(ui, services, walls):
+    """Nothing hangs there: the wall says so, and holds the act for one thing and the link for several works.
 
-
-def test_a_wall_with_no_theme_says_both_ways_to_hang_something_in_the_words_of_its_controls(ui, services, walls):
-    """The sentence names the picker and *Choose works*, and the link it names is on the card."""
+    A sentence naming both ways stood here ("Choose a theme under Hanging, below,
+    or choose works there"), to say where they were. Both are now in the wall and
+    its last line, so what is held is that each is there, once, and works.
+    """
     _, study = walls
     services.display.add_theme(name="Evening")
     ui.open("#walls")
 
-    reason = _reason_on(ui, study)
-    expect(reason).to_have_text(
-        "Nothing is hanging on The study. Choose a theme under Hanging, below, or choose works there.", use_inner_text=True
-    )
-    link_text = card(ui, study).locator("a.wall-choose-works").inner_text()  # one-shot: the sentence settled above
-    expect(reason, "the sentence and the link say the act in different words").to_contain_text(
-        link_text, ignore_case=True, use_inner_text=True
-    )
+    wall = card(ui, study)
+    expect(wall.locator(".wall-invitation")).to_have_text("Nothing is hanging here", use_inner_text=True)
+    link = wall.get_by_role("link", name=f"Choose works to hang on {study.name}")
+    expect(link).to_have_text("Choose works", use_inner_text=True)
+    expect(link).to_have_attribute("href", re.compile(re.escape(f"hang_on={study.id}")))
+    expect(choice(open_sheet(ui, study.name), "Evening")).to_have_count(1)
 
 
 def test_a_wall_with_no_theme_to_choose_says_to_create_one_or_choose_works(ui, walls):
     _, study = walls
     ui.open("#walls")
 
-    reason = _reason_on(ui, study)
-    expect(reason).to_have_text(
-        "Nothing is hanging on The study. Under Hanging, below, create a theme or choose works.", use_inner_text=True
-    )
     expect(card(ui, study).locator("a.wall-choose-works")).to_have_count(1)
+    sheet = open_sheet(ui, study.name)
+    expect(sheet.locator(".hang-themes")).to_contain_text("No theme has been created yet.", use_inner_text=True)
+    expect(sheet.get_by_role("link", name="Create a theme")).to_have_count(1)

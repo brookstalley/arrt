@@ -11,6 +11,7 @@
 import { named, year } from "./registry.js";
 import { el, emphasised } from "./render.js";
 import { link } from "./router.js";
+import { sizeWords } from "./units.js";
 
 /* Who made it, whichever way the answer spells them: a library artist, a list of
  * Wikidata's creators, or a bare name. `id` opens their page here. */
@@ -32,15 +33,11 @@ function lifeOf(person) {
   return [person.display_nationality || person.nationality, years].filter(Boolean).join(", ") || null;
 }
 
-/* Its size in centimetres, or as the museum wrote it, without the inches a museum
- * repeats in brackets. */
+/* Its size in the household's units, or as the museum wrote it, without what a museum
+ * repeats in brackets in the other ones. */
 function sizeOf(work) {
-  if (work.height_cm && work.width_cm) return `${centimetres(work.height_cm)} × ${centimetres(work.width_cm)} cm`;
+  if (work.height_cm && work.width_cm) return sizeWords(work.height_cm, work.width_cm);
   return (work.dimensions || "").split("(")[0].trim() || null;
-}
-
-function centimetres(value) {
-  return String(Math.round(value * 10) / 10);
 }
 
 /* As a label sets it: Wikidata's words for a material begin small. */

@@ -52,6 +52,7 @@ def test_the_drawing_is_true_to_scale_beside_a_visitor(ui, units, size, words, v
     open_the_page(ui, a_pictured_work("w1", height_cm=height, width_cm=width), units=units)
 
     expect(ui.page.locator(".work-size .size-words")).to_have_text(words)
+    expect(ui.page.locator(".work-room .label-facts span").last).to_have_text(words)
     expect(ui.page.locator(".work-size .size-visitor")).to_have_text(visitor)
     drawn = ui.page.evaluate("""() => {
         const box = (at) => {

@@ -1,10 +1,9 @@
-"""The *arr page toolbar on Works, in a real browser.
+"""How Works is arranged: its order, what narrows it, and the list, in a real browser.
 
-`information-architecture.md` § The *arr layout: actions on the left, View, Sort
-and Filter on the right. View offers Posters, Overview and Table; Sort is the
-server's `WorkOrder`; Filter shows and hides the rails, which the owner ruled
-stay beside the grid. Each is addressable state, so each is asserted in the
-address as well as on the page.
+`information-architecture.md` § Collection: *Works* gives the toolbar's order, *Sort* then
+*Narrow* then *Select* on its right. Which way the works are seen is chosen above it, in
+the page's head. The order and the narrowing are addressable state, so each is asserted in
+the address as well as on the page.
 
 The seeded catalogue orders three different ways — by title, by artist, and with
 the unattributed work last — so a sort that did nothing, or did the wrong thing,
@@ -50,61 +49,66 @@ def wait_for_table(ui, expected: list[str]) -> None:
     )
 
 
-def test_artworks_has_view_sort_and_filter_on_its_toolbar(ui, seeded_service):
+def test_works_has_sort_narrow_and_select_on_its_toolbar(ui, seeded_service):
+    """In the one order every list's toolbar has (`core/toolbar.js`). View was the first
+    of them, a menu; the ways of seeing the works are five links in the page's head."""
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
+    ui.page.wait_for_selector(".hang li")
 
     controls = ui.page.locator(".page-toolbar-controls")
-    expect(controls.locator("button", has_text="View:")).to_have_count(1)
-    expect(controls.locator("button", has_text="Sort:")).to_have_count(1)
-    # Named for what pressing it does, where it was a *Filter* toggle
-    # read by its pressed state; with the rails out, it puts them away.
-    expect(controls.locator("button", has_text="Hide filters")).to_have_count(1)
-    expect(controls.locator("button", has_text="Show filters")).to_have_count(0)
+    expect(controls.locator("button:visible")).to_have_text([re.compile("^Sort: Title"), "Narrow", "Select"], use_inner_text=True)
+    # Shut until it is asked for, and it says so to a screen reader.
+    expect(controls.locator("button", has_text="Narrow")).to_have_attribute("aria-expanded", "false")
+    expect(ui.page.locator("#view nav.views a")).to_have_text(
+        ["Hung", "True scale", "By year", "By colour", "List"], use_inner_text=True
+    )
 
 
-def test_the_table_view_lists_every_work_and_opens_one(ui, seeded_service):
+def test_the_list_has_every_work_and_opens_one(ui, seeded_service):
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
+    ui.page.wait_for_selector(".hang li")
 
-    choose(ui, "View", "Table")
+    ui.page.click("#view nav.views a:text-is('List')")
     ui.page.wait_for_selector("table.work-table")
 
-    expect(ui.page).to_have_url(re.compile("density=table"))
+    expect(ui.page).to_have_url(re.compile("view=list"))
     expect(table_titles(ui)).to_have_count(len(BY_TITLE))
     # The claim is the set of works, not the order the default sort gives them,
     # and a set has no retrying form: read once the table holds all its rows.
     assert sorted(table_titles(ui).all_inner_texts()) == sorted(BY_TITLE)  # one-shot: set equality, after the rows are all drawn
-    expect(ui.page.locator("ul.grid")).to_have_count(0)
+    expect(ui.page.locator(".hang")).to_have_count(0)
     ui.page.click("table.work-table .row-title:has-text('Nighthawks')")
     ui.page.wait_for_selector("#view h1:has-text('Nighthawks')")
 
 
-def test_the_view_menu_names_its_choice_and_is_keyboard_driven(ui, seeded_service):
-    ui.open("#collection?density=catalogue")
-    ui.page.wait_for_selector("ul.grid")
-    trigger = ui.page.locator("button.menu-button-trigger", has_text="View")
-    expect(trigger).to_have_text(re.compile("^View: Overview"), use_inner_text=True)
+def test_an_older_address_for_the_list_still_opens_it(ui, seeded_service):
+    """`density=table` is in bookmarks from when the list was one density of a grid."""
+    ui.open("#collection?density=table&sort=artist")
+    ui.page.wait_for_selector("table.work-table")
 
-    trigger.focus()
-    ui.page.keyboard.press("ArrowDown")
-    menu = ui.page.get_by_role("menu", name="View")
-    expect(trigger).to_have_attribute("aria-expanded", "true")
-    expect(menu.get_by_role("menuitemradio", name="Overview")).to_have_attribute("aria-checked", "true")
+    expect(table_titles(ui)).to_have_text(BY_ARTIST, use_inner_text=True)
 
-    ui.page.keyboard.press("Escape")
-    expect(trigger).to_have_attribute("aria-expanded", "false")
-    assert ui.page.evaluate("() => document.activeElement.classList.contains('menu-button-trigger')")
 
-    ui.page.keyboard.press("ArrowDown")
-    ui.page.keyboard.press("ArrowDown")
+def test_the_ways_of_seeing_name_the_one_on_and_are_keyboard_driven(ui, seeded_service):
+    ui.open("#collection")
+    ui.page.wait_for_selector(".hang li")
+    views = ui.page.locator("#view nav.views a")
+    expect(ui.page.locator("#view nav.views a[aria-current='true']")).to_have_text("Hung", use_inner_text=True)
+
+    views.first.focus()
+    for _ in range(4):
+        ui.page.keyboard.press("Tab")
     ui.page.keyboard.press("Enter")
     ui.page.wait_for_selector("table.work-table")
-    expect(ui.page).to_have_url(re.compile("density=table"))
+
+    expect(ui.page).to_have_url(re.compile("view=list"))
+    expect(ui.page.locator("#view nav.views a[aria-current='true']")).to_have_text("List", use_inner_text=True)
+    # The page was drawn again under the keyboard, which is where it was.
+    assert ui.page.evaluate("() => document.activeElement.textContent") == "List"
 
 
 def test_sorting_by_artist_orders_the_works_and_is_in_the_address(ui, seeded_service):
-    ui.open("#collection?density=table")
+    ui.open("#collection?view=list")
     ui.page.wait_for_selector("table.work-table")
     expect(table_titles(ui)).to_have_text(BY_TITLE, use_inner_text=True)
 
@@ -116,7 +120,7 @@ def test_sorting_by_artist_orders_the_works_and_is_in_the_address(ui, seeded_ser
 
 
 def test_sorting_by_title_again_leaves_the_default_out_of_the_address(ui, seeded_service):
-    ui.open("#collection?density=table&sort=artist")
+    ui.open("#collection?view=list&sort=artist")
     ui.page.wait_for_selector("table.work-table")
 
     choose(ui, "Sort", "Title")
@@ -125,28 +129,41 @@ def test_sorting_by_title_again_leaves_the_default_out_of_the_address(ui, seeded
     assert "sort=" not in ui.page.evaluate("() => window.location.hash")
 
 
-def test_filter_puts_the_rails_away_and_brings_them_back(ui, seeded_service):
+def test_narrow_opens_what_can_be_chosen_and_shuts_it(ui, seeded_service):
+    """Shut, so the first thing on the page is works; the address says nothing of it, since
+    it is how the page is held and not which works they are."""
     ui.open("#collection")
-    ui.page.wait_for_selector("aside.rails")
+    ui.page.wait_for_selector(".hang li")
+    narrow = ui.page.locator("button.narrow-toggle")
+    expect(ui.page.locator("aside.rails")).to_be_hidden()
+    across = ui.page.locator(".hang").bounding_box()["width"]  # one-shot: geometry, read once the works hang
 
-    ui.page.click(".page-toolbar-controls button:has-text('Hide filters')")
-    ui.page.wait_for_function("() => window.location.hash.includes('filters=hidden')")
-    # The rails going is the repaint; waiting on the grid would find the old one.
-    ui.page.wait_for_selector("aside.rails", state="detached")
-    ui.page.wait_for_selector("ul.grid")
-    expect(ui.page.locator(".page-toolbar-controls button:has-text('Hide filters')")).to_have_count(0)
+    narrow.click()
 
-    ui.page.click(".page-toolbar-controls button:has-text('Show filters')")
-    ui.page.wait_for_selector("aside.rails")
-    assert "filters=" not in ui.page.evaluate("() => window.location.hash")
+    expect(ui.page.locator("aside.rails")).to_be_visible()
+    expect(narrow).to_have_attribute("aria-expanded", "true")
+    # Beside the works and not over them.
+    panel = ui.page.locator("aside.rails").bounding_box()  # one-shot: geometry, read once the panel is open
+    beside = ui.page.locator(".hang").bounding_box()  # one-shot: geometry, read once the panel is open
+    assert panel["x"] + panel["width"] <= beside["x"]
+    assert beside["width"] < across
+
+    ui.page.keyboard.press("Escape")
+
+    expect(ui.page.locator("aside.rails")).to_be_hidden()
+    expect(narrow).to_have_attribute("aria-expanded", "false")
+    expect(narrow).to_be_focused()
+    assert ui.page.evaluate("() => window.location.hash") == "#collection"
 
 
-def test_view_sort_and_filter_survive_a_reload(ui, seeded_service):
-    ui.open("#collection?density=table&sort=artist&filters=hidden")
+def test_the_view_the_order_and_the_narrowing_survive_a_reload(ui, seeded_service):
+    ui.open("#collection?view=list&sort=artist&q=the")
+    ui.page.wait_for_selector("table.work-table")
+    ui.page.reload()
     ui.page.wait_for_selector("table.work-table")
 
-    expect(table_titles(ui)).to_have_text(BY_ARTIST, use_inner_text=True)
-    expect(ui.page.locator("aside.rails")).to_have_count(0)
+    # "the" leaves Nighthawks out, and by artist Dalí is before Demuth.
+    expect(table_titles(ui)).to_have_text(BY_ARTIST[:2], use_inner_text=True)
     expect(ui.page.locator("button.menu-button-trigger", has_text="Sort")).to_have_text(
         re.compile("^Sort: Artist"), use_inner_text=True
     )
@@ -154,7 +171,7 @@ def test_view_sort_and_filter_survive_a_reload(ui, seeded_service):
 
 def test_showing_everything_keeps_how_the_page_is_shown(ui, seeded_service):
     """A reset of the narrowing, not of the view the curator chose."""
-    ui.open("#collection?q=nothingmatchesthis&density=table&sort=artist&filters=hidden")
+    ui.open("#collection?q=nothingmatchesthis&view=list&sort=artist")
     ui.page.wait_for_selector("#view .empty")
 
     ui.page.click("#view a:has-text('Show everything')")
@@ -162,9 +179,8 @@ def test_showing_everything_keeps_how_the_page_is_shown(ui, seeded_service):
 
     hash_now = ui.page.evaluate("() => window.location.hash")
     assert "q=" not in hash_now
-    assert "density=table" in hash_now
+    assert "view=list" in hash_now
     assert "sort=artist" in hash_now
-    assert "filters=hidden" in hash_now
 
 
 def test_a_theme_filtered_here_is_in_the_sort_menus_order(ui, services, seeded_service):
@@ -178,7 +194,7 @@ def test_a_theme_filtered_here_is_in_the_sort_menus_order(ui, services, seeded_s
     theme = services.display.add_theme(name="Late night")
     for entry in seeded_service.list_artworks().entries:
         services.display.add_to_theme(theme_id=theme.id, artwork_id=entry.artwork.id)
-    ui.open(f"#collection?theme={theme.id}&density=table")
+    ui.open(f"#collection?theme={theme.id}&view=list")
     wait_for_table(ui, BY_TITLE)
 
     choose(ui, "Sort", "Artist")
@@ -192,7 +208,7 @@ def test_the_table_carries_the_tick_in_select_mode_only(ui, services, seeded_ser
     make a new theme or archive (`core/selecting.js`), so the tick is offered
     with no theme at all, and the claim kept is that it is out of sight until
     *Select* is pressed."""
-    ui.open("#collection?density=table")
+    ui.open("#collection?view=list")
     ui.page.wait_for_selector("button.select-toggle")
     # Drawn, and out of sight until *Select* is pressed — the tick column too.
     # The ticks being there, all three, is what makes their being out of sight
@@ -208,33 +224,39 @@ def test_the_table_carries_the_tick_in_select_mode_only(ui, services, seeded_ser
 def test_a_rail_with_nothing_to_filter_by_says_so(ui, nothing_to_filter_by):
     """No theme and no facet on any work: the rail says why it is empty rather than drawing nothing."""
     ui.open("#collection")
-    ui.page.wait_for_selector("aside.rails .rail-note")
+    ui.open_narrow()
 
-    expect(ui.page.locator("aside.rails")).to_have_text(re.compile(r"^Nothing to filter by yet\."), use_inner_text=True)
+    expect(ui.page.locator("aside.rails")).to_have_text(re.compile(r"^Nothing to narrow by yet\."), use_inner_text=True)
 
 
-def test_hidden_rails_say_so_when_they_are_still_narrowing(ui, services, seeded_service):
-    """A theme narrowing the grid with its rail put away would read as the whole
+def test_what_narrows_the_works_is_said_with_the_choices_shut(ui, services, seeded_service):
+    """A theme narrowing the works with *Narrow* shut would read as the whole
     collection. The paired case below, with nothing narrowing, says nothing."""
     theme = services.display.add_theme(name="Late night")
-    ui.open(f"#collection?theme={theme.id}&filters=hidden")
-    ui.page.wait_for_selector(".filters-hidden-note")
+    services.display.add_to_theme(theme_id=theme.id, artwork_id=seeded_service.list_artworks().entries[0].artwork.id)
+    ui.open(f"#collection?theme={theme.id}")
+    expect(ui.page.locator(".hang li")).to_have_count(1)
+    expect(ui.page.locator("aside.rails")).to_be_hidden()
 
-    ui.page.click(".filters-hidden-note button:has-text('Show the filters')")
-    ui.page.wait_for_selector("aside.rails")
-    assert "filters=" not in ui.page.evaluate("() => window.location.hash")
+    ui.page.get_by_role("button", name="Stop narrowing to Late night").click()
+
+    expect(ui.page.locator(".hang li")).to_have_count(3)
+    assert "theme=" not in ui.page.evaluate("() => window.location.hash")
+    # The word that was pressed has gone, and the keyboard is on what it was a part of.
+    expect(ui.page.locator("button.narrow-toggle")).to_be_focused()
 
 
-def test_hidden_rails_with_nothing_narrowing_say_nothing(ui, seeded_service):
-    ui.open("#collection?filters=hidden")
-    ui.page.wait_for_selector("ul.grid")
+def test_with_nothing_narrowing_nothing_is_said_of_it(ui, seeded_service):
+    ui.open("#collection")
+    ui.page.wait_for_selector(".hang li")
 
-    expect(ui.page.locator(".filters-hidden-note")).to_have_count(0)
+    expect(ui.page.locator(".narrowed-by")).to_have_count(0)
+    expect(ui.page.locator("#view a:has-text('Show everything')")).to_have_count(0)
 
 
 def test_view_sort_and_filter_are_undone_by_browser_back(ui, seeded_service):
     """Promised as addressable state, so the browser's own back undoes each."""
-    ui.open("#collection?density=table")
+    ui.open("#collection?view=list")
     ui.page.wait_for_selector("table.work-table")
 
     choose(ui, "Sort", "Artist")
@@ -247,20 +269,19 @@ def test_view_sort_and_filter_are_undone_by_browser_back(ui, seeded_service):
 def test_a_sort_this_client_does_not_offer_falls_back_rather_than_failing(ui, seeded_service):
     """A bookmark from a later or earlier version must not break the home page;
     an unknown density already falls back the same way."""
-    ui.open("#collection?density=table&sort=colour")
+    ui.open("#collection?view=list&sort=colour")
     ui.page.wait_for_selector("table.work-table")
 
     expect(table_titles(ui)).to_have_text(BY_TITLE, use_inner_text=True)
     expect(ui.page.locator("#error:not([hidden])")).to_have_count(0)
 
 
-def test_hidden_rails_say_so_when_a_facet_is_still_narrowing(ui, service, seeded_service):
-    """The case the note exists for: a chosen facet, which unlike a theme the
-    heading does not name, so with the rails away nothing else would say it."""
+def test_a_facet_that_narrows_the_works_is_said_with_the_choices_shut(ui, service, seeded_service):
+    """Every kind of choice is said, not the theme alone."""
     work = service.list_artworks(q="Nighthawks").entries[0].artwork
     service.record_facet(artwork_id=work.id, kind="movement", value="Realism", derivation="sourced")
-    ui.open("#collection?movement=Realism&filters=hidden")
-    ui.page.wait_for_selector("ul.grid")
+    ui.open("#collection?movement=Realism")
+    ui.page.wait_for_selector(".hang li")
 
-    expect(ui.page.locator("ul.grid li.card"), "the facet must actually narrow, or this tests nothing").to_have_count(1)
-    expect(ui.page.locator(".filters-hidden-note")).to_have_count(1)
+    expect(ui.page.locator(".hang li"), "the facet must actually narrow, or this tests nothing").to_have_count(1)
+    expect(ui.page.locator(".narrowed-word")).to_have_text(["Realism"], use_inner_text=True)

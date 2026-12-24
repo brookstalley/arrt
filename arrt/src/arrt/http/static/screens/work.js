@@ -336,18 +336,10 @@ function about(detail) {
 
 /* -- how big it is -------------------------------------------------------------- */
 
-/* The size beside a person (`core/size.js`), in the household's units, the ones its wall
- * labels are set in. Drawn once the setting is known, in a place already held for it. */
+/* The size beside a person (`core/size.js`). */
 function howBig(work) {
   if (!work.height_cm && !work.width_cm) return null;
-  const place = el("div", { class: "size-place" });
-  const draw = (units) => fill(place, sizeFigure(work, units));
-  api("/api/settings").then(
-    ({ settings }) => draw((settings.find((setting) => setting.key === "label_units") || {}).value),
-    // The size is known whatever became of the setting.
-    () => draw("metric"),
-  );
-  return el("section", { class: "work-size", "aria-labelledby": "how-big" }, [el("h2", { id: "how-big", text: "How big it is" }), place]);
+  return el("section", { class: "work-size", "aria-labelledby": "how-big" }, [el("h2", { id: "how-big", text: "How big it is" }), sizeFigure(work)]);
 }
 
 /* -- with you ------------------------------------------------------------------- */
