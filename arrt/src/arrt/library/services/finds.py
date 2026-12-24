@@ -54,7 +54,7 @@ from arrt.counting import counted
 from arrt.library.reasons import Reason, ReasonKind, shuffled, worth_saying
 from arrt.library.registry import Registry, RegistryUnavailable, TopicKind
 from arrt.library.services.artists import ArtistService, RegistryState
-from arrt.library.services.first_edition import dealt_on
+from arrt.library.services.first_edition import dealt_on, pixels_of
 from arrt.library.services.offers import (
     NoOffers,
     Offer,
@@ -229,7 +229,10 @@ class FindsService:
             state = OffersState.GATHERING if self._why is None else OffersState.UNAVAILABLE
             return FindsView(state=state, reason=self._why)
         standing = Standing(self._store, self._undertakings)
-        offers = [Offer(work=work, state=OfferState.IMAGE_FOUND) for work in _the_days(_untouched(standing, edition.works))]
+        offers = [
+            Offer(work=work, state=OfferState.IMAGE_FOUND, pixels=pixels_of(work))
+            for work in _the_days(_untouched(standing, edition.works))
+        ]
         return FindsView(state=OffersState.READY, offers=offers)
 
     # -- the job ---------------------------------------------------------------

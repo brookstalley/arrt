@@ -2448,6 +2448,7 @@ def _offer_fields(offer: Offer) -> dict[str, Any]:
         "state": str(offer.state),
         "in_review": _in_review_fields(offer.in_review),
         "reasons": [_reason_fields(reason) for reason in work.reasons],
+        "picture": None if offer.pixels is None else {"width": offer.pixels[0], "height": offer.pixels[1]},
     }
 
 

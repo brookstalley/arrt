@@ -3392,6 +3392,9 @@ class OfferedWorkOut(BaseModel):
     #: The card in New arrivals, with `in_review`.
     in_review: InReviewOut | None
     reasons: list[ReasonOut]
+    #: The picture's size in pixels, so a page can lay it out before it loads. Null but
+    #: for the pictures this server carries the names of: Wikidata does not say.
+    picture: PictureOut | None = None
 
 
 class BeyondOut(BaseModel):
