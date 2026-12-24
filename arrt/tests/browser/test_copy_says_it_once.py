@@ -83,7 +83,7 @@ def test_an_unmatched_artist_is_told_so_once(ui, service):
     painter = service.add_artist(name="Unmatched Painter")
     service.add_artwork(title="Something", artist_id=painter.id)
     ui.open(f"#artist/{painter.id}")
-    ui.page.wait_for_selector("section[aria-labelledby='their-work'] p.note")
+    ui.page.wait_for_selector("section[aria-labelledby='their-work'] .passage-said:has-text('not matched')")
 
     # "Not matched" once: the view's words hold it exactly once.
     exactly_once = re.compile(r"^(?:(?!not matched).)*not matched(?:(?!not matched).)*$", re.DOTALL)

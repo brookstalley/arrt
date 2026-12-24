@@ -1,59 +1,65 @@
-/* Work — one work at full size, what it is said to be, where it hangs, and the
- * acts that hang it, add it to a theme, take it out of circulation and put it
- * back.
+/* Work — one work, in its own room: what it is, how big it is, what it is to you, and
+ * what else is like it.
  *
- * Contextual: reached from a tile in Works, a tile on a Wall, or a row in
- * Review, and it **returns to the page it was opened from**. That is the
- * requirement `information-architecture.md` states under Back/escape, and the
- * back control here reads it off the address rather than naming a fixed parent —
- * this screen's route out used to be "← All works" whatever route in had been
- * taken.
+ * Contextual: reached by pressing its picture, anywhere, and it **returns to the page it
+ * was opened from** (`core/router.js` `backRow`).
  *
- * **It opens as every page does**: the way back, the title, one line of facts
- * and the toolbar (`design-direction.md` § How a page reads; ruling 8 of
- * 2026-10-27). Then the picture, the largest thing on the page, with its label
- * beside it; the artwork is the primary content on every screen that shows
- * one, and the head above it is kept to those three lines so it yields.
+ * **The page is mostly the picture.** It opens on the work's own mat, the picture as
+ * large as the window allows, with a label beside it carrying the acts: *Hang…* is the
+ * one filled, and everything done rarely is under *More*. The picture itself opens the
+ * viewer (`core/looking.js`), where the arrows go through the list the work was opened
+ * from. Below come its own story, its size beside a person, its life with you, and then
+ * other pictures to go to: like it here, and like it elsewhere, each saying why. What is
+ * asked for after the page is drawn keeps its place and fills it, or says in a sentence
+ * that it could not, and nothing waits for it.
  *
  * **There is no delete of a work here, and there is no route that could do one.**
  * `Artwork.status` is `accepted` or `archived`, restoration is permitted, and the
  * control therefore reads *Archive* with *Restore* as its undo. A button reading
  * "Remove" would promise the work was gone while it is in fact still catalogued,
  * still in every theme that held it, and one click from being back on the wall —
- * and a curator who learns that a confirmation overstates will read the next one
+ * and a person who learns that a confirmation overstates will read the next one
  * less carefully.
  *
- * **A work the library does not hold has a page here too**, at `#work/Q…`
- * (ruling 2): what Wikidata says of it, *Get this work*, what the image
- * sources hold of it now, before any Get (`watchLook`), and the rest of its
- * artist's work below. A QID the library
- * holds is sent to the library's own page, in place. Every string on it is
- * registry text, shown as text.
- */
+ * **A work the library does not hold has the same page**, at `#work/Q…`: the same room
+ * from what Wikidata says of it, *Keep* as its one filled act, and further down the
+ * slower way, where the scans the sources hold can be compared and the theme chosen. A
+ * QID the library holds is sent to the library's own page, in place. Every string on it
+ * is registry text, shown as text. */
 
 import { acquisitionLine } from "../core/acquiring.js";
 import { attempt } from "../core/acting.js";
 import { api } from "../core/api.js";
-import { absentImage, facts, fitBadge, noPicture, pixelSize, statusBadge, table } from "../core/badges.js";
+import { facts, fitBadge, noPicture, pixelSize, statusBadge, table } from "../core/badges.js";
 import { confirmAct } from "../core/confirm.js";
-import { counted, listed } from "../core/counting.js";
-import { clockTime, dated } from "../core/dates.js";
-import { GLYPHS } from "../core/glyphs.js";
-import { FETCH_WORDS, museumName, RIGHTS_WORDS } from "../core/providers.js";
-import { enlarge } from "../core/enlarge.js";
-import { getOne } from "../core/getting.js";
-import { identityControl } from "../core/identity.js";
-import { isMatColour, mattedPicture } from "../core/mat.js";
-import { captioned, el, emphasised, fill, render } from "../core/render.js";
-import { isQid, listHeadings, named, personLink, stateMark, wikidataLink, workCell, workState, year, yearCell } from "../core/registry.js";
-import { wallLinks } from "../core/places.js";
-import { backRow, link, redirect, setTitle } from "../core/router.js";
-import { hangOnAWall } from "../core/selection.js";
-import { openPanel } from "../core/editing.js";
-import { addWorksToTheme, offeredThemes, themeChoice } from "../core/membership.js";
-import { actionMenu, toolbar } from "../core/toolbar.js";
+import { listed, number } from "../core/counting.js";
+import { dated, day } from "../core/dates.js";
 import { DEBUG } from "../core/debug.js";
-import { tierMark } from "../core/spend.js";
+import { openPanel } from "../core/editing.js";
+import { getOne } from "../core/getting.js";
+import { GLYPHS } from "../core/glyphs.js";
+import { hang, hangMore, hungWith } from "../core/hang.js";
+import { identityControl } from "../core/identity.js";
+import { keepControl } from "../core/keeping.js";
+import { label } from "../core/label.js";
+import { look } from "../core/looking.js";
+import { matChooser } from "../core/matting.js";
+import { addWorksToTheme, offeredThemes, themeChoice } from "../core/membership.js";
+import { noteField, noteSettled } from "../core/note.js";
+import { passage } from "../core/passage.js";
+import { copiesOf, picture } from "../core/picture.js";
+import { wallLinks } from "../core/places.js";
+import { FETCH_WORDS, museumName, RIGHTS_WORDS } from "../core/providers.js";
+import { firstReason } from "../core/reasons.js";
+import { isQid, named, personLink, wikidataLink } from "../core/registry.js";
+import { captioned, el, emphasised, fill, render } from "../core/render.js";
+import { room, setRoom } from "../core/room.js";
+import { backRow, link, redirect, setTitle } from "../core/router.js";
+import { scanAsPicture, watchLook } from "../core/scans.js";
+import { hangOnAWall } from "../core/selection.js";
+import { sizeFigure } from "../core/size.js";
+import { theirWork } from "../core/theirs.js";
+import { actionMenu } from "../core/toolbar.js";
 
 /* The typed vocabulary a work is filed under, in the words a label uses.
  *
@@ -100,6 +106,7 @@ const RESTORE_CONSEQUENCE = "It goes back into the rotation of every wall hangin
 /* Under a disabled *Hang…*, on a work with no picture yet: why it cannot be
  * pressed, in the words the picture's place already says ("No picture"). */
 const NO_PICTURE_TO_HANG = "No picture yet, so there is nothing to show on a wall.";
+const PICTURE_GONE_TO_HANG = "Its picture can't be found, so there is nothing to show on a wall.";
 
 /* Under *Commentary* in *Edit…*: what the line is for, and that it is the
  * label's first to go (`accessibility-spec.md`: the last thing admitted to a
@@ -116,660 +123,95 @@ function workPath(artworkId) {
 }
 
 export async function viewWork(artworkId, generation) {
+  // Read first, while the page being left is still the one that is drawn.
+  const among = cameFrom(artworkId);
   if (isQid(artworkId)) {
-    await viewRegistryWork(artworkId, generation);
+    await viewRegistryWork(artworkId, generation, among);
     return;
   }
-  // Together, and the page waits for both: the state strip is part of what the
-  // page says the work is, not something to arrive later and push the facts down.
+  await noteSettled(artworkId);
+  // Together, and the page waits for both: where the work hangs decides what it offers.
   const [detail, placements] = await Promise.all([api(workPath(artworkId)), api(`${workPath(artworkId)}/placements`)]);
-  paint(detail, generation, { where: { placements } });
+  paint(detail, { generation, among, where: { placements } });
 }
 
-/* What the registry knows of a work the library does not hold, or why it cannot say. */
-async function viewRegistryWork(qid, generation) {
-  const page = await api(`/api/registry/works/${encodeURIComponent(qid)}`);
-  if (page.held_artwork_ids.length) {
-    redirect("work", page.held_artwork_ids[0]);
-    return;
-  }
-  if (page.state !== "known") {
-    render(
-      generation,
-      backRow(),
-      el("h1", { text: page.state === "not_found" ? "Wikidata has no such work" : `Wikidata ${qid}` }),
-      el("p", { class: "note", text: page.note }),
-    );
-    return;
-  }
-  const title = named(page.title, qid);
-  setTitle(generation, title);
-  const maker = page.creators[0];
-  const picture = page.image
-    ? el("img", {
-        class: "detail-image",
-        src: `${page.image}?width=1200`,
-        alt: maker ? `${title}, by ${named(maker.name, maker.qid)}` : title,
-        referrerpolicy: "no-referrer",
-      })
-    : el("p", { class: "note", text: "No free image of this work is known." });
-  const theirWork = el("section", { class: "panel", "aria-labelledby": "more-by" });
-  // Wikidata's picture stays on top when there is one; otherwise the first
-  // picture a source answers with takes the place (`paintLook`).
-  const top = el("div", { class: "look-top" }, [
-    picture,
-    pictureSize(page),
-    // Said because the two can differ: Wikidata's choice of picture is not
-    // necessarily what a Get brings back, and the panel below is.
-    page.image ? el("p", { class: "muted", text: WIKIDATA_PICTURE_LINE }) : null,
-  ]);
-  const look = el("section", { class: "panel look", "aria-labelledby": "look-heading" });
-  // The same head as a held work's: the way back, the title, one line of facts
-  // and the toolbar, whose filled act here is *Get this work*.
-  const made = page.creators.length ? el("span", {}, page.creators.flatMap((person, at) => (at ? [", ", personLink(person)] : [personLink(person)]))) : null;
-  const factLine = [made, page.year === null ? null : year(page.year), page.media.join(", ") || null, workSize(page.height_cm, page.width_cm)].filter(Boolean);
-  render(
-    generation,
-    backRow(),
-    el("h1", { text: title }),
-    factLine.length ? factsLine(factLine) : null,
-    toolbar({ actions: [getOne(qid)] }),
-    el("div", { class: "panel" }, [
-      top,
-      el("div", { class: "card-footer" }, [stateMark({ wanted: page.wanted, image: Boolean(page.image) })]),
-      facts([["Held by", page.holders.length ? page.holders.map(holderLine).join("; ") : null]]),
-      el("p", { class: "muted" }, [wikidataLink(qid, `Wikidata ${qid}`)]),
-    ]),
-    el("p", { class: "muted", text: GET_LINE }),
-    look,
-    maker ? theirWork : null,
-  );
-  // Both asked after the page is drawn, and neither waits for the other: the
-  // look polls for as long as a source is still being asked.
-  const watching = watchLook(look, qid, { top: page.image ? null : top, title, maker });
-  if (maker) await paintTheirWork(theirWork, maker, qid);
-  await watching;
-}
-
-/* Under Wikidata's picture, when it has one. */
-const WIKIDATA_PICTURE_LINE = "This picture is the one Wikidata names; below is what every image source holds now.";
-
-/* The line under *Get this work*: what the panel below shows, and what a Get adds. */
-const GET_LINE = "These are what the sources hold now; getting the work records them and spends nothing.";
-
-/* -- the look: what the image sources hold, before any Get ------------------
+/* -- the list a work was opened from ------------------------------------------
  *
- * Asked of `GET /api/registry/works/{qid}/look`, which answers at once with each
- * source's state and keeps asking behind it; the page polls every two seconds
- * while any source is still being asked, and repaints only this section.
- *
- * **Nothing a curator is standing on is replaced.** The status line is one node
- * whose text changes only when the summary does, so a screen reader hears each
- * change once and never the same sentence twice; a picture, once drawn, is never
- * redrawn or moved, and a better one arriving later is put in before it; the
- * *Show N more* button keeps its node and changes its words. The rows hold
- * nothing that takes focus, so they are redrawn whole. A poll never moves focus
- * (`accessibility-spec.md`).
- *
- * Every source string — titles, artists, the rationale — is text, set as text. */
+ * The viewer's arrows go through it. It is the hang the picture was pressed in, taken
+ * from the page being left (`core/hang.js` `hungWith`), and remembered for the way back
+ * to this page, when the page being left is another. A page opened by its address came
+ * from no list, and the viewer then shows the one work. */
 
-const LOOK_POLL_MS = 2000;
+const lists = new Map();
 
-/* How many pictures are shown before *Show N more*. */
-const LOOK_SHOWN = 6;
+/* How many of them are remembered: enough for the way back along a long wander. */
+const LISTS = 30;
 
-/* A source's row: a glyph and a word, so the state survives greyscale. Keyed by
- * the server's `SourceState`, which `test_client_vocabulary.py` holds them to. */
-const LOOK_SOURCE_GLYPHS = {
-  asking: GLYPHS.waiting,
-  found: GLYPHS.good,
-  holds_none: GLYPHS.none,
-  refused: GLYPHS.refused,
-  unreachable: GLYPHS.problem,
-  cannot: GLYPHS.cannot,
-};
-
-const LOOK_SOURCE_WORDS = {
-  asking: "Asking…",
-  // Preceded by how many, as in "2 found".
-  found: "found",
-  holds_none: "Holds none",
-  refused: "Holds a work by this title by another artist; not shown",
-  unreachable: "Could not be asked; trying again in 10 minutes",
-  cannot: "Can't look this work up",
-};
-
-/* A source that holds a record of the work and gives no size for it. Phase 2
- * refuses such a find, since one with no size cannot be judged against the wall,
- * so "Holds none" would say the source has no such work, which it does. */
-const LOOK_UNSIZED_WORDS = "Holds this work but gives no size for it; not shown";
-
-function lookSourceWords(source) {
-  if (source.state === "found") return `${source.found} ${LOOK_SOURCE_WORDS.found}`;
-  if (source.state === "holds_none" && source.refusals.includes("size_unknown")) return LOOK_UNSIZED_WORDS;
-  return LOOK_SOURCE_WORDS[source.state] || source.state;
-}
-
-/* Poll the look until no source is still being asked, or the page is gone. */
-async function watchLook(section, qid, context) {
-  const shown = { pictures: new Map(), limit: LOOK_SHOWN, topFilled: !context.top };
-  const status = el("p", { class: "look-summary", role: "status" });
-  const rows = el("ul", { class: "look-sources" });
-  const grid = el("ul", { class: "grid look-pictures" });
-  const more = el("button", { class: "action quiet", type: "button", hidden: true });
-  more.addEventListener("click", () => {
-    shown.limit = Infinity;
-    const first = [...grid.children].find((node) => node.hidden);
-    for (const node of grid.children) node.hidden = false;
-    more.hidden = true;
-    // The curator asked for these, so the keyboard goes to the first of them.
-    const target = first && first.querySelector("button, [tabindex]");
-    if (target) target.focus();
-  });
-  fill(section, el("h2", { id: "look-heading", text: "What the image sources hold" }), status, rows, grid, more);
-  say(status, "Asking the image sources…");
-  for (;;) {
-    let look;
-    try {
-      look = await api(`/api/registry/works/${encodeURIComponent(qid)}/look`);
-    } catch (failure) {
-      look = null;
-    }
-    if (!section.isConnected) return;
-    if (look === null) {
-      say(status, "The image sources could not be asked just now. Reload the page to ask again.");
-      return;
-    }
-    if (look.state === "held" && look.held_artwork_ids.length) {
-      redirect("work", look.held_artwork_ids[0]);
-      return;
-    }
-    paintLook({ look, qid, status, rows, grid, more, shown, context });
-    if (look.state !== "asking") return;
-    await new Promise((resolve) => window.setTimeout(resolve, LOOK_POLL_MS));
-    if (!section.isConnected) return;
+function cameFrom(id) {
+  const key = `${(window.history.state || {}).came || ""} ${id}`;
+  if (!lists.has(key)) {
+    lists.set(key, hungWith(id));
+    if (lists.size > LISTS) lists.delete(lists.keys().next().value);
   }
+  return lists.get(key);
 }
 
-/* Set the status line's words, unless they are already its words. */
-function say(status, text) {
-  if (status.textContent !== text) status.textContent = text;
+/* Open the viewer on `work`, among those it came from that have a picture to show. */
+function lookClosely(work, among, trigger) {
+  const id = work.artwork_id || work.qid;
+  const at = among.findIndex((one) => [one.artwork_id, one.qid].includes(id));
+  // This page's own reading of the work, which may be newer than the list's.
+  const works = (at < 0 ? [work] : among.with(at, work)).filter((one) => copiesOf(one));
+  look(works, works.indexOf(work), { trigger });
 }
 
-function lookSummary(look) {
-  if (look.state !== "asking" && look.state !== "answered") return look.note || "Nothing is being asked.";
-  const total = look.sources.length;
-  const answered = look.sources.filter((source) => source.state !== "asking").length;
-  if (look.state === "asking") {
-    const found = look.pictures.length ? `; ${counted(look.pictures.length, "picture")} so far` : "";
-    return `Asking the image sources: ${answered} of ${total} answered${found}.`;
-  }
-  if (!look.pictures.length) return look.note || "No image source holds a picture of this work now.";
-  const holding = look.sources.filter((source) => source.state === "found").length;
-  return `${counted(look.pictures.length, "picture")} found, from ${counted(holding, "source")}.`;
-}
-
-function paintLook({ look, qid, status, rows, grid, more, shown, context }) {
-  say(status, lookSummary(look));
-  fill(rows, ...look.sources.map((source) => el("li", { class: "look-source" }, [
-    el("span", { class: "look-provider", text: museumName(source.provider) }),
-    el("span", { class: `badge badge-look-${source.state}` }, [
-      el("span", { class: "glyph", text: LOOK_SOURCE_GLYPHS[source.state] || "·", "aria-hidden": true }),
-      el("span", { text: lookSourceWords(source) }),
-    ]),
-  ])));
-  // Best first, as the server orders them. A picture already drawn keeps its
-  // node and its place; a new one goes in before the first drawn picture that
-  // ranks below it, so nothing a curator may be standing on moves.
-  look.pictures.forEach((picture, at) => {
-    const id = lookPictureId(picture);
-    if (shown.pictures.has(id)) return;
-    const node = lookPicture(picture, qid);
-    // Shown while fewer than the limit are; else it waits behind *Show N more*.
-    // A picture once shown is never hidden again.
-    node.hidden = [...grid.children].filter((child) => !child.hidden).length >= shown.limit;
-    const after = look.pictures.slice(at + 1).map((later) => shown.pictures.get(lookPictureId(later))).find(Boolean);
-    grid.insertBefore(node, after || null);
-    shown.pictures.set(id, node);
-  });
-  const waiting = [...grid.children].filter((child) => child.hidden).length;
-  more.hidden = waiting === 0;
-  if (waiting) {
-    const words = `Show ${waiting} more`;
-    if (more.textContent !== words) more.textContent = words;
-  }
-  if (!shown.topFilled) {
-    const first = look.pictures.find((picture) => picture.key);
-    if (first) {
-      shown.topFilled = true;
-      fill(context.top, topPicture(first, qid, context));
-    }
-  }
-}
-
-/* Which find a card is, across polls: its key, or for a find with no picture, its source and address. */
-function lookPictureId(picture) {
-  return picture.key || `${picture.provider} ${picture.url}`;
-}
-
-/* The picture's address on Arrt's own route, by the key the server minted. */
-function lookPictureSrc(qid, key, large = false) {
-  const src = `/api/registry/works/${encodeURIComponent(qid)}/look/pictures/${encodeURIComponent(key)}`;
-  return large ? `${src}?size=large` : src;
-}
-
-/* What a source calls the work, by whom, where from and how big: the picture's name. */
-function lookPictureName(picture) {
-  const who = picture.artist ? `${picture.title}, by ${picture.artist}` : picture.title;
-  const size = pixelSize(picture.width, picture.height);
-  return `${who}, from ${museumName(picture.provider)}${size ? `, ${size}` : ""}`;
-}
-
-/* The work's own picture, inside its mat in its current colour, as a wall
- * shows it (`core/mat.js`), and opening large over the page: a button, so a
- * keyboard reaches it as a pointer does, and the dialog's Escape, Close and
- * backdrop close it (`core/enlarge.js`). The column draws it at a size it can
- * hold sharply; enlarged, the picture alone fills the window, since what is
- * enlarged to be looked at closely is the work. */
-function enlargeableHero(work, picture) {
-  const alt = work.artist ? `${work.title}, by ${work.artist.name}` : work.title;
-  const src = `${workPath(work.artwork_id)}/wall-preview`;
-  const button = el(
-    "button",
-    {
-      class: "work-picture-button",
-      type: "button",
-      "aria-label": `Enlarge ${alt}`,
-      onclick: () => enlarge({ src, alt, trigger: button }),
-    },
-    [picture.element],
-  );
+/* The picture as the page shows it, and the button beside it that says what pressing it
+ * does. The button is the keyboard's way, so the picture is no second Tab stop. */
+function lookable(frame, open) {
+  const button = el("button", { class: "action quiet", type: "button", text: "Look closely", onclick: () => open(button) });
+  frame.classList.add("picture-opens");
+  frame.addEventListener("click", () => open(button));
   return button;
 }
 
-/* The work's own picture inside its current mat (`core/mat.js`), made once per
- * paint and handed to both the hero and the mat control, which previews on it. */
-function heroPicture(work, detail) {
-  const src = `${workPath(work.artwork_id)}/wall-preview`;
-  const alt = work.artist ? `${work.title}, by ${work.artist.name}` : work.title;
+const PICTURE_SIZES = "(max-width: 52rem) 100vw, 65vw";
+
+/* -- a work of yours ----------------------------------------------------------- */
+
+/* The work as the shared pieces read one. The mat is the one the page was last told of,
+ * which a choice on this page is a step ahead of the list's. */
+function shownWork(detail) {
   const current = detail.mat_colors.find((mat) => mat.is_current);
-  const size = detail.original ? { width: detail.original.width, height: detail.original.height } : null;
-  return mattedPicture(el("img", { class: "work-picture", src, alt }), { hex: current ? current.hex_rgb : null, size });
+  return { ...detail.work, mat: current ? current.hex_rgb : null };
 }
 
-/* What a mat is, in a curator's words: the preset's name when it is one, else
- * how it was arrived at. The hex is the store's, and stays behind `?debug`. */
-function matName(mat, presets) {
-  const preset = presets.find((one) => one.hex_rgb === mat.hex_rgb);
-  if (preset) return preset.label;
-  if (mat.method === "derived" || mat.method === "dominant_color_fallback") return "From the picture";
-  if (mat.method === "vision_model") return "Chosen by the vision model";
-  if (mat.method === "manual") return "Set by hand";
-  // A method this client does not know yet: said as unknown rather than
-  // passed off as a person's choice.
-  return "Chosen another way";
-}
-
-/* The mat, as a fact that is its own control (`design-direction.md` § How a
- * page reads): *Mat [Warm grey ▾]* in the line of facts under the title, whose
- * value opens the choices. Each one-press mat and the work's own derived
- * colour is a named swatch; choosing one shows it on the picture, as a wall
- * would draw it, and nothing is recorded until *Use this mat*; *Keep the
- * current mat* puts the picture back. Every choice here is free, and the
- * previous colour is kept by the store, so a choice is never lost.
+/* Draw the whole page from one dossier and where the work is.
  *
- * **The derivation is offered only when it would change the mat**: an option
- * that does nothing is a press that teaches the curator the control lies.
+ * Separate from the fetch because archive, restore, a new commentary and a new Wikidata
+ * match answer with the same dossier `GET /api/works/{id}` does, so the act repaints
+ * from what the server recorded rather than from the client's opinion of what it asked
+ * for. `visit` is what outlives such a repaint: which themes hold the work, the list it
+ * came from, the note being written, and the parts that were asked for once.
  *
- * ***Ask for three…* is the one choice that spends**, so it carries its tier
- * and is the only one that does. It asks the vision model for colours to try,
- * which join the swatches and preview the same way; the server keeps the
- * offer, so a pick sends only which one, and is recorded with the model's own
- * reason. Asking again is a new paid call, whose colours replace the last
- * ones. A server with no key cannot ask, and the line under it says so.
- *
- * **The choices open under the toolbar, above the picture**, not in a dialog:
- * a modal would lay its backdrop over the very picture the preview is drawn
- * on. Returns `{ fact, panel, status }`: the value in the facts line, the
- * choices it opens, and the line that says what was kept. */
-function matControl(work, picture, { onChosen = () => {} } = {}) {
-  const shown = el("span", { text: "Reading…" });
-  const trigger = el("button", {
-    class: "fact-control mat-trigger",
-    type: "button",
-    disabled: true,
-    "aria-expanded": "false",
-    "aria-controls": "mat-choices",
-    "aria-label": "Mat: reading",
-  }, [shown, el("span", { "aria-hidden": "true", text: " ▾" })]);
-  const body = el("div", { class: "stack" });
-  const panel = el("div", { class: "mat-control", id: "mat-choices", role: "group", "aria-label": "Choose a mat", hidden: true }, [body]);
-  const status = el("p", { class: "muted mat-status", "aria-live": "polite" });
-  trigger.addEventListener("click", () => {
-    panel.hidden = !panel.hidden;
-    trigger.setAttribute("aria-expanded", String(!panel.hidden));
-    if (!panel.hidden) {
-      const first = panel.querySelector("button:not(:disabled)");
-      if (first) first.focus();
-    }
-  });
-
-  // The offer the vision model last made for this work, kept while the page
-  // is, so its colours stay among the choices after one is used.
-  let offered = null;
-  const paintControl = (mat) => {
-    const current = mat.current;
-    const options = mat.presets.map((preset) => ({ label: preset.label, hex: preset.hex_rgb, body: { preset: preset.key } }));
-    if (mat.derived_hex_rgb && (!current || current.hex_rgb !== mat.derived_hex_rgb)) {
-      options.push({ label: "From the picture", hex: mat.derived_hex_rgb, body: { derive: true } });
-    }
-    if (offered) {
-      for (const candidate of offered.candidates) {
-        options.push({
-          label: `Model's ${OFFER_ORDINALS[candidate.index] || "next"} colour`,
-          // How a sentence names it, where the bare label would read clipped.
-          said: `the model's ${OFFER_ORDINALS[candidate.index] || "next"} colour`,
-          hex: candidate.hex_rgb,
-          body: { offer_id: offered.offer_id, index: candidate.index },
-          // The model's words, set as text: they come from outside.
-          reason: candidate.reason,
-          lifted: candidate.lifted_from !== null,
-        });
-      }
-    }
-    let chosen = null;
-    const use = el("button", { class: "action mat-use", type: "button", text: "Use this mat" });
-    const keep = el("button", { class: "action quiet mat-keep", type: "button", text: "Keep the current mat" });
-    const previewing = el("p", { class: "mat-previewing" });
-    const confirm = el("div", { class: "stack mat-confirm", hidden: true }, [previewing, el("div", { class: "row" }, [use, keep])]);
-    const buttons = options.map((option) => {
-      const isCurrent = !!current && current.hex_rgb === option.hex;
-      const button = el(
-        "button",
-        {
-          class: "action quiet mat-option",
-          type: "button",
-          disabled: isCurrent,
-          "aria-pressed": "false",
-          onclick: () => {
-            chosen = option;
-            for (const other of buttons) other.setAttribute("aria-pressed", String(other === button));
-            if (picture) picture.paint(option.hex);
-            previewing.textContent = [
-              `Showing ${said(option)} on the picture.`,
-              option.reason || "",
-              option.lifted ? "The model chose darker; this is the darkest mat the walls show." : "",
-            ].filter(Boolean).join(" ");
-            confirm.hidden = false;
-          },
-        },
-        [
-          swatch(option.hex),
-          el("span", { text: isCurrent ? `${option.label} (current)` : option.label }),
-        ],
-      );
-      return button;
-    });
-    keep.addEventListener("click", () => {
-      chosen = null;
-      for (const button of buttons) button.setAttribute("aria-pressed", "false");
-      if (picture) picture.paint(current ? current.hex_rgb : null);
-      confirm.hidden = true;
-      status.textContent = "";
-    });
-    use.addEventListener("click", async () => {
-      const option = chosen;
-      if (!option) return;
-      await attempt(use, `use ${said(option)} as the mat`, () => api(`${workPath(work.artwork_id)}/mat`, { method: "POST", body: JSON.stringify(option.body) }), {
-        then: (next) => {
-          if (picture) picture.paint(next.current ? next.current.hex_rgb : null);
-          paintControl(next);
-          onChosen(next);
-          // Kept, so the choices fold away and the keyboard goes back to the
-          // fact, which now names the new mat.
-          panel.hidden = true;
-          trigger.setAttribute("aria-expanded", "false");
-          trigger.focus();
-          status.textContent = `The mat is now ${said(option)}. The walls showing it are sent the new colour.`;
-        },
-      });
-    });
-    const name = current ? matName(current, mat.presets) : "None chosen yet";
-    fill(shown, current ? swatch(current.hex_rgb) : null, el("span", { text: name }));
-    trigger.setAttribute("aria-label", `Mat: ${name}`);
-    trigger.disabled = false;
-    fill(body, el("div", { class: "row mat-options" }, buttons), confirm, askForThree(mat, buttons));
-  };
-
-  const askForThree = (mat, buttons) => {
-    const estimate = mat.candidates_estimate;
-    const cost = tierMark(estimate.tier);
-    cost.id = "mat-ask-cost";
-    const line = !estimate.available
-      ? estimate.note
-      : offered
-        ? `The model's colours can be used until ${clockTime(offered.expires_at)}. Asking again is a new call.`
-        : "Asks the vision model for three colours to try on the picture. Nothing is kept until you use one.";
-    const ask = el("button", {
-      class: "action quiet mat-ask",
-      type: "button",
-      text: "Ask for three…",
-      disabled: !estimate.available,
-      "aria-describedby": "mat-ask-cost mat-ask-line",
-    });
-    ask.addEventListener("click", async () => {
-      await attempt(ask, "ask the vision model for three mat colours", () => api(`${workPath(work.artwork_id)}/mat/candidates`, { method: "POST" }), {
-        then: (offer) => {
-          const before = buttons.length - (offered ? offered.candidates.length : 0);
-          offered = offer;
-          paintControl(mat);
-          const first = body.querySelectorAll(".mat-option")[before];
-          if (first) first.focus();
-          status.textContent = `The vision model offered ${counted(offer.candidates.length, "colour")}. Choose one to see it on the picture.`;
-        },
-      });
-    });
-    return el("div", { class: "stack mat-ask-row" }, [
-      el("div", { class: "row" }, [ask, cost]),
-      el("p", { class: "muted mat-ask-line", id: "mat-ask-line", text: line }),
-    ]);
-  };
-
-  // Read here and said here when it fails: the page's banner is another
-  // act's to fill, and a control left on "Reading…" would never say it stopped.
-  api(`${workPath(work.artwork_id)}/mat`).then(
-    (mat) => {
-      if (trigger.isConnected) paintControl(mat);
-    },
-    () => {
-      fill(shown, el("span", { text: "Unknown" }));
-      trigger.setAttribute("aria-label", "Mat: unknown");
-      trigger.disabled = false;
-      fill(body, el("p", { class: "note", text: "The mat's choices could not be read just now. Reload the page to try again." }));
-    },
-  );
-  return {
-    fact: el("span", { class: "fact-with-control" }, [el("span", { text: "Mat " }), trigger]),
-    panel,
-    status,
-  };
-}
-
-/* How each of an offer's colours is named among the swatches, by its index. */
-const OFFER_ORDINALS = ["first", "second", "third"];
-
-/* A mat choice as a sentence names it: its own words where it carries them,
- * else its label, lowered. */
-function said(option) {
-  return option.said || option.label.toLowerCase();
-}
-
-/* A colour as a small square, drawn only for a colour the catalogue would hold,
- * since it becomes a style value. */
-function swatch(hex) {
-  return isMatColour(hex) ? el("span", { class: "mat-swatch", style: `--swatch: ${hex}`, "aria-hidden": "true" }) : null;
-}
-
-/* Said only when the work has no mat to draw: a work not yet prepared has none,
- * and a picture shown without one must not pass for the wall's. */
-function noMatNote(detail) {
-  return detail.mat_colors.some((mat) => mat.is_current)
-    ? null
-    : el("p", { class: "muted no-mat", text: "No mat has been chosen for it yet, so it is shown without one." });
-}
-
-/* One find as a card: the picture, enlargeable in place as a review card's is,
- * then its pixels and fit, its source, and why a Get would keep it. */
-function lookPicture(picture, qid) {
-  const name = lookPictureName(picture);
-  let frame;
-  if (picture.key) {
-    const image = el("img", { src: lookPictureSrc(qid, picture.key), alt: name, loading: "lazy" });
-    frame = el("button", {
-      class: "card-image enlargeable",
-      type: "button",
-      "aria-label": `Enlarge ${name}`,
-      onclick: () => enlarge({ src: lookPictureSrc(qid, picture.key, true), alt: name, trigger: frame }),
-    }, [image]);
-    image.addEventListener("error", () => {
-      frame.replaceWith(el("div", { class: "card-image" }, [absentImage("Its picture could not be loaded just now.")]));
-    });
-  } else {
-    frame = el("div", { class: "card-image" }, [absentImage("This source gave no picture to show.")]);
-  }
-  return el("li", { class: "card look-picture" }, [
-    frame,
-    el("div", { class: "card-body" }, [
-      el("div", { class: "row card-meta" }, [el("span", { text: pixelSize(picture.width, picture.height) }), fitBadge(picture)]),
-      el("p", { class: "card-meta", text: `From ${museumName(picture.provider)}` }),
-      el("p", { class: "card-meta", text: picture.selection_rationale }),
-    ]),
-  ]);
-}
-
-/* The first find, in the place Wikidata's picture would have had, and kept there. */
-function topPicture(picture, qid, { title, maker }) {
-  const name = maker ? `${title}, by ${named(maker.name, maker.qid)}` : title;
-  const image = el("img", { class: "detail-image", src: lookPictureSrc(qid, picture.key, true), alt: `${name}, as ${museumName(picture.provider)} holds it` });
-  const caption = el("div", { class: "row picture-size" }, [
-    el("span", { class: "muted", text: `${pixelSize(picture.width, picture.height)}, from ${museumName(picture.provider)}` }),
-    fitBadge(picture),
-  ]);
-  const holder = el("div", {}, [image, caption]);
-  image.addEventListener("error", () => {
-    fill(holder, el("p", { class: "note", text: "The picture a source found could not be loaded just now." }));
-  });
-  return holder;
-}
-
-/* The work's own size, as a museum label gives it: height before width, in
- * centimetres and then inches. Either alone is said as what it is. */
-const CENTIMETRES = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
-
-function workSize(height, width) {
-  const inches = (cm) => CENTIMETRES.format(cm / 2.54);
-  if (height !== null && width !== null) {
-    return `${CENTIMETRES.format(height)} × ${CENTIMETRES.format(width)} cm (${inches(height)} × ${inches(width)} in)`;
-  }
-  if (height !== null) return `${CENTIMETRES.format(height)} cm high (${inches(height)} in)`;
-  if (width !== null) return `${CENTIMETRES.format(width)} cm wide (${inches(width)} in)`;
-  return null;
-}
-
-/* The picture's own pixels and how they would meet the wall, under it, as a
- * review card states a scan's: the same words and the same badge. Nothing when
- * Commons did not say, rather than a badge reading "no size known" under a
- * picture that plainly exists. */
-function pictureSize(page) {
-  const size = pixelSize(page.image_width, page.image_height);
-  if (!size || !page.fit) return null;
-  return el("div", { class: "row picture-size" }, [el("span", { class: "muted", text: size }), fitBadge(page)]);
-}
-
-function holderLine(holder) {
-  return holder.inventory ? `${holder.name} (${holder.inventory})` : holder.name;
-}
-
-/* The rest of the artist's work, the next thing to look at: what the Artist
- * page lists, without this one, asked after the page is drawn. */
-async function paintTheirWork(section, maker, qid) {
-  const heading = el("h2", { id: "more-by", text: `More by ${named(maker.name, maker.qid)}` });
-  fill(section, heading, el("p", { class: "muted", "aria-live": "polite", text: "Asking Wikidata…" }));
-  let view;
-  try {
-    view = await api(maker.artist_id ? `/api/artists/${encodeURIComponent(maker.artist_id)}/registry` : `/api/registry/artists/${encodeURIComponent(maker.qid)}`);
-  } catch (failure) {
-    view = { state: "unavailable", note: "Wikidata could not be asked just now." };
-  }
-  if (!section.isConnected) return;
-  if (view.state !== "known") {
-    fill(section, heading, el("p", { class: "note", text: view.note }));
-    return;
-  }
-  const others = view.works.filter((work) => work.qid !== qid);
-  fill(section,
-    heading,
-    others.length
-      ? el("div", { class: "artist-works" }, [
-          el("table", {}, [
-            el("thead", {}, [listHeadings(["Work", "Year", "State"])]),
-            el("tbody", {}, others.map((work) => el("tr", {}, [
-              workCell(work),
-              yearCell(work),
-              el("td", {}, [workState(work)]),
-            ]))),
-          ]),
-        ])
-      : el("p", { class: "muted", text: "Wikidata lists nothing else by them." }),
-  );
-}
-
-/* Draw the whole screen from one dossier and where the work is.
- *
- * Separate from the fetch because archive, restore and a new Wikidata match
- * answer with the same dossier `GET /api/works/{id}` does — so the act repaints
- * from what the server actually recorded rather than from the client's opinion
- * of what it asked for. None changes which themes hold the work, so `where` —
- * the work's placements, which the strip refreshes after its own acts — is
- * carried over.
- *
- * `focus` is how the keyboard survives that repaint: "primary" puts it on the
- * toolbar's filled act (Restore after an archive, Hang… after a restore),
- * "more" back on ⋯. The act's own control is replaced, and a screen that
- * rebuilt itself under a focused control would drop focus to `<body>`, leaving
- * the next Tab at the top of the page. This is not a poll — the accessibility
- * rule that a poll must never move focus is about paints the curator did not
- * ask for, and this one is the direct answer to a press.
- *
- * **The page opens as every page does** (`design-direction.md` § How a page
- * reads): the way back, the title as the one `h1`, one line of facts (the mat
- * among them, as its own control), and the toolbar. *Hang…* is its one filled
- * act, the one a curator most often comes here for; the rare acts, archiving
- * and correcting the Wikidata item, are behind ⋯, since the loudest button on
- * a page reached from a wall must not take the work out of the whole library.
- * An archived work cannot hang, so *Restore* takes the filled place.
- *
- * **Then the picture, the largest thing here**, beside its label: where the
- * work hangs, and what the museum says of it. It is drawn from the master,
- * inside its mat as a wall draws it (a Player draws its own at each wall, by
- * the same rule). There is no Rights fact: good catalogue data, of no use in
- * the home (ruling 8 of 2026-10-27); the sources table below keeps each
- * source's rights. */
-function paint(detail, generation, { where, focus = null }) {
-  const work = detail.work;
+ * `focus` is how the keyboard survives that repaint: "primary" puts it on the filled act
+ * (Restore after an archive, Hang… after a restore), "more" back on *More*. The act's
+ * own control is replaced, and a page that rebuilt itself under a focused control would
+ * drop focus to `<body>`. This is not a poll — the accessibility rule that a poll must
+ * never move focus is about paints nobody asked for, and this one is the direct answer
+ * to a press. */
+function paint(detail, visit, { focus = null } = {}) {
+  const { generation, among } = visit;
+  const work = shownWork(detail);
   const archived = work.status !== "accepted";
+  const seen = work.image.available;
   setTitle(generation, work.title);
-  const picture = work.image.available ? heroPicture(work, detail) : null;
-  const image = picture ? enlargeableHero(work, picture) : el("div", { class: "card-image work-picture-absent" }, [noPicture(work.image.note)]);
-  const missingMat = picture ? noMatNote(detail) : null;
-  const mat = picture ? matControl(work, picture, { onChosen: (chosen) => chosen.current && missingMat && missingMat.remove() }) : null;
 
-  const strip = el("section", { class: "state-strip", "aria-label": "Where it is" });
-  const page = { work, generation, where, strip, hang: null, add: null, edit: null, more: null };
-  // A work with no picture yet has nothing a wall could show, so *Hang…* is
-  // there, disabled, with why under it: an act that vanished said nothing, and
-  // the curator went looking for it. `hangSlot` is what the
-  // toolbar holds, the button or the button with its reason.
+  const page = { work, visit, state: el("div", { class: "state-strip" }), kept: el("div", { class: "work-kept" }), said: el("p", { class: "strip-said", role: "status" }) };
+  const frame = seen ? picture(work, { eager: true, sizes: PICTURE_SIZES }) : awaited(detail, visit);
+  const closely = seen ? lookable(frame, (trigger) => lookClosely(work, among, trigger)) : null;
+
+  // A work with no picture yet has nothing a wall could show, so *Hang…* is there,
+  // disabled, with why under it: an act that vanished would say nothing.
   page.hang = archived
     ? null
     : el("button", {
@@ -777,13 +219,11 @@ function paint(detail, generation, { where, focus = null }) {
         type: "button",
         text: "Hang…",
         "aria-haspopup": "dialog",
-        disabled: !work.image.available,
+        disabled: !seen,
         onclick: (event) => chooseWall(event.currentTarget, page),
       });
-  page.hangSlot = page.hang && page.hang.disabled ? captioned(page.hang, NO_PICTURE_TO_HANG) : page.hang;
-  const restoring = archived
-    ? el("button", { class: "action", type: "button", text: "Restore", onclick: (event) => restore(event.currentTarget, page) })
-    : null;
+  page.hangSlot = page.hang && page.hang.disabled ? captioned(page.hang, detail.original ? PICTURE_GONE_TO_HANG : NO_PICTURE_TO_HANG) : page.hang;
+  const restoring = archived ? el("button", { class: "action", type: "button", text: "Restore", onclick: (event) => restore(event.currentTarget, page) }) : null;
   page.add = el("button", {
     class: "action quiet",
     type: "button",
@@ -791,71 +231,427 @@ function paint(detail, generation, { where, focus = null }) {
     "aria-haspopup": "dialog",
     onclick: (event) => addToTheme(event.currentTarget, page),
   });
-  page.edit = el("button", {
-    class: "action quiet",
-    type: "button",
-    text: "Edit…",
-    "aria-haspopup": "dialog",
-    "aria-label": `Edit ${work.title}…`,
-    onclick: (event) => editWork(event.currentTarget, page),
-  });
-  page.more = actionMenu({
+
+  let around = null;
+  const mats = seen ? matChooser(work.artwork_id, { current: work.mat, show: (hex) => setRoom(around, hex), chosen: (hex) => (work.mat = hex) }) : null;
+  const more = actionMenu({
     label: `More acts on ${work.title}`,
+    text: "More",
     items: [
-      archived ? null : { label: "Archive…", act: (trigger) => archive(trigger, page) },
+      { label: "Edit…", act: (trigger) => editWork(trigger, page) },
+      // The choices are tried on the picture, so opening them leaves both in the window.
+      mats ? { label: "Change the mat…", act: (trigger) => mats.open(trigger).then(() => frame.scrollIntoView({ block: "nearest" })) } : null,
       { label: "Match on Wikidata…", act: (trigger) => matchOnWikidata(trigger, page) },
+      archived ? null : { label: "Archive…", act: (trigger) => archive(trigger, page) },
     ].filter(Boolean),
   });
-  paintStrip(page);
+  page.more = more.querySelector("button");
+
+  const said = label(work, {
+    heading: "h1",
+    kicker: statusBadge(work),
+    acts: [page.hangSlot || restoring, closely, page.add, more],
+  });
+  said.append(page.kept, page.said);
+  around = room(work.mat, [backRow(), frame, said, mats ? mats.node : null].filter(Boolean), { class: "room-work work-room" });
+  paintPlacements(page);
+
+  visit.note = visit.note || noteField({ artworkId: work.artwork_id, title: work.title, text: detail.note, at: detail.note_updated_at });
+  visit.size = visit.size || howBig(work);
+  visit.life = visit.life || lifeOf(work);
+  visit.like = visit.like || likeIt(work);
+  visit.elsewhere = visit.elsewhere || elsewhere(`${workPath(work.artwork_id)}/beyond`, "Elsewhere", "What a picture like this leads to, not yet yours.");
 
   render(
     generation,
-    backRow(),
-    el("h1", { text: work.title }),
-    workFacts(work, mat),
-    toolbar({ actions: [page.hangSlot || restoring, page.add, page.edit, page.more] }),
-    mat ? mat.panel : null,
-    mat ? mat.status : null,
-    el("div", { class: "work-head" }, [
-      el("div", { class: "panel work-hero" }, [
-        image,
-        missingMat,
-        el("div", { class: "card-footer" }, [statusBadge(work), fitBadge(work)]),
-        work.fit_note ? el("p", { class: "muted", text: work.fit_note }) : null,
-      ]),
-      el("div", { class: "panel work-label" }, [
-        strip,
-        facts([
-          ["Wikidata", work.wikidata_qid ? wikidataLink(work.wikidata_qid, work.wikidata_qid) : null],
-          // No "Status" row, and its absence is the rule rather than an omission.
-          // A screen states a fact once: the badge under the picture already says
-          // `archived` when that is true and says nothing when it is not, which is
-          // the same inversion the derivation footnote uses.
-          ["Description", work.description ? emphasised(work.description) : null],
-          // The curator's own line, set as text: it is theirs, never markup.
-          // A break inside it is kept, as the label keeps it.
-          ["Commentary", work.commentary ? el("span", { class: "commentary-text", text: work.commentary }) : null],
-          ...provenance(detail),
-        ]),
+    around,
+    el("div", { class: "work-about" }, [
+      about(detail),
+      visit.size,
+      el("section", { class: "work-yours", "aria-labelledby": "with-you" }, [
+        el("h2", { id: "with-you", text: "With you" }),
+        visit.life,
+        page.state,
+        el("p", {}, [link({ view: "history", params: { artwork_id: work.artwork_id } }, { class: "link", text: "What has happened to it" })]),
+        visit.note,
       ]),
     ]),
-    el("div", { class: "work-record" }, recordPanels(detail, generation, where)),
+    visit.like,
+    visit.elsewhere,
+    record(detail),
   );
-  // Only if the paint actually landed. `render` declines a paint whose
-  // navigation has been superseded, and focusing a control that was never put on
-  // the page would move the keyboard onto a detached node.
-  // The first act the toolbar shows: *Hang…* is there but hidden while the
-  // work is kept off every wall, which an archive and a restore leave as it was.
-  const shown = [page.hang, restoring, page.add].find((control) => control && !control.hidden && !control.disabled);
-  const target =
-    focus === "primary" ? shown : focus === "more" ? page.more.querySelector("button") : focus === "edit" ? page.edit : null;
+  // Only if the paint actually landed. `render` declines a paint whose navigation has
+  // been superseded, and focusing a control that was never put on the page would move
+  // the keyboard onto a detached node. The first act the label shows: *Hang…* is there
+  // but hidden while the work is kept off every wall, which an archive and a restore
+  // leave as it was.
+  const first = [page.hang, restoring, page.add].find((control) => control && !control.closest("[hidden]") && !control.disabled);
+  const target = focus === "primary" ? first : focus === "more" ? page.more : null;
   if (target && document.contains(target)) target.focus();
+}
+
+/* In the picture's place while there is none: what is happening to it, and when, from
+ * the acquisition queue (`core/acquiring.js`), with *Retry* where trying again is a
+ * person's to ask. A work the queue owes nothing says that it has none, or that the one
+ * it had is gone from where it was kept. */
+function awaited(detail, visit) {
+  const { work, original, acquisition } = detail;
+  const why = original ? "Its picture was here, and the file can't be found now." : "This work has no picture yet.";
+  const again = async () => paint(await api(workPath(work.artwork_id)), visit);
+  return el("div", { class: "picture-awaited" }, [
+    noPicture(work.image.note),
+    acquisition ? acquisitionLine(acquisition, work.title, again) : el("p", { text: why }),
+  ]);
+}
+
+/* -- about it ------------------------------------------------------------------ */
+
+/* What the work is: the museum's account of it whole and credited, the household's own
+ * line apart from it, and what it is filed under. Nothing, for a work nobody has said
+ * anything of. */
+function about(detail) {
+  const { work, facets, description_credit: credit } = detail;
+  if (!work.description && !work.commentary && !facets.length) return null;
+  return el("section", { class: "work-story", "aria-labelledby": "about-it" }, [
+    el("h2", { id: "about-it", text: "About it" }),
+    work.description ? emphasised(work.description) : null,
+    work.description && credit
+      ? el("p", { class: "described-by" }, [
+          "From ",
+          el("a", { href: credit.url, rel: "noopener noreferrer", target: "_blank", text: credit.source }),
+          credit.licence ? `, ${credit.licence}` : null,
+        ].filter(Boolean))
+      : null,
+    // The person's own line, set as text: it is theirs, never markup. A break inside it
+    // is kept, as the label keeps it.
+    work.commentary
+      ? el("div", { class: "work-commentary" }, [el("h3", { text: "Your words for its label" }), el("p", { class: "commentary-text", text: work.commentary })])
+      : null,
+    filedUnder(facets, work.artist),
+  ]);
+}
+
+/* -- how big it is -------------------------------------------------------------- */
+
+/* The size beside a person (`core/size.js`), in the household's units, the ones its wall
+ * labels are set in. Drawn once the setting is known, in a place already held for it. */
+function howBig(work) {
+  if (!work.height_cm && !work.width_cm) return null;
+  const place = el("div", { class: "size-place" });
+  const draw = (units) => fill(place, sizeFigure(work, units));
+  api("/api/settings").then(
+    ({ settings }) => draw((settings.find((setting) => setting.key === "label_units") || {}).value),
+    // The size is known whatever became of the setting.
+    () => draw("metric"),
+  );
+  return el("section", { class: "work-size", "aria-labelledby": "how-big" }, [el("h2", { id: "how-big", text: "How big it is" }), place]);
+}
+
+/* -- with you ------------------------------------------------------------------- */
+
+/* When it came and how it has hung, in sentences, from `GET /api/works/{id}/life`. */
+function lifeOf(work) {
+  const place = el("div", { class: "work-life" });
+  api(`${workPath(work.artwork_id)}/life`).then(
+    (life) => fill(place, ...lifeWords(life).map((words) => el("p", { text: words }))),
+    () => fill(place, el("p", { text: "When it came and how often it has hung could not be read just now." })),
+  );
+  return place;
+}
+
+function times(count) {
+  return count === 1 ? "once" : count === 2 ? "twice" : `${number(count)} times`;
+}
+
+/* **It never claims to know more than it does**: a work can have hung before anybody
+ * was counting (`counted_since`), and then the count is said from that day. */
+function lifeWords(life) {
+  const came = `Yours since ${day(life.added_at)}.`;
+  const since = life.counted_since ? day(life.counted_since) : null;
+  if (!life.times_hung) return [came, since ? `It has not had its turn on a wall since ${since}, when Arrt began to count.` : "It has not had its turn on a wall yet."];
+  const walls = life.walls.map((wall) => ({ name: wall.name || "a wall since taken away", times: wall.times }));
+  const where = walls.length === 1 ? ` on ${walls[0].name}` : "";
+  const each = walls.length > 1 ? `: ${listed(walls.map((wall) => `${times(wall.times)} on ${wall.name}`))}` : "";
+  const counted = since ? ` since ${since}, when Arrt began to count` : "";
+  const last = life.last_hung_at ? ` ${life.times_hung === 1 ? "That was" : "The last was"} on ${day(life.last_hung_at)}.` : "";
+  return [came, `Hung ${times(life.times_hung)}${where}${counted}${each}.${last}`];
+}
+
+/* Where it hangs and which themes hold it, read from `GET /api/works/{id}/placements`,
+ * which lists every theme holding the work with the walls hanging each, selections
+ * included. **A selection is said as its wall**, never by its made-up theme name: the
+ * person chose works, not a theme. A real theme is named, and links to its page. */
+function wallsHanging(placements) {
+  const walls = new Map();
+  for (const placement of placements.themes) {
+    for (const wall of placement.hanging_on) walls.set(wall.wall_id, wall);
+  }
+  return [...walls.values()];
+}
+
+/* A real theme, as a link to its page, and the walls it hangs on. */
+function themeLine(placement) {
+  const name = link({ view: "theme", id: placement.theme.theme_id }, { class: "link", text: placement.theme.name });
+  return placement.hanging_on.length ? [name, " (on ", ...wallLinks(placement.hanging_on), ")"] : [name];
+}
+
+/* Paint where the work is. `said` is a sentence about the act just taken, beside the
+ * acts it answers.
+ *
+ * **Kept off every wall is an exception, and quiet**: one line under the acts, with its
+ * undo, said only when it is true. While it is, *Hang…* leaves the label, since a hang
+ * would put up a work every wall is told to keep down. */
+function paintPlacements(page, { said = "" } = {}) {
+  const { work, visit } = page;
+  const { placements } = visit.where;
+  const held = work.status === "accepted";
+  const themes = placements.themes.filter((placement) => !placement.theme.hidden);
+  const walls = wallsHanging(placements);
+  const kept = held ? placements.excluded_at : null;
+
+  fill(
+    page.state,
+    held && !kept ? el("p", { class: "on-walls" }, walls.length ? ["Hangs on ", ...wallLinks(walls), "."] : ["Not hanging on any wall."]) : null,
+    el("p", { class: "in-themes" }, themes.length ? ["In ", ...themes.flatMap((placement, at) => (at ? ["; ", ...themeLine(placement)] : themeLine(placement))), "."] : ["In no theme."]),
+  );
+  fill(
+    page.kept,
+    kept
+      ? el("p", { class: "kept-off" }, [
+          `Kept off every wall since ${dated(kept)}. `,
+          el("button", { class: "action quiet", type: "button", text: "Allow on walls again", onclick: (event) => allowAgain(event.currentTarget, page) }),
+        ])
+      : null,
+  );
+  if (page.hangSlot) page.hangSlot.hidden = Boolean(kept);
+  // Emptied, and filled a task later, as a live region must be to be heard twice over
+  // (`accessibility-spec.md` § Announcement and semantics).
+  page.said.textContent = "";
+  if (said) window.setTimeout(() => (page.said.textContent = said), 0);
+}
+
+/* -- what is like it ------------------------------------------------------------- */
+
+const why = (reasons) => firstReason(reasons, { against: "work" });
+
+/* *Like it, in your collection*: `GET /api/works/{id}/related`, the catalogue's own
+ * answer, each picture with why it is here. */
+function likeIt(work) {
+  const part = passage("like-it", "Like it, in your collection", { waiting: "Looking through your collection…" });
+  api(`${workPath(work.artwork_id)}/related`).then(
+    ({ related }) => {
+      const reasons = new Map(related.map((one) => [one.work.artwork_id, one.reasons]));
+      if (!related.length) part.say("It is the only work you have.");
+      else part.put(hang(related.map((one) => one.work), { name: "Like it, in your collection", height: 14, why: (one) => why(reasons.get(one.artwork_id)) }));
+    },
+    () => part.say("What is like it could not be read just now."),
+  );
+  return part.node;
+}
+
+/* How long after an unfinished answer the rest is asked for, and how many times: the
+ * server goes on asking behind it, so the same request a little later has more. */
+const BEYOND_AGAIN_MS = 3000;
+const BEYOND_TRIES = 10;
+
+const NOTHING_BEYOND = {
+  not_configured: "Arrt looks for these on Wikidata, which is not set up on this server.",
+  registry_unavailable: "Wikidata could not be asked just now.",
+  nothing_to_go_on: "Too little is known about it to say what it leads to.",
+};
+
+/* Works that are not here and that this one leads to, each with why and *Keep*, from a
+ * `…/beyond` route. It can take seconds, so its place is held; what comes late is added
+ * at the end, and nothing already hung moves or goes. */
+function elsewhere(path, heading, line) {
+  const part = passage("elsewhere", heading, { line, waiting: "Looking further afield…" });
+  const reasons = new Map();
+  let wall = null;
+  const hangThe = (offers) => {
+    const fresh = offers.filter((offer) => !reasons.has(offer.qid));
+    for (const offer of fresh) reasons.set(offer.qid, offer.reasons);
+    if (!fresh.length) return;
+    if (wall) {
+      hangMore(wall, fresh);
+      return;
+    }
+    wall = hang(fresh, { name: heading, height: 14, why: (offer) => why(reasons.get(offer.qid)), act: (offer) => keepControl(offer) });
+    part.put(wall);
+  };
+  (async () => {
+    for (let tries = 1; ; tries += 1) {
+      let answer = null;
+      try {
+        answer = await api(path);
+      } catch (failure) {
+        if (!wall) part.say("What it leads to could not be read just now.");
+        return;
+      }
+      // The first answer can come before the page is drawn; after it, the page is
+      // either there or gone.
+      if (tries > 1 && !part.node.isConnected) return;
+      hangThe(answer.beyond);
+      if (answer.complete || tries === BEYOND_TRIES) {
+        if (!wall) part.say(NOTHING_BEYOND[answer.reason] || "Nothing was found that it leads to.");
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, BEYOND_AGAIN_MS));
+      if (!part.node.isConnected) return;
+    }
+  })();
+  return part.node;
+}
+
+/* -- where it came from ----------------------------------------------------------- */
+
+/* The machinery behind one door, at the foot of the page: the picture's own file, every
+ * source it can be had from, the Get that brought it, and its Wikidata item. */
+function record(detail) {
+  const { work, original, get } = detail;
+  const measured = original
+    ? facts([
+        ["Pixels", `${original.width} × ${original.height}`],
+        ["Size", `${(original.byte_size / 1048576).toFixed(1)} MB`],
+        // Where it lies and what it hashes to are for whoever is debugging the store.
+        ["File", DEBUG ? original.relative_path : null],
+        ["Content hash", DEBUG ? original.content_hash : null],
+      ])
+    : null;
+  return el("details", { class: "work-record", open: DEBUG }, [
+    el("summary", {}, [el("h2", { text: "Where it came from" })]),
+    el("div", { class: "work-record-parts" }, [
+      facts([
+        [
+          "Came from",
+          get
+            ? el("span", {}, [
+                link({ view: "get", id: get.run_id }, { class: "link", text: "Its Get", "aria-label": `Open the Get ${work.title} came from` }),
+                ` · accepted ${dated(get.accepted_at)}`,
+              ])
+            : null,
+        ],
+        ["Wikidata", work.wikidata_qid ? wikidataLink(work.wikidata_qid, work.wikidata_qid) : null],
+      ]),
+      original
+        ? el("section", {}, [
+            el("h3", { text: "Picture" }),
+            measured,
+            fitBadge(work),
+            work.fit_note ? el("p", { class: "muted", text: work.fit_note }) : null,
+          ])
+        : null,
+      el("section", {}, [
+        el("h3", { text: "Where it can be obtained" }),
+        detail.sources.length
+          ? table(
+              "Every recorded source, the primary one first.",
+              ["Source", "Rights", "Primary", "Last fetch", "URL"],
+              detail.sources.map((s) => [
+                museumName(s.provider),
+                RIGHTS_WORDS[s.rights_status] || s.rights_status,
+                s.is_primary ? "Yes" : "No",
+                s.last_fetch_status ? FETCH_WORDS[s.last_fetch_status] || s.last_fetch_status : "Not fetched yet",
+                s.url,
+              ]),
+            )
+          : el("p", { class: "muted", text: "No sources are recorded." }),
+      ]),
+      // What was made from the master, and the mat's colour as a hex, are the store's
+      // own record, shown only in debug (ruling 1 of 2026-10-11).
+      DEBUG ? rendered(detail.renditions) : null,
+      DEBUG ? matRecord(detail.mat_colors) : null,
+    ]),
+  ]);
+}
+
+function rendered(renditions) {
+  return el("section", {}, [
+    el("h3", { text: "What has been rendered" }),
+    renditions.length
+      ? table(
+          "A rendition is stale when the picture it was made from is no longer the picture this work holds.",
+          ["Kind", "Target", "File", "State"],
+          renditions.map((r) => [
+            r.kind,
+            `${r.target_width} × ${r.target_height}`,
+            r.relative_path,
+            r.stale ? `${GLYPHS.problem} stale — needs regenerating` : `${GLYPHS.good} current`,
+          ]),
+        )
+      : el("p", { class: "muted", text: "Nothing has been rendered for this work yet." }),
+  ]);
+}
+
+/* What this work is said to be, in the vocabulary the collection filters by.
+ * `artist` is the work's own artist, for the one facet that names them. */
+function filedUnder(facets, artist) {
+  if (!facets.length) return null;
+  // `facts` as well as `facets`, so it inherits the two-column grid every other
+  // labelled list on this screen is drawn in — one list of facts about a work
+  // should not be laid out two ways because one of them carries a mark.
+  const list = el("dl", { class: "facts facets" });
+  // Grouped by kind rather than one row per facet: a work with three subjects is
+  // three claims of one kind, and three "Subject" terms down the left would read
+  // as three different questions. Ordered by the vocabulary rather than by what
+  // the store happened to return, so two works read in the same order.
+  const known = Object.keys(FACET_KIND_WORDS);
+  // Anything the client has no word for still goes on the page, after the six it
+  // does. A kind this map has not caught up with is a fact about the work, and
+  // dropping it silently is worse than printing its raw token.
+  const unknown = [...new Set(facets.map((facet) => facet.kind))].filter((kind) => !(kind in FACET_KIND_WORDS));
+  for (const kind of [...known, ...unknown]) {
+    const held = facets.filter((facet) => facet.kind === kind);
+    if (!held.length) continue;
+    list.append(el("dt", { text: FACET_KIND_WORDS[kind] || kind }), el("dd", {}, facetValues(held, artist)));
+  }
+  return el("div", { class: "filed-under" }, [list, el("p", { class: "footnote", text: DERIVATION_FOOTNOTE })]);
+}
+
+/* One kind's values, each with the mark that only the rare sourced one carries.
+ *
+ * A tick rather than the bordered word this was first drawn as: an annotation is
+ * read after the value it qualifies and must be quieter than it, and a boxed
+ * "sourced" beside a one-word value outranked its own subject. The word survives
+ * for assistive technology, so neither colour nor shape is the sole carrier of a
+ * distinction that decides how much authority a value has. */
+function facetValues(held, artist) {
+  const nodes = [];
+  for (const facet of held) {
+    if (nodes.length) nodes.push(", ");
+    nodes.push(facetValue(facet, artist));
+    if (facet.derivation === "sourced") {
+      nodes.push(
+        el("span", { class: "sourced" }, [
+          // Hidden from a screen reader, which hears "sourced" instead.
+          el("span", { class: "tick", text: GLYPHS.yes, "aria-hidden": true }),
+          el("span", { class: "visually-hidden", text: "sourced" }),
+        ]),
+      );
+    }
+  }
+  return nodes;
+}
+
+/* One value, as the way to its page where it has one. The artist facet is the
+ * work's artist, read by the server from who made it, and opens the Artist page:
+ * an artist is not a topic, and their QID's Topic page would hold none of their
+ * works. Any other value naming a Wikidata item is a topic, and opens its page; one that
+ * names none opens Works, showing yours that share it. */
+function facetValue(facet, artist) {
+  if (facet.kind === "artist" && artist) {
+    return link({ view: "artist", id: artist.artist_id }, { class: "facet-value link", text: facet.value });
+  }
+  if (facet.value_qid) return link({ view: "topic", id: facet.value_qid }, { class: "facet-value link", text: facet.value });
+  if (!(facet.kind in FACET_KIND_WORDS)) return el("span", { class: "facet-value", text: facet.value });
+  // Escaped here as well as by the address: Works keeps several values to a kind in one
+  // parameter, each escaped on its own (`screens/collection.js`).
+  return link({ view: "collection", params: { [facet.kind]: encodeURIComponent(facet.value) } }, { class: "facet-value link", text: facet.value });
 }
 
 /* *Edit…*: the work's settings, of which it has one, its commentary — the
  * curator's own line on the label, never the source's metadata
  * (`information-architecture.md` § Boundaries). Saved and repainted from the
- * dossier the server answers; the keyboard comes back to *Edit…*. A count under
+ * dossier the server answers; the keyboard comes back to *More*. A count under
  * the field says how long it is against the server's cap, which is the cue
  * against a paragraph; the server trims, turns nothing into none, and refuses
  * past the cap, said beside *Save*. */
@@ -893,7 +689,7 @@ function editWork(opener, page) {
         {
           then: (detail) => {
             panel.close();
-            paint(detail, page.generation, { where: page.where, focus: "edit" });
+            paint(detail, page.visit, { focus: "more" });
           },
         },
       ),
@@ -916,301 +712,12 @@ function editWork(opener, page) {
   });
 }
 
-/* Where the work came from and what has happened to it: the Get it was accepted
- * from (`WorkDetailOut.get`, null for a work that came another way or before the
- * log of events was kept) and the work's own History, `GET /api/history?artwork_id=`
- * (so "when was this hung, and where did it come from" is
- * answerable from the work). The History row is always there: a held work has
- * a record of events, and an empty one says so on its own page. */
-function provenance(detail) {
-  const { work, get } = detail;
-  return [
-    [
-      "Came from",
-      get
-        ? el("span", {}, [
-            link({ view: "get", id: get.run_id }, { class: "link", text: "Its Get", "aria-label": `Open the Get ${work.title} came from` }),
-            ` · accepted ${dated(get.accepted_at)}`,
-          ])
-        : null,
-    ],
-    ["History", link({ view: "history", params: { artwork_id: work.artwork_id } }, { class: "link", text: "What has happened to it" })],
-  ];
-}
-
-/* The one line of facts under the title, as a museum label begins: who made it
- * (a link to their page, with their nationality and life as a label gives
- * them), when, in what, how big, and the mat it is shown in. */
-function workFacts(work, mat) {
-  const artist = work.artist
-    ? el("span", {}, [
-        artistLink(work.artist),
-        ...[work.artist.nationality, work.artist.lifespan_text].filter(Boolean).length
-          ? [` (${[work.artist.nationality, work.artist.lifespan_text].filter(Boolean).join(", ")})`]
-          : [],
-      ])
-    : null;
-  return factsLine([artist, work.date_created, work.medium, work.dimensions, mat ? mat.fact : null].filter(Boolean));
-}
-
-/* The line of facts under a work's title, held or not, each part text or a
- * node, in one shape. */
-function factsLine(parts) {
-  return el("p", { class: "muted page-facts work-facts" }, parts.flatMap((part, at) => (at ? [" · ", part] : [part])));
-}
-
-/* The record below the picture and its label, each part a section of its own,
- * two to a row where the page is wide enough. */
-function recordPanels(detail, generation, where) {
-  const work = detail.work;
-  const panels = [facetPanel(detail.facets, work.artist)];
-
-  panels.push(
-    el("div", { class: "panel" }, [
-      el("h2", { text: "Picture" }),
-      detail.original
-        ? facts([
-            // Where it lies and what it hashes to are for whoever is debugging
-            // the store; how big it is says what a wall can make of it.
-            ["File", DEBUG ? detail.original.relative_path : null],
-            ["Pixels", `${detail.original.width} × ${detail.original.height}`],
-            ["Size", `${(detail.original.byte_size / 1048576).toFixed(1)} MB`],
-            ["Content hash", DEBUG ? detail.original.content_hash : null],
-          ])
-        : detail.acquisition
-          ? null
-          : el("p", { class: "muted", text: "This work has no picture yet." }),
-      // Where the work stands in the acquisition queue, while it owes one: a
-      // work held with no image is queued, fetching, failed or paused, and a
-      // page that only said "not acquired yet" read the same in every case.
-      detail.acquisition
-        ? acquisitionLine(detail.acquisition, work.title, async () =>
-            paint(await api(`/api/works/${encodeURIComponent(work.artwork_id)}`), generation, { where }),
-          )
-        : null,
-    ]),
-  );
-
-  panels.push(
-    el("div", { class: "panel" }, [
-      el("h2", { text: "Where it can be obtained" }),
-      detail.sources.length
-        ? table(
-            "Every recorded source, the primary one first.",
-            ["Source", "Rights", "Primary", "Last fetch", "URL"],
-            detail.sources.map((s) => [
-              museumName(s.provider),
-              RIGHTS_WORDS[s.rights_status] || s.rights_status,
-              s.is_primary ? "Yes" : "No",
-              s.last_fetch_status ? FETCH_WORDS[s.last_fetch_status] || s.last_fetch_status : "Not fetched yet",
-              s.url,
-            ]),
-          )
-        : el("p", { class: "muted", text: "No sources are recorded." }),
-    ]),
-  );
-
-  // What was made from the master, and the mat's colour as a hex, are the
-  // store's own record, shown only in debug (ruling 1 of 2026-10-11).
-  if (DEBUG) panels.push(
-    el("div", { class: "panel" }, [
-      el("h2", { text: "What has been rendered" }),
-      detail.renditions.length
-        ? table(
-            "A rendition is stale when the picture it was made from is no longer the picture this work holds.",
-            ["Kind", "Target", "File", "State"],
-            detail.renditions.map((r) => [
-              r.kind,
-              `${r.target_width} × ${r.target_height}`,
-              r.relative_path,
-              r.stale ? `${GLYPHS.problem} stale — needs regenerating` : `${GLYPHS.good} current`,
-            ]),
-          )
-        : el("p", { class: "muted", text: "Nothing has been rendered for this work yet." }),
-    ]),
-  );
-
-  if (DEBUG) panels.push(matPanel(detail.mat_colors));
-  return panels;
-}
-
-/* What this work is said to be, in the vocabulary the collection filters by.
- * `artist` is the work's own artist, for the one facet that names them. */
-function facetPanel(facets, artist) {
-  if (!facets.length) return null;
-  // `facts` as well as `facets`, so it inherits the two-column grid every other
-  // labelled list on this screen is drawn in — one list of facts about a work
-  // should not be laid out two ways because one of them carries a mark.
-  const list = el("dl", { class: "facts facets" });
-  // Grouped by kind rather than one row per facet: a work with three subjects is
-  // three claims of one kind, and three "Subject" terms down the left would read
-  // as three different questions. Ordered by the vocabulary rather than by what
-  // the store happened to return, so two works read in the same order.
-  const known = Object.keys(FACET_KIND_WORDS);
-  // Anything the client has no word for still goes on the page, after the six it
-  // does. A kind this map has not caught up with is a fact about the work, and
-  // dropping it silently is worse than printing its raw token.
-  const unknown = [...new Set(facets.map((facet) => facet.kind))].filter((kind) => !(kind in FACET_KIND_WORDS));
-  for (const kind of [...known, ...unknown]) {
-    const held = facets.filter((facet) => facet.kind === kind);
-    if (!held.length) continue;
-    list.append(el("dt", { text: FACET_KIND_WORDS[kind] || kind }), el("dd", {}, facetValues(held, artist)));
-  }
-  return el("div", { class: "panel" }, [
-    el("h2", { text: "What this work is" }),
-    list,
-    el("p", { class: "note", text: DERIVATION_FOOTNOTE }),
-  ]);
-}
-
-/* One kind's values, each with the mark that only the rare sourced one carries.
- *
- * A tick rather than the bordered word this was first drawn as: an annotation is
- * read after the value it qualifies and must be quieter than it, and a boxed
- * "sourced" beside a one-word value outranked its own subject. The word survives
- * for assistive technology, so neither colour nor shape is the sole carrier of a
- * distinction that decides how much authority a value has. */
-function facetValues(held, artist) {
-  const nodes = [];
-  for (const facet of held) {
-    if (nodes.length) nodes.push(", ");
-    nodes.push(facetValue(facet, artist));
-    if (facet.derivation === "sourced") {
-      nodes.push(
-        el("span", { class: "sourced" }, [
-          // Hidden from a screen reader, which hears "sourced" instead.
-          el("span", { class: "tick", text: GLYPHS.yes, "aria-hidden": true }),
-          el("span", { class: "visually-hidden", text: "sourced" }),
-        ]),
-      );
-    }
-  }
-  return nodes;
-}
-
-/* One value, as the way to its page where it has one. The artist facet is the
- * work's artist, read by the server from who made it, and opens the Artist page:
- * an artist is not a topic, and their QID's Topic page would hold none of their
- * works. Any other value naming a Wikidata item is a topic, and opens its page. */
-function facetValue(facet, artist) {
-  if (facet.kind === "artist" && artist) {
-    return link({ view: "artist", id: artist.artist_id }, { class: "facet-value link", text: facet.value });
-  }
-  return facet.value_qid
-    ? link({ view: "topic", id: facet.value_qid }, { class: "facet-value link", text: facet.value })
-    : el("span", { class: "facet-value", text: facet.value });
-}
-
-/* The mat shows its colour and nothing else.
- *
- * `MatColor` keeps the method, the model and the date it was derived, and must —
- * that record is what makes "the new model picked a worse colour" answerable and
- * reversible, and what makes the engine's silent fallback to a darkened dominant
- * colour visible at all. But that is a diagnostic question asked rarely, and the
- * superseded-choices table that stood here put the audit trail where the label
- * goes. **Nothing about this reduces what is stored.** */
-function matPanel(matColors) {
-  const current = matColors.find((mat) => mat.is_current);
-  return el("div", { class: "panel" }, [
-    el("h2", { text: "Mat colour" }),
-    current
-      ? el("p", { class: "mat" }, [
-          // The swatch is the only place in this client that puts data in a style
-          // attribute, and it is safe because the catalogue refuses a mat colour
-          // that is not `#rrggbb` on the way in. The hex is printed beside it, so
-          // the colour is never the sole carrier.
-          el("span", { class: "mat-swatch", style: `background: ${current.hex_rgb}` }),
-          el("span", { text: current.hex_rgb }),
-        ])
-      : el("p", { class: "muted", text: "No mat colour has been chosen for this work." }),
-  ]);
-}
-
-/* -- the state strip: which walls and themes the work is on ------------------
- *
- * Read from `GET /api/works/{id}/placements`, which lists every theme holding
- * the work with the walls hanging each, selections included. **A selection is
- * said as its wall**, never by its made-up theme name: the curator chose works,
- * not a theme. The server deletes a selection once no wall hangs it; one read
- * hanging nowhere would be an old hang, and is not said at all. A real theme is
- * named, and links to its page.
- *
- * The acts that change it — *Hang…* and *Add to theme…* in the toolbar, and
- * *Allow on walls again* in the strip — repaint the strip alone, from the
- * placements read afresh after the act, with a sentence in its status line. */
-
-function placementsPath(artworkId) {
-  return `${workPath(artworkId)}/placements`;
-}
-
-/* The walls the work hangs on, each once, in the order the themes name them. */
-function wallsHanging(placements) {
-  const walls = new Map();
-  for (const placement of placements.themes) {
-    for (const wall of placement.hanging_on) walls.set(wall.wall_id, wall);
-  }
-  return [...walls.values()];
-}
-
-/* A real theme, as a link to its page, and the walls it hangs on. */
-function themeLine(placement) {
-  const name = link({ view: "theme", id: placement.theme.theme_id }, { class: "link", text: placement.theme.name });
-  if (!placement.hanging_on.length) return [name];
-  return [name, " (on ", ...wallLinks(placement.hanging_on), ")"];
-}
-
-function joined(parts) {
-  return parts.flatMap((part, at) => (at ? ["; ", ...part] : part));
-}
-
-/* Paint the strip from `page.where.placements`. `said` is a sentence about the
- * act just taken, kept in the strip's status line.
- *
- * **Kept off every wall is an exception, and quiet**: one muted line at the end
- * of what it qualifies, with its undo, said only when it is true. While it is,
- * *Hang…* leaves the toolbar, since a hang would put up a work every wall is
- * told to keep down. */
-function paintStrip(page, { said = "" } = {}) {
-  const { work, strip } = page;
-  const placements = page.where.placements;
-  const held = work.status === "accepted";
-  const themes = placements.themes.filter((placement) => !placement.theme.hidden);
-  const walls = wallsHanging(placements);
-  const kept = held ? placements.excluded_at : null;
-
-  const lines = [];
-  if (held && !kept) {
-    lines.push(["Walls", walls.length ? el("span", {}, wallLinks(walls)) : "Not hanging on any wall."]);
-  }
-  lines.push(["Themes", themes.length ? el("span", {}, joined(themes.map(themeLine))) : "In no theme."]);
-
-  const keptLine = kept
-    ? el("p", { class: "muted kept-off" }, [
-        `Kept off every wall since ${dated(kept)}. `,
-        el("button", {
-          class: "action quiet",
-          type: "button",
-          text: "Allow on walls again",
-          onclick: (event) => allowAgain(event.currentTarget, page),
-        }),
-      ])
-    : null;
-  if (page.hangSlot) page.hangSlot.hidden = Boolean(kept);
-
-  const status = el("p", { class: "strip-said", role: "status" });
-  fill(strip, facts(lines), keptLine, status);
-  // Filled a task later, as a live region must be to be heard
-  // (`accessibility-spec.md` § Announcement and semantics).
-  if (said) window.setTimeout(() => (status.textContent = said), 0);
-}
-
-/* Read the placements afresh and repaint the strip with a sentence about the
- * act, putting the keyboard on `focus`, the control that stands where the
- * pressed one stood. */
-async function refreshStrip(page, said, focus) {
-  page.where.placements = await api(placementsPath(page.work.artwork_id));
-  if (!page.strip.isConnected) return;
-  paintStrip(page, { said });
+/* Read afresh where the work is and say so, with a sentence about the act, putting the
+ * keyboard on `focus`, the control that stands where the pressed one stood. */
+async function refreshPlacements(page, said, focus) {
+  page.visit.where.placements = await api(`${workPath(page.work.artwork_id)}/placements`);
+  if (!page.state.isConnected) return;
+  paintPlacements(page, { said });
   if (focus && !focus.hidden) focus.focus();
 }
 
@@ -1229,7 +736,7 @@ function chooseWall(control, page) {
     then: async (build) => {
       const left = build.exclusions.find((exclusion) => exclusion.artwork_id === work.artwork_id);
       const said = left ? `Hung on ${build.wall_name}, but it cannot be shown yet: ${left.detail}` : `Hung on ${build.wall_name}.`;
-      await refreshStrip(page, said, page.hang);
+      await refreshPlacements(page, said, page.hang);
     },
   });
 }
@@ -1244,7 +751,7 @@ async function addToTheme(control, page) {
     themes = offeredThemes(await api("/api/themes"));
   });
   if (!read) return;
-  const holding = new Set(page.where.placements.themes.map((placement) => placement.theme.theme_id));
+  const holding = new Set(page.visit.where.placements.themes.map((placement) => placement.theme.theme_id));
   const confirm = el("button", { class: "action add-confirm", type: "button" });
   const settle = () => {
     confirm.disabled = !choice.ready();
@@ -1257,10 +764,10 @@ async function addToTheme(control, page) {
     attempt(confirm, `add ${work.title} to ${choice.destination()}`, async () => {
       const theme = await choice.chosen();
       await addWorksToTheme(theme.theme_id, [work.artwork_id]);
-      // Closed before the strip takes the keyboard, so the dialog handing
+      // Closed before the page takes the keyboard, so the dialog handing
       // focus back to its opener does not land after it.
       panel.close();
-      await refreshStrip(page, `Added ${work.title} to ${theme.name}.`, control);
+      await refreshPlacements(page, `Added ${work.title} to ${theme.name}.`, control);
     }),
   );
 }
@@ -1270,7 +777,7 @@ async function addToTheme(control, page) {
 async function allowAgain(control, page) {
   const { work } = page;
   await attempt(control, `allow ${work.title} on walls again`, () => api(`/api/exclusions/${encodeURIComponent(work.artwork_id)}`, { method: "DELETE" }), {
-    then: () => refreshStrip(page, ALLOWED_AGAIN, page.hang),
+    then: () => refreshPlacements(page, ALLOWED_AGAIN, page.hang),
   });
 }
 
@@ -1288,18 +795,20 @@ function matchOnWikidata(trigger, page) {
     body: [
       identityControl("work", work, (answer) => {
         panel.close();
-        paint(answer, page.generation, { where: page.where, focus: "more" });
+        // What it leads to is asked of its item, so it is asked again.
+        page.visit.elsewhere = null;
+        paint(answer, page.visit, { focus: "more" });
       }, { open: true }),
     ],
   });
 }
 
-/* *Archive…* behind ⋯, and *Restore* in its place once it is archived.
+/* *Archive…* under *More*, and *Restore* the filled act once it is archived.
  *
  * The two directions of one state machine, so a page offers only the one the
  * work's status leaves available. Nothing alarming either way: both are
  * ordinary reversible acts, and there is no danger class in this stylesheet to
- * reach for. `control` is what was pressed (⋯ for Archive…), and a refusal is
+ * reach for. `control` is what was pressed (*More* for Archive…), and a refusal is
  * said beside it. */
 async function archive(control, page) {
   const { work } = page;
@@ -1318,7 +827,7 @@ async function archive(control, page) {
   });
   if (!agreed) return;
   await attempt(control, act, () => api(`${workPath(work.artwork_id)}/archive`, { method: "POST" }), {
-    then: (detail) => paint(detail, page.generation, { where: page.where, focus: "primary" }),
+    then: (detail) => paint(detail, page.visit, { focus: "primary" }),
   });
 }
 
@@ -1331,7 +840,7 @@ async function restore(control, page) {
   });
   if (!agreed) return;
   await attempt(control, `restore ${work.title}`, () => api(`${workPath(work.artwork_id)}/restore`, { method: "POST" }), {
-    then: (detail) => paint(detail, page.generation, { where: page.where, focus: "primary" }),
+    then: (detail) => paint(detail, page.visit, { focus: "primary" }),
   });
 }
 
@@ -1387,7 +896,153 @@ function wallConsequence(names) {
   return `${walls} ${showing} this work, and ${losing} it now. It stays in the theme, and Restore brings it back.`;
 }
 
-/* The artist's name as the way to their page, `#artist/<id>`. */
-function artistLink(artist) {
-  return link({ view: "artist", id: artist.artist_id }, { class: "link", text: artist.name });
+/* The mat shows its colour and nothing else.
+ *
+ * `MatColor` keeps the method, the model and the date it was derived, and must —
+ * that record is what makes "the new model picked a worse colour" answerable and
+ * reversible, and what makes the engine's silent fallback to a darkened dominant
+ * colour visible at all. But that is a diagnostic question asked rarely, and the
+ * superseded-choices table that stood here put the audit trail where the label
+ * goes. **Nothing about this reduces what is stored.** */
+function matRecord(matColors) {
+  const current = matColors.find((mat) => mat.is_current);
+  return el("section", {}, [
+    el("h3", { text: "Mat colour" }),
+    current
+      ? el("p", { class: "mat" }, [
+          // The swatch is the only place in this client that puts data in a style
+          // attribute, and it is safe because the catalogue refuses a mat colour
+          // that is not `#rrggbb` on the way in. The hex is printed beside it, so
+          // the colour is never the sole carrier.
+          el("span", { class: "mat-swatch", style: `background: ${current.hex_rgb}` }),
+          el("span", { text: current.hex_rgb }),
+        ])
+      : el("p", { class: "muted", text: "No mat colour has been chosen for this work." }),
+  ]);
+}
+
+/* -- a work you do not have ------------------------------------------------------
+ *
+ * What the registry knows of a work the library does not hold, or why it cannot say. */
+
+async function viewRegistryWork(qid, generation, among) {
+  const page = await api(`/api/registry/works/${encodeURIComponent(qid)}`);
+  if (page.held_artwork_ids.length) {
+    redirect("work", page.held_artwork_ids[0]);
+    return;
+  }
+  if (page.state !== "known") {
+    render(
+      generation,
+      backRow(),
+      el("h1", { text: page.state === "not_found" ? "Wikidata has no such work" : `Wikidata ${qid}` }),
+      el("p", { class: "note", text: page.note }),
+    );
+    return;
+  }
+  const title = named(page.title, qid);
+  setTitle(generation, title);
+  const maker = page.creators[0];
+
+  let frame = picture(page, { eager: true, sizes: PICTURE_SIZES });
+  let open = (trigger) => lookClosely(page, among, trigger);
+  const closely = lookable(frame, (trigger) => open(trigger));
+  // With no picture of its own, the first a source answers with takes the place, and
+  // what stands there until then opens nothing.
+  closely.hidden = !page.image;
+  frame.classList.toggle("picture-opens", Boolean(page.image));
+  const whose = el("p", { class: "picture-whose" });
+  const first = page.image
+    ? null
+    : (found) => {
+        const scan = scanAsPicture(found, qid, { title, maker });
+        open = scan.open;
+        scan.frame.classList.add("picture-opens");
+        scan.frame.addEventListener("click", () => open(closely));
+        frame.replaceWith(scan.frame);
+        frame = scan.frame;
+        whose.textContent = scan.words;
+        closely.hidden = false;
+      };
+
+  const said = label(page, {
+    heading: "h1",
+    kicker: page.wanted ? "Not in your collection. It is on your Wanted list." : "Not in your collection",
+    acts: [keepControl({ qid, title, state: "image_found", in_review: null }, { className: "action" }), closely],
+  });
+  said.append(whose);
+  const scans = el("section", { class: "passage look", "aria-labelledby": "look-heading" });
+  const more = maker ? passage("more-by", `More by ${named(maker.name, maker.qid)}`, { waiting: "Asking Wikidata…" }) : null;
+  render(
+    generation,
+    room(null, [backRow(), frame, said].filter(Boolean), { class: "room-work work-room" }),
+    el("div", { class: "work-about" }, [whereItIs(page, qid), howBig(page)]),
+    elsewhere(`/api/registry/works/${encodeURIComponent(qid)}/beyond`, "What is like it", null),
+    more ? more.node : null,
+    scans,
+  );
+  // Asked after the page is drawn, and neither waits for the other: the scans are polled
+  // for as long as a source is still being asked.
+  const watching = watchLook(scans, qid, { first, lead: slowerWay(page, qid) });
+  if (more) await paintMoreBy(more, maker, qid);
+  await watching;
+}
+
+/* Who made it, each a way to their page, and who has it. */
+function whereItIs(page, qid) {
+  const makers = page.creators.flatMap((person, at) => (at ? [", ", personLink(person)] : [personLink(person)]));
+  return el("section", { class: "work-story", "aria-labelledby": "about-it" }, [
+    el("h2", { id: "about-it", text: "About it" }),
+    facts([
+      ["By", makers.length ? el("span", {}, makers) : null],
+      ["Held by", page.holders.length ? page.holders.map(holderLine).join("; ") : null],
+      ["Its item", wikidataLink(qid, `Wikidata ${qid}`)],
+    ]),
+  ]);
+}
+
+function holderLine(holder) {
+  return holder.inventory ? `${holder.name} (${holder.inventory})` : holder.name;
+}
+
+/* Under the scans' heading: what *Keep* does without them, and *Get*, which lets a
+ * person choose the theme and judge the copy. */
+const SLOWER_WAY = "Keep finds the best copy by itself. To choose the theme it joins, or to judge the copy first, get it here.";
+
+/* What the panel below shows, and what a Get adds. */
+const GET_LINE = "These are what the sources hold now; getting the work records them and spends nothing.";
+
+/* Said because the two can differ: Wikidata's choice of picture is not necessarily what
+ * a Get brings back, and the scans below are. */
+const WIKIDATA_PICTURE_LINE = "The picture above is the one Wikidata names";
+
+function slowerWay(page, qid) {
+  const size = pixelSize(page.image_width, page.image_height);
+  return [
+    el("p", { text: SLOWER_WAY }),
+    getOne(qid, { quiet: true }),
+    el("p", { class: "muted", text: GET_LINE }),
+    page.image
+      ? el("div", { class: "row picture-size" }, [el("span", { class: "muted", text: size ? `${WIKIDATA_PICTURE_LINE}, ${size}.` : `${WIKIDATA_PICTURE_LINE}.` }), size && page.fit ? fitBadge(page) : null])
+      : null,
+  ].filter(Boolean);
+}
+
+/* The rest of the artist's work, the next thing to look at: what the Artist page lists,
+ * without this one, asked after the page is drawn. */
+async function paintMoreBy(part, maker, qid) {
+  let view;
+  try {
+    view = await api(maker.artist_id ? `/api/artists/${encodeURIComponent(maker.artist_id)}/registry` : `/api/registry/artists/${encodeURIComponent(maker.qid)}`);
+  } catch (failure) {
+    view = { state: "unavailable", note: "Wikidata could not be asked just now." };
+  }
+  if (!part.node.isConnected) return;
+  if (view.state !== "known") {
+    part.say(view.note);
+    return;
+  }
+  const others = view.works.filter((work) => work.qid !== qid);
+  if (others.length) part.put(...theirWork(others, { name: `More by ${named(maker.name, maker.qid)}` }));
+  else part.say("Wikidata lists nothing else by them.");
 }

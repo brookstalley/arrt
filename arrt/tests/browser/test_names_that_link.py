@@ -77,7 +77,7 @@ def test_a_works_walls_and_theme_line_link_the_wall(ui, the_wall, hung):
     work, _theme = hung
     ui.open(f"#work/{work.id}")
     walls = links_named(ui, "#view", the_wall.name)
-    # The Walls fact and the theme's "(on …)" each name it.
+    # Where it hangs and the theme's "(on …)" each name it.
     expect(walls).to_have_count(2)
     for at in range(2):
         expect(walls.nth(at)).to_have_attribute("href", wall_address(the_wall))
@@ -88,9 +88,8 @@ def test_a_works_topic_links_to_its_topic_page(ui, hung):
     ui.open(f"#work/{work.id}")
     topic = links_named(ui, "#view dl.facets", "winter")
     expect(topic.first).to_have_attribute("href", re.compile("^" + re.escape(f"#topic/{WINTER_QID}")))
-    # A value naming no Wikidata item stays text. (It is there, as text, before it is said not to be a link.)
-    expect(ui.page.locator("#view dl.facets :text-is('oil on panel')")).to_have_count(1)
-    expect(ui.page.locator("#view dl.facets a:text-is('oil on panel')")).to_have_count(0)
+    # A value naming no Wikidata item has no topic page, so it opens yours that share it.
+    expect(links_named(ui, "#view dl.facets", "oil on panel")).to_have_attribute("href", re.compile("^#collection[?]medium="))
 
 
 def test_a_theme_links_the_wall_it_hangs_on(ui, the_wall, hung):

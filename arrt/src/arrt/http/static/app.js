@@ -28,6 +28,7 @@ import { installStatus, paintStatus } from "./core/status.js";
 import { paintAwaiting, paintWanted } from "./core/awaiting.js";
 import { state } from "./core/state.js";
 import { viewHistory, viewQueue, viewToReview, viewWanted } from "./screens/activity.js";
+import { viewArtist } from "./screens/artist.js";
 import { viewArtists } from "./screens/artists.js";
 import { viewAsk } from "./screens/ask.js";
 import { viewClients } from "./screens/clients.js";
@@ -128,7 +129,7 @@ const ROUTES = {
   collection: { render: viewCollection, section: "collection", page: "Works" },
   // Lidarr's artist index, which is that app's library: every held artist, and
   // at `#artist/<id>` one of them as the hub (ruling 4).
-  artist: { render: viewArtists, detail: OPTIONAL_ID, section: "collection", page: "Artists", thing: "artist", returnLabel: "Artist", returnFor: ["work", "artist", "topic", "search"] },
+  artist: { render: (artistId, generation) => (artistId ? viewArtist(artistId, generation) : viewArtists(generation)), detail: OPTIONAL_ID, section: "collection", page: "Artists", thing: "artist", returnLabel: "Artist", returnFor: ["work", "artist", "topic", "search"] },
   // An index *and* an addressable detail, which is what the optional id buys:
   // `#theme` is every theme, `#theme/<id>` is one. § Navigation Structure
   // requires every consequential state to be addressable and one theme is one —

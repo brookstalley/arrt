@@ -1,9 +1,538 @@
-/* A work's page: `screens/work.js`. The picture on its mat, the label beside it, and the
-   record beneath. */
+/* A work's page and an artist's: `screens/work.js`, `screens/artist.js`. The room is
+   `pieces.css`'s; what stands in it here besides the picture and the label, and
+   everything below it, is this file's. */
 
-/* -- the look: what the image sources hold of a work not held ---------------
-   One row per source, its name then its state's glyph and word; then the finds
-   as cards, in the work grid's geometry. */
+/* -- the room ---------------------------------------------------------------- */
+
+/* The way back runs along the top of the room and takes no height from the picture. */
+.work-room {
+  grid-template-rows: auto 1fr;
+  row-gap: var(--space-2);
+}
+
+.work-room:not(:has(> .breadcrumb)) {
+  grid-template-rows: 1fr;
+}
+
+.work-room > .breadcrumb {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.work-room > .breadcrumb .back-link {
+  color: var(--ink-muted);
+}
+
+.work-room > .breadcrumb .back-link:hover {
+  color: var(--ink);
+}
+
+/* A failure beside an act, and a cost, on whatever colour the room is. */
+.work-room .act-failure {
+  color: inherit;
+  border-left-color: currentColor;
+}
+
+.work-room :is(.badge, .badge-tier, .act-caption) {
+  color: inherit;
+  background: none;
+}
+
+.work-room .badge {
+  border-color: currentColor;
+}
+
+.work-room .badge-tier > .tier-value {
+  color: inherit;
+}
+
+/* Where the one filled act stands with a sentence under it, they are one thing. */
+.work-room .label-acts .captioned,
+.work-room .label-acts .keep {
+  max-width: 100%;
+}
+
+.work-room .label-acts .toolbar-menu-wrap:has(.act-failure) {
+  flex-basis: 100%;
+}
+
+/* Opened at the label's foot, the menu has nothing below it: it opens upward, from the
+   edge of its button that is away from the window's. */
+.work-room .toolbar-menu {
+  top: auto;
+  bottom: calc(100% + var(--space-1));
+  color-scheme: light dark;
+}
+
+.work-room .strip-said,
+.work-room .work-kept p,
+.work-room .picture-whose {
+  margin: var(--space-4) 0 0;
+  font: var(--text-sm) / 1.5 var(--font-ui);
+}
+
+.work-room .kept-off .action {
+  margin-top: var(--space-2);
+}
+
+:is(.strip-said, .picture-whose):empty {
+  display: none;
+}
+
+/* No picture yet: its place, and what is happening to it. */
+.picture-awaited {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  justify-self: stretch;
+  gap: var(--space-3);
+  min-height: min(24rem, 50vh);
+  padding: var(--space-5);
+  border: 1px dashed var(--ink-muted);
+  text-align: center;
+}
+
+.picture-awaited .card-image-absent {
+  aspect-ratio: auto;
+  min-height: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  font: italic 400 var(--text-xl) / 1.3 var(--font-label);
+}
+
+.picture-awaited p {
+  max-width: 44ch;
+  margin: 0;
+}
+
+.picture-awaited .acquisition-line {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+}
+
+/* -- choosing a mat ------------------------------------------------------------
+
+   Under the picture, across the room, whose colour is what is being chosen. */
+
+.mat-place {
+  grid-column: 1 / -1;
+}
+
+.mat-control {
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--ink-muted);
+}
+
+/* The choices and the picture they are tried on are in the window together. */
+.work-room:has(.mat-control:not([hidden])) {
+  --picture-tall: min(56vh, 40rem);
+  min-height: 0;
+}
+
+.mat-control:focus {
+  outline: none;
+}
+
+.mat-control :is(p, .stack) {
+  margin: 0;
+}
+
+.mat-status {
+  margin: var(--space-4) 0 0;
+}
+
+.mat-status:empty,
+.mat-previewing:empty {
+  display: none;
+}
+
+.mat-ask-line {
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+
+.mat-swatch {
+  flex: none;
+  width: var(--space-6);
+  height: var(--space-6);
+  background: var(--swatch);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+}
+
+.mat-option .mat-swatch {
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+/* The one the room is showing, by its border as well as its pressed state. */
+.mat-option[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+/* The mat's colour in debug, its hex beside it. */
+.mat {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+/* -- about it, how big it is, with you --------------------------------------------- */
+
+.work-about {
+  display: flex;
+  flex-wrap: wrap;
+  gap: clamp(2.5rem, 5vw, 3.5rem) clamp(2rem, 5vw, 4.5rem);
+  align-items: flex-start;
+  padding-top: clamp(2.5rem, 5vw, 4rem);
+}
+
+.work-about > * {
+  flex: 1 1 17rem;
+  min-width: 0;
+}
+
+.work-about > .work-story {
+  flex: 1.6 1 24rem;
+}
+
+.work-about h2 {
+  margin: 0 0 0.9rem;
+  font: 400 1.55rem / 1.15 var(--font-label);
+  letter-spacing: -0.01em;
+  color: var(--text-strong);
+}
+
+.work-about h3 {
+  margin: var(--space-5) 0 var(--space-1);
+  font: 500 var(--text-sm) / 1.4 var(--font-ui);
+  color: var(--text-muted);
+}
+
+/* The museum's account, set to be read: a serif at a paragraph's size and measure,
+   keeping the blank lines between its paragraphs. */
+.work-story > .described {
+  display: block;
+  max-width: 62ch;
+  font: 400 1.1875rem / 1.6 var(--font-label);
+  color: var(--text-strong);
+  overflow-wrap: break-word;
+}
+
+.described-by {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.commentary-text {
+  max-width: 44ch;
+  margin: 0;
+  font: italic 400 1.1875rem / 1.5 var(--font-label);
+  color: var(--text-strong);
+  white-space: pre-line;
+}
+
+.filed-under {
+  margin-top: var(--space-6);
+}
+
+/* What an unmarked value means, which is nearly all of them: read after the facts it
+   qualifies, and quieter. */
+.filed-under .footnote {
+  max-width: 62ch;
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* The mark on the rare value a source published: after the value and quieter, because an
+   annotation that outranks its subject makes the reader look for the mark and not read
+   the fact. The word is there for a screen reader. */
+.sourced .tick {
+  margin-left: var(--space-2);
+  color: var(--text-muted);
+}
+
+/* The drawing's place is held from the start, so nothing under it moves when the units
+   have been read. */
+.size-place {
+  min-height: 16rem;
+}
+
+.size {
+  margin: 0;
+}
+
+.size-drawing {
+  display: block;
+  width: 100%;
+  max-width: 28rem;
+  height: auto;
+  overflow: visible;
+}
+
+.size-floor {
+  fill: none;
+  stroke: var(--border-strong);
+}
+
+.size-person {
+  fill: var(--text-muted);
+}
+
+.size-work {
+  fill: var(--surface-2);
+  stroke: var(--border-strong);
+}
+
+.size figcaption {
+  margin-top: var(--space-3);
+}
+
+.size-words {
+  display: block;
+  font: 400 var(--text-lg) / 1.4 var(--font-label);
+  color: var(--text-strong);
+}
+
+.size-visitor {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.work-yours p {
+  margin: 0 0 var(--space-2);
+}
+
+/* -- the note ------------------------------------------------------------------------ */
+
+.work-note {
+  margin-top: var(--space-5);
+}
+
+.work-note label {
+  display: block;
+  margin-bottom: var(--space-1);
+  font: 500 var(--text-sm) / 1.4 var(--font-ui);
+  color: var(--text-strong);
+}
+
+.work-note textarea {
+  display: block;
+  width: 100%;
+  min-height: 6.5rem;
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--text-strong);
+  font: 400 1.0625rem / 1.5 var(--font-label);
+  resize: vertical;
+  /* As tall as what is in it, in a browser that can. */
+  field-sizing: content;
+}
+
+.work-note textarea::placeholder {
+  font-style: italic;
+  color: var(--text-muted);
+}
+
+.work-note p {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+}
+
+.work-note .note-help {
+  color: var(--text-muted);
+}
+
+/* Its line is there before it has anything to say, so saving moves nothing. */
+.work-note .note-status {
+  min-height: 1.6em;
+  color: var(--text-strong);
+}
+
+/* -- the parts that come by themselves (`core/passage.js`) ------------------------------ */
+
+.passage-said {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--text-muted);
+}
+
+.passage-said:empty {
+  display: none;
+}
+
+/* A row of pictures with their captions and what can be done with each: held while they
+   are asked for, and kept while pictures whose shape nobody has said are loading, so
+   what is under them does not rise and fall. */
+.passage[data-waiting],
+.passage:has(.hang-act) {
+  min-height: 32rem;
+}
+
+/* The ones nobody has a picture of, in columns. */
+.unseen {
+  margin-top: var(--space-6);
+}
+
+.unseen h3 {
+  margin: 0 0 var(--space-2);
+  font: 500 var(--text-sm) / 1.4 var(--font-ui);
+  color: var(--text-muted);
+}
+
+.unseen ul {
+  columns: 20rem;
+  column-gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.unseen li {
+  padding: var(--space-1) 0;
+  break-inside: avoid;
+}
+
+/* A way out of the app reads as the ways inside it do, by its underline. */
+:is(.work-about, .work-record, .artist-foot) a:not([class]) {
+  color: inherit;
+}
+
+.unseen a {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.unseen > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  cursor: pointer;
+  list-style: none;
+}
+
+.unseen > summary::-webkit-details-marker {
+  display: none;
+}
+
+.unseen > summary::after {
+  content: "+";
+}
+
+.unseen[open] > summary::after {
+  content: "−";
+}
+
+.unseen > summary h3 {
+  margin: 0;
+}
+
+.unseen > summary:hover h3 {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* A tick on a tile, only while selecting, and then with a word beside it and a finger's
+   height. */
+.work-tick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  font: var(--text-sm) / 1.2 var(--font-ui);
+  cursor: pointer;
+}
+
+.work-tick:has(> [hidden]) {
+  display: none;
+}
+
+/* -- where it came from --------------------------------------------------------------------- */
+
+.work-record {
+  margin-top: clamp(3rem, 6vw, 5.5rem);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-strong);
+}
+
+.work-record > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  cursor: pointer;
+  list-style: none;
+}
+
+.work-record > summary::-webkit-details-marker {
+  display: none;
+}
+
+.work-record > summary::after {
+  content: "+";
+  font: 400 var(--text-xl) / 1 var(--font-label);
+}
+
+.work-record[open] > summary::after {
+  content: "−";
+}
+
+.work-record > summary h2 {
+  margin: 0;
+  font: 400 var(--text-xl) / 1.25 var(--font-label);
+  color: var(--text-strong);
+}
+
+.work-record > summary:hover h2 {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.work-record-parts {
+  display: grid;
+  gap: var(--space-6);
+  padding-top: var(--space-4);
+}
+
+.work-record-parts > * {
+  min-width: 0;
+}
+
+.work-record-parts h3 {
+  margin: 0 0 var(--space-2);
+  font: 500 var(--text-lg) / 1.3 var(--font-label);
+  color: var(--text-strong);
+}
+
+/* -- the scans the sources hold of a work not here ------------------------------------------
+   The slower way: a line per source, its name then its state's glyph and word; then the
+   finds as cards. */
+
+.look > h2 {
+  margin: 0 0 var(--space-3);
+  font: 400 1.55rem / 1.15 var(--font-label);
+  color: var(--text-strong);
+}
+
+/* What the act costs, on the button's line, not the middle of the field beside it. */
+.look .get-control > .badge-tier {
+  align-self: flex-end;
+  line-height: var(--control-h);
+}
+
 .look-sources {
   list-style: none;
   padding: 0;
@@ -29,248 +558,153 @@
   margin-bottom: var(--space-4);
 }
 
-/* The mark on the rare facet a source actually published.
+/* -- an artist ----------------------------------------------------------------------------------- */
 
-   Quieter than the value it qualifies, and after it, because an annotation that
-   outranks its subject makes the reader search for the mark instead of reading
-   the fact. It was a bordered word before it was a tick, and the word is still
-   there for a screen reader — see `.visually-hidden` above — so neither the
-   shape nor the colour is carrying this alone. The footnote under the block is
-   what says what an unticked value means, which is "inferred", which is nearly
-   all of them. */
-.sourced .tick {
-  margin-left: var(--space-2);
-  color: var(--text-muted);
+.artist-name {
+  margin: 0;
+  font: 400 clamp(2rem, 3.4vw, 3rem) / 1.05 var(--font-label);
+  letter-spacing: -0.015em;
+  color: var(--ink, var(--text-strong));
+  overflow-wrap: break-word;
+  text-wrap: balance;
 }
 
-/* The mat, showing its colour and nothing else. The hex is printed beside the
-   swatch rather than behind a tooltip: a square of colour with no name is not
-   something a curator can quote, compare or ask about. */
-.mat {
+.artist-label .label-life,
+.artist-head .label-life {
+  margin-top: var(--space-2);
+}
+
+.artist-words {
+  margin-top: var(--space-4);
+  max-width: 38ch;
+  font: 400 1.0625rem / 1.5 var(--font-label);
+}
+
+.artist-words:empty {
+  display: none;
+}
+
+.artist-words .label-life {
+  font-family: var(--font-ui);
+}
+
+/* What they think of the artist: words to press, below the one act. */
+.artist-taste {
   display: flex;
-  align-items: center;
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.taste-act {
+  appearance: none;
+  min-height: var(--control-h);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-muted, var(--text-muted));
+  font: var(--text-sm) / 1.2 var(--font-ui);
+  cursor: pointer;
+}
+
+.taste-act:hover {
+  color: var(--ink, var(--text-strong));
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.artist-taste .taste-said {
+  flex-basis: 100%;
   margin: 0;
   font-size: var(--text-sm);
 }
 
-.mat-swatch {
-  width: var(--space-6);
-  height: var(--space-6);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+.taste-said:empty {
+  display: none;
 }
 
-/* The mat, a fact that is its own control (`screens/work.js`): its value in
-   the line of facts opens the choices under the toolbar, each a named swatch,
-   its colour the catalogue's (`--swatch`, set on the element). The one being
-   shown on the picture is marked by its border as well as its pressed state, and
-   the current one is disabled and says "(current)", so neither rests on colour. */
-.fact-control {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: var(--control-h-compact);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: transparent;
+.artist-label .artist-shown {
+  margin-top: var(--space-5);
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+
+.artist-shown a {
+  font: italic 400 var(--text-md) / 1.4 var(--font-label);
+}
+
+.held-twice p {
+  margin: var(--space-4) 0 0;
+}
+
+.artist-foot {
+  margin-top: clamp(3rem, 6vw, 5.5rem);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-strong);
+}
+
+.artist-holdings:not(:empty) {
+  margin-bottom: var(--space-5);
+}
+
+.artist-holdings h2 {
+  margin: 0 0 var(--space-3);
+  font: 400 var(--text-xl) / 1.25 var(--font-label);
   color: var(--text-strong);
-  font: inherit;
-  cursor: pointer;
 }
 
-/* "Mat" stays on the line with its value, and the value sits on the line's
-   middle rather than standing on its baseline. */
-.fact-with-control {
-  white-space: nowrap;
-}
-
-.work-facts .fact-control {
-  vertical-align: middle;
-}
-
-.fact-control > span:first-child {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.fact-control:disabled {
-  color: var(--text-muted);
-  cursor: default;
-}
-
-.mat-control {
-  margin: 0 0 var(--space-4);
-}
-
-.fact-control .mat-swatch {
-  width: var(--space-4);
-  height: var(--space-4);
-  background: var(--swatch);
-}
-
-.mat-control .mat-swatch {
-  width: var(--space-5);
-  height: var(--space-5);
-  background: var(--swatch);
-}
-
-.mat-status:empty {
-  display: none;
-}
-
-.mat-option {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.mat-option[aria-pressed="true"] {
-  border-color: var(--text-strong);
-  box-shadow: inset 0 0 0 1px var(--text-strong);
-}
-
-.mat-confirm .mat-previewing {
+.artist-holdings ul {
+  columns: 18rem;
+  column-gap: var(--space-6);
   margin: 0;
-}
-
-/* -- the Work page ------------------------------------------------------------
-
-   The picture is the largest thing on the page: the work, drawn from its master,
-   across its column beside the label (above it below 60rem), up to most of
-   the screen's height, kept at its own aspect. The state strip sits under the
-   title, and the secondary acts after the facts. A description keeps the
-   blank lines between its paragraphs. */
-
-.work-hero .work-picture {
-  display: block;
-  width: 100%;
-  max-height: 75vh;
-  object-fit: contain;
-  border: none;
-  border-radius: 0;
-  margin: 0;
-  filter: drop-shadow(var(--shadow-art));
-}
-
-/* The work inside its mat, laid out by `core/mat.js` to the contract's rule:
-   the mat's colour is the work's own, set on the element as `--mat`, because it
-   is the catalogue's data and not a colour of the interface. The shadow falls
-   from the mat, which is the object on the wall; a work shown without one keeps
-   it on the picture. Until the layout has run (the picture not yet loaded, or
-   failing to), the picture is drawn as it was before there was a mat, so a
-   picture never sits in a box of no height. */
-.matted {
-  position: relative;
-  width: 100%;
-}
-
-.matted .mat-surround {
-  position: absolute;
-  top: 0;
-  background: var(--mat);
-  filter: drop-shadow(var(--shadow-art));
-}
-
-.matted.unmatted .mat-surround {
-  display: none;
-}
-
-.work-hero .matted[data-layout] .work-picture {
-  position: absolute;
-  max-height: none;
-  object-fit: fill;
-}
-
-.work-hero .matted:not(.unmatted) .work-picture {
-  filter: none;
-}
-
-/* Wall label: the picture and its label side by side, as on a gallery wall,
-   then the record below. Neither is boxed: a bordered panel round every part
-   of the page is what made it read as a form. Each part of the record is set
-   off by a rule above it instead. One column below 60rem, the breakpoint at
-   which the work detail stacks (§ Spacing & Layout). */
-.work-head {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: var(--space-6);
-  align-items: start;
-  margin-bottom: var(--space-8);
-}
-
-/* The head's two halves are not sections, so they carry no rule. */
-.work-head > .panel {
-  border-top: none;
   padding: 0;
-  margin: 0;
+  list-style: none;
+  font-size: var(--text-sm);
 }
 
-/* The picture stays in view while a long label is read beside it. */
-.work-head > .work-hero {
-  position: sticky;
-  top: var(--space-4);
-}
-
-/* The description is a paragraph, not a value, so it takes the label's whole
-   width under its term rather than the narrow value column beside it. */
-.work-label dl.facts dd:has(> .described) {
-  grid-column: 1 / -1;
-}
-
-/* The description is the label's own voice, so it is set in the label serif,
-   larger, at a measure a paragraph reads well at. */
-.work-label dl.facts dd .described {
-  /* A block, because the cap does nothing to an inline span. The label's own
-     column is narrower than this on most screens; the cap is for the band
-     just under 60rem where the label spans the main column. */
-  display: block;
-  font: 400 var(--text-lg) / 1.6 var(--font-label);
-  color: var(--text-strong);
-  max-width: 68ch;
-}
-
-.work-record {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
-  gap: 0 var(--space-6);
-  align-items: start;
-}
-
-.work-record > .panel {
-  margin: 0;
-  padding-bottom: var(--space-6);
-}
-
-/* A table of sources or renditions needs the page's width: at half of it the
-   paths and URLs wrap a word to a line. */
-.work-record > .panel:has(table) {
-  grid-column: 1 / -1;
-}
-
-@media (max-width: 60rem) {
-  .work-head {
-    grid-template-columns: minmax(0, 1fr);
+@media (max-width: 52rem) {
+  .work-room {
+    grid-template-rows: none;
   }
 
-  .work-head > .work-hero {
+  .work-room > .wall-label {
+    margin-top: var(--space-3);
+  }
+
+  .passage[data-waiting],
+  .passage:has(.hang-act) {
+    min-height: 22rem;
+  }
+
+  /* A name to a line, each a finger's height. */
+  .unseen li {
+    padding-block: var(--space-3);
+  }
+
+  .unseen li a {
+    padding-block: var(--space-3);
+  }
+
+  .work-room:has(.mat-control:not([hidden])) {
+    --picture-tall: 38vh;
+  }
+
+  /* Open, the choices stand right under the picture they are tried on, and the label
+     under them. */
+  .work-room:has(.mat-control:not([hidden])) > .wall-label {
+    order: 1;
+  }
+
+  /* Under the acts and the width of them, wherever *More* has wrapped to. */
+  .work-room .label-acts {
+    position: relative;
+  }
+
+  .work-room .toolbar-menu-wrap {
     position: static;
   }
-}
 
-.state-strip {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin: 0 0 var(--space-5);
-}
-
-.state-strip .kept-off {
-  margin: 0;
-}
-
-.state-strip .strip-said {
-  margin: 0;
+  .work-room .toolbar-menu {
+    inset: calc(100% + var(--space-1)) 0 auto;
+  }
 }

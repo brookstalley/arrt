@@ -80,6 +80,19 @@ export function hangMore(node, works) {
   if (own.width) lay(node, from);
 }
 
+/* The works of the hang on the page that holds one, in their order: the list a person
+ * was in when they opened it. The hang the focus is in, where several hold it; empty
+ * when none does. `id` is the library's id for the work or Wikidata's. */
+export function hungWith(id) {
+  const holding = [...document.querySelectorAll("#view .hang")]
+    .filter((node) => hangs.has(node))
+    .map((node) => ({ node, works: hangs.get(node).tiles.map((tile) => tile.work) }))
+    .filter(({ works }) => works.some((work) => [work.artwork_id, work.qid, ...(work.held_artwork_ids || [])].includes(id)));
+  const focused = holding.find(({ node }) => node.contains(document.activeElement));
+  const found = focused || holding[0];
+  return found ? found.works : [];
+}
+
 function tileOf(work, node, own) {
   const { title, artist, date } = factsOf(work);
   // Named by the words under it, in the same link.
@@ -89,6 +102,7 @@ function tileOf(work, node, own) {
   const why = own.why && own.why(work);
   const act = own.act && own.act(work);
   const tile = {
+    work,
     item: el("li", {}, [
       link(own.opens(work), { class: "hang-link" }, [
         frame,

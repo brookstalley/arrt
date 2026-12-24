@@ -4,7 +4,7 @@ A source's URL and a rendition's file path are single unbroken words, and a
 table sizes itself to its widest word. On a 375 px screen the owner's held
 Rothko made the whole page 333 px wider than the screen (measured 2026-10-01
 against a copy of their catalogue), so every line of the page scrolled sideways
-rather than one table. The tables now scroll inside their own panel.
+rather than one table. The tables now scroll inside their own place.
 """
 
 import pytest
@@ -33,6 +33,7 @@ def test_a_long_source_url_does_not_widen_the_page(ui, service):
     )
     ui.page.set_viewport_size({"width": 375, "height": 740})
     ui.open(f"#work/{work.id}")
+    ui.page.click(".work-record > summary")
     ui.page.wait_for_selector(f"#view td:has-text('{LONG_URL[:40]}')")
 
     assert ui.page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth") <= 0

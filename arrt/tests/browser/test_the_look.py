@@ -2,7 +2,7 @@
 
 The look is asked of `GET /api/registry/works/{qid}/look`, which answers at once
 and keeps asking behind it; the page polls every two seconds while any source is
-still being asked, and repaints only its own section. Most tests here serve that
+still being asked, and repaints only its own section, below the pictures it leads to. Most tests here serve that
 route a sequence of answers, because what is under test is what the page does
 *across* polls: rows filling in, a live region that says each change once, a top
 picture that is never swapped, and focus that never moves. One drives the real
@@ -35,6 +35,9 @@ PICTURES = "**/look/pictures/**"
 POLLS = 15_000
 
 BILLE = RegistryCreator(qid=ItemId("Q5001"), name=RegistryText("Ejler Bille"))
+
+#: The picture the page opens on.
+TOP = ".work-room > .picture img"
 
 #: How a find of Tantra-Vision is named: by its museum, never its plugin id.
 TANTRA_NAMED = "Tantra-Vision, by Ejler Bille, from SMK, National Gallery of Denmark, 2,201 × 2,221 px"
@@ -102,15 +105,15 @@ def test_a_work_wikidata_pictures_with_nothing_shows_what_smk_holds_without_a_ge
     ui.page.wait_for_selector("#view .look-source:has-text('1 found')", timeout=POLLS)
 
     expect(_rows(ui)).to_have_text(["SMK, National Gallery of Denmark ● 1 found"], use_inner_text=True)
-    top = ui.page.locator("#view .look-top img.detail-image")
+    top = ui.page.locator(TOP)
     top.wait_for()
     expect(top).to_have_attribute("src", re.compile(re.escape("/api/registry/works/Q20267229/look/pictures/")))
     expect(top).to_have_attribute("src", re.compile(re.escape("?size=large") + "$"))
-    ui.page.wait_for_function("() => document.querySelector('#view .look-top img').naturalWidth > 0")
+    ui.page.wait_for_function("(top) => document.querySelector(top).naturalWidth > 0", arg=TOP)
     expect(ui.page.locator("#view .look-pictures img")).to_have_count(1)
     expect(_summary(ui)).to_have_text("1 picture found, from 1 source.", use_inner_text=True)
     assert ui.requests_matching("/api/gets") == [], "nothing was got"
-    expect(ui.page.locator("#view .look-top .picture-size")).to_have_text(
+    expect(ui.page.locator(".work-room .picture-whose")).to_have_text(
         "2,201 × 2,221 px, from SMK, National Gallery of Denmark", use_inner_text=True
     )
 
@@ -210,7 +213,7 @@ def test_the_first_picture_to_arrive_takes_the_top_and_is_never_swapped(ui):
     )
     ui.serve_image(PICTURES)
     ui.open(f"#work/{TANTRA}")
-    top = ui.page.locator("#view .look-top img.detail-image")
+    top = ui.page.locator(TOP)
     top.wait_for(timeout=POLLS)
     expect(top).to_have_attribute("src", re.compile(re.escape(_key(1))))
 
@@ -233,9 +236,9 @@ def test_wikidata_s_picture_stays_on_top_when_there_is_one(ui, pictures_load):
     ui.open(f"#work/{HUNTERS}")
     ui.page.wait_for_selector("#view .look-pictures img")
 
-    tops = ui.page.locator("#view .look-top img")
+    tops = ui.page.locator(TOP)
     expect(tops).to_have_count(1)
-    expect(tops.first).to_have_attribute("src", f"{COMMONS}?width=1200")
+    expect(tops.first).to_have_attribute("src", re.compile("^" + re.escape(f"{COMMONS}?width=")))
 
 
 # -- what each source said ------------------------------------------------------------------
@@ -271,7 +274,8 @@ def test_each_source_s_answer_is_a_glyph_and_words(ui):
     )
     expect(_summary(ui)).to_have_text("No image source that answered holds a picture of this work now.", use_inner_text=True)
     expect(ui.page.locator("#view .look-pictures li")).to_have_count(0)
-    expect(ui.page.locator("#view .look-top", has_text="No free image of this work is known.")).to_have_count(1)
+    expect(ui.page.locator(".work-room > .picture-absent")).to_have_text("No picture", use_inner_text=True)
+    expect(ui.page.locator(".work-room button:text-is('Look closely')"), "there is nothing to look at").to_be_hidden()
 
 
 @pytest.mark.parametrize(
