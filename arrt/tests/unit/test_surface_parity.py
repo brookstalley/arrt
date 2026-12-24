@@ -31,6 +31,7 @@ candidate-work summary are not that: they are one shape written twice.
 import json
 import re
 from dataclasses import fields as dataclass_fields
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -206,7 +207,8 @@ def test_the_candidate_work_projections_agree_but_for_the_named_fields():
     Three of the four are now one function. This holds the fourth, which cannot
     be merged into it: the HTTP surface returns a typed model, not a dict.
     """
-    work = _work()
+    # Asked to be kept, so the tool says every key it has (the next test is the other case).
+    work = replace(_work(), keep=True)
 
     check_parity(
         "CandidateWork",
@@ -214,6 +216,13 @@ def test_the_candidate_work_projections_agree_but_for_the_named_fields():
         _fields(http_models.CandidateWorkOut),
         HTTP_ONLY_ON_CANDIDATE_WORK,
     )
+
+
+def test_a_work_nobody_asked_to_keep_says_nothing_about_keeping_to_an_assistant():
+    """The tool leaves both keys out rather than send them empty on every row; nothing else differs."""
+    asked = set(bindings._work_summary(replace(_work(), keep=True)))
+
+    assert asked - set(bindings._work_summary(_work())) == {"keep", "not_kept_because"}
 
 
 def test_the_wanted_work_projections_carry_the_same_field_names():

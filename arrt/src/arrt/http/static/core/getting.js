@@ -169,6 +169,7 @@ export const SKIP_WORDS = {
   being_got: ["is already being got", "are already being got"],
   in_review: ["is already waiting for review", "are already waiting for review"],
   not_found: ["is not a work Wikidata has", "are not works Wikidata has"],
+  kept: ["is already being kept", "are already being kept"],
 };
 
 /* What a Get did, in one or two sentences: what started and into which theme,

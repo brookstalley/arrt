@@ -925,8 +925,9 @@ ART_DISCOVERY: Final = ToolRecord(
                     "Use keep when the curator has said they want these works: it is their decision, given early. A work "
                     "it could not be sure of waits in To review, and action='status' says why in its "
                     "`not_kept_because`: doubtful_match, below_minimum, size_unknown, not_found, not_asked (no source "
-                    "could be reached), turned_down or already_held. With keep, a skip reason of `kept` means the work "
-                    "was waiting in To review and is accepted now."
+                    "could be reached), turned_down or already_held. Works carry `keep` and "
+                    "`not_kept_because` only when the work was asked to be kept. With keep, a skip reason "
+                    "of `kept` means the work was waiting in To review and is accepted now."
                 ),
             ),
         ),

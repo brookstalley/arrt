@@ -39,6 +39,7 @@ from arrt.persistence.records import (
     FacetDerivation,
     FetchStatus,
     MatMethod,
+    RecordFacts,
     RenditionKind,
     RightsStatus,
     SourceClass,
@@ -124,6 +125,11 @@ def _everything(lib: Library) -> dict[tuple[str, str], Any]:
             keep(discovery.list_candidate_images(work.id))
     keep(discovery.list_spend_records())
     keep(discovery.list_affinities())
+    # Held under the work's or artist's id: neither record has an id of its own.
+    for subject in (*catalogue.list_artists(), *artworks):
+        for record in (catalogue.get_work_note(subject.id), catalogue.get_fact_lookup(subject.id)):
+            if record is not None:
+                held[(type(record).__name__, subject.id)] = record
     return held
 
 
@@ -153,7 +159,7 @@ def _act(lib: Library, act: Callable[[], object]) -> tuple[Written, list[datetim
         if earlier == record:
             continue
         kinds.add(key[0])
-        if earlier is None:
+        if earlier is None and hasattr(record, "id"):
             new_ids.add(record.id)
         old_times = {} if earlier is None else _times(earlier)
         for name, value in _times(record).items():
@@ -215,7 +221,8 @@ def _found_work(lib: Library, *, artist: str | None = None, images: int = 1) -> 
             provider="artic",
             source_class=SourceClass.INSTITUTIONAL,
             acquisition_method=AcquisitionMethod.DEZOOMIFY,
-            confidence=0.9,
+            # Sure enough that a work asked to be kept is accepted on it.
+            confidence=0.95,
             estimated_width=6000,
             estimated_height=4000,
             rights_status=RightsStatus.PUBLIC_DOMAIN,
@@ -320,6 +327,35 @@ def _record_rendition(lib: Library) -> Act:
 def _record_mat_color(lib: Library) -> Act:
     work = _work(lib)
     return lambda: lib.catalogue.record_mat_color(artwork_id=work, hex_rgb="#c8c0b0", method=MatMethod.MANUAL)
+
+
+def _fill_work(lib: Library) -> Act:
+    work = _work(lib)
+    facts = RecordFacts(medium="Oil on canvas")
+    return lambda: lib.catalogue.fill_work(work, facts, source_url="https://museum.example/nighthawks")
+
+
+def _fill_artist(lib: Library) -> Act:
+    artist = lib.catalogue.add_artist(name="Edward Hopper").id
+    return lambda: lib.catalogue.fill_artist(artist, RecordFacts(born=1882), qid="Q203401")
+
+
+def _set_note(lib: Library) -> Act:
+    work = _work(lib)
+    return lambda: lib.catalogue.set_note(work, "Seen in Chicago.")
+
+
+def _keep_a_settled_work(lib: Library) -> Act:
+    """The asking that accepts at once, so it writes a work, its source and the decision's time."""
+    work = _found_work(lib, artist="Edward Hopper")
+    lib.discovery.record_resolution(work)
+    return lambda: lib.discovery.keep(work)
+
+
+def _resolve_a_kept_work(lib: Library) -> Act:
+    work = _found_work(lib, artist="Edward Hopper")
+    lib.discovery.keep(work)
+    return lambda: lib.discovery.record_resolution(work)
 
 
 def _start_discovery_run(lib: Library) -> Act:
@@ -450,6 +486,11 @@ CASES: dict[str, tuple[Callable[[Library], Act], bool, bool]] = {
     "catalogue.record_original": (_record_original, False, True),
     "catalogue.record_rendition": (_record_rendition, True, True),
     "catalogue.record_mat_color": (_record_mat_color, True, True),
+    "catalogue.fill_work": (_fill_work, True, False),
+    "catalogue.fill_artist": (_fill_artist, True, False),
+    "catalogue.set_note": (_set_note, True, False),
+    "discovery.keep": (_keep_a_settled_work, True, True),
+    "discovery.record_resolution": (_resolve_a_kept_work, True, True),
     "discovery.start_discovery_run": (_start_discovery_run, True, True),
     "discovery.start_get_run": (_start_get_run, True, True),
     "discovery.start_resolve_run": (_start_resolve_run, True, True),
