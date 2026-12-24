@@ -10,9 +10,13 @@ nothing is missing:
 1. **the museum the picture came from**, where its record was never read. Only the
    answer at the accepted source's own address counts: the museum's other picture
    of that title is not this one;
-2. **Wikidata**, by the work's item, for its date, medium and size, and by its
+2. **the other museums it was found at**, which is where the words about a work
+   are when the best scan was on Commons. One counts only where the work's own
+   Wikidata item records that page, since a title and an artist in common are
+   what two versions of one picture have too;
+3. **Wikidata**, by the work's item, for its date, medium and size, and by its
    artist's for their nationality and years;
-3. **Wikipedia**, for the description alone, by the article the item links.
+4. **Wikipedia**, for the description alone, by the article the item links.
 
 What each says goes through `CatalogueService.fill_work` and `fill_artist`, which
 write only empty facts and never one that someone took out (`facts.py`).
@@ -20,24 +24,29 @@ write only empty facts and never one that someone took out (`facts.py`).
 **What was asked is remembered in the catalogue** (`FactLookup`), so a work no
 source describes is not asked about again until its item or its source changes, or
 half a year has passed; a second pass over a library with nothing new asks
-nothing. What could not be asked is not remembered, and is asked next pass.
+nothing. What could not be asked is not remembered, and is asked again in minutes,
+then less and less often (`periodic.asked_again_in`): a museum busy with the very
+run that found the work, or a minute's refusal, should not cost the label a day.
 
 **It is paced, because everybody else's servers answer it.** One question at a
 time, `PAUSE_SECONDS` between works; a museum that does not answer is not asked
 again in the pass; and three works running that Wikimedia does not answer about
-end the pass. A museum that stays down holds its works back for `PATIENCE` passes
-and no longer: Wikidata's answer now is worth more than a better one never.
+end the pass. A museum that stays down holds its works back until the `PATIENCE`th
+day and no longer: Wikidata's answer now is worth more than a better one never. It
+never holds back the artist's life, which is not the museum's to tell.
 
 **An acceptance is served first.** A pass over a large library takes an hour or
 more, so one that is woken in the middle reads the list again, and the work just
-kept is at the head of it.
+kept is at the head of it. **So is one whose item, or whose artist's, came after it
+was looked at**: a new artist is given theirs by another job, seconds after the
+acceptance that woke both, and that is a new question about a work already tried.
 """
 
 import html
 import logging
 import threading
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Final
 
@@ -58,7 +67,6 @@ from arrt.persistence.records import (
     ArtworkStatus,
     FactLookup,
     RecordFacts,
-    Source,
     TextCredit,
     WorkOrder,
 )
@@ -74,8 +82,7 @@ PAUSE_SECONDS: Final[float] = 2.0
 #: How long "nobody knows" stands before it is asked again.
 ASK_AGAIN_AFTER: Final[timedelta] = timedelta(days=180)
 
-#: How many of its daily passes a museum may be unreachable for before its works
-#: go on to Wikidata without it.
+#: The day of a museum's silence on which its works go on to Wikidata without it.
 PATIENCE: Final[int] = 3
 
 #: How many works in a row Wikimedia may fail to answer about before the pass ends.
@@ -115,15 +122,35 @@ class _Tally:
     asked: int = 0
     filled: int = 0
     facts: int = 0
-    waiting: int = 0
+    #: The works left for a later pass, by id: one may be tried twice in a pass.
+    waiting: set[str] = field(default_factory=set)
+    #: Whether Wikimedia left a question unanswered.
+    unanswered: bool = False
 
 
 @dataclass(frozen=True, slots=True)
-class _HeldBack:
-    """A museum that did not answer about a work: in how many passes, and until when it is left alone."""
+class _Silence:
+    """Someone who has not answered: since when, how many times running, and until when they are left alone."""
 
-    passes: int
+    since: datetime
+    times: int
     until: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class _Record:
+    """A museum's record to read: whose, at which of the work's addresses, and what it can be believed about."""
+
+    provider: str
+    urls: frozenset[str]
+    #: Whether it is of the very picture that was accepted.
+    its_own: bool = False
+    #: Whether it was found by the artist's name too, so that its artist is the work's.
+    sure_of_the_artist: bool = False
+
+
+#: What is asked on a work's behalf: about it, by its item and its artist's. Another item is another question.
+type _Question = tuple[str, str | None, str | None]
 
 
 @dataclass(slots=True)
@@ -156,7 +183,10 @@ class FactSweep:
         self._interval = interval_seconds
         self._pause = pause_seconds
         self._now = now
-        self._held_back: dict[str, _HeldBack] = {}
+        #: Works waiting for a museum that did not answer about them.
+        self._held_back: dict[str, _Silence] = {}
+        #: Wikimedia's own silence, while the last pass met one.
+        self._wikimedia: _Silence | None = None
         #: Works the last look at them failed on, which go last: three at the
         #: head of the list would otherwise end every pass before it began.
         self._failed: set[str] = set()
@@ -185,17 +215,27 @@ class FactSweep:
         self._wake.set()
 
     def wait_for_work(self) -> None:
-        """Wait until nudged, or for the interval; cleared on the way out, so a later nudge wakes the pass after."""
-        self._wake.wait(self._interval)
+        """Wait until nudged, or until something is due; cleared on the way out, so a later nudge wakes the pass after."""
+        self._wake.wait(self.due_in())
         self._wake.clear()
+
+    def due_in(self) -> float:
+        """How many seconds to the next pass with no nudge: the interval, or sooner while someone has yet to answer."""
+        silences = [*self._held_back.values(), *([self._wikimedia] if self._wikimedia else [])]
+        if not silences:
+            return self._interval
+        soonest = (min(silence.until for silence in silences) - self._now()).total_seconds()
+        # Never at once: a pass that Wikimedia's silence ended may not have reached what is due.
+        return min(max(soonest, periodic.ASK_AGAIN_SECONDS), self._interval)
 
     def run(self) -> FactSweepResult:
         """Fill what can be filled. Safe to call at any time, any number of times."""
         with self._lock:
             tally = _Tally()
             unavailable = self._fill_all(tally)
+            self._wikimedia = self._silent_again(self._wikimedia) if tally.unanswered else None
         result = FactSweepResult(
-            asked=tally.asked, filled=tally.filled, facts=tally.facts, waiting=tally.waiting, unavailable=unavailable
+            asked=tally.asked, filled=tally.filled, facts=tally.facts, waiting=len(tally.waiting), unavailable=unavailable
         )
         # At INFO on every pass, including one with nothing to ask: a periodic
         # job that logs only when it acts cannot be told from one that died.
@@ -214,20 +254,24 @@ class FactSweep:
 
     def _fill_all(self, tally: _Tally) -> bool:
         """Every work, newest first; True when Wikimedia's silence ended the pass."""
-        tried: set[str] = set()
+        tried: set[_Question] = set()
         silent: set[str] = set()
         failures = 0
-        works = self._works()
+        works = self._questions()
+        # An archived work waits for nobody, and would be due for ever.
+        held = {work.id for work, _ in works}
+        self._held_back = {work_id: silence for work_id, silence in self._held_back.items() if work_id in held}
         while not self._stopping.is_set():
-            work = next((work for work in works if work.id not in tried), None)
-            if work is None:
+            work, question = next(((work, question) for work, question in works if question not in tried), (None, None))
+            if work is None or question is None:
                 return False
-            tried.add(work.id)
+            tried.add(question)
             asked_before = tally.asked
             try:
                 answered = self._fill(work, silent, tally)
             except RegistryUnavailable as exc:
-                tally.waiting += 1
+                tally.waiting.add(work.id)
+                tally.unanswered = True
                 failures += 1
                 self._failed.add(work.id)
                 log.warning(
@@ -244,7 +288,7 @@ class FactSweep:
                 if failures >= _FAILURES_THAT_END_A_PASS:
                     # Three running is not about the works: the pass itself is broken, and the job says so.
                     raise
-                tally.waiting += 1
+                tally.waiting.add(work.id)
                 log.exception(
                     "filling a work's label failed; the pass goes on to the next work",
                     extra={"event": "facts.work_failed", "artwork_id": work.id},
@@ -256,7 +300,7 @@ class FactSweep:
                 self._stopping.wait(self._pause)
             if self._wake.is_set():
                 self._wake.clear()
-                works = self._works()
+                works = self._questions()
         return False
 
     def _fill(self, work: Artwork, silent: set[str], tally: _Tally) -> bool:
@@ -266,17 +310,20 @@ class FactSweep:
         answered = False
         self._remember_held(work)
         try:
-            settled, facts = self._from_museum(work, silent, asked)
+            settled, facts = self._from_museums(work, silent, asked)
             written += facts
-            if not settled:
-                tally.waiting += 1
-                return False
             if self._registry is not None:
-                said, facts = self._from_registry(work, self._registry, asked)
-                written += facts
+                said = False
+                if settled:
+                    said, facts = self._from_registry(work, self._registry, asked)
+                    written += facts
                 knows, facts = self._artist_from_registry(work, self._registry, asked)
                 written += facts
                 answered = said or knows
+            if settled:
+                tally.waiting.discard(work.id)
+            else:
+                tally.waiting.add(work.id)
         finally:
             # Counted however it ended: what was asked was asked, and what was
             # written before a failure stays.
@@ -285,46 +332,66 @@ class FactSweep:
             tally.facts += written
         return answered
 
-    # -- the three sources -----------------------------------------------------
+    # -- the four sources ------------------------------------------------------
 
-    def _from_museum(self, work: Artwork, silent: set[str], asked: _Asked) -> tuple[bool, int]:
-        """The accepted source's own record: whether that question is settled, and how many facts it gave."""
+    def _from_museums(self, work: Artwork, silent: set[str], asked: _Asked) -> tuple[bool, int]:
+        """The records of the museums it was found at: whether that question is settled, and how many facts they gave."""
         lookup = self._asked_lately(work)
-        if not open_facts(work, lookup):
-            return True, 0
-        source = next((source for source in self._store.list_sources(work.id) if source.is_primary), None)
-        pool = self._sources
-        if (
-            source is None
-            or pool is None
-            or source.provider not in pool.image_providers
-            or (lookup is not None and lookup.source_url == source.url)
-        ):
-            return True, 0
-        held = self._held_back.get(work.id)
-        if held is not None and self._now() < held.until:
-            return False, 0
-        facts = None if source.provider in silent else self._record_at(source, work, pool, asked)
-        if facts is None:
-            silent.add(source.provider)
-            passes = 1 if held is None else held.passes + 1
-            if passes < PATIENCE:
-                self._held_back[work.id] = _HeldBack(passes, until=self._now() + timedelta(seconds=self._interval / 2))
-                return False, 0
-        self._held_back.pop(work.id, None)
-        written = len(self._catalogue.fill_work(work.id, facts, source_url=source.url))
-        if facts is not None and work.artist_id is not None and (source.confidence or 0.0) >= CONFIDENT:
-            written += len(self._catalogue.fill_artist(work.artist_id, facts))
+        read = frozenset() if lookup is None else lookup.sources
+        written = 0
+        for record in self._records_of(work, self._sources):
+            if not self._open(work):
+                break
+            if record.urls <= read:
+                continue
+            held = self._held_back.get(work.id)
+            if held is not None and self._now() < held.until:
+                return False, written
+            said = None if record.provider in silent else self._read(record, work, asked)
+            if said is None:
+                silent.add(record.provider)
+                held = self._held_back[work.id] = self._silent_again(held)
+                if self._now() - held.since < timedelta(days=PATIENCE - 1):
+                    return False, written
+            self._held_back.pop(work.id, None)
+            facts = self._of_the_work(work, record, said or {})
+            written += len(self._catalogue.fill_work(work.id, facts, sources=record.urls))
+            if facts is not None and record.sure_of_the_artist and work.artist_id is not None:
+                written += len(self._catalogue.fill_artist(work.artist_id, facts))
         return True, written
 
-    def _record_at(self, source: Source, work: Artwork, pool: ImageSourcePool, asked: _Asked) -> RecordFacts | None:
-        """What the source's holder says of the picture at the source's own address; None when it could not be asked."""
-        if not pool.wait_for_runs(source.provider, timeout=_RUN_FIRST_SECONDS):
+    def _records_of(self, work: Artwork, pool: ImageSourcePool | None) -> list[_Record]:
+        """The museum records to read of this work: its own picture's, then each other museum's, most preferred first."""
+        if pool is None:
+            return []
+        sources = [source for source in self._store.list_sources(work.id) if source.provider in pool.image_providers]
+        own = [source for source in sources if source.is_primary]
+        elsewhere = {source.provider for source in sources} - {source.provider for source in own}
+        return [
+            *(
+                _Record(
+                    source.provider,
+                    frozenset({source.url}),
+                    its_own=True,
+                    sure_of_the_artist=(source.confidence or 0.0) >= CONFIDENT,
+                )
+                for source in own
+            ),
+            *(
+                _Record(provider, frozenset(source.url for source in sources if source.provider == provider))
+                for provider in sorted(elsewhere, key=pool.precedence)
+            ),
+        ]
+
+    def _read(self, record: _Record, work: Artwork, asked: _Asked) -> Mapping[str, RecordFacts] | None:
+        """What the museum says of each picture at these addresses, by address; None when it could not be asked."""
+        pool = self._sources
+        if pool is None or not pool.wait_for_runs(record.provider, timeout=_RUN_FIRST_SECONDS):
             return None
         asked.anything = True
         artist = None if work.artist_id is None else self._store.get_artist(work.artist_id)
         answer = pool.ask(
-            source.provider,
+            record.provider,
             ImageQuery(
                 title=work.title,
                 artist=None if artist is None else artist.name,
@@ -332,10 +399,28 @@ class FactSweep:
             ),
         )
         # Before the outcome: a finder that gave the record and then failed gave the record.
-        for image in answer.images:
-            if image.url == source.url:
-                return image.facts if image.facts is not None else RecordFacts()
-        return None if answer.outcome is AskOutcome.UNREACHABLE else RecordFacts()
+        said = {image.url: image.facts for image in answer.images if image.url in record.urls and image.facts is not None}
+        return None if not said and answer.outcome is AskOutcome.UNREACHABLE else said
+
+    def _of_the_work(self, work: Artwork, record: _Record, said: Mapping[str, RecordFacts]) -> RecordFacts | None:
+        """Which of these facts are of this work and not of another picture of its name; None when none are."""
+        if record.its_own:
+            return next(iter(said.values()), None)
+        if self._registry is None or work.wikidata_qid is None or not said:
+            return None
+        pages = frozenset[str](self._registry.pages_about(work.wikidata_qid))
+        # A museum's API and its page for a visitor are two addresses, and the item records the second.
+        return next(
+            (facts for url, facts in said.items() if url in pages or (facts.credit is not None and facts.credit.url in pages)),
+            None,
+        )
+
+    def _silent_again(self, last: _Silence | None) -> _Silence:
+        """One more silence after `last`, and the longer wait it earns."""
+        now = self._now()
+        times = 1 if last is None else last.times + 1
+        wait = periodic.asked_again_in(times, longest=self._interval / 2)
+        return _Silence(since=now if last is None else last.since, times=times, until=now + timedelta(seconds=wait))
 
     def _from_registry(self, work: Artwork, registry: Registry, asked: _Asked) -> tuple[bool, int]:
         """Wikidata's facts of the work, then Wikipedia's paragraph: whether they answered, and how many facts they gave."""
@@ -381,6 +466,11 @@ class FactSweep:
         return True, len(self._catalogue.fill_artist(artist.id, facts, qid=qid))
 
     # -- what is due -----------------------------------------------------------
+
+    def _questions(self) -> list[tuple[Artwork, _Question]]:
+        """The works to go through, each with what is asked on its behalf."""
+        items = {artist.id: artist.wikidata_qid for artist in self._store.list_artists()}
+        return [(work, (work.id, work.wikidata_qid, items.get(work.artist_id or ""))) for work in self._works()]
 
     def _works(self) -> list[Artwork]:
         """The works in circulation, newest first, those that failed last time after the rest. An archived one shows no label."""
@@ -430,7 +520,10 @@ def _job(sweep: FactSweep) -> periodic.Job:
     return periodic.Job(
         task=FACT_SWEEP_TASK,
         title="Label facts",
-        schedule=f"{periodic.every(sweep.interval_seconds)}, and when a work is accepted or its Wikidata item changes",
+        schedule=(
+            f"{periodic.every(sweep.interval_seconds)}, when a work is accepted or its Wikidata item changes, "
+            "and sooner after a source did not answer"
+        ),
         thread_name=FACT_SWEEP_THREAD_NAME,
         run_pass=lambda _stop: _words(sweep.run()),
         interval_seconds=sweep.interval_seconds,

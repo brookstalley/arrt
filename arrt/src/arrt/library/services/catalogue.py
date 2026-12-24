@@ -1047,14 +1047,14 @@ class CatalogueService:
         artwork_id: str,
         facts: RecordFacts | None = None,
         *,
-        source_url: str | None = None,
+        sources: Collection[str] = (),
         qid: str | None = None,
         at: datetime | None = None,
     ) -> frozenset[str]:
         """Write what one source says onto the work's empty facts, and remember who was asked; the facts written.
 
-        `source_url` or `qid` says which question this settles: the museum record
-        behind that source, or the registry's answer about that item. Neither
+        `sources` or `qid` says which question this settles: the museum's record at
+        those addresses, or the registry's answer about that item. Neither
         settles none, which is how a source's facts are kept while the rest of its
         question is still open. One transaction with the row read inside it, so a
         fact a person types while the source is being asked is not written over.
@@ -1067,7 +1067,7 @@ class CatalogueService:
             if written:
                 store_write(self._store.update_artwork, filled)
                 self._announce(WorkChange.LABEL_CHANGED, artwork_id)
-            self._remember_asked(filled, lookup, source_url=source_url, qid=qid, at=at)
+            self._remember_asked(filled, lookup, sources=sources, qid=qid, at=at)
         if written:
             log.info(
                 "filled a work's empty facts from a source's record",
@@ -1094,7 +1094,7 @@ class CatalogueService:
                 with self._announcing_together():
                     for artwork in theirs.artworks:
                         self._announce(WorkChange.LABEL_CHANGED, artwork.id)
-            self._remember_asked(filled, lookup, source_url=None, qid=qid, at=at)
+            self._remember_asked(filled, lookup, sources=(), qid=qid, at=at)
         if written:
             log.info(
                 "filled an artist's empty facts from a source's record",
@@ -1108,7 +1108,7 @@ class CatalogueService:
             lookup = self._store.get_fact_lookup(subject_id)
             if lookup is None:
                 return None
-            open_again = replace(lookup, source_url=None, wikidata_qid=None)
+            open_again = replace(lookup, sources=frozenset(), wikidata_qid=None)
             store_write(self._store.set_fact_lookup, open_again)
         return open_again
 
@@ -1117,18 +1117,18 @@ class CatalogueService:
         subject: Artwork | Artist,
         lookup: FactLookup | None,
         *,
-        source_url: str | None,
+        sources: Collection[str],
         qid: str | None,
         at: datetime | None,
     ) -> None:
         # Read once: the record made here and the question settled on it are one moment.
         moment = self._now() if at is None else at
         known = lookup if lookup is not None else FactLookup(subject_id=subject.id, looked_at=moment)
-        asked = source_url is not None or qid is not None
+        asked = bool(sources) or qid is not None
         now = replace(
             known,
             looked_at=moment if asked else known.looked_at,
-            source_url=known.source_url if source_url is None else source_url,
+            sources=known.sources | frozenset(sources),
             wikidata_qid=known.wikidata_qid if qid is None else qid,
             had=known.had | held_facts(subject),
         )

@@ -415,10 +415,10 @@ class FactLookup:
     #: The artwork's id or the artist's. Both are minted ids, so neither can be the other's.
     subject_id: str
     looked_at: datetime
-    #: The Wikidata item the registry last answered about, and the address of the
-    #: source whose museum record was last read; a different one is a new question.
+    #: The Wikidata item the registry last answered about, and the addresses of the
+    #: sources whose museum's record was read; another one is a new question.
     wikidata_qid: str | None = None
-    source_url: str | None = None
+    sources: frozenset[str] = frozenset()
     had: frozenset[str] = frozenset()
 
 

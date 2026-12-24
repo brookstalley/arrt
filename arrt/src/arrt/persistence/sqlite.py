@@ -545,7 +545,8 @@ CREATE TABLE IF NOT EXISTS acquisition_queue (
 );
 
 -- What was last asked to fill a work's empty facts, or an artist's: the item the
--- registry answered about, the source whose museum record was read, and when. A
+-- registry answered about, the sources whose museum's record was read (a JSON
+-- list of their addresses; NULL is none), and when. A
 -- subject with a row is asked about again only when one of the two changes or the
 -- answer has aged, so a fact nobody publishes is not looked for every day.
 -- `had` is a JSON list of the fields known to have held a value: one of them
@@ -555,7 +556,7 @@ CREATE TABLE IF NOT EXISTS fact_lookups (
     subject_id   TEXT PRIMARY KEY,
     looked_at    TEXT NOT NULL,
     wikidata_qid TEXT,
-    source_url   TEXT,
+    sources      TEXT,
     had          TEXT NOT NULL
 );
 """
@@ -1332,7 +1333,7 @@ class SqliteCatalogue(TableAdapter):
                 "subject_id": lookup.subject_id,
                 "looked_at": to_iso(lookup.looked_at),
                 "wikidata_qid": lookup.wikidata_qid,
-                "source_url": lookup.source_url,
+                "sources": json.dumps(sorted(lookup.sources)),
                 "had": json.dumps(sorted(lookup.had)),
             },
             pk=("subject_id",),
@@ -1927,7 +1928,7 @@ def _fact_lookup(row: Mapping[str, Any]) -> FactLookup:
         subject_id=row["subject_id"],
         looked_at=require_datetime(row["looked_at"], "looked_at"),
         wikidata_qid=row["wikidata_qid"],
-        source_url=row["source_url"],
+        sources=frozenset(json.loads(row["sources"] or "[]")),
         had=frozenset(json.loads(row["had"])),
     )
 

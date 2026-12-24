@@ -412,6 +412,14 @@ class FakeFinder:
         return self.preview_bytes
 
 
+class FakeCommons(FakeFinder):
+    """Wikimedia Commons: a finder whose pictures come with no record of the work."""
+
+    @property
+    def provider(self) -> str:
+        return "commons"
+
+
 @dataclass
 class FakeReader:
     """A reader that answers as the Art Institute's does: an object URL to its image service.

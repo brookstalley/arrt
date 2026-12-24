@@ -478,10 +478,17 @@ only entity the curator thinks of as "a piece of art".
 > `nationality`, `born` and `died`, are filled **only where they are empty**, from
 > the first of these that says: the accepted source's own museum record
 > (`CandidateImage.facts`, read when the scan was found, and written with the
-> acceptance), then Wikidata by QID, then, for the description alone, Wikipedia by
-> the article the item links. The last two, and the museum for a work accepted
-> before records were kept, are asked by the *Label facts* job
-> (`library/services/fact_sweep.py`), woken by an acceptance and daily. The rules
+> acceptance); **another museum it was found at, where the work's own Wikidata item
+> records that page** *(2026-12-24)*, which is where the words are when the best scan
+> was on Commons (a title and an artist in common are not enough: two versions of
+> one picture have both, and it says nothing of the artist's life); then Wikidata by
+> QID; then, for the description alone, Wikipedia by the article the item links. All
+> but the first, and the first for a work accepted before records were kept, are
+> asked by the *Label facts* job (`library/services/fact_sweep.py`), woken by an
+> acceptance and by an item given to a work or an artist, and daily. A source that
+> does not answer is asked again after five minutes, then after three times as long
+> each time; a silent museum keeps a work from Wikidata's answer until the third day,
+> and never the artist from theirs. The rules
 > are `library/services/facts.py`'s: a held fact is never written over, whoever
 > wrote it; a description is kept only with its credit; an artist's facts come from
 > a museum's record only when the match was confirmed, and not at all from a source
@@ -721,15 +728,15 @@ the art tree that rsync carries and git does not.
 
 What was last asked, for one work or one artist, to fill its empty facts (§
 Artwork, Filled facts). Added 2026-12-23, table `fact_lookups`. **It makes a second
-pass free**: a question is put again only when the work's item or primary source
-is another one, or after 180 days.
+pass free**: a question is put again only when the work's item is another one, a
+source of it is one whose record was not read, or after 180 days.
 
 | Field | Type | Constraints | Description |
 |---|---|---|---|
 | `subject_id` | UUID | PK | The Artwork's id or the Artist's. No foreign key, since it is either; a row outliving its subject is never read. |
 | `looked_at` | datetime | required | When the last answer was written down. |
 | `wikidata_qid` | string | nullable | The item Wikidata (and Wikipedia, through it) last answered about. Null ⇒ not asked. |
-| `source_url` | string | nullable | The primary source whose museum record was last read. Null ⇒ not read. |
+| `sources` | JSON array of URLs | nullable | The work's sources whose museum's record was read: its own picture's, and since 2026-12-24 the others'. Null ⇒ none. |
 | `had` | JSON array of field names | required | The facts known to have held a value. One of them found empty was emptied by someone, and is never filled again. A fact typed and taken out between two passes is not known to have been there. |
 
 ### AcquisitionQueue
