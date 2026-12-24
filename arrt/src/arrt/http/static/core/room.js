@@ -24,8 +24,9 @@ import { el } from "./render.js";
 const PAPER = "#fbf8f1";
 const PRINT = "#17130e";
 
-/* The ground for a work no mat has been chosen for: the brown of a frame, dark
- * enough to set any picture off and close to none. */
+/* The ground for a work no mat has been chosen for, and for one not held until its own
+ * is read off its picture (`core/unheld.js`): the brown of a frame, dark enough to set
+ * any picture off and close to none. */
 const NO_MAT = "#3a332b";
 
 /* WCAG 2.1 AA for text. */
@@ -112,7 +113,7 @@ export function room(mat, children = [], attrs = {}) {
 
 /* Turn a room that is on the page to another work's colour. The one place the
  * colour moves rather than cuts (`design-direction.md` § Motion): two works in
- * turn stand in one room. */
+ * turn stand in one room, and the mat of one not held comes after its picture. */
 export function setRoom(node, mat) {
   node.dataset.eases = "";
   colour(node, mat);

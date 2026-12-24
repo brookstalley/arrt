@@ -748,6 +748,25 @@ class FakeEncyclopedia:
         return self.openings.get(article)
 
 
+class FakePictures:
+    """A `SmallPictures` answering from a table: Commons file → its bytes, None, or the exception to raise."""
+
+    def __init__(self, copies):
+        self.copies = copies
+        self.asked: list[str] = []
+        #: When set, each copy waits here until the test opens it.
+        self.gate: threading.Event | None = None
+
+    def small_copy(self, image):
+        self.asked.append(image)
+        if self.gate is not None:
+            self.gate.wait(30.0)
+        copy = self.copies[image]
+        if isinstance(copy, Exception):
+            raise copy
+        return copy
+
+
 class NothingWanted:
     """A `WantedItems` for a test about something else: no wanted work names any item."""
 

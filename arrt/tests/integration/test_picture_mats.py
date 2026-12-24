@@ -6,7 +6,7 @@ from io import BytesIO
 
 import httpx
 import pytest
-from fakes import FakeRegistry, NothingWanted
+from fakes import FakePictures, FakeRegistry, NothingWanted
 from PIL import Image
 
 from arrt.library.acquisition.color import parse_hex, rgb_to_lab
@@ -27,25 +27,6 @@ def a_picture_of(colour: tuple[int, int, int], *, size=(SMALL_WIDTH, 240), form=
     return written.getvalue()
 
 
-class Copies:
-    """Small copies by file, counting what is asked; a file with an exception in place of its bytes raises it."""
-
-    def __init__(self, copies):
-        self.copies = copies
-        self.asked: list[str] = []
-        #: Held until set, for a test of a copy that is slow to come.
-        self.gate: threading.Event | None = None
-
-    def small_copy(self, image):
-        self.asked.append(image)
-        if self.gate is not None:
-            self.gate.wait(30.0)
-        copy = self.copies[image]
-        if isinstance(copy, Exception):
-            raise copy
-        return copy
-
-
 @pytest.fixture
 def registry():
     return FakeRegistry(
@@ -58,7 +39,7 @@ def registry():
 
 @pytest.fixture
 def small_pictures():
-    return Copies({FILE: a_picture_of((40, 70, 110))})
+    return FakePictures({FILE: a_picture_of((40, 70, 110))})
 
 
 @pytest.fixture

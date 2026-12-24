@@ -26,12 +26,13 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
-from fakes import FakeRegistry
+from fakes import FakePictures, FakeRegistry
 from payloads import a_run
-from pictures import a_pictured_work, serve_pictures
+from pictures import a_jpeg, a_pictured_work, serve_pictures
 from playwright.sync_api import expect
 from scripted_model import ScriptedModel
 
+from arrt.library.acquisition.mat import derived_from
 from arrt.library.registry import (
     CommonsFile,
     ItemId,
@@ -41,6 +42,7 @@ from arrt.library.registry import (
     RegistryTopic,
     RegistryTopicRef,
     RegistryTopicWork,
+    RegistryWork,
     TopicKind,
 )
 from arrt.persistence.discovery_records import RunStatus
@@ -73,6 +75,11 @@ def ref(qid: str, label: str, kind: TopicKind) -> RegistryTopicRef:
 
 def topic(qid: str, label: str, *kinds: TopicKind, **fields) -> RegistryTopic:
     return RegistryTopic(qid=ItemId(qid), label=RegistryText(label), kinds=kinds, **fields)
+
+
+@pytest.fixture
+def small_pictures():
+    return FakePictures({CommonsFile(COMMONS): None})
 
 
 @pytest.fixture
@@ -695,6 +702,18 @@ class TestATopicAsPictures:
         # Said in the room, and not again under a heading over nothing.
         expect(ui.page.locator("#view .topic-count")).to_have_text("You have nothing of it yet.")
         expect(ui.page.locator(HELD)).to_have_count(0)
+
+    def test_the_worlds_picture_sets_the_room_it_opens_in(self, ui, registry, small_pictures, pictures_load):
+        registry.works[HUNTERS] = RegistryWork(
+            qid=ItemId(HUNTERS), title=RegistryText("The Hunters in the Snow"), sitelinks=39, image=CommonsFile(COMMONS)
+        )
+        small_pictures.copies[COMMONS] = a_jpeg(330, 240)
+        open_pictures(ui)
+
+        ground = ui.page.evaluate(
+            "async (mat) => (await import('/static/core/room.js')).roomFor(mat).ground", derived_from(a_jpeg(330, 240))
+        )
+        expect(ui.page.locator("#view .topic-room")).to_have_attribute("style", re.compile(re.escape(f"--ground: {ground};")))
 
     def test_its_place_is_kept_while_the_picture_is_found_and_says_when_there_is_none(self, ui, registry):
         registry.topic_works_of[SIXTEENTH] = [
