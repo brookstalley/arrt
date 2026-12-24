@@ -15,7 +15,6 @@
 
 import { api } from "../core/api.js";
 import { attempt } from "../core/acting.js";
-import { day } from "../core/dates.js";
 import { openPanel } from "../core/editing.js";
 import { keepControl, NOT_STARTED_WORDS } from "../core/keeping.js";
 import { calledOf, factsOf, label } from "../core/label.js";
@@ -44,6 +43,10 @@ const TIMES_ASKED = 4;
 
 /* What is on the page now, or null: its nodes, and the picture in the room. */
 let page = null;
+
+/* The heading of the page that said there was no picture, while it is up: going on from
+ * it is a step like any other. */
+let nowhere = null;
 
 /* Pictures met since the client opened, by `keyOf`, so a step draws at once from
  * what its door already said. */
@@ -77,7 +80,9 @@ export async function viewDiscover(generation) {
   const { work, missing } = found;
   if (!work) {
     page = null;
-    render(generation, ...nothingHere(missing));
+    const said = nothingHere(missing);
+    [nowhere] = said;
+    render(generation, ...said);
     return;
   }
   // The address says the picture by the name it is known by here: a start had none,
@@ -87,7 +92,8 @@ export async function viewDiscover(generation) {
   known.set(keyOf(work), work);
 
   if (standing) {
-    if (standing.leads.has(keyOf(work))) walk = walkedOn(walk, standing.centre, work);
+    // Asked for by its address: a start that chance put at one of these doors is no step.
+    if (asked && standing.leads.has(keyOf(work))) walk = walkedOn(walk, standing.centre, work);
     keepWalk(walk);
     page = standing;
     // A picture that came by a step has the reader's attention, and its name the focus.
@@ -95,7 +101,7 @@ export async function viewDiscover(generation) {
     setRoom(page.room, work.mat);
   } else {
     page = blank(work);
-    stand(page, work, { arrived: false });
+    stand(page, work, { arrived: Boolean(nowhere && nowhere.isConnected) });
     render(generation, page.room, page.below);
     onFromHere(page);
   }
@@ -429,7 +435,7 @@ async function makeATheme(button) {
   const mine = steps.filter(isHeld);
   const others = steps.filter((step) => !isHeld(step));
   const name = el("input", { type: "text", id: "walk-theme-name", autocomplete: "off", required: true });
-  name.value = freeName(nameFor(steps, day(new Date().toISOString())), themes);
+  name.value = freeName(nameFor(steps), themes);
   const act = el("button", { type: "submit", class: "action primary", form: "walk-theme", text: "Make theme" });
   const form = el("form", { id: "walk-theme", class: "field" }, [el("label", { for: "walk-theme-name", text: "Name" }), name]);
   const lead = [

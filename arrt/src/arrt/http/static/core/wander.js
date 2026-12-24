@@ -118,33 +118,34 @@ function candidates({ centre, related = [], pool = [], offers = [] }) {
 
 const order = (centre, work) => placing(`${keyOf(centre)} ${keyOf(work)}`);
 
-/* The reason that opens this place, of those an entry has: two colours are one
- * likeness, and said as one. */
-function reasonFor(entry, place) {
-  const matching = entry.reasons.filter((reason) => place.kinds.includes(reason.kind));
-  if (!matching.length) return null;
-  if (matching[0].kind !== "palette") return matching[0];
-  return { kind: "palette", value: matching.map((reason) => reason.value).join(" and ") };
+/* A reason as a door gives it: two colours are one likeness, and said as one. */
+function given(entry, reason) {
+  if (!reason || reason.kind !== "palette") return reason || null;
+  const colours = entry.reasons.filter((each) => each.kind === "palette").map((each) => each.value);
+  return { kind: "palette", value: colours.join(" and ") };
 }
+
+/* The reason that opens this place, of those an entry has. */
+const reasonFor = (entry, place) => given(entry, entry.reasons.find((reason) => place.kinds.includes(reason.kind)));
 
 /* The reasons that say two pictures have nothing in common. */
 const STRANGE = new Set(["surprise", "chance"]);
 
 /* The reason to give for an entry at a place it does not fit by kind: the strongest of
  * a kind no door has given yet, else its strongest. */
-const freshReason = (entry, given) => entry.reasons.find((reason) => !given.get(reason.kind)) || entry.reasons[0];
+const freshReason = (entry, said) => given(entry, entry.reasons.find((reason) => !said.get(reason.kind)) || entry.reasons[0]);
 
 /* How well an entry suits a place for this reason, smaller being better, compared in
  * this order: a picture not met on this walk; a kind of reason fewer doors have given,
  * a stranger counting as one more where the place is not a stranger's; one not held,
  * where the place was kept for those; by somebody else, where it is not about the
  * artist; by nobody already at a door; and with this its stronger reason. */
-function suits(entry, reason, place, { met, centreArtist, artists, given }) {
+function suits(entry, reason, place, { met, centreArtist, artists, said }) {
   const by = factsOf(entry.work).artist;
   const stranger = place.name !== "surprise" && STRANGE.has(reason.kind) ? 1 : 0;
   return [
     met.has(keyOf(entry.work)) ? 1 : 0,
-    (given.get(reason.kind) || 0) + stranger,
+    (said.get(reason.kind) || 0) + stranger,
     place.outside && !entry.outside ? 1 : 0,
     place.name !== "artist" && by && by === centreArtist ? 1 : 0,
     by && artists.has(by) ? 1 : 0,
@@ -177,12 +178,12 @@ export function hangDoors(places, { centre, related, pool, offers, met = new Set
   const entries = candidates({ centre, related, pool, offers });
   const next = (places || PLACES.map(({ name }) => ({ name, door: null }))).map((place) => ({ ...place }));
   const used = new Set();
-  const so = { met, centreArtist: factsOf(centre).artist, artists: new Set(), given: new Map() };
+  const so = { met, centreArtist: factsOf(centre).artist, artists: new Set(), said: new Map() };
   const hung = (place, work, reason) => {
     place.door = { work, reason };
     used.add(keyOf(work));
     so.artists.add(factsOf(work).artist);
-    so.given.set(reason.kind, (so.given.get(reason.kind) || 0) + 1);
+    so.said.set(reason.kind, (so.said.get(reason.kind) || 0) + 1);
   };
   for (const place of next) if (place.door) hung(place, place.door.work, place.door.reason);
 
@@ -214,7 +215,7 @@ export function hangDoors(places, { centre, related, pool, offers, met = new Set
   // Another reason, or a picture already met, rather than a place with nothing in it.
   if (!expecting) {
     for (const place of open) {
-      const chosen = best(place, left(), (entry) => reasonFor(entry, place) || freshReason(entry, so.given));
+      const chosen = best(place, left(), (entry) => reasonFor(entry, place) || freshReason(entry, so.said));
       if (chosen) hung(place, chosen.work, chosen.reason);
     }
   }
@@ -275,8 +276,9 @@ export function keepWalk(steps) {
 
 /* What a walk is called until somebody says otherwise: what all of it shares, the
  * artist, then the colour, then the years; or where it went, from one artist to
- * another; or the day. Never a guess: a thing one picture lacks is not shared. */
-export function nameFor(steps, today) {
+ * another; or only that it was one. Never a guess: a thing one picture lacks is not
+ * shared. */
+export function nameFor(steps) {
   const artists = steps.map((step) => factsOf(step).artist);
   if (artists[0] && artists.every((artist) => artist === artists[0])) return artists[0];
   const palettes = steps.map((step) => (step.palette || []).map((colour) => colour.toLowerCase()).filter((colour) => !TONES.has(colour)));
@@ -291,7 +293,7 @@ export function nameFor(steps, today) {
   }
   const named = artists.filter(Boolean);
   if (named.length && named[0] !== named.at(-1)) return `From ${named[0]} to ${named.at(-1)}`;
-  return `A walk on ${today}`;
+  return "A walk";
 }
 
 /* `name`, or the first of "name 2", "name 3" that no theme has: two themes cannot

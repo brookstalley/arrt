@@ -10,7 +10,7 @@ import threading
 
 import pytest
 from fakes import FakeRegistry
-from payloads import a_run
+from payloads import a_run, a_taste, an_affinity, an_artist
 from scripted_model import HeldModel, ScriptedModel, calls, says, unpriced
 
 from arrt.config import DEFAULT_ASK_STEP_LIMIT
@@ -406,7 +406,34 @@ class TestEnter:
         expect(ui.page.locator("#view button:text-is('Ask')")).to_be_enabled()
 
 
+def test_an_empty_ask_opens_on_things_to_say_made_of_what_they_have_and_like(ui, ask_model):
+    """One artist and one movement of theirs, so whichever visit it is these are the lines."""
+    rothko = {"artist": an_artist(name="Mark Rothko").model_dump(mode="json"), "held": 9, "pictured_artwork_id": None}
+    movement = {"kind": "movement", "topics": [{"qid": "Q177725", "label": "expressionism", "works": 3}]}
+    ui.serve("**/api/artists", {"artists": [rothko]})
+    ui.serve("**/api/topics", {"state": "known", "note": None, "kinds": [movement]})
+    ui.serve("**/api/affinities", a_taste([an_affinity("Agnes Martin"), an_affinity("Bouguereau", sentiment="dislikes")]))
+    ui.open("#ask")
+
+    lines = ui.page.locator(".ask-examples").get_by_role("listitem").get_by_role("button")
+    expect(lines).to_have_text(
+        [
+            "More like Mark Rothko, but quieter",
+            "Something new for somebody who likes Agnes Martin",
+            "The best of expressionism that I do not have",
+            "Quiet interiors for a pale room",
+        ]
+    )
+    lines.nth(1).click()
+    expect(ui.page.locator("#ask-words")).to_have_value("Something new for somebody who likes Agnes Martin")
+    assert ask_model.seen == [], "a suggestion fills the box; it does not ask"
+    assert ui.requests_matching("/api/ask/threads/") == []
+
+
 def test_an_empty_ask_offers_examples_that_fill_the_box_and_send_nothing(ui, ask_model):
+    """Where what they have cannot be read, as where they have nothing yet."""
+    for part in ("artists", "topics", "affinities"):
+        ui.serve(f"**/api/{part}", (500, {"error": "Something broke."}))
     ask_model.replies += [says("The Delaunays' circle: Kupka, Léger.")]
     ui.open("#ask")
     ui.page.wait_for_selector(".ask-examples")
@@ -418,6 +445,8 @@ def test_an_empty_ask_offers_examples_that_fill_the_box_and_send_nothing(ui, ask
     ui.page.locator(".ask-examples button").first.click()
 
     expect(ui.page.locator("#ask-words")).to_have_value(examples[0])
+    # The keyboard goes where the words did, to change them.
+    expect(ui.page.locator("#ask-words")).to_be_focused()
     assert ask_model.seen == [], "an example fills the box; it does not ask"
     expect(ui.page.locator(".ask-examples")).to_have_count(0)
 

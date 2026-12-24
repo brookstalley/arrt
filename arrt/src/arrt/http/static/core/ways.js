@@ -136,7 +136,8 @@ export function ways(doors, attrs = {}) {
     { rootMargin: NEAR },
   );
   return el("ul", { ...attrs, class: ["ways", attrs.class].filter(Boolean).join(" ") }, doors.map((door) => {
-    const place = el("span", { class: "way-picture way-waiting" });
+    // The name beside it is the link's, and "No picture found" is no part of a name.
+    const place = el("span", { class: "way-picture way-waiting", "aria-hidden": "true" });
     places.set(place, door);
     near.observe(place);
     return el("li", {}, [

@@ -7,7 +7,6 @@ in `tests/browser/test_wandering.py`.
 from typing import Any
 
 import pytest
-
 from client_modules import NEEDS_NODE, answer
 
 pytestmark = NEEDS_NODE
@@ -19,7 +18,9 @@ CENTRE = {"artwork_id": "centre", "title": "Centre", "artist": {"name": "Paul Kl
 ALL = ["artist", "time", "kin", "colour", "surprise"]
 
 
-def held(key: str, *reasons: tuple[str, str | None], artist: str | None = None, year: int | None = None, pictured: bool = True) -> dict[str, Any]:
+def held(
+    key: str, *reasons: tuple[str, str | None], artist: str | None = None, year: int | None = None, pictured: bool = True
+) -> dict[str, Any]:
     """One entry of `GET /api/works/{id}/related`."""
     work = {
         "artwork_id": key,
@@ -107,7 +108,11 @@ def test_the_two_places_the_world_can_fill_wait_for_it_and_the_rest_do_not() -> 
 def test_works_from_outside_take_the_places_kept_for_them_and_move_no_door() -> None:
     before = hung(related=PLENTY, expecting=True)
 
-    after = hung(before, related=PLENTY, offers=[offered("Q1", ("movement", "Bauhaus")), offered("Q2", ("artist", "Paul Klee"), artist="Paul Klee")])
+    after = hung(
+        before,
+        related=PLENTY,
+        offers=[offered("Q1", ("movement", "Bauhaus")), offered("Q2", ("artist", "Paul Klee"), artist="Paul Klee")],
+    )
 
     assert keys(after) == ["Q2", "years", "Q1", "blue", "other"]
 
@@ -174,7 +179,13 @@ def test_a_door_gives_a_reason_no_other_has_where_it_can() -> None:
 
     said = words(hung(related=[*white, also_oil, held("other", ("surprise", None))]))
 
-    assert said == ["Also oil on canvas", "In the same white", "In the same white", "In the same white", "Something else entirely"]
+    assert said == [
+        "Also oil on canvas",
+        "In the same white",
+        "In the same white",
+        "In the same white",
+        "Something else entirely",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -283,12 +294,12 @@ def step(artist: str | None = None, year: int | None = None, *palette: str) -> d
         pytest.param([step("Klee", 1931), step("Miró", 1931)], "1931", id="a year"),
         pytest.param([step("Klee", 1910), step("Miró", 1938)], "1910 to 1938", id="a span"),
         pytest.param([step("Klee", 1910), step("Miró", None), step("Hokusai", 1834)], "From Klee to Hokusai", id="where it went"),
-        pytest.param([step("Klee", 1500), step(None, 1900), step("Klee", 1910)], "A walk on 24 December", id="nothing shared"),
-        pytest.param([step(None, -300), step(None, -310)], "A walk on 24 December", id="years nobody writes plain"),
+        pytest.param([step("Klee", 1500), step(None, 1900), step("Klee", 1910)], "A walk", id="nothing shared"),
+        pytest.param([step(None, -300), step(None, -310)], "A walk", id="years nobody writes plain"),
     ],
 )
 def test_a_walk_is_named_for_what_all_of_it_shares(steps: list[dict[str, Any]], name: str) -> None:
-    assert answer(MODULE, "m.nameFor(given, '24 December')", steps) == name
+    assert answer(MODULE, "m.nameFor(given)", steps) == name
 
 
 def test_a_name_a_theme_already_has_is_numbered() -> None:

@@ -14,7 +14,7 @@ export const ANY_MOOD = "Quiet interiors for a pale room";
 /* From how many of their artists the names are drawn, those most held first. */
 const FROM = 8;
 
-/* The first of these that starts a line which is not there yet. */
+/* The one of these that `chance` falls on. */
 const pick = (list, chance) => list[Math.min(list.length - 1, Math.floor(chance * list.length))];
 
 /* What to say of a picture by this artist, for a line that opens Ask. */

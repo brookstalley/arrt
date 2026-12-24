@@ -1,7 +1,6 @@
 """The words for a reason: `static/core/reasons.js`, the one place they are written."""
 
 import pytest
-
 from client_modules import NEEDS_NODE, answer
 
 pytestmark = NEEDS_NODE

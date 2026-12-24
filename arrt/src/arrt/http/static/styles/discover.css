@@ -101,7 +101,7 @@
   color: var(--ink, var(--text));
 }
 
-.door:hover .door-reason,
+a.door:hover .door-reason,
 .door:focus-visible .door-reason {
   text-decoration: underline;
   text-underline-offset: 0.18em;
@@ -172,6 +172,8 @@
 .wander-walk .link {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: var(--control-h);
   min-height: var(--control-h);
   color: inherit;
 }
