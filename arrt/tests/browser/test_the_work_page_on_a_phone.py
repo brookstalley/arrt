@@ -48,7 +48,8 @@ LINKS = """() => [...document.querySelectorAll('header.masthead a, #view a[href]
   .filter((link) => link.checkVisibility() && !link.closest('.hang'))
   .map((link) => {
     const box = link.getBoundingClientRect();
-    return { name: link.textContent.trim(), page: !link.closest('header'), left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+    const { left, right, top, bottom } = box;
+    return { name: link.textContent.trim(), page: !link.closest('header'), left, right, top, bottom };
   })"""
 
 
