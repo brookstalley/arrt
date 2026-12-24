@@ -462,3 +462,21 @@ def test_several_walls_are_named_at_the_top_and_a_name_goes_to_its_wall(ui, serv
     _, top, _, height = box(study.locator(".wall-now"))
     assert -2 <= top <= 40, f"the wall starts at {top}"
     assert top + height < ui.page.viewport_size["height"]
+
+
+def test_a_name_goes_to_the_top_of_a_wall_in_low_light_too(ui, services, the_wall, shown, a_theme_of):
+    """A dark wall's words start clear of its floor, and that space is no reason to cut the top off its drawing."""
+    work = shown("Nighthawks")
+    services.display.activate_theme(a_theme_of("Winter", work).id, wall_id=the_wall.id)
+    report(services, the_wall, "dark")
+    dark_hours(services, the_wall, starts=timedelta(minutes=-30), ends=timedelta(hours=2))
+    services.display.add_wall(name="Attic")
+    services.display.add_wall(name="Zoo")
+    open_walls(ui)
+    ui.page.get_by_role("navigation", name="Your walls").get_by_role("link", name=the_wall.name).click()
+
+    wall = section(ui, the_wall.name)
+    expect(wall.locator("h2")).to_be_focused()
+    expect(wall.locator(".wall-dark-by-schedule")).to_be_visible()
+    _, top, _, _ = box(wall.locator(".wall-now"))
+    assert -2 <= top <= 40, f"the wall starts at {top}"

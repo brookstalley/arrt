@@ -82,6 +82,9 @@ body[data-frame="front"] main:has(> #view > :is(.walls-line, .walls-none)) {
 section.wall {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  /* What the pictures beside the words need beyond them is left below the words,
+     never between them. */
+  grid-template-rows: auto auto 1fr;
   column-gap: clamp(2rem, 5vw, 5rem);
   align-items: start;
   min-width: 0;
@@ -319,8 +322,12 @@ a.wall-frame:focus-visible {
 }
 
 /* Its floor ends where the lit page begins, so the words start clear of it. */
-section.wall:has(> .wall-now[data-light="low"]) > :is(.wall-head, .wall-next) {
-  padding-top: var(--space-5);
+section.wall:has(> .wall-now[data-light="low"]) {
+  --clear: var(--space-5);
+}
+
+section.wall > :is(.wall-head, .wall-next) {
+  padding-top: var(--clear, 0px);
 }
 
 /* Where a screen would hang, in pencil, and what to do about it. */
@@ -395,8 +402,8 @@ section.wall:has(> .wall-now[data-light="low"]) > :is(.wall-head, .wall-next) {
 .wall-head .wall-title {
   margin: 0;
   /* Going to a wall by name shows the wall, which stands over its name
-     (`--stands`, measured by the screen). */
-  scroll-margin-top: calc(var(--stands, var(--room-tall)) + var(--space-1));
+     (`--stands`, measured by the screen, and `--clear` below a dark one). */
+  scroll-margin-top: calc(var(--stands, var(--room-tall)) + var(--clear, 0px) + var(--space-1));
 }
 
 section.wall > .wall-voice {
@@ -543,9 +550,17 @@ dialog.panel-dialog.hang-sheet {
   max-width: 62rem;
 }
 
+/* A row of pictures can end exactly at the sheet's edge, so a shadow there says
+   there are more below; it scrolls out of sight with the last of them. */
 .hang-sheet .panel-dialog-body {
   max-height: 72svh;
   gap: var(--space-6);
+  /* Room at its sides for a focus ring, which its scrolling would cut off. */
+  margin-inline: calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
+  background:
+    linear-gradient(transparent, var(--surface-1) 60%) bottom / 100% 2.5rem no-repeat local,
+    linear-gradient(transparent, color-mix(in srgb, var(--frame) 28%, transparent)) bottom / 100% 0.75rem no-repeat scroll;
 }
 
 .hang-sheet h3 {
