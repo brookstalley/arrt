@@ -27,8 +27,8 @@ from arrt.library.discovery.phase_one import build_engine
 from arrt.library.heresay import command as heresay_command
 from arrt.library.heresay.backfill import Backfill, source_pages
 from arrt.library.heresay.backfill import describe as describe_backfill
+from arrt.library.heresay.sender import CLIENT_RETRIES, Sender
 from arrt.library.heresay.sender import OFF as HERESAY_OFF
-from arrt.library.heresay.sender import Sender
 from arrt.library.heresay.wiring import registry_transport, tap_over
 from arrt.library.registry import Registry
 from arrt.library.registry.remembering import RememberingRegistry
@@ -207,7 +207,7 @@ def _heresay_sender(settings: Settings, outbox: Outbox) -> Sender | None:
     key = heresay.read_key()
     return Sender(
         outbox,
-        client=lambda: HeresayClient(heresay.url, key, environment=heresay.environment),
+        client=lambda: HeresayClient(heresay.url, key, environment=heresay.environment, retry=CLIENT_RETRIES),
     )
 
 

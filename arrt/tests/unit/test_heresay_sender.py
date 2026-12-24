@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from heresay_client import CONTRACT_VERSION
+from heresay_client import CONTRACT_VERSION, HeresayClient
 from heresay_museum import INSTANT, RECORD_URL
 from heresay_service import KEY, URL, Heresay
 
@@ -195,7 +195,7 @@ def test_a_fetch_naming_a_search_that_was_never_queued_goes_unlinked(outbox, her
 
 @pytest.mark.parametrize("failure", ["unreachable", "store_unavailable", "rate_limited", "internal"])
 def test_an_item_heresay_cannot_take_now_stays_waiting_and_goes_on_a_later_pass(outbox, heresay, failure):
-    """The client tries a retryable answer again itself, so four of them outlast its retries; no answer is not retried."""
+    """The first failure ends the pass: the client tries nothing again itself, so the three left are never met."""
     queue_search_then_fetch(outbox)
     heresay.failing["/tell/search"] = [failure] * 4
     target = sender(outbox, heresay)
@@ -258,6 +258,91 @@ def test_the_wait_starts_again_from_the_first_once_an_item_goes(outbox, heresay)
     # Two failed passes at the search, then it goes and the fetch fails: the
     # fetch's wait is the first again, not the third. Then the queue is empty.
     assert waits == [5.0, 10.0, 5.0, 30.0]
+
+
+@pytest.mark.parametrize("route", ["/contract", "/readers", "/tell/search"])
+@pytest.mark.parametrize(
+    ("asked", "waited"),
+    [
+        ("2", 5.0),  # shorter than the sender's own first wait, which is kept
+        ("120", 120.0),
+        ("604800", 86_400.0),  # a week, taken as the day the client bounds it at
+        ("inf", 86_400.0),
+    ],
+)
+def test_a_wait_heresay_asks_for_is_the_senders_own_and_status_says_when_it_ends(outbox, heresay, route, asked, waited):
+    """Waited out inside the client's call it would show nowhere: Status would say Arrt is sending for as long as it lasts."""
+    queue_search_then_fetch(outbox)
+    heresay.failing[route] = ["rate_limited"]
+    heresay.retry_after = asked
+    target = sender(outbox, heresay)
+
+    assert drain(target) is Drained.WAITING
+
+    assert heresay.slept == []
+    path = ("GET" if route == "/contract" else "POST", route)
+    assert heresay.asked.count(path) == 1
+    status = target.status()
+    assert status.sending is Sending.WAITING
+    assert "rate_limited" in status.problem
+    assert status.retry_at == INSTANT + timedelta(seconds=waited)
+    assert set(states(outbox).values()) == {("waiting", None)}
+
+
+def test_the_sender_sleeps_as_long_as_heresay_asked_once_and_then_as_long_as_it_would_have(outbox, heresay):
+    queue_search_then_fetch(outbox)
+    heresay.failing["/tell/search"] = ["rate_limited"] * 20
+    heresay.retry_after = "3600"
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+        heresay.retry_after = None
+        if len(waits) == 3:
+            raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(sender(outbox, heresay, sleep=sleep).run())
+
+    assert waits == [3600.0, 10.0, 20.0]
+
+
+def test_the_deployments_own_client_leaves_every_wait_to_the_sender(tmp_path, monkeypatch, heresay):
+    """The client `main` builds, not the mock's: with the client's own retries it would wait inside the call."""
+    from arrt import __main__ as entry
+    from arrt.config import Settings
+
+    key_file = tmp_path / "heresay.key"
+    key_file.write_text(KEY)
+    for name, value in {
+        "ART_ROOT": str(tmp_path),
+        "HERESAY_URL": URL,
+        "HERESAY_KEY_FILE": str(key_file),
+        "HERESAY_ENVIRONMENT": "production",
+        "HERESAY_SEND": "on",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    async def slept(seconds):
+        heresay.slept.append(seconds)
+
+    transport = httpx.MockTransport(heresay.handle)
+    monkeypatch.setattr(
+        entry,
+        "HeresayClient",
+        lambda *args, **kwargs: HeresayClient(*args, http=httpx.AsyncClient(transport=transport), sleep=slept, **kwargs),
+    )
+    box = Outbox.under(tmp_path)
+    queue_search_then_fetch(box)
+    heresay.failing["/tell/search"] = ["store_unavailable"]
+    heresay.retry_after = "3600"
+    target = entry._heresay_sender(Settings.from_env(), box)
+
+    assert drain(target) is Drained.WAITING
+
+    assert heresay.slept == []
+    assert target.status().sending is Sending.WAITING
+    box.close()
 
 
 def test_a_refused_item_is_kept_with_its_code_and_never_tried_again(outbox, heresay):
