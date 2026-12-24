@@ -495,8 +495,14 @@ only entity the curator thinks of as "a piece of art".
 > that gives another year of birth or death; and a value a source is not sure of (a
 > date known to its decade, two that disagree, a citizen of two countries) is left
 > empty. Where a filled fact came from is recorded for the description only; the
-> rest are logged (`facts.work_filled`). So a wrong QID corrected later leaves the
-> facts it brought, for a person to correct.
+> rest are logged (`facts.work_filled`). **What was learned through an item goes with
+> it** *(2026-12-24)*: when a person gives a work or an artist another item, or none,
+> each fact the old one told that still reads as it was filled in is emptied in the
+> same act (Wikidata's, Wikipedia's words, and a museum's whose page the item
+> recorded), and the *Label facts* job, woken by the change, asks the new one. A fact
+> someone has changed since, one they took out, and what the accepted picture's own
+> museum said all stay as they are. A work filled before this was kept has no such
+> record, and keeps its facts.
 
 > **Registry identity** *(the owner's ruling 7, built 2026-10-01; `wikidata-findings.md`)*.
 > Two fields, on Artwork and on Artist alike:
@@ -738,6 +744,7 @@ source of it is one whose record was not read, or after 180 days.
 | `wikidata_qid` | string | nullable | The item Wikidata (and Wikipedia, through it) last answered about. Null ⇒ not asked. |
 | `sources` | JSON array of URLs | nullable | The work's sources whose museum's record was read: its own picture's, and since 2026-12-24 the others'. Null ⇒ none. |
 | `had` | JSON array of field names | required | The facts known to have held a value. One of them found empty was emptied by someone, and is never filled again. A fact typed and taken out between two passes is not known to have been there. |
+| `from_item` | JSON object, field name to value | nullable | What was learned through `wikidata_qid`, as it was written, so that it can be told from what a person wrote and taken back when the item is corrected (§ Artwork, Filled facts). Null ⇒ nothing. Added 2026-12-24. |
 
 ### AcquisitionQueue
 

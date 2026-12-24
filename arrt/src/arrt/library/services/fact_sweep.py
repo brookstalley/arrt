@@ -355,18 +355,23 @@ class FactSweep:
                     return False, written
             self._held_back.pop(work.id, None)
             facts = self._of_the_work(work, record, said or {})
-            written += len(self._catalogue.fill_work(work.id, facts, sources=record.urls))
+            through = None if record.its_own else work.wikidata_qid
+            written += len(self._catalogue.fill_work(work.id, facts, sources=record.urls, through=through))
             if facts is not None and record.sure_of_the_artist and work.artist_id is not None:
                 written += len(self._catalogue.fill_artist(work.artist_id, facts))
         return True, written
 
     def _records_of(self, work: Artwork, pool: ImageSourcePool | None) -> list[_Record]:
-        """The museum records to read of this work: its own picture's, then each other museum's, most preferred first."""
+        """The museum records to read of this work: its own picture's, then each other museum's, most preferred first.
+
+        None of the others while the work has no item, which is what vouches for them.
+        """
         if pool is None:
             return []
         sources = [source for source in self._store.list_sources(work.id) if source.provider in pool.image_providers]
         own = [source for source in sources if source.is_primary]
-        elsewhere = {source.provider for source in sources} - {source.provider for source in own}
+        vouched = self._registry is not None and work.wikidata_qid is not None
+        elsewhere = {source.provider for source in sources if vouched} - {source.provider for source in own}
         return [
             *(
                 _Record(
@@ -432,7 +437,7 @@ class FactSweep:
         said = registry.work_facts(qid)
         written = 0
         if said is not None:
-            written = len(self._catalogue.fill_work(work.id, from_registry(said)))
+            written = len(self._catalogue.fill_work(work.id, from_registry(said), through=qid))
             if said.article is not None and "description" in self._open(work):
                 written += self._from_encyclopedia(work, said.article, qid)
         # Only now: a work whose article could not be asked for is asked about again.
@@ -448,7 +453,7 @@ class FactSweep:
         credit = TextCredit(source=SOURCE, url=opening.url, licence=LICENCE)
         # Escaped, because a description is read as HTML and this is not.
         said = RecordFacts(description=html.escape(opening.text, quote=False), credit=credit)
-        return len(self._catalogue.fill_work(work.id, said))
+        return len(self._catalogue.fill_work(work.id, said, through=qid))
 
     def _artist_from_registry(self, work: Artwork, registry: Registry, asked: _Asked) -> tuple[bool, int]:
         """Wikidata's facts of the work's artist, once however many of their works are held."""

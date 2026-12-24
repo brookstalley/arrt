@@ -505,7 +505,9 @@ class Services:
             finds_service.topics_swept()
             return topic_service.warm_offered()
 
-        identity_service = IdentityService(catalogue, registry, on_changed=identity_changed)
+        identity_service = IdentityService(
+            catalogue, registry, on_changed=identity_changed, on_corrected=catalogue_service.take_back_item_facts
+        )
         # The sweep's thread is the one Wikidata thread the server runs; it
         # matches the library's works and artists before each pass and warms
         # what Library › Topics offers after it, rather than starting more.

@@ -197,6 +197,23 @@ def test_what_its_museum_leaves_out_is_filled_with_no_second_act(http, services,
     assert len(museum.asked) == searched
 
 
+def test_a_corrected_item_changes_the_label_and_not_what_a_person_wrote_on_it(http, services, store, registry):
+    """The right item on the wrong work's page: the answer has the old facts off it already, and the job puts the new ones on."""
+    registry.facts_of_works[BIRDS] = RegistryWorkFacts(year=1957)
+    artwork_id = kept(http, SCIENCE)
+    services.topic_sweep.run()
+    services.fact_sweep.run()
+    store.update_artwork(replace(store.get_artwork(artwork_id), medium="Oil on masonite"))
+
+    answer = http.post(f"/api/works/{artwork_id}/wikidata", json={"qid": BIRDS}).raise_for_status().json()
+
+    facts = {name: answer["work"][name] for name in ("date_created", "medium", "dimensions", "description")}
+    assert facts == {"date_created": None, "medium": "Oil on masonite", "dimensions": None, "description": None}
+    assert services.fact_sweep._wake.is_set()
+    services.fact_sweep.run()
+    assert label(http, artwork_id)["date_created"] == "1957"
+
+
 class TestTheBestScanWasOnCommons:
     @pytest.fixture
     def finders(self, museum) -> list[FakeFinder]:

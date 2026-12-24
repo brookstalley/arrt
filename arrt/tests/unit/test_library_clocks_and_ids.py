@@ -337,7 +337,7 @@ def _fill_work(lib: Library) -> Act:
 
 def _fill_artist(lib: Library) -> Act:
     artist = lib.catalogue.add_artist(name="Edward Hopper").id
-    return lambda: lib.catalogue.fill_artist(artist, RecordFacts(born=1882), qid="Q203401")
+    return lambda: lib.catalogue.fill_artist(artist, RecordFacts(born=1882))
 
 
 def _set_note(lib: Library) -> Act:
