@@ -11,9 +11,11 @@
  * its works unnumbered, and with no invitation to write about it. It is known by that
  * name, which is all that marks it, so giving it another makes a show of it.
  *
- * **The theme's own answer is all the page waits for.** Where it hangs and which theme
+ * **The theme's own answer is all the show waits for.** Where it hangs and which theme
  * is the default come from the listing, filled in when they arrive, and the walls are
- * asked for when somebody hangs it; neither being slow or refused holds up a picture. */
+ * asked for when somebody hangs it; neither being slow or refused holds up a picture.
+ * *Arrange* does wait for the listing, whose themes its works can be added to, and goes
+ * on without them when it fails. */
 
 import { attempt, reportElsewhere } from "../core/acting.js";
 import { api } from "../core/api.js";
@@ -239,13 +241,13 @@ async function oneTheme(themeId, generation) {
   }
   showTheme(detail, listing, generation);
   // Back returns to a height on the page, which has it once the works are hung.
-  if (window.history.state && window.history.state.scrollY) await hung();
+  if (window.history.state && window.history.state.scrollY) await laidOut();
 }
 
 /* Once the hang on the page has been laid out: it is watched by the same means that
  * lays it out, and after it. Not waited on for long, since a page nobody is looking at
  * is laid out only when they do. */
-function hung() {
+function laidOut() {
   const node = document.querySelector("#view .show-works .hang");
   if (!node) return null;
   return new Promise((done) => {
