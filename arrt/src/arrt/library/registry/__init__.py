@@ -96,6 +96,8 @@ class RegistryWorkEntry:
     year: int | None = None
     #: A free image of it, where the registry has one.
     image: CommonsFile | None = None
+    #: Whether that picture may not be of the work itself (`library/reproductions.py`).
+    image_doubted: bool = False
     #: Whether it was made to hang (`library/forms.py`).
     form: WorkForm = WorkForm.UNSAID
 
@@ -161,6 +163,8 @@ class RegistryWork:
     sitelinks: int
     year: int | None = None
     image: CommonsFile | None = None
+    #: Whether that picture may not be of the work itself (`library/reproductions.py`).
+    image_doubted: bool = False
     creators: tuple[RegistryCreator, ...] = ()
     media: tuple[RegistryText, ...] = ()
     holders: tuple[RegistryHolder, ...] = ()
@@ -190,6 +194,8 @@ class RegistryWorkMatch:
     sitelinks: int
     year: int | None = None
     image: CommonsFile | None = None
+    #: Whether that picture may not be of the work itself (`library/reproductions.py`).
+    image_doubted: bool = False
     #: Its first recorded creator, where it has one: what tells two *The Kiss*es apart.
     creator: RegistryCreator | None = None
     #: Whether the words asked for are its name (`library/naming.py`), and not only in it.
@@ -261,6 +267,8 @@ class RegistryTopicWork:
     sitelinks: int
     year: int | None = None
     image: CommonsFile | None = None
+    #: Whether that picture may not be of the work itself (`library/reproductions.py`).
+    image_doubted: bool = False
     creators: tuple[RegistryCreator, ...] = ()
     #: Whether a maker is recorded as unknown: a statement that somebody made it
     #: and nobody knows who, which is not an item and has no name.

@@ -6,6 +6,10 @@ title a person can read, and a reason that is true of it; and each says what the
 household has already done about it, read fresh from the library whatever age
 the registry's answer is.
 
+**A picture that may not be of the work is not offered as the work**
+(`library/reproductions.py`): whoever is shown the street copy of *Guernica* here
+has been shown the wrong picture. Its own page and a search still show it, and say so.
+
 **Pictures made to hang come first** (`library/forms.py`), and one work is one
 offer however many items the registry has for it (`library/repeats.py`). A
 sculpture or a building is offered where its reason is strong, which is that it is
@@ -180,7 +184,7 @@ def by_artist(view: RegistryView, *, reason: Reason | None = None) -> list[Offer
             form=work.form,
         )
         for work in known.works
-        if work.image is not None
+        if work.image is not None and not work.image_doubted
     ]
 
 
@@ -189,7 +193,7 @@ def in_topic(view: TopicWorksView, reason: Reason) -> list[OfferedWork]:
     offers: list[OfferedWork] = []
     for entry in view.works:
         work = entry.work
-        if work.image is None:
+        if work.image is None or work.image_doubted:
             continue
         maker = next((creator for creator in work.creators if _is_named(creator.name, creator.qid)), None)
         offers.append(

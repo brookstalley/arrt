@@ -17,6 +17,7 @@ from urllib.parse import parse_qs
 
 import httpx
 import pytest
+from fakes import commons_files
 
 from arrt.library.registry import ItemId, RegistryText, RegistryTopic, TopicKind
 from arrt.library.registry.wikidata import WikidataRegistry
@@ -39,7 +40,8 @@ def _answering(*answers, asked=None):
             asked.append(_sent_query(request))
         return httpx.Response(200, json={"results": {"bindings": queue.pop(0) if queue else []}})
 
-    return WikidataRegistry(user_agent=UA, client=httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=False))
+    answering = commons_files(handler)
+    return WikidataRegistry(user_agent=UA, client=httpx.Client(transport=httpx.MockTransport(answering), follow_redirects=False))
 
 
 def _topic(qid, *kinds, start=None, end=None):

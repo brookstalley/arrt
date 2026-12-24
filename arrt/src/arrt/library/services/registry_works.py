@@ -127,7 +127,7 @@ class RegistryWorkService:
         self._profile = profile
         # Named for the rule its titles and picture follow, as `ArtistService` does.
         self._kept: Kept[str, RegistryWork] = kept.namespace(
-            "registry.work.titled", codec=JsonCodec(RegistryWork), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
+            "registry.work.looked_into", codec=JsonCodec(RegistryWork), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
         )
         self._sizes: Kept[str, RegistryImageSize] = kept.namespace(
             "registry.image_size", codec=JsonCodec(RegistryImageSize), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED

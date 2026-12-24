@@ -264,6 +264,7 @@ def artist_registry_out(
                     year=entry.year,
                     sitelinks=entry.sitelinks,
                     image=entry.image,
+                    image_doubted=entry.image_doubted,
                     held_artwork_ids=list(view.held.get(entry.qid, ())),
                     pictured_artwork_id=pictured(view.held.get(entry.qid, ())),
                     wanted=entry.qid in view.wanted,

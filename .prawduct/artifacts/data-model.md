@@ -2773,8 +2773,8 @@ process, need not ask again (`arrt/src/arrt/persistence/kept.py`). **Not part of
 the catalogue**: a file of its own under `ART_ROOT`, holding no record and
 referred to by none. General purpose: the store names no source; each use
 registers a namespace with its own maximum age, size and codec. The registry's
-page sections are its first users (namespaces `registry.artist.titled`,
-`registry.similar`, `registry.work.titled`, `registry.search.ranked`, and since 2026-10-06
+page sections are its first users (namespaces `registry.artist.looked_into`,
+`registry.similar`, `registry.work.looked_into`, `registry.search.looked_into`, and since 2026-10-06
 `registry.people` (an unlinked artist's name search, keyed by the name), each
 7 days and 512 answers).
 

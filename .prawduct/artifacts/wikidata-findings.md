@@ -1011,6 +1011,45 @@ work's**: *stamp* is the Querini Stampalia, *render* is Prendergast and *surrend
 *reconstruction* is a polyptych put together again, and *diagram* is a print of one or
 a sheet that has one on it. The one mock-up is Newman's *Black Fire I*.
 
+### A photograph of something else
+
+A work in copyright has no free photograph, and Wikidata may name one of a copy, of a
+room it hangs in, or of its artist: *Guernica* a tiled copy in a street in Gernika,
+*Marilyn Diptyque* a 1953 publicity photograph of the actress, *Whaam!* Lichtenstein
+standing in front of it. Measured on 2026-12-24 over 2,460 pictured works that are not
+sculpture or building (1,299 made since 1900 or undated), in two samples: 1,647 by sixty
+famous artists of the twentieth century, twenty modern movements, the sixteen beginnings
+of Today's finds and the first edition; and 813 more by fifty artists chosen because
+their honest pictures might trip a rule (painters of murals and of church interiors,
+photographers, portraitists). The 959 of the first sample from 1900 on or undated were
+looked at one by one: 25 show something other than the work.
+
+| Rule | Finds, of the 25 | Honest pictures lost, of the 2,460 |
+|---|---|---|
+| Shape against recorded size, further than 1.25, sides swapped counted as fitting (1,935 have a size) | 2 | 35 |
+| Categories say a mural, graffiti or street art, and the work is none and its artist's own murals are not kept there | 2 | 0 |
+| Categories say portrait or publicity photographs, or photographs of men, women or people, and the work is no photograph | 3 | 1, of 1874 |
+| Categories say a stamp | 1 | 0 |
+| Categories say visitors, QRpedia codes, or *at the White House* | 6 | 0 |
+| Categories say *Details of paintings* | 1 | 1, of 1865 |
+| The file's *name* says mural, tile or street art | 1 | 3 |
+| Neither the name nor any category names the work or its artist | 7 | 21 |
+| A category dates the photograph to a month and a place | 5 | 39 |
+| Categories say *Interior of* | 2 | 23 |
+
+**The rules kept are the five about categories that lose nothing made since 1900**
+(`arrt/src/arrt/library/reproductions.py`, `may_be_something_else`), and nothing older is
+asked about: 13 of the 25 are found and no honest picture of the 1,299 is lost.
+**The shape is not used.** Recorded sizes are wrong more often than pictures are
+(Caravaggio's *Penitent Magdalene* is recorded 122 by 30 cm, a pair of screens as one of
+them), and both pictures it finds are found by their categories. *Guernica*'s street copy
+has the right shape to within 1%, and *Whaam!*'s photograph fits with the sides swapped.
+
+What is missed: a room with the work small in it, a gallery's snapshot of several works
+at once, and a photograph Commons files only under its place and month. The categories of
+fifty files come in one answer of 0.3 to 0.5 s; about twenty of those in quick
+succession are answered with a 429 for some 40 s.
+
 ## A scan that is not the picture (2026-12-24)
 
 Commons ties to a work (`P6243`) its details, its frame, the room it hangs in and the

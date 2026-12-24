@@ -38,6 +38,7 @@ import json
 import logging
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from functools import partial
 from typing import Any, Final
 from urllib.parse import quote, unquote, urlsplit
@@ -79,7 +80,7 @@ from arrt.library.registry import (
     WorkPage,
 )
 from arrt.library.registry.identifiers import IdentifierScheme
-from arrt.library.reproductions import shows_the_work
+from arrt.library.reproductions import MAY_HAVE_NO_PICTURE_FROM, TELLING_KINDS, may_be_something_else, shows_the_work
 
 log = logging.getLogger(__name__)
 
@@ -259,6 +260,11 @@ _FORMATTER_SAFE: Final[str] = ";:@$!*(),/~"
 
 #: The longest page URL kept. Past this it is not an address anyone typed.
 _PAGE_URL_MAX: Final[int] = 2048
+
+#: How many files Commons is asked about at once, its own limit for a client like this,
+#: and how many answers one question may take: fifty files' categories fit in one.
+_FILES_ASKED: Final[int] = 50
+_CATEGORY_PAGES: Final[int] = 4
 
 #: The only image URLs passed on: a Commons file, by name.
 _FILE_PATH: Final[str] = "https://commons.wikimedia.org/wiki/Special:FilePath/"
@@ -442,6 +448,9 @@ class WikidataRegistry:
         first = profile[0] if profile else {}
         person = named[0] if named else {}
         titles = self._titles({_qid(row, "work"): _value(row, "workLabel") for row in listed})
+        doubted = self._doubted(
+            {_qid(row, "work"): _pictured(_qid(row, "work"), row, titles[_qid(row, "work")]) for row in listed}
+        )
         return RegistryArtist(
             qid=item,
             name=RegistryText(person["itemLabel"]["value"]) if "itemLabel" in person else None,
@@ -462,6 +471,7 @@ class WikidataRegistry:
                     sitelinks=_integer(row, "links") or 0,
                     year=_earliest(_row_years(_qid(row, "work"), row)),
                     image=_picture_of(row, titles[_qid(row, "work")]),
+                    image_doubted=_qid(row, "work") in doubted,
                     form=_form(row),
                 )
                 for row in listed
@@ -525,19 +535,22 @@ class WikidataRegistry:
             year = _integer(row, "year")
             if year is not None:
                 years.add(year)
-            image = _commons_file(row.get("img", {}).get("value"))
-            if image is not None:
-                images.add(image)
+            shown = _commons_file(row.get("img", {}).get("value"))
+            if shown is not None:
+                images.add(shown)
         first = rows[0]
         title = self._titles({item: _value(first, "workLabel")})[item]
         images = {image for image in images if _shows(image, title)}
+        # The earliest believed, as the lists read theirs, so a page and a list agree.
+        made = _earliest(_believed_years(item, years, _integer(first, "bornYear"), _integer(first, "diedYear")))
+        image = min(images, default=None)
         return RegistryWork(
             qid=item,
             title=title,
             sitelinks=_integer(first, "links") or 0,
-            # The earliest believed, as the lists read theirs, so a page and a list agree.
-            year=_earliest(_believed_years(item, years, _integer(first, "bornYear"), _integer(first, "diedYear"))),
-            image=min(images) if images else None,
+            year=made,
+            image=image,
+            image_doubted=bool(self._doubted({item: _Pictured(image=image, title=title, year=made, kinds=_said(first))})),
             creators=tuple(RegistryCreator(qid=qid, name=name) for qid, name in sorted(creators.items())),
             media=tuple(sorted(media)),
             holders=tuple(
@@ -553,29 +566,10 @@ class WikidataRegistry:
         found = _COMMONS_FILE.match(image)
         if found is None:
             raise ValueError(f"{image!r} is not a Commons file path.")
-        params = {
-            "action": "query",
-            "format": "json",
-            "formatversion": "2",
-            "prop": "imageinfo",
-            "iiprop": "size|mime",
-            "titles": f"File:{unquote(found.group(1))}",
-        }
+        answer = self._commons(prop="imageinfo", iiprop="size|mime", titles=f"File:{unquote(found.group(1))}")
         try:
-            response = self._http.get(
-                COMMONS_API,
-                params=params,
-                headers={**self._headers, "Accept": "application/json"},
-                timeout=httpx.Timeout(COMMONS_TIMEOUT_SECONDS),
-            )
-        except httpx.HTTPError as exc:
-            raise RegistryUnavailable(f"Commons could not be reached: {exc}") from exc
-        if response.status_code != httpx.codes.OK:
-            # A redirect lands here too, as it does for the query service.
-            raise RegistryUnavailable(f"Commons answered HTTP {response.status_code}.")
-        try:
-            page = response.json()["query"]["pages"][0]
-        except (json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
+            page = answer["query"]["pages"][0]
+        except (KeyError, IndexError, TypeError) as exc:
             raise RegistryUnavailable("Commons' answer was not the imageinfo shape it documents.") from exc
         if isinstance(page, Mapping) and page.get("missing"):
             return None
@@ -598,7 +592,7 @@ class WikidataRegistry:
             return []
         text = " ".join(plain) + ("*" if prefix else "")
         classes = "|".join(f"P31={qid}" for qid in _SEARCHED_CLASSES)
-        rows = self._select(f"""SELECT ?item ?itemLabel ?links {_INCEPTIONS} {_IMAGES} {_LIVES}
+        rows = self._select(f"""SELECT ?item ?itemLabel ?links {_INCEPTIONS} {_IMAGES} {_LIVES} {_SAID}
                    (SAMPLE(?maker) AS ?creator) (SAMPLE(?makerLabel) AS ?creatorLabel) WHERE {{
               SERVICE wikibase:mwapi {{
                 bd:serviceParam wikibase:endpoint "www.wikidata.org"; wikibase:api "Search";
@@ -610,6 +604,7 @@ class WikidataRegistry:
               OPTIONAL {{ ?item wdt:P571 ?inception }}
               OPTIONAL {{ ?item wdt:P18 ?image }}
               OPTIONAL {{ ?item wdt:P170 ?maker }}
+              OPTIONAL {{ {_told("?item")} }}
               {_makers_lived("?item")}
               SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABELS}" . ?item rdfs:label ?itemLabel . }}
               SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_NAMES}" . ?maker rdfs:label ?makerLabel . }}
@@ -629,6 +624,14 @@ class WikidataRegistry:
             )
         )[:limit]
         titles = self._titles({_qid(row, "item"): _value(row, "itemLabel") for row, _named in ranked})
+        # Not while somebody is typing, who is waiting on every letter and shown no picture large.
+        doubted = (
+            frozenset()
+            if prefix
+            else self._doubted(
+                {_qid(row, "item"): _pictured(_qid(row, "item"), row, titles[_qid(row, "item")]) for row, _ in ranked}
+            )
+        )
         found = []
         for row, named in ranked:
             work = _qid(row, "item")
@@ -645,6 +648,7 @@ class WikidataRegistry:
                     sitelinks=_integer(row, "links") or 0,
                     year=_earliest(_row_years(work, row)),
                     image=_picture_of(row, title),
+                    image_doubted=work in doubted,
                     creator=None if maker is None else RegistryCreator(qid=maker, name=RegistryText(_value(row, "creatorLabel"))),
                     named=named,
                 )
@@ -757,6 +761,7 @@ class WikidataRegistry:
                 unknown.add(work)
             else:
                 makers.setdefault(work, {}).setdefault(maker, RegistryText(_value(row, "makerLabel")))
+        doubted = self._doubted({work: _pictured(work, row, titles[work]) for work, row in works})
         yield RegistryTopicWorksStage(
             works=tuple(
                 _topic_work(
@@ -764,6 +769,7 @@ class WikidataRegistry:
                     row,
                     titles[work],
                     years[work],
+                    doubted=work in doubted,
                     creators=tuple(RegistryCreator(qid=qid, name=name) for qid, name in sorted(makers.get(work, {}).items())),
                     creator_unknown=work in unknown,
                 )
@@ -1054,6 +1060,81 @@ class WikidataRegistry:
     def close(self) -> None:
         self._http.close()
 
+    def _commons(self, **asked: str) -> Mapping[str, Any]:
+        """Commons' answer about its files, or why there is none.
+
+        A question about many files goes in the body: fifty names are longer than an address may be.
+        """
+        question = {"action": "query", "format": "json", "formatversion": "2", **asked}
+        many = "|" in asked["titles"]
+        try:
+            response = self._http.request(
+                "POST" if many else "GET",
+                COMMONS_API,
+                params=None if many else question,
+                data=question if many else None,
+                headers={**self._headers, "Accept": "application/json"},
+                timeout=httpx.Timeout(COMMONS_TIMEOUT_SECONDS),
+            )
+        except httpx.HTTPError as exc:
+            raise RegistryUnavailable(f"Commons could not be reached: {exc}") from exc
+        if response.status_code != httpx.codes.OK:
+            # A redirect lands here too, as it does for the query service.
+            raise RegistryUnavailable(f"Commons answered HTTP {response.status_code}.")
+        try:
+            answer = response.json()
+        except json.JSONDecodeError as exc:
+            raise RegistryUnavailable("Commons' answer was not JSON.") from exc
+        if not isinstance(answer, Mapping):
+            raise RegistryUnavailable("Commons' answer was not the shape it documents.")
+        return answer
+
+    def _doubted(self, works: Mapping[ItemId, _Pictured]) -> frozenset[ItemId]:
+        """The works of these whose picture may not be of the work itself, by what Commons files it under.
+
+        One request for every fifty, and none for works old enough to have a picture of
+        their own. **Commons not answering is no doubt**: the list it was asked for is
+        there to be looked at, and nothing about a picture has been found out.
+        """
+        asked: dict[str, list[ItemId]] = {}
+        for qid, work in works.items():
+            found = None if work.image is None else _COMMONS_FILE.match(work.image)
+            if found is not None and (work.year is None or work.year >= MAY_HAVE_NO_PICTURE_FROM):
+                asked.setdefault(_file_title(unquote(found.group(1))), []).append(qid)
+        doubted: set[ItemId] = set()
+        files = list(asked)
+        for start in range(0, len(files), _FILES_ASKED):
+            try:
+                filed = self._categories_of(files[start : start + _FILES_ASKED])
+            except RegistryUnavailable as exc:
+                log.info("wikidata.pictures_not_looked_into", extra={"files": len(files), "why": str(exc)})
+                break
+            doubted.update(
+                qid
+                for file, categories in filed.items()
+                for qid in asked.get(file, ())
+                if may_be_something_else(categories, title=works[qid].title, kinds=works[qid].kinds)
+            )
+        return frozenset(doubted)
+
+    def _categories_of(self, files: Sequence[str]) -> dict[str, list[str]]:
+        """What Commons files each of `files` under, the categories it hides from readers left out."""
+        filed: dict[str, list[str]] = {}
+        more: dict[str, str] = {}
+        for _ in range(_CATEGORY_PAGES):
+            answer = self._commons(prop="categories", clshow="!hidden", cllimit="max", titles="|".join(files), **more)
+            try:
+                for page in answer["query"]["pages"]:
+                    names = [str(category["title"]).split(":", 1)[-1] for category in page.get("categories", ())]
+                    filed.setdefault(_file_title(str(page["title"]).split(":", 1)[-1]), []).extend(names)
+            except (KeyError, TypeError, AttributeError) as exc:
+                raise RegistryUnavailable("Commons' answer was not the categories shape it documents.") from exc
+            going_on = answer.get("continue")
+            if not isinstance(going_on, Mapping):
+                break
+            more = {str(name): str(value) for name, value in going_on.items()}
+        return filed
+
     def _listed(self, where: str, *, limit: int, timeout: float | None = None) -> list[Mapping[str, Any]]:
         """The `limit` most renowned works `where` binds as `?work`, one row each, with what a list shows of one.
 
@@ -1280,19 +1361,34 @@ _EACH_MAKER: Final[int] = 4
 
 #: What a work is an instance of, with everything above it, and what it is made
 #: of, as far as either tells its form (`library/forms.py`): joined in one value.
+#: And whether it is itself a mural, a stamp or a photograph (`library/reproductions.py`).
 #: Asked for by name from the item upwards, as a topic's kind is.
 _SAID: Final[str] = "(GROUP_CONCAT(DISTINCT STR(?told)) AS ?said)"
 
 
 def _told(work: str) -> str:
     """Binds `?told` to each telling thing `work` is or is made of, for `_SAID` to join."""
-    telling = ", ".join(f"wd:{qid}" for qid in sorted(TELLING))
+    telling = ", ".join(f"wd:{qid}" for qid in sorted(TELLING | TELLING_KINDS))
     return f"{{ {work} wdt:P31/wdt:P279* ?told }} UNION {{ {work} wdt:P186 ?told }} FILTER(?told IN ({telling}))"
 
 
 def _form(row: Mapping[str, Any]) -> WorkForm:
     """What a row's work is, from the items `_SAID` joined."""
-    return form_of(frozenset(said.rsplit("/", 1)[-1] for said in row.get("said", {}).get("value", "").split()))
+    return form_of(_said(row))
+
+
+def _said(row: Mapping[str, Any]) -> frozenset[str]:
+    return frozenset(said.rsplit("/", 1)[-1] for said in row.get("said", {}).get("value", "").split())
+
+
+@dataclass(frozen=True, slots=True)
+class _Pictured:
+    """A work whose picture is to be looked into, and what tells whether it is odd (`may_be_something_else`)."""
+
+    image: CommonsFile | None
+    title: str
+    year: int | None
+    kinds: frozenset[str]
 
 
 def _title(rows: Sequence[Mapping[str, Any]]) -> RegistryText:
@@ -1318,12 +1414,18 @@ def _maker_named(row: Mapping[str, Any]) -> str | None:
     return None if name == maker else name
 
 
+def _pictured(work: ItemId, row: Mapping[str, Any], title: str) -> _Pictured:
+    """A row's work as `_doubted` reads one."""
+    return _Pictured(image=_picture_of(row, title), title=title, year=_earliest(_row_years(work, row)), kinds=_said(row))
+
+
 def _topic_work(
     work: ItemId,
     row: Mapping[str, Any],
     title: RegistryText,
     year: int | None,
     *,
+    doubted: bool = False,
     creators: tuple[RegistryCreator, ...] = (),
     creator_unknown: bool = False,
 ) -> RegistryTopicWork:
@@ -1334,6 +1436,7 @@ def _topic_work(
         sitelinks=_integer(row, "links") or 0,
         year=year,
         image=_picture_of(row, title),
+        image_doubted=doubted,
         creators=creators,
         creator_unknown=creator_unknown,
         form=_form(row),
@@ -1611,6 +1714,12 @@ def _work_page(url: str) -> WorkPage | None:
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return None
     return WorkPage(url)
+
+
+def _file_title(name: str) -> str:
+    """A file's name as Commons titles its page: spaces for underscores, and its first letter a capital."""
+    spaced = f"File:{' '.join(name.replace('_', ' ').split())}"
+    return spaced[:5] + spaced[5:6].upper() + spaced[6:]
 
 
 def _commons_file(url: str | None) -> CommonsFile | None:
