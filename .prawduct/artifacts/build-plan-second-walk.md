@@ -40,6 +40,10 @@ stay as they are. **Both journeys ended badly, and some of what the app said was
 - **New arrivals shows the picture that was pressed** where no copy of it came, says that none did, and puts those after
   the arrivals there is something to look at.
 
+- **What the review of the comparison left** (rev-20261224T153022Z, its two observations). A recorded size does not
+  condemn a scan while the picture it should be checked against is named and could not be fetched: nothing is said of the
+  scan until it can be. And taking back a Keep leaves no mark that a person chose the scan.
+
 ### Chunk 02: the first minute, and the wall
 
 - **A hung picture is on its wall.** Walls draws a wall as it would hang whether or not a Player shows it, and says
