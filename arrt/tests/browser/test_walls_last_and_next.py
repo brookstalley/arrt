@@ -21,6 +21,7 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from hang_sheet import hang_button
 from playwright.sync_api import expect
 
 from arrt import clock as ambient
@@ -270,19 +271,18 @@ def test_a_wall_with_no_feed_says_nothing_is_next(ui, the_wall):
 
 
 def test_history_is_a_link_and_hanging_is_a_control(ui, the_wall, went_dark):
-    """Renamed from *…and change is a button*: Change became the Hanging picker
-    (ruling 3 of 2026-10-27), which is a form control with a border, and History
-    stays a link with none, in the card's foot."""
+    """Hanging something else is an act, drawn as one with a border; History is a
+    link with none, in the wall's last line."""
     open_walls(ui)
     history = card(ui, the_wall).locator("footer.wall-foot").get_by_role("link", name=f"History of {the_wall.name}")
-    picker = card(ui, the_wall).locator(f"select#hang-{the_wall.id}")
+    hangs = hang_button(ui, the_wall.name)
 
     expect(history).not_to_have_attribute("class", re.compile(re.escape("action")))
 
     def border(locator):
         return locator.evaluate("node => getComputedStyle(node).borderTopStyle")
 
-    assert border(picker) == "solid"
+    assert border(hangs) == "solid"
     assert border(history) == "none"
 
 
@@ -290,15 +290,13 @@ def test_a_wall_no_screen_shows_leads_with_that_and_not_with_what_it_showed(ui, 
     services.clients.unassign_wall(the_wall.id)
     open_walls(ui)
 
-    # Hidden (ruling of 2026-10-27): the badge says No Player and the line under it has
-    # the way to fix it, so the lead adds nothing (a state is worded once).
+    # The wall is drawn with an outline where its screen would hang, holding the
+    # way to give it a Player, and no frame and no work.
     lead = card(ui, the_wall).locator(".wall-now")
-    lead.wait_for(state="attached")
     expect(lead).to_have_attribute("data-state", "unassigned")
-    expect(lead).to_be_hidden()
-    # Hidden by its attribute, not merely by being empty: an empty element is
-    # "hidden" to Playwright, so the line above alone passed with `hidden` gone.
-    expect(lead).to_have_attribute("hidden", "")
+    expect(lead.locator(".wall-pencilled")).to_be_visible()
+    expect(lead.get_by_role("button", name=f"Choose the Player for {the_wall.name}…")).to_have_count(1)
+    expect(lead.locator(".wall-frame")).to_have_count(0)
     expect(lead.locator("figure")).to_have_count(0)
     expect(card(ui, the_wall).locator("figure")).to_have_count(0)
 

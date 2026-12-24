@@ -28,6 +28,7 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from hang_sheet import hang_button, open_sheet
 from playwright.sync_api import expect
 
 from arrt import clock as ambient
@@ -160,11 +161,11 @@ def test_the_work_the_heartbeat_names_leads_the_card(ui, services, the_wall, win
     expect(lead).not_to_contain_text("Nighthawks", use_inner_text=True)
     # And it leads: the first thing in the card after the wall's name.
     expect(card(ui, the_wall).locator("> *").nth(1)).to_have_attribute("class", "wall-now")
-    # What it hangs: the Hanging fact, whose value is the control that hangs
-    # another (ruling 3 of 2026-10-27; it read "Drawing from Winter, until
-    # changed." with a separate Change, and "until changed" is gone).
-    picker = card(ui, the_wall).locator(f"select#hang-{the_wall.id}")
-    expect(picker).to_have_value(winter.id)
+    # What it hangs, by name, which is the way to the theme; and the act that
+    # hangs something else is its own, beside it.
+    hanging = card(ui, the_wall).locator(".wall-hanging")
+    expect(hanging.get_by_role("link", name="Winter")).to_have_attribute("href", re.compile(f"^#theme/{re.escape(winter.id)}"))
+    expect(hang_button(ui, the_wall.name)).to_have_text("Hang something else", use_inner_text=True)
     expect(card(ui, the_wall)).not_to_contain_text("until changed", use_inner_text=True)
 
 
@@ -176,7 +177,8 @@ def test_an_old_heartbeat_still_leads_with_its_work_under_when_it_was_last_heard
 
     Reworded from "Last reported 5 hours ago, so it may have changed since" when
     the server began calling such a wall `silent`: the card now says when the wall
-    was last heard from, with the date (`core/dates.js`) and the age.
+    was last heard from, with the time (`core/dates.js`) and the age, and where
+    its reading is, which is the way to find out why.
     """
     now = shared_clock()
     report(services, the_wall, two_works[0].id, ago=timedelta(hours=5), now=now)
@@ -186,49 +188,62 @@ def test_an_old_heartbeat_still_leads_with_its_work_under_when_it_was_last_heard
     lead = card(ui, the_wall).locator(".wall-now")
     when = lead.locator(".wall-now-when")
     expect(when).to_have_text(re.compile(r"^Not heard from since "), use_inner_text=True)
-    expect(when).to_have_text(re.compile(re.escape("(5 hours ago), so this may have changed since") + "$"), use_inner_text=True)
+    expect(when).to_have_text(
+        re.compile(re.escape("(5 hours ago), so this may have changed. Its reading is on Status.") + "$"), use_inner_text=True
+    )
+    expect(when.get_by_role("link", name=f"Status, for {the_wall.name}'s reading")).to_have_attribute("href", "#health")
     expect(card(ui, the_wall)).not_to_contain_text("On the wall now", use_inner_text=True)
     expect(lead.get_by_role("link", name="Nighthawks")).to_have_count(1)
 
 
-def test_a_selection_is_drawn_from_as_a_selection(ui, services, the_wall, two_works):
-    """A selection's theme has a made-up name, and the curator never gave it one."""
-    services.display.hang_selection([two_works[0].id], wall_id=the_wall.id)
+@pytest.mark.parametrize(
+    ("chosen", "words"),
+    [(1, r"Hanging Nighthawks by itself\."), (2, r"Hanging a selection of 2 works, a new work every 3 minutes, .+\.")],
+)
+def test_a_selection_is_drawn_from_as_a_selection(ui, services, the_wall, two_works, chosen, words):
+    """A selection's theme has a made-up name, and the curator never gave it one.
+
+    One work hung alone is called by the name it has; several are a selection.
+    """
+    services.display.hang_selection([work.id for work in two_works[:chosen]], wall_id=the_wall.id)
     report(services, the_wall, two_works[0].id)
     open_walls(ui)
 
-    # The Hanging fact names it a selection (ruling 3 of 2026-10-27 made the fact
-    # the control; it read "Drawing from a selection, until changed."). With no
-    # theme to hang instead there is no picker, and it is said in words.
-    expect(card(ui, the_wall).locator(".wall-hanging")).to_have_text(re.compile(r"^Hanging a selection\."), use_inner_text=True)
+    expect(card(ui, the_wall).locator(".wall-hanging")).to_have_text(re.compile(f"^{words}$"), use_inner_text=True)
     expect(card(ui, the_wall)).not_to_contain_text("until changed", use_inner_text=True)
     # textContent, as it was: the theme's made-up name hidden from view counts too.
     expect(ui.view).not_to_contain_text("Selection for")
 
 
-def test_a_selection_with_a_theme_to_hang_instead_is_the_pickers_unchoosable_first(ui, services, the_wall, winter, two_works):
+def test_a_wall_hanging_a_selection_is_offered_the_themes_and_told_none_of_them_hangs_now(
+    ui, services, the_wall, winter, two_works
+):
     services.display.hang_selection([two_works[0].id], wall_id=the_wall.id)
     report(services, the_wall, two_works[0].id)
     open_walls(ui)
 
-    picker = card(ui, the_wall).locator(f"select#hang-{the_wall.id}")
-    expect(picker.locator("option")).to_have_text(["A selection", "Winter"], use_inner_text=True)
-    expect(picker.locator("option").first).to_have_attribute("disabled")
-    expect(picker).to_have_value("")
+    sheet = open_sheet(ui, the_wall.name)
+    expect(sheet.locator(".hang-themes .hang-choice-title")).to_have_text(["Winter"], use_inner_text=True)
+    expect(sheet.locator(".hang-choice-now")).to_have_count(0)
+    expect(sheet).not_to_contain_text("Selection for")
     expect(ui.view).not_to_contain_text("Selection for")
 
 
-def test_change_offers_themes_and_never_a_selection(ui, services, the_wall, winter, two_works):
+def test_the_sheet_offers_themes_and_never_a_selection_and_marks_the_one_hanging(ui, services, the_wall, winter, two_works):
     other = services.display.add_wall(name="Study")
     services.display.hang_selection([two_works[0].id], wall_id=other.id)
     open_walls(ui)
 
-    # Change became the Hanging picker (ruling 3 of 2026-10-27). It offers the
-    # themes and never a selection, whichever wall is hanging one.
-    picker = card(ui, the_wall).locator(f"select#hang-{the_wall.id}")
-    expect(picker.locator("option")).to_have_text(["Winter"], use_inner_text=True)
-    study = card(ui, other).locator(f"select#hang-{other.id}")
-    expect(study.locator("option:not([disabled])")).to_have_text(["Winter"], use_inner_text=True)
+    # Whichever wall is hanging a selection, no wall is offered it.
+    sheet = open_sheet(ui, the_wall.name)
+    expect(sheet.locator(".hang-themes .hang-choice-title")).to_have_text(["Winter"], use_inner_text=True)
+    expect(sheet.locator(".hang-themes .hang-choice-now")).to_have_text(["hanging now"], use_inner_text=True)
+    sheet.get_by_role("button", name="Cancel").click()
+    expect(ui.page.locator("dialog")).to_have_count(0)
+
+    study = open_sheet(ui, other.name)
+    expect(study.locator(".hang-themes .hang-choice-title")).to_have_text(["Winter"], use_inner_text=True)
+    expect(study.locator(".hang-themes .hang-choice-now")).to_have_count(0)
 
 
 def test_skip_republishes_the_wall_and_the_card_shows_the_next_work_once_reported(ui, services, the_wall, winter, two_works):
@@ -431,13 +446,13 @@ def test_a_wall_no_client_shows_leads_with_that_whatever_its_heartbeat_says(ui, 
 
     lead = card(ui, the_wall).locator(".wall-now")
     expect(lead).to_have_attribute("data-state", "unassigned")
-    # Said once, in the badge, with the problem line's way to fix it (a state is
-    # worded once: the page rules of 2026-10-27). It read "Not assigned to a
-    # screen" in the lead as well, and the work it last reported is not led with.
-    expect(lead).to_be_hidden()
-    # Hidden by its attribute, not merely by being empty: an empty element is
-    # "hidden" to Playwright, so the line above alone passed with `hidden` gone.
-    expect(lead).to_have_attribute("hidden", "")
+    # The state is said once, in the badge, and the wall is drawn with an outline
+    # where its screen would hang, holding the way to give it one. No screen is
+    # drawn, and the work it last reported is not led with.
+    expect(lead.locator(".wall-pencilled")).to_be_visible()
+    expect(lead.locator(".wall-pencilled").get_by_role("button", name=f"Choose the Player for {the_wall.name}…")).to_have_count(1)
+    expect(lead.locator(".wall-frame")).to_have_count(0)
+    expect(lead).not_to_contain_text("Nighthawks", use_inner_text=True)
     expect(card(ui, the_wall).locator("figure")).to_have_count(0)
     expect(card(ui, the_wall).locator(".wall-badge[data-state='unassigned']")).to_have_text(
         re.compile(r"No Player yet\s*$"), use_inner_text=True

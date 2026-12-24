@@ -27,6 +27,7 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from hang_sheet import choice, open_sheet
 from playwright.sync_api import expect
 
 SELECTION = re.compile(r"/api/walls/[^/]+/selection$")
@@ -128,7 +129,7 @@ def test_choosing_works_for_a_wall_hangs_them_there_without_asking_which(ui, api
     assert len(selection_posts(ui)) == 1
     # Back on Walls, at that wall, which shows what it now hangs, with the keyboard on its card.
     expect(ui.page).to_have_url(re.compile(rf"#walls\?wall={study.id}$"))
-    expect(card(ui, study).locator(".wall-hanging")).to_have_text(re.compile(r"^Hanging a selection\."), use_inner_text=True)
+    expect(card(ui, study).locator(".wall-hanging")).to_contain_text("Hanging a selection of 2 works", use_inner_text=True)
     expect(ui.page.locator(f"#view section.wall[data-wall='{study.id}'] h2.wall-title")).to_be_focused()
     assert hanging_on(api, study.id) == [work.id for work in two_works]
     assert hanging_on(api, hall.id) == []
@@ -409,39 +410,37 @@ def test_a_hang_from_the_card_of_a_wall_whose_player_has_no_token_yet_is_recorde
         ui.page.click(".confirm-actions button:text-is('Hang')")
 
     expect(ui.page).to_have_url(re.compile(rf"#walls\?wall={study.id}$"))
-    expect(card(ui, study).locator(".wall-hanging")).to_have_text(re.compile(r"^Hanging a selection\."), use_inner_text=True)
+    expect(card(ui, study).locator(".wall-hanging")).to_have_text(f"Hanging {two_works[0].title} by itself.", use_inner_text=True)
     assert hanging_on(api, study.id) == [two_works[0].id]
 
 
-# -- the sentence beside the link ---------------------------------------------
+# -- the two ways to hang something -------------------------------------------
 
 
-def _reason_on(ui, wall):
-    return card(ui, wall).locator("p.muted", has_text="Nothing is hanging on")
+def test_a_wall_with_no_theme_offers_both_ways_to_hang_something(ui, services, walls):
+    """Nothing hangs there: the wall says so, and holds the act for one thing and the link for several works.
 
-
-def test_a_wall_with_no_theme_says_both_ways_to_hang_something_in_the_words_of_its_controls(ui, services, walls):
-    """The sentence names the picker and *Choose works*, and the link it names is on the card."""
+    A sentence naming both ways stood here ("Choose a theme under Hanging, below,
+    or choose works there"), to say where they were. Both are now in the wall and
+    its last line, so what is held is that each is there, once, and works.
+    """
     _, study = walls
     services.display.add_theme(name="Evening")
     ui.open("#walls")
 
-    reason = _reason_on(ui, study)
-    expect(reason).to_have_text(
-        "Nothing is hanging on The study. Choose a theme under Hanging, below, or choose works there.", use_inner_text=True
-    )
-    link_text = card(ui, study).locator("a.wall-choose-works").inner_text()  # one-shot: the sentence settled above
-    expect(reason, "the sentence and the link say the act in different words").to_contain_text(
-        link_text, ignore_case=True, use_inner_text=True
-    )
+    wall = card(ui, study)
+    expect(wall.locator(".wall-invitation")).to_have_text("Nothing is hanging here", use_inner_text=True)
+    link = wall.get_by_role("link", name=f"Choose works to hang on {study.name}")
+    expect(link).to_have_text("Choose works", use_inner_text=True)
+    expect(link).to_have_attribute("href", re.compile(re.escape(f"hang_on={study.id}")))
+    expect(choice(open_sheet(ui, study.name), "Evening")).to_have_count(1)
 
 
 def test_a_wall_with_no_theme_to_choose_says_to_create_one_or_choose_works(ui, walls):
     _, study = walls
     ui.open("#walls")
 
-    reason = _reason_on(ui, study)
-    expect(reason).to_have_text(
-        "Nothing is hanging on The study. Under Hanging, below, create a theme or choose works.", use_inner_text=True
-    )
     expect(card(ui, study).locator("a.wall-choose-works")).to_have_count(1)
+    sheet = open_sheet(ui, study.name)
+    expect(sheet.locator(".hang-themes")).to_contain_text("No theme has been created yet.", use_inner_text=True)
+    expect(sheet.get_by_role("link", name="Create a theme")).to_have_count(1)

@@ -1,42 +1,427 @@
-/* Walls: `screens/walls.js`. Each wall, the work on it, and what is next. */
+/* Walls: `screens/walls.js`. Each wall as it is in the room, and what it says of
+   itself. */
 
-/* The walls, one card each (`design-direction.md` § Component Patterns, Cards:
-   a block of facts and acts about one thing). Side by side where the page is
-   wide enough for two, so a second room sits beside the first rather than a
-   screen below it. */
+/* The page starts at the masthead's foot, where the first wall's plaster does. */
+body[data-frame="front"] main:has(> #view > :is(.walls-line, .walls-none)) {
+  padding-top: 0;
+}
+
+/* -- the line over the walls ------------------------------------------------------ */
+
+.walls-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  min-height: var(--walls-line);
+  font-size: var(--text-sm);
+}
+
+.walls-line .page-facts {
+  flex: none;
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* One line however many walls there are: it slides under a finger rather than
+   wrapping, which would push the first wall off the first screenful. */
+.walls-jump {
+  display: flex;
+  gap: var(--space-4);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.walls-jump a {
+  flex: none;
+  padding: var(--space-2) 0;
+  color: var(--text);
+  text-underline-offset: 0.25em;
+  text-decoration-color: var(--border-strong);
+}
+
+.walls-acts {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+
+.walls-acts .action.quiet {
+  padding-inline: var(--space-3);
+  font-weight: 400;
+  color: var(--text-muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+.walls-acts .action.quiet:last-child {
+  margin-right: calc(-1 * var(--space-3));
+}
+
+.walls-acts .action.quiet:hover {
+  color: var(--text-strong);
+}
+
+/* -- a wall ------------------------------------------------------------------------
+
+   The drawing is as tall as the window leaves it, with its name showing under it,
+   so the wall, the frame, the label and the floor are seen together before
+   anything is scrolled. */
+
+#view:has(> :is(.walls-line, .walls-none)) {
+  --walls-line: 2.75rem;
+  --name-shows: 5.5rem;
+  --room-tall: clamp(24rem, 100svh - var(--masthead) - var(--walls-line) - var(--name-shows), 58rem);
+}
+
 .walls {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr));
-  gap: var(--space-6);
-  align-items: start;
+  gap: var(--space-8);
 }
 
 section.wall {
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-1);
-  padding: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: clamp(2rem, 5vw, 5rem);
+  align-items: start;
   min-width: 0;
 }
 
 section.wall > * {
+  grid-column: 1;
   margin: 0;
 }
 
-/* The wall's name and its screen's state in one word, on one line. */
+/* First on the page and second in the document: its room is named before what is
+   in it, for a reader who moves by heading. */
+section.wall > .wall-now {
+  grid-area: 1 / 1 / 2 / -1;
+}
+
+section.wall > .wall-head {
+  grid-row: 2;
+}
+
+section.wall > .wall-voice {
+  grid-row: 3;
+}
+
+section.wall > .wall-next {
+  grid-area: 2 / 2 / 4 / 3;
+}
+
+/* Plaster, lit from above, down to the skirting and a strip of floor. */
+.wall-now {
+  --plaster: var(--surface-0);
+  --plaster-foot: color-mix(in srgb, var(--surface-2) 82%, var(--surface-0));
+  --lamp: color-mix(in srgb, var(--surface-1) 82%, var(--scrim-text));
+  --skirting: color-mix(in srgb, var(--surface-2) 80%, var(--scrim-text));
+  --skirting-edge: color-mix(in srgb, var(--frame) 30%, var(--surface-2));
+  --boards: color-mix(in srgb, var(--frame) 16%, var(--surface-2));
+  --floor: clamp(2.25rem, 7svh, 4.5rem);
+  --air: clamp(1rem, 4.5svh, 2.75rem);
+  --edge: clamp(5px, 0.65vw, 10px);
+  --beside: 15rem;
+  --apart: clamp(1.25rem, 2.6vw, 2.75rem);
+  --frame-tall: calc(var(--room-tall) - var(--floor) - 2 * var(--air) - 2 * var(--edge));
+  container-type: inline-size;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) var(--floor);
+  min-height: var(--room-tall);
+  margin-inline: calc(-1 * var(--gutter));
+  padding-inline: var(--gutter);
+  color: var(--ink, var(--text));
+  /* The light comes down from nothing at the top, so the plaster meets the page
+     above it with no edge. */
+  background:
+    linear-gradient(var(--plaster), transparent 7rem),
+    radial-gradient(60% 88% at 46% 0%, var(--lamp), transparent 74%),
+    linear-gradient(var(--plaster), var(--plaster-foot));
+}
+
+section.wall > .wall-now {
+  margin-inline: calc(-1 * var(--gutter));
+}
+
+.wall-now::after {
+  content: "";
+  grid-row: 2;
+  margin-inline: calc(-1 * var(--gutter));
+  background:
+    linear-gradient(var(--skirting-edge), var(--skirting-edge)) 0 0 / 100% 1px no-repeat,
+    linear-gradient(var(--skirting), var(--skirting)) 0 1px / 100% 0.8rem no-repeat,
+    linear-gradient(var(--skirting-edge), transparent) 0 calc(0.8rem + 1px) / 100% 0.35rem no-repeat,
+    linear-gradient(var(--boards), var(--surface-0));
+}
+
+/* The frame, and the words beside it: about the screen at the top, about the work
+   at the foot, where a museum hangs its label. */
+.wall-hung {
+  display: grid;
+  grid-template: "frame says" 1fr "frame label" auto / auto minmax(0, var(--beside));
+  column-gap: var(--apart);
+  justify-content: center;
+  align-self: center;
+  padding-block: var(--air);
+}
+
+.wall-hung p {
+  margin: 0;
+}
+
+.wall-work {
+  display: contents;
+}
+
+.wall-frame,
+.wall-pencilled {
+  grid-area: frame;
+  align-self: center;
+  width: min(var(--frame-tall) * var(--screen) + 2 * var(--edge), 100cqi - var(--beside) - var(--apart));
+}
+
+.wall-says {
+  grid-area: says;
+  align-self: start;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.wall-now-label {
+  grid-area: label;
+  align-self: end;
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* The frame is thin and dark, the screen black where the mat does not reach it. */
+.wall-frame {
+  display: block;
+  padding: var(--edge);
+  background: var(--frame);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--scrim-text) 14%, transparent),
+    var(--shadow-hung);
+}
+
+.wall-now-picture {
+  display: block;
+  position: relative;
+  aspect-ratio: var(--screen);
+  overflow: hidden;
+  background: var(--screen-black);
+}
+
+.wall-now-picture > :is(img, .wall-mat) {
+  position: absolute;
+}
+
+.wall-now-picture .wall-mat {
+  background: var(--mat);
+}
+
+.wall-now-picture .card-image-absent {
+  position: absolute;
+  inset: 0;
+  font-size: var(--text-sm);
+  color: var(--scrim-text);
+}
+
+a.wall-frame:focus-visible {
+  outline-offset: 4px;
+}
+
+/* Not on the wall now, and not to be taken for it. The words beside it say so. */
+.wall-dim .wall-now-picture > * {
+  opacity: 0.4;
+  filter: grayscale(0.5);
+}
+
+/* The label a panel shows in the room is a card; one the room has not got is only
+   words here. */
+.wall-card {
+  --ink: var(--card-text);
+  --ink-muted: var(--card-muted);
+  justify-self: start;
+  padding: 0.8rem 1rem 0.9rem;
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: var(--shadow-1), var(--shadow-2);
+}
+
+.wall-now :is(.wall-now-when, .wall-now-facts, .muted) {
+  font-size: var(--text-sm);
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.wall-now a:not(.wall-frame, .action) {
+  color: inherit;
+}
+
+.wall-now-facts {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.wall-now-artist {
+  font: 600 0.9375rem / 1.35 var(--font-ui);
+  color: var(--ink, var(--text-strong));
+}
+
+.wall-now-artist a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.wall-now-artist a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* Four lines of a very long title, which its own page gives in full. */
+.wall-now-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  margin: 0.3rem 0 0.15rem;
+  font: italic 400 1.1875rem / 1.25 var(--font-label);
+  color: var(--ink, var(--text-strong));
+  overflow-wrap: break-word;
+}
+
+.wall-now-state {
+  font: 400 var(--text-lg) / 1.35 var(--font-label);
+  color: var(--ink, var(--text-strong));
+}
+
+/* The room in its dark hours: the light off, and everything still to be made out. */
+.wall-now[data-light="low"] {
+  --ink: var(--scrim-text);
+  --ink-muted: color-mix(in srgb, var(--scrim-text) 78%, var(--frame));
+  --focus: var(--scrim-text);
+  --card: color-mix(in srgb, var(--scrim-text) 14%, var(--frame));
+  --card-text: var(--scrim-text);
+  --card-muted: color-mix(in srgb, var(--scrim-text) 78%, var(--frame));
+  --plaster: color-mix(in srgb, var(--scrim-text) 8%, var(--frame));
+  --plaster-foot: var(--frame);
+  --lamp: color-mix(in srgb, var(--scrim-text) 15%, var(--frame));
+  --skirting: color-mix(in srgb, var(--scrim-text) 13%, var(--frame));
+  --skirting-edge: var(--screen-black);
+  --boards: color-mix(in srgb, var(--screen-black) 45%, var(--frame));
+}
+
+.wall-now[data-light="low"]::after {
+  background:
+    linear-gradient(var(--skirting-edge), var(--skirting-edge)) 0 0 / 100% 1px no-repeat,
+    linear-gradient(var(--skirting), var(--skirting)) 0 1px / 100% 0.8rem no-repeat,
+    linear-gradient(var(--boards), var(--plaster-foot));
+}
+
+/* Its floor ends where the lit page begins, so the words start clear of it. */
+section.wall:has(> .wall-now[data-light="low"]) > :is(.wall-head, .wall-next) {
+  padding-top: var(--space-5);
+}
+
+/* Where a screen would hang, in pencil, and what to do about it. */
+.wall-hung:has(> .wall-pencilled) {
+  grid-template: "frame" auto / auto;
+}
+
+.wall-pencilled {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-4);
+  width: min(var(--frame-tall) * var(--screen), 100cqi);
+  aspect-ratio: var(--screen);
+  padding: var(--space-5);
+  text-align: center;
+  border: 1.5px dashed color-mix(in srgb, var(--ink, var(--border-strong)) 60%, transparent);
+}
+
+.wall-invitation {
+  font: 400 clamp(1.5rem, 2.6vw, 2.25rem) / 1.2 var(--font-label);
+  color: var(--ink, var(--text-strong));
+}
+
+.wall-pencilled .wall-hang {
+  margin-top: var(--space-4);
+}
+
+.wall-pencilled p:not(.wall-invitation) {
+  max-width: 44ch;
+}
+
+/* Standing where the screen will, the step is a line and the act under it. */
+.wall-pencilled .wall-setup {
+  justify-items: center;
+  gap: var(--space-4);
+}
+
+.wall-pencilled .wall-problem {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+  font: 400 var(--text-lg) / 1.35 var(--font-label);
+  color: var(--ink, var(--text-strong));
+}
+
+/* A small picture that did not come leaves its space, not a broken mark. */
+.small-picture-gone {
+  visibility: hidden;
+}
+
+/* A change of work eases in once, as it does in the room. */
+.wall-changed :is(.wall-now-picture > *, .wall-now-label) {
+  animation: wall-changes 0.9s ease;
+}
+
+@keyframes wall-changes {
+  from {
+    opacity: 0;
+  }
+}
+
+/* -- under a wall, in its own voice ------------------------------------------------- */
+
 .wall-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
 }
 
 .wall-head .wall-title {
   margin: 0;
+  font-size: var(--text-2xl);
+  /* Going to a wall by name shows the wall, which stands over its name
+     (`--stands`, measured by the screen). */
+  scroll-margin-top: calc(var(--stands, var(--room-tall)) + var(--space-1));
+}
+
+section.wall > .wall-voice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-2);
+}
+
+/* One gap between any two of them, in place of the space `app.css` puts above a
+   row of acts elsewhere. */
+section.wall > .wall-voice > * {
+  margin: 0;
+}
+
+.wall-hanging {
+  font: 400 var(--text-lg) / 1.5 var(--font-label);
+}
+
+.wall-hanging a {
+  color: var(--text-strong);
+  font-style: italic;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 0.2em;
 }
 
 .wall-badge-showing_art {
@@ -52,50 +437,210 @@ section.wall > * {
   background: var(--warn-quiet);
 }
 
-/* A dark screen's work, dimmed: it is not on the wall now, and it should not
-   read as if it were. The words above it say so; the dimming only agrees. */
-.wall-dim .wall-now-picture img {
-  opacity: 0.45;
-  filter: grayscale(0.5);
+.wall-setup {
+  display: grid;
+  gap: var(--space-2);
 }
 
-.wall-now-state {
-  margin: 0 0 var(--space-2);
-  color: var(--text-strong);
+.wall-setup p {
+  margin: 0;
 }
 
-/* Hanging is a fact whose value is the control: set in the facts' type, with
-   the select's own border, so it reads as the value and as something to press. */
-.fact-picker {
-  font: inherit;
-  font-weight: 600;
-  color: var(--text-strong);
-  min-height: var(--control-h-compact);
-  max-width: 100%;
+/* The way back sits with the words that say what was done. */
+section.wall > .wall-voice > .wall-said:not(:empty) + .wall-back {
+  margin-top: calc(-1 * var(--space-2));
 }
 
-/* The card's foot: where its account continues. A rule above it, as a section's
-   end, and the links and the panel's opener in one row. */
+.wall-said:empty {
+  display: none;
+}
+
+.wall-take-down {
+  font-size: var(--text-sm);
+}
+
+/* The wall's last line: places to go and its settings, all in one quiet hand. */
 .wall-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
-  border-top: 1px solid var(--border);
-  padding-top: var(--space-3);
+  gap: 0 var(--space-5);
   font-size: var(--text-sm);
+}
+
+.wall-foot :is(a, button) {
+  min-height: var(--control-h-compact);
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 0.25em;
+}
+
+.wall-foot :is(a, button):hover {
+  color: var(--text-strong);
+}
+
+/* The note about taking down, once under several walls. */
+.walls-note {
+  margin-top: var(--space-6);
+  max-width: 48rem;
+}
+
+/* The next three, each a small picture with its time. Each has its place before its
+   picture is here. */
+.wall-next-title {
+  margin: 0.6rem 0 var(--space-2);
+  font: 400 var(--text-sm) / 1.4 var(--font-ui);
+  color: var(--text-muted);
+}
+
+.wall-next-list {
+  display: flex;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wall-next-list li {
+  width: 8.5rem;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.wall-next-work {
+  display: block;
+  color: var(--text-strong);
+  text-decoration: none;
+}
+
+.wall-next-work:hover span {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.wall-next-list img {
+  display: block;
+  width: 100%;
+  height: 6.25rem;
+  margin-bottom: var(--space-2);
+  object-fit: contain;
+  object-position: left bottom;
+}
+
+.wall-next-work span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.35;
+}
+
+/* -- hanging something: the sheet of pictures (`core/hangsheet.js`) -------------------- */
+
+dialog.panel-dialog.hang-sheet {
+  max-width: 62rem;
+}
+
+.hang-sheet .panel-dialog-body {
+  max-height: 72svh;
+  gap: var(--space-6);
+}
+
+.hang-sheet h3 {
+  margin: 0 0 var(--space-3);
+}
+
+.hang-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 44%), 1fr));
+  gap: var(--space-5) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hang-choice {
+  appearance: none;
+  display: block;
+  width: 100%;
+  padding: 0;
+  font: var(--text-sm) / 1.4 var(--font-ui);
+  color: var(--text-muted);
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.hang-choice > span {
+  display: block;
+}
+
+.hang-choice .hang-choice-cover,
+.hang-choice .hang-choice-work {
+  display: grid;
+  place-items: center;
+  height: 8.5rem;
+  margin-bottom: var(--space-2);
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.hang-choice .hang-choice-work {
+  --picture-tall: 8.5rem;
+}
+
+.hang-choice-cover img {
+  width: 100%;
+  height: 8.5rem;
+  object-fit: contain;
+}
+
+.hang-choice-title {
+  font: italic 400 1.0625rem / 1.3 var(--font-label);
+  color: var(--text-strong);
+  overflow-wrap: break-word;
+}
+
+.hang-choice .hang-choice-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.hang-choice:hover .hang-choice-title {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.hang-choice-now {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.hang-found {
+  margin: var(--space-2) 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.hang-found:empty {
+  margin-top: 0;
 }
 
 /* The Scene, above the walls: a work per wall, shown together. Set apart by
    space, as a wall's section is, since it is the one block on the page about
    more than one room. */
 section.scene {
-  margin-bottom: var(--space-8);
+  margin-block: var(--space-4) var(--space-6);
 }
 
 /* One wall's pick in the scene being assembled. Named in bold text rather than
-   by a heading, so a reader moving by heading meets each wall once, at its own
-   card. */
+   by a heading, so a reader moving by heading meets each wall once, in its own
+   room. */
 .scene-wall {
   margin-bottom: var(--space-4);
 }
@@ -107,27 +652,82 @@ section.scene {
 }
 
 .scene-found {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(8rem, 44%), 1fr));
+  gap: var(--space-4);
   list-style: none;
   padding: 0;
-  margin: var(--space-2) 0 0;
+  margin: var(--space-3) 0 0;
 }
 
+.scene-found > .muted {
+  grid-column: 1 / -1;
+}
+
+.scene-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.scene-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.scene-span {
+  margin: 0;
+  font: 400 var(--text-lg) / 1.4 var(--font-label);
+  color: var(--text-strong);
+}
+
+/* What each wall shows together, its picture beside its words. */
 .scene-walls {
-  margin: 0 0 var(--space-3);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-6);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
 }
 
-/* Which client shows the wall, under its title: a fact about where the picture
-   goes, set with the title it qualifies rather than among the controls. */
+.scene-walls li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 22rem;
+  font-size: var(--text-sm);
+}
+
+.scene-walls p {
+  margin: 0;
+}
+
+.scene-picture {
+  flex: none;
+  width: 5.5rem;
+  height: 4.25rem;
+  object-fit: contain;
+}
+
+/* A fact whose value is a control: set in the facts' type, with the select's own
+   border, so it reads as the value and as something to press. Watches and General
+   draw theirs with it. */
+.fact-picker {
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-strong);
+  min-height: var(--control-h-compact);
+  max-width: 100%;
+}
+
+/* In *Edit…*: which Player shows the wall. */
 .wall-client {
   margin: 0 0 var(--space-3);
-}
-
-/* The note about taking down, once under several cards: one step clear of
-   them and no wider than a card, so it reads as a caption to the cards rather
-   than a banner touching the last one. */
-.walls-note {
-  margin-top: var(--space-4);
-  max-width: 48rem;
 }
 
 /* Why *Show it there* cannot work yet, under the row it disables, and the line
@@ -143,110 +743,107 @@ section.scene {
   text-align: right;
 }
 
-/* -- Walls: the card that leads with the work on the wall --------------------
+/* -- a phone ------------------------------------------------------------------------
 
-   The work a wall's heartbeat names, large: the one thing on this card a
-   person in the room is looking at. Its own aspect, never cropped, inside a
-   height bound so a portrait work does not push the controls off a laptop
-   screen. */
+   The label goes under the frame, and both with the floor still fit the window over
+   the bar of rooms. */
+@media (max-width: 52rem) {
+  #view:has(> :is(.walls-line, .walls-none)) {
+    --name-shows: 4rem;
+    --room-tall: clamp(24rem, 100svh - var(--masthead) - var(--walls-line) - var(--front-bar) - var(--name-shows), 48rem);
+  }
 
-.wall-now {
-  margin: 0 0 var(--space-4);
-}
+  /* How many there are is what the names beside it show. */
+  .walls-line .page-facts {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 
-.wall-now-when {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
+  .walls-jump a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-h);
+    padding: 0;
+  }
 
-.wall-now-picture {
-  background: var(--surface-2);
-  border-radius: var(--radius-sm);
-  display: flex;
-  justify-content: center;
-  max-width: 48rem;
-}
+  section.wall {
+    grid-template-columns: minmax(0, 1fr);
+  }
 
-.wall-now-picture img {
-  display: block;
-  max-width: 100%;
-  max-height: 32rem;
-  height: auto;
-  object-fit: contain;
-}
+  section.wall > .wall-next {
+    grid-area: 4 / 1;
+  }
 
-.wall-now-label {
-  margin-top: var(--space-3);
-}
+  /* No taller than what hangs on it, so a landscape screen leaves room for the
+     wall's own words, and never so tall that they push the floor off. */
+  .wall-now {
+    --edge: 5px;
+    --air: 1.25rem;
+    --floor: 2.5rem;
+    /* A label with a two-line title. */
+    --words: 11.5rem;
+    --frame-tall: calc(var(--room-tall) - var(--floor) - 2 * var(--air) - 2 * var(--edge) - var(--words));
+    min-height: 0;
+  }
 
-.wall-now-title {
-  margin: 0;
-  font-size: var(--text-xl);
-}
+  .wall-hung {
+    grid-template: "frame" auto "says" auto "label" auto / minmax(0, 1fr);
+    gap: var(--space-3);
+  }
 
-.wall-now-artist,
-.wall-now-facts {
-  margin: var(--space-1) 0 0;
-}
+  /* As tall as its words need, which on a narrow page is more than a screen's
+     shape allows. */
+  .wall-pencilled {
+    aspect-ratio: auto;
+    width: 100%;
+    min-height: 14rem;
+  }
 
-/* The work a wall showed last, under the state that says why it is not on
-   now: drawn as the work on the wall is, a little below the state's words. */
-.wall-last {
-  margin: var(--space-3) 0 0;
-}
+  .walls-none .wall-pencilled {
+    min-height: calc(var(--room-tall) - var(--floor) - 2 * var(--air));
+  }
 
-/* The next three: small, in a row that wraps, each with its time. Smaller than
-   the lead on purpose: the lead is what the room is looking at. */
-.wall-next {
-  margin: 0 0 var(--space-4);
-}
+  .wall-frame {
+    justify-self: center;
+    width: min(var(--frame-tall) * var(--screen) + 2 * var(--edge), 100cqi);
+  }
 
-.wall-next-title {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  font-weight: normal;
-}
+  .wall-now-title {
+    -webkit-line-clamp: 2;
+  }
 
-.wall-next-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
+  /* Three acts on one line at 390px. */
+  .wall-acts {
+    gap: var(--space-2);
+  }
 
-.wall-next-list li {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  max-width: 10rem;
-}
+  .wall-next-list {
+    gap: var(--space-4);
+  }
 
-.wall-next-list img {
-  display: block;
-  width: 10rem;
-  height: 7.5rem;
-  object-fit: contain;
-  background: var(--surface-2);
-  border-radius: var(--radius-sm);
-}
+  /* A strip that slides, so a single work is in reach under any number of themes. */
+  .hang-themes .hang-choices {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 42%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+  }
 
-.wall-next-work {
-  display: flex;
-  flex-direction: column;
-  font-size: var(--text-sm);
-}
+  .hang-themes .hang-choices li {
+    scroll-snap-align: start;
+  }
 
-/* History goes to another page, so it is a link beside the acts, not one of
-   them. */
-.wall-history {
-  align-self: center;
-  font-size: var(--text-sm);
-}
+  .wall-next-list li {
+    flex: 1 1 0;
+    width: auto;
+  }
 
-.wall-said:empty {
-  display: none;
+  .wall-next-list img {
+    height: 5rem;
+  }
 }
