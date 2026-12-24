@@ -283,7 +283,7 @@ function showTheme(detail, listing, generation) {
 
   const hanging = el("button", { class: "action quiet", type: "button", text: "Hang on…", "aria-describedby": "show-title", "aria-haspopup": "dialog", onclick: () => hangSomewhere(hanging, theme) });
   const walk = el("button", { class: "action", type: "button", text: "Walk through", "aria-describedby": "show-title", onclick: () => through() });
-  const add = link({ view: "collection" }, { class: "action", text: "Add works" });
+  const add = link({ view: "collection" }, { class: "action", text: "Add works", "aria-describedby": "show-title" });
   const through = (index = null) => walkThrough({ theme, works, pictured, cover: cover || {}, whole, trigger: walk, hanging, index });
   const menu = el("span", { class: "show-more-acts" }, [moreActs(theme, [])]);
   const acts = el("div", { class: "show-acts" }, [

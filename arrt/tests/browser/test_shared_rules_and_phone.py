@@ -152,12 +152,12 @@ def an_artist_with_a_work(service):
     return artist, work
 
 
-def test_a_tiles_title_has_no_heading_margin_inside_a_panel(ui, service, an_artist_with_a_work):
-    """On a Topic's page as a list, whose held works are tiles in a panel."""
+def test_a_tiles_title_has_no_heading_margin_inside_a_section(ui, service, an_artist_with_a_work):
+    """On a Topic's page as a list, whose held works are tiles in a section with a heading of its own."""
     _artist, work = an_artist_with_a_work
     service.record_facet(artwork_id=work.id, kind="subject", value="winter", derivation="sourced", value_qid="Q1311")
     ui.open("#topic/Q1311?as=list")
-    title = ui.page.locator(f".panel li.card[data-artwork='{work.id}'] .card-title")
+    title = ui.page.locator(f".passage li.card[data-artwork='{work.id}'] .card-title")
     title.wait_for()
     margins = title.evaluate("(n) => { const s = getComputedStyle(n); return [s.marginTop, s.marginBottom, s.fontWeight]; }")
     assert margins == ["0px", "0px", "400"]
