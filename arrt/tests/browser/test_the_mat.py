@@ -168,22 +168,21 @@ def test_the_choices_open_where_the_picture_can_still_be_seen(ui, matted):
     assert bottom <= 900, "the choices are out of the window"
 
 
-def test_on_a_phone_the_choices_open_with_the_picture_still_in_sight(ui, matted):
-    """The colour is tried on the picture: a phone's column would put the whole label between
-    them, and the picture off the top of the window."""
+def test_on_a_phone_the_choices_open_with_the_picture_still_in_sight(ui, service, matted):
+    """The colour is tried on the picture. In a phone's one column a label worth reading
+    would come between them, and its acts are below the picture, off the top of the window."""
     ui.page.set_viewport_size({"width": 390, "height": 844})
-    open_control(ui, matted(1600, 1200))
+    work = matted(1200, 1600)
+    service.set_commentary(work.id, "Read from across the room, and long enough to be a label. " * 4)
+    open_control(ui, work)
     expect(option(ui, MAT_PRESETS[0].label)).to_be_visible()
 
-    def in_sight():
-        return ui.page.evaluate("""() => {
-            const box = (at) => document.querySelector(at).getBoundingClientRect();
-            const choices = [...document.querySelectorAll('.mat-option')].map((one) => one.getBoundingClientRect().bottom);
-            return [box('.work-room > .picture').top >= -1, Math.max(...choices) <= innerHeight];
-        }""")
-
-    ui.page.wait_for_function("() => document.querySelector('.work-room > .picture').getBoundingClientRect().top >= -1")
-    assert in_sight() == [True, True]
+    # Scrolled to once they have been read, so waited for.
+    ui.page.wait_for_function("""() => {
+        const box = (one) => one.getBoundingClientRect();
+        const choices = [...document.querySelectorAll('.mat-option')].map((one) => box(one).bottom);
+        return box(document.querySelector('.work-room > .picture')).top >= -1 && Math.max(...choices) < innerHeight;
+    }""")
 
 
 @pytest.mark.parametrize("close", ["Close", "Escape"])
