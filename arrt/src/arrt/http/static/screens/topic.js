@@ -257,7 +257,7 @@ function opening(page) {
         if (again) credit(again, (again.held_artwork_ids || [])[0] || again.qid);
         return;
       }
-      const theirs = works.works.find((work) => work.image);
+      const theirs = works.works.find((work) => work.image && !work.image_doubted);
       if (theirs) stand(theirs);
       else if (works.complete) place.querySelector(".topic-waiting").textContent = "No picture of it was found.";
     },

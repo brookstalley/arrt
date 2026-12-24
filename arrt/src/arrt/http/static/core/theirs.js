@@ -23,7 +23,7 @@ const held = (work) => (work.held_artwork_ids || []).length > 0;
  * holds one, and otherwise Commons'. */
 function pictured(work) {
   if (!held(work)) return work;
-  return { ...work, artwork_id: work.pictured_artwork_id || work.held_artwork_ids[0], image: { available: Boolean(work.pictured_artwork_id), note: null } };
+  return { ...work, artwork_id: work.pictured_artwork_id || work.held_artwork_ids[0], image: { available: Boolean(work.pictured_artwork_id), note: null }, image_doubted: false };
 }
 
 /* Where a work stands with you, in words, or null when nothing has happened to it. */

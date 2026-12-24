@@ -724,6 +724,22 @@ class TestATopicAsPictures:
         expect(ui.page.locator("#view .topic-count")).to_have_text("You have nothing of it yet.")
         expect(ui.page.locator(HELD)).to_have_count(0)
 
+    def test_it_never_opens_on_a_picture_that_may_not_be_of_the_work(self, ui, registry, pictures_load):
+        street, other = "https://commons.wikimedia.org/wiki/Special:FilePath/Street.jpg", CommonsFile(COMMONS)
+        registry.topic_works_of[IMPRESSIONISM] = [
+            RegistryTopicWork(
+                qid=ItemId("Q175036"), title=RegistryText("Guernica"), sitelinks=79, image=CommonsFile(street), image_doubted=True
+            ),
+            RegistryTopicWork(qid=ItemId("Q3"), title=RegistryText("Impression, Sunrise"), sitelinks=60, image=other),
+        ]
+        ui.open(f"#topic/{IMPRESSIONISM}")
+        ui.page.wait_for_selector(f"{WORKS} .hang")
+
+        expect(ui.page.locator("#view .topic-room .picture img")).to_have_attribute("src", re.compile("^" + re.escape(COMMONS)))
+        expect(ui.page.locator(f"{WORKS} .hang li", has_text="Guernica")).to_contain_text(
+            "This may not be a picture of the work itself.", use_inner_text=True
+        )
+
     def test_the_worlds_picture_sets_the_room_it_opens_in(self, ui, registry, small_pictures, pictures_load):
         registry.works[HUNTERS] = RegistryWork(
             qid=ItemId(HUNTERS), title=RegistryText("The Hunters in the Snow"), sitelinks=39, image=CommonsFile(COMMONS)

@@ -346,7 +346,7 @@ function thumbnail(artworkId) {
 }
 
 function firstPictured(works) {
-  return sized((works || []).find((work) => work.image)?.image);
+  return sized((works || []).find((work) => work.image && !work.image_doubted)?.image);
 }
 
 /* Where a card's picture comes from: a work's own; an artist's as Collection ›
