@@ -270,12 +270,13 @@ def test_a_work_with_no_picture_is_not_offered_as_the_cover(ui, winter):
 
 
 def test_works_are_added_from_where_the_works_are(ui, winter):
-    """The owner chose the way to Works over a picker here (2026-10-29): its filters and *Add to theme…* are there."""
+    """The owner chose the way to Works over a picker here (2026-10-29): what narrows them and *Add to
+    theme…* are there. Works opens knowing which theme it was asked for (`test_one_selection_model.py`)."""
     open_arrange(ui, winter.id)
 
     ui.page.locator("#view .arrange").get_by_role("link", name="Add works", exact=True).click()
 
-    expect(ui.page).to_have_url(re.compile(r"#collection$"))
+    expect(ui.page).to_have_url(re.compile(rf"#collection\?add_to={re.escape(winter.id)}$"))
 
 
 # -- what is said of a work ------------------------------------------------------

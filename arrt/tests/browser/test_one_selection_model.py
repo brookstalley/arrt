@@ -392,6 +392,34 @@ def test_no_tick_is_a_tab_stop_outside_select_mode(ui, a_list):
     assert "input:checkbox" in tab_stops(ui)
 
 
+def test_add_works_on_a_theme_arrives_ready_to_choose_for_it(ui, services, seeded_service):
+    """A person sent here from a theme is picking works for that theme, and nothing else would say
+    so: the page opens selecting, names it, and *Add to theme…* opens on it and not on the first."""
+    works = [entry.artwork for entry in seeded_service.list_artworks().entries]
+    services.display.add_theme(name="Autumn")
+    winter = services.display.add_theme(name="Winter")
+    ui.open(f"#theme/{winter.id}")
+    ui.page.locator("#view .show-acts").get_by_role("link", name="Add works", exact=True).click()
+
+    note = ui.page.locator("#view .add-to-theme-note")
+    expect(note).to_contain_text("Choosing works for Winter. Tick them and press Add to theme.", use_inner_text=True)
+    expect(note).to_be_focused()
+    # The one way of seeing them with nothing to tick is not offered meanwhile.
+    expect(ui.page.locator("#view nav.views a")).to_have_text(["Hung", "By year", "By colour", "List"], use_inner_text=True)
+    ui.page.check(f"li[data-artwork='{works[0].id}'] input.tile-select")
+    ui.page.click("button.selection-add")
+    expect(ui.page.locator("#add-to-theme")).to_have_value(winter.id)
+    ui.page.click("dialog button.add-confirm")
+    expect(ui.page.locator(".selection-status")).to_have_text("Added 1 work to Winter.", use_inner_text=True)
+    assert services.display.theme_work_ids(winter.id) == [works[0].id]
+
+    # Still choosing, until it is stopped or left.
+    expect(note).to_be_visible()
+    ui.page.click("button.select-toggle")
+    expect(note).to_have_count(0)
+    expect(ui.page).to_have_url(re.compile(r"#collection$"))
+
+
 def test_a_theme_is_made_from_a_selection_without_leaving_artworks(ui, services, seeded_service):
     """S7: select works, make a theme of them, and stay where you are."""
     works = [entry.artwork for entry in seeded_service.list_artworks().entries]

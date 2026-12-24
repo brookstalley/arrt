@@ -557,7 +557,7 @@ export function arrange({ theme, detail, themes, generation, leave }) {
 
   // Adding is done where the works are, with their pictures and what narrows them beside
   // them (the owner's ruling of 2026-10-29, `ia-proposal.md`).
-  const add = link({ view: "collection" }, { class: "action quiet", text: "Add works" });
+  const add = link({ view: "collection", params: { add_to: theme.theme_id } }, { class: "action quiet", text: "Add works" });
 
   // Left by the browser's Back, which asks nothing of a field: what is in it is saved. On
   // `popstate`, which comes before the `hashchange` the next page is drawn on.

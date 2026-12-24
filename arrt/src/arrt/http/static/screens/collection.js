@@ -54,10 +54,14 @@ const VIEWS = [
   { key: "list", label: "List", selects: true },
 ];
 
+/* The views on offer: all of them, and only the ones a work can be ticked in while works
+ * are being chosen for somewhere. */
+const offered = (params) => VIEWS.filter((view) => view.selects || !(params[HANG_ON] || params[ADD_TO]));
+
 /* The view the address names, or Hung. An older address calls the list a density. */
 function viewOf(params) {
   const key = params.view || (params.density === "table" ? "list" : "hung");
-  return VIEWS.find((view) => view.key === key) || VIEWS[0];
+  return offered(params).find((view) => view.key === key) || VIEWS[0];
 }
 
 /* The same works another way: the narrowing and the order stay. */
@@ -66,7 +70,7 @@ function viewLinks(current) {
   return el(
     "nav",
     { class: "views", "aria-label": "Ways to see your works" },
-    VIEWS.map((view) =>
+    offered(state.params).map((view) =>
       link(
         { view: "collection", params: view === VIEWS[0] ? kept : { ...kept, view: view.key } },
         { class: "view-link", "aria-current": view === current ? "true" : null, "data-focus-key": `view:${view.key}`, text: view.label },
@@ -90,7 +94,7 @@ const SORTS = [
  * version or typed, is the usual order rather than an error in place of the page. */
 const sortIn = (params) => (SORTS.some((sort) => sort.value === params.sort) ? params.sort : null);
 
-/* -- choosing works for one wall --------------------------------------------------- */
+/* -- choosing works for one wall, or for one theme ----------------------------------- */
 
 /* *Choose works* on a wall's card (`screens/walls.js`) opens this page as
  * `#collection?hang_on=<wall id>`: selecting, for that wall, until the works are hung
@@ -101,6 +105,10 @@ const sortIn = (params) => (SORTS.some((sort) => sort.value === params.sort) ? p
  * the address drops it. A flag kept in a module would outlive the page that said it,
  * and hang a later selection on a wall nobody named. */
 const HANG_ON = "hang_on";
+
+/* *Add works* on a theme's page opens this one as `#collection?add_to=<theme id>`, the
+ * same way: selecting, that theme the first *Add to theme…* offers. */
+const ADD_TO = "add_to";
 
 /* `{ wall }` when the wall is there, `{ gone: true }` when the address names one that
  * is not, `{}` without one. */
@@ -117,6 +125,13 @@ function forWallNote(wall) {
   return el("p", { class: "note hang-for-wall", tabindex: "-1", "data-arrive": true }, [
     el("span", { text: `Choosing works to hang on ${wall.name}. Tick them and press Hang; until then ${wall.name} stays as it is. ` }),
     leaveFor(wall),
+  ]);
+}
+
+function forThemeNote(theme) {
+  return el("p", { class: "note add-to-theme-note", tabindex: "-1", "data-arrive": true }, [
+    el("span", { text: `Choosing works for ${theme.name}. Tick them and press Add to theme. ` }),
+    link({ view: "theme", id: theme.theme_id }, { class: "action quiet", text: `Back to ${theme.name}` }),
   ]);
 }
 
@@ -523,6 +538,7 @@ async function draw(generation, standing) {
   const narrowed = isNarrowed(narrowing, theme);
   const works = [...page.works];
   let total = page.total;
+  const forTheme = page.themes.find((option) => option.theme_id === state.params[ADD_TO]) || null;
 
   /* -- what the page is made of ------------------------------------------------------ */
 
@@ -541,7 +557,7 @@ async function draw(generation, standing) {
     },
   });
   const notes = [
-    forWall.wall ? forWallNote(forWall.wall) : forWall.gone ? wallGoneNote() : null,
+    forWall.wall ? forWallNote(forWall.wall) : forWall.gone ? wallGoneNote() : forTheme ? forThemeNote(forTheme) : null,
     narrowing === asked ? null : staleThemeNote(),
   ];
 
@@ -574,7 +590,8 @@ async function draw(generation, standing) {
     ? null
     : selectionMode({
         held: {
-          themes: page.themes.map((option) => ({ theme_id: option.theme_id, name: option.name })),
+          // The first is the one *Add to theme…* opens on.
+          themes: [...page.themes].sort((a, b) => (b === forTheme) - (a === forTheme)).map(({ theme_id, name }) => ({ theme_id, name })),
           shownTheme: theme,
           hang: true,
           hangOn: forWall.wall || null,
@@ -595,9 +612,9 @@ async function draw(generation, standing) {
         },
         onToggle(selecting) {
           layout.classList.toggle("selecting", selecting);
-          // *Stop selecting* while choosing for a wall ends the choosing too: the note would
-          // go on naming a wall no selection is for.
-          if (!selecting && forWall.wall) goWithParams({ [HANG_ON]: "" });
+          // *Stop selecting* while choosing for a wall or a theme ends the choosing too: the
+          // note would go on naming one no selection is for.
+          if (!selecting && (forWall.wall || forTheme)) goWithParams({ [HANG_ON]: "", [ADD_TO]: "" });
         },
       });
 
@@ -744,7 +761,7 @@ async function draw(generation, standing) {
   if (wall) wall.hang(entry().along || 0);
   else for (const one of main.querySelectorAll(".hang")) hangNow(one);
   if (!standing) returnTo(drawn.node);
-  if (selection && forWall.wall) selection.start();
+  if (selection && (forWall.wall || forTheme)) selection.start();
   if (standing) {
     say(facts);
     backToTheTop(controls);
