@@ -1,4 +1,4 @@
-/* Activity — Queue, New arrivals, History and Wanted.
+/* Activity — Queue, History and Wanted.
  *
  * Radarr's Activity section (`information-architecture.md` § The *arr layout):
  * Queue is the work in flight and History what has happened. Queue lists the
@@ -75,47 +75,6 @@ function truncation(runs, which) {
       `${which} among the ${number(runs.count)} most recent of ${number(runs.total)} Gets. ` +
       "Older ones are still here and still open at their own address; this list does not page.",
   });
-}
-
-/* *New arrivals*: every Get holding works that found an image and wait for a
- * verdict, newest first, each opening Review. The one queue under Activity that
- * needs the curator rather than the machine. */
-export async function viewToReview(generation) {
-  const runs = await api("/api/runs?awaiting=true");
-  const panels = [el("h1", { text: "New arrivals" })];
-  if (!runs.runs.length) {
-    panels.push(
-      emptyState("Nothing waits for you.", "When a Get finds images, its works wait here until you accept or reject them."),
-    );
-  } else {
-    panels.push(
-      el("div", { class: "panel" }, [
-        el("h2", { text: `${counted(runs.awaiting_works, "work")} to review` }),
-        table(
-          "Every Get with works waiting for your verdict, newest first.",
-          ["Asked for", "Kind", "Waiting", "Started", "Open"],
-          runs.runs.map((run) => [
-            askedFor(run),
-            runKind(run),
-            String(runs.awaiting[run.run_id] || 0),
-            el("time", stamp(run.started_at)),
-            // A Get of chosen works is reviewed on its own page; every other Get on Review.
-            link(
-              { view: run.kind === "get" ? "get" : "review", id: run.run_id },
-              {
-                class: "action quiet row-link",
-                text: "Review",
-                "aria-label": `Review the ${runKind(run)}: ${askedFor(run)}`,
-              },
-            ),
-          ]),
-          { stacked: true },
-        ),
-      ]),
-    );
-  }
-  panels.push(truncation(runs, "Checked"));
-  render(generation, ...panels);
 }
 
 /* The images being fetched: Radarr's Queue holds downloads, and this is ours.
