@@ -47,6 +47,7 @@ import httpx
 from arrt import clock as ambient
 from arrt.library.forms import PICTURE_CLASSES, TELLING, WorkForm, form_of
 from arrt.library.movements import Made, of_a_work, parts_of
+from arrt.library.naming import best_known_first
 from arrt.library.registry import (
     PICTURES_WANTED,
     QID,
@@ -159,7 +160,33 @@ _ARTWORK_CLASSES: Final[tuple[str, ...]] = (
     "Q55439",
 )
 
-#: How many search hits are read before ranking by renown. The query service
+#: The classes a *search* asks for besides: the kinds of picture Arrt knows by name
+#: (`library/forms.py`), and fresco painting, wall painting, altarpiece, polyptych,
+#: diptych, statue, group of sculptures, installation, relief and equestrian statue.
+#: An index reads what an item is called an instance of and nothing above it, so
+#: *The Creation of Adam*, which is a fresco and nothing else, was in no search at
+#: all while its parodies, paintings, were. All 42 at once take the index half a
+#: second, as the ten did (2026-12-24, `wikidata-findings.md` § Searching for works).
+_SEARCHED_CLASSES: Final[tuple[str, ...]] = tuple(
+    dict.fromkeys(
+        (
+            *_ARTWORK_CLASSES,
+            *PICTURE_CLASSES,
+            "Q134194",
+            "Q99516640",
+            "Q15711026",
+            "Q1278452",
+            "Q475476",
+            "Q179700",
+            "Q2334148",
+            "Q20437094",
+            "Q245117",
+            "Q659396",
+        )
+    )
+)
+
+#: How many search hits are read before they are ranked. The query service
 #: otherwise pages through every hit, which took 44 s for `david`.
 _SEARCHED: Final[int] = 50
 
@@ -570,8 +597,8 @@ class WikidataRegistry:
         if not plain:
             return []
         text = " ".join(plain) + ("*" if prefix else "")
-        classes = "|".join(f"P31={qid}" for qid in _ARTWORK_CLASSES)
-        rows = self._select(f"""SELECT ?item ?itemLabel ?links {_IMAGES}
+        classes = "|".join(f"P31={qid}" for qid in _SEARCHED_CLASSES)
+        rows = self._select(f"""SELECT ?item ?itemLabel ?links {_INCEPTIONS} {_IMAGES} {_LIVES}
                    (SAMPLE(?maker) AS ?creator) (SAMPLE(?makerLabel) AS ?creatorLabel) WHERE {{
               SERVICE wikibase:mwapi {{
                 bd:serviceParam wikibase:endpoint "www.wikidata.org"; wikibase:api "Search";
@@ -580,15 +607,32 @@ class WikidataRegistry:
                 ?item wikibase:apiOutputItem mwapi:title .
               }}
               ?item wikibase:sitelinks ?links .
+              OPTIONAL {{ ?item wdt:P571 ?inception }}
               OPTIONAL {{ ?item wdt:P18 ?image }}
               OPTIONAL {{ ?item wdt:P170 ?maker }}
+              {_makers_lived("?item")}
               SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABELS}" . ?item rdfs:label ?itemLabel . }}
               SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_NAMES}" . ?maker rdfs:label ?makerLabel . }}
-            }} GROUP BY ?item ?itemLabel ?links ORDER BY DESC(?links) ?itemLabel LIMIT {int(limit)}""")
-        titles = self._titles({_qid(row, "item"): _value(row, "itemLabel") for row in rows})
+            }} GROUP BY ?item ?itemLabel ?links ORDER BY DESC(?links) ?itemLabel""")
+        # Every hit read is ranked, and the list cut after: the service orders by renown
+        # alone, and cutting there could lose the one work the words are the name of. A
+        # word half typed names nothing yet, and the typeahead keeps that order.
+        ranked = (
+            [(row, False) for row in rows]
+            if prefix
+            else best_known_first(
+                " ".join(plain),
+                rows,
+                title=lambda row: _value(row, "itemLabel"),
+                maker=_maker_named,
+                known=lambda row: _integer(row, "links") or 0,
+            )
+        )[:limit]
+        titles = self._titles({_qid(row, "item"): _value(row, "itemLabel") for row, _named in ranked})
         found = []
-        for row in rows:
-            title = titles[_qid(row, "item")]
+        for row, named in ranked:
+            work = _qid(row, "item")
+            title = titles[work]
             # The maker's name comes from the label service, as every other name
             # here does: it prefers `en` to `mul`, where a label filter accepting
             # both handed SAMPLE whichever it met first ("Pieter Bruegel" one
@@ -596,11 +640,13 @@ class WikidataRegistry:
             maker = _optional_qid(row, "creator")
             found.append(
                 RegistryWorkMatch(
-                    qid=_qid(row, "item"),
+                    qid=work,
                     title=title,
                     sitelinks=_integer(row, "links") or 0,
+                    year=_earliest(_row_years(work, row)),
                     image=_picture_of(row, title),
                     creator=None if maker is None else RegistryCreator(qid=maker, name=RegistryText(_value(row, "creatorLabel"))),
+                    named=named,
                 )
             )
         return found
@@ -1265,6 +1311,13 @@ def _title(rows: Sequence[Mapping[str, Any]]) -> RegistryText:
     return next((RegistryText(called[language]) for language in languages if language in called), UNTITLED)
 
 
+def _maker_named(row: Mapping[str, Any]) -> str | None:
+    """The name of a search hit's maker, or None where it has none anybody can read."""
+    maker = _optional_qid(row, "creator")
+    name = None if maker is None else _value(row, "creatorLabel")
+    return None if name == maker else name
+
+
 def _topic_work(
     work: ItemId,
     row: Mapping[str, Any],
@@ -1482,7 +1535,7 @@ def _sorted_refs(found: Mapping[ItemId, set[RegistryTopicRef]]) -> dict[ItemId, 
     stood among the subjects of the Great Wave.
     """
     order = {kind: index for index, kind in enumerate(_KIND_ORDER)}
-    named = {item: [ref for ref in refs if ref.label != ref.qid] for item, refs in sorted(found.items())}
+    named = {item: [ref for ref in refs if not QID.match(ref.label)] for item, refs in sorted(found.items())}
     return {
         item: tuple(sorted(refs, key=lambda ref: (order[ref.kind], ref.label.casefold(), ref.qid)))
         for item, refs in named.items()

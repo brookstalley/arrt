@@ -1042,6 +1042,8 @@ def _registry_search(services: Services, arguments: Mapping[str, Any]) -> dict[s
             {
                 "qid": work.qid,
                 "title": work.title,
+                "year": work.year,
+                "named": work.named,
                 "sitelinks": work.sitelinks,
                 "image": work.image,
                 "creator": None if work.creator is None else _creator_fields(work.creator, found.held_artists),
@@ -2466,7 +2468,11 @@ def _search_held(services: Services, arguments: Mapping[str, Any]) -> dict[str, 
     cards = services.survey.survey_works([work.work_id for work in found.works])
     return ok(
         works=[
-            {"work": _card_fields(card), "matched": [{"kind": str(each.kind), "value": each.value} for each in work.matched]}
+            {
+                "work": _card_fields(card),
+                "matched": [{"kind": str(each.kind), "value": each.value} for each in work.matched],
+                "named": work.named,
+            }
             for card, work in zip(cards, found.works, strict=True)
         ],
         total=found.total,

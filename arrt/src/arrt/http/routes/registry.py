@@ -76,6 +76,8 @@ def search_registry(
             RegistryWorkFoundOut(
                 qid=w.qid,
                 title=w.title,
+                year=w.year,
+                named=w.named,
                 sitelinks=w.sitelinks,
                 image=w.image,
                 creator=(

@@ -160,7 +160,11 @@ def search_held(request: Request, q: Annotated[str, Query()], limit: Annotated[i
     cards = services.survey.survey_works([work.work_id for work in found.works])
     return HeldSearchOut(
         works=[
-            FoundWorkOut(work=work_out(card), matched=[MatchOut(kind=str(each.kind), value=each.value) for each in work.matched])
+            FoundWorkOut(
+                work=work_out(card),
+                matched=[MatchOut(kind=str(each.kind), value=each.value) for each in work.matched],
+                named=work.named,
+            )
             for card, work in zip(cards, found.works, strict=True)
         ],
         total=found.total,

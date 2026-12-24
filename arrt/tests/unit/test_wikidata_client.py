@@ -443,7 +443,57 @@ def test_a_work_search_asks_the_index_for_artworks_and_caps_its_paging():
 
     assert 'mwapi:srsearch "hunters snow haswbstatement:P31=Q3305213|' in asked[0]
     assert "wikibase:limit 50" in asked[0]
-    assert "LIMIT 5" in asked[0]
+
+
+@pytest.mark.parametrize("kind", ["Q22669139", "Q134194", "Q99516640", "Q15711026", "Q179700", "Q18219090"])
+def test_a_work_search_finds_a_fresco_an_altarpiece_a_statue_and_a_woodcut(kind):
+    """*The Creation of Adam* and *The School of Athens* are frescoes to Wikidata and nothing else."""
+    asked = []
+
+    _registry(lambda request: asked.append(_sent_query(request)) or _results()).works_matching(["adam"], prefix=False, limit=5)
+
+    assert f"|P31={kind}" in asked[0]
+
+
+def _found(qid, title, links, *, maker=None, year=None):
+    row = {"item": _uri(qid), "itemLabel": {"value": title}, "links": {"value": str(links)}}
+    if maker is not None:
+        row |= {"creator": _uri("Q5"), "creatorLabel": {"value": maker}}
+    if year is not None:
+        row["year"] = {"value": str(year)}
+    return row
+
+
+def test_a_work_search_puts_the_work_the_words_name_first_and_then_the_best_known():
+    """Ranked over every hit read, and cut after: the one meant may be the twentieth the service gives."""
+    rows = [
+        _found("Q1", "Sistine Chapel of Football", 9, maker="Santiago Barbeito"),
+        _found("Q2", "The Creation of Adam (from the Sistine Chapel Ceiling)", 5),
+        _found("Q3", "Creation of Adam", 2, maker="Carlo Cornara"),
+        _found("Q500242", "The Creation of Adam", 3, maker="Michelangelo"),
+    ]
+
+    found = _registry(lambda request: _results(*rows)).works_matching(["creation", "of", "adam"], prefix=False, limit=3)
+
+    assert [work.qid for work in found] == ["Q500242", "Q3", "Q1"]
+    assert [work.named for work in found] == [True, True, False]
+
+
+def test_a_word_half_typed_names_nothing_yet():
+    """`dav` is not *Dav*: the typeahead is asked at every letter, and goes by renown until a title is whole."""
+    rows = [_found("Q1", "David", 90), _found("Q2", "Dav", 0)]
+
+    found = _registry(lambda request: _results(*rows)).works_matching(["dav"], prefix=True, limit=5)
+
+    assert [work.qid for work in found] == ["Q1", "Q2"]
+
+
+def test_a_work_found_says_when_it_was_made():
+    found = _registry(lambda request: _results(_found("Q1", "The Kiss", 60, year=1908))).works_matching(
+        ["kiss"], prefix=False, limit=5
+    )
+
+    assert found[0].year == 1908
 
 
 def test_only_the_last_word_is_a_prefix_and_only_when_asked():
@@ -876,9 +926,10 @@ def test_no_question_that_reads_a_works_year_reduces_its_inceptions_to_the_earli
         qid=ItemId("Q7017"), label=RegistryText("16th century"), kinds=(TopicKind.PERIOD,), start=1501, end=1600
     )
     registry.topic_works(period, limit=5)
+    registry.works_matching(["adam"], prefix=False, limit=5)
 
     listing = [query for query in asked if "P571" in query]
-    assert len(listing) == 3, "the artist's two lists and a topic's works"
+    assert len(listing) == 4, "the artist's two lists, a topic's works and a search"
     for query in listing:
         assert not re.search(r"MIN\(\s*YEAR\(\s*\?inception", query)
         assert re.search(r"GROUP_CONCAT\(\s*DISTINCT\s+STR\(\s*YEAR\(\s*\?inception\s*\)\s*\)", query)
@@ -902,9 +953,10 @@ def test_every_question_that_reads_a_works_year_asks_for_its_makers_lives_known_
     )
     registry.topic_works(period, limit=5)
     registry.topics_of(["Q42"], [])
+    registry.works_matching(["adam"], prefix=False, limit=5)
 
     reading = [query for query in asked if "P571" in query]
-    assert len(reading) == 5, "the artist's two lists, the work, a topic's works and a work's century"
+    assert len(reading) == 6, "the artist's two lists, the work, a topic's works, a work's century and a search"
     for query in reading:
         for prop in ("P569", "P570"):
             assert f"wdt:P170/p:{prop}/psv:{prop}" in query

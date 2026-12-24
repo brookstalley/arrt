@@ -188,9 +188,12 @@ class RegistryWorkMatch:
     qid: ItemId
     title: RegistryText
     sitelinks: int
+    year: int | None = None
     image: CommonsFile | None = None
     #: Its first recorded creator, where it has one: what tells two *The Kiss*es apart.
     creator: RegistryCreator | None = None
+    #: Whether the words asked for are its name (`library/naming.py`), and not only in it.
+    named: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -386,7 +389,7 @@ class Registry(Protocol):
         ...
 
     def works_matching(self, words: Sequence[str], *, prefix: bool, limit: int) -> Sequence[RegistryWorkMatch]:
-        """Works of visual art whose text matches every word, the most renowned first.
+        """Works of visual art whose text matches every word: those the words name, then the rest, each by renown.
 
         `prefix` lets the last word be the start of one, as a curator mid-word
         types it. The words are plain words: the caller strips anything the

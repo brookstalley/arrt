@@ -327,8 +327,13 @@ class RegistryPersonFoundOut(BaseModel):
 
 
 class RegistryWorkFoundOut(BaseModel):
+    """A work a search found. The list's order is the one to show: those the words name, then the rest, each by renown."""
+
     qid: str
     title: str
+    year: int | None
+    #: Whether the words asked for are its title, or its title and its maker's name.
+    named: bool
     sitelinks: int
     #: A Commons file URL, and only ever one.
     image: str | None
@@ -3256,6 +3261,8 @@ class FoundWorkOut(BaseModel):
 
     work: WorkOut
     matched: list[MatchOut]
+    #: Whether the words asked for are its title, or its title and its artist's name.
+    named: bool
 
 
 class HeldSearchOut(BaseModel):

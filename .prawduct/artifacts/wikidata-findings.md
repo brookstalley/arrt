@@ -158,6 +158,26 @@ Q219423, watercolor painting Q18761202, work of art Q838948, triptych Q79218,
 panel painting Q55439. *fresco* and *tapestry* were dropped: their top search
 result was a surname and an album.
 
+**A search filters by more classes than a topic does** *(2026-12-24, the second
+walk)*. The index reads what an item is called an instance of and nothing above it,
+and *The Creation of Adam* (`Q500242`, 61 Wikipedias), *The School of Athens*
+(`Q186953`, 62) and *The Last Supper* (`Q128910`, 89) are frescoes or wall paintings to
+Wikidata and nothing else. So no search found them, and their parodies and copies,
+which are paintings, stood first. The order was already by renown: the one meant was
+not in the list to be ordered. A search now asks for the ten classes above, the
+twenty-two of `library/forms.py` that are not among them, and fresco painting, wall painting, altarpiece, polyptych,
+diptych, statue, group of sculptures, installation, relief and equestrian statue
+(`_SEARCHED_CLASSES`): the index answers all 42 in 0.4 to 0.6 s over eight searches,
+as it did ten. **Of the fifty hits read, the ones the words name come first**
+(`library/naming.py`: the title, or the title and its maker's name; and none where the
+words are somebody's name), then the rest, each half by how many Wikipedias have an
+article. Over twelve searches of half-remembered names on that day (*creation of adam*, *vermeer*,
+*the school of athens*, *the last supper*, *the kiss*, *sunflowers*, *guernica*, *starry
+night*, *whaam*, *david*, *nighthawks*, *water lilies monet*) the first was the one
+everybody means in every one, in 0.3 to 3.2 s and once 8.3 s. No request was added; the year of
+each work is read in the same question. **A topic's lists keep the ten classes**, so
+a movement's best known works still hold no fresco.
+
 **The index answers in 0.3 s; the time was the query service paging.** Asked
 directly, the search index answered `david` in 0.32 s. Inside SPARQL, `mwapi`
 follows the search's continuation through every page unless told
