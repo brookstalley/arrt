@@ -375,12 +375,15 @@ a {
 #view h1 + *,
 #view h1 + :empty + *,
 #view h1 + * > :first-child,
-#view h1 + * > :empty:first-child + * {
+#view h1 + * > :empty:first-child + *,
+#view .page-head + * > :first-child,
+#view .page-head + * > :empty:first-child + * {
   margin-top: 0;
 }
 
 #view h1 + :is(.empty, .panel, .note),
-#view h1 + :empty + :is(.empty, .panel, .note) {
+#view h1 + :empty + :is(.empty, .panel, .note),
+#view .page-head + :is(.empty, .panel, .note) {
   padding-top: 0;
   border-top: none;
 }
@@ -1492,18 +1495,6 @@ details.fold[open] > summary {
   padding: var(--space-2) 0;
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
-}
-
-/* Discover › Topics: each kind in columns, by name, each count beside its name.
-   The column width decides how many fit, so a phone gets one. A topic never
-   breaks across two columns. */
-.topic-columns {
-  columns: 14rem;
-  column-gap: var(--space-6);
-}
-
-.topic-columns li {
-  break-inside: avoid;
 }
 
 /* -- tables ---------------------------------------------------------------- */

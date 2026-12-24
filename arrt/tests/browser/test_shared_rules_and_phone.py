@@ -43,11 +43,14 @@ PHONE = {"width": 390, "height": 844}
 #: half-leading sits inside the gap (`HALF_LEADING`).
 GAP_UNDER_THE_NAME = """() => {
   const h1 = document.querySelector('#view h1');
-  let next = h1.nextElementSibling;
+  // A page's name may stand in a line of its own with a search or an act at its end,
+  // and the gap is then the line's.
+  const name = h1.closest('.page-head') || h1;
+  let next = name.nextElementSibling;
   // Passed over: anything not drawn, and a live region hidden to the eye (1px).
   while (next && (next.hidden || next.getBoundingClientRect().height <= 1)) next = next.nextElementSibling;
   if (!next) return null;
-  const below = h1.getBoundingClientRect().bottom;
+  const below = name.getBoundingClientRect().bottom;
   if (parseFloat(getComputedStyle(next).borderTopWidth) > 0) return Math.round(next.getBoundingClientRect().top - below);
   const tops = [];
   const walker = document.createTreeWalker(next, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
@@ -81,7 +84,9 @@ def test_a_pages_name_has_one_gap_to_what_follows_it(ui, route):
     ui.open(f"#{route.key}")
     ui.page.wait_for_selector("#view h1")
     ui.page.wait_for_load_state("networkidle")
-    expected = ui.page.locator("#view h1").evaluate("(h1) => Math.round(parseFloat(getComputedStyle(h1).marginBottom))")
+    expected = ui.page.locator("#view h1").evaluate(
+        "(h1) => Math.round(parseFloat(getComputedStyle(h1.closest('.page-head') || h1).marginBottom))"
+    )
     gap = ui.page.evaluate(GAP_UNDER_THE_NAME)
     assert expected <= gap <= expected + HALF_LEADING, f"{gap}px under the page's name"
 
