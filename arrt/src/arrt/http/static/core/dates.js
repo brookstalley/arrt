@@ -94,6 +94,12 @@ export function day(value, now = Date.now()) {
   return at.toLocaleDateString(undefined, { day: "numeric", month: "long", ...(thisYear ? {} : { year: "numeric" }) });
 }
 
+/* When something began, for "since …": the hour of one that began today, "14:20",
+ * and the day of one that began before it, "20 December". */
+export function sinceWhen(iso, now = Date.now()) {
+  return day(iso, now) === day(new Date(now).toISOString(), now) ? clockTime(iso) : day(iso, now);
+}
+
 /* A calendar date with the day of the week it falls on, "Thursday, December 24": the
  * date at the head of a day's page. */
 export function weekday(date) {

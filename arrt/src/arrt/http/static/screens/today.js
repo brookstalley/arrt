@@ -17,7 +17,7 @@
 
 import { api } from "../core/api.js";
 import { counted } from "../core/counting.js";
-import { clockTime, day, weekday } from "../core/dates.js";
+import { sinceWhen, weekday } from "../core/dates.js";
 import { hang } from "../core/hang.js";
 import { anniversaryHeadline, opened, threadHeadline } from "../core/headlines.js";
 import { keepControl } from "../core/keeping.js";
@@ -104,17 +104,12 @@ function onTheWall(wall, work) {
     ({ walls }) => {
       const now = walls.find((each) => each.wall_id === wall.wall_id);
       const shown = now && now.last_shown;
-      if (shown && shown.work_id === work.artwork_id && !shown.ended) since.textContent = `, since ${upSince(shown.started_at)}`;
+      if (shown && shown.work_id === work.artwork_id && !shown.ended) since.textContent = `, since ${sinceWhen(shown.started_at)}`;
     },
     // The line is true without it.
     () => {},
   );
   return el("span", { class: "today-because today-on-wall" }, ["On ", wallLink(wall.wall_id, wall.name), " now", since, "."]);
-}
-
-/* The hour, for one that went up today; the day, for one that has been there longer. */
-function upSince(instant) {
-  return day(instant) === day(new Date().toISOString()) ? clockTime(instant) : day(instant);
 }
 
 /* -- some that share something ------------------------------------------------------ */
