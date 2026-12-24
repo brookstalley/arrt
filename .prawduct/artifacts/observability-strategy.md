@@ -410,6 +410,20 @@ between planes.
 > its absence over a day, or after an acceptance, is the signal that the worker
 > died.
 
+> **Today's finds' events, added 2026-12-23** (`library/services/finds.py`,
+> `build-plan-art-first.md` Chunk 03). A daily job gathers the works not held that
+> the first page offers. Its failure mode is that page saying *gathering* for
+> ever, or showing the last thing it had.
+>
+> | Event | Level | Says |
+> |---|---|---|
+> | `finds.off` | INFO | logged **once, at start**, when `WIKIDATA_USER_AGENT` is unset: the job is not started |
+> | `finds.gathered` | INFO | a pass finished: the days gathered with how many works each holds, and why there was nothing, when there was not. Logged on every pass, including one with nothing to do |
+> | `finds.unavailable` | WARNING | Wikidata could not be asked for some of a day's works; what the rest gave is used, and a day left short is gathered again within the hour |
+> | `finds.error` | ERROR | a whole pass raised, with its traceback; the loop continues |
+> | `finds.wedged` | WARNING | shutdown asked the job to stop and it did not within five seconds |
+> | `beyond.failed`, `beyond-facts.failed` | WARNING | one question of *Beyond* a work failed; the page shows the rest |
+
 > **The kept answers file's events, added 2026-10-02** (`persistence/kept.py`).
 > The file is disposable and every way it fails is a miss, so a page never
 > shows the fault: it only asks its foreign source again, and is slow. The
