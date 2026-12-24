@@ -22,16 +22,13 @@ pytest.importorskip(
 from arrt_contract import root
 from hang_sheet import choice, hang, hang_button, open_sheet
 from playwright.sync_api import expect
+from wall_page import LANDSCAPE, PORTRAIT, open_walls, report, section
 
 from arrt import clock as ambient
 from arrt.persistence.discovery_records import InitiatedBy
-from arrt.persistence.records import MatMethod, RenditionKind
 
 WIDE = (1440, 900)
 PHONE = (390, 844)
-
-LANDSCAPE = (3840, 2160)
-PORTRAIT = (2160, 3840)
 
 #: The mats a Player that does not know its screen's density draws, which is what
 #: the page can know: no report carries a density.
@@ -43,71 +40,10 @@ LAYOUTS = [
 
 
 @pytest.fixture
-def shown(work_with_an_image, service, settings, decodable_jpeg):
-    """A work a wall can show: its image on disk, a mat colour, and a presentation master."""
-
-    def _work(title, *, width=1600, height=1200):
-        work = work_with_an_image(title=title, width=width, height=height)
-        service.record_mat_color(artwork_id=work.id, hex_rgb="#27285b", method=MatMethod.VISION_MODEL)
-        presented = f"presentation/{work.id}.jpg"
-        decodable_jpeg(settings.art_root / presented, width=400, height=300)
-        service.record_rendition(
-            artwork_id=work.id, kind=RenditionKind.PRESENTATION_MASTER, target_width=7680, target_height=7680, path=presented
-        )
-        return work
-
-    return _work
-
-
-@pytest.fixture
-def a_theme_of(services):
-    def _theme(name, *works):
-        theme = services.display.add_theme(name=name)
-        for work in works:
-            services.display.add_to_theme(theme_id=theme.id, artwork_id=work.id)
-        return theme
-
-    return _theme
-
-
-@pytest.fixture
 def the_wall(services, a_player_shows):
     wall = services.display.survey_walls()[0].wall
     a_player_shows(wall.id)
     return services.display.get_wall(wall.id)
-
-
-def report(services, wall, state, work=None, *, screen=LANDSCAPE, since=timedelta(minutes=5)):
-    """The wall's Player saying what its screen is doing, and how big that screen is."""
-    now = ambient.now()
-    services.display.record_heartbeat(
-        wall.id,
-        {
-            "reported_at": now.isoformat(timespec="seconds"),
-            "current_work_id": work.id if work else None,
-            "schema": {"major": 1, "minor": 3},
-            "display_state": {
-                "state": state,
-                "work_id": work.id if work else None,
-                "since": (now - since).isoformat(timespec="seconds"),
-            },
-            "capabilities": {
-                "screen": {"width_px": screen[0], "height_px": screen[1]},
-                "backend": "framebuffer",
-                "label_modes": ["none"],
-                "manifest_majors": [2, 1],
-            },
-        },
-    )
-
-
-def section(ui, name):
-    return ui.page.locator("section.wall", has=ui.page.get_by_role("heading", name=name, exact=True))
-
-
-def open_walls(ui):
-    ui.open("#walls")
-    ui.page.locator("section.wall .wall-controls").first.wait_for()
 
 
 def box(locator):
