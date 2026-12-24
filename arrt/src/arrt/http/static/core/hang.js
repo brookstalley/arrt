@@ -32,8 +32,11 @@ import { lineOf, rowsOf } from "./rows.js";
 const HEIGHT = 17;
 
 /* The narrowest a tile gets, in rem: room for a caption. A picture narrower than
- * that at its row's height hangs in the middle of its tile, on its mat. */
+ * that at its row's height hangs in the middle of its tile, on its mat. One whose
+ * caption has a longer word gets the room for it, up to `WIDEST_WORD`, past which the
+ * word is broken: a name cut in two is read twice, and a tile of mat is not a picture. */
 const NARROWEST = 5.5;
+const WIDEST_WORD = 9;
 
 /* No row asks for more height than this share of the width, so a phone shows two
  * or three to a row where a desk shows five. */
@@ -183,16 +186,66 @@ function lay(node, from = null) {
       return;
     }
     const height = Math.min(own.height * rem, width * SHARE);
-    const shapes = own.tiles.map((tile) => Math.max(tile.shape || ASSUMED, (NARROWEST * rem) / height));
+    const needs = own.tiles.map((tile) => Math.min(Math.max(NARROWEST * rem, longestWord(tile)), WIDEST_WORD * rem));
+    const shapes = own.tiles.map((tile, at) => Math.max(tile.shape || ASSUMED, needs[at] / height));
     // The first row that can change: the one the change is in, or every row.
     const first = all ? 0 : Math.max(0, own.rows.findLastIndex((row) => row.from <= from));
     const start = first ? own.rows[first].from : 0;
-    const rows = rowsOf(shapes.slice(start), width, { gap, height }).map((row) => ({ ...row, from: row.from + start, to: row.to + start }));
+    const broken = () => rowsOf(shapes.slice(start), width, { gap, height }).map((row) => ({ ...row, from: row.from + start, to: row.to + start }));
+    let rows = broken();
+    // A row that came out lower than was asked for has narrower tiles than was reckoned
+    // on: the ones short of room are given it, and the rows broken again.
+    for (let again = 0; again < 4 && rows.map((row) => widened(row, shapes, needs, width - gap * (row.to - row.from - 1))).some(Boolean); again += 1) {
+      rows = broken();
+    }
     own.rows = [...own.rows.slice(0, first), ...rows];
     for (const row of rows) {
       for (let at = row.from; at < row.to; at += 1) set(own.tiles[at], { width: shapes[at] * row.height, height: row.height });
     }
   });
+}
+
+/* Give the tiles of a row that are narrower than they need the shape that makes them as
+ * wide, the rest standing as low as that leaves them. Answers whether any was. */
+function widened(row, shapes, needs, room) {
+  const ats = Array.from({ length: row.to - row.from }, (_, at) => row.from + at);
+  const held = new Set();
+  let { height } = row;
+  for (;;) {
+    const short = ats.filter((at) => !held.has(at) && shapes[at] * height < needs[at] - 0.5);
+    if (!short.length) break;
+    for (const at of short) held.add(at);
+    const free = ats.filter((at) => !held.has(at)).reduce((sum, at) => sum + shapes[at], 0);
+    const left = room - [...held].reduce((sum, at) => sum + needs[at], 0);
+    // Every one of them held, or no room for the rest: the rows are broken shorter.
+    if (!free || left <= 0) break;
+    height = Math.min(height, left / free);
+  }
+  for (const at of held) shapes[at] = needs[at] / height;
+  return held.size > 0;
+}
+
+/* The widest word under a tile, in pixels, measured once in the face it is set in, and
+ * again when the page's own faces have come: until then it is set in the browser's. */
+const ruler = document.createElement("canvas").getContext("2d");
+let faces = 0;
+
+document.fonts.addEventListener("loadingdone", () => {
+  faces += 1;
+  for (const node of document.querySelectorAll("#view .hang")) if (hangs.has(node) && hangs.get(node).width) lay(node, 0);
+});
+
+function longestWord(tile) {
+  if (tile.faces !== faces) {
+    tile.faces = faces;
+    tile.word = 0;
+    for (const line of tile.item.querySelectorAll(".hang-title, .hang-byline, .hang-why")) {
+      ruler.font = getComputedStyle(line).font;
+      // Where a line may be broken: at a space, and after a hyphen or a dash.
+      for (const word of line.textContent.split(/\s+|(?<=[-–—])/)) tile.word = Math.max(tile.word, Math.ceil(ruler.measureText(word).width) + 2);
+    }
+  }
+  return tile.word;
 }
 
 /* Rounded down, so a row's rounding never adds up to one picture too many. */

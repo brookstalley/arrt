@@ -184,7 +184,8 @@ test.
   colour: there the glyph and the word carry a state alone.
 - **The hang** (`core/hang.js`). Pictures at their own shapes in rows that fill the wall
   exactly, never cropped to fit and never more than about a third taller than their
-  neighbours. The label is under each: title in italic, then maker and date, then why it is
+  neighbours. A tile is as wide as the longest word under it, up to 9rem, and a narrower
+  picture hangs whole on its mat in the middle *(2026-12-24)*. The label is under each: title in italic, then maker and date, then why it is
   here when Arrt chose it. The *line* hangs them apart on one centre line, for a few works
   that belong together. The order read, tabbed and drawn is one order.
 - **The label** (`core/label.js`). What a museum prints beside a work, in its order: maker,

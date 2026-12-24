@@ -78,6 +78,29 @@ def test_a_picture_is_not_cropped_to_fit_its_row(ui):
         assert shape == pytest.approx(own, rel=0.02)
 
 
+#: Words the caption is made of that stand on two lines, whatever else is on them.
+BROKEN_WORDS = """() => [...document.querySelectorAll('.hang-title')].flatMap((title) => {
+  const text = title.firstChild;
+  return [...text.data.matchAll(/[^ -]+/g)].filter((word) => {
+    const range = document.createRange();
+    range.setStart(text, word.index);
+    range.setEnd(text, word.index + word[0].length);
+    return new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size > 1;
+  }).map((word) => word[0]);
+})"""
+
+
+@pytest.mark.parametrize("width", [1440, 390, 320])
+def test_a_long_word_under_a_narrow_picture_is_not_cut_in_two(ui, width):
+    """The tile is given the word's width, and the picture hangs whole in the middle of it."""
+    ui.page.set_viewport_size({"width": width, "height": 900})
+    titles = ["Conversation in the Kitchen", "Kaleidoscope", "Improvisation"]
+    works = [a_pictured_work(f"n{at}", 600, 1800, title=titles[at % 3]) for at in range(9)]
+    hung(ui, works)
+
+    assert ui.page.evaluate(BROKEN_WORDS) == []
+
+
 def test_nothing_moves_when_the_pictures_arrive(ui):
     """Their shapes came with the works, so the wall is hung before a picture is here."""
     ui.page.set_viewport_size({"width": 1440, "height": 900})
