@@ -433,6 +433,11 @@ def test_every_reason_a_get_skips_an_item_has_words():
     assert _object_keys("SKIP_WORDS") == {str(reason) for reason in SkipReason}
 
 
+def test_every_reason_a_keep_starts_nothing_has_words():
+    """A Keep of one work that started nothing says why in its own sentence; one missing here would print nothing."""
+    assert _object_keys("NOT_STARTED_WORDS") == {str(reason) for reason in SkipReason}
+
+
 def test_no_screen_replaces_children_except_through_fill():
     """`replaceChildren` writes a null argument as the word "null".
 

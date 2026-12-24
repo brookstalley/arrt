@@ -82,6 +82,18 @@ export function clockTime(iso, timeZone = undefined) {
   return at.toLocaleTimeString(undefined, { timeStyle: "short", ...(timeZone ? { timeZone } : {}) });
 }
 
+/* A day without its time, "23 December" and with its year when that is not this
+ * one: for a sentence where the hour would be noise ("Last on a wall on …").
+ * Takes a calendar date ("2026-12-23"), which is that day wherever it is read,
+ * or an instant, which is the day it falls on in this browser's time zone. */
+export function day(value, now = Date.now()) {
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+  const at = date ? new Date(Number(date[1]), Number(date[2]) - 1, Number(date[3])) : new Date(value);
+  if (value === null || value === undefined || Number.isNaN(at.getTime())) return "an unknown day";
+  const thisYear = at.getFullYear() === new Date(now).getFullYear();
+  return at.toLocaleDateString(undefined, { day: "numeric", month: "long", ...(thisYear ? {} : { year: "numeric" }) });
+}
+
 /* The readable date and how long ago it was, together: "5 Oct 2026, 14:46
  * (3 days ago)". The one way a moment is written on a screen. */
 export function dated(iso, now = Date.now()) {
