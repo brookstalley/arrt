@@ -10,7 +10,7 @@
  * second beside something not yet yours ("You have work by Paul Klee"), so
  * `against` says which: "work", or "collection". */
 
-import { day } from "./dates.js";
+import { day, isToday } from "./dates.js";
 
 export const OFFERED_BECAUSE = {
   artist: (name) => `Also by ${name}`,
@@ -31,7 +31,7 @@ export const OFFERED_BECAUSE = {
   only_by: (name) => `Your only work by ${name}`,
   one_of: (count) => `One of ${count} you have by this artist`,
   taste: (name) => `You like ${name}`,
-  new: (date) => (day(date) === day(new Date()) ? "It came today" : `It came on ${day(date)}`),
+  new: (date) => (isToday(date) ? "It came today" : `It came on ${day(date)}`),
   never_hung: () => "It has never been on a wall",
   unseen: (date) => `Last on a wall on ${day(date)}`,
   chosen: () => "Chosen for today",

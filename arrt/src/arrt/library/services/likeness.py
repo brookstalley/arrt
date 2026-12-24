@@ -218,10 +218,11 @@ def pictured(
 
     `without` is why there is no `glance`, where there is none. A picture that is named and
     could not be had leaves the size unbelieved too: it is the picture that would show the
-    size to be another's, or its sides to be swapped.
+    size to be another's, or its sides to be swapped. One that may be of something else
+    would show neither, so it is as if there were none, and the size is believed.
     """
     height, width = (None, None) if in_the_round else plausible_size(height_cm, width_cm, None)
-    unchecked = glance is None and without is not Why.NO_PICTURE
+    unchecked = glance is None and without not in {Why.NO_PICTURE, Why.PICTURE_DOUBTED}
     if height is None or width is None or unchecked:
         return Pictured(glance=glance, shape=None, in_the_round=in_the_round, without=without)
     if glance is not None and None in plausible_size(height, width, RegistryImageSize(width=glance.width, height=glance.height)):
