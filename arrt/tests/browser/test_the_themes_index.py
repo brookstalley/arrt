@@ -28,6 +28,8 @@ TITLES = ("Autumn Rhythm", "Blue Poles", "Convergence", "Number 1")
 LONG = (
     "What the light was doing on the afternoons nobody wrote down, and Donaudampfschifffahrtsgesellschaft posters besides, 1890"
 )
+#: Few letters for a title and many for a word.
+ONE_WORD = "Donaudampfschifffahrtsgesellschaft"
 
 
 @pytest.fixture
@@ -154,7 +156,7 @@ def test_an_empty_theme_does_not_claim_its_pictures_are_missing(ui, services):
 
 
 @pytest.mark.parametrize("wider_type", [False, True], ids=["this-machine's-fonts", "wider-fonts"])
-@pytest.mark.parametrize("name", [LONG, "Donaudampfschifffahrtsgesellschaft"], ids=["many-words", "one-word"])
+@pytest.mark.parametrize("name", [LONG, ONE_WORD], ids=["many-words", "one-word"])
 def test_a_long_title_stays_inside_its_poster_on_a_phone(ui, services, name, wider_type):
     """Again with every letter spaced a tenth of an em wider, because CI's fonts set wider
     than this Mac's: a fit that holds only for the fonts it was measured with is luck."""
@@ -173,6 +175,13 @@ def test_a_long_title_stays_inside_its_poster_on_a_phone(ui, services, name, wid
           return [...range.getClientRects()].every((line) => line.left >= poster.left && line.right <= poster.right + 1)
             && document.documentElement.scrollWidth <= window.innerWidth;
         }""")
+    if name == ONE_WORD:
+        lines = title.evaluate("""(node) => {
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              return range.getClientRects().length;
+            }""")
+        assert lines == 1, "a word was broken to fit"
 
 
 # -- the page's head, and the collection itself --------------------------------------

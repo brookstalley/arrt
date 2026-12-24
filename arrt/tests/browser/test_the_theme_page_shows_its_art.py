@@ -142,6 +142,8 @@ def test_a_title_of_any_length_stays_in_its_place(ui, a_show, size, title, wider
         }""")
     assert (report["outside"], report["sideways"]) == (0, False), report
     assert report["lines"] <= (5 if size == DESK else 8), report
+    if title == ONE_WORD:
+        assert report["lines"] == 1, f"a word was broken to fit: {report}"
     if title == "Winter":
         assert report["size"] >= (96 if size == DESK else 48), report
 
