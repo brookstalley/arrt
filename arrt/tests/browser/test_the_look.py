@@ -236,6 +236,19 @@ def test_the_first_picture_to_arrive_takes_the_top_and_is_never_swapped(ui):
     )
 
 
+def test_a_museum_that_could_not_be_asked_is_counted_apart_from_those_that_hold_none(ui, pictures_load):
+    ui.serve(
+        LOOK,
+        a_look(
+            TANTRA,
+            [a_look_source("smk", "found", found=1), a_look_source("artic", "holds_none"), a_look_source("met", "unreachable")],
+            [a_look_picture(_key(1))],
+        ),
+    )
+    ui.open(f"#work/{TANTRA}")
+    expect(_summary(ui)).to_have_text("Found at 1 of 3 museums. 1 could not be asked.", use_inner_text=True)
+
+
 def test_wikidata_s_picture_stays_on_top_when_there_is_one(ui, pictures_load):
     ui.serve(LOOK, a_look(HUNTERS, [a_look_source("smk", "found", found=1)], [a_look_picture(_key(3))]))
     ui.serve_image(PICTURES)

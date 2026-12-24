@@ -199,16 +199,34 @@ def test_where_nothing_hung_one_more_press_takes_it_down(ui, services, shown, th
     expect(hang_it(ui)).to_be_visible()
 
 
-def test_a_press_made_twice_hangs_it_once(ui, services, shown, the_wall, winter):
-    """The way back takes the place of the press, so a double press would hang it and take it down again."""
+@pytest.mark.parametrize("by", ["two quick presses", "a key held down"])
+def test_a_press_made_twice_hangs_it_once(ui, services, shown, the_wall, winter, by):
+    """The way back takes the place of the press, so the second of a double press would take it down again."""
     work = shown()
     keep_until_offered(ui, Finding(ui), work)
+    button = hang_it(ui)
+    back = the_offer(ui).get_by_role("button", name=re.compile("^Put Winter back"))
 
-    hang_it(ui).dblclick()
+    if by == "a key held down":
+        button.focus()
+        ui.page.keyboard.down("Enter")
+        expect(back).to_be_focused()
+        asked = len(ui.requests_matching("/api/walls"))
+        ui.page.keyboard.down("Enter")
+        ui.page.keyboard.up("Enter")
+    else:
+        button.click()
+        expect(back).to_be_visible()
+        back.hover()
+        asked = len(ui.requests_matching("/api/walls"))
+        # The second click of a double one, which the browser counts, whatever it lands on.
+        ui.page.mouse.down(click_count=2)
+        ui.page.mouse.up(click_count=2)
 
-    expect(the_offer(ui).get_by_role("button", name=re.compile("^Put Winter back"))).to_be_visible()
-    # Asked after both presses would have been sent.
+    # The server is asked nothing by the second: a hang begins by asking what hangs there, in the press.
     ui.page.evaluate("() => fetch('/api/health').then((answer) => answer.ok)")
+    assert len(ui.requests_matching("/api/walls")) == asked
+    expect(back).to_be_visible()
     assert hung_on(services, the_wall) == [work.id]
 
 
@@ -261,17 +279,18 @@ def test_with_nowhere_anybody_would_see_it_nothing_is_offered(ui, services, show
 
 def test_the_wall_it_suits_best_is_offered_and_another_is_a_press_away(ui, services, a_player_shows, shown, the_wall):
     """A wide picture is offered the wide screen of the two, and hung on the other when that is chosen."""
-    hall = services.display.add_wall(name="Hall")
-    a_player_shows(hall.id, name="Tall Pi")
+    # Last of the two however walls are listed, by name or by when they were added.
+    upstairs = services.display.add_wall(name="Upstairs")
+    a_player_shows(upstairs.id, name="Wide Pi")
     report(services, the_wall, "dark", screen=PORTRAIT)
-    report(services, hall, "dark", screen=LANDSCAPE)
-    for wall in (the_wall, hall):
+    report(services, upstairs, "dark", screen=LANDSCAPE)
+    for wall in (the_wall, upstairs):
         services.display.hang_selection([shown(f"There {wall.name}").id], wall_id=wall.id)
     work = shown(width=6000, height=3000)
     keep_until_offered(ui, Finding(ui), work)
-    expect(the_offer(ui).locator(".offer-where")).to_have_text("On Hall")
+    expect(the_offer(ui).locator(".offer-where")).to_have_text("On Upstairs")
     # Hung by itself, a work is what the wall holds, by its own name.
-    expect(the_offer(ui)).to_contain_text("Hanging there now: There Hall.")
+    expect(the_offer(ui)).to_contain_text("Hanging there now: There Upstairs.")
 
     the_offer(ui).get_by_role("button", name="Hang Sunset on another wall…").click()
     expect(the_walls(ui).locator(".wall-choices button")).to_have_count(1)
@@ -280,7 +299,7 @@ def test_the_wall_it_suits_best_is_offered_and_another_is_a_press_away(ui, servi
     expect(the_offer(ui).locator(".offer-where")).to_have_text(f"On {the_wall.name}")
     expect(the_offer(ui).get_by_role("button", name=re.compile(f"^Put There {the_wall.name} back"))).to_be_visible()
     assert hung_on(services, the_wall) == [work.id]
-    assert hung_on(services, hall) != [work.id]
+    assert hung_on(services, upstairs) != [work.id]
 
 
 def test_one_that_would_be_small_there_says_so_before_it_is_hung(ui, services, shown, the_wall):
@@ -319,6 +338,8 @@ def test_in_a_wall_of_pictures_it_stands_under_the_row_and_moves_none_above(ui, 
     assert len(first_row) > 2, before
     assert after[: len(first_row)] == first_row, "the row it was pressed in moved"
     offer = the_offer(ui).bounding_box()  # one-shot: it is up, and its row is drawn
+    tile = ui.page.locator(".hang li:not(.hang-beneath)").first.bounding_box()  # one-shot: as above
+    assert offer["width"] > 2 * tile["width"], "it is squeezed into its picture's place"
     tiles = ui.page.locator(".hang li:not(.hang-beneath) .hang-link").evaluate_all(
         "(all) => all.map((n) => n.getBoundingClientRect()).map((b) => [b.top, b.bottom])"
     )

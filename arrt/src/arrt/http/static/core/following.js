@@ -17,7 +17,7 @@
  * - `bare`: theirs, and its picture could not be fetched;
  * - `waiting`: something was found that Arrt is unsure of, and `because` says why;
  * - `unfound`: no museum has a copy;
- * - `unasked`: no museum could be asked;
+ * - `unasked`: no copy, and at least one museum could not be asked;
  * - `stopped`: the search ended before it had an answer;
  * - `declined`, `wanted`: somebody has answered it in New arrivals meanwhile. */
 
