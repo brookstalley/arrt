@@ -618,7 +618,7 @@ Arrt re-runs as an ordinary discovery run on a cadence, with nobody in the sessi
 trigger above, and it is re-derived here, not extended.
 
 **What the owner ruled, 2026-11-09, on the advisor's recommendation:**
-- **Review only.** Everything a Watch finds stops in To review. **Auto-accept is
+- **Review only.** Everything a Watch finds stops in New arrivals. **Auto-accept is
   not offered**, and nothing a Watch runs can write a verdict.
 - **Only verdicts shape taste.** Nothing a Watch finds reaches taste or any
   prompt until a curator gives it a verdict (`agents-and-memory.md` open
@@ -665,7 +665,7 @@ Watch's run:
 
 **The honest summary, re-stated without bound 6.** The realistic worst case is
 an attacker's page steering what an unattended run proposes, on a schedule,
-spending inside the unattended allowance, and leaving unwanted cards in To review
+spending inside the unattended allowance, and leaving unwanted cards in New arrivals
 until someone looks. **Annoying, bounded in cost, and visible. Not a breach, and
 nothing reaches a wall.**
 

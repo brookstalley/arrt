@@ -18,7 +18,7 @@ found, when, and — when there is nothing to say — that there is nothing to s
 **One health model**: each wall is
 read through its display state and each Player through its Player state, the
 same states Walls and Players serve, and `HealthReading.troubles` lists the
-faults among them by name for the top bar and the System badge to count. The
+faults among them by name for the masthead and the System badge to count. The
 one threshold any of it applies is the contract's staleness (`timing.json`,
 past which a wall or a Player is not reporting), which every surface shares; a
 state whose setup flag is true (a wall with no Player, a Player with no token
@@ -386,7 +386,7 @@ class TroubleKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Trouble:
-    """One thing the household is told of on the top bar and the System badge: a fault, never a setup step."""
+    """One thing the household is told of on the masthead and the System badge: a fault, never a setup step."""
 
     about: TroubleKind
     #: The wall's or Player's id (the wall's for a feed), the plugin's name, the
@@ -394,7 +394,7 @@ class Trouble:
     subject: str | None
     #: The wall's display state or the Player's state, for those two; null otherwise.
     state: str | None
-    #: A short phrase, in the household's words, for the top bar's list.
+    #: A short phrase, in the household's words, for the masthead's list.
     words: str
 
 
@@ -414,7 +414,7 @@ class SetupKind(StrEnum):
 class SetupStep:
     """One step of setting the household up that is not yet taken: never a fault, and never all well.
 
-    Stated by the server, as `Trouble` is, so the top bar reads what remains to
+    Stated by the server, as `Trouble` is, so the masthead reads what remains to
     be set up rather than deciding it from the walls and Players itself.
     """
 
@@ -424,7 +424,7 @@ class SetupStep:
     #: A setup state, never a fault's; null for `no_wall`: the Player's state for
     #: a Player (`no_token`, `awaiting_report`); `unassigned` for a wall.
     state: str | None
-    #: A short phrase, in the household's words, for the top bar's list.
+    #: A short phrase, in the household's words, for the masthead's list.
     words: str
 
 
@@ -549,7 +549,7 @@ class HealthReading:
     heresay: HeresayReading | None = None
 
     def troubles(self, now: datetime | None = None) -> tuple[Trouble, ...]:
-        """Every fault this reading holds, in one list: what the top bar and the System badge count.
+        """Every fault this reading holds, in one list: what the masthead and the System badge count.
 
         `now` is the instant a trouble's age is counted to (a Player refused
         for how long): the reading's own (`read_at`) when none is given, and
@@ -616,7 +616,7 @@ class HealthReading:
         return tuple(found)
 
     def setup_steps(self) -> tuple[SetupStep, ...]:
-        """Every step of setting up not yet taken: what the top bar states beside the troubles.
+        """Every step of setting up not yet taken: what the masthead states beside the troubles.
 
         **A household with no wall is never all well**: it is told that no wall
         is recorded. Then each wall no Player shows (`display_state.SETUP`),
@@ -680,7 +680,7 @@ def _waits_for(wait: WallWait | None, view: ClientView) -> bool:
 
 
 def _wall_words(seen: WallHeartbeat) -> str:
-    """A wall that is not reporting, as the top bar says it: never written, unreadable, or for how long."""
+    """A wall that is not reporting, as the masthead says it: never written, unreadable, or for how long."""
     name = seen.wall.name
     if seen.state.last is not None and seen.heartbeat.age_seconds is not None:
         return f"{name} has not reported for {observations.in_words(seen.heartbeat.age_seconds)}"
@@ -690,7 +690,7 @@ def _wall_words(seen: WallHeartbeat) -> str:
 
 
 def _feed_words(wall: Wall) -> str:
-    """A wall whose next feed was too large, as the top bar says it, with what makes it smaller (`FeedTooLarge`'s remedy)."""
+    """A wall whose next feed was too large, as the masthead says it, with what makes it smaller (`FeedTooLarge`'s remedy)."""
     return (
         f"{wall.name}'s new feed is too large for its Player, so it keeps the one it has; "
         "a longer time for each work on it makes the feed smaller"
@@ -698,7 +698,7 @@ def _feed_words(wall: Wall) -> str:
 
 
 def _player_words(view: ClientView, quiet: Sequence[Wall] = (), *, now: datetime) -> str:
-    """A Player in fault, as the top bar says it, naming the walls not reporting with it.
+    """A Player in fault, as the masthead says it, naming the walls not reporting with it.
 
     **A Player whose reports this server refuses** (its state's `since` is the
     first refusal, `clients.view_of`) is said for how long, then in the words
@@ -718,7 +718,7 @@ def _player_words(view: ClientView, quiet: Sequence[Wall] = (), *, now: datetime
 
 
 def _setup_words(view: ClientView, walls: Sequence[str] = ()) -> str:
-    """A Player being set up, as the top bar says it, naming the walls that wait for it."""
+    """A Player being set up, as the masthead says it, naming the walls that wait for it."""
     name = view.client.name
     if view.player.state is PlayerState.NO_TOKEN:
         said = f"{name} has no token yet"
@@ -793,7 +793,7 @@ class HealthService:
         self._display = display
         #: The queue's failed works (`AcquisitionQueue.failed_states`), which the
         #: failed fetches are counted from: a read of no work's title, because
-        #: the top bar reads this on every page. None observes none, for a
+        #: the masthead reads this on every page. None observes none, for a
         #: caller testing another part of the panel; `container.py` always gives
         #: one, and `test_browser_surface.py` reads it through the real server.
         self._queue = queue
@@ -812,7 +812,7 @@ class HealthService:
         self._yields = yields
         #: What each source's newest searches came to, from the search record
         #: (`DiscoveryStore.search_tallies`), asked for the installed plugins by
-        #: name: a bounded read of that table alone, since the top bar reads the
+        #: name: a bounded read of that table alone, since the masthead reads the
         #: sources on every page. None reads none, and each source states its
         #: counts since startup only.
         self._searches = searches
@@ -912,7 +912,7 @@ class HealthService:
     def observe_yields(self) -> tuple[SourceYield, ...]:
         """What each installed source plugin has given the library, most preferred first.
 
-        **Not part of `observe()`**, which the top bar reads on every page: these
+        **Not part of `observe()`**, which the masthead reads on every page: these
         are counts across the whole library, and only Status's sources table
         reads them. One row per installed plugin, so a source that has offered
         nothing reads as zeros rather than going missing; a provider the records

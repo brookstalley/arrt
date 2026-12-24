@@ -1634,7 +1634,7 @@ def _wall_status(services: Services, _arguments: Mapping[str, Any]) -> dict[str,
         # What waits to be told to Heresay, and whether sending is on.
         heresay=None if reading.heresay is None else _heresay_fields(reading.heresay),
         # Each Player's state, the queue's failed
-        # fetches (null when it holds none), and the two lists the top bar is
+        # fetches (null when it holds none), and the two lists the masthead is
         # made of, each the reading's own: what needs attention, and the steps
         # of setting up not yet taken, which are never a fault.
         players=[_player_health_fields(view) for view in reading.players],

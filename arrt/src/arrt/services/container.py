@@ -624,7 +624,7 @@ class Services:
             watches=watches.reading,
             # The queue's failed works: with every Player's state, which
             # the walls' reading carries, the two halves of the one health
-            # model the top bar counts.
+            # model the masthead counts.
             queue=acquisition_queue.failed_states,
             heresay=heresay,
             heresay_sending=heresay_sending,

@@ -86,7 +86,7 @@ def a_proposal(
 ) -> CandidateWork:
     """A work a run proposed, decided as `verdict` says; matched to an item where `qid` names one.
 
-    To review holds it where the verdict is pending and `status` says its image was found.
+    New arrivals holds it where the verdict is pending and `status` says its image was found.
     """
     work = CandidateWork(
         id=f"proposal-{title}",

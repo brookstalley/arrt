@@ -4,7 +4,7 @@ A curator who sees a picture and says "I want that one" is done: a Get that asks
 to keep accepts what it finds with no second act. What these tests hold is the
 two halves of that promise. What Arrt is sure of arrives exactly as an Accept
 would have brought it: the same work, history, theme and taste. What it is not
-sure of waits in To review, with a reason a client can word, and nothing is ever
+sure of waits in New arrivals, with a reason a client can word, and nothing is ever
 kept twice.
 
 Driven through the surfaces, because the claim is about what one press does: a

@@ -1,4 +1,4 @@
-"""Which held work or artist a registry row is, and which registry work already waits in To review.
+"""Which held work or artist a registry row is, and which registry work already waits in New arrivals.
 
 **A registry row is its held twin wherever the stored Wikidata ID matches**
 (ruling 7 of 2026-10-01, `ia-proposal.md`). Until every held work and artist

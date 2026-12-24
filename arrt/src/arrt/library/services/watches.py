@@ -5,7 +5,7 @@ unattended agent work (`agents-and-memory.md` ruling 5). This module is the reco
 and its rules. The scheduler that runs a Watch is `scheduler.py`, and each run is
 an ordinary discovery run, so it spends, dedups and is reviewed as an Ask is.
 
-**One policy: what a Watch finds goes to To review.** Auto-accept is not offered
+**One policy: what a Watch finds goes to New arrivals.** Auto-accept is not offered
 (the owner, 2026-11-09; `security-model.md` § The unattended trigger fired), so
 there is no field for it, and nothing here writes a verdict.
 

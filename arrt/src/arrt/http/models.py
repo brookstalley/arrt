@@ -92,7 +92,7 @@ class ArtistListOut(BaseModel):
 
 
 class InReviewOut(BaseModel):
-    """A proposed work waiting for a verdict in To review: Review is `#review/{run_id}`, the card `candidate_work_id`.
+    """A proposed work waiting for a verdict in New arrivals: Review is `#review/{run_id}`, the card `candidate_work_id`.
 
     A registry row carrying one is *Waiting for review* and is not offered for a
     Get: a run has already found it.
@@ -1625,7 +1625,7 @@ class HeresayOut(BaseModel):
 
 
 class PlayerHealthOut(BaseModel):
-    """One Player and its state, for Status and the top bar."""
+    """One Player and its state, for Status and the masthead."""
 
     client_id: str
     name: str
@@ -1655,7 +1655,7 @@ class FailedFetchesOut(BaseModel):
 
 
 class TroubleOut(BaseModel):
-    """One fault the top bar and the System badge count, never a setup step (`HealthReading.troubles`)."""
+    """One fault the masthead and the System badge count, never a setup step (`HealthReading.troubles`)."""
 
     #: `wall`, `player`, `display_fault`, `backup`, `source`, `watch`,
     #: `failed_fetches`, `feed` (a wall keeping the feed it has because its
@@ -1734,10 +1734,10 @@ class HealthOut(BaseModel):
     players: list[PlayerHealthOut]
     #: What the queue holds as failed; null when it holds no failed work.
     failed_fetches: FailedFetchesOut | None
-    #: Every fault this reading holds, in one list: what the top bar and the
+    #: Every fault this reading holds, in one list: what the masthead and the
     #: System badge count. Derived only from states whose setup flag is false.
     troubles: list[TroubleOut]
-    #: Every step of setting up not yet taken, which the top bar states beside
+    #: Every step of setting up not yet taken, which the masthead states beside
     #: the troubles and never counts as one: no wall recorded, a wall no Player
     #: shows, a Player with no token or no report yet (one step, naming the walls
     #: that wait for it). A household with no wall
@@ -2284,14 +2284,14 @@ class StartGet(BaseModel):
     theme_id: str | None = None
     #: True to keep these works as they are chosen: each one found by a confirmed
     #: scan at or above the quality minimum is accepted with no second act, and
-    #: the rest wait in To review with `not_kept_because`.
+    #: the rest wait in New arrivals with `not_kept_because`.
     keep: bool = False
 
 
 class SkippedOut(BaseModel):
     """An item a Get left out, and why: `held`, `being_got`, `in_review`, `not_found` or `kept`.
 
-    `kept` is given only to a Get with `keep`: the work was waiting in To review
+    `kept` is given only to a Get with `keep`: the work was waiting in New arrivals
     on a scan to be sure of, and is accepted now. With `keep`, a `being_got`
     work is now to be kept when it is found, and an `in_review` one is not
     certain enough to accept unseen.
@@ -3026,7 +3026,7 @@ class UnattendedOut(BaseModel):
 
 
 class WatchOut(BaseModel):
-    """One Watch: a standing request Arrt re-runs with nobody watching, and leaves its finds in To review."""
+    """One Watch: a standing request Arrt re-runs with nobody watching, and leaves its finds in New arrivals."""
 
     watch_id: str
     intent_text: str
@@ -3282,7 +3282,7 @@ class TodayOut(BaseModel):
     thread: TodayThreadOut | None
     unseen: list[TodayUnseenOut]
     anniversary: TodayAnniversaryOut | None
-    #: The works in To review.
+    #: The works in New arrivals.
     waiting: int
 
 
@@ -3298,7 +3298,7 @@ class OfferedWorkOut(BaseModel):
     image: str
     #: `image_found` (nothing done about it yet), `in_review`, `getting`, `wanted` or `declined`. Never held: those are left out.
     state: str
-    #: The card in To review, with `in_review`.
+    #: The card in New arrivals, with `in_review`.
     in_review: InReviewOut | None
     reasons: list[ReasonOut]
 

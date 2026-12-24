@@ -251,7 +251,7 @@ _REFUSAL_DEPTH: Final[dict[UnresolvedReason, int]] = {
 
 
 class NotKept(StrEnum):
-    """Why a work the curator asked to keep on sight was left in To review instead.
+    """Why a work the curator asked to keep on sight was left in New arrivals instead.
 
     A Get asked with `keep` accepts what it finds without a second act, and only
     what it is sure of: a confirmed match, at or above the quality minimum. Each
@@ -855,7 +855,7 @@ class StoredSetting:
 class Watch:
     """A household's standing request in words, which Arrt re-runs on a cadence with nobody watching.
 
-    Its one policy is to leave what it finds in To review: auto-accept is not
+    Its one policy is to leave what it finds in New arrivals: auto-accept is not
     offered (`security-model.md` § The unattended trigger fired). `cadence` and
     `last_refusal` are held as their text; `library/services/watches.py` owns
     their meaning, as the settings service owns a setting's spelling.

@@ -3,7 +3,7 @@
 The wall's half of the one health model is `display_state.py`: what a wall's
 screen is doing. This is the Player's half: whether the device at the wall has
 been given a token, has reported, is reporting now, or has stopped. Settings ›
-Players, Status, the top bar and the System badge read it from the clients and
+Players, Status, the masthead and the System badge read it from the clients and
 health routes, so none of them derives a Player's state from the raw report.
 
 **The keys are the contract's** (`contract/vocabulary.json` `player_states`, from
@@ -49,7 +49,7 @@ class PlayerState(StrEnum):
 
 
 #: The states that are a step not yet taken rather than a fault: never a trouble
-#: on the top bar or the System badge. Quoted from `vocabulary.json`'s
+#: on the masthead or the System badge. Quoted from `vocabulary.json`'s
 #: `player_states` setup flags; `test_player_state.py` holds the two alike.
 SETUP: Final[frozenset[PlayerState]] = frozenset({PlayerState.NO_TOKEN, PlayerState.AWAITING_REPORT})
 

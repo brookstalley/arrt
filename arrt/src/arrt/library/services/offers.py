@@ -41,7 +41,7 @@ _DECLINED_READ: Final[int] = 10_000
 class OfferState(StrEnum):
     """What the household has already done about a work it does not hold, the first of these that is so."""
 
-    #: A run found it, and it waits in To review.
+    #: A run found it, and it waits in New arrivals.
     IN_REVIEW = "in_review"
     #: A Get is looking for it now.
     GETTING = "getting"

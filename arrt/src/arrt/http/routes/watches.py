@@ -54,7 +54,7 @@ def update_watch(request: Request, watch_id: str, body: UpdateWatch) -> WatchOut
 
 @router.delete("/watches/{watch_id}")
 def delete_watch(request: Request, watch_id: str) -> WatchOut:
-    """Remove a Watch and answer with what was removed. What it found stays in To review."""
+    """Remove a Watch and answer with what was removed. What it found stays in New arrivals."""
     service = services_of(request).watches
     return _watch(service, service.delete(watch_id, surface=InitiatedBy.WEB_UI))
 

@@ -46,7 +46,7 @@ class ScreenState(StrEnum):
 REPORTED: Final[frozenset[ScreenState]] = frozenset(ScreenState(value) for value in heartbeat.REPORTED_DISPLAY_STATES)
 
 #: The states that are a step not yet taken rather than a fault, so never a
-#: trouble on the top bar or the System badge: a wall with no Player yet.
+#: trouble on the masthead or the System badge: a wall with no Player yet.
 #: Quoted from `contract/vocabulary.json`'s `display_states` setup flags, because
 #: the server cannot read the package at run time (`player_state.py` says why);
 #: `arrt/tests/unit/test_display_state.py` holds the two alike, both ways.
