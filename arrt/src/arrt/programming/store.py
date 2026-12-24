@@ -109,6 +109,10 @@ class ProgrammingStore(Protocol):
         """Return a theme's entries in curated order, unordered entries last."""
         ...
 
+    def is_arranged(self, theme_id: str) -> bool:
+        """Whether the theme's order is one somebody gave it: its works do not stand in the order they joined."""
+        ...
+
     # -- the default theme ----------------------------------------------------
 
     def get_default_theme(self) -> Theme | None:

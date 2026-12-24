@@ -1423,6 +1423,10 @@ class ManifestOut(BaseModel):
     considered: int
     rotation_interval_seconds: int
     shuffle: bool
+    #: Whether somebody has arranged the theme: its works stand in another order
+    #: than the one they joined in. With `shuffle` true as well, the wall plays it
+    #: in no order of theirs, which a page says where it was hung.
+    arranged: bool
     #: One sentence saying how much of the theme reached the wall, stated even
     #: when nothing was excluded — a message that appeared only on trouble would
     #: train a reader to skim past its absence.

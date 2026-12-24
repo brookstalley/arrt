@@ -2222,7 +2222,7 @@ def _built(services: Services, build: ManifestBuild, *, notice: str | None = Non
             for exclusion in build.exclusions
         ],
         considered=build.considered,
-        rotation={"interval_seconds": build.rotation_interval_seconds, "shuffle": build.shuffle},
+        rotation={"interval_seconds": build.rotation_interval_seconds, "shuffle": build.shuffle, "arranged": build.arranged},
         notice=_sync_notice(build) if notice is None else notice,
     )
 

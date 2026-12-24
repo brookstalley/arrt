@@ -522,6 +522,7 @@ class FeedPublisher:
             exclusions=exclusions,
             rotation_interval_seconds=interval,
             shuffle=shuffle,
+            arranged=self._store.is_arranged(theme.id),
         )
 
     def sync(self, wall_id: str) -> ManifestBuild:

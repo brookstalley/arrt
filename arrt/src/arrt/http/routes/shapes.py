@@ -373,6 +373,7 @@ def manifest_out(build: ManifestBuild) -> ManifestOut:
         considered=build.considered,
         rotation_interval_seconds=build.rotation_interval_seconds,
         shuffle=build.shuffle,
+        arranged=build.arranged,
         # The build's own sentence, not a second one written here: the tool
         # surface states the same fact, and two hand-written versions drift.
         summary=build.summarise(),

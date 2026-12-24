@@ -1399,6 +1399,17 @@ class SqliteCatalogue(TableAdapter):
     def list_memberships(self, theme_id: str) -> Sequence[ThemeMembership]:
         return self._list("theme_memberships", {"theme_id": theme_id}, _BY_POSITION, _membership)
 
+    def is_arranged(self, theme_id: str) -> bool:
+        # The order the rows were written in, which is the order the works joined
+        # in: a move updates its row where it is, and `VACUUM` keeps their order.
+        # Not `added_at`, which every work of one bulk add shares. An unplaced row
+        # stands nowhere in particular, so it says nothing either way.
+        rows = self._store.select_rows(
+            "SELECT position FROM theme_memberships WHERE theme_id = ? AND position IS NOT NULL ORDER BY rowid", (theme_id,)
+        )
+        places = [row["position"] for row in rows]
+        return places != sorted(places)
+
     # -- the default theme ----------------------------------------------------
 
     def get_default_theme(self) -> Theme | None:
