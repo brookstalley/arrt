@@ -18,7 +18,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import itertools
-import random
 import threading
 import uuid
 from collections.abc import Callable, Mapping, MutableSequence, Sequence
@@ -374,15 +373,17 @@ def a_painting(name: str = "a painting", *, width: int = 900, height: int = 700)
     """A picture with something in it: a few hundred strokes, the same ones every time for one name.
 
     What a flat colour cannot stand for wherever two pictures are compared. Two names
-    are two pictures; a crop of one is a detail of it.
+    are two pictures; a crop of one is a detail of it. The strokes come from a hash of the
+    name and not from `random`: test files paint at import, where one draw keeps the
+    results of every test sharing the process out of the test runner's cache.
     """
-    strokes = random.Random(name)
     painted = Image.new("RGB", (width, height), (96, 104, 120))
     brush = ImageDraw.Draw(painted)
-    for _ in range(400):
-        x, y = strokes.uniform(-0.1, 1.0) * width, strokes.uniform(-0.1, 1.0) * height
-        across, down = strokes.uniform(0.02, 0.18) * width, strokes.uniform(0.02, 0.18) * height
-        brush.ellipse((x, y, x + across, y + down), fill=tuple(strokes.randrange(256) for _ in range(3)))
+    for stroke in range(400):
+        drawn = hashlib.sha256(f"{name}:{stroke}".encode()).digest()
+        across, down = ((0.02 + 0.16 * share / 255) * side for share, side in zip(drawn[4:6], (width, height), strict=True))
+        x, y = ((int.from_bytes(two) / 65535 * 1.1 - 0.1) * side for two, side in ((drawn[0:2], width), (drawn[2:4], height)))
+        brush.ellipse((x, y, x + across, y + down), fill=(drawn[6], drawn[7], drawn[8]))
     return painted
 
 
