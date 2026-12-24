@@ -173,6 +173,45 @@ server from a small copy. A library with nothing in it is offered finds, so the 
 its own. A note written on one device is not overwritten by another's older copy. A new artist's life, and a museum's
 own words about a work whose scan came from Commons, arrive with the work and not a day later.
 
+### Chunk 15: what the walk found
+
+A person who had read none of the plan walked the built app on 2026-12-24, with an empty library and with a real one.
+Wandering, comparing scans, *By colour*, *True scale* and walking through a theme worked best and stay as they are.
+What was broken is fixed here, in two halves that share no file.
+
+**15a, the server: what is offered is a real picture, and what is said of it is true.**
+
+- **The first minute has art.** An empty library's first edition ships with the server, so Today has pictures at the
+  first open, with Wikidata slow or silent. `[DECISION: the first edition is written into the server, by item, title,
+  artist, year and Commons file | the first page cannot wait on a foreign service; no picture is shipped, only where
+  each is]`
+- **A diagram is not a painting.** A work whose only picture is a drawing of it (an `.svg`, a file named a mock-up, a
+  diagram or a map of it) is not offered.
+- **A reason is one a person would give.** *Same subject* is never a genre or a word as broad as *landscape*; a movement
+  is said only where both works or their artists' years make it sensible, and the works that stand for a movement are
+  ones it is known for.
+- **What is half remembered is found.** Search answers a nationality, a culture, a movement, a subject, a medium, a
+  colour and a decade among the works held, saying which it matched. A picture's colours name the vivid one the eye goes
+  to, not only the largest.
+- **A title in its own language** stands where there is no English one; an item number never stands as a title.
+- **New arrivals says what each picture is**: its date and medium beside the scan's size, and that the work is already
+  held.
+
+**15b, the pages: Keep ends on the wall.**
+
+- **Keep finishes.** The page follows a Keep to its end and says it: it is yours, or it waits for a word from you and
+  why, or no copy was found. When it is yours, the page shows it matted, as it would hang, on a wall of the house beside
+  what hangs there now, with *Hang it*. `[DECISION: the offer is made once, where the Keep was pressed, and never opens
+  over what the person is doing | rule 4, and nothing takes the page away]`
+- **Too small is said before it hangs**, in the hang sheet and in the offer, by drawing it at the size it would be.
+- **The show's order.** When a theme somebody has arranged is hung on a wall that shuffles, the page says so and one
+  press plays it in order there. The default stays: whether a wall shuffles is the wall's (the owner's ruling 2 of
+  2026-10-11).
+- **A picture that will not load falls back** to the smaller copy it has.
+- **Where a copy might be found** is one sentence, with the museums behind it for whoever asks.
+- **Loose ends:** a new theme is announced with a way to it; choosing a wall is the answer, with no second question where
+  the wall is in view and the act reverses; a single work that hangs alone is not *up next*.
+
 ### Chunk 13: integration
 
 Merges, the whole suites, the walk at two scales and two widths with real pictures, the change record, the boundary
