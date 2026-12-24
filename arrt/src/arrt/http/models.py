@@ -276,6 +276,8 @@ class LookPictureOut(BaseModel):
     #: Why phase 2 keeps it, in the words a review card uses, under the name a
     #: scan's carries everywhere else (`InstanceOut`, `list_images`).
     selection_rationale: str
+    #: As `InstanceOut.shows_picture`.
+    shows_picture: bool | None = None
 
 
 class LookSourceOut(BaseModel):
@@ -881,6 +883,14 @@ class TextCreditOut(BaseModel):
     licence: str
 
 
+class ScanQuestionOut(BaseModel):
+    """That a held work's scan is in question."""
+
+    #: The candidate work whose scans to choose among: `GET /api/candidates/{id}/images`,
+    #: where the one it hangs from is `is_selected`.
+    work_id: str
+
+
 class WorkDetailOut(BaseModel):
     """One work in full."""
 
@@ -909,6 +919,9 @@ class WorkDetailOut(BaseModel):
     #: Whose words `work.description` is, for the page to credit beside it; null
     #: when there is no description, or one a person or an older release wrote.
     description_credit: TextCreditOut | None = None
+    #: Set while the scan it hangs from seems to show only part of the picture, or
+    #: another one, and nobody has said; answered with `POST /api/works/{id}/scan`.
+    scan_question: ScanQuestionOut | None = None
 
 
 class ThemeOut(BaseModel):
@@ -1911,9 +1924,11 @@ class CandidateWorkOut(BaseModel):
     keep: bool = False
     #: Why the search left such a work for review: `doubtful_match`,
     #: `below_minimum`, `size_unknown`, `not_found`, `not_asked` (no source could
-    #: be reached), `turned_down` (the curator has turned down a scan of it) or
-    #: `already_held`. Null until a search has settled it, once it is accepted,
-    #: and on a work never asked to be kept.
+    #: be reached), `turned_down` (the curator has turned down a scan of it),
+    #: `already_held`, `another_picture` (no scan large enough shows the picture the
+    #: curator pressed) or `not_compared` (nothing could be compared with it). Null
+    #: until a search has settled it, once it is accepted, and on a work never asked
+    #: to be kept.
     not_kept_because: str | None = None
 
 
@@ -2172,6 +2187,11 @@ class InstanceOut(BaseModel):
     rejected: bool
     rights_status: str | None
     selection_rationale: str | None
+    #: Whether the scan shows the whole of the picture the work's page shows: false
+    #: where it seems a detail of it or something else, and null where the two were
+    #: not compared. Scans that show it are listed first. It refuses nothing: a
+    #: curator may choose any scan. Additive: a client that ignores it says less.
+    shows_picture: bool | None = None
     #: The scan's own size in pixels, as its provider reported it, or null when
     #: nobody recorded it. What the browser shows a curator as the scan's
     #: resolution, and the fit below says whether those pixels meet the quality
@@ -2760,6 +2780,16 @@ class SetIdentity(BaseModel):
     qid: str | None
 
 
+class ChooseScan(BaseModel):
+    """The person's answer about a scan in question.
+
+    The one the work hangs from says it is the right one. Any other is fetched in its
+    place, and the picture stays as it is until that has come.
+    """
+
+    image_id: str
+
+
 class AddWork(BaseModel):
     """A work to place in a theme, at a chosen index or at the end of the order."""
 
@@ -3317,6 +3347,13 @@ class TodayAnniversaryOut(BaseModel):
     works: list[WorkOut]
 
 
+class ScanToCheckOut(BaseModel):
+    """A held work whose scan a person is asked about."""
+
+    artwork_id: str
+    title: str
+
+
 class TodayOut(BaseModel):
     """The first page, the same all day. Each part is null or empty where there is nothing true to put in it."""
 
@@ -3330,6 +3367,10 @@ class TodayOut(BaseModel):
     anniversary: TodayAnniversaryOut | None
     #: The works in New arrivals.
     waiting: int
+    #: Held works whose scan may show only part of the picture, or another one, by
+    #: title: found by looking over what a Keep took before scans were compared. The
+    #: work's own page has its other scans (`WorkDetailOut.scan_question`).
+    scans_to_check: list[ScanToCheckOut] = []
 
 
 class OfferedWorkOut(BaseModel):

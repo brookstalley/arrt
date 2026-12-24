@@ -9,13 +9,11 @@ import pytest
 from fakes import FakePictures, FakeRegistry, NothingWanted
 from PIL import Image
 
-from arrt.config import PICTURES_DIRNAME
 from arrt.library.acquisition.color import parse_hex, rgb_to_lab
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR, derive
 from arrt.library.registry import CommonsFile, ItemId, RegistryText, RegistryUnavailable, RegistryWork
 from arrt.library.registry.pictures import SMALL_WIDTH
 from arrt.library.services.picture_mats import PictureMatService
-from arrt.library.services.pictures import TIERS, PictureStore
 from arrt.library.services.registry_works import RegistryWorkService
 from arrt.persistence.kept import KeptAnswers
 
@@ -42,14 +40,6 @@ def registry():
 @pytest.fixture
 def small_pictures():
     return FakePictures({FILE: a_picture_of((40, 70, 110))})
-
-
-@pytest.fixture
-def outside_pictures(tmp_path):
-    """The store every picture fetched from outside is kept in."""
-    art_root = tmp_path / "art"
-    art_root.mkdir()
-    return PictureStore(art_root / PICTURES_DIRNAME, art_root=art_root)
 
 
 @pytest.fixture
@@ -81,11 +71,11 @@ def test_it_is_the_mat_the_library_would_take_from_the_picture(http, small_pictu
     assert rgb_to_lab(parse_hex(mat)).l >= MAT_LIGHTNESS_FLOOR - 0.01
 
 
-def test_a_picture_is_fetched_once_and_its_mat_kept_across_a_restart(small_pictures, registry, store, outside_pictures, tmp_path):
+def test_a_picture_is_fetched_once_and_its_mat_kept_across_a_restart(small_pictures, registry, store, tmp_path):
     def served(path):
         kept = KeptAnswers(path)
         works = RegistryWorkService(store, registry, kept=kept, wanted=NothingWanted(), profile=None)
-        return kept, PictureMatService(works, small_pictures, kept=kept, store=outside_pictures)
+        return kept, PictureMatService(works, small_pictures, kept=kept)
 
     kept, mats = served(tmp_path / "kept.sqlite")
     first = [mats.mat(HUNTERS), mats.mat(HUNTERS)]
@@ -97,34 +87,6 @@ def test_a_picture_is_fetched_once_and_its_mat_kept_across_a_restart(small_pictu
     assert first == [again, again]
     assert again is not None
     assert small_pictures.asked == [FILE]
-
-
-def test_the_copy_is_kept_and_the_source_never_asked_for_it_again(small_pictures, registry, store, outside_pictures):
-    """The owner's rule for every picture fetched from outside: the mat is forgotten in a week and the picture never."""
-
-    def served():
-        kept = KeptAnswers.in_memory()
-        works = RegistryWorkService(store, registry, kept=kept, wanted=NothingWanted(), profile=None)
-        return PictureMatService(works, small_pictures, kept=kept, store=outside_pictures)
-
-    first = served().mat(HUNTERS)
-    again = served().mat(HUNTERS)
-
-    assert outside_pictures.size().pictures_files == len(TIERS)
-    assert small_pictures.asked == [FILE]
-    # Read off the kept copy, which was written again as a JPEG: the same colour to the eye.
-    assert rgb_to_lab(parse_hex(again)).l == pytest.approx(rgb_to_lab(parse_hex(first)).l, abs=1.0)
-
-
-def test_a_store_that_cannot_be_written_costs_the_page_nothing(small_pictures, registry, store, outside_pictures, monkeypatch):
-    def full(*_args, **_kwargs):
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(outside_pictures, "put", full)
-    kept = KeptAnswers.in_memory()
-    works = RegistryWorkService(store, registry, kept=kept, wanted=NothingWanted(), profile=None)
-
-    assert PictureMatService(works, small_pictures, kept=kept, store=outside_pictures).mat(HUNTERS) is not None
 
 
 @pytest.mark.parametrize(
@@ -172,11 +134,11 @@ def test_a_malformed_item_is_refused(http):
     assert http.get("/api/registry/works/Nighthawks/mat").status_code == 400
 
 
-def test_a_slow_copy_holds_nobody_up_and_its_mat_is_there_the_next_time(small_pictures, registry, store, outside_pictures):
+def test_a_slow_copy_holds_nobody_up_and_its_mat_is_there_the_next_time(small_pictures, registry, store):
     small_pictures.gate = threading.Event()
     kept = KeptAnswers.in_memory()
     works = RegistryWorkService(store, registry, kept=kept, wanted=NothingWanted(), profile=None)
-    mats = PictureMatService(works, small_pictures, kept=kept, store=outside_pictures, within_seconds=0.05)
+    mats = PictureMatService(works, small_pictures, kept=kept, within_seconds=0.05)
 
     assert mats.mat(HUNTERS) is None
     # Asked again while it is on its way, it is the same copy that is waited for.

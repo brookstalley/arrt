@@ -1056,9 +1056,10 @@ not hold, for the colour its page stands it in. Which file it is, anyone can cho
   only `https` on Commons' own three hosts.
 - **Only what is served as a picture is read**, at most 1 MB of it, in at most ten
   seconds for the whole of it. An SVG is not a picture here.
-- **Its colours are read, then it is kept** in the picture store, re-encoded, as every
-  picture fetched from outside is (`data-model.md` § Direction). A file that would open
-  to more than sixteen million pixels is not opened, and so not kept either.
+- **It is kept** in the picture store, re-encoded, as every picture fetched from outside
+  is (`data-model.md` § Direction), and read from there by the page's colour and by the
+  comparing of a scan (`library/services/small_copies.py`, the one way to a copy). A file
+  that would open to more than sixteen million pixels is not opened, and so not kept.
 - **A request says one file name** and the deployment's `WIKIDATA_USER_AGENT`.
 
 **Now a norm.** These were properties of one page, enforced by its tests. Since

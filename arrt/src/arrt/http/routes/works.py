@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from arrt.http.models import (
     ArchivedWorksOut,
     BeyondOut,
+    ChooseScan,
     FacetGroupOut,
     FacetOptionOut,
     FoundWorkOut,
@@ -24,6 +25,7 @@ from arrt.http.models import (
     RelatedOut,
     RelatedWorkOut,
     RenditionOut,
+    ScanQuestionOut,
     SetCommentary,
     SetIdentity,
     SetNote,
@@ -201,6 +203,17 @@ def set_work_identity(request: Request, artwork_id: str, body: SetIdentity) -> W
     """
     services = services_of(request)
     services.identity.set_work_identity(artwork_id, body.qid)
+    return _work_detail(services, artwork_id)
+
+
+@router.post("/works/{artwork_id}/scan")
+def choose_scan(request: Request, artwork_id: str, body: ChooseScan) -> WorkDetailOut:
+    """Answer whether a scan in question is the right one, or name the one to fetch in its place.
+
+    Fetches nothing in the request, as a retry does not. Refused for a work nothing is asked about.
+    """
+    services = services_of(request)
+    services.kept_scans.choose(artwork_id, body.image_id)
     return _work_detail(services, artwork_id)
 
 
@@ -427,6 +440,9 @@ def _work_detail(services: Services, artwork_id: str) -> WorkDetailOut:
     """The work in full, as every route answering with one answers: its dossier and the Get it came from."""
     dossier = services.survey.get_work(artwork_id)
     answer = _dossier(dossier, services.catalogue.get_that_brought(artwork_id))
+    question = services.kept_scans.question_about(artwork_id)
+    if question is not None:
+        answer = answer.model_copy(update={"scan_question": ScanQuestionOut(work_id=question.work_id)})
     note = services.catalogue.work_note(artwork_id)
     if note is None:
         return answer

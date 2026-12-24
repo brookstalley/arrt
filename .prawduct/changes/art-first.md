@@ -32,9 +32,13 @@ is the plan. What each screen does is in `information-architecture.md`.
 - **New arrivals** (*To review* until now) shows each arrival as a picture to look at, with its scans side by side.
 - **Walls** draws each wall as it hangs, lit or dark, in its frame and mat. Hanging is one press, and one press puts
   back what was there.
-- **Keep** is one act. A work kept from any page is fetched, and is accepted by itself when its scan is confirmed and
-  large enough; a doubtful one waits in New arrivals and says why. The page follows it to its end, and when the picture
-  is yours it is drawn on one of the household's walls, beside what hangs there now, with *Hang it*.
+- **Keep** is one act. A work kept from any page is fetched, and is accepted by itself when its scan is confirmed, large
+  enough, and shows the picture that was pressed; any other waits in New arrivals and says why. The page follows it to
+  its end, and when the picture is yours it is drawn on one of the household's walls, beside what hangs there now, with
+  *Hang it*.
+- **A scan is compared with the picture.** One that seems a detail, a photograph of the room or a book's cover says so
+  wherever scans are listed, after those that show the whole. Works kept before are looked over once, and Today names any
+  whose scan may show only part of the picture. Nothing is changed until you say.
 - **Nothing is learnt after the hang that could be said before.** A picture too small for a wall is drawn there at its
   own size first, and a theme somebody arranged says when the wall would shuffle it, with *Play in order*.
 - **No page waits blank, and Back goes back.** A work or an artist not held opens on the picture that was pressed, while
@@ -52,14 +56,15 @@ is the plan. What each screen does is in `information-architecture.md`.
   it already made.
 - **Addresses:** every old page address still opens. `#collection` is Works; `density=table` opens the list.
 - **Catalogue:** new nullable columns for a work's note, the source of its description, a theme's cover and what a Get
-  asked to keep, and a table recording which works' facts were looked up. Added to an existing file at startup; no
+  asked to keep, what a scan shows and whether a person was asked about it, and a table recording which works' facts were looked up. Added to an existing file at startup; no
   migration and no schema generation change; an older release ignores them.
 - **Colours are read again.** By colour now files a picture under the vivid colour the eye goes to before a dull one
   covering more. Each held work is read again by itself, on this machine, in the background after the first start.
 - **API and MCP:** new reads `GET /api/search`, `GET /api/today`, `/api/today/finds`, `/api/works/{id}/related`,
-  `/life`, `/beyond` and `/picture`, and `/api/registry/works/{qid}/beyond` and `/mat`; new write `PUT
-  /api/works/{id}/note`, which answers 409 when the note changed since it was read. New tool `art_wander` (its
-  `search` is the same search), with a new `keep` on `art_discovery(action='get')` and `cover_work_id` on `art_theme`.
-  The note is on no tool: only the work's page shows it.
+  `/life`, `/beyond` and `/picture`, and `/api/registry/works/{qid}/beyond` and `/mat`; new writes `PUT
+  /api/works/{id}/note`, which answers 409 when the note changed since it was read, and `POST /api/works/{id}/scan`.
+  Every scan carries `shows_picture`, and `not_kept_because` has two new values, `another_picture` and `not_compared`.
+  New tool `art_wander` (its `search` is the same search), with a new `keep` on `art_discovery(action='get')` and
+  `cover_work_id` on `art_theme`. The note is on no tool: only the work's page shows it.
 - **Player contract:** unchanged. No Player needs an update.
 - **Sizes** follow the *label units* setting on every page, so a page that said centimetres may now say inches.

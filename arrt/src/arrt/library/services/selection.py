@@ -20,12 +20,18 @@ the right one, so quality only breaks ties. Which axis should dominate varies by
 the whole risk is that it is the wrong one — and that weighting arrives with the
 engine that ranks instances at discovery time. What is fixed here is that there
 is exactly one ordering, and that a caller never invents its own.
+
+**What a scan shows comes before both.** Confidence is agreement of records, a title
+and a maker, and a detail of a painting is confirmed by both as surely as the whole
+of it. So a scan that shows the picture the work's page showed
+(`CandidateImage.shows_picture`) goes before one nobody compared with it, and that
+one before a scan that seems a detail or something else.
 """
 
 from collections.abc import Callable, Iterable
 
 from arrt.library.services.quality import Fit, QualityProfile
-from arrt.persistence.discovery_records import CandidateImage
+from arrt.persistence.discovery_records import CandidateImage, likeness_rank
 
 #: Where a source stands in the deployment's preference order, lower preferred:
 #: the image-source pool's `precedence`. Breaks a tie between instances that rank
@@ -63,8 +69,8 @@ def below_minimum(image: CandidateImage, profile: QualityProfile) -> bool:
     return profile.judge(width=image.estimated_width, height=image.estimated_height) is Fit.BELOW_MINIMUM
 
 
-def _rank(image: CandidateImage, precedence: Precedence | None = None) -> tuple[float, int, float, int, str]:
-    """Sort key: confidence first, then quality, unscored last, then the source's preference, id to break ties.
+def _rank(image: CandidateImage, precedence: Precedence | None = None) -> tuple[int, float, int, float, int, str]:
+    """Sort key: what it shows, then confidence, then quality, unscored last, then the source's preference, then id.
 
     Unscored is a separate term rather than a stand-in number, so the ordering
     does not quietly depend on what range quality scores happen to use. A source
@@ -72,6 +78,7 @@ def _rank(image: CandidateImage, precedence: Precedence | None = None) -> tuple[
     same set never comes back in two different orders.
     """
     return (
+        likeness_rank(shows_picture=image.shows_picture),
         -image.confidence,
         0 if image.quality_score is not None else 1,
         -(image.quality_score or 0.0),

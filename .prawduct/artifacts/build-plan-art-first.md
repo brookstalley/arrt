@@ -261,6 +261,17 @@ all a Keep asked.
   else; nothing is hidden from them and nothing they choose is refused.
 - Works kept before this are looked over once, and any that would fail are put in front of the person, never changed for
   them.
+- `[DECISION: the picture pressed is the file Wikidata names for the work, and is compared from two small copies, by
+  whether one can be laid over the other and whether the paint is the same | set on 509 labelled pairs, wikidata-findings.md
+  § A scan that is not the picture; a model would cost money at every Keep and answer differently twice]`
+- `[DECISION: what cannot be compared waits, with its own reason | nothing says it shows the picture; it costs a press in
+  New arrivals, where a wrong picture costs a wall. A work Wikidata has no picture of always waits]`
+- `[DECISION: another impression of a print is the picture; the maker's other version of a painting is not | the plate is
+  one, the canvases are two]`
+- `[DECISION: a sculpture from another side is not compared, rather than something else | the angle is honest, and nothing
+  here can tell it from a different cast]`
+- `[DECISION: the question about a work kept before is one line at the foot of Today and a part of the work's own page |
+  it is about a picture they already have, so New arrivals would be the wrong name for it]`
 
 ### Chunk 13: integration
 

@@ -230,6 +230,8 @@ def test_each_reason_the_server_gives_is_said_in_words_and_once(ui):
     cases = {
         "nothing in doubt": (unnamed, []),
         "a small scan": ({**unnamed, "shown": {**sure, "fit": {"verdict": "below_minimum"}}}, ["below_minimum"]),
+        "one of something else": ({**unnamed, "shown": {**sure, "shows_picture": False}}, ["another_picture"]),
+        "one nobody compared": ({**unnamed, "shown": {**sure, "shows_picture": None}}, []),
         "a doubtful one": ({**unnamed, "shown": {**sure, "confidence": 0.94}}, ["doubtful_match"]),
         "the server's and the scan's are one": (
             {
@@ -630,6 +632,38 @@ def test_scans_stand_side_by_side_each_with_what_is_different_about_it(ui):
         "() => [...document.querySelectorAll('.arrival-scan .picture')].map((n) => n.getBoundingClientRect().height)"
     )
     assert max(heights) - min(heights) < 1, f"the scans stand at different heights: {heights}"
+
+
+def test_a_scan_that_seems_a_detail_says_so_and_can_still_be_kept(ui):
+    """Four of nine real Keeps came back as one (2026-12-24): what waits here says it, and refuses nothing."""
+    scans = [
+        a_scan("one", "whole", shows_picture=True),
+        a_scan("one", "unseen", is_selected=False, provider="commons"),
+        a_scan("one", "detail", is_selected=False, provider="commons", width=9000, height=7600, shows_picture=False),
+    ]
+    door = at_the_door(ui, a_get(an_arrival("one", scans=scans, not_kept_because="turned_down"), an_arrival("two")), clock=True)
+    strip = ui.page.locator("button.arrival-scan")
+    expect(strip).to_have_count(3)
+
+    another = "Seems a detail, or another picture"
+    expect(strip.nth(2)).to_contain_text(another)
+    expect(ui.page.locator(".scan-another"), "said of that one only").to_have_count(1)
+    strip.nth(2).click()
+    expect(ui.page.locator(".arrival-scan-line")).to_have_text(f"Wikimedia Commons, 9,000 × 7,600 px. {another}.")
+
+    ui.page.click(KEEP)
+    showing(ui, "Study two")
+    ui.page.clock.run_for(HELD_AND_MORE)
+    expect(ui.page.locator(UNDO)).to_be_hidden()
+    assert [(what, name) for what, name, _ in door.sent] == [("select", "one-detail"), ("verdict", "one")]
+
+
+def test_a_keep_that_found_only_a_detail_says_the_copies_may_show_part_of_it(ui):
+    detail = a_scan("one", shows_picture=False)
+    at_the_door(ui, a_get(an_arrival("one", scans=[detail], keep=True, not_kept_because="another_picture")))
+
+    showing(ui, "Study one")
+    expect(ui.page.locator(".arrival-doubts p")).to_have_text(["The copies found may show only part of it."])
 
 
 def test_a_keep_is_of_the_scan_on_the_wall(ui):

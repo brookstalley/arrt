@@ -16,6 +16,7 @@ import { paintWanted } from "./awaiting.js";
 import { agree, counted, number } from "./counting.js";
 import {
   absentImage,
+  anotherPictureBadge,
   facts,
   fitBadge,
   pixelSize,
@@ -332,6 +333,7 @@ function instanceRows(instance, work, after, decided = false) {
         el("div", { class: "stack-tight" }, [
           scanSize(instance) ? el("span", { class: "scan-pixels", text: scanSize(instance) }) : null,
           fitBadge(instance, "size unrecorded"),
+          anotherPictureBadge(instance),
         ]),
       ]),
       el("td", { class: "scan-source", text: museumName(instance.provider) }),
@@ -687,6 +689,7 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
         resolutionBadge(work),
         reasonBadge(work),
         card.shown ? fitBadge(card.shown, "size unrecorded") : null,
+        card.shown ? anotherPictureBadge(card.shown) : null,
       ]),
       acquisitionSlot,
       // A chosen work names the Wikidata item it was got by, which opens that

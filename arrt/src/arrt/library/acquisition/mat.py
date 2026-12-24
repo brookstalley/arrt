@@ -640,21 +640,14 @@ def derive(image_path: Path, *, recording: bool = True) -> MatChoice:
     )
 
 
-#: The most pixels `derived_from` decodes: a hundred times a small copy's, and few
-#: enough that a file made to swell in memory cannot fill it.
-_IN_HAND_MAX_PIXELS: Final[int] = 16_000_000
-
-
 def derived_from(picture: bytes) -> str | None:
     """`derive`'s colour for a picture in hand, as a hex: the same rule, floor and ceiling.
 
     For a picture that belongs to no work here, so nothing is recorded and nothing
-    logged. None for bytes that are no picture, or a picture too large to be a copy.
+    logged. None for bytes that are no picture. It is opened whole, so how much it may
+    open to is the caller's to have settled (`services/small_copies.py`).
     """
     try:
-        with Image.open(BytesIO(picture)) as image:
-            if image.width * image.height > _IN_HAND_MAX_PIXELS:
-                return None
         rgb = dominant_color(BytesIO(picture))
     except UNREADABLE:
         return None

@@ -142,6 +142,8 @@ export const NOT_KEPT_WORDS = {
   not_asked: "No copy was found, and not every museum could be reached.",
   turned_down: "You turned down another scan of it.",
   already_held: "You may already have this one.",
+  another_picture: "The copies found may show only part of it.",
+  not_compared: "The copies found could not be checked against its picture.",
 };
 
 /* How sure of a match Arrt has to be before it says nothing about it: the server's
@@ -156,6 +158,7 @@ export function doubtsOf({ work, shown, held_artwork_id: heldId, instances_held:
   if (work.confirmation !== "confirmed") kinds.push(work.confirmation === "unconfirmed" ? "unconfirmed" : "unchecked");
   if (shown) {
     if (shown.confidence < CONFIDENT) kinds.push("doubtful_match");
+    if (shown.shows_picture === false) kinds.push("another_picture");
     if (!shown.fit) kinds.push("size_unknown");
     else if (shown.fit.verdict === "below_minimum") kinds.push("below_minimum");
   }

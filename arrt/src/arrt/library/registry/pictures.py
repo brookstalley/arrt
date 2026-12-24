@@ -1,7 +1,7 @@
 """One small copy of a Commons picture, for reading its colours.
 
-The caller keeps it (`library/services/pictures.py`), as every picture fetched from
-outside is kept, so one is fetched once.
+It is kept, as every picture fetched from outside is, by what stands in front of this
+(`library/services/small_copies.py`), so one is fetched once.
 
 The registry names a work's picture as a `Special:FilePath` URL, which answers with
 a redirect: twice today, once inside Commons and once to the host that serves the

@@ -250,6 +250,28 @@ def test_a_card_drawn_again_during_the_hold_shows_the_hold_and_its_undo_works(ui
     assert sent == [], "the hold undone on the redrawn card is never sent"
 
 
+# -- what a scan shows ----------------------------------------------------------------
+
+
+def test_a_scan_of_something_else_is_marked_on_the_card_and_in_its_table(ui):
+    scans = [
+        an_instance(image_id="image-1", shows_picture=False),
+        an_instance(image_id="image-2", is_selected=False, shows_picture=True),
+        an_instance(image_id="image-3", is_selected=False),
+    ]
+    ui.serve("**/api/candidates/work-1/images", an_instance_listing(scans))
+    _review(ui, [a_card(shown=scans[0], instances_held=3, instances_surviving=3)])
+    words = "Seems a detail, or another picture"
+    expect(_card(ui).locator(".card-footer")).to_contain_text(words)
+
+    _card(ui).locator("summary").click()
+    rows = _card(ui).locator("table.scans tr.alternate")
+    expect(rows).to_have_count(3)
+    expect(rows.nth(0)).to_contain_text(words)
+    expect(rows.nth(1)).not_to_contain_text(words)
+    expect(rows.nth(2), "one nobody compared is not said to be something else").not_to_contain_text(words)
+
+
 # -- the scans take the card's whole width ------------------------------------------
 
 

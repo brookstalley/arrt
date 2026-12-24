@@ -60,6 +60,7 @@ import { FETCH_WORDS, museumName, RIGHTS_WORDS } from "../core/providers.js";
 import { firstReason } from "../core/reasons.js";
 import { isQid, named, namedOne, personLink, wikidataLink } from "../core/registry.js";
 import { captioned, el, emphasised, fill, meanwhile, render, whileAsking } from "../core/render.js";
+import { readScans, scanStrip, takenOf } from "../core/reproductions.js";
 import { room, setRoom } from "../core/room.js";
 import { backRow, becomes, link, redirect, setTitle } from "../core/router.js";
 import { scanAsPicture, watchLook } from "../core/scans.js";
@@ -355,6 +356,7 @@ function paint(detail, visit, { focus = null, under = null, said: saying = "" } 
   render(
     generation,
     around,
+    detail.scan_question ? scanQuestion(detail, visit, generation) : null,
     el("div", { class: "work-about" }, [
       about(detail),
       visit.size,
@@ -378,6 +380,51 @@ function paint(detail, visit, { focus = null, under = null, said: saying = "" } 
   const first = [page.hang, restoring, page.add].find((control) => control && !control.closest("[hidden]") && !control.disabled);
   const target = focus === "primary" ? first : focus === "more" ? page.more : null;
   if (target && document.contains(target)) target.focus();
+}
+
+/* Whether the scan it hangs from is the right one, asked of a work kept before Arrt
+ * looked at what a scan shows (`kept_scans.py`): its scans side by side, and one act,
+ * which says what the scan that is pressed would do. The picture on the wall stays
+ * until another has come. */
+function scanQuestion(detail, visit, generation) {
+  const { work, scan_question: question } = detail;
+  const place = el("div", {}, [el("p", { class: "muted", text: "Looking at its scans…" })]);
+  const answer = (act, scan) =>
+    attempt(
+      act,
+      scan.is_selected ? "say that it is the right one" : "take that scan instead",
+      () => api(`${workPath(work.artwork_id)}/scan`, { method: "POST", body: JSON.stringify({ image_id: scan.image_id }) }),
+      {
+        then: (after) => {
+          const words = scan.is_selected ? "It stays as it is." : "The other scan is on its way. This one stays until it has come.";
+          paint(after, visit, { said: words, focus: "primary" });
+        },
+      },
+    );
+  const draw = async () => {
+    const { listing, scans } = await readScans(question.work_id);
+    if (generation !== state.nav || !scans.length) return;
+    let chosen = takenOf(scans) || scans[0];
+    const act = el("button", { type: "button", class: "action", onclick: () => answer(act, chosen) });
+    const strip = scanStrip({ work: listing.work }, scans, {
+      showing: chosen,
+      takenWords: "Yours now",
+      choose: (scan) => {
+        chosen = scan;
+        strip.show(scan);
+        name();
+      },
+    });
+    const name = () => (act.textContent = chosen.is_selected ? "It is the right one" : "Take this one instead");
+    name();
+    fill(place, strip.node, act);
+  };
+  draw().catch((failure) => fill(place, el("p", { text: failure.message })));
+  return el("section", { class: "work-scans", "aria-labelledby": "scan-question" }, [
+    el("h2", { id: "scan-question", text: "Is this the whole picture?" }),
+    el("p", { text: "Yours may show only part of it, or something else. These are the scans that were found." }),
+    place,
+  ]);
 }
 
 /* In the picture's place while there is none: what is happening to it, and when, from

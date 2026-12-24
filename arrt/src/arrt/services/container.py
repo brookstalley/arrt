@@ -76,6 +76,7 @@ from arrt.library.services.finds import FindsService
 from arrt.library.services.get import GetService
 from arrt.library.services.held_search import HeldSearchService
 from arrt.library.services.identity import IdentityService
+from arrt.library.services.kept_scans import KeptScans
 from arrt.library.services.look import LookService
 from arrt.library.services.picture_mats import PictureMatService
 from arrt.library.services.pictures import PictureStore, import_previews
@@ -89,6 +90,7 @@ from arrt.library.services.runner import DiscoveryRunner, DiscoverySettings
 from arrt.library.services.scheduler import PassResult, Scheduler, WatchJob
 from arrt.library.services.settings import LABEL_UNITS, TIME_ZONE, Limits, SettingsService
 from arrt.library.services.sightings import SightingService
+from arrt.library.services.small_copies import KeptSmallPictures
 from arrt.library.services.spend import SpendService
 from arrt.library.services.spending import BudgetService
 from arrt.library.services.survey import SurveyService
@@ -99,6 +101,7 @@ from arrt.library.services.topics import TopicService, TopicWarming
 from arrt.library.services.unattended import UnattendedAllowance
 from arrt.library.services.watches import WatchService
 from arrt.library.services.wikidata_match import WikidataMatchService
+from arrt.library.services.witness import PictureWitness
 from arrt.library.sources.loading import SourceRoster
 from arrt.logs import RING, LogRing
 from arrt.persistence.backup import receipt_path
@@ -327,6 +330,9 @@ class Services:
     #: Filling the labels of the library's works from their museums, Wikidata and
     #: Wikipedia. Started by the application, as the topic sweep is.
     fact_sweep: FactSweep
+    #: Compares the scans kept before scans were compared, and takes the answer where one is
+    #: in question. Started by the application, as the topic sweep is.
+    kept_scans: KeptScans
     #: Wikidata's items for a wanted work, for the curator to pick from. Over the
     #: same registry as `identity`; says it is off without one.
     wikidata_match: WikidataMatchService
@@ -590,15 +596,16 @@ class Services:
             now=now,
             mint_id=mint_id,
         )
-
-        def museum_of(plugin: str) -> str:
+        acquisition_queue = AcquisitionQueue(
+            catalogue,
+            catalogue_service,
+            acquisition_service,
+            preparation_service,
             # The health service's, which the `museum` field beside a failure
             # cause quotes, so the cause's sentence names the plugin as the
             # field does. Read when a listing is built, after `health` is.
-            return health.museum_of(plugin)
-
-        acquisition_queue = AcquisitionQueue(
-            catalogue, catalogue_service, acquisition_service, preparation_service, museum_of=museum_of, clock=now
+            museum_of=lambda plugin: health.museum_of(plugin),  # noqa: PLW0108 -- health is assigned below
+            clock=now,
         )
         # Acceptance, and a restore, wake the queue, as they wake the topic
         # sweep: the work is fetched now rather than at the next pass. A lost
@@ -606,6 +613,19 @@ class Services:
         catalogue_service.subscribe(lambda event: acquisition_queue.nudge() if event.change is WorkChange.ACCEPTED else None)
 
         sighting_service = SightingService(discovery, catalogue, route=sources.route)
+        registry_works = RegistryWorkService(catalogue, registry, kept=kept, wanted=discovery_service, profile=quality_profile)
+        # One set of small copies, which a page is coloured from and a scan is compared with.
+        small_copies = None if small_pictures is None else KeptSmallPictures(small_pictures, pictures)
+        # One witness for a run, a look and the pass over works already kept, so none of
+        # them can say of a scan what another would not.
+        witness = PictureWitness(registry_works, small_copies, pictures, now=now)
+        kept_scans = KeptScans(
+            discovery,
+            discovery_service,
+            catalogue_service,
+            witness,
+            fetch=lambda artwork_id, source_id: acquisition_queue.retry(artwork_id, source_id=source_id),
+        )
         # One judge for a run and a look, so the two cannot judge a find apart.
         judge = None if pool is None else PhaseTwoEngine(pool, profile=quality_profile, registry=registry)
         # One taste service, whose brief both Ask's prompt and phase 1's read.
@@ -627,12 +647,12 @@ class Services:
             # An artist at a gallery phase 1 names is listed by the plugin that
             # claims the page, as acquisition would route it.
             list_works=sources.list_works,
+            witness=witness,
             # The pages a run's search cited reach a plugin only past the fetch
             # policy, resolving names the way acquisition does: a suite's stated
             # answers, or the system's.
             **runner_options,
         )
-        registry_works = RegistryWorkService(catalogue, registry, kept=kept, wanted=discovery_service, profile=quality_profile)
         clients = ClientService(catalogue, display_settings, library, now=now, mint_id=mint_id)
         # Built before the services are gathered, because the queue's failure
         # causes name their museum by it (`museum_of` above). The receipt is
@@ -713,7 +733,7 @@ class Services:
             identity=identity_service,
             artists=artists,
             registry_works=registry_works,
-            picture_mats=PictureMatService(registry_works, small_pictures, kept=kept, store=pictures),
+            picture_mats=PictureMatService(registry_works, small_copies, kept=kept),
             registry_search=RegistrySearchService(
                 catalogue, registry, kept=kept, wanted=discovery_service, awaiting=discovery_service, pictures=catalogue_service
             ),
@@ -724,11 +744,13 @@ class Services:
                 pool=pool,
                 judge=judge,
                 pictures=pictures,
+                witness=witness,
                 now=now if look_now is None else look_now,
             ),
             topics=topic_service,
             topic_sweep=topic_sweep,
             fact_sweep=fact_sweep,
+            kept_scans=kept_scans,
             wikidata_match=WikidataMatchService(discovery_service, registry),
             sightings=sighting_service,
             budget=BudgetService(key_status, monthly_budget_usd=monthly_budget_usd),
@@ -756,6 +778,7 @@ class Services:
                 collection=collection,
                 display=display_service,
                 discovery=discovery_service,
+                kept_scans=kept_scans,
                 taste=taste_service,
                 details=DetailService(thumbnail_service),
                 survey=survey,
