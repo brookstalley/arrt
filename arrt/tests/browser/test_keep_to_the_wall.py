@@ -713,6 +713,29 @@ def test_one_drawn_again_while_an_earlier_keep_is_being_read_does_not_say_it_is_
     expect(ui.page.locator(".keep-status")).to_have_text([waits, waits])
 
 
+@pytest.mark.parametrize("before", ["resolved", "unresolved"], ids=["with a scan on offer", "with only a small one"])
+def test_a_keep_pressed_while_it_is_looked_for_again_is_followed_to_the_end_of_that(ui, shown, the_wall, before):
+    """The work was settled by an earlier search, and what this one makes of it is not known: no reason is given yet."""
+    work, finding = shown(), Finding(ui)
+    finding.is_now(resolution_status=before, not_kept_because=None)
+    the_server_says(ui, asked={"run_id": "run-1", "work_id": f"c-{QID}"})
+    ui.page.route(
+        "**/api/gets",
+        lambda route: route.fulfill(
+            content_type="application/json",
+            body=json.dumps({"run": None, "skipped": [{"qid": QID, "reason": "being_got"}]}),
+        ),
+    )
+    on_a_page(ui, DRAWN, [OFFERED])
+    with ui.page.expect_response("**/api/runs/run-1"):
+        keep_button(ui).click()
+
+    expect(status(ui)).to_contain_text("Keeping it.")
+    expect(keep_button(ui)).to_have_text("Keeping")
+    finding.found(work)
+    expect(status(ui)).to_contain_text("It's yours.", timeout=ASKED)
+
+
 def test_a_picture_already_on_its_way_is_followed_from_where_it_is_shown(ui, shown, the_wall):
     """Today and Wander say *On its way* of a work asked for before the app was opened."""
     work, finding = shown(), Finding(ui)

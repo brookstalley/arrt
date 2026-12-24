@@ -334,7 +334,7 @@ function drawOne(generation, reading, first) {
     const whose = scan ? [museumName(scan.provider), pixelSize(scan.width, scan.height)].filter(Boolean).join(", ") : "";
     const wikidatas = now.card.work.not_kept_because === "not_asked" ? "No copy yet. This is the picture Wikidata shows of it." : "This is the picture Wikidata shows of it.";
     // Said of this one only where it is not said above of them all.
-    const another = scan && scan.shows_picture === false && now.card.work.not_kept_because !== "another_picture";
+    const another = scan && scan.shows_picture === false && !doubtsOf(now.card).some(({ kind }) => kind === "another_picture");
     about.textContent = another ? `${whose}. ${ANOTHER_PICTURE}.` : whose || wikidatas;
     about.hidden = !scan && !copiesOf(asWork(now.card, null));
   }

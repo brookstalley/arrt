@@ -727,10 +727,11 @@ def test_a_scan_that_may_not_be_this_picture_says_so_and_can_still_be_kept(ui):
     assert [(what, name) for what, name, _ in door.sent] == [("select", "one-detail"), ("verdict", "one")]
 
 
-def test_a_keep_that_found_only_doubtful_copies_says_no_more_than_that(ui):
+@pytest.mark.parametrize("because", ["another_picture", None], ids=["settled", "being looked for again"])
+def test_a_keep_that_found_only_doubtful_copies_says_no_more_than_that(ui, because):
     """True of a detail, of somebody standing before the picture, and of another work of its name."""
     detail = a_scan("one", shows_picture=False)
-    at_the_door(ui, a_get(an_arrival("one", scans=[detail], keep=True, not_kept_because="another_picture")))
+    at_the_door(ui, a_get(an_arrival("one", scans=[detail], keep=True, not_kept_because=because)))
 
     showing(ui, "Study one")
     expect(ui.page.locator(".arrival-doubts p")).to_have_text(["None of the copies found is surely this picture."])

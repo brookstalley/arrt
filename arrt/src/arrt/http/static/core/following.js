@@ -212,7 +212,9 @@ async function itsSearch(keep) {
     await itsPicture(keep);
   } else if (work.verdict === "rejected") keep.stage = "declined";
   else if (work.verdict === "wanted") keep.stage = "wanted";
-  else if (work.resolution_status === "pending" && !run.is_terminal) return;
+  // Being looked for: for the first time, or again, when an earlier search has settled it and
+  // no reason is given for a Keep until this one says what it makes of it.
+  else if (!run.is_terminal && (work.resolution_status === "pending" || (work.keep && !work.not_kept_because))) return;
   // Said to be looked for again, and that is no longer to come: it is being done.
   else if (work.resolution_status === "pending" && promised && !keep.againAt && (await itsNextSearch(keep))) keep.stage = "looking";
   else if (work.not_kept_because === "below_minimum") {
