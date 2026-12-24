@@ -393,9 +393,10 @@ classes the client never had.*
 
 ## Motion & Transitions
 
-**Almost none, and that is the direction rather than an omission.** Three things may move,
+**Almost none, and that is the direction rather than an omission.** Four things may move,
 each because it says something: **a room's colour** eases when one picture gives way to another
-in the same room; **a detail** may open into the whole it came from; and the viewer's controls
+in the same room; **the picture itself** eases in once where another stood, when the next is asked for or a wall
+changes; **a detail** may open into the whole it came from; and the viewer's controls
 fade while a mouse rests. Beyond those, opacity on hover-revealed metadata (120ms) and width on
 a progress bar. No screen transitions, no scroll-triggered reveals, no entrance animation on a
 wall of paintings, and a hang never slides into place.

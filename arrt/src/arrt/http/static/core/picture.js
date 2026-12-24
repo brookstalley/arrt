@@ -8,8 +8,9 @@
  * its shape as it loads.
  *
  * `copiesOf(work)` is where each copy of a work's picture is, for this and for the
- * viewer (`core/looking.js`): the library's own, or the one Commons holds of a
- * work the library does not. */
+ * viewer (`core/looking.js`): the library's own, the one Commons holds of a work the
+ * library does not, or the ones a caller names itself (`work.copies`, in the same
+ * shape), as a scan nobody has decided on is neither (`core/choosing.js`). */
 
 import { noPicture } from "./badges.js";
 import { calledOf } from "./label.js";
@@ -43,6 +44,7 @@ export function shapeOf(work) {
  * or null when there is no picture. `pixels` is the size of the full copy, null
  * where nobody has said. */
 export function copiesOf(work) {
+  if (work.copies) return work.copies;
   const pixels = pixelsOf(work);
   if (typeof work.image === "string") {
     const at = (width) => `${work.image}?width=${width}`;
@@ -69,7 +71,7 @@ export function copiesOf(work) {
 }
 
 /* A picture's size once it is made to fit a longest edge; never enlarged. */
-function within(pixels, longest, edge = Math.max(pixels.width, pixels.height)) {
+export function within(pixels, longest, edge = Math.max(pixels.width, pixels.height)) {
   const scale = Math.min(1, longest / edge);
   return { width: Math.round(pixels.width * scale), height: Math.round(pixels.height * scale) };
 }
