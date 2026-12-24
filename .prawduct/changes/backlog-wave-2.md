@@ -17,19 +17,27 @@ Built by twelve delegates, one per chunk of `build-plan-backlog-wave-2.md`, and 
   read it. Artworks sorts by the artist's surname. `facet_id` is gone from the listing; facets a model infers are
   filed as a narrower item.
 - **The label (#141, #385).** The label corpus holds the longest title and dimensions of the 2024 index as Arrt
-  sends them, and a commentary with a line break. An untitled work is sent as "Untitled", never an empty title.
+  sends them, and a commentary with a line break. The contract says what a label's title can be: the catalogue
+  refuses an empty one, and a work with no title carries the one its source or curator gave it, often "Untitled",
+  which Arrt never makes up (`player-contract.md` § The manifest's label).
 - **Programming (#439, #425).** A wall has dark hours, read in the household's time zone (`TIME_ZONE`): the
   schedule published to its Player has a gap for them each night, a scene is cut at them, and they are set from
-  the Walls screen and from `art_display`. Their edges keep local time across a clock change.
+  the Walls screen and from `art_display`. Their edges keep local time across a clock change. A wall whose feed is
+  rebuilt in the night opens on the work it was going to open on, unless that work has left its theme; *Show now* in
+  the night puts its work up when the wall is lit again, whether or not the theme holds it, and *Next* moves the
+  opening on by one.
 - **Sources (#235, #228, #231, #221, #282, #140).** Three museums join the built-in sources: the Cleveland Museum
   of Art, the V&A, and the Smithsonian's art museums. Commons offers the files marked as a work's reproduction
   beside the item's own image, and its review card says what was compared. A record that names a culture where a
   maker goes ("Moche") matches that culture asked for with or without the word "culture", and a makerless Art
   Institute record carries its printed attribution as the image's culture. The plugin interface is 1.10.
   Europeana (#227) was measured and not built.
-- **Hearsay (#457, #214, #454).** The Sources screen says which pages told of a work and how many of them an
-  installed plugin could read. `python -m arrt heresay backfill` reads pages told before their plugin was
-  installed, paced, with a dry run that writes nothing.
+- **Heresay (#457, #214, #454).** The Sources screen counts the sites whose pages named works, and how many of those
+  pages an installed plugin could read. `python -m arrt heresay backfill` reads each museum record the Library
+  holds once more, so Heresay is told what Arrt read before it kept anything for it: paced, with a dry run that
+  writes nothing, and a log line for each page it could not finish. It records each page before and after asking it,
+  so a rerun asks only the pages whose record was not told; a page whose reader stops at its record in three runs is
+  set aside, and the runbook says how to have it asked again.
 - **Deployment (#186, #433).** The backup writer's receipt has one path, its schedule is proven by a test that
   starts the server, and the image's test stage runs the suite it ships. The backup, the scheduler, the topic
   sweep and the acquisition queue run on one loop (`arrt/src/arrt/periodic.py`), and a failed backup is one log
@@ -43,7 +51,8 @@ Built by twelve delegates, one per chunk of `build-plan-backlog-wave-2.md`, and 
   recent 2,000 log lines, scrubbed as the log is. Tasks is a page of each background job, when it last ran, what
   it did or why it failed, and when it is next due. All three are also `art_display` actions.
 - **Discovery (#210, #150).** An artist can be looked for at a gallery that lists their works, and the works it
-  lists are proposed after the model's. An OpenRouter answer that runs away into blank space is named as that.
+  lists are proposed after the model's. An OpenRouter answer that cannot be read because it ran away, into blank
+  space or one endless string, is named as that.
   The drift probes agree with what OpenRouter answers today.
 
 ### Assertions this wave changed
@@ -71,11 +80,17 @@ Each is the required behaviour moving, not a weaker check.
 ## Consumer note
 
 - **Settings:** `TIME_ZONE` is new and has no default; dark hours are refused until it is set, and a changed zone
-  takes effect at each wall's next republish. `MAT_CANDIDATES_ESTIMATE_USD` is new and has a default. Nothing is
+  republishes each wall that has dark hours at once. `MAT_CANDIDATES_ESTIMATE_USD` is new and has a default.
+  **`SMITHSONIAN_API_KEY` is new, and the Smithsonian plugin declines without it**: a key is free from
+  api.data.gov (`.env.example`). **`DISCOVERY_SEARCH_COST_USD` is now 0.005 by default, where it was 0.001**, the
+  measured price of a search. The old `.env.example` set 0.001 as a live line, so a deployment that copied it goes
+  on quoting every run's searches at a fifth of what they cost: delete the line, or raise it to 0.005. Nothing is
   renamed or removed.
-- **Catalogue:** `walls` gains nullable `dark_from` and `dark_until`, widened onto an existing file at startup.
-  The acquisition queue's file gains a table marking the pages the Hearsay backfill has read. No migration, no
-  schema generation change; an older release ignores both.
+- **Catalogue:** `walls` gains nullable `dark_from` and `dark_until`, widened onto an existing file at startup, and
+  the table `asked_works` is new: the work last asked for by name on each wall, which a dark one may open on.
+  Heresay's queue, a file of its own (`ART_ROOT/heresay/outbox.sqlite`), gains a table recording what came of each
+  page the backfill asked, made on its first real run (`operational-spec.md` § Telling Heresay). No migration, no schema
+  generation change; an older release ignores all three.
 - **API and MCP:** `PUT /api/walls/{wall_id}/dark-hours` and `art_display(action='set_dark_hours')` are new, as
   are the routes and actions behind commentary, the mat offer and the three System pages. The two observed
   answers (a wall's heartbeat, the backup's receipt) list their timestamp last; no key or value changed.

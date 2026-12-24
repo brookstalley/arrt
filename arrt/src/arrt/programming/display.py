@@ -526,6 +526,10 @@ class DisplayService:
         """Clear every theme cover naming an archived work, among `work_ids` or all (`Themes.drop_archived_covers`)."""
         self._themes.drop_archived_covers(work_ids)
 
+    def follow_time_zone(self) -> None:
+        """Move each wall's published nights to the household's time zone now (`FeedPublisher.follow_time_zone`)."""
+        self._feeds.follow_time_zone()
+
     def feeds_over_bound(self) -> Mapping[str, int]:
         """Each wall held back because its next feed was over the bound, with its size (`FeedPublisher.feeds_over_bound`)."""
         return self._feeds.feeds_over_bound()

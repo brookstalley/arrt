@@ -518,10 +518,25 @@ class SmithsonianFinder:
             raise ImageQueryUnanswerable("The Smithsonian is searched by a work's title, and this work's is blank.")
         found = []
         for row in self._api.search(search_query(title=query.title, artist=query.artist))[:_RESULT_LIMIT]:
-            record_id = _record_id(row)
-            if record_id is None or not _wall_art(row):
+            unit = str(row.get("unitCode"))
+            if unit not in _ART_UNITS or not _wall_art(row):
                 # Another unit's, or a kind of object that is not wall art: the
                 # search was asked for neither, and neither is offered.
+                continue
+            record_id = _record_id(row)
+            if record_id is None:
+                # Said, because a unit whose ids are not spelled as `_ART_UNITS`
+                # has them (the Freer and Sackler's prefix is inferred) would
+                # otherwise read as one that never holds the work.
+                log.warning(
+                    "skipping a Smithsonian art museum's search hit whose record id is not the shape measured",
+                    extra={
+                        "event": "smithsonian.unexpected_record",
+                        "provider": PROVIDER,
+                        "unit": unit,
+                        "record": str(_mapping(row, "content", "descriptiveNonRepeating").get("record_ID")),
+                    },
+                )
                 continue
             image = self._image(row, url=page_url(record_id))
             if image is not None:

@@ -63,7 +63,6 @@ from arrt.config import (
     Settings,
 )
 from arrt.library.acquisition.direct import StreamOpener
-from arrt.library.acquisition.mat import MatEngine
 from arrt.library.acquisition.preparation import PreparationSettings
 from arrt.library.discovery.openrouter import KeyStatus
 from arrt.library.facade import LibraryFacade
@@ -100,7 +99,9 @@ from arrt.programming.display import DisplayService, DisplaySettings
 
 if TYPE_CHECKING:
     # Named only for the fixtures' types; the fixtures import what they run, so
-    # a test that never asks for them does not depend on Heresay's modules.
+    # a test that never asks for them does not depend on Heresay's modules or the
+    # mat engine's.
+    from arrt.library.acquisition.mat import MatEngine
     from arrt.library.heresay.sender import SenderStatus
     from arrt.library.services.spend import SpendService
     from arrt.persistence.heresay_outbox import Outbox

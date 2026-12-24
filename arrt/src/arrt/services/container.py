@@ -191,6 +191,24 @@ class FeedsJob:
         return PassResult(due=done.walls, started=len(done.republished), refused=len(done.refused))
 
 
+def _follow_setting(key: str, *, move_nights: Callable[[], None]) -> None:
+    """What a changed setting moves: each wall's nights are published in the household's time zone, so they move with it.
+
+    The change is stored by now, so a wall that cannot be republished must neither
+    undo it nor misreport it: the scheduled reconcile puts the wall right.
+    """
+    if key != TIME_ZONE.key:
+        return
+    try:
+        move_nights()
+    except Exception:  # prawduct:allow prawduct/broad-except -- after the setting is stored; logged, then reconciled
+        log.exception(
+            "The time zone is changed, and the walls' dark hours could not be moved to it; "
+            "the next reconcile puts them right.",
+            extra={"event": "setting.not_followed", "setting": key},
+        )
+
+
 def _zone_named(name: str) -> ZoneInfo | None:
     """The household's zone from `TIME_ZONE`'s value, None while it is empty: the setting checked it names a zone."""
     return ZoneInfo(name) if name else None
@@ -449,10 +467,16 @@ class Services:
             mint_id=mint_id,
         )
         spend_service = SpendService(discovery, catalogue_service, now=now, mint_id=mint_id)
+
         # Discovery before the facade, because the facade answers where a Get
         # sent its accepted works, and only the run knows.
         settings = SettingsService(
-            discovery, environment=settings_environment, limits=Limits(monthly_budget_usd=monthly_budget_usd), now=now
+            discovery,
+            environment=settings_environment,
+            limits=Limits(monthly_budget_usd=monthly_budget_usd),
+            now=now,
+            # `display_service` is assigned below, before anything can change a setting.
+            on_changed=lambda key: _follow_setting(key, move_nights=display_service.follow_time_zone),
         )
         library = LibraryFacade(catalogue_service, discovery_service, label_units=lambda: settings.value(LABEL_UNITS))
         # A key is what `key_status` exists for: None is the keyless deployment.
@@ -470,9 +494,9 @@ class Services:
         # The same open file passed as Programming's store: one object serves
         # both protocols until Programming's tables get a file of their own.
         # The household's time zone reaches Programming as a callable, as the
-        # label units reach the facade: read at each build, so a zone set in
-        # Settings reaches a wall's next feed without a restart, and never an
-        # import of the Library's settings from Programming.
+        # label units reach the facade: read at each build, and a change
+        # republishes the walls it moves (`_follow_setting`). Never an import of
+        # the Library's settings from Programming.
         display_service = DisplayService(
             catalogue,
             library,

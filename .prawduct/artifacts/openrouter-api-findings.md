@@ -1143,8 +1143,8 @@ two open strings ran away is inferred from where they opened, far short of what
 8,000 tokens spell. A reservation larger than 8,000 is not shown to help,
 and is not shown not to help either: answers that finished used up to 7,952
 output tokens (22 works in 7,832), because the count includes the model's
-reasoning. So phase 1's failure message names a runaway only when the answer's
-own shape shows one, a long unbroken run of whitespace at its end or one string
+reasoning. So phase 1's failure message names a runaway only when the answer
+does not parse and its own shape shows one, a long unbroken run of whitespace at its end or one string
 left open for far longer than any field of a work list, and says that asking
 again is the remedy; an answer cut inside an ordinary field still says the
 reservation is too small for a list of that size. Nothing retries a cut answer:

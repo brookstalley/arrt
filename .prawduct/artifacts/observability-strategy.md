@@ -904,7 +904,19 @@ never fail a read; the sender's say what it did with the queue:
 | `heresay.unreachable` | WARNING | Heresay cannot take what waits for now, or the queue file is locked by another process; said once when a wait starts (again after an item has gone since), and the items stay queued |
 | `heresay.stopped` | ERROR | the sender has stopped, with `problem`: Heresay refused the sender (the key, its role, its readers, the contract, the environment) or answered a code that is not retryable and not the caller's; nothing more goes until that is mended and the server restarted |
 | `heresay.sender_raised` | ERROR | the sender raised, with its traceback, and has stopped; Status says so as for `heresay.stopped` |
-| `heresay.backfill_plugin` | INFO | one line per plugin at the end of `python -m arrt heresay backfill`: `plugin`, `dry_run`, and the counts `read`, `told`, `not_told`, `gone`, `failed`, `already`, `unreadable`, `would_read` (`library/heresay/backfill.py`) |
+| `heresay.backfill_plugin` | INFO | one line per plugin at the end of `python -m arrt heresay backfill`: `plugin`, `dry_run`, and the counts `read`, `told`, `not_told`, `gone`, `failed`, `set_aside`, `already`, `unreadable`, `would_read` (`library/heresay/backfill.py`) |
+| `heresay.backfill_page_failed` | WARNING | one page the backfill counted `failed`, with `plugin`, `page` (its address, scrubbed as every line is) and `error`: the museum could not be asked, its reader stopped at the answer it was given, or Heresay's queue was full, unwritable or held by the server; the page is not recorded as done, so the next run asks it again (`library/heresay/backfill.py`) |
+| `heresay.backfill_page_set_aside` | WARNING | the third run in which a page's reader stopped at a record that was told, in place of that run's `heresay.backfill_page_failed`, with `plugin`, `page`, `tries` and `error` (what the reader refused): no later run asks the page, and an operator puts it back (`operational-spec.md` § Telling Heresay, `library/heresay/backfill.py`) |
+
+### A wall's dark hours (2026-12-24)
+
+| Event | Level | Says |
+|---|---|---|
+| `wall.dark_hours_set` | INFO | a curator set or cleared a wall's dark hours: `wall_id`, `dark_from`, `dark_until`, both null when the wall is lit all day (`programming/walls.py`) |
+| `setting.not_followed` | ERROR | a setting was changed and what was built from the old value could not be rebuilt, with its traceback and `setting`: today the time zone, whose walls keep the nights they had until the next reconcile puts them right (`services/container.py`) |
+
+A wall republished because its nights were read in another zone says so at INFO, naming the zone and what noticed: the
+setting changing, a start, or the scheduled reconcile (`FeedPublisher.follow_time_zone`).
 
 ### A household pass's neighbours (2026-12-22)
 

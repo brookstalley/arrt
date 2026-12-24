@@ -104,6 +104,34 @@ class TestSteppingAWall:
         assert "nothing to move on to" in response.json()["error"]
         assert settings.manifest_v2_path(the_wall["wall_id"]).read_bytes() == before
 
+    @pytest.mark.parametrize("a_guest_is_up", [False, True], ids=["no guest", "a guest is up"])
+    @pytest.mark.parametrize("hung", [True, False], ids=["still hung", "taken down"])
+    @pytest.mark.parametrize("gone", ["archived", "taken out"])
+    def test_a_step_with_nothing_left_to_go_to_says_what_would_help(
+        self, http, services, settings, ready_work, the_wall, gone, hung, a_guest_is_up
+    ):
+        """Refused in every state a wall can be in with none of its theme's works to show, and never told to hang what hangs."""
+        works = [ready_work("Automat"), ready_work("Chop Suey")]
+        theme = _hang(http, the_wall, *works)
+        if a_guest_is_up:
+            services.display.show_work_now(the_wall["wall_id"], ready_work().id)
+        if not hung:
+            http.delete(f"/api/walls/{the_wall['wall_id']}/theme").raise_for_status()
+        for work in works:
+            if gone == "archived":
+                services.catalogue.archive_artwork(work.id)
+            else:
+                http.delete(f"/api/themes/{theme['theme_id']}/works/{work.id}").raise_for_status()
+        before = settings.manifest_v2_path(the_wall["wall_id"]).read_bytes()
+
+        response = http.post(f"/api/walls/{the_wall['wall_id']}/next")
+
+        assert response.status_code == 400
+        said = response.json()["error"]
+        assert "nothing to move on to" in said
+        assert ("Walls lists each of its works" in said, "Hang a theme there first" in said) == (hung, not hung)
+        assert settings.manifest_v2_path(the_wall["wall_id"]).read_bytes() == before
+
     def test_a_step_at_a_wall_that_does_not_exist_is_refused_in_words(self, http):
         """The service's own message reaches whoever asked, as every refusal does."""
         response = http.post("/api/walls/no-such-wall/next")
