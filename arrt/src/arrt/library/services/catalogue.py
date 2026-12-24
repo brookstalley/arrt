@@ -299,6 +299,22 @@ def _offered(options: Sequence[FacetOption]) -> Sequence[FacetOption]:
     return kept
 
 
+@dataclass(frozen=True, slots=True)
+class NoteAsRead:
+    """The note a caller has read and means to replace: when it was written, or None where there was none."""
+
+    updated_at: datetime | None
+
+
+class NoteChanged(ServiceError):
+    """A refusal to write over a note the caller has not read. Its message never says the note's words."""
+
+    def __init__(self, current: WorkNote | None) -> None:
+        super().__init__("The note was changed somewhere else since it was read here. Nothing was replaced.")
+        #: What is there now, or None where it was cleared.
+        self.current = current
+
+
 class CatalogueService:
     """Read and write the catalogue, and announce what changed."""
 
@@ -997,18 +1013,30 @@ class CatalogueService:
         self._require_artwork(artwork_id)
         return self._store.get_work_note(artwork_id)
 
-    def set_note(self, artwork_id: str, text: str) -> None:
+    def set_note(self, artwork_id: str, text: str, *, replacing: NoteAsRead | None = None) -> None:
         """Write the person's private note, or clear it with blank text.
 
         Trimmed at its ends, line breaks kept and spelled `\n`, and refused
         past `MAX_NOTE_CHARS` counted after that. Announces and records nothing:
         no wall, history line or listener may learn of it.
+
+        `replacing` says which note the caller last read. Where another stands
+        there now it is kept and `NoteChanged` raised, unless it says the same:
+        a save whose answer was lost is sent again. Left out, whatever stands
+        there is replaced.
         """
         self._require_artwork(artwork_id)
         note = text.replace("\r\n", "\n").replace("\r", "\n").strip()
         if len(note) > MAX_NOTE_CHARS:
             raise ServiceError(f"The note is {len(note)} characters, longer than the {MAX_NOTE_CHARS} a note may be.")
-        store_write(self._store.set_work_note, artwork_id, WorkNote(text=note, updated_at=self._now()) if note else None)
+        # Read and written as one, or two pages saving at once would both find the note they read.
+        with self._store.transaction():
+            current = self._store.get_work_note(artwork_id)
+            if replacing is not None and replacing.updated_at != (None if current is None else current.updated_at):
+                if note == ("" if current is None else current.text):
+                    return
+                raise NoteChanged(current)
+            store_write(self._store.set_work_note, artwork_id, WorkNote(text=note, updated_at=self._now()) if note else None)
         # Never the words: a log is read by others than the note's writer.
         log.info("the note on %s was %s", artwork_id, "set" if note else "cleared", extra={"event": "catalogue.note_set"})
 

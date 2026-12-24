@@ -361,6 +361,28 @@
   color: var(--text-strong);
 }
 
+/* The note from another screen, under the one being written: its words in the same face
+ * and size, so that two notes are read as two notes, and then the choice between them. */
+.work-note .note-other {
+  margin-top: var(--space-3);
+  padding-left: var(--space-4);
+  border-left: 2px solid var(--border-strong);
+}
+
+.work-note .note-other blockquote {
+  margin: var(--space-2) 0 var(--space-3);
+  color: var(--text-strong);
+  font: 400 1.0625rem / 1.5 var(--font-label);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.work-note .note-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
 /* -- the parts that come by themselves (`core/passage.js`) ------------------------------ */
 
 .passage-said {

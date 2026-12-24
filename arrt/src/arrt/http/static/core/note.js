@@ -7,6 +7,10 @@
  * being closed. A save that failed is tried again by itself, a little longer apart each
  * time.
  *
+ * **And none to another page's note.** Every save says which note it replaces, so one
+ * written on another screen meanwhile is refused and not written over. Both are then in
+ * sight, saving waits, and the person says which stays, or that both do.
+ *
  * **The note is for this page alone** (`security-model.md` § The private note): nothing
  * else in the client reads `PUT /api/works/{id}/note` or what it answers. */
 
@@ -91,6 +95,10 @@ export function noteField({ artworkId, title, text, at }) {
     status,
   ]);
 
+  // The note written somewhere else that this one would have replaced, while it is undecided.
+  let other = null;
+  // The last words sent with no answer to say whether they landed.
+  let unsure = null;
   let resting = null;
   let retrying = null;
   let wait = FIRST_RETRY_MS;
@@ -103,18 +111,19 @@ export function noteField({ artworkId, title, text, at }) {
   async function save({ leaving = false } = {}) {
     clearTimeout(resting);
     clearTimeout(retrying);
-    // One at a time: two on their way at once can land in either order.
-    if (sending) return;
+    // One at a time: two on their way at once can land in either order. And none while
+    // there is another note to choose between.
+    if (sending || other) return;
     const words = field.value;
     if (words === had.text) {
       dropDraft(artworkId);
       return;
     }
     sending = true;
-    const sent = api(`/api/works/${encodeURIComponent(artworkId)}/note`, { method: "PUT", body: JSON.stringify({ note: words }), keepalive: leaving });
+    const sent = api(`/api/works/${encodeURIComponent(artworkId)}/note`, { method: "PUT", body: JSON.stringify({ note: words, replaces: had.at }), keepalive: leaving });
     const landing = sent.then(
       (answer) => landed(words, answer),
-      (failure) => failed(failure),
+      (failure) => (failure.status === 409 && failure.answer ? changed(failure.answer) : failed(failure, words)),
     );
     underway.set(artworkId, landing);
     await landing;
@@ -124,6 +133,7 @@ export function noteField({ artworkId, title, text, at }) {
   function landed(words, answer) {
     sending = false;
     wait = FIRST_RETRY_MS;
+    unsure = null;
     had = { text: words, at: answer.note_updated_at };
     if (field.value === words) {
       dropDraft(artworkId);
@@ -135,13 +145,55 @@ export function noteField({ artworkId, title, text, at }) {
     resting = setTimeout(save, REST_MS);
   }
 
-  function failed(failure) {
+  /* Refused, because another note is there now: its words and when they were written, null for none. */
+  function changed({ note, note_updated_at: at }) {
+    sending = false;
+    const there = { text: note || "", at };
+    if (unsure !== null && there.text === unsure.trim()) {
+      // Nobody else's: these words, from a save whose answer never came.
+      unsure = null;
+      had = there;
+      save();
+      return;
+    }
+    other = el("div", { class: "note-other", role: "group", "aria-label": "Note from somewhere else" }, [
+      el("p", { text: there.text ? "Written somewhere else since:" : "It was cleared somewhere else." }),
+      there.text ? el("blockquote", { text: there.text }) : null,
+      el("div", { class: "note-choices" }, [
+        there.text && field.value.trim() ? choice("Keep both", () => `${there.text}\n\n${field.value}`, there) : null,
+        choice(field.value.trim() ? "Keep mine" : "Clear it", () => field.value, there),
+        choice(there.text ? "Keep the other" : "Leave it cleared", () => there.text, there),
+      ]),
+    ]);
+    status.after(other);
+    say("Not saved: this note was changed somewhere else. Yours is as you left it.");
+  }
+
+  /* One way out of two notes. `words` answers what the note is to say, read when it is
+   * chosen: the field can be written in until then. */
+  function choice(name, words, there) {
+    const button = el("button", { type: "button", class: "action quiet", text: name });
+    button.addEventListener("click", () => {
+      field.value = words();
+      had = there;
+      other.remove();
+      other = null;
+      field.focus();
+      say("");
+      keepDraft(artworkId, field.value, had.at);
+      save();
+    });
+    return button;
+  }
+
+  function failed(failure, words) {
     sending = false;
     if (failure.status >= 400 && failure.status < 500) {
       // Refused for what it says, so sending the same words again would be too.
       say(`Not saved. ${failure.message} Your words are still here.`);
       return;
     }
+    unsure = words;
     const why = failure.unanswered ? "the server could not be reached" : "the server had a problem";
     say(`Not saved yet: ${why}. Your words are kept here, and it will try again.`);
     // Gone from the page, its words wait in this browser for the next visit.
@@ -150,8 +202,10 @@ export function noteField({ artworkId, title, text, at }) {
   }
 
   field.addEventListener("input", () => {
-    say("");
     keepDraft(artworkId, field.value, had.at);
+    // What is said while there are two notes is still so.
+    if (other) return;
+    say("");
     clearTimeout(resting);
     resting = setTimeout(save, REST_MS);
   });

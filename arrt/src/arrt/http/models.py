@@ -19,7 +19,7 @@ repository may bind to it.
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 
 class ArtistOut(BaseModel):
@@ -3157,9 +3157,23 @@ class TasksOut(BaseModel):
 
 
 class SetNote(BaseModel):
-    """A work's private note; an empty or blank one clears it."""
+    """A work's private note; an empty or blank one clears it.
+
+    `replaces` is the `note_updated_at` the caller read, or null where it read no
+    note; where another note is there now the write is refused with a
+    `NoteChangedOut`. Left out, whatever is there is replaced.
+    """
 
     note: str
+    replaces: AwareDatetime | None = None
+
+
+class NoteChangedOut(BaseModel):
+    """A 409: the note is no longer the one the caller read. What is there now, null where it was cleared."""
+
+    error: str
+    note: str | None
+    note_updated_at: str | None
 
 
 class ReasonOut(BaseModel):

@@ -449,7 +449,7 @@ only entity the curator thinks of as "a piece of art".
 | `accepted_at` | datetime | nullable | Set on creation from an accepted CandidateWork. |
 | `created_at` | datetime | auto | |
 | `note` | text | nullable, at most 4,000 characters | The person's private note on the work. Trimmed at its ends, line breaks kept; blank clears it. **No field of the `Artwork` record**: it is read and written on its own (`WorkNote`), so nothing built from a work carries it (`security-model.md` § The private note). |
-| `note_updated_at` | datetime | nullable | When the note was last written; null with no note. |
+| `note_updated_at` | datetime | nullable | When the note was last written; null with no note. A save may name the note it replaces by it, and is refused where another is there (`CatalogueService.set_note`). |
 
 > **`commentary` is a separate field from `description` on purpose, added
 > 2026-08-11.** Rendering the institution's paragraph where a label line belongs

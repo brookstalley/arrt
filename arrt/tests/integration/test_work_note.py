@@ -6,8 +6,10 @@ Player's client document, the mat model's request, discovery's request, Ask's
 prompt and tool answers, every MCP answer about the work, and Heresay's queue.
 """
 
+import contextlib
 import json
 import logging
+import threading
 from datetime import UTC, datetime
 
 import httpx
@@ -19,7 +21,7 @@ from scripted_model import ScriptedModel, calls, says
 from arrt.library.acquisition.mat import MatEngine
 from arrt.library.discovery.openrouter import OpenRouterClient
 from arrt.library.heresay.backfill import Backfill, source_pages
-from arrt.library.services.catalogue import MAX_NOTE_CHARS
+from arrt.library.services.catalogue import MAX_NOTE_CHARS, NoteAsRead, NoteChanged
 from arrt.library.sources.loading import Route
 from arrt.mcp.server import dispatch
 from arrt.persistence.discovery_records import InitiatedBy
@@ -118,6 +120,102 @@ def test_the_words_of_a_note_are_never_logged(noted, services, caplog):
         services.catalogue.set_note(noted.id, SECRET + " again")
 
     assert any(getattr(record, "event", None) == "catalogue.note_set" for record in caplog.records)
+    assert MARK not in "".join(f"{record.getMessage()} {record.__dict__}" for record in caplog.records)
+
+
+# -- which note is replaced --------------------------------------------------------
+
+
+def _replace(http, work_id, note, *, replaces):
+    return http.put(f"/api/works/{work_id}/note", json={"note": note, "replaces": replaces})
+
+
+def test_a_note_replaces_the_one_its_writer_read(http, ready_work):
+    work = ready_work()
+
+    first = _replace(http, work.id, "First.", replaces=None)
+    second = _replace(http, work.id, "Second.", replaces=first.json()["note_updated_at"])
+    cleared = _replace(http, work.id, "", replaces=second.json()["note_updated_at"])
+
+    assert [answer.status_code for answer in (first, second, cleared)] == [200, 200, 200]
+    assert second.json()["note"] == "Second."
+    assert cleared.json()["note"] is None
+
+
+@pytest.mark.parametrize("read", ["an older note", "no note"])
+def test_a_note_nobody_read_is_not_replaced_and_is_answered_instead(http, ready_work, read):
+    work = ready_work()
+    older = _put(http, work.id, "What both screens read.").json()["note_updated_at"] if read == "an older note" else None
+    there = _put(http, work.id, SECRET).json()
+
+    refused = _replace(http, work.id, "From this screen.", replaces=older)
+
+    assert refused.status_code == 409
+    assert refused.json()["error"] == "The note was changed somewhere else since it was read here. Nothing was replaced."
+    assert (refused.json()["note"], refused.json()["note_updated_at"]) == (SECRET, there["note_updated_at"])
+    assert _detail(http, work.id)["note"] == SECRET
+    # And what the refusal carried is what the next try replaces.
+    assert _replace(http, work.id, "Mine.", replaces=refused.json()["note_updated_at"]).status_code == 200
+
+
+def test_a_note_cleared_meanwhile_is_answered_as_no_note(http, noted):
+    read = _detail(http, noted.id)["note_updated_at"]
+    _put(http, noted.id, "")
+
+    refused = _replace(http, noted.id, "More of it.", replaces=read)
+
+    assert refused.status_code == 409
+    assert (refused.json()["note"], refused.json()["note_updated_at"]) == (None, None)
+    assert _detail(http, noted.id)["note"] is None
+
+
+def test_the_same_words_sent_again_are_no_conflict(http, noted):
+    """The first save landed and its answer was lost, so the page sends it again over the note from before it."""
+    before = _detail(http, noted.id)["note_updated_at"]
+    landed = _replace(http, noted.id, "Kept.", replaces=before).json()
+
+    again = _replace(http, noted.id, "Kept. ", replaces=before)
+
+    assert again.status_code == 200
+    assert (again.json()["note"], again.json()["note_updated_at"]) == ("Kept.", landed["note_updated_at"])
+
+
+def test_two_saves_at_once_over_one_note_replace_it_once(services, noted, store, monkeypatch):
+    """Both read the note before either writes, unless reading and writing are one act."""
+    read = services.catalogue.work_note(noted.id).updated_at
+    both_have_read = threading.Barrier(2)
+    answer = store.get_work_note
+
+    def read_and_wait(artwork_id):
+        note = answer(artwork_id)
+        with contextlib.suppress(threading.BrokenBarrierError):
+            both_have_read.wait(timeout=1.0)
+        return note
+
+    monkeypatch.setattr(store, "get_work_note", read_and_wait)
+    refused = []
+
+    def save(words):
+        try:
+            services.catalogue.set_note(noted.id, words, replacing=NoteAsRead(updated_at=read))
+        except NoteChanged as changed:
+            refused.append((words, changed.current.text))
+
+    writers = [threading.Thread(target=save, args=(words,)) for words in ("One.", "Two.")]
+    for writer in writers:
+        writer.start()
+    for writer in writers:
+        writer.join(30.0)
+
+    monkeypatch.undo()
+    kept = services.catalogue.work_note(noted.id).text
+    assert refused == [({"One.": "Two.", "Two.": "One."}[kept], kept)]
+
+
+def test_a_refusal_never_logs_either_note(http, noted, caplog):
+    with caplog.at_level(logging.DEBUG):
+        assert _replace(http, noted.id, MARK + " too", replaces=None).status_code == 409
+
     assert MARK not in "".join(f"{record.getMessage()} {record.__dict__}" for record in caplog.records)
 
 
