@@ -259,7 +259,7 @@ async function registryArtist(qid, generation) {
 function namesakeOffer(artist, qid) {
   const life = lifeDates(artist);
   return el("div", { class: "row namesake" }, [
-    el("p", { class: "note", text: `Your library has ${artist.name}${life ? ` (${life})` : ""}, not linked to Wikidata. If they are this person, link them, and this page becomes theirs.` }),
+    el("p", { class: "note", text: `Your collection has ${artist.name}${life ? ` (${life})` : ""}, not linked to Wikidata. If they are this person, link them, and this page becomes theirs.` }),
     el("button", {
       class: "action",
       type: "button",

@@ -573,7 +573,7 @@ class TestAnUnlinkedArtist:
         ui.page.wait_for_selector("#view .namesake")
 
         expect(ui.page.locator(".namesake")).to_contain_text(
-            "Your library has Mark Rothko (1903–1970), not linked to Wikidata.", use_inner_text=True
+            "Your collection has Mark Rothko (1903–1970), not linked to Wikidata.", use_inner_text=True
         )
         ui.page.click("#view button:text-is('Link them to this item')")
         ui.page.wait_for_function("(id) => window.location.hash === `#artist/${id}`", arg=unlinked.id)

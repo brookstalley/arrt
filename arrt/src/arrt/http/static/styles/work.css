@@ -373,8 +373,11 @@
   display: none;
 }
 
-/* A row of pictures with their captions and what can be done with each. */
-.passage[data-waiting] {
+/* A row of pictures with their captions and what can be done with each: held while they
+   are asked for, and kept while pictures whose shape nobody has said are loading, so
+   what is under them does not rise and fall. */
+.passage[data-waiting],
+.passage:has(.hang-act) {
   min-height: 32rem;
 }
 
@@ -666,6 +669,20 @@
 
   .work-room > .wall-label {
     margin-top: var(--space-3);
+  }
+
+  .passage[data-waiting],
+  .passage:has(.hang-act) {
+    min-height: 22rem;
+  }
+
+  /* A name to a line, each a finger's height. */
+  .unseen li {
+    padding-block: var(--space-3);
+  }
+
+  .unseen li a {
+    padding-block: var(--space-3);
   }
 
   .work-room:has(.mat-control:not([hidden])) {

@@ -69,12 +69,12 @@ def test_a_description_nobody_is_credited_for_says_no_source(ui):
 
 def test_each_fact_leads_to_its_page_or_to_yours_that_share_it(ui):
     """A topic with an item opens it, one without opens Works on that value (escaped, for a
-    value with a comma and an ampersand), and the artist opens the artist."""
+    value holding what the address itself is written in), and the artist opens the artist."""
     facts = [
         a_facet("artist", "Edward Hopper"),
         a_facet("movement", "American modernism", "Q1262124"),
         a_facet("era", "1940s", "Q36297"),
-        a_facet("subject", "diner, night & street"),
+        a_facet("subject", "100% night | street & diner"),
     ]
     artist = {
         "artist_id": "a1",
@@ -88,7 +88,7 @@ def test_each_fact_leads_to_its_page_or_to_yours_that_share_it(ui):
     open_the_page(ui, work, detail={"facets": facts})
 
     led = ui.page.locator(".filed-under a")
-    expect(led).to_have_text(["Edward Hopper", "American modernism", "1940s", "diner, night & street"])
+    expect(led).to_have_text(["Edward Hopper", "American modernism", "1940s", "100% night | street & diner"])
     ways = led.evaluate_all("(links) => links.map((a) => a.hash)")  # one-shot: once all four are drawn
     assert ways[0].startswith("#artist/a1")
     assert ways[1].startswith("#topic/Q1262124")
@@ -98,7 +98,7 @@ def test_each_fact_leads_to_its_page_or_to_yours_that_share_it(ui):
     # As one value: escaped for the address, and read back out of it by Works.
     with ui.page.expect_request(lambda request: "/api/works?" in request.url and "subject=" in request.url) as asked:
         ui.page.reload()
-    assert parse_qs(urlsplit(asked.value.url).query)["subject"] == ["diner, night & street"]
+    assert parse_qs(urlsplit(asked.value.url).query)["subject"] == ["100% night | street & diner"]
 
 
 # -- like it, here ---------------------------------------------------------------------
@@ -169,7 +169,10 @@ def test_it_asks_again_while_the_answer_is_unfinished_and_adds_what_came(ui):
 
     expect(titles).to_have_text(["Automat", "Chop Suey"])
     expect(keep).to_be_focused()
-    ui.page.wait_for_timeout(3_500)
+    with ui.page.expect_request("**/beyond"):
+        pass
+    # Longer than the wait between two asks, past the answer that was complete.
+    ui.page.wait_for_timeout(4_000)
     assert len(ui.requests_matching("/beyond")) == 3
     expect(titles).to_have_text(["Automat", "Chop Suey"])
 
@@ -244,7 +247,10 @@ def test_the_picture_opens_the_viewer_and_its_arrows_go_through_the_list_it_came
     # The keyboard is back on the button that does what the picture does.
     expect(ui.page.locator(".label-acts button:text-is('Look closely')")).to_be_focused()
 
-    ui.open("#work/w2")
+    # The same page by its address, in the same sitting, so nothing of the list is owed to it.
+    ui.navigate("#settings")
+    ui.page.wait_for_selector("ul.settings-index")
+    ui.navigate("#work/w2")
     ui.page.click(".label-acts button:text-is('Look closely')")
     expect(viewer.locator(".looking-picture")).to_have_attribute("alt", re.compile("Automat"))
     expect(viewer.get_by_role("button", name="Next")).to_have_count(0)
