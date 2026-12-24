@@ -214,6 +214,9 @@ What was broken is fixed here, in two halves that share no file.
   why, or no copy was found. When it is yours, the page shows it matted, as it would hang, on a wall of the house beside
   what hangs there now, with *Hang it*. `[DECISION: the offer is made once, where the Keep was pressed, and never opens
   over what the person is doing | rule 4, and nothing takes the page away]`
+  `[DECISION: a work's page waits to become the held page while somebody is reading further down it, in a dialog, or on a
+  control the new page has no equal of | what is under the picture is replaced with it]` `[DECISION: the offer stands
+  under the facts, over the words about the work | on a phone the words put the wall out of the window]`
 - **Too small is said before it hangs**, in the hang sheet and in the offer, by drawing it at the size it would be.
 - **The show's order.** When a theme somebody has arranged is hung on a wall that shuffles, the page says so and one
   press plays it in order there. The default stays: whether a wall shuffles is the wall's (the owner's ruling 2 of
@@ -221,7 +224,9 @@ What was broken is fixed here, in two halves that share no file.
 - **A picture that will not load falls back** to the smaller copy it has.
 - **Where a copy might be found** is one sentence, with the museums behind it for whoever asks.
 - **Loose ends:** a new theme is announced with a way to it; choosing a wall is the answer, with no second question where
-  the wall is in view and the act reverses; a single work that hangs alone is not *up next*.
+  the wall is in view and the act reverses `[DECISION: a theme's own page keeps its question, though it draws the walls too
+  | its ticks hang on some walls and take down from others at once, which one press cannot put back, and the question is
+  where the server says which works each wall cannot show]`; a single work that hangs alone is not *up next*.
 
 ### Chunk 13: integration
 
