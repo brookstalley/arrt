@@ -339,10 +339,11 @@ class TestRenaming:
         for theme in (winter, late):
             open_show(ui, theme.id)
             expect(hang_control(ui)).to_have_accessible_description(theme.name)
+            # *Add works* is offered on the one with nothing in it.
+            named = ["Arrange"] if theme is winter else ["Add works", "Arrange"]
             links = ui.page.locator("#view .show-acts a")
-            # *Arrange*, and *Add works* on the one with nothing in it.
-            expect(links).to_have_count(1 if theme is winter else 2)
-            for at in range(links.count()):
+            expect(links).to_have_text(named)
+            for at in range(len(named)):
                 expect(links.nth(at)).to_have_accessible_description(theme.name)
             expect(more_acts(ui)).to_have_accessible_name(f"More acts on {theme.name}")
             choose_act(ui, "Delete…")
