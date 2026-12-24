@@ -261,7 +261,7 @@ def test_a_picture_comes_with_its_label_why_and_what_is_in_doubt(ui):
     side = ui.page.locator(".arrival-side")
     expect(side.locator(".label-kicker")).to_have_text("You asked to keep it")
     expect(side).to_contain_text("Salvador Dalí")
-    expect(side.locator(".arrival-doubts p")).to_have_text(["The best scan is smaller than your walls like."])
+    expect(side.locator(".arrival-doubts p")).to_have_text(["The best copy found is 900 × 600 px, too small for a wall."])
     expect(side.locator(".arrival-scan-line")).to_have_text("Art Institute of Chicago, 900 × 600 px")
     # Nothing to go on to, so no way there is offered.
     expect(ui.page.get_by_role("button", name="Next")).to_have_count(0)
@@ -296,10 +296,75 @@ def test_what_is_not_known_leaves_no_trace(ui):
 
     showing(ui, "Tall Panel")
     side = ui.page.locator(".arrival-side")
-    expect(side.locator(".arrival-doubts p")).to_have_text(["No scan of it was found."])
+    expect(side.locator(".arrival-doubts p")).to_have_text(["No copy of it was found."])
     expect(side.locator(".arrival-scan-line")).to_be_hidden()
     expect(ui.page.get_by_role("button", name="Look closely")).to_have_count(0)
     expect(ui.view).not_to_contain_text(re.compile(r"null|undefined|unknown", re.IGNORECASE))
+
+
+COMMONS = "https://commons.wikimedia.org/wiki/Special:FilePath/Three%20Flags.jpg"
+
+
+def nothing_came_of(name: str, *, pictured: bool = True, **work):
+    """A work somebody asked to keep, and no copy of it, with the picture Wikidata has of it."""
+    nothing = {"scans": [], "keep": True, "resolution_status": "unresolved", "not_kept_because": "not_found"}
+    card, scans = an_arrival(name, **{**nothing, **work})
+    return card.model_copy(update={"registry_image": COMMONS if pictured else None}), scans
+
+
+def test_a_work_no_copy_came_of_shows_the_picture_that_was_pressed(ui):
+    """And says of it that no copy came: it is Wikidata's to show, and not one to keep."""
+    ui.page.route(f"{COMMONS}**", lambda route: route.fulfill(content_type="image/jpeg", body=a_picture(size=(400, 200))))
+    at_the_door(ui, a_get(nothing_came_of("one", title="Three Flags")))
+
+    showing(ui, "Three Flags")
+    expect(ui.page.locator(".arrival > .picture img")).to_have_attribute("src", re.compile(re.escape(COMMONS)))
+    expect(ui.page.locator(".arrival-doubts p")).to_have_text(["No copy of it was found."])
+    expect(ui.page.locator(".arrival-scan-line")).to_have_text("This is the picture Wikidata shows of it.")
+    expect(ui.page.locator(KEEP)).to_have_text("Add to Wanted")
+
+    # There is no scan to judge, so looking is among the quieter acts.
+    expect(ui.page.get_by_role("button", name="Look closely")).to_have_count(0)
+    more = ui.page.get_by_role("button", name="More acts on this picture")
+    more.click()
+    ui.page.get_by_role("menuitem", name="Look closely").click()
+    expect(ui.page.locator("dialog[open]")).to_be_visible()
+    ui.page.keyboard.press("Escape")
+    expect(more).to_be_focused()
+
+
+def test_the_museums_that_could_not_be_asked_are_named_with_when_arrt_asks_again(ui):
+    ui.page.route(f"{COMMONS}**", lambda route: route.fulfill(content_type="image/jpeg", body=a_picture(size=(400, 200))))
+    at = "2026-12-24T23:45:00+00:00"
+    waits = {"resolution_status": "pending", "not_kept_because": "not_asked", "not_asked_of": ["commons"]}
+    at_the_door(ui, a_get(nothing_came_of("one", **waits, asked_again_at=at)))
+
+    clock = ui.page.evaluate("async (at) => (await import('/static/core/dates.js')).clockTime(at)", at)
+    expect(ui.page.locator(".arrival-doubts p")).to_have_text(
+        [f"Wikimedia Commons could not be asked just now. Arrt asks again by itself at about {clock}."]
+    )
+    expect(ui.page.locator(".arrival-scan-line")).to_have_text("No copy yet. This is the picture Wikidata shows of it.")
+
+
+@pytest.mark.parametrize("view", ["", "?view=all"], ids=["one at a time", "all together"])
+def test_what_there_is_to_look_at_comes_before_what_no_copy_came_of(ui, view):
+    """Of every Get and not only of each: the first holds nothing to see, and is not what the page opens on."""
+    gets = [
+        a_get(nothing_came_of("bare", title="Three Flags"), run_id="get-1"),
+        a_get(nothing_came_of("too", title="Flag"), an_arrival("one"), run_id="get-2"),
+        a_get(an_arrival("two"), run_id="get-3"),
+    ]
+    door = at_the_door(ui, *gets, view=view)
+    in_order = ["Study one", "Study two", "Three Flags", "Flag"]
+
+    if view:
+        expect(ui.page.locator(".arrivals-wall .hang-title")).to_have_text(in_order)
+        return
+    for title in in_order:
+        showing(ui, title)
+        ui.page.keyboard.press("ArrowRight")
+    showing(ui, "Study one")
+    assert door.sent == []
 
 
 def test_nothing_on_the_page_counts_what_is_left(ui):
@@ -449,10 +514,14 @@ def test_keeping_a_work_with_no_scan_is_wanting_it_and_says_so(ui):
     door = at_the_door(
         ui,
         a_get(an_arrival("one", scans=[], resolution_status="unresolved", not_kept_because="not_found"), an_arrival("two")),
+        view="?work=one",
         clock=True,
     )
     keep = ui.page.locator(KEEP)
-    expect(keep).to_have_text("Want it")
+    # The same words as everywhere else it can be done.
+    expect(keep).to_have_text("Add to Wanted")
+    expect(ui.page.get_by_role("button", name="Add Study one to Wanted")).to_have_count(1)
+    expect(ui.page.locator(".arrival-keys")).to_contain_text("K add to Wanted")
     keep.click()
 
     expect(ui.page.locator(".arrivals-done")).to_contain_text("Study one waits in Wanted for a scan.")
@@ -634,7 +703,7 @@ def test_scans_stand_side_by_side_each_with_what_is_different_about_it(ui):
     assert max(heights) - min(heights) < 1, f"the scans stand at different heights: {heights}"
 
 
-def test_a_scan_that_seems_a_detail_says_so_and_can_still_be_kept(ui):
+def test_a_scan_that_may_not_be_this_picture_says_so_and_can_still_be_kept(ui):
     """Four of nine real Keeps came back as one (2026-12-24): what waits here says it, and refuses nothing."""
     scans = [
         a_scan("one", "whole", shows_picture=True),
@@ -645,7 +714,7 @@ def test_a_scan_that_seems_a_detail_says_so_and_can_still_be_kept(ui):
     strip = ui.page.locator("button.arrival-scan")
     expect(strip).to_have_count(3)
 
-    another = "Seems a detail, or another picture"
+    another = "Not surely this picture"
     expect(strip.nth(2)).to_contain_text(another)
     expect(ui.page.locator(".scan-another"), "said of that one only").to_have_count(1)
     strip.nth(2).click()
@@ -658,12 +727,14 @@ def test_a_scan_that_seems_a_detail_says_so_and_can_still_be_kept(ui):
     assert [(what, name) for what, name, _ in door.sent] == [("select", "one-detail"), ("verdict", "one")]
 
 
-def test_a_keep_that_found_only_a_detail_says_the_copies_may_show_part_of_it(ui):
+def test_a_keep_that_found_only_doubtful_copies_says_no_more_than_that(ui):
+    """True of a detail, of somebody standing before the picture, and of another work of its name."""
     detail = a_scan("one", shows_picture=False)
     at_the_door(ui, a_get(an_arrival("one", scans=[detail], keep=True, not_kept_because="another_picture")))
 
     showing(ui, "Study one")
-    expect(ui.page.locator(".arrival-doubts p")).to_have_text(["The copies found may show only part of it."])
+    expect(ui.page.locator(".arrival-doubts p")).to_have_text(["None of the copies found is surely this picture."])
+    expect(ui.page.locator(".arrival-scan-line")).not_to_contain_text("surely")
 
 
 def test_a_keep_is_of_the_scan_on_the_wall(ui):

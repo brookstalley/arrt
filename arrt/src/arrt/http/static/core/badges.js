@@ -70,9 +70,10 @@ export function fitBadge(sized, absentWord = "no size known") {
   ]);
 }
 
-/* What is said of a scan that does not show the picture its work's page shows: a detail,
- * a photograph of the room, a book's cover. Which of them it is nobody has looked. */
-export const ANOTHER_PICTURE = "Seems a detail, or another picture";
+/* What is said of a scan that does not surely show the picture its work's page shows: a
+ * detail, somebody standing before it, a book's cover, another work. Which of them it is
+ * nobody has looked. */
+export const ANOTHER_PICTURE = "Not surely this picture";
 
 /* That, for a scan the server says it of. Nothing for one that shows the picture, and
  * nothing for one that was not compared, since nobody can say either of it. */

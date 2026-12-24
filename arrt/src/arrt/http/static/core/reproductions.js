@@ -37,8 +37,9 @@ function copiesOfScan(scan) {
   };
 }
 
-/* The work a card is about, pictured by one of its scans. */
-export function asWork({ work, date_created: made, medium }, scan) {
+/* The work a card is about, pictured by one of its scans. One no copy came of is pictured
+ * by the picture that was pressed, as Commons has it (`registry_image`). */
+export function asWork({ work, date_created: made, medium, registry_image: pressed, instances_surviving: standing }, scan) {
   return {
     title: work.title,
     artist: work.artist,
@@ -47,7 +48,7 @@ export function asWork({ work, date_created: made, medium }, scan) {
     copies: copiesOfScan(scan),
     image_width: scan && scan.width,
     image_height: scan && scan.height,
-    image: { available: false, note: scan ? scan.preview_note : null },
+    image: !standing && pressed ? pressed : { available: false, note: scan ? scan.preview_note : null },
   };
 }
 
