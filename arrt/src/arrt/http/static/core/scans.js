@@ -122,8 +122,11 @@ function lookSummary(look) {
   const holding = look.sources.filter((source) => source.state === "found").length;
   if (look.state === "asking" && !holding) return asking === look.sources.length ? `Asking ${all}.` : `Not found yet. Still asking ${asking} of ${all}.`;
   if (look.state === "asking") return `Found at ${holding} of ${all}. Still asking ${asking}.`;
-  if (!look.pictures.length) return look.note || `None of ${all} has a picture of it now.`;
-  return `Found at ${holding} of ${all}.`;
+  // Said, or "none" would be claimed of a museum nobody could ask.
+  const unasked = look.sources.filter((source) => source.state === "unreachable").length;
+  const rest = unasked ? ` ${unasked} could not be asked.` : "";
+  if (!look.pictures.length) return look.note || `Not found.${rest}`;
+  return `Found at ${holding} of ${all}.${rest}`;
 }
 
 function paintLook({ look, qid, status, rows, grid, more, shown }) {
