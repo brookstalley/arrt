@@ -148,6 +148,14 @@ def test_materials_are_told_from_what_they_are_on(rows, materials, supports):
     assert (facts.materials, facts.supports) == (materials, supports)
 
 
+def test_its_picture_is_named_so_that_its_size_can_be_checked_against_it():
+    """The first by name of those that show it, as the work's page has it: a drawing of the hang is not one."""
+    files = "http://commons.wikimedia.org/wiki/Special:FilePath/"
+    rows = (_known(image=f"{files}{name}") for name in ("Swans.jpg", "Elephants.jpg", "Diagram.svg"))
+
+    assert _asking(*rows).work_facts("Q1").image == "https://commons.wikimedia.org/wiki/Special:FilePath/Elephants.jpg"
+
+
 def test_an_article_with_two_titles_is_not_one_article():
     assert _asking(_known(article="One"), _known(article="Another")).work_facts("Q1").article is None
 

@@ -16,7 +16,7 @@ from fakes import FakeCommons, FakeEncyclopedia, FakeFinder, FakeRegistry, a_ros
 
 from arrt.library.discovery.pool import ImageSourcePool
 from arrt.library.events import WorkChange
-from arrt.library.registry import RegistryPersonFacts, RegistryText, RegistryWorkFacts
+from arrt.library.registry import CommonsFile, RegistryImageSize, RegistryPersonFacts, RegistryText, RegistryWorkFacts
 from arrt.library.registry.wikipedia import ArticleOpening
 from arrt.library.services.fact_sweep import (
     ASK_AGAIN_AFTER,
@@ -682,6 +682,70 @@ class TestWhenSomebodyDoesNotAnswer:
             sweep.run()
 
         assert label(good)[0] == "1937"
+
+
+class TestTheRegistrysSize:
+    """Wikidata holds sizes swapped, wrong and mis-scaled, so none goes on a label unchecked (`registry/sizes.py`)."""
+
+    PICTURE = CommonsFile("https://commons.wikimedia.org/wiki/Special:FilePath/Elephants.jpg")
+
+    @pytest.fixture
+    def recorded(self, registry):
+        """The registry's size of *The Elephants*, and how large the picture it names is."""
+
+        def _recorded(height_cm, width_cm, *, picture=None):
+            facts = replace(REGISTRY_SAYS, height_cm=height_cm, width_cm=width_cm, image=self.PICTURE if picture else None)
+            registry.facts_of_works[ELEPHANTS] = facts
+            if picture is not None:
+                registry.image_sizes[self.PICTURE] = RegistryImageSize(*picture)
+
+        return _recorded
+
+    @pytest.mark.parametrize(
+        ("height_cm", "width_cm", "picture"),
+        [(60.0, 49.0, (6000, 4900)), (2943.0, 14.0, None), (49.0, 60000.0, None)],
+        ids=["swapped", "longer than any work is", "in the wrong unit"],
+    )
+    def test_one_that_cannot_be_right_is_left_off_the_label_and_the_rest_is_kept(
+        self, sweep, hold, recorded, label, caplog, height_cm, width_cm, picture
+    ):
+        recorded(height_cm, width_cm, picture=picture)
+        work = hold(url=None)
+
+        with caplog.at_level(logging.INFO):
+            sweep.run()
+
+        assert label(work)[:3] == ("c. 1948", "Oil paint on canvas", None)
+        (told,) = [record for record in caplog.records if getattr(record, "event", None) == "registry.size_implausible"]
+        assert (told.qid, told.height_cm, told.width_cm) == (ELEPHANTS, height_cm, width_cm)
+
+    def test_one_that_agrees_with_the_picture_is_on_it(self, sweep, hold, recorded, label):
+        recorded(49.0, 60.0, picture=(6000, 4900))
+        work = hold(url=None)
+
+        sweep.run()
+
+        assert label(work)[2] == "49 × 60 cm"
+
+    def test_while_commons_cannot_say_how_large_the_picture_is_the_label_waits(self, sweep, hold, recorded, registry, label):
+        recorded(60.0, 49.0, picture=(6000, 4900))
+        registry.sizes_failing = True
+        work = hold(url=None)
+
+        assert sweep.run().waiting == 1
+        assert label(work)[2] is None
+        registry.sizes_failing = False
+        sweep.run()
+
+        assert label(work)[:3] == ("c. 1948", "Oil paint on canvas", None)
+
+    def test_commons_is_not_asked_about_a_size_the_label_has(self, sweep, hold, recorded, registry):
+        recorded(60.0, 49.0, picture=(6000, 4900))
+        hold(url=None, dimensions="50 × 61 cm, framed")
+
+        sweep.run()
+
+        assert registry.sizes_asked == []
 
 
 class TestTheRunningJob:
