@@ -65,6 +65,7 @@
 import { api } from "./api.js";
 import { counted } from "./counting.js";
 import { GLYPHS } from "./glyphs.js";
+import { plainPress } from "./pressing.js";
 import { el, fill } from "./render.js";
 import { go } from "./router.js";
 
@@ -236,7 +237,7 @@ export async function paintStatus() {
  * the browser's, a new tab. */
 export function installStatus() {
   document.getElementById("status").addEventListener("click", (event) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!plainPress(event)) return;
     event.preventDefault();
     go("health");
   });

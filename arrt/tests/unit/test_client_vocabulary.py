@@ -24,7 +24,7 @@ from arrt.http.pages import STATIC_DIR
 from arrt.library.acquisition.palette import CHARACTER_NAMES, COLOUR_NAMES
 from arrt.library.discovery.phase_two import CONFIDENT
 from arrt.library.reasons import ReasonKind
-from arrt.library.services.get import SkipReason
+from arrt.library.services.get import MAX_ITEMS_PER_GET, SkipReason
 from arrt.library.services.look import SourceState
 from arrt.library.services.spending import CostTier
 from arrt.library.services.topics import FACET_KINDS
@@ -320,6 +320,13 @@ def test_every_facet_kind_has_a_word_the_work_screen_can_label_it_with():
     assert _object_keys("FACET_KIND_WORDS") == {str(kind) for kind in VocabularyKind}
 
 
+def test_what_a_facet_kind_is_called_is_written_once():
+    """A work's page and *Narrow* name the same six kinds, and two tables of them are two answers."""
+    named = re.compile(r'^(?:export )?const \w+ = {\n(?:  \w+: "[^"]*",\n)*  movement: "Movement",$', re.MULTILINE)
+    tables = named.findall(CLIENT)
+    assert len(tables) == 1, tables
+
+
 def test_every_facet_kind_label_actually_has_a_word_in_it():
     """Right keys, empty value: a term with nothing in it, and every keys test green."""
     values = _object_values("FACET_KIND_WORDS")
@@ -450,6 +457,22 @@ def test_every_reason_a_get_skips_an_item_has_words():
     curator would read that every ticked work is being got.
     """
     assert _object_keys("SKIP_WORDS") == {str(reason) for reason in SkipReason}
+
+
+def test_the_client_splits_a_get_where_the_server_would_refuse_it():
+    """A larger number here is a longer list refused whole; a smaller one, more Gets than were needed."""
+    [stated] = re.findall(r"^const MOST_PER_GET = (\d+);$", CLIENT, re.MULTILINE)
+    assert int(stated) == MAX_ITEMS_PER_GET
+
+
+def test_every_get_the_client_asks_for_goes_through_the_one_function_that_splits_it():
+    """A page's list can be longer than one Get may be, and a request of its own would be refused whole for it."""
+    asking = [
+        str(path.relative_to(STATIC_DIR))
+        for path in CLIENT_PATHS
+        if "api/gets" in re.sub(r"/\*.*?\*/|//[^\n]*", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
+    ]
+    assert asking == ["core/gets.js"], f"call askFor() from core/gets.js instead of asking /api/gets in: {asking}"
 
 
 def test_every_reason_a_keep_starts_nothing_has_words():

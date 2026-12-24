@@ -236,7 +236,10 @@ between planes.
 > | `phase_two.unanswerable` | no wired image source can look a work like this one up (Commons alone, for a work named by title); the work stays pending. Kept apart from `phase_two.unreachable`, which says a source was down |
 > | `image_pool.unreachable` | one image source of several could not be asked about a work, naming the source; the others' answers stand, and the work waits unless one of them found an instance that clears the floor |
 > | `commons.not_raster` | the image a Wikidata item names on Commons is not a picture the acquisition path can decode (SVG, PDF, video), naming its type; the work is answered as having none there |
-> | `get.asked` | a Get was asked for, with the run it started (`started_run_id`), the theme its accepted works join (`destination_theme_id`, null for the default), how many works it chose and how many it skipped for each reason |
+> | `get.asked` | a Get was asked for, with the run it started (`started_run_id`), the theme its accepted works join (`destination_theme_id`, null for the default), how many works it chose, how many it skipped for each reason, and `keep`, whether it asked for what it finds to be kept on sight |
+> | `keep.settled` | what became of a work somebody pressed *Keep* on: accepted, or waiting in New arrivals with `not_kept_because`. The line to look for when a kept picture did not arrive |
+> | `catalogue.note_set` | a work's private note was set or cleared, by the work's id; the words are never logged |
+> | `source.plugin_facts_refused` | at WARNING: a plugin's facts about a work were not of a kind Arrt can keep, with why; the image is kept without them (`source-plugins.md`) |
 > | `phase_two.verdict_stands` | a resolution finished against a work the curator had already decided; the result is reported, not applied |
 > | `phase_two.preview_too_large` | a provider's preview body passed the size ceiling and the read was abandoned, naming the URL and the ceiling. Distinct from `preview_failed`, which is a preview that could not be fetched at all — this one *was* being served, and the far end was sending more than a thumbnail. Both leave the card falling back to the source URL, so the log line is the only place the difference is visible |
 > | `picture.kept` / `picture.absent` | whether a review card will have a kept picture to show: `picture.kept` names the store path and the bytes of each tier written; `picture.absent`, at INFO, names a source's reason none was kept (it returned nothing or raised, or the bytes are not a picture). A failure of this machine's own disk is not a miss and is never logged as one: see `picture.unreadable` and `picture.unwritable` below. Replaced `preview.cached` / `preview.absent` on 2026-10-06 |
@@ -439,6 +442,7 @@ between planes.
 > | `finds.unavailable` | WARNING | Wikidata could not be asked for some of a day's works; what the rest gave is used, and a day left short is gathered again within the hour |
 > | `finds.error` | ERROR | a whole pass raised, with its traceback; the loop continues |
 > | `finds.wedged` | WARNING | shutdown asked the job to stop and it did not within five seconds |
+> | `picture-mats.failed` | WARNING | the mat of a work not held could not be worked out, for a reason other than Commons being out of reach; its page keeps the ground for a work with no mat |
 > | `beyond.failed`, `beyond-facts.failed` | WARNING | one question of *Beyond* a work failed; the page shows the rest |
 
 > **The kept answers file's events, added 2026-10-02** (`persistence/kept.py`).

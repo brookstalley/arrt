@@ -19,6 +19,7 @@
  * than importing it, so the two do not import each other.
  */
 
+import { plainPress } from "./pressing.js";
 import { el, fill } from "./render.js";
 import { layout, navLink } from "./sections.js";
 import { paintBudget } from "./spend.js";
@@ -143,7 +144,7 @@ export function installDrawer() {
   // it does. Not closed for a modifier click, which opens a new tab and leaves
   // this page where it is.
   nav.addEventListener("click", (event) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+    if (!plainPress(event)) return;
     if (event.target.closest && event.target.closest(".budget a")) set(false);
   });
   nav.addEventListener("keydown", (event) => {

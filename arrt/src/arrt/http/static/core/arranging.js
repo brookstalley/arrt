@@ -23,6 +23,7 @@ import { counted, listed, number } from "./counting.js";
 import { GLYPHS } from "./glyphs.js";
 import { factsOf } from "./label.js";
 import { picture } from "./picture.js";
+import { plainPress } from "./pressing.js";
 import { el, fill, guard } from "./render.js";
 import { go, link, setTitle } from "./router.js";
 import { selectionMode } from "./selecting.js";
@@ -93,14 +94,17 @@ function wording(theme, { onSaved }) {
   function save(field) {
     const wanted = { name: title.value.replace(/\s+/g, " ").trim(), description: words.value.trim() || null };
     if (!wanted.name) {
-      title.value = theme.name;
+      wanted.name = title.value = theme.name;
       grow(title);
       said.textContent = `A theme needs a title, so it is still ${theme.name}.`;
-      return last;
     }
     const body = JSON.stringify(wanted);
-    // Unchanged, or on its way already: a press on *Done* leaves the field first, which saves it.
-    if (body === sent || (wanted.name === theme.name && wanted.description === (theme.description || null))) return last;
+    const unchanged = wanted.name === theme.name && wanted.description === (theme.description || null);
+    // Nothing is unsaved, so whatever became of the last save is over: one refused and then
+    // taken back is no reason to stay.
+    if (unchanged && sent === null) return Promise.resolve(true);
+    // On its way already: a press on *Done* leaves the field first, which saves it.
+    if (unchanged || body === sent) return last;
     sent = body;
     const typed = new Map([title, words].map((each) => [each, each.value]));
     last = keeping(attempt(field, `save ${field === title ? "the title" : "the words"}`, () => api(at, { method: "POST", body }), {
@@ -390,7 +394,7 @@ export function arrange({ theme, detail, themes, generation, leave }) {
   done.addEventListener(
     "click",
     (event) => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!plainPress(event)) return;
       event.preventDefault();
       Promise.all([fields.flush(), sending]).then(([saved]) => {
         if (saved && generation === state.nav) go(leave.view, leave.id, leave.params);

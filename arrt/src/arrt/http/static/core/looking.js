@@ -30,16 +30,7 @@ import { noPicture } from "./badges.js";
 import { copiesOf, holdsTo } from "./picture.js";
 import { el, fill } from "./render.js";
 import { setRoom } from "./room.js";
-
-/* Screen pixels to one of the picture's, at the closest. */
-const CLOSEST = 2;
-
-/* One press of + or −, and one double tap, as a multiple. */
-const STEP = 1.6;
-const TAP = 2.6;
-
-/* How much of the window an arrow key moves the picture by. */
-const PAN = 0.16;
+import { able, clamp, finest, roomAtRest, zoomable } from "./zooming.js";
 
 /* How long each work stays when the pictures change by themselves: the time a
  * person gives a picture in a gallery (`experience-vision.md` § Evidence). */
@@ -48,15 +39,10 @@ const EACH_MS = 21_000;
 /* How long a mouse rests before the buttons fade. */
 const REST_MS = 3_000;
 
-/* Two taps are one double tap within this time and this distance, and a finger that
- * crosses this much of the window sideways has turned to the next work. */
-const DOUBLE_MS = 320;
-const DOUBLE_PX = 28;
+/* A finger that crosses this much of the window sideways has turned to the next work. */
 const SWIPE = 0.14;
 
 let open = null;
-
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 /* `works` in the order to go through them, `index` the one to open on, `title` what
  * they are together (a theme's name), `trigger` what the focus goes back to: the
@@ -80,14 +66,13 @@ export function look(works, index = null, { title = null, trigger = document.act
   let at = clamp(index ?? first, first, last);
   let navigated = false;
 
-  // The picture showing: its element, its size on the screen at rest, how many
-  // pixels it has, and where it has been moved and enlarged to.
+  // The picture showing: its element, its size on the screen at rest, and how many
+  // pixels it has.
   let image = null;
   let size = null;
   let pixels = null;
   let copies = null;
   let full = null;
-  const place = { zoom: 1, x: 0, y: 0 };
 
   // -- what is on the screen ---------------------------------------------------
 
@@ -99,9 +84,9 @@ export function look(works, index = null, { title = null, trigger = document.act
   const several = works.length > 1 || ends;
   const count = el("span", { class: "looking-count" });
   const words = el("div", { class: "looking-label", "aria-live": "polite" });
-  const closer = button("+", "Closer", () => step(STEP));
-  const further = button("−", "Further away", () => step(1 / STEP));
-  const whole = button("Whole", "Whole picture", () => rest());
+  const closer = button("+", "Closer", () => hands.closer());
+  const further = button("−", "Further away", () => hands.further());
+  const whole = button("Whole", "Whole picture", () => hands.rest());
   const labelled = button("Label", "Label", () => setLabelled(words.hidden));
   labelled.classList.add("looking-into");
   const alone = button("Slideshow", "Slideshow", () => setAlone(!running()));
@@ -127,89 +112,41 @@ export function look(works, index = null, { title = null, trigger = document.act
 
   // -- where the picture is ------------------------------------------------------
 
-  const span = () => ({ width: stage.clientWidth, height: stage.clientHeight });
-
-  /* The room the picture has at rest: the window, less a margin and the bar. */
-  const clear = () => {
-    const { width, height } = span();
-    const margin = Math.min(width, height) * 0.04;
-    const foot = bar.offsetHeight + margin;
-    return { left: margin, top: margin, width: Math.max(1, width - 2 * margin), height: Math.max(1, height - margin - foot) };
-  };
-
-  /* CSS pixels to one of the picture's, at the closest. */
-  const finest = () => CLOSEST / (window.devicePixelRatio || 1);
   const most = () => Math.max(1, (pixels.width * finest()) / size.width);
 
   function fit() {
     if (!image || !pixels) return;
-    const room = clear();
+    const room = roomAtRest(stage, bar);
     const scale = Math.min(room.width / pixels.width, room.height / pixels.height, finest());
     size = { width: pixels.width * scale, height: pixels.height * scale };
     size.left = room.left + (room.width - size.width) / 2;
     size.top = room.top + (room.height - size.height) / 2;
     image.style.width = `${size.width}px`;
     image.style.height = `${size.height}px`;
-    put();
+    hands.settle();
   }
 
-  /* One edge of the picture, held: centred where it is smaller than the window,
-   * and never drawn past its own edge where it is larger. */
-  function held(value, length, across, middle) {
-    return length <= across ? middle - length / 2 : clamp(value, across - length, 0);
-  }
-
-  function put() {
-    if (!size || !pixels) return;
-    place.zoom = clamp(place.zoom, 1, most());
-    if (place.zoom === 1) {
-      place.x = size.left;
-      place.y = size.top;
-    } else {
-      const { width, height } = span();
-      place.x = held(place.x, size.width * place.zoom, width, size.left + size.width / 2);
-      place.y = held(place.y, size.height * place.zoom, height, size.top + size.height / 2);
-    }
-    image.style.transform = `translate(${place.x}px, ${place.y}px) scale(${place.zoom})`;
-    dialog.toggleAttribute("data-close", place.zoom > 1);
-    able([further, whole], place.zoom > 1);
-    able([closer], place.zoom < most() - 0.001);
-    // Also at rest, on a screen so fine that the thumbnail alone would be stretched
-    // past the limit.
-    if (place.zoom > 1 || size.width > image.naturalWidth * finest()) fetchFull();
-  }
-
-  /* Said rather than done with `disabled`, which drops the focus of whoever is
-   * pressing + when the last press reaches the limit, and the keys with it. */
-  function able(acts, can) {
-    for (const act of acts) act.setAttribute("aria-disabled", can ? "false" : "true");
-  }
-
-  /* Enlarge about a point of the window, which stays where it is under the pointer. */
-  function zoomTo(zoom, x, y) {
-    if (!size || !pixels) return;
-    const next = clamp(zoom, 1, most());
-    place.x = x - ((x - place.x) * next) / place.zoom;
-    place.y = y - ((y - place.y) * next) / place.zoom;
-    place.zoom = next;
-    put();
-  }
-
-  function step(by) {
-    const { width, height } = span();
-    zoomTo(place.zoom * by, width / 2, height / 2);
-  }
-
-  function rest() {
-    place.zoom = 1;
-    put();
-  }
-
-  function pan(x, y) {
-    place.x += x;
-    place.y += y;
-    put();
-  }
+  const hands = zoomable(stage, {
+    dialog,
+    size: () => (pixels ? size : null),
+    most,
+    put({ zoom, x, y }) {
+      image.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
+      // Also at rest, on a screen so fine that the thumbnail alone would be stretched
+      // past the limit.
+      if (zoom > 1 || size.width > image.naturalWidth * finest()) fetchFull();
+    },
+    acts: { closer, further, whole },
+    aside: turn,
+    dragged(from, to, event) {
+      const across = to.x - from.x;
+      const sideways = Math.abs(across) > 2 * Math.abs(to.y - from.y);
+      if (event.pointerType === "touch" && !hands.zoomed() && sideways && Math.abs(across) > SWIPE * stage.clientWidth) turn(across < 0 ? 1 : -1);
+    },
+    // A long card does.
+    scrolls: () => dialog.hasAttribute("data-card"),
+    signal,
+  });
 
   // -- the pictures ----------------------------------------------------------------
 
@@ -227,7 +164,7 @@ export function look(works, index = null, { title = null, trigger = document.act
     if (full) full.src = "";
     full = null;
     size = null;
-    place.zoom = 1;
+    hands.rest();
     dialog.toggleAttribute("data-card", Boolean(card));
     if (card) showCard(card);
     else showWork(works[at]);
@@ -311,7 +248,7 @@ export function look(works, index = null, { title = null, trigger = document.act
         copy.style.cssText = whose.style.cssText;
         whose.replaceWith(copy);
         image = copy;
-        put();
+        hands.settle();
       },
       () => {
         if (image !== whose || full !== copy) return;
@@ -338,7 +275,7 @@ export function look(works, index = null, { title = null, trigger = document.act
     if (!running()) return;
     timer = setTimeout(() => {
       // Somebody looking into a picture, or at another tab, is not to lose it.
-      if (place.zoom > 1 || document.hidden) again();
+      if (hands.zoomed() || document.hidden) again();
       else turn(1);
     }, EACH_MS);
   }
@@ -378,108 +315,13 @@ export function look(works, index = null, { title = null, trigger = document.act
     }, REST_MS);
   }
 
-  // -- hands -----------------------------------------------------------------------------
-
-  const fingers = new Map();
-  let tapped = null;
-  let pressed = null;
-  const middle = () => {
-    const points = [...fingers.values()];
-    return { x: points.reduce((sum, point) => sum + point.x, 0) / points.length, y: points.reduce((sum, point) => sum + point.y, 0) / points.length };
-  };
-  const spread = () => {
-    const [a, b] = [...fingers.values()];
-    return b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
-  };
-  const pointOf = (event) => {
-    const box = stage.getBoundingClientRect();
-    return { x: event.clientX - box.left, y: event.clientY - box.top };
-  };
-
-  stage.addEventListener(
-    "pointerdown",
-    (event) => {
-      // A card's own controls are pressed, not taken for a swipe.
-      if (event.button !== 0 || event.target.closest("a, button")) return;
-      // Kept when the pointer leaves the window mid-drag. A press a script made has
-      // no pointer to keep, which is not a reason to lose the press.
-      try {
-        stage.setPointerCapture(event.pointerId);
-      } catch (failure) {
-        if (failure.name !== "NotFoundError") throw failure;
-      }
-      fingers.set(event.pointerId, pointOf(event));
-      pressed = fingers.size === 1 ? { ...pointOf(event), moved: false } : null;
-      dialog.toggleAttribute("data-held", true);
-    },
-    { signal },
-  );
-  stage.addEventListener(
-    "pointermove",
-    (event) => {
-      if (!fingers.has(event.pointerId)) return;
-      const [was, apart] = [middle(), spread()];
-      fingers.set(event.pointerId, pointOf(event));
-      const now = middle();
-      if (pressed && Math.hypot(now.x - pressed.x, now.y - pressed.y) > 6) pressed.moved = true;
-      if (apart && spread()) zoomTo((place.zoom * spread()) / apart, was.x, was.y);
-      if (place.zoom > 1) pan(now.x - was.x, now.y - was.y);
-    },
-    { signal },
-  );
-  const lift = (event) => {
-    if (!fingers.has(event.pointerId)) return;
-    const point = pointOf(event);
-    fingers.delete(event.pointerId);
-    dialog.toggleAttribute("data-held", fingers.size > 0);
-    if (!pressed || fingers.size || event.type === "pointercancel") return;
-    if (pressed.moved) {
-      const across = point.x - pressed.x;
-      const sideways = Math.abs(across) > 2 * Math.abs(point.y - pressed.y);
-      if (event.pointerType === "touch" && place.zoom === 1 && sideways && Math.abs(across) > SWIPE * span().width) turn(across < 0 ? 1 : -1);
-      return;
-    }
-    if (tapped && event.timeStamp - tapped.when < DOUBLE_MS && Math.hypot(point.x - tapped.x, point.y - tapped.y) < DOUBLE_PX) {
-      tapped = null;
-      if (place.zoom > 1) rest();
-      else zoomTo(TAP, point.x, point.y);
-      return;
-    }
-    tapped = { ...point, when: event.timeStamp };
-  };
-  stage.addEventListener("pointerup", lift, { signal });
-  stage.addEventListener("pointercancel", lift, { signal });
-  stage.addEventListener(
-    "wheel",
-    (event) => {
-      // A long card scrolls.
-      if (dialog.hasAttribute("data-card")) return;
-      event.preventDefault();
-      const point = pointOf(event);
-      // A wheel that counts in lines counts in sixteens; a pinch on a trackpad
-      // arrives as a wheel with Control down, in much smaller steps.
-      const turned = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
-      zoomTo(place.zoom * Math.exp(-turned * (event.ctrlKey ? 0.011 : 0.0022)), point.x, point.y);
-    },
-    { signal, passive: false },
-  );
   dialog.addEventListener("pointermove", (event) => wake(event.pointerType === "mouse"), { signal });
   dialog.addEventListener("pointerdown", (event) => wake(event.pointerType === "mouse"), { signal });
 
   // -- keys ----------------------------------------------------------------------------------
 
-  const across = (by) => (place.zoom > 1 ? pan(-by * PAN * span().width, 0) : turn(by));
-  const down = (by) => place.zoom > 1 && pan(0, -by * PAN * span().height);
   const keys = {
-    ArrowLeft: () => across(-1),
-    ArrowRight: () => across(1),
-    ArrowUp: () => down(-1),
-    ArrowDown: () => down(1),
-    "+": () => step(STEP),
-    // The same key without Shift, on most keyboards.
-    "=": () => step(STEP),
-    "-": () => step(1 / STEP),
-    0: rest,
+    ...hands.keys,
     l: () => setLabelled(words.hidden),
     f: fullScreen,
   };

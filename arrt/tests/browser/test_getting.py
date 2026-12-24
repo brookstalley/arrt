@@ -38,6 +38,7 @@ from arrt.library.registry import (
     RegistryWorkEntry,
     RegistryWorkMatch,
 )
+from arrt.library.services.get import COULD_NOT_ASK, MAX_ITEMS_PER_GET
 from arrt.persistence.discovery_records import ResolutionStatus, RunStatus, WorkProvenance
 
 BRUEGEL = "Q43270"
@@ -343,6 +344,94 @@ def test_a_refused_get_is_said_beside_get_and_keeps_the_ticks(ui):
     expect(box).to_be_checked()
     expect(get).to_be_enabled()
     expect(ui.page.locator("dialog[open]"), "the dialog stays open, so trying again is one press").to_have_count(1)
+
+
+# -- more works than one Get may ask for -----------------------------------------------
+
+#: The longest list the registry gives an artist or a topic: fifty, and those with a picture put in among them.
+MANY = 74
+
+
+@pytest.fixture
+def all_ticked(ui, registry, all_works):
+    """An artist's page with every work of a list of 74 chosen by *Select all*."""
+    registry.artists[BRUEGEL] = RegistryArtist(
+        qid=BRUEGEL,
+        name="Pieter Brueghel the Elder",
+        works=tuple(RegistryWorkEntry(qid=f"Q{at}", title=f"Village {at}", sitelinks=MANY - at) for at in range(1, MANY + 1)),
+        works_total=MANY,
+    )
+    ui.open(f"#artist/{BRUEGEL}")
+    select_mode(ui)
+    ui.page.click("#view button.select-all")
+    expect(ui.page.locator("#view button.get-open")).to_have_text(f"Get {MANY} works…", use_inner_text=True)
+
+
+def gets_as_the_server(ui, unaskable: set[str]) -> list[list[str]]:
+    """Every Get answered as `GetService.start` answers it, and what each asked for: one too
+    long, or that names one of `unaskable`, starts nothing."""
+    sent: list[list[str]] = []
+
+    def handler(route):
+        qids = json.loads(route.request.post_data)["qids"]
+        sent.append(qids)
+        if len(qids) > MAX_ITEMS_PER_GET:
+            route.fulfill(status=400, json={"error": f"A Get asks for at most {MAX_ITEMS_PER_GET} works."})
+        elif unaskable.intersection(qids):
+            route.fulfill(status=400, json={"error": COULD_NOT_ASK})
+        else:
+            run = a_run(run_id=f"get-{len(sent)}", kind="get", intent=None, status=RunStatus.RESOLVING_IMAGES.value)
+            route.fulfill(json={"run": run.model_dump(mode="json"), "skipped": []})
+
+    ui.page.route("**/api/gets", handler)
+    return sent
+
+
+def test_everything_on_a_long_list_is_got(ui, all_ticked):
+    sent = gets_as_the_server(ui, set())
+    get_ticked(ui)
+
+    expect(get_status(ui)).to_have_text(
+        f"Getting {MANY} works into All works. Open Get 1 of 2 Open Get 2 of 2", use_inner_text=True
+    )
+    assert [len(qids) for qids in sent] == [MAX_ITEMS_PER_GET, MANY - MAX_ITEMS_PER_GET]
+    assert sorted(qid for qids in sent for qid in qids) == sorted(f"Q{at}" for at in range(1, MANY + 1))
+    expect(ui.page.locator("#view input[type='checkbox']:checked")).to_have_count(0)
+    ui.serve("**/api/runs/get-2", a_run_view(a_run(run_id="get-2", kind="get", intent=None)))
+    get_status(ui).get_by_role("link", name="Open Get 2 of 2").click()
+    ui.page.wait_for_function("() => window.location.hash.startsWith('#get/get-2')")
+
+
+def test_the_part_of_a_long_list_that_was_refused_is_said_and_stays_ticked(ui, all_ticked):
+    """The first part is refused, and the second is asked for all the same."""
+    unaskable = {"Q1"}
+    sent = gets_as_the_server(ui, unaskable)
+    get_ticked(ui)
+
+    expect(get_status(ui)).to_have_text(
+        f"Getting 24 works into All works. 50 works were not asked for: {COULD_NOT_ASK} " "Open the Get",
+        use_inner_text=True,
+    )
+    expect(ui.page.locator("#view input[type='checkbox']:checked")).to_have_count(MAX_ITEMS_PER_GET)
+    expect(ui.page.locator("#view button.get-open")).to_have_text("Get 50 works…", use_inner_text=True)
+
+    unaskable.clear()
+    get_ticked(ui)
+    expect(get_status(ui)).to_have_text("Getting 50 works into All works. Open the Get", use_inner_text=True)
+    assert sent[2] == sent[0]
+
+
+def test_a_long_list_no_part_of_which_was_answered_claims_nothing_of_either(ui, all_ticked):
+    """Refused, and then cut off: the second may have been taken, so nothing says that nothing changed."""
+    unaskable = {"Q1"}
+    sent = gets_as_the_server(ui, unaskable)
+    ui.page.route("**/api/gets", lambda route: route.abort() if sent else route.fallback())
+    open_get(ui)
+    get = ui.page.locator("dialog button.get-confirm")
+    get.click()
+
+    assert ui.said_beside(get) == "Couldn't get 74 works: the server didn't answer."
+    expect(ui.page.locator("#view input[type='checkbox']:checked")).to_have_count(MANY)
 
 
 # -- the results page ----------------------------------------------------------------

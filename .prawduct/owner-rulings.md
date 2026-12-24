@@ -32,6 +32,9 @@ to release, or to change the Player contract. What it departs from:
    agent it is still the Library; *catalogue* and *playlist* are still never said. The builder's reason: a person who
    loves art has a collection, and the owner's own words for this work were "Discovery, collection, presentation".
    A veto puts back *your library* and *Artworks*, in the client's strings and about ten sentences of the server's.
+5. **The work's page shows the work as a wall does, mat and bars** (ruling 7 in `ia-proposal.md`, 2026-10-07). It now
+   stands at its own shape in a room of its mat's colour, and is drawn as a wall hangs it where a wall is the subject:
+   on Walls, when choosing a wall, and in what a Keep offers.
 
 Where it landed: `.prawduct/artifacts/experience-vision.md` and `.prawduct/artifacts/build-plan-art-first.md`.
 

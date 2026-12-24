@@ -262,6 +262,128 @@ def test_a_note_written_elsewhere_since_is_kept_beside_the_words_that_failed(ui,
     assert held.note() == both
 
 
+def close_the_page(ui, held, *, once):
+    """The tab is closed, and not opened again until the server holds `once`: the last save
+    lands with nobody here to be told that it did."""
+    ui.page.goto("about:blank")
+    wait_for(ui, lambda: held.note() == once)
+
+
+def wait_for(ui, holds):
+    """Until `holds()`, which asks the server, so there is nothing on the page for `expect` to watch."""
+    for _ in range(100):
+        if holds():
+            return
+        ui.page.wait_for_timeout(50)  # sleep: paces a poll of the server, which nothing on the page tells of
+    raise AssertionError("it never came to hold")
+
+
+def drafts(ui):
+    """What this browser still keeps of any note."""
+    return ui.page.evaluate("Object.keys(localStorage).filter((key) => key.startsWith('arrt.note.'))")
+
+
+@pytest.mark.parametrize(
+    ("typed", "stored"),
+    [
+        ("Bought in Lisbon ", "Bought in Lisbon"),
+        ("  Bought in Lisbon", "Bought in Lisbon"),
+        ("Bought in Lisbon\n", "Bought in Lisbon"),
+        ("Bought in Lisbon\n\nby the river\n \n", "Bought in Lisbon\n\nby the river"),
+    ],
+    ids=["a space after", "a space before", "a new line after", "two paragraphs"],
+)
+def test_a_note_whose_last_save_landed_unheard_comes_back_once(ui, held, typed, stored):
+    """The server keeps a note without the space round it, and the page keeps what was typed:
+    the two are one note, never two to be put together."""
+    ui.page.locator(NOTE).press_sequentially(typed)
+    close_the_page(ui, held, once=stored)
+    held.open()
+
+    expect(ui.page.locator(NOTE)).to_have_value(stored)
+    # Settled: nothing is left in this browser to be saved over the note later.
+    assert drafts(ui) == []
+    ui.page.locator(NOTE).focus()
+    ui.page.locator(NOTE).blur()
+    assert held.note() == stored
+
+
+def open_on_a_draft(ui, held, text):
+    """The page opened on words this browser kept, typed before there was a note."""
+    ui.navigate("#settings")
+    ui.page.wait_for_selector("ul.settings-index")
+    ui.page.evaluate(
+        "([at, text]) => localStorage.setItem(at, JSON.stringify({ text, over: null }))", [f"arrt.note.{held.work.id}", text]
+    )
+    ui.page.goto("about:blank")
+    held.open()
+
+
+def test_a_draft_in_windows_line_breaks_is_the_note_it_was_kept_as(ui, held, service):
+    service.set_note(held.work.id, "Bought in Lisbon\r\nby the river\r\n")
+    open_on_a_draft(ui, held, "Bought in Lisbon\r\nby the river\r\n")
+
+    expect(ui.page.locator(NOTE)).to_have_value("Bought in Lisbon\nby the river")
+    assert drafts(ui) == []
+    assert held.note() == "Bought in Lisbon\nby the river"
+
+
+@pytest.mark.parametrize("draft", ["Painted in Lisbon ", "bought in Lisbon", "Bought in  Lisbon", "Bought in"])
+def test_a_draft_that_says_anything_else_is_kept_beside_the_note(ui, held, service, draft):
+    """Only the space at its ends and the spelling of its line breaks make no difference."""
+    service.set_note(held.work.id, "Bought in Lisbon")
+    open_on_a_draft(ui, held, draft)
+
+    expect(ui.page.locator(NOTE)).to_have_value(f"Bought in Lisbon\n\n{draft}")
+    expect(ui.page.locator(SAID)).to_have_text("Saved.")
+    assert held.note() == f"Bought in Lisbon\n\n{draft.strip()}"
+
+
+def test_the_page_trims_a_note_as_the_server_does(ui, held, service):
+    """Every character Python calls space, and the one only JavaScript does, round a note and in it."""
+    spaces = [chr(code) for code in range(0x10000) if chr(code).isspace()]
+    assert len(spaces) > 20
+    given = [f"{space}a{space}b{space}" for space in [*spaces, "\ufeff", "\r\n"]]
+    stored = []
+    for words in given:
+        service.set_note(held.work.id, words)
+        stored.append(held.note())
+    said = ui.page.evaluate('async (given) => given.map((await import("/static/core/note.js")).asStored)', given)
+    assert said == stored
+
+
+def test_a_page_left_earlier_throws_no_later_word_away(ui, held, failing):
+    """The first page of a work, long left and with nothing unsaved, is told of the tab closing too."""
+    ui.navigate("#settings")
+    ui.page.wait_for_selector("ul.settings-index")
+    ui.page.go_back()
+    ui.page.locator(NOTE).press_sequentially("Written on the second visit.")
+    expect(ui.page.locator(SAID)).to_contain_text("Not saved yet")
+    ui.page.goto("about:blank")
+    held.open()
+
+    expect(ui.page.locator(NOTE)).to_have_value("Written on the second visit.")
+    failing()
+    expect(ui.page.locator(SAID)).to_have_text("Saved.")
+    assert held.note() == "Written on the second visit."
+
+
+def test_words_typed_on_while_a_save_was_on_its_way_are_the_same_note(ui, held):
+    """Closed before that save is answered: what the server then holds is the beginning of
+    this note, so none of it is lost by opening on these words alone."""
+    ui.page.route("**/note", lambda route: route.fetch(), times=1)
+    ui.page.fill(NOTE, "Bought in Lis")
+    ui.page.locator(NOTE).blur()
+    wait_for(ui, lambda: held.note() == "Bought in Lis")
+    ui.page.locator(NOTE).press_sequentially("bon")
+    close_the_page(ui, held, once="Bought in Lis")
+    held.open()
+
+    expect(ui.page.locator(NOTE)).to_have_value("Bought in Lisbon")
+    expect(ui.page.locator(SAID)).to_have_text("Saved.")
+    assert held.note() == "Bought in Lisbon"
+
+
 @pytest.fixture
 def two_notes(ui, held, service):
     """This page's words refused, because another screen wrote since they were begun: both are here and nothing is chosen."""

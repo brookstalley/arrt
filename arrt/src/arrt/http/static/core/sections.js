@@ -5,6 +5,7 @@
  * (`core/sidebar.js`). One reading of the table, so the two cannot disagree
  * about which page a section opens on. */
 
+import { plainPress } from "./pressing.js";
 import { el } from "./render.js";
 
 /* The page each section's own link opens, and which pages it lists.
@@ -43,7 +44,7 @@ export function navLink(view, attrs, children, pick) {
       "data-view": view,
       ...attrs,
       onclick: (event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+        if (!plainPress(event)) return;
         event.preventDefault();
         pick(view);
       },

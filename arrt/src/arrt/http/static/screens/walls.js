@@ -79,6 +79,7 @@ import { el, fill, guard, render } from "../core/render.js";
 import { screenName, screenState, STALE_AFTER_SECONDS, wallScreenParts } from "../core/outputs.js";
 import { DISPLAY_STATES, displayStateGlyph, displayStateWord, isDisplaySetup, playerStateWord } from "../core/states.js";
 import { clientLink } from "../core/places.js";
+import { plainPress } from "../core/pressing.js";
 import { link, refresh } from "../core/router.js";
 import { state } from "../core/state.js";
 import { blankFrame, framedWork, pencilled, screenOf, smallPicture } from "../core/wallpicture.js";
@@ -214,7 +215,7 @@ function wallLink(wallId, name, attrs = {}) {
   node.addEventListener(
     "click",
     (event) => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!plainPress(event)) return;
       const title = document.querySelector(`section.wall[data-wall="${CSS.escape(wallId)}"] .wall-title`);
       if (!title) return;
       event.preventDefault();

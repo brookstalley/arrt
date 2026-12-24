@@ -28,6 +28,7 @@ import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Final
 
 from arrt.library.registry import Registry, RegistryUnavailable, RegistryWork
 from arrt.library.services.discovery import ChosenWork, DiscoveryService
@@ -44,6 +45,11 @@ log = logging.getLogger(__name__)
 #: while the request waits, so the bound is on the request's length; a page of
 #: the Artist hub or the results page shows fewer works than this.
 MAX_ITEMS_PER_GET = 50
+
+#: Why a Get was refused when Wikidata did not answer. The reason alone: a long
+#: list is asked for as several Gets, and a page that repeats this about one of
+#: them must not say of the others that nothing was started.
+COULD_NOT_ASK: Final[str] = "Wikidata could not be asked just now. Try again."
 
 
 class SkipReason(StrEnum):
@@ -171,7 +177,7 @@ class GetService:
             try:
                 work = registry.work(qid)
             except RegistryUnavailable as exc:
-                raise ServiceError("Wikidata could not be asked just now, so nothing was started. Try again.") from exc
+                raise ServiceError(COULD_NOT_ASK) from exc
             if work is None:
                 skipped.append(Skipped(qid, SkipReason.NOT_FOUND))
                 continue

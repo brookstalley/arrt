@@ -50,6 +50,7 @@ import { look } from "../core/looking.js";
 import { matChooser } from "../core/matting.js";
 import { addWorksToTheme, offeredThemes, openTheme, themeChoice } from "../core/membership.js";
 import { recall, remember } from "../core/met.js";
+import { FACET_KIND_WORDS } from "../core/narrowing.js";
 import { noteField, noteSettled } from "../core/note.js";
 import { offerOf } from "../core/offer.js";
 import { passage } from "../core/passage.js";
@@ -68,22 +69,6 @@ import { theirWork } from "../core/theirs.js";
 import { actionMenu } from "../core/toolbar.js";
 import { roomFromPicture, roomToCome } from "../core/unheld.js";
 import { hangOnAWall } from "../core/wallsheet.js";
-
-/* The typed vocabulary a work is filed under, in the words a label uses.
- *
- * The six are `VocabularyKind`, which `Affinity.kind` shares — one set of terms
- * for what a work *is*, what the curator likes, and what discovery weights. A
- * kind with no entry here falls through to its raw token, which is why a unit
- * test reads this map against the enum: a seventh kind should arrive as a
- * failing test rather than as `date_range` printed on a museum label. */
-const FACET_KIND_WORDS = {
-  artist: "Artist",
-  movement: "Movement",
-  era: "Era",
-  subject: "Subject",
-  medium: "Medium",
-  palette: "Palette",
-};
 
 /* How each value it is filed under is known, which a person must be able to tell: read
  * in a museum's record or Wikidata's, or worked out here, by a model or by a rule.

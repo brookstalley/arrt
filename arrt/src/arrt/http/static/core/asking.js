@@ -87,7 +87,7 @@ export async function askPanel({ term = "", examples: offered = EXAMPLES } = {})
 
   const words = el("textarea", { id: "ask-words", rows: 3 });
   words.value = term;
-  const send = el("button", { class: "action primary", type: "button", text: "Ask" });
+  const send = el("button", { class: "action", type: "button", text: "Ask" });
   const restart = el("button", {
     class: "action quiet",
     type: "button",

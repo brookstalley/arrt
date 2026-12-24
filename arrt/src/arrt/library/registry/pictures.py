@@ -1,4 +1,7 @@
-"""One small copy of a Commons picture, for reading its colours and nothing else.
+"""One small copy of a Commons picture, for reading its colours.
+
+The caller keeps it (`library/services/pictures.py`), as every picture fetched from
+outside is kept, so one is fetched once.
 
 The registry names a work's picture as a `Special:FilePath` URL, which answers with
 a redirect: twice today, once inside Commons and once to the host that serves the
@@ -42,6 +45,11 @@ _HOSTS: Final[frozenset[str]] = frozenset({"commons.wikimedia.org", "upload.wiki
 _PICTURE_TYPES: Final[frozenset[str]] = RASTER_TYPES | {"image/gif"}
 
 
+def small_copy_address(image: CommonsFile) -> str:
+    """Where the small copy of this file is asked for, which is also what it is kept under."""
+    return str(httpx.URL(image).copy_with(params={"width": str(SMALL_WIDTH)}))
+
+
 class SmallPictures(Protocol):
     """Where a small copy of a registry work's picture is read."""
 
@@ -69,7 +77,7 @@ class CommonsPictures:
         if not image.startswith(_FILE_PATH):
             raise ValueError(f"{image!r} is not a Commons file path.")
         by = time.monotonic() + TIMEOUT_SECONDS
-        address = httpx.URL(image).copy_with(params={"width": str(SMALL_WIDTH)})
+        address = httpx.URL(small_copy_address(image))
         try:
             for _ in range(_MAX_REDIRECTS + 1):
                 if not _is_commons(address):

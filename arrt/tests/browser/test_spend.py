@@ -138,6 +138,23 @@ def test_following_the_budget_line_on_a_phone_closes_the_drawer_it_was_in(ui):
     expect(ui.page.locator("#sidebar")).not_to_have_attribute("data-open", "")
 
 
+@pytest.mark.parametrize("held", ["altKey", "ctrlKey", "metaKey", "shiftKey"])
+def test_a_budget_line_opened_somewhere_else_leaves_the_drawer_open(ui, held):
+    """With a key held the browser takes the link elsewhere, and this page is where it was."""
+    ui.page.set_viewport_size({"width": 390, "height": 844})
+    ui.serve("**/api/budget", a_budget("known", remaining="12.4", budget="20", spent="7.6"))
+    ui.open("#queue")
+    ui.page.click("button.menu-button")
+    line = ui.page.locator("#sidebar .budget a")
+    expect(line).to_be_visible()
+
+    # Only what the page does with the press: the browser's own part, a new tab or a download, is kept from it.
+    ui.page.evaluate("() => window.addEventListener('click', (event) => event.preventDefault())")
+    line.dispatch_event("click", {held: True})
+
+    expect(ui.page.locator("#sidebar")).to_have_attribute("data-open", "")
+
+
 def test_in_a_phone_s_drawer_the_budget_line_is_a_finger_s_target_and_not_a_button(browser, server_url):
     """A finger needs 44px (`accessibility-spec.md` § Touch targets), and the
     line gets them by its height alone: still the underlined words on the

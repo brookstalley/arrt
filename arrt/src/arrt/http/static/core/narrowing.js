@@ -22,9 +22,12 @@ import { el, fill } from "./render.js";
 import { goWithParams, link } from "./router.js";
 import { state } from "./state.js";
 
-/* The typed vocabulary, in the server's order (`VocabularyKind`): the answer
- * carries all six every time. */
-const KINDS = {
+/* The typed vocabulary a work is filed under, in the words a label uses and the
+ * server's order (`VocabularyKind`, which `Affinity.kind` shares): one set of terms for
+ * what a work *is*, what the curator likes, and what discovery weights. A unit test reads
+ * this against the enum, so a seventh kind arrives as a failing test and not as
+ * `date_range` on a museum label. */
+export const FACET_KIND_WORDS = {
   artist: "Artist",
   movement: "Movement",
   era: "Era",
@@ -73,7 +76,7 @@ const joinValues = (values) => values.map((value) => encodeURIComponent(value)).
  * chosen by kind, one theme's id, and the two clean-up choices. */
 export function narrowingIn(params) {
   const chosen = {};
-  for (const kind of [...Object.keys(KINDS), "fit"]) chosen[kind] = splitValues(params[kind]);
+  for (const kind of [...Object.keys(FACET_KIND_WORDS), "fit"]) chosen[kind] = splitValues(params[kind]);
   return {
     query: (params.q || "").trim(),
     chosen,
@@ -84,7 +87,7 @@ export function narrowingIn(params) {
 }
 
 /* Every key a narrowing is kept under, cleared. */
-const EVERYTHING = Object.fromEntries(["q", "theme", "wall", "shown", "fit", ...Object.keys(KINDS)].map((key) => [key, ""]));
+const EVERYTHING = Object.fromEntries(["q", "theme", "wall", "shown", "fit", ...Object.keys(FACET_KIND_WORDS)].map((key) => [key, ""]));
 
 /* Turn one value on or off. Read from the address as it is when pressed and not as
  * it was when drawn: two choices made before the first has answered are both kept. */
@@ -101,7 +104,7 @@ function whatIsOn({ query, chosen, notOnWall, shown }, theme) {
   return [
     query && { words: `“${query}”`, off: () => goWithParams({ q: "" }) },
     theme && { words: theme.name, off: () => goWithParams({ theme: "" }) },
-    ...Object.keys(KINDS).flatMap((kind) => chosen[kind].map((value) => ({ words: value, off: () => toggle(kind, value) }))),
+    ...Object.keys(FACET_KIND_WORDS).flatMap((kind) => chosen[kind].map((value) => ({ words: value, off: () => toggle(kind, value) }))),
     ...chosen.fit.map((value) => ({ words: `Size: ${(FITS[value] || value).toLowerCase()}`, off: () => toggle("fit", value) })),
     notOnWall && { words: "Not on any wall", off: () => goWithParams({ wall: "" }) },
     shown && { words: SHOWN[shown], off: () => goWithParams({ shown: "" }) },
@@ -213,7 +216,7 @@ function shownGroup(options, total, narrowed) {
 function facetGroup(kind, facet, narrowed) {
   if (!facet || !facet.options.length || offersNothing(facet.options, narrowed)) return null;
   return group(
-    KINDS[kind],
+    FACET_KIND_WORDS[kind],
     facet.options.map((option) => choice(option, option.value, `facet:${kind}:${option.value}`, () => toggle(kind, option.value))),
     // How much the server left out, so a long list does not seem to end where it stops.
     facet.truncated
@@ -230,7 +233,7 @@ export function narrowGroups(page, narrowing) {
     fitGroup(page.fits || []),
     wallGroup(page.not_on_wall, page.total, narrowed),
     shownGroup(page.shown || [], page.total, narrowed),
-    ...Object.keys(KINDS).map((kind) => facetGroup(kind, page.facets.find((facet) => facet.kind === kind), narrowed)),
+    ...Object.keys(FACET_KIND_WORDS).map((kind) => facetGroup(kind, page.facets.find((facet) => facet.kind === kind), narrowed)),
   ].filter(Boolean);
 }
 

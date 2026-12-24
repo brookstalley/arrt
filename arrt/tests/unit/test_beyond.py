@@ -313,6 +313,25 @@ def test_a_picture_of_nothing_is_followed_by_two_movements_and_one_of_something_
     assert {qid for section, qid in registry.topic_sections_asked if section == "works"} == {SEA}
 
 
+def test_a_self_portrait_leads_to_the_artists_works_and_to_other_pictures_of_them(services, registry):
+    """One person is both who made it and who it is of: two questions, and neither answers for the other."""
+    registry.topics[MONET] = a_topic(MONET, "Claude Monet", TopicKind.SUBJECT)
+    registry.topic_works_of[MONET] = [in_a_topic("Q400", "Claude Monet Reading", maker=("Q39931", "Auguste Renoir"), year=1873)]
+    work = a_picture(services, "Self-Portrait with a Beret", artist="Claude Monet", date="1886", qid="Q401")
+    services.identity.set_artist_identity(work.artist_id, MONET)
+    in_topic(services, work.id, VocabularyKind.SUBJECT, "Claude Monet", MONET)
+
+    view = services.beyond.from_held(work.id)
+
+    assert (view.state, view.complete) == (OffersState.READY, True)
+    assert {offer.work.qid: set(offer.work.reasons) for offer in view.offers} == {
+        SUNRISE: {Reason(ReasonKind.ARTIST, "Claude Monet")},
+        "Q100": {Reason(ReasonKind.ARTIST, "Claude Monet")},
+        "Q101": {Reason(ReasonKind.ARTIST, "Claude Monet")},
+        "Q400": {Reason(ReasonKind.SUBJECT, "Claude Monet")},
+    }
+
+
 def test_a_work_with_nothing_to_say_but_a_genre_an_earring_and_modern_art_leads_nowhere(services, registry):
     work = a_picture(services, "Untold", artist="Somebody")
     in_topic(services, work.id, VocabularyKind.SUBJECT, "portrait", "Q134307")

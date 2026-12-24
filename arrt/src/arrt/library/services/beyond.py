@@ -97,6 +97,11 @@ class BeyondView:
     complete: bool = True
 
 
+#: One way out of a work: what it leads by, and the item. Never the item alone, since
+#: a self-portrait's artist and its subject are one person and two questions.
+type _Question = tuple[ReasonKind, str]
+
+
 @dataclass(frozen=True, slots=True)
 class _LeadsOut:
     """What leads out of one work: its artist, and the topics it is in."""
@@ -143,7 +148,7 @@ class BeyondService:
             max_age=REGISTRY_KEPT_FOR,
             size=REMEMBERED,
         )
-        self._asker: Asker[str, list[OfferedWork]] = Asker(name="beyond", at_once=_AT_ONCE, waiting=_WAITING)
+        self._asker: Asker[_Question, list[OfferedWork]] = Asker(name="beyond", at_once=_AT_ONCE, waiting=_WAITING)
         self._facts: Asker[str, _LeadsOut] = Asker(name="beyond-facts", at_once=_AT_ONCE, waiting=_WAITING)
 
     def from_held(self, artwork_id: str) -> BeyondView:
@@ -222,11 +227,11 @@ class BeyondService:
     def _beyond(self, leads: _LeadsOut, *, until: float) -> BeyondView:
         if self._registry is None:
             return BeyondView(state=OffersState.UNAVAILABLE, reason=NoOffers.NOT_CONFIGURED)
-        questions: dict[str, Callable[[], list[OfferedWork]]] = {}
+        questions: dict[_Question, Callable[[], list[OfferedWork]]] = {}
         if leads.artist_qid is not None:
-            questions[leads.artist_qid] = partial(self._by, leads.artist_qid)
+            questions[(ReasonKind.ARTIST, leads.artist_qid)] = partial(self._by, leads.artist_qid)
         for topic in self._followed(leads):
-            questions[topic.qid] = partial(self._in, topic)
+            questions[(_REASONS[topic.kind], topic.qid)] = partial(self._in, topic)
         if not questions:
             return BeyondView(state=OffersState.UNAVAILABLE, reason=NoOffers.NOTHING_TO_GO_ON)
         answers = self._asker.ask(questions, until=until)

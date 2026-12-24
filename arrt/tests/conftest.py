@@ -67,7 +67,6 @@ from arrt.library.acquisition.preparation import PreparationSettings
 from arrt.library.discovery.openrouter import KeyStatus
 from arrt.library.facade import LibraryFacade
 from arrt.library.registry import Registry
-from arrt.library.registry.pictures import SmallPictures
 from arrt.library.services.catalogue import CatalogueService, machine_now
 from arrt.library.services.discovery import DiscoveryService
 from arrt.library.services.look import LOOK_THREAD_NAME
@@ -103,6 +102,7 @@ if TYPE_CHECKING:
     # mat engine's.
     from arrt.library.acquisition.mat import MatEngine
     from arrt.library.heresay.sender import SenderStatus
+    from arrt.library.registry.pictures import SmallPictures
     from arrt.library.services.spend import SpendService
     from arrt.persistence.heresay_outbox import Outbox
 # prawduct:allow prawduct/test-scope -- every test runs the autouse report guard, which wraps these writers

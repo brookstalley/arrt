@@ -126,6 +126,41 @@ def test_the_frame_is_the_screens_shape_and_the_work_lies_where_a_player_lays_it
         assert drawn == pytest.approx(told, abs=0.004), part
 
 
+@pytest.mark.parametrize(
+    "recorded",
+    [{"width": 3600, "height": 2400}, None],
+    ids=["a size on its side", "no size"],
+)
+def test_a_work_is_laid_out_by_its_picture_where_the_record_cannot_be_right(ui, services, the_wall, shown, a_theme_of, recorded):
+    """The catalogue can hold a master's size as it was stored, sideways to the picture it
+    serves, or hold none: the picture that came is what is hung, whole and upright in its mat."""
+    work = shown("Nighthawks", width=240, height=360)
+    services.display.activate_theme(a_theme_of("Winter", work).id, wall_id=the_wall.id)
+    report(services, the_wall, "showing_art", work)
+
+    def as_recorded(route):
+        answered = route.fetch()
+        body = answered.json()
+        body["original"] = {**body["original"], **recorded} if recorded else None
+        body["work"]["picture"] = None
+        route.fulfill(response=answered, json=body)
+
+    ui.page.route(re.compile(rf"/api/works/{work.id}$"), as_recorded)
+    open_walls(ui)
+
+    lead = section(ui, the_wall.name).locator(".wall-now")
+    picture = lead.locator(".wall-now-picture img")
+    upright = "(image) => image.complete && image.naturalHeight > image.naturalWidth"
+    ui.page.wait_for_function(upright, arg=picture.element_handle())
+    left, top, width, height = box(picture)
+    assert width / height == pytest.approx(240 / 360, rel=0.02), "the picture is drawn out of its own shape"
+    mat_left, mat_top, mat_width, mat_height = box(lead.locator(".wall-now-picture .wall-mat"))
+    assert mat_left < left, "no mat at its side"
+    assert mat_top < top, "no mat above it"
+    assert mat_left + mat_width > left + width, "no mat at its other side"
+    assert mat_top + mat_height > top + height, "no mat under it"
+
+
 def test_the_label_is_a_card_only_where_a_label_panel_shows_one_in_the_room(ui, services, the_wall, shown, a_theme_of):
     """The same words either way; a card drawn where there is none would be a claim about the room."""
     work = shown("Nighthawks")

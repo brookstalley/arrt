@@ -419,7 +419,7 @@ builder's; the choice is the owner's.
 | 4 | The spending request's name | **Get, everywhere**, as § Objects defines it. *Search* means only the free search; *run* leaves the screens. Backlog #291. |
 | 5 | Wanted in the sidebar | **Always shown**, as in every *arr app, with its count when non-zero. Backlog #292. |
 | 6 | History | **Events, from now on**: Gets, verdicts, archives, restores and hangs, in one log that also gives each wall its history. Past hangs are not recoverable. Backlog #293. |
-| 7 | Library tiles | **The work itself, at its own aspect.** The wall render, with its mat and bars, appears only on the Work page, where it is the subject. Previews of works not held are real thumbnails with a badge, not hatching. Confirmed by the owner 2026-10-07. Backlog #278. |
+| 7 | Library tiles | **The work itself, at its own aspect.** The wall render, with its mat and bars, appears only on the Work page, where it is the subject *(departed from 2026-12-23, open to the owner's veto: item 5 of that day's entry in `owner-rulings.md`)*. Previews of works not held are real thumbnails with a badge, not hatching. Confirmed by the owner 2026-10-07. Backlog #278. |
 
 **The builder pushed back on ruling 3 in one place, and the owner kept it.**
 Without the gate, an Ask whose model proposes eighty works lands eighty cards in

@@ -42,9 +42,11 @@
  * section's line of pages.
  */
 
+import { letGoOfGone } from "./following.js";
 import { state } from "./state.js";
 import { lightMasthead, paintMasthead } from "./masthead.js";
 import { remember } from "./met.js";
+import { plainPress } from "./pressing.js";
 import { el, fill, guard, keyed, render, whenDrawn } from "./render.js";
 import { forgetHeight, leaving as placeLeft, leftAlone, letGo, putBack } from "./returning.js";
 import { formatRoute, parseRoute, resolveAlias } from "./route.js";
@@ -194,7 +196,7 @@ function returning(target, text) {
   node.addEventListener(
     "click",
     (event) => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!plainPress(event)) return;
       const came = window.history.state && window.history.state.came;
       if (!came) return;
       const before = parseRoute(came, table, { fallback: home });
@@ -281,7 +283,7 @@ export function link(target, attrs = {}, children = []) {
       href: hrefFor(view, id, params),
       ...attrs,
       onclick: (event) => {
-        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (event.defaultPrevented || !plainPress(event)) return;
         event.preventDefault();
         if (known) remember(id, known());
         navigate(view, id, params, event.currentTarget);
@@ -499,6 +501,8 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
     }
   });
   state.painting = done;
+  // The page before this one is off the screen by now, and what was drawing a Keep on it.
+  done.then(letGoOfGone);
   if (moveFocus) {
     // Navigating replaces the whole view, which destroys the control that was
     // focused — leaving focus on <body>, so the next Tab starts from the top of
@@ -616,7 +620,7 @@ function installBrand() {
   const brand = document.getElementById("brand");
   brand.href = hrefFor(home, null, {});
   brand.addEventListener("click", (event) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (event.defaultPrevented || !plainPress(event)) return;
     event.preventDefault();
     closeDrawer();
     go(home);

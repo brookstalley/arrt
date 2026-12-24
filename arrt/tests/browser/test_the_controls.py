@@ -170,7 +170,7 @@ def test_ask_has_one_filled_act_and_no_other_way_in(ui):
     and they are retired: a Get is a press on what the agent offers.
     """
     _settled(ui, "ask")
-    filled = ui.page.locator("#view .panel .action.primary")
+    filled = ui.page.locator("#view .panel .action:not(.quiet)")
     expect(filled).to_have_count(1)
     expect(filled).to_have_text("Ask", use_inner_text=True)
     expect(ui.page.locator("#intent")).to_have_count(0)
@@ -182,6 +182,6 @@ def test_ask_does_not_link_taste(ui):
     """Taste lives under Settings; Ask is for asking (owner, 2026-10-08)."""
     _settled(ui, "ask")
     # Ask's own act is drawn, so the absences below are of a painted screen.
-    expect(ui.page.locator("#view .panel .action.primary")).to_be_visible()
+    expect(ui.page.locator("#view .panel .action:not(.quiet)")).to_be_visible()
     expect(ui.page.locator("#view a[href='#taste']")).to_have_count(0)
     expect(ui.view).not_to_contain_text("thinks you like", use_inner_text=True)

@@ -713,7 +713,7 @@ class Services:
             identity=identity_service,
             artists=artists,
             registry_works=registry_works,
-            picture_mats=PictureMatService(registry_works, small_pictures, kept=kept),
+            picture_mats=PictureMatService(registry_works, small_pictures, kept=kept, store=pictures),
             registry_search=RegistrySearchService(
                 catalogue, registry, kept=kept, wanted=discovery_service, awaiting=discovery_service, pictures=catalogue_service
             ),

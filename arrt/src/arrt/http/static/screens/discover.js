@@ -15,8 +15,9 @@
  * to its own once the picture is there to be read (`core/unheld.js`). `core/wander.js` decides what stands at each door. */
 
 import { api } from "../core/api.js";
-import { attempt } from "../core/acting.js";
+import { attempt, refused } from "../core/acting.js";
 import { openPanel } from "../core/editing.js";
+import { askFor, unaskedWords } from "../core/gets.js";
 import { keepControl, NOT_STARTED_WORDS } from "../core/keeping.js";
 import { calledOf, factsOf, label } from "../core/label.js";
 import { look } from "../core/looking.js";
@@ -310,7 +311,12 @@ async function leadOn(on, centre, generation) {
     if (here()) hangThem(on, places, { afresh: first });
   };
   const path = isHeld(centre) ? `/api/works/${encodeURIComponent(key)}` : `/api/registry/works/${encodeURIComponent(key)}`;
-  const askBeyond = () => api(`${path}/beyond`).catch(() => ({ beyond: [], state: "unavailable", reason: "registry_unavailable", complete: true }));
+  const askBeyond = () =>
+    api(`${path}/beyond`).catch((failure) => {
+      console.warn(`What is beyond the collection could not be read: ${failure.message}`);
+      // Nothing was heard of Wikidata, so nothing is said of it.
+      return { beyond: [], state: "unread", reason: null, complete: true };
+    });
   const beyond = askBeyond();
   if (isHeld(centre)) from.related = await api(`${path}/related`).then((answer) => answer.related, () => []);
   // Theirs to choose from where the library cannot be asked what is like this one.
@@ -343,8 +349,9 @@ async function leadOn(on, centre, generation) {
   const count = places.length;
   on.status.textContent = count ? `${count} ${count === 1 ? "picture leads" : "pictures lead"} on from here.` : "";
   if (!count) on.note.textContent = "Nothing leads on from this picture yet.";
-  else if (answer.reason === "registry_unavailable" && places.every(({ door }) => isHeld(door.work))) {
-    on.note.textContent = "Wikidata did not answer, so these are all yours.";
+  else if (places.every(({ door }) => isHeld(door.work))) {
+    if (answer.reason === "registry_unavailable") on.note.textContent = "Wikidata did not answer, so these are all yours.";
+    else if (answer.state === "unread") on.note.textContent = "Looking further did not work just now, so these are all yours.";
   }
 }
 
@@ -448,7 +455,7 @@ async function makeATheme(button) {
   const others = steps.filter((step) => !isHeld(step));
   const name = el("input", { type: "text", id: "walk-theme-name", autocomplete: "off", required: true });
   name.value = freeName(nameFor(steps), themes);
-  const act = el("button", { type: "submit", class: "action primary", form: "walk-theme", text: "Make theme" });
+  const act = el("button", { type: "submit", class: "action", form: "walk-theme", text: "Make theme" });
   const form = el("form", { id: "walk-theme", class: "field" }, [el("label", { for: "walk-theme-name", text: "Name" }), name]);
   const lead = [
     mine.length ? `${works(mine.length)} of yours ${mine.length === 1 ? "joins" : "join"} it at once.` : null,
@@ -461,12 +468,13 @@ async function makeATheme(button) {
   // What has been done stays done, so a second press takes up where the first failed.
   let made = null;
   let joined = false;
+  let asking = others.map((step) => step.qid);
+  const skipped = [];
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const called = name.value.trim();
     if (!called || act.getAttribute("aria-busy") === "true") return;
     act.setAttribute("aria-busy", "true");
-    let kept = { skipped: [] };
     const done = await attempt(act, made ? `finish ${made.name}` : `make ${called}`, async () => {
       if (!made) {
         made = await api("/api/themes", { method: "POST", body: JSON.stringify({ name: called }) });
@@ -479,14 +487,23 @@ async function makeATheme(button) {
         });
       }
       joined = true;
-      if (others.length) {
-        kept = await api("/api/gets", { method: "POST", body: JSON.stringify({ qids: others.map((step) => step.qid), theme_id: made.theme_id, keep: true }) });
-      }
+      const answer = await askFor(asking, { themeId: made.theme_id, keep: true }).catch((failure) => {
+        // The theme is made by now, so a refusal is not to say that nothing was changed.
+        if (!refused(failure)) throw failure;
+        return { skipped: [], unasked: asking, failure };
+      });
+      skipped.push(...answer.skipped);
+      asking = answer.unasked;
+      if (!asking.length) return;
+      // What was taken is on its way whatever is pressed next, so *Cancel* must not look like leaving it.
+      const coming = others.length - asking.length - skipped.length;
+      const taken = coming ? `, and ${works(coming)} ${coming === 1 ? "joins" : "join"} it when a good copy is found,` : ",";
+      throw new Error(`the theme is there${taken} but ${unaskedWords(answer)}`);
     });
     act.removeAttribute("aria-busy");
     if (!done) return;
     panel.close();
-    madeOf(made, { mine, others, skipped: kept.skipped || [] });
+    madeOf(made, { mine, others, skipped });
   });
 }
 
@@ -502,7 +519,7 @@ function madeOf(theme, { mine, others, skipped }) {
     const step = others.find((each) => each.qid === qid);
     return el("li", { text: `${step ? factsOf(step).title : qid}: ${NOT_STARTED_WORDS[reason] || "it could not be kept."}` });
   });
-  const open = el("button", { type: "button", class: "action primary", text: "Open the theme" });
+  const open = el("button", { type: "button", class: "action", text: "Open the theme" });
   const panel = openPanel({
     title: `${theme.name} is made`,
     lead: said.filter(Boolean).join(" "),

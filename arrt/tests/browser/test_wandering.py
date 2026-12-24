@@ -25,6 +25,8 @@ from payloads import a_listing, a_theme, an_artist
 from pictures import a_jpeg, a_pictured_work, answering
 from playwright.sync_api import expect
 
+from arrt.library.services.get import COULD_NOT_ASK, MAX_ITEMS_PER_GET
+
 DOORS = "#view .doors a.door"
 WAITING = "#view .doors .door-waiting"
 NAME = "#view .room h1"
@@ -101,6 +103,8 @@ class World:
         self.asked: list[tuple[str, str]] = []
         self.posted: list[tuple[str, dict]] = []
         self.answers: dict[str, tuple[int, dict] | None] = {}
+        #: Items no Get can be started for now: one that names any of them is refused, as the server does it, whole.
+        self.unaskable: set[str] = set()
         ui.page.route(re.compile(r"/api/(works|registry/works|today/finds|ask$|themes|gets)"), self._answer)
         ui.page.route(re.compile(r"/api/works/[^/]+/(thumbnail|picture)"), self._picture)
         ui.page.route(f"{COMMONS}/**", lambda route: route.fulfill(content_type="image/jpeg", body=a_jpeg(400, 300)))
@@ -175,9 +179,17 @@ class World:
         if path == "themes" and answer == (200, {}):
             answer = (200, a_theme(theme_id="walked", name=body["name"]).model_dump(mode="json"))
         elif path == "gets" and answer == (200, {}):
-            answer = (200, {"run": None, "skipped": []})
+            answer = self._get(body["qids"])
         status, said = answer
         route.fulfill(status=status, content_type="application/json", body=json.dumps(said))
+
+    def _get(self, qids: list[str]) -> tuple[int, dict]:
+        """As `GetService.start` answers: a list too long, or that Wikidata could not be asked about, starts nothing."""
+        if len(qids) > MAX_ITEMS_PER_GET:
+            return 400, {"error": f"A Get asks for at most {MAX_ITEMS_PER_GET} works, and this asked for {len(qids)}."}
+        if self.unaskable.intersection(qids):
+            return 400, {"error": COULD_NOT_ASK}
+        return 200, {"run": None, "skipped": []}
 
 
 @pytest.fixture
@@ -376,12 +388,25 @@ def test_gone_from_a_picture_nobody_asks_for_the_rest_of_its_doors(ui, world):
 
 
 def test_with_wikidata_silent_their_own_five_stand_and_it_says_so(ui, world):
-    world.broken.add("beyond")
+    world.beyond["sunset"] = world.said(state="unavailable", reason="registry_unavailable")
     stand_at(ui, "sunset")
 
     expect(ui.page.locator("#view .doors .door-title")).to_have_text(["Poplars", "Harbour", "Wave", "Window", "Cat"])
     expect(ui.page.locator("#view .wander-note")).to_have_text("Wikidata did not answer, so these are all yours.")
     expect(ui.page.locator("#error")).to_be_hidden()
+
+
+def test_a_server_that_fails_is_not_said_to_be_wikidata(ui, world):
+    """This page never heard from Wikidata either way, so it blames nobody, and says it where whoever looks will find it."""
+    warned = []
+    ui.page.on("console", lambda message: warned.append(message.text) if message.type == "warning" else None)
+    world.broken.add("beyond")
+    stand_at(ui, "sunset")
+
+    expect(ui.page.locator("#view .doors .door-title")).to_have_text(["Poplars", "Harbour", "Wave", "Window", "Cat"])
+    expect(ui.page.locator("#view .wander-note")).to_have_text("Looking further did not work just now, so these are all yours.")
+    expect(ui.page.locator("#error")).to_be_hidden()
+    assert any("Something broke." in words for words in warned)
 
 
 def test_a_library_that_cannot_say_what_is_like_it_still_leads_somewhere(ui, world):
@@ -724,6 +749,69 @@ def test_a_theme_that_failed_half_way_is_finished_and_not_made_twice(ui, world):
         ["Fish Magic: Wikidata has no such work, so there is nothing to look for."]
     )
     assert [path for path, _ in world.posted] == ["themes", "themes/walked/works/bulk", "gets", "gets"]
+
+
+LONGEST = 60
+
+
+@pytest.fixture
+def long_walk(ui, world) -> list[str]:
+    """The longest walk there can be, none of it theirs: more works than one Get may ask for."""
+    steps = [offered(f"Q{900 + at}", f"Step {at}") for at in range(LONGEST)]
+    ui.open("#settings")
+    ui.page.evaluate("(steps) => sessionStorage.setItem('arrt.walk', JSON.stringify(steps))", steps)
+    stand_at(ui, "Q959", doors=None)
+    expect(ui.page.locator(WALK)).to_have_count(LONGEST)
+    return [step["qid"] for step in steps]
+
+
+def asked_for(world) -> list[list[str]]:
+    return [body["qids"] for path, body in world.posted if path == "gets"]
+
+
+def test_the_longest_walk_becomes_a_theme_of_all_of_it(ui, world, long_walk):
+    dialog = make_theme(ui)
+    dialog.get_by_role("button", name="Make theme").click()
+
+    expect(ui.page.get_by_role("dialog")).to_contain_text("is made")
+    expect(ui.page.get_by_role("dialog")).to_contain_text(f"{LONGEST} works join when a good copy is found")
+    assert asked_for(world) == [long_walk[:MAX_ITEMS_PER_GET], long_walk[MAX_ITEMS_PER_GET:]]
+    assert all(body["theme_id"] == "walked" and body["keep"] for path, body in world.posted if path == "gets")
+
+
+@pytest.mark.parametrize("refused", ["the first", "the last"])
+def test_the_part_of_a_walk_that_was_refused_is_said_and_asked_for_again_alone(ui, world, long_walk, refused):
+    """The rest is asked for whichever part it was, and what was taken is not asked for twice."""
+    first, last = long_walk[:MAX_ITEMS_PER_GET], long_walk[MAX_ITEMS_PER_GET:]
+    left = first if refused == "the first" else last
+    world.unaskable = {left[3]}
+
+    dialog = make_theme(ui)
+    make = dialog.get_by_role("button", name="Make theme")
+    make.click()
+    assert ui.said_beside(make) == (
+        f"Couldn't make Lyonel Feininger: the theme is there, and {LONGEST - len(left)} works join it when a good copy is "
+        f"found, but {len(left)} works were not asked for: {COULD_NOT_ASK}"
+    )
+    assert asked_for(world) == [first, last]
+
+    world.unaskable = set()
+    make.click()
+    expect(ui.page.get_by_role("dialog")).to_contain_text(f"{LONGEST} works join when a good copy is found")
+    assert asked_for(world) == [first, last, left]
+    assert [path for path, _ in world.posted].count("themes") == 1
+
+
+def test_a_walk_none_of_which_could_be_asked_for_is_still_a_theme(ui, world):
+    """Refused whole, after the theme was made: nothing says that nothing was changed."""
+    stand_at(ui, "sunset")
+    walk_to(ui, "Fish Magic")
+    world.unaskable = {"Q12"}
+
+    make = make_theme(ui).get_by_role("button", name="Make theme")
+    make.click()
+
+    assert ui.said_beside(make) == (f"Couldn't make Paul Klee: the theme is there, but 1 work was not asked for: {COULD_NOT_ASK}")
 
 
 def test_a_refused_name_is_said_in_the_dialog_and_can_be_changed(ui, world):

@@ -32,6 +32,7 @@ import { api } from "./api.js";
 import { agree, counted, number } from "./counting.js";
 import { attempt } from "./acting.js";
 import { openPanel } from "./editing.js";
+import { askFor, unaskedWords } from "./gets.js";
 import { el, fill } from "./render.js";
 import { tierMark } from "./spend.js";
 import { link } from "./router.js";
@@ -172,18 +173,18 @@ export const SKIP_WORDS = {
   kept: ["was waiting for review, and is yours now", "were waiting for review, and are yours now"],
 };
 
-/* What a Get did, in one or two sentences: what started and into which theme,
- * and what was left out. `into` is the theme's name, or null when no theme is
- * the default and the Get named none. */
+/* What a Get did, in a few sentences: what started and into which theme, what was
+ * left out, and what the server was not asked for. `into` is the theme's name, or
+ * null when no theme is the default and the Get named none. */
 export function getSentence(asked, outcome, into) {
-  const skipped = outcome.skipped || [];
-  const started = asked - skipped.length;
-  const lead = outcome.run ? `Getting ${counted(started, "work")} into ${into || "no theme"}.` : "Nothing was started.";
+  const { runs, skipped, unasked } = outcome;
+  const started = asked - skipped.length - unasked.length;
+  const lead = runs.length ? `Getting ${counted(started, "work")} into ${into || "no theme"}.` : "Nothing was started.";
   const reasons = Object.keys(SKIP_WORDS)
     .map((reason) => [reason, skipped.filter((entry) => entry.reason === reason).length])
     .filter(([, count]) => count > 0)
     .map(([reason, count]) => `${number(count)} ${agree(count, ...SKIP_WORDS[reason])}`);
-  return reasons.length ? `${lead} Left out: ${reasons.join("; ")}.` : lead;
+  return [lead, reasons.length ? `Left out: ${reasons.join("; ")}.` : null, unasked.length ? unaskedWords(outcome) : null].filter(Boolean).join(" ");
 }
 
 /* Ask for these items, into the theme `destination` resolves to, and show what
@@ -193,19 +194,11 @@ export function getSentence(asked, outcome, into) {
  * keyboard from the sentence. */
 async function getAndSay(qids, status, destination, { started = () => {} } = {}) {
   const into = await destination.resolve();
-  // Left out entirely for the default, rather than sent as null: a run's
-  // destination is null exactly when its works go to the default theme.
-  const body = into.themeId === null ? { qids } : { qids, theme_id: into.themeId };
-  const outcome = await api("/api/gets", { method: "POST", body: JSON.stringify(body) });
+  const outcome = await askFor(qids, { themeId: into.themeId });
   started();
-  fill(
-    status,
-    el("span", { text: getSentence(qids.length, outcome, into.name) }),
-    outcome.run ? " " : null,
-    outcome.run
-      ? link({ view: "get", id: outcome.run.run_id }, { class: "link", text: "Open the Get" })
-      : null,
-  );
+  const { runs } = outcome;
+  const opens = (run, at) => link({ view: "get", id: run.run_id }, { class: "link", text: runs.length === 1 ? "Open the Get" : `Open Get ${at + 1} of ${runs.length}` });
+  fill(status, el("span", { text: getSentence(qids.length, outcome, into.name) }), ...runs.flatMap((run, at) => [" ", opens(run, at)]));
   status.focus();
   return outcome;
 }
@@ -222,7 +215,8 @@ function aStatus() {
  * (`core/selecting.js`), so *Add to* and the tier are in the dialog it opens,
  * whose button is the Get, as *Add to theme…*'s are: in a toolbar that sticks
  * while the list scrolls, a picker and its name field took rows of the screen.
- * A Get clears the ticks, since those works are now being got. `defaultName` is
+ * A Get clears the ticks of what it asked for, since those works are now being got, and
+ * leaves the rest ticked to be asked for again. `defaultName` is
  * passed on to *Add to*. `onChange` is told how many are ticked whenever that
  * changes, including when a Get clears them, so the selection around this
  * control counts them without keeping a second copy of the ticks. */
@@ -259,9 +253,12 @@ export function getSelection({ defaultName = null, onChange = () => {} } = {}) {
     attempt(button, `get ${counted(qids.length, "work")}`, async () => {
       button.disabled = true;
       try {
-        await getAndSay(qids, status, destination, { started: () => panel && panel.close() });
-        for (const box of chosen.values()) box.checked = false;
-        chosen.clear();
+        const { unasked } = await getAndSay(qids, status, destination, { started: () => panel && panel.close() });
+        for (const [qid, box] of chosen) {
+          if (unasked.includes(qid)) continue;
+          box.checked = false;
+          chosen.delete(qid);
+        }
       } finally {
         settle();
       }
@@ -295,7 +292,7 @@ export function getOne(qid, { defaultName = null, bare = false, quiet = false } 
       try {
         const outcome = await getAndSay([qid], status, destination);
         // Got once, it stays got: a second press would only be skipped as being got.
-        button.disabled = Boolean(outcome.run);
+        button.disabled = outcome.runs.length > 0;
       } catch (failure) {
         button.disabled = false;
         throw failure;
