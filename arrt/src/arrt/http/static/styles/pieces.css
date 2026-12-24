@@ -255,7 +255,7 @@
   overflow-anchor: none;
 }
 
-.hang ul {
+.hang :is(ul, ol) {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -265,7 +265,7 @@
   list-style: none;
 }
 
-.hang-line ul {
+.hang-line :is(ul, ol) {
   gap: 3rem clamp(1.5rem, 4vw, 4rem);
 }
 
@@ -310,7 +310,8 @@
 
 .hang-title,
 .hang-byline,
-.hang-why {
+.hang-why,
+.hang-place {
   display: block;
   overflow-wrap: break-word;
 }
@@ -319,6 +320,18 @@
   margin-top: 0.7rem;
   font: italic 400 1.0625rem / 1.25 var(--font-label);
   color: var(--ink, var(--text-strong));
+}
+
+/* Its place in an order that means something, over its title. */
+.hang-place {
+  margin-top: 0.7rem;
+  font: 500 0.8125rem / 1.25 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.hang-place + .hang-title {
+  margin-top: 0.1rem;
 }
 
 .hang-link:hover .hang-title {
@@ -474,6 +487,27 @@ dialog.looking {
   background: none;
 }
 
+/* A page of words where a picture would be, over the bar and never under it. One
+   longer than the screen scrolls, which the stage's own touches would otherwise take. */
+.looking[data-card] .looking-stage {
+  cursor: auto;
+  touch-action: pan-y;
+}
+
+/* Their places are kept, so the arrows stay under the finger that is pressing them. */
+.looking[data-card] .looking-into {
+  visibility: hidden;
+}
+
+.looking-card {
+  box-sizing: border-box;
+  display: grid;
+  align-items: safe center;
+  height: calc(100% - var(--foot, 0px));
+  padding: clamp(1.5rem, 5vw, 4rem) var(--gutter);
+  overflow: auto;
+}
+
 /* On the room's own ground, so its words are read whatever part of the picture is
    behind them. */
 .looking-bar {
@@ -599,11 +633,11 @@ dialog.looking {
     margin-bottom: 0.9rem;
   }
 
-  .hang ul {
+  .hang :is(ul, ol) {
     gap: 1.5rem 1rem;
   }
 
-  .hang-line ul {
+  .hang-line :is(ul, ol) {
     gap: 2.2rem 1.5rem;
   }
 

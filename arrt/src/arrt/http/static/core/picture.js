@@ -10,7 +10,7 @@
  * `copiesOf(work)` is where each copy of a work's picture is, for this and for the
  * viewer (`core/looking.js`): the library's own, the one Commons holds of a work the
  * library does not, or the ones a caller names itself (`work.copies`, in the same
- * shape), as a scan nobody has decided on is neither (`core/choosing.js`). */
+ * shape), as a scan nobody has decided on is neither (`core/reproductions.js`). */
 
 import { noPicture } from "./badges.js";
 import { calledOf } from "./label.js";

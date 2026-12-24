@@ -189,6 +189,26 @@ def test_a_caption_says_what_it_is_why_it_is_here_and_what_can_be_done(ui):
     expect(first.get_by_role("button", name="Keep")).to_be_visible()
 
 
+def test_an_order_that_means_something_is_numbered_through_every_page_of_it(ui):
+    """Seen and not read out, since an ordered list says each place itself; and no numbers where the order says nothing."""
+    serve_pictures(ui, WORKS)
+    on_a_page(
+        ui,
+        """
+        const { hang, hangMore } = await import("/static/core/hang.js");
+        const wall = hang(given.slice(0, 4), { numbered: true, name: "In order" });
+        hangMore(wall, given.slice(4, 7));
+        return [wall, hang(given.slice(0, 2), { name: "As it comes" })];
+        """,
+        WORKS,
+    )
+    ordered, loose = ui.page.locator("ol[aria-label='In order']"), ui.page.locator("ul[aria-label='As it comes']")
+    expect(ordered.locator(".hang-place")).to_have_text(["1", "2", "3", "4", "5", "6", "7"], use_inner_text=True)
+    expect(ordered.locator(".hang-link").first).to_have_accessible_name("Study w0 1942")
+    expect(loose.locator("li")).to_have_count(2)
+    expect(loose.locator(".hang-place")).to_have_count(0)
+
+
 def test_on_a_line_the_pictures_share_one_middle(ui):
     ui.page.set_viewport_size({"width": 1440, "height": 900})
     hung(ui, WORKS[1:4], line=True)

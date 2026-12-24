@@ -38,7 +38,7 @@ import { prose } from "../core/reviewing.js";
 import { room } from "../core/room.js";
 import { hrefFor, link } from "../core/router.js";
 import { runKind } from "../core/runs.js";
-import { asWork, readScans, scanStrip, sizeWords, stripWaiting } from "../core/choosing.js";
+import { asWork, readScans, scanStrip, sizeWords, stripWaiting } from "../core/reproductions.js";
 import { state } from "../core/state.js";
 import { actionMenu, toolbar } from "../core/toolbar.js";
 

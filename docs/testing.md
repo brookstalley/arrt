@@ -538,7 +538,7 @@ asserted against it).
     hidden>(current)</span>` is found as `Study (current)` and not as `Study`; an
     uppercased `Hall` as `Hall`, not `HALL`; `Kitchen` with an `aria-label` of
     `Kitchen wall` only as the latter. So the conversion of a dict of label texts
-    is right for a label whose words all show, which *Hang…*'s are
+    is right for a label whose words all show, which *Hang on…*'s are
     (`screens/theme.js`: each label's text is the wall's name, its box has no
     `aria-label`, and no rule transforms it); a label that carries hidden words
     is found by them, not by its `innerText`.

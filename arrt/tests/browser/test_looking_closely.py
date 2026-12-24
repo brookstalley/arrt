@@ -348,3 +348,128 @@ def test_on_a_phone_every_control_is_on_the_screen(ui):
         assert right <= 390, name
         assert bottom <= 844, name
     assert ui.page.evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+
+
+# -- a run that opens and closes with a card -------------------------------------------------------
+
+WITH_CARDS = """
+  const { look } = await import("/static/core/looking.js");
+  const { el } = await import("/static/core/render.js");
+  const card = (name, mat, act) => ({
+    name,
+    mat,
+    draw: (hands) => el("div", { class: "card-under-test" }, [
+      el("h2", { text: name }),
+      ...given.lines.map((line) => el("p", { text: line })),
+      el("button", { type: "button", text: act, onclick: () => hands[act === "Begin" ? "next" : "close"]() }),
+    ]),
+  });
+  const cards = { opening: card("The way in", "#7a2f2a", "Begin"), closing: card("The way out", "#20304a", "Leave") };
+  const onclick = () => look(given.works, given.index, { title: "At night", ...cards });
+  return [el("button", { type: "button", class: "opener", text: "Walk", onclick })];
+"""
+
+CARD = f"{VIEWER} .card-under-test"
+
+
+def walking(ui, works=WORKS, *, lines=(), index=None) -> None:
+    ui.page.emulate_media(reduced_motion="reduce")
+    serve_pictures(ui, works)
+    on_a_page(ui, WITH_CARDS, {"works": works, "lines": list(lines), "index": index})
+    ui.page.get_by_role("button", name="Walk", exact=True).click()
+    ui.page.locator(VIEWER).wait_for()
+
+
+def test_a_run_with_cards_opens_on_one_and_ends_on_the_other(ui):
+    """The cards stand in rooms of their own, are not counted, and nothing goes round past them."""
+    walking(ui)
+    viewer = ui.page.locator(VIEWER)
+    previous, following = viewer.get_by_role("button", name="Previous"), viewer.get_by_role("button", name="Next")
+    count = viewer.locator(".looking-count")
+
+    expect(ui.page.locator(CARD)).to_contain_text("The way in", use_inner_text=True)
+    expect(viewer).to_have_css("background-color", "rgb(122, 47, 42)")
+    expect(count).to_have_text("", use_inner_text=True)
+    # Nothing on a card to go into, and no label to put away.
+    for name in ("Label", "Closer", "Further away", "Whole picture"):
+        expect(viewer.get_by_role("button", name=name, include_hidden=True)).to_be_hidden()
+    expect(previous).to_have_attribute("aria-disabled", "true")
+    ui.page.keyboard.press("l")
+    ui.page.keyboard.press("ArrowLeft")
+    expect(ui.page.locator(CARD)).to_contain_text("The way in", use_inner_text=True)
+
+    ui.page.keyboard.press("ArrowRight")
+    named(ui, "Nighthawks")
+    expect(count).to_have_text("1 of 3", use_inner_text=True)
+    expect(ui.page.locator(CARD)).to_have_count(0)
+    expect(viewer.get_by_role("button", name="Label")).to_have_attribute("aria-pressed", "true")
+    expect(viewer.get_by_role("button", name="Closer")).to_be_visible()
+    expect(previous).to_have_attribute("aria-disabled", "false")
+    ui.page.keyboard.press("ArrowRight")
+    ui.page.keyboard.press("ArrowRight")
+    named(ui, "Scroll")
+    expect(following).to_have_attribute("aria-disabled", "false")
+    ui.page.keyboard.press("ArrowRight")
+    expect(ui.page.locator(CARD)).to_contain_text("The way out", use_inner_text=True)
+    expect(viewer).to_have_css("background-color", "rgb(32, 48, 74)")
+    expect(following).to_have_attribute("aria-disabled", "true")
+    ui.page.keyboard.press("ArrowRight")
+    expect(ui.page.locator(CARD)).to_contain_text("The way out", use_inner_text=True)
+    ui.page.keyboard.press("ArrowLeft")
+    named(ui, "Scroll")
+
+
+def test_a_card_s_own_controls_are_pressed_and_the_keyboard_is_not_lost_with_them(ui):
+    """Begin goes with its card, and the arrow keys work on from the control that takes its place."""
+    walking(ui)
+    expect(ui.page.locator(CARD).get_by_role("button", name="Begin")).to_be_focused()
+    ui.page.keyboard.press("Enter")
+    named(ui, "Nighthawks")
+    expect(ui.page.locator(VIEWER).get_by_role("button", name="Next")).to_be_focused()
+    ui.page.keyboard.press("ArrowRight")
+    named(ui, "Frieze")
+
+    ui.page.keyboard.press("ArrowRight")
+    named(ui, "Scroll")
+    # From a control the card puts away, whose going would take the keys with it.
+    ui.page.locator(VIEWER).get_by_role("button", name="Label").focus()
+    ui.page.keyboard.press("ArrowRight")
+    expect(ui.page.locator(VIEWER).get_by_role("button", name="Next")).to_be_focused()
+    ui.page.locator(CARD).get_by_role("button", name="Leave").click()
+    expect(ui.page.locator("dialog.looking")).to_have_count(0)
+    expect(ui.page.get_by_role("button", name="Walk", exact=True)).to_be_focused()
+
+
+def test_a_run_with_cards_can_open_on_a_work(ui):
+    walking(ui, index=1)
+    named(ui, "Frieze")
+
+
+def test_a_slideshow_comes_to_rest_on_the_closing_card(ui):
+    ui.page.clock.install()
+    walking(ui, WORKS[:1])
+    slideshow = ui.page.locator(VIEWER).get_by_role("button", name="Slideshow")
+    slideshow.click()
+    ui.page.clock.run_for(22_000)
+    named(ui, "Nighthawks")
+    settled(ui)
+    ui.page.clock.run_for(22_000)
+    expect(ui.page.locator(CARD)).to_contain_text("The way out", use_inner_text=True)
+    expect(slideshow).to_have_attribute("aria-pressed", "false")
+    ui.page.clock.run_for(60_000)
+    expect(ui.page.locator(CARD)).to_contain_text("The way out", use_inner_text=True)
+
+
+def test_a_card_longer_than_a_phone_scrolls_clear_of_the_controls(ui):
+    ui.page.set_viewport_size({"width": 390, "height": 844})
+    walking(ui, lines=["A line of the wall text, long enough to go on to a second."] * 30)
+    heading = ui.page.locator(CARD).get_by_role("heading")
+    begin = ui.page.locator(CARD).get_by_role("button", name="Begin")
+    expect(heading).to_be_in_viewport()
+    ui.page.mouse.move(195, 300)
+    ui.page.mouse.wheel(0, 5_000)
+    expect(heading).not_to_be_in_viewport()
+    expect(begin).to_be_in_viewport(ratio=1)
+    foot = begin.evaluate("(n) => n.getBoundingClientRect().bottom")
+    bar = ui.page.locator(".looking-bar").evaluate("(n) => n.getBoundingClientRect().top")
+    assert foot <= bar

@@ -23,7 +23,7 @@ import { museumName } from "./providers.js";
 import { copiesOf } from "./picture.js";
 import { el, fill } from "./render.js";
 import { setRoom } from "./room.js";
-import { asWork, besideWords, sizeWords, takenOf } from "./choosing.js";
+import { asWork, besideWords, sizeWords, takenOf } from "./reproductions.js";
 
 /* Screen pixels to one of the finest scan's, at the closest, and one press of + or −. */
 const CLOSEST = 2;
