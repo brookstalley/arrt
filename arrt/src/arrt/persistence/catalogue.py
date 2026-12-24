@@ -31,6 +31,7 @@ from arrt.persistence.records import (
     ArtworkStatus,
     EventKind,
     EventPage,
+    FactLookup,
     HistoryEvent,
     MatColor,
     Original,
@@ -508,6 +509,16 @@ class CatalogueStore(Protocol):
 
     def remove_queued_acquisition(self, artwork_id: str) -> None:
         """Delete the queue's row for this work. A missing row is not an error."""
+        ...
+
+    # -- what was asked to fill empty facts -----------------------------------
+
+    def get_fact_lookup(self, subject_id: str) -> FactLookup | None:
+        """What was last asked to fill this work's or this artist's facts, or None if nothing was."""
+        ...
+
+    def set_fact_lookup(self, lookup: FactLookup) -> None:
+        """Write the subject's lookup, replacing any it had."""
         ...
 
     # -- the history ----------------------------------------------------------

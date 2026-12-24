@@ -49,6 +49,7 @@ from arrt.library.sources import (
     ImageSearchFailure,
     ItemId,
     OutgoingRequest,
+    RecordFacts,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -59,6 +60,8 @@ from arrt.library.sources import (
     SourcePlugin,
     TellFetch,
     TellSearch,
+    height_by_width,
+    one_line,
     read_preview,
 )
 
@@ -327,6 +330,50 @@ def _dimension(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 
 
+#: What SMK calls a measurement of the work itself: without its frame, or its sheet.
+_OWN_PARTS: Final[frozenset[str]] = frozenset({"netto", "bladmaal"})
+
+
+def _facts(record: Mapping[str, Any]) -> RecordFacts:
+    """What the record says of the work. No description: SMK's texts are in Danish."""
+    own = [entry for entry in _objects(record, "dimensions") if str(entry.get("part") or "").strip().casefold() in _OWN_PARTS]
+    units = {entry.get("unit") for entry in own}
+    unit = next(iter(units)) if len(units) == 1 else None
+    makers = _objects(record, "production")
+    maker = makers[0] if len(makers) == 1 else {}
+    return RecordFacts(
+        date=_first_text(record.get("production_date"), "period"),
+        medium=", ".join(text for value in _strings(record.get("techniques")) if (text := one_line(value))) or None,
+        dimensions=(
+            height_by_width(
+                [entry.get("value") for entry in own if entry.get("type") == "height"],
+                [entry.get("value") for entry in own if entry.get("type") == "width"],
+                unit=unit,
+            )
+            if unit in ("cm", "mm")
+            else None
+        ),
+        nationality=one_line(maker.get("creator_nationality")),
+        born=_year_of(maker.get("creator_date_of_birth")),
+        died=_year_of(maker.get("creator_date_of_death")),
+    )
+
+
+def _objects(record: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
+    values = record.get(key)
+    return [value for value in values if isinstance(value, dict)] if isinstance(values, list) else []
+
+
+def _strings(values: object) -> list[object]:
+    return values if isinstance(values, list) else []
+
+
+def _year_of(value: object) -> int | None:
+    """The year of SMK's timestamp for a date, "1864-05-15T00:00:00.000Z"."""
+    found = re.match(r"(\d{4})-\d{2}-\d{2}T", value) if isinstance(value, str) else None
+    return None if found is None else int(found.group(1))
+
+
 class SmkFinder:
     """SMK's originals of a work, found by the pages its Wikidata item records or by search."""
 
@@ -469,6 +516,7 @@ class SmkFinder:
             estimated_width=_dimension(record.get("image_width")),
             estimated_height=_dimension(record.get("image_height")),
             rights_status=_rights(record),
+            facts=_facts(record),
         )
 
 

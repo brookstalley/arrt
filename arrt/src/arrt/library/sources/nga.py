@@ -16,7 +16,8 @@ NGA's own words, so `objects.csv` (16.5 MB on the wire) is kept beside it.
 **The copy costs nothing while nobody asks** (the owner's ruling): the files sit
 on disk gzipped, in the plugin's own directory, refreshed at most once a day with
 a conditional request; they are parsed into memory only when a query asks NGA,
-and released after six hours with no NGA query. About 80 MB while warm.
+and released after six hours with no NGA query. About 100 MB while warm: 80 as
+measured, and some 20 (estimated, not measured) for the label texts kept since.
 
 **`maxpixels` decides what is served, not `openaccess`.** An image with none is
 served in full through its IIIF service's tiles; a direct `full/full` is capped
@@ -40,6 +41,7 @@ import json
 import logging
 import os
 import re
+import sys
 import tempfile
 import threading
 import time
@@ -62,6 +64,7 @@ from arrt.library.sources import (
     ImageSearchFailure,
     ItemId,
     OutgoingRequest,
+    RecordFacts,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -70,6 +73,8 @@ from arrt.library.sources import (
     SourceParts,
     SourcePlugin,
     TellFetch,
+    one_line,
+    own_size,
     read_preview,
 )
 
@@ -180,6 +185,10 @@ class Entry(NamedTuple):
     open_access: bool
     title: str | None
     attribution: str | None
+    date: str | None = None
+    medium: str | None = None
+    #: The work's own size, its frame's left out.
+    dimensions: str | None = None
 
     @property
     def service(self) -> str:
@@ -432,7 +441,13 @@ class NgaCatalogue:
                 entry = index.get(number) if number is not None else None
                 # `entry` is None when `number` is, so the second test only tells the checker so.
                 if entry is not None and number is not None:
-                    index[number] = entry._replace(title=_text(row.get("title")), attribution=_text(row.get("attribution")))
+                    index[number] = entry._replace(
+                        title=_text(row.get("title")),
+                        attribution=_text(row.get("attribution")),
+                        date=_shared(one_line(row.get("displaydate"))),
+                        medium=_shared(one_line(row.get("medium"))),
+                        dimensions=own_size(row.get("dimensions")),
+                    )
         except (OSError, EOFError, csv.Error, UnicodeDecodeError) as exc:
             raise ImageSearchFailure(f"NGA's open data on disk could not be read: {exc}") from exc
         log.info(
@@ -510,6 +525,11 @@ def _text(value: str | None) -> str | None:
     if not value:
         return None
     return " ".join(value.split()) or None
+
+
+def _shared(value: str | None) -> str | None:
+    """One copy of a text many objects have: "oil on canvas" is held once and not once a painting."""
+    return None if value is None else sys.intern(value)
 
 
 def _write_atomically(path: Path, content: bytes) -> None:
@@ -632,6 +652,7 @@ def _found(entry: Entry, *, url: str) -> FoundImage:
         estimated_width=width,
         estimated_height=height,
         rights_status=RightsStatus.PUBLIC_DOMAIN if entry.open_access else RightsStatus.UNKNOWN,
+        facts=RecordFacts(date=entry.date, medium=entry.medium, dimensions=entry.dimensions),
     )
 
 

@@ -362,6 +362,67 @@ class FacetDerivation(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class TextCredit:
+    """Whose words a text is, where they are published, and under what licence.
+
+    All three or none: a text shown without its source is a text nobody can
+    check, and most licences that let it be shown ask for its author's name.
+    """
+
+    #: The author as a page credits them: "Art Institute of Chicago", "Wikipedia".
+    source: str
+    #: The page the words stand on, an `https` address.
+    url: str
+    #: The licence's short name, as its text is commonly cited: "CC BY 4.0", "CC0".
+    licence: str
+
+
+@dataclass(frozen=True, slots=True)
+class RecordFacts:
+    """What one source says of a work and of the one person who made it.
+
+    A plugin sets the fields its holder's record states, in the record's own
+    words, and leaves the rest `None`: nothing here is derived, rounded or
+    translated. `Arrt` fills only fields the catalogue has empty, so a wrong
+    value outlives a right one that comes later, and an unsure one is left out.
+    """
+
+    #: When the work was made, as the record prints it: "1889", "c. 1665", "1884–86".
+    date: str | None = None
+    medium: str | None = None
+    #: The work's own size, never its frame's or its mount's.
+    dimensions: str | None = None
+    #: The holder's paragraph about this work, as HTML (plain text is escaped by
+    #: whoever reads it). Kept only with its `credit`.
+    description: str | None = None
+    credit: TextCredit | None = None
+    #: The maker's, and only where the record names one person as the maker: a
+    #: workshop's, a follower's or two people's are left out.
+    nationality: str | None = None
+    born: int | None = None
+    died: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FactLookup:
+    """What was last asked, on behalf of one work or one artist, to fill its empty facts.
+
+    Kept so that what no source knows is not asked every day, and so that a fact
+    a person took out stays out: `had` names the fields known to have held a
+    value, and one of them found empty was emptied by someone.
+    """
+
+    #: The artwork's id or the artist's. Both are minted ids, so neither can be the other's.
+    subject_id: str
+    looked_at: datetime
+    #: The Wikidata item the registry last answered about, and the address of the
+    #: source whose museum record was last read; a different one is a new question.
+    wikidata_qid: str | None = None
+    source_url: str | None = None
+    had: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
 class Artist:
     """A person a work is attributed to.
 
@@ -439,6 +500,9 @@ class Artwork:
     #: (`data-model.md` § Artwork, Registry identity).
     wikidata_qid: str | None = None
     wikidata_qid_set_by: IdentitySetBy | None = None
+    #: Whose words `description` is. Null for one recorded before it was kept,
+    #: and for one a person typed.
+    description_credit: TextCredit | None = None
 
 
 @dataclass(frozen=True, slots=True)

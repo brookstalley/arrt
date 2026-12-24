@@ -61,8 +61,10 @@ from arrt.library.sources import (
     ImageQuery,
     ImageSearchFailure,
     JpegTiles,
+    MakerLife,
     OfferedGroup,
     OutgoingRequest,
+    RecordFacts,
     RightsStatus,
     SearchHit,
     SourceClass,
@@ -71,7 +73,11 @@ from arrt.library.sources import (
     SourcePlugin,
     TellFetch,
     TellSearch,
+    TextCredit,
     jpeg_tiles,
+    maker_life,
+    one_line,
+    own_size,
     read_preview,
 )
 
@@ -105,7 +111,14 @@ _OBJECT_ID: Final[re.Pattern[str]] = re.compile(r"/artworks/(\d+)(?:/|$|\?|#)")
 #: museum prints it, which for a record naming no maker is the place or people
 #: it attributes the work to (`artic-api-findings.md` § A record no named
 #: person made).
-_FIELDS: Final[str] = "id,title,artist_title,artist_display,date_display,image_id,is_public_domain,thumbnail,api_link"
+_FIELDS: Final[str] = (
+    "id,title,artist_title,artist_display,date_display,medium_display,dimensions,description,"
+    "image_id,is_public_domain,thumbnail,api_link"
+)
+
+#: What the museum's API states of its own data: every field is CC0 but the
+#: description, which is CC BY 4.0 (`info.license_text`, in every answer).
+_DESCRIPTION_LICENCE: Final[str] = "CC BY 4.0"
 
 #: Where the IIIF service lives if a response does not say. Every measured
 #: response carried `config.iiif_url`, so this is a fallback for a field going
@@ -169,6 +182,10 @@ _SOURCE_FIELDS: Final[tuple[str, ...]] = (
     "title",
     "artist_title",
     "artist_display",
+    "date_display",
+    "medium_display",
+    "dimensions",
+    "description",
     "image_id",
     "is_public_domain",
     "thumbnail",
@@ -823,6 +840,28 @@ def _instance(entry: object, *, iiif: str, scored: bool = True) -> FoundImage | 
         # it is not" rather than "nobody checked" — which is `in_copyright`, not
         # `unknown`. The field being absent altogether is the honest `unknown`.
         rights_status=_rights(entry.get("is_public_domain")),
+        facts=_facts(entry),
+    )
+
+
+def _facts(entry: Mapping[str, object]) -> RecordFacts:
+    """What the record's label says of the work, with the description credited to its page."""
+    # A record naming no person prints a place or a people where the maker goes.
+    life = maker_life(entry.get("artist_display")) if entry.get("artist_title") else MakerLife()
+    description, number = _text(entry.get("description")), _number(entry.get("id"))
+    return RecordFacts(
+        date=one_line(entry.get("date_display")),
+        medium=one_line(entry.get("medium_display")),
+        dimensions=own_size(entry.get("dimensions")),
+        description=description or None,
+        credit=(
+            TextCredit(source=MUSEUM, url=f"https://www.artic.edu/artworks/{number:.0f}", licence=_DESCRIPTION_LICENCE)
+            if description and number is not None
+            else None
+        ),
+        nationality=life.nationality,
+        born=life.born,
+        died=life.died,
     )
 
 

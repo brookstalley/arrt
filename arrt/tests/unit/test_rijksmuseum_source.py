@@ -26,7 +26,7 @@ from arrt.library.services.quality import QualityProfile
 from arrt.library.sources import FetchLocator, LocatorKind, SourceContext, SourceParts, rijksmuseum
 from arrt.library.sources.rijksmuseum import PLUGIN, RijksmuseumFinder, RijksmuseumReader, claims, number_of
 from arrt.persistence.discovery_records import UnresolvedReason
-from arrt.persistence.records import AcquisitionMethod, RightsStatus
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus, TextCredit
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "rijksmuseum"
 
@@ -882,3 +882,54 @@ def test_the_plugin_never_declines_and_searches_without_a_registry(monkeypatch):
     found = without.finder.find_images(ImageQuery(title="The Milkmaid", artist="Johannes Vermeer", qid=MILKMAID_ITEM))
     assert [i.url for i in found] == [MILKMAID]
     assert PLUGIN.claims is claims
+
+
+# -- what the record says of the work --------------------------------------------------------
+
+
+ENGLISH = [{"id": "http://vocab.getty.edu/aat/300388277"}]
+DUTCH = [{"id": "http://vocab.getty.edu/aat/300388256"}]
+
+
+def said(kind: str, content: str, language: list[dict]) -> dict:
+    return {"classified_as": [{"id": f"http://vocab.getty.edu/aat/{kind}"}], "content": content, "language": language}
+
+
+#: What the Night Watch's live record says beside the fields the fixture kept
+#: (recorded 2026-12-23), in the shapes it says them in.
+LABEL_STATEMENTS = [
+    said("300435429", "oil on canvas", ENGLISH),
+    said("300435429", "olieverf op doek", DUTCH),
+    said("300435430", "height 379.5 cm x width 453.5 cm x weight 337 kg x weight 170 kg", ENGLISH),
+]
+LABEL_TEXTS = [
+    {"language": DUTCH, "part": [said("300048722", "Rembrandts beroemdste doek.", DUTCH)]},
+    {"language": ENGLISH, "part": [said("300048722", "Rembrandt’s most famous canvas & largest.", ENGLISH)]},
+]
+OPEN_DATA = {"subject_to": [{"classified_as": [{"id": "https://creativecommons.org/publicdomain/zero/1.0/"}]}]}
+
+
+def night_watch(*texts: dict) -> httpx.Response:
+    return httpx.Response(
+        200, json={**fixture("record_night_watch.json"), "referred_to_by": LABEL_STATEMENTS, "subject_of": list(texts)}
+    )
+
+
+def test_the_image_carries_what_its_record_says_of_the_work_in_english():
+    (image,) = find(NIGHT_WATCH, linked={NIGHT_WATCH: night_watch(*LABEL_TEXTS, OPEN_DATA)})
+
+    assert image.facts == RecordFacts(
+        date="1642",
+        medium="oil on canvas",
+        dimensions="379.5 × 453.5 cm",
+        # Plain text, given as the HTML a description is.
+        description="Rembrandt’s most famous canvas &amp; largest.",
+        credit=TextCredit(source="Rijksmuseum", url=NIGHT_WATCH, licence="CC0"),
+    )
+
+
+def test_a_text_the_record_does_not_licence_is_not_taken():
+    (image,) = find(NIGHT_WATCH, linked={NIGHT_WATCH: night_watch(*LABEL_TEXTS)})
+
+    assert (image.facts.description, image.facts.credit) == (None, None)
+    assert image.facts.medium == "oil on canvas"

@@ -25,7 +25,7 @@ from arrt.library.services.quality import QualityProfile
 from arrt.library.sources import LocatorKind, OutgoingRequest, SourceContext, SourceParts, TellFetch, TellSearch, cleveland
 from arrt.library.sources.cleveland import PLUGIN, ClevelandFinder, ClevelandReader, claims, record_url, tells
 from arrt.persistence.discovery_records import UnresolvedReason
-from arrt.persistence.records import AcquisitionMethod, RightsStatus
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus, TextCredit
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "cleveland"
 
@@ -554,3 +554,45 @@ def test_the_plugin_never_declines_and_searches_without_a_registry():
         assert parts.reader is not None
     assert PLUGIN.claims is claims
     assert PLUGIN.tells is tells
+
+
+# -- what the record says of the work --------------------------------------------------------
+
+
+#: What the live record says beside the fields the fixture kept (recorded 2026-12-23).
+STAG_LABEL = {
+    "creation_date": "1909",
+    "technique": "oil on canvas",
+    "measurements": "Framed: 110 x 140.5 x 8.5 cm (43 5/16 in.); Unframed: 92 x 122.6 cm (36 1/4 x 48 1/4 in.)",
+    "description": "Public boxing was <em>illegal</em> in New York.",
+}
+
+
+def with_its_label(**changes):
+    return lambda answer: answer["data"].update({**STAG_LABEL, **changes})
+
+
+def test_the_image_carries_what_its_record_says_of_the_work():
+    records = {"1922.1133": changed(RECORDS["1922.1133"], with_its_label())}
+
+    (image,) = a_finder(pages(WEB_PAGE), records=records).find_images(ImageQuery(title="Stag", qid=STAG_ITEM))
+
+    assert image.facts == RecordFacts(
+        date="1909",
+        medium="oil on canvas",
+        dimensions="92 x 122.6 cm (36 1/4 x 48 1/4 in.)",
+        description="Public boxing was <em>illegal</em> in New York.",
+        credit=TextCredit(source="Cleveland Museum of Art", url="https://clevelandart.org/art/1922.1133", licence="CC0"),
+        nationality="American",
+        born=1882,
+        died=1925,
+    )
+
+
+def test_a_description_whose_record_is_not_cc0_is_not_taken():
+    records = {"1922.1133": changed(RECORDS["1922.1133"], with_its_label(share_license_status="Copyrighted"))}
+
+    (image,) = a_finder(pages(WEB_PAGE), records=records).find_images(ImageQuery(title="Stag", qid=STAG_ITEM))
+
+    assert (image.facts.description, image.facts.credit) == (None, None)
+    assert image.facts.date == "1909"

@@ -27,7 +27,7 @@ from arrt.library.services.quality import QualityProfile
 from arrt.library.sources import FetchLocator, LocatorKind, SourceContext, SourceParts, getty
 from arrt.library.sources.getty import PLUGIN, GettyFinder, GettyReader, claims, slug_of
 from arrt.persistence.discovery_records import UnresolvedReason
-from arrt.persistence.records import AcquisitionMethod, RightsStatus
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus, TextCredit
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "getty"
 
@@ -847,3 +847,50 @@ def test_the_plugin_never_declines_and_searches_without_a_registry(monkeypatch):
         LA_VILLE_PAGE
     ]
     assert PLUGIN.claims is claims
+
+
+# -- what the record says of the work --------------------------------------------------------
+
+
+def said(kind: str, content: str, licence: str | None = None) -> dict:
+    statement = {"classified_as": [{"id": f"http://vocab.getty.edu/aat/{kind}"}], "content": content}
+    if licence is not None:
+        statement["subject_to"] = [{"type": "Right", "classified_as": [{"id": licence}]}]
+    return statement
+
+
+BY = "http://creativecommons.org/licenses/by/4.0/"
+
+#: What the live record of *Irises* says beside the fields the fixture kept (recorded 2026-12-23).
+IRISES_LABEL = [
+    said("300435429", "Oil on canvas"),
+    said("300435430", "Unframed: 74.3 × 94.3 cm (29 1/4 × 37 1/8 in.)"),
+    said("300435430", "Framed [Outer Dim]: 94.9 × 114.9 × 11.4 cm (37 3/8 × 45 1/4 × 4 1/2 in.)"),
+]
+
+
+def irises(licence: str | None) -> httpx.Response:
+    texts = [said("300080091", "In May 1889, he began.", licence), said("300080091", "<p>In May 1889, he began.</p>", licence)]
+    return changed("record_irises.json", lambda record: record.update(referred_to_by=[*IRISES_LABEL, *texts]))
+
+
+def test_the_image_carries_what_its_record_says_of_the_work():
+    (image,) = find(IRISES_PAGE, records={_uuid(fixture("record_irises.json")["id"]): irises(BY)})
+
+    assert image.facts == RecordFacts(
+        date="1889",
+        medium="Oil on canvas",
+        dimensions="74.3 × 94.3 cm (29 1/4 × 37 1/8 in.)",
+        description="<p>In May 1889, he began.</p>",
+        credit=TextCredit(source="J. Paul Getty Museum", url=IRISES_PAGE, licence="CC BY 4.0"),
+        nationality="Dutch",
+        born=1853,
+        died=1890,
+    )
+
+
+@pytest.mark.parametrize("licence", [None, "http://rightsstatements.org/vocab/InC/1.0/"], ids=["none-stated", "in-copyright"])
+def test_a_text_under_no_licence_arrt_can_credit_is_not_taken(licence):
+    (image,) = find(IRISES_PAGE, records={_uuid(fixture("record_irises.json")["id"]): irises(licence)})
+
+    assert (image.facts.description, image.facts.credit) == (None, None)

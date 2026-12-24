@@ -21,7 +21,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Final
 
-from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass, VocabularyKind
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus, SourceClass, VocabularyKind
 
 
 class RunKind(StrEnum):
@@ -566,6 +566,11 @@ class CandidateImage:
     quality_score: float | None = None
     selection_rationale: str | None = None
     rejected_at: datetime | None = None
+    #: What the holder's own record says of the work and its maker, read with the
+    #: instance and applied if this is the instance the work is accepted on.
+    #: Null on a row written before it was kept, which is not a record that said
+    #: nothing: that one is an empty `RecordFacts`.
+    facts: RecordFacts | None = None
 
 
 @dataclass(frozen=True, slots=True)

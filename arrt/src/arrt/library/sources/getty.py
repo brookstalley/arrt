@@ -62,7 +62,9 @@ from arrt.library.sources import (
     ImageSearchFailure,
     ImageService,
     ItemId,
+    MakerLife,
     OutgoingRequest,
+    RecordFacts,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -71,7 +73,10 @@ from arrt.library.sources import (
     SourceParts,
     SourcePlugin,
     TellFetch,
+    TextCredit,
+    maker_life,
     manifest_images,
+    own_size,
     read_preview,
 )
 
@@ -435,6 +440,61 @@ def _slugged(pages: Sequence[str]) -> list[tuple[str, str]]:
     return list(slugs.items())[:_RESULT_LIMIT]
 
 
+#: What the Getty's data calls each statement, as Getty vocabulary terms.
+_MEDIUM_STATEMENT: Final[str] = "http://vocab.getty.edu/aat/300435429"
+_SIZE_STATEMENT: Final[str] = "http://vocab.getty.edu/aat/300435430"
+_DESCRIPTION: Final[str] = "http://vocab.getty.edu/aat/300080091"
+
+#: The licence the Getty states on a description, and its short name. A
+#: description under any other, or none, is not taken.
+_DESCRIPTION_LICENCES: Final[dict[str, str]] = {
+    "http://creativecommons.org/licenses/by/4.0/": "CC BY 4.0",
+    "http://creativecommons.org/publicdomain/zero/1.0/": "CC0",
+}
+
+
+def _facts(record: Mapping[str, Any], *, page: str) -> RecordFacts:
+    """What the record says of the work, its description credited under the licence the record states for it."""
+    statements = _entries(record, "referred_to_by")
+    media = [text for entry in statements if _classified(entry, _MEDIUM_STATEMENT) and (text := _text(entry)) is not None]
+    sizes = [text for entry in statements if _classified(entry, _SIZE_STATEMENT) and (text := _text(entry)) is not None]
+    # The Getty gives one text twice, plain and as HTML; the HTML keeps its paragraphs.
+    told = [
+        (content, licence)
+        for entry in statements
+        if _classified(entry, _DESCRIPTION)
+        and isinstance(content := entry.get("content"), str)
+        and content.lstrip().startswith("<")
+        and (licence := _licence(entry)) is not None
+    ]
+    production = record.get("produced_by")
+    production = production if isinstance(production, Mapping) else {}
+    span = production.get("timespan")
+    dates = {text for name in (_entries(span, "identified_by") if isinstance(span, Mapping) else []) if (text := _text(name))}
+    # "Workshop of" is kept beside the name, so the life is the maker's only
+    # where the name stands alone.
+    named = [text for entry in _entries(production, "referred_to_by") if (text := _text(entry)) is not None]
+    lives = {maker_life(text) for text in named} - {MakerLife()}
+    life = lives.pop() if len(lives) == 1 and _artist(record) in named else MakerLife()
+    return RecordFacts(
+        date=dates.pop() if len(dates) == 1 else None,
+        medium=media[0] if len(media) == 1 else None,
+        dimensions=own_size("\n".join(sizes)),
+        description=told[0][0] if len(told) == 1 else None,
+        credit=TextCredit(source=MUSEUM, url=page, licence=told[0][1]) if len(told) == 1 else None,
+        nationality=life.nationality,
+        born=life.born,
+        died=life.died,
+    )
+
+
+def _licence(entry: Mapping[str, Any]) -> str | None:
+    """The short name of the one licence this statement carries, where it is one Arrt can credit."""
+    stated = {kind.get("id") for right in _entries(entry, "subject_to") for kind in _entries(right, "classified_as")}
+    known = {_DESCRIPTION_LICENCES[address] for address in stated if address in _DESCRIPTION_LICENCES}
+    return known.pop() if len(known) == 1 else None
+
+
 class GettyFinder:
     """The image of a work at the Getty, found from the page its Wikidata item records, or by its maker and title."""
 
@@ -570,6 +630,7 @@ class GettyFinder:
             estimated_width=width,
             estimated_height=height,
             rights_status=_rights(manifest),
+            facts=_facts(record, page=page),
         )
 
 

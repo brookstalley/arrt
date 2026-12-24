@@ -11,6 +11,7 @@ import importlib.metadata
 import logging
 import pathlib
 import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import plugin_fakes
@@ -25,7 +26,7 @@ from arrt.library.discovery.images import ImageQuery, ImageQueryUnanswerable, Im
 from arrt.library.discovery.pool import ImageSourcePool
 from arrt.library.services.pictures import PictureStore
 from arrt.library.services.watches import WatchesReading
-from arrt.library.sources import API_VERSION, Declined, SourceContext, SourceParts, SourcePlugin
+from arrt.library.sources import API_VERSION, Declined, RecordFacts, SourceContext, SourceParts, SourcePlugin, TextCredit
 from arrt.library.sources.loading import (
     ENTRY_POINT_GROUP,
     FAULT_LOGGER,
@@ -587,6 +588,7 @@ NOT_A_PLUGIN: dict[str, str] = {
     "reading.py": "the interface's reader types",
     "iiif.py": "the IIIF parsers a plugin may use (1.3), which import the interface's failure and locator from where they live",
     "previews.py": "the bounded image reads a plugin may use (1.9), which import the interface's failure from where it lives",
+    "record_text.py": "the label-line readers a plugin may use (1.11), which import nothing",
     "names.py": "the host's museum names, read by every sentence the server writes; gathers the built-ins' own",
     "loading.py": "the host's loader and containment: Arrt's own, never imported by a plugin",
     "testing.py": (
@@ -598,7 +600,7 @@ NOT_A_PLUGIN: dict[str, str] = {
 
 #: The modules above that import nothing from `arrt`: the rule has nothing to say of them,
 #: and they are named only so the list is whole.
-IMPORTS_NOTHING: frozenset[str] = frozenset({"reading.py"})
+IMPORTS_NOTHING: frozenset[str] = frozenset({"reading.py", "record_text.py"})
 
 
 def _offences(module: str, source: str) -> list[str]:
@@ -947,6 +949,46 @@ def test_an_image_whose_size_or_words_break_the_interface_is_a_contained_fault(f
     assert said in roster.observe()[0].last_fault
 
 
+_CREDIT = TextCredit(source="Tidy Museum", url="https://tidy.example/1", licence="CC0")
+
+
+@pytest.mark.parametrize(
+    ("facts", "said"),
+    [
+        ({"date": "1942"}, "they are a dict, not RecordFacts"),
+        (RecordFacts(date=1942), "the date is not text of at most 2,000 characters"),
+        (RecordFacts(medium="M" * 2001), "the medium is not text of at most 2,000 characters"),
+        (RecordFacts(description="D" * 20_001, credit=_CREDIT), "the description is not text of at most 20,000 characters"),
+        (RecordFacts(born="1882"), "born is '1882', not a year"),
+        (RecordFacts(died=True), "died is True, not a year"),
+        (RecordFacts(credit="Tidy Museum"), "the credit is a str, not a TextCredit"),
+        (RecordFacts(credit=replace(_CREDIT, licence="")), "the credit does not name a source, a page and a licence"),
+        (RecordFacts(credit=replace(_CREDIT, url="javascript:alert(1)")), "the credit's page is not an https address"),
+        (RecordFacts(credit=replace(_CREDIT, url='https://a.example/"onclick=x')), "the credit's page is not an https address"),
+    ],
+)
+def test_facts_arrt_cannot_keep_are_dropped_and_the_image_stands(facts, said, caplog):
+    """A credit's page becomes a link in a browser, and the texts are set on a label."""
+    roster = SourceRoster.of(finders=[Answers("sloppy", [_image("sloppy", facts=facts)])])
+
+    with caplog.at_level("WARNING"):
+        found = list(roster.finders[0].find_images(ImageQuery(title="Nighthawks")))
+
+    assert found == [_image("sloppy")]
+    (line,) = [r for r in caplog.records if getattr(r, "event", None) == "source.plugin_facts_refused"]
+    assert line.plugin == "sloppy"
+    assert line.getMessage().endswith(said)
+
+
+def test_sound_facts_arrive_as_the_plugin_gave_them():
+    facts = RecordFacts(date="1942", medium="M" * 2000, description="D" * 20_000, credit=_CREDIT, born=1882, died=1967)
+    roster = SourceRoster.of(finders=[Answers("tidy", [_image("tidy", facts=facts)])])
+
+    (found,) = roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
+
+    assert found.facts == facts
+
+
 def test_an_image_at_the_bounds_passes():
     """The edges the checks above refuse past: a 1 px side, no size at all, and exactly the longest text."""
     found = _image("tidy", estimated_width=1, estimated_height=None, title="T" * 2000, artist="A" * 2000, culture="C" * 2000)
@@ -1023,13 +1065,13 @@ def test_one_plugin_claiming_a_url_says_nothing_of_overlap(caplog):
 # -- 1.5: a plugin says which minor it needs ------------------------------------------
 
 
-def test_the_interface_is_1_10():
-    assert API_VERSION == (1, 10)
+def test_the_interface_is_1_11():
+    assert API_VERSION == (1, 11)
 
 
 @pytest.mark.parametrize(
     ("minor", "loads"),
-    [(0, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, True), (10, True), (11, False)],
+    [(0, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, True), (10, True), (11, True), (12, False)],
 )
 def test_a_plugin_needing_a_newer_minor_is_refused_naming_both_versions(minor, loads):
     plugin = SourcePlugin(api_major=1, create=plugin_fakes._good, api_minor=minor)
@@ -1041,7 +1083,7 @@ def test_a_plugin_needing_a_newer_minor_is_refused_naming_both_versions(minor, l
         assert (state, reason) == (PluginState.LOADED, None)
     else:
         assert state is PluginState.FAILED
-        assert reason == "it needs source interface 1.11, and this Arrt is 1.10"
+        assert reason == "it needs source interface 1.12, and this Arrt is 1.11"
         assert roster.finders == ()
 
 
@@ -1070,7 +1112,7 @@ def test_a_plugin_written_for_1_9_loads_and_its_images_are_judged_and_worded_as_
     assert states(roster)["older"] == (PluginState.LOADED, None)
     engine = PhaseTwoEngine(ImageSourcePool(roster.finders), profile=QualityProfile(minimum_long_edge_px=1000))
     (entry_,) = engine.resolve(ImageQuery(title="Stirrup Spout Vessel", artist="Moche culture")).instances
-    assert (entry_.found.culture, entry_.found.from_registry) == (None, False)
+    assert (entry_.found.culture, entry_.found.from_registry, entry_.found.facts) == (None, False, None)
     assert entry_.confidence == UNATTRIBUTED_RECORD
     assert entry_.rationale.startswith("older holds this as 'Stirrup Spout Vessel', with no artist recorded, ")
 
@@ -1098,7 +1140,7 @@ def test_a_plugin_passing_a_keyword_this_arrt_does_not_take_is_told_it_may_need_
     assert state is PluginState.FAILED
     assert reason.startswith("it could not be imported: TypeError")
     assert "unexpected keyword argument 'api_wish'" in reason
-    assert reason.endswith("; it may need a newer Arrt than this one, which provides source interface 1.10")
+    assert reason.endswith("; it may need a newer Arrt than this one, which provides source interface 1.11")
 
 
 def test_a_plugin_that_cannot_be_imported_for_another_reason_is_not_told_about_versions():

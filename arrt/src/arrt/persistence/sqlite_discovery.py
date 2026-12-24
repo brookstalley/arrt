@@ -24,8 +24,10 @@ asked; the index catches the case where some path forgets to, and its message
 names only the table.
 """
 
+import json
 import statistics
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from datetime import datetime
 from typing import Any, Final
 
@@ -68,7 +70,7 @@ from arrt.persistence.discovery_records import (
     WorkProvenance,
 )
 from arrt.persistence.durable import OrderBy
-from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass, VocabularyKind
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus, SourceClass, TextCredit, VocabularyKind
 
 #: How many ids one `IN (...)` binds. Well under SQLite's bound on a statement's
 #: parameters, which is 999 on builds older than 3.32.
@@ -247,7 +249,8 @@ CREATE TABLE IF NOT EXISTS candidate_images (
     quality_score        REAL,
     selection_rationale  TEXT,
     is_selected          INTEGER NOT NULL,
-    rejected_at          TEXT
+    rejected_at          TEXT,
+    facts                TEXT
 );
 
 CREATE INDEX IF NOT EXISTS candidate_images_by_work ON candidate_images(candidate_work_id);
@@ -827,7 +830,20 @@ def _candidate_image_row(image: CandidateImage) -> dict[str, Any]:
         "selection_rationale": image.selection_rationale,
         "is_selected": int(image.is_selected),
         "rejected_at": to_iso(image.rejected_at),
+        "facts": None if image.facts is None else _facts_text(image.facts),
     }
+
+
+def _facts_text(facts: RecordFacts) -> str:
+    """What a record said, as one JSON object of the fields it filled: `{}` for a record read that says nothing."""
+    said = {name: value for name, value in asdict(facts).items() if value is not None}
+    return json.dumps(said, ensure_ascii=False, sort_keys=True)
+
+
+def _facts(text: str) -> RecordFacts:
+    said = json.loads(text)
+    credit = said.pop("credit", None)
+    return RecordFacts(**said, credit=None if credit is None else TextCredit(**credit))
 
 
 def _spend_row(record: SpendRecord) -> dict[str, Any]:
@@ -990,6 +1006,7 @@ def _candidate_image(row: Mapping[str, Any]) -> CandidateImage:
         quality_score=row["quality_score"],
         selection_rationale=row["selection_rationale"],
         rejected_at=from_iso(row["rejected_at"]),
+        facts=None if row["facts"] is None else _facts(row["facts"]),
     )
 
 

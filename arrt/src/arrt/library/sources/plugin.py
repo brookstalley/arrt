@@ -67,7 +67,13 @@ from arrt.library.sources.reading import Reader
 #: worded exactly as before. 1.10 also added `Finder.list_works`, an optional
 #: method that lists the works a holder's page shows for an artist; a finder
 #: without it is never asked, so a plugin written for 1.9 loads as before.
-API_VERSION: Final[tuple[int, int]] = (1, 10)
+#: 1.11 added `FoundImage.facts`, a defaulted field: what the record a finder read
+#: says of the work (`RecordFacts`, with `TextCredit` for a description's), and
+#: `maker_life`, `own_size`, `height_by_width` and `one_line`, which read a holder's
+#: label text for it. A plugin
+#: written for 1.10 gives none, and a work accepted on its image has its facts
+#: from Wikidata alone, as before.
+API_VERSION: Final[tuple[int, int]] = (1, 11)
 
 
 @dataclass(frozen=True, slots=True)

@@ -44,6 +44,7 @@ import logging
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
+from html import escape
 from typing import Any, Final, NamedTuple
 from urllib.parse import urlsplit
 
@@ -61,6 +62,7 @@ from arrt.library.sources import (
     ItemId,
     LocatorKind,
     OutgoingRequest,
+    RecordFacts,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -71,6 +73,8 @@ from arrt.library.sources import (
     SourcePlugin,
     TellFetch,
     TellSearch,
+    TextCredit,
+    height_by_width,
     read_preview,
 )
 
@@ -414,6 +418,59 @@ def _numbered(pages: Sequence[str]) -> list[tuple[str, str]]:
     return list(numbers.items())[:_RESULT_LIMIT]
 
 
+#: What the museum's data calls each statement, as Getty vocabulary terms: the
+#: medium, the dimensions, the text written beside the object, and the record's own rights.
+_MEDIUM_STATEMENT: Final[str] = "http://vocab.getty.edu/aat/300435429"
+_SIZE_STATEMENT: Final[str] = "http://vocab.getty.edu/aat/300435430"
+_LABEL_TEXT: Final[str] = "http://vocab.getty.edu/aat/300048722"
+_CC0: Final[str] = "https://creativecommons.org/publicdomain/zero/1.0/"
+
+#: One side in the dimensions statement: "height 379.5 cm x width 453.5 cm x weight 337 kg".
+_SIDE: Final[re.Pattern[str]] = re.compile(r"\b(height|width) (\d+(?:\.\d+)?) cm\b")
+
+
+def _facts(record: Mapping[str, Any], *, page: str) -> RecordFacts:
+    """What the record says of the work in English. Its maker's years are in the maker's own record, which is not read."""
+
+    def stated(kind: str) -> str | None:
+        texts = [
+            text
+            for entry in _entries(record, "referred_to_by")
+            if _classified(entry, kind) and _english(entry) and (text := _text(entry.get("content"))) is not None
+        ]
+        return texts[0] if len(texts) == 1 else None
+
+    sides = _SIDE.findall(stated(_SIZE_STATEMENT) or "")
+    produced = record.get("produced_by")
+    span = produced.get("timespan") if isinstance(produced, Mapping) else None
+    dates = [
+        text
+        for name in (_entries(span, "identified_by") if isinstance(span, Mapping) else [])
+        if _english(name) and (text := _text(name.get("content"))) is not None
+    ]
+    written = [
+        text
+        for entry in _entries(record, "subject_of")
+        if _english(entry)
+        for part in _entries(entry, "part")
+        if _classified(part, _LABEL_TEXT) and (text := _text(part.get("content"))) is not None
+    ]
+    # The museum states its data's licence in the record itself; without it the text is not taken.
+    free = any(
+        right.get("id") == _CC0 or _classified(right, _CC0)
+        for entry in _entries(record, "subject_of")
+        for right in _entries(entry, "subject_to")
+    )
+    told = len(written) == 1 and free
+    return RecordFacts(
+        date=dates[0] if len(dates) == 1 else None,
+        medium=stated(_MEDIUM_STATEMENT),
+        dimensions=height_by_width([n for side, n in sides if side == "height"], [n for side, n in sides if side == "width"]),
+        description=escape(written[0]) if told else None,
+        credit=TextCredit(source=MUSEUM, url=page, licence="CC0") if told else None,
+    )
+
+
 class RijksmuseumFinder:
     """The image of a work at the Rijksmuseum, found from the record its Wikidata item names, or by its maker and title."""
 
@@ -522,6 +579,7 @@ class RijksmuseumFinder:
             estimated_width=service.width,
             estimated_height=service.height,
             rights_status=shown.rights,
+            facts=_facts(record, page=page),
         )
 
 
