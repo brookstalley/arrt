@@ -9,9 +9,8 @@
  * `data-frame` on the body says which is showing, and the stylesheet does the
  * rest (`styles/frame.css`), so no screen draws a frame or knows which it is in.
  *
- * Built once from the route table and lit on every navigation, as the sidebar is
- * and for its reason: the New arrivals count is painted into a link here after a
- * fetch, and a link rebuilt per navigation would drop it on every click. */
+ * Built once from the route table and lit on every navigation, as the sidebar is, so
+ * the link a person pressed is still there, and still has the keyboard, after it. */
 
 import { el, fill } from "./render.js";
 import { ROOM_CHANGED, wearRoom } from "./room.js";
@@ -42,18 +41,9 @@ export function paintMasthead(table, sectionList, { pick, manage }) {
           el(
             "ul",
             {},
-            listed.map(({ view, label, badge }) =>
+            listed.map(({ view, label }) =>
               el("li", {}, [
-                navLink(
-                  view,
-                  {},
-                  [
-                    el("span", { class: "label", text: label }),
-                    // The slot `core/awaiting.js` fills.
-                    badge ? el("span", { class: "count-slot", "data-count-slot": badge }) : null,
-                  ],
-                  pick,
-                ),
+                navLink(view, {}, [el("span", { class: "label", text: label })], pick),
               ]),
             ),
           ),

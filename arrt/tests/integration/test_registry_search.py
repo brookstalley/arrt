@@ -184,7 +184,7 @@ class TestWithNoRegistryConfigured:
         assert found["state"] == "not_configured"
         # In the household's words, naming no setting: the search results page
         # shows it (not WIKIDATA_USER_AGENT).
-        assert found["note"] == "Wikidata is not configured on this server, so only your library is searched."
+        assert found["note"] == "Wikidata is not configured on this server, so only your collection is searched."
 
 
 def test_a_wide_search_asks_for_the_results_pages_longer_list_and_is_remembered_apart(http, registry):

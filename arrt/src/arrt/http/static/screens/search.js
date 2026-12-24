@@ -23,6 +23,7 @@
 
 import { api } from "../core/api.js";
 import { offeredThemes } from "../core/membership.js";
+import { asShown } from "../core/met.js";
 import { selectionMode } from "../core/selecting.js";
 import { gettable, heldPicture, lifeDates, named, reviewMark, stateMark, statePicture, topicKinds, topicName, workState } from "../core/registry.js";
 import { el, fill, render } from "../core/render.js";
@@ -106,9 +107,9 @@ export async function viewSearch(generation) {
     "not-held": Object.fromEntries(KINDS.map(([kind]) => [kind, section("not-held", kind)])),
   };
   const nothingHeld = el("p", { class: "muted results-none", text: "Nothing you hold matches." });
-  // The page's count, where every list page says it: the line of facts under
+  // The page's count, where every list page says it: the line of facts beside
   // its name, before the toolbar. Kept as rows arrive (`settle`).
-  const facts = el("p", { class: "muted page-facts" });
+  const facts = el("p", { class: "page-facts" });
   // The Not held group's one line, whatever Wikidata did: asking, found,
   // nothing more, or why it could not be asked.
   const registryNote = el("p", { class: "muted", "aria-live": "polite", text: "Asking Wikidata…" });
@@ -143,8 +144,7 @@ export async function viewSearch(generation) {
   render(
     generation,
     backRow(),
-    el("h1", { text: `Results for “${query}”` }),
-    facts,
+    el("header", { class: "page-head" }, [el("h1", { text: `Results for “${query}”` }), facts]),
     toolbar({ selection }),
     top,
     el("section", { class: "panel", "aria-labelledby": "results-held" }, [
@@ -283,7 +283,7 @@ function artistRows(library, found) {
         name: named(person.name, person.qid),
         life: lifeDates(person),
         held: Boolean(person.artist_id),
-        open: { view: "artist", id: person.artist_id || person.qid },
+        open: { view: "artist", id: person.artist_id || person.qid, known: () => ({ name: named(person.name, person.qid), life: lifeDates(person) }) },
         inReview: person.artist_id ? null : person.in_review || null,
       };
       (row.held ? held : notHeld).push(row);
@@ -341,7 +341,11 @@ function workRows(library, found, selection) {
         // Under Held, the group says it; a row says only what the group does
         // not, which is two held works naming one item (*Held ×2*).
         mark: isHeld && work.held_artwork_ids.length === 1 ? null : workState(work, { opens: false, grouped: true, picture: false }),
-        open: { view: "work", id: isHeld ? work.held_artwork_ids[0] : work.qid },
+        open: {
+          view: "work",
+          id: isHeld ? work.held_artwork_ids[0] : work.qid,
+          known: isHeld ? null : () => asShown({ ...work, creators: work.creator ? [work.creator] : [] }),
+        },
         artworkId: isHeld ? work.held_artwork_ids[0] : null,
         box: isHeld
           ? selection.heldBox({
@@ -385,7 +389,7 @@ function artworksLink(query, library) {
   if (!library.works.length) return null;
   const more = library.total > library.works.length;
   return el("p", { class: "muted" }, [
-    more ? `Your library has ${number(library.total)} matching works; the first ${number(library.works.length)} are here. ` : "",
+    more ? `Your collection has ${number(library.total)} matching works; the first ${number(library.works.length)} are here. ` : "",
     link({ view: "collection", params: { q: query } }, { class: "link", text: library.total > 1 ? `All ${number(library.total)} in Collection` : "Open in Collection" }),
   ]);
 }

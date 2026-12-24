@@ -25,7 +25,7 @@ import { install, go, refresh } from "./core/router.js";
 import { installScrollRegions } from "./core/scrolling.js";
 import { installSearch, paintSearch } from "./core/search.js";
 import { installStatus, paintStatus } from "./core/status.js";
-import { paintAwaiting, paintWanted } from "./core/awaiting.js";
+import { paintWanted } from "./core/awaiting.js";
 import { state } from "./core/state.js";
 import { viewHistory, viewQueue, viewWanted } from "./screens/activity.js";
 import { viewToReview } from "./screens/arrivals.js";
@@ -139,10 +139,11 @@ const ROUTES = {
   // requires every consequential state to be addressable and one theme is one —
   // it is what a wall's theme control points at and what a curator bookmarks.
   theme: { render: viewTheme, detail: OPTIONAL_ID, section: "collection", page: "Themes", thing: "theme", returnLabel: "Theme", returnFor: ["work", "search"] },
-  // What waits for the curator's verdict, with its count. At the front rather
-  // than under Activity: deciding what joins the collection is looking at
-  // pictures, not minding a queue.
-  to_review: { render: viewToReview, section: "collection", page: "New arrivals", badge: "awaiting" },
+  // What waits for the curator's verdict. At the front rather than under Activity:
+  // deciding what joins the collection is looking at pictures, not minding a queue,
+  // and so its link carries no count (`experience-vision.md`, rule 6). Today says
+  // what has arrived.
+  to_review: { render: viewToReview, section: "collection", page: "New arrivals" },
   walls: { render: viewWalls, section: "walls", page: "Walls" },
   // Radarr's Activity: the Gets in flight, and what has happened.
   queue: { render: viewQueue, section: "activity", page: "Queue" },
@@ -235,7 +236,6 @@ install(ROUTES, {
   onNavigate: () => {
     paintSearch();
     paintStatus();
-    paintAwaiting();
     paintWanted();
   },
 });

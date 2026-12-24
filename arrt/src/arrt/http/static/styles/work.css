@@ -79,6 +79,45 @@
   display: none;
 }
 
+/* What is being waited for, under everything else on the label. Its line is kept when it
+   has nothing more to say: the label hangs by its foot, and would drop. */
+.work-room .label-asking {
+  min-height: 1.5em;
+  margin-top: var(--space-4);
+  font: var(--text-sm) / 1.5 var(--font-ui);
+  color: var(--ink-muted);
+}
+
+/* The room before anything is known of the work: the picture's place, and the label's
+   lines, in the shape of what is coming. */
+.picture-to-come {
+  justify-self: center;
+  width: min(80%, var(--picture-tall) * 0.8);
+  max-height: var(--picture-tall);
+  aspect-ratio: 0.8;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.lines-to-come {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.line-to-come {
+  height: 0.9rem;
+  width: 45%;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.line-to-come:nth-child(2) {
+  height: 1.6rem;
+  width: 85%;
+}
+
+.line-to-come:nth-child(3) {
+  width: 30%;
+}
+
 /* No picture yet: its place, and what is happening to it. */
 .picture-awaited {
   display: grid;
@@ -245,8 +284,7 @@
   margin-top: var(--space-6);
 }
 
-/* What an unmarked value means, which is nearly all of them: read after the facts it
-   qualifies, and quieter. */
+/* How the values over it are known: read after them, and quieter. */
 .filed-under .footnote {
   max-width: 62ch;
   margin: var(--space-3) 0 0;
@@ -254,11 +292,11 @@
   color: var(--text-muted);
 }
 
-/* The mark on the rare value a source published: after the value and quieter, because an
+/* The mark on a value somebody recorded: after the value and quieter, because an
    annotation that outranks its subject makes the reader look for the mark and not read
    the fact. The word is there for a screen reader. */
 .sourced .tick {
-  margin-left: var(--space-2);
+  margin-left: var(--space-1);
   color: var(--text-muted);
 }
 

@@ -87,8 +87,7 @@ async function themeIndex(generation) {
 
   render(
     generation,
-    el("h1", { text: "Themes" }),
-    el("div", { class: "themes-line" }, [indexFacts(placements), opener]),
+    el("header", { class: "page-head" }, [el("h1", { text: "Themes" }), indexFacts(placements), opener]),
     shows.length
       ? el("ul", { class: "posters" }, shows.map((placement) => poster(placement, generation)))
       : emptyState(
@@ -104,7 +103,7 @@ async function themeIndex(generation) {
 function indexFacts(placements) {
   const chosen = placements.find(({ theme }) => theme.is_default);
   const facts = [counted(placements.length, "theme"), chosen ? `${chosen.theme.name} is the default` : null];
-  return el("p", { class: "muted page-facts", text: facts.filter(Boolean).join(" · ") });
+  return el("p", { class: "page-facts", text: facts.filter(Boolean).join(" · ") });
 }
 
 /* What a poster and the collection's own line both say under a title: how many works,
@@ -223,7 +222,7 @@ async function oneTheme(themeId, generation) {
   // The address outlives the theme, and a selection hanging on a wall is not one
   // anybody can open.
   if (!detail || detail.theme.hidden) {
-    render(generation, ...notFound(null, "Nothing in the Library has this address. It was most likely deleted."));
+    render(generation, ...notFound(null, "Nothing here has this address. It was most likely deleted."));
     return;
   }
   setTitle(generation, detail.theme.name);
@@ -241,24 +240,6 @@ async function oneTheme(themeId, generation) {
     return;
   }
   showTheme(detail, listing, generation);
-  // Back returns to a height on the page, which has it once the works are hung.
-  if (window.history.state && window.history.state.scrollY) await laidOut();
-}
-
-/* Once the hang on the page has been laid out: it is watched by the same means that
- * lays it out, and after it. Not waited on for long, since a page nobody is looking at
- * is laid out only when they do. */
-function laidOut() {
-  const node = document.querySelector("#view .show-works .hang");
-  if (!node) return null;
-  return new Promise((done) => {
-    const once = new ResizeObserver(() => {
-      once.disconnect();
-      done();
-    });
-    once.observe(node);
-    setTimeout(done, 500);
-  });
 }
 
 /* This theme's address with the arranging on (what to begin with: `order`, `title` or
@@ -543,7 +524,7 @@ async function remove(control, theme) {
   const confirmed = await confirmAct({
     title: `Delete ${theme.name}?`,
     consequence: held
-      ? `The ${number(held)} ${held === 1 ? "work it holds stays" : "works it holds stay"} in the Library. Only the grouping goes, and it cannot be brought back.`
+      ? `The ${number(held)} ${held === 1 ? "work it holds stays" : "works it holds stay"} in your collection. Only the grouping goes, and it cannot be brought back.`
       : "It holds no works. The grouping cannot be brought back.",
     confirmLabel: "Delete",
   });

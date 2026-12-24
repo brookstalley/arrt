@@ -38,7 +38,8 @@ PAGES = [route for route in ROUTES.values() if route.page]
 PHONE = {"width": 390, "height": 844}
 
 #: Where the first thing under the page's name starts, measured from the bottom
-#: of the name: a rule if the block draws one, else the first words, picture or
+#: of the name: a rule if the block draws one, else the first words, picture (its
+#: mat, where it stands on one, which is drawn whether or not the picture has come) or
 #: control drawn inside it. The words' top is their line box's, so a line's
 #: half-leading sits inside the gap (`HALF_LEADING`).
 GAP_UNDER_THE_NAME = """() => {
@@ -61,7 +62,7 @@ GAP_UNDER_THE_NAME = """() => {
       range.selectNodeContents(node);
       const rect = range.getClientRects()[0];
       if (rect && rect.height > 1) tops.push(rect.top);
-    } else if (node.matches('img, input, textarea, select, button, a.action, hr')) {
+    } else if (node.matches('img, .card-image, input, textarea, select, button, a.action, hr')) {
       const rect = node.getBoundingClientRect();
       if (rect.height > 1) tops.push(rect.top);
     } else if (parseFloat(getComputedStyle(node).borderTopWidth) > 0 && node.getBoundingClientRect().height > 1) {

@@ -71,13 +71,13 @@ export function calledOf(work) {
  * `h2` among others); `kicker` a line over it, words or a node; `acts` the
  * controls under it, the first drawn as the main one; `sentences` how much of the
  * museum's account to quote, 0 for none; `links` whether the artist's name opens
- * their page. */
+ * their page, on what the label says of them. */
 export function label(work, { heading = "h2", kicker = null, acts = [], sentences = 2, links = true } = {}) {
   const facts = factsOf(work);
   const plain = [facts.date, facts.medium, facts.size].filter(Boolean);
   // A line written for the label is quoted whole; it was written to be.
   const words = !facts.words || !sentences ? null : work.commentary || opening(emphasised(facts.words).textContent, sentences);
-  const who = facts.artist && (links && facts.artistId ? link({ view: "artist", id: facts.artistId }, { text: facts.artist }) : facts.artist);
+  const who = facts.artist && (links && facts.artistId ? link({ view: "artist", id: facts.artistId, known: () => ({ name: facts.artist, life: facts.life }) }, { text: facts.artist }) : facts.artist);
   return el("div", { class: "wall-label" }, [
     kicker ? el("p", { class: "label-kicker" }, [kicker]) : null,
     who ? el("p", { class: "label-artist" }, [who]) : null,
@@ -87,6 +87,32 @@ export function label(work, { heading = "h2", kicker = null, acts = [], sentence
     words ? el("p", { class: "label-words", text: words }) : null,
     acts.filter(Boolean).length ? el("div", { class: "label-acts" }, acts) : null,
   ]);
+}
+
+/* What a label says, in its order, each by its class. */
+const LINES = ["label-kicker", "label-artist", "label-life", "label-title", "label-facts", "label-words"];
+
+/* Say on a label already drawn what has come to be known of its work since: `options` as
+ * `label` takes them. A line that has not changed is not touched and its acts never are,
+ * since somebody may be in the middle of one. */
+export function relabel(node, work, options) {
+  const next = label(work, options);
+  let after = null;
+  for (const name of LINES) {
+    const line = next.querySelector(`.${name}`);
+    const now = node.querySelector(`.${name}`);
+    if (now && line && now.isEqualNode(line)) {
+      after = now;
+      continue;
+    }
+    const within = now && now.contains(document.activeElement);
+    if (now) now.remove();
+    if (!line) continue;
+    if (after) after.after(line);
+    else node.prepend(line);
+    if (within && line.querySelector("a")) line.querySelector("a").focus({ preventScroll: true });
+    after = line;
+  }
 }
 
 /* Words that end in a full stop without ending a sentence, as a museum writes

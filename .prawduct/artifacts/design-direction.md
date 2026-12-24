@@ -184,7 +184,8 @@ test.
   colour: there the glyph and the word carry a state alone.
 - **The hang** (`core/hang.js`). Pictures at their own shapes in rows that fill the wall
   exactly, never cropped to fit and never more than about a third taller than their
-  neighbours. The label is under each: title in italic, then maker and date, then why it is
+  neighbours. A tile is as wide as the longest word under it, up to 9rem, and a narrower
+  picture hangs whole on its mat in the middle *(2026-12-24)*. The label is under each: title in italic, then maker and date, then why it is
   here when Arrt chose it. The *line* hangs them apart on one centre line, for a few works
   that belong together. The order read, tabbed and drawn is one order.
 - **The label** (`core/label.js`). What a museum prints beside a work, in its order: maker,
@@ -235,7 +236,8 @@ and leave the fallback face in front of a curator whose internet is down.
 Scale is 1.25 from a 16px base, `--text-xs` through `--text-2xl`, plus
 `--text-3xl` (2.5rem) used only for a page's `h1`. *(An earlier `--text-3xl`
 was added for a large Walls heading and removed with it on 2026-10-08. The new
-one is the same size on every page, Walls included.)*
+one is the same size on every page behind Manage; at the front a name is set by the
+piece it stands in, `styles/pieces.css`.)*
 
 ## Spacing & Layout
 
@@ -279,20 +281,37 @@ found ungoverned. The earlier text named `.btn`, `.primary` and `.danger`
 classes the client never had.*
 
 - **How a page reads** *(the owner's rulings of 2026-10-27, `ia-proposal.md`
-  § Rulings (2026-10-27), ruling 1)*. Every page is built the same way, so that
+  § Rulings (2026-10-27), ruling 1; amended 2026-12-24 by `build-plan-art-first.md`,
+  open to the owner's veto)*. Every page is built one of two ways, so that
   where a thing is follows from what it is:
-  - **A page opens with its name, one line of facts and its toolbar.** Nothing
-    else sits above the content: no form, no explanation, no section that is not
-    the page's subject. A detail page's way back is a breadcrumb link above the
-    name, never a button.
-  - **Acts on the page's subject are in the toolbar**: acts on the left in order
-    of use, and View, Sort, Filters and Select on the right. An act on one card of
-    a page of cards (Skip on a wall) sits on that card, under what it acts on.
+  - **A page about art opens on a picture**: Today, Wander, a work, an artist, a
+    topic, a theme, New arrivals. Its first element is a room (`core/room.js`) on the
+    picture's own mat, the picture as large as the window allows and a wall label
+    beside it, under it on a narrow window. The page's name is on that label, with one
+    line of facts, a few words, and the acts. What else the page has comes below in
+    passages, each with a name, and one that is asked for after the page is drawn keeps
+    its place until it comes (`core/passage.js`). Until the picture itself is known, the
+    room stands with its place kept, and with whatever the pressed tile already said.
+  - **A page that lists opens with its name, one line of facts and its toolbar**: Works,
+    Artists, Themes, Topics, Walls, and every page behind Manage. Nothing
+    else sits above the content: no form but a search of what is listed, no
+    explanation, no section that is not the page's subject.
+  - **The way back is a breadcrumb link**, first on the page and inside the room where
+    the page opens on one, never a button.
+  - **Acts on the page's subject are on its label, or in the toolbar of a page that
+    lists.** On a label the most wanted is filled and first, and the rare ones are under
+    *More* or ⋯. In a toolbar the acts are on the left in order of use, and View, Sort,
+    Filters and Select on the right, which at the front are words with no box until one
+    is on, so only an act looks like a button. A list with one act or one control has it
+    at the end of its name's line (New theme… on Themes, View on Artists). An act on one card or picture among many (Skip on a
+    wall, *Keep* under a picture) sits with it, under what it acts on.
     One filled act per region (Buttons, below). An act that opens a dialog ends
     in "…".
   - **A thing's settings are in its *Edit…* dialog**, reached from its toolbar
     or its card: a wall's name, Player, screen, label, playback, fit and mat; a
-    theme's name and description; a Player's name and token. The page shows what
+    Player's name and token; a work's commentary. A theme's name, words, cover and
+    order are changed where they are seen, in *Arrange*, and a work's mat on the
+    picture it is chosen for. The page shows what
     is true now. A setting appears on the page only when it is a problem (a wall
     with no Player). Deleting the thing is the last thing in its dialog.
   - **A fact that can be changed is its own control.** *Hanging [All works ▾]*:
@@ -300,7 +319,8 @@ classes the client never had.*
     words say that it could be changed.
   - **A list acts on a selection.** A table or grid of things has a Select mode;
     the acts on what is selected take the toolbar's left side. A row has at most
-    one quiet *Edit…*; order is a drag handle. Never one button per row.
+    one quiet *Edit…*; order is a drag handle. Never one button per row, except
+    *Keep* under a picture not yet yours, which is what the picture is there for.
   - **An exception stays quiet until it stops the page's job**: one muted line or
     link at the end of what it qualifies (*2 works can't be shown here*). It
     becomes a notice above the content only when it stops the page doing what it
@@ -308,7 +328,9 @@ classes the client never had.*
   - **One word per thing**, the ones `information-architecture.md` § Vocabulary
     gives, in the sidebar, a heading, a button, an empty state and a tool alike.
 - **Headings** — one treatment per level. A page's `h1` is its name at
-  `--text-3xl` in the label serif, weight 500, on every page, Walls included.
+  `--text-3xl` in the label serif, weight 500, behind Manage. At the front a page that
+  lists sets it larger and lighter (`.page-head h1`), a work's is the title on its label
+  (`.label-title`), and a passage's `h2` is `.passage-head h2` *(2026-12-24)*.
   *(Until 2026-10-08 it was `--text-lg`, because "the art on it is what is
   large". Wall label takes the boxes away from a page's sections, and once they
   are gone the page's name is what tells a curator where they are:
@@ -379,19 +401,20 @@ classes the client never had.*
   thing: a theme on the Themes index, a work under review. Paper, not UI: 1px
   border, `--shadow-1`, 4px radius, elevation barely there on purpose. A work's
   tile and an artist's poster are the thing itself and are not cards (Tiles).
-- **Tiles** — two densities (Posters, Overview; a Table view beside them) per `information-architecture.md`
-  § Information Hierarchy. **Uniform row height in both**, which is a layout
+- **Tiles** — an artist's poster on the Artists index, a work in a topic's list and an
+  Ask reply's card. *(Works had two densities of them, Posters and Overview, until
+  2026-12-24; it is now seen in the five ways of `information-architecture.md`: Hung,
+  True scale, By year, By colour and List. Its pictures are the hang's, above.)*
+  **Uniform row height**, which is a layout
   decision made for a behavioural reason: a grid of art that reflows as images
   arrive is the opposite of the identity, and the built client has already shipped
-  that bug. *(Wall label, 2026-10-08.)* A work's tile and an artist's poster are
-  not cards: the picture sits on a `--surface-2` mat with `--shadow-art` under
+  that bug. *(Wall label, 2026-10-08.)* A tile is not a card: the picture sits on a `--surface-2` mat with `--shadow-art` under
   it, and the label sits beneath on the page's ground. The label is at least
   the height of its longest shape: its clamped lines (two of title, one of
   artist, two of date and medium) and one badge row. That minimum is what makes
-  rows uniform; only a tile whose badges wrap is taller. Sizing rows to the tallest tile instead (`grid-auto-rows: 1fr`)
-  was tried and broke scroll restoration, because the page's length changed as
-  later pages arrived.
-- **Skeletons** occupy the final geometry rather than approximating it.
+  rows uniform; only a tile whose badges wrap is taller.
+- **What stands in for a page while it waits** occupies the final geometry rather than
+  approximating it, and does not move: no pulse and no shimmer.
 
 ## Motion & Transitions
 
@@ -403,8 +426,8 @@ fade while a mouse rests. Beyond those, opacity on hover-revealed metadata (120m
 a progress bar. No screen transitions, no scroll-triggered reveals, no entrance animation on a
 wall of paintings, and a hang never slides into place.
 
-`prefers-reduced-motion: reduce` collapses every duration to ~0, and the viewer's controls then stay. Note that this
-covers the skeleton pulse, which is the only ambient animation in the product.
+`prefers-reduced-motion: reduce` collapses every duration to ~0, and the viewer's controls then stay. No animation in
+the product runs by itself for as long as a page is open.
 
 **The one motion rule that is about correctness rather than taste: a poll must
 never move focus.** The built surface shipped a two-second poll that stole focus on

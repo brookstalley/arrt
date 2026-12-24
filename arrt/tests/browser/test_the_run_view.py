@@ -1336,7 +1336,7 @@ def test_a_work_the_library_holds_says_so_rather_than_not_held(ui):
     _a_finished_discovery(ui, [twin], [a_card(work=twin, shown=None, held_artwork_id="art-held")])
 
     row = ui.page.locator("#view section.asked-for tbody tr")
-    held = row.get_by_role("link", name="In your library")
+    held = row.get_by_role("link", name="In your collection")
     expect(held).to_have_attribute("href", re.compile("^" + re.escape("#work/art-held")))
     # What the run found is still said, in words that cannot be read as the library's.
     expect(row).to_contain_text("in no collection", use_inner_text=True)
@@ -1344,7 +1344,7 @@ def test_a_work_the_library_holds_says_so_rather_than_not_held(ui):
 
 
 def test_an_accepted_work_with_a_library_copy_is_not_told_twice(ui):
-    """Its title already opens the work it became; "In your library" is for a work the run did not add."""
+    """Its title already opens the work it became; "In your collection" is for a work the run did not add."""
     accepted = a_candidate(work_id="acc", title="Champs de Mars", verdict="accepted", artwork_id="art-accepted")
     _a_finished_discovery(ui, [accepted], [a_card(work=accepted, held_artwork_id="art-held")])
 
@@ -1352,4 +1352,4 @@ def test_an_accepted_work_with_a_library_copy_is_not_told_twice(ui):
     expect(row.get_by_role("link", name="Champs de Mars")).to_have_attribute(
         "href", re.compile("^" + re.escape("#work/art-accepted"))
     )
-    expect(row.get_by_role("link", name="In your library")).to_have_count(0)
+    expect(row.get_by_role("link", name="In your collection")).to_have_count(0)

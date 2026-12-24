@@ -348,7 +348,7 @@ class TestWithNoRegistryConfigured:
         _wait_for_registry(ui)
 
         expect(ui.page.locator(f"{LISTBOX} .search-suggestions-registry-note")).to_contain_text(
-            "only your library is searched", use_inner_text=True
+            "only your collection is searched", use_inner_text=True
         )
         expect(_options(ui).first).to_have_text("Salvador Dalí — artist", use_inner_text=True)
 

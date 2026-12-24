@@ -44,7 +44,9 @@
 
 import { state } from "./state.js";
 import { lightMasthead, paintMasthead } from "./masthead.js";
-import { el, fill, guard, render } from "./render.js";
+import { remember } from "./met.js";
+import { el, fill, guard, render, whenDrawn } from "./render.js";
+import { forgetHeight, leaving as placeLeft, leftAlone, letGo, putBack } from "./returning.js";
 import { formatRoute, parseRoute, resolveAlias } from "./route.js";
 import { installDrawer, lightSidebar, paintSidebar } from "./sidebar.js";
 
@@ -267,9 +269,12 @@ export function hrefFor(view, detailId = null, params = null) {
  * being left is remembered, with the link itself as the thing Back refocuses —
  * a pointer press does not focus a link in every browser, so the active
  * element cannot be trusted to name it. A click with a modifier, or any other
- * button, is the browser's: a new tab or window, or a download. */
+ * button, is the browser's: a new tab or window, or a download.
+ *
+ * `known`, where a target has one, answers what is shown here of the thing it opens, as
+ * the click is made: its page opens on that while it asks for the rest (`core/met.js`). */
 export function link(target, attrs = {}, children = []) {
-  const { view, id = null, params = null } = target;
+  const { view, id = null, params = null, known = null } = target;
   return el(
     "a",
     {
@@ -278,6 +283,7 @@ export function link(target, attrs = {}, children = []) {
       onclick: (event) => {
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
+        if (known) remember(id, known());
         navigate(view, id, params, event.currentTarget);
       },
     },
@@ -286,27 +292,15 @@ export function link(target, attrs = {}, children = []) {
 }
 
 /* Remember, on the history entry being left, where its page was scrolled and
- * which link left it — so Back can put the curator where they were, on the card
- * they opened, rather than at the top of a list sixty-eight Tabs from it.
+ * which link left it (`core/returning.js`) — so Back can put the curator where they
+ * were, on the card they opened, rather than at the top of a list sixty-eight Tabs
+ * from it.
  *
  * Kept in `history.state` because that is the entry's own: it survives Back and
  * Forward and goes when the entry does, which a table keyed by address would
- * not — two entries can share an address and mean two different scrolls.
- *
- * The link is recorded as its address and which of the links carrying that
- * address it was, because a card can reach one work by its picture and its
- * title, and the one opened is the one Back refocuses. */
+ * not — two entries can share an address and mean two different scrolls. */
 function rememberPlace(opener) {
-  const view = document.getElementById("view");
-  const candidate = opener || document.activeElement;
-  const left = candidate && candidate.matches && candidate.matches("a[href]") && view.contains(candidate) ? candidate : null;
-  let opened = null;
-  if (left) {
-    const href = left.getAttribute("href");
-    const same = [...view.querySelectorAll("a[href]")].filter((node) => node.getAttribute("href") === href);
-    opened = { href, index: same.indexOf(left) };
-  }
-  window.history.replaceState({ ...(window.history.state || {}), scrollY: window.scrollY, opened }, "");
+  window.history.replaceState({ ...(window.history.state || {}), ...placeLeft(opener) }, "");
 }
 
 /* The address this client is navigating away from, until the new entry has
@@ -443,12 +437,25 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
   // took to read. Not on the first paint, whose placeholder says it is loading.
   if (reframed && arrived && moveFocus) fill(document.getElementById("view"));
   const restoring = moveFocus && arrival && typeof arrival.scrollY === "number";
+  state.arriving = arrived;
   // A new screen starts at its top. Without this the page kept the scroll of
   // the one it replaced, so a work opened from low on a list opened at its
-  // sources table. Done now rather than after the paint, so the new screen is
-  // never seen part-way down. A change of state on the same screen — a sort,
-  // a filter — keeps the curator where they were, as any act on a page does.
-  if (moveFocus && arrived && !restoring) window.scrollTo(0, 0);
+  // sources table. As it is drawn and not before: the page being left stays on
+  // the screen until then, and would be seen to jump to its own top first. A
+  // change of state on the same screen — a sort, a filter — keeps the curator
+  // where they were, as any act on a page does. Back is to where they were.
+  const from = document.activeElement;
+  let back = null;
+  const begin = () => {
+    if (restoring) {
+      back = putBack(arrival, from);
+      return;
+    }
+    forgetHeight();
+    if (arrived) window.scrollTo(0, 0);
+  };
+  if (moveFocus) letGo();
+  whenDrawn(moveFocus ? begin : null);
   // A change of state on the same screen — a facet, a theme in the rail —
   // repaints the control that made it, and focus would fall to the view's top,
   // a Tab sequence away from where the curator was. The control's key is what
@@ -489,6 +496,8 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
     // it, and where the page sits is decided above, not by the focus.
     done.then(() => {
       if (generation !== state.nav) return;
+      // A page that changes in place (Wander, Works) may have drawn nothing anew.
+      if (whenDrawn(null)) begin();
       const kept = keep && keyed(keep);
       if (kept) {
         kept.focus({ preventScroll: true });
@@ -504,15 +513,8 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
         asked.focus({ preventScroll: true });
         return;
       }
-      if (restoring) {
-        window.scrollTo(0, arrival.scrollY);
-        const opened = openedLink(arrival.opened);
-        if (opened) {
-          opened.focus({ preventScroll: true });
-          return;
-        }
-      }
-      document.getElementById("view").focus({ preventScroll: true });
+      if (back && back.drawn()) return;
+      if (leftAlone(from)) document.getElementById("view").focus({ preventScroll: true });
     });
   } else {
     // A fresh load of such an address scrolls to the thing asked for, and
@@ -537,7 +539,7 @@ export function notFound(lead = null, why = null) {
     backRow(),
     el("div", { class: "not-found" }, [
       el("h1", { text: lead || `That ${entry.thing} is not here` }),
-      el("p", { class: "note", text: why || "Nothing in the Library has this address. It was most likely removed." }),
+      el("p", { class: "note", text: why || "Nothing here has this address. It was most likely removed." }),
       el("div", { class: "row" }, [link({ view: index }, { class: "action", text: table[index].page })]),
     ]),
   ];
@@ -556,14 +558,6 @@ function focusKey(node) {
 function keyed(key) {
   const view = document.getElementById("view");
   return [...view.querySelectorAll("[data-focus-key]")].find((node) => node.dataset.focusKey === key && !node.disabled) || null;
-}
-
-/* The link a remembered entry was left by, on the page Back has repainted. */
-function openedLink(opened) {
-  if (!opened || !opened.href) return null;
-  const view = document.getElementById("view");
-  const same = [...view.querySelectorAll("a[href]")].filter((node) => node.getAttribute("href") === opened.href);
-  return same[opened.index] || same[0] || null;
 }
 
 export function readHash() {
@@ -641,8 +635,8 @@ export function install(routes, { sections, manage, onNavigate } = {}) {
   closeDrawer = installDrawer();
   installSkipLink();
   installBrand();
-  // The scroll a history entry is returned to is this module's to decide
-  // (`rememberPlace`): the browser's own restoration runs before the screen has
+  // The scroll a history entry is returned to is this client's to decide
+  // (`core/returning.js`): the browser's own restoration runs before the screen has
   // repainted, against a page that is not yet the one it remembers.
   window.history.scrollRestoration = "manual";
   window.addEventListener("hashchange", () => {

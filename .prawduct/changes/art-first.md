@@ -30,6 +30,9 @@ is the plan. What each screen does is in `information-architecture.md`.
   back what was there.
 - **Keep** is one act. A work kept from any page is fetched, and is accepted by itself when its scan is confirmed and
   large enough; a doubtful one waits in New arrivals and says why.
+- **No page waits blank, and Back goes back.** A work or an artist not held opens on the picture that was pressed, while
+  Wikidata is asked for the rest. Back returns to the picture that was opened, wherever on the page it hung. What the
+  household holds is *your collection* on every page at the front.
 - **Facts come with the work.** A work Arrt fetches by itself is filled from the museum's record, then Wikidata, and its
   few words from the museum, then Wikipedia, each with its source. Only empty fields are filled, and a corrected match
   takes its unedited facts with it.

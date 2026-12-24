@@ -382,8 +382,8 @@ def test_a_refused_archive_is_announced_rather_than_silently_ignored(ui, service
 # -- what the work is said to be -----------------------------------------------
 
 
-def test_only_the_sourced_facet_is_marked_and_the_default_is_a_footnote(ui, service):
-    """Inferred is the rule, so the rule is stated once and the exception is marked.
+def test_only_the_recorded_facet_is_marked(ui, service):
+    """Inferred is the rule, so the exception is what is marked.
 
     Nearly every facet in this catalogue was read off the work by a model — the
     wired collection publishes no style field at all — so a badge on each of
@@ -402,10 +402,32 @@ def test_only_the_sourced_facet_is_marked_and_the_default_is_a_footnote(ui, serv
     subject = ui.page.locator(".facets dt:has-text('Subject') + dd")
     expect(movement.locator(".sourced")).to_have_count(1)
     expect(subject.locator(".sourced")).to_have_count(0)
+    # What the tick means, to whoever points at it.
+    expect(movement.locator(".sourced")).to_have_attribute("title", "Recorded by a museum or Wikidata")
     # The word, for the reader who cannot see a tick, and the tick hidden from
-    # them so the mark is announced once rather than as "check mark sourced".
-    expect(movement).to_contain_text("sourced")
+    # them so the mark is announced once rather than as "check mark recorded".
+    expect(movement).to_contain_text("recorded")
     expect(movement.locator(".tick")).to_have_attribute("aria-hidden", "true")
+
+
+@pytest.mark.parametrize(
+    ("derivations", "said"),
+    [
+        (("sourced", "inferred"), "✓ Recorded by a museum or Wikidata. The rest is Arrt's own reading."),
+        (("sourced", "sourced"), "✓ Recorded by a museum or Wikidata."),
+        (("inferred", "inferred"), "Arrt's own reading of the work."),
+    ],
+)
+def test_what_is_known_and_what_is_guessed_is_said_in_plain_words(ui, service, derivations, said):
+    """On a touch screen nobody can point at a tick, and a line about a tick that is not
+    there, or a rest that is not, is machinery talk."""
+    work = service.add_artwork(title="Chop Suey")
+    for kind, value, derivation in zip(("movement", "subject"), ("Precisionism", "diner"), derivations, strict=True):
+        service.record_facet(artwork_id=work.id, kind=kind, value=value, derivation=derivation)
+
+    open_work(ui, work)
+
+    expect(ui.page.locator(".filed-under .footnote")).to_have_text(said, use_inner_text=True)
 
 
 def test_the_footnote_sits_below_the_facts_it_qualifies(ui, service):
@@ -420,7 +442,7 @@ def test_the_footnote_sits_below_the_facts_it_qualifies(ui, service):
     open_work(ui, work)
 
     panel = ui.page.locator(".filed-under", has=ui.page.locator("dl.facets"))
-    footnote = "inferred unless it carries ✓"
+    footnote = "Arrt's own reading"
     expect(panel).to_contain_text(footnote, use_inner_text=True)
     # The value comes before the first place the footnote is said: a prefix
     # free of the footnote, then the value.
@@ -437,7 +459,8 @@ def test_a_work_with_no_facets_gets_no_footnote_about_them(ui, service):
     # missing from a drawn page.
     expect(ui.page.locator("#view h1")).to_have_text("Chop Suey", use_inner_text=True)
     expect(ui.page.locator("dl.facets")).to_have_count(0)
-    expect(ui.view).not_to_contain_text("inferred unless", use_inner_text=True)
+    expect(ui.page.locator(".footnote")).to_have_count(0)
+    expect(ui.view).not_to_contain_text("own reading", use_inner_text=True)
 
 
 # -- the fact stated once ------------------------------------------------------

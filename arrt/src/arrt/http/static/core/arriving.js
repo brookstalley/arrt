@@ -17,7 +17,7 @@
 
 import { outcome, reportElsewhere } from "./acting.js";
 import { api, PAGE_CEILING } from "./api.js";
-import { paintAwaiting, paintWanted } from "./awaiting.js";
+import { paintWanted } from "./awaiting.js";
 import { counted, number } from "./counting.js";
 import { hold, release } from "./holding.js";
 import { museumName } from "./providers.js";
@@ -238,7 +238,6 @@ export function decide(chosen, act, { reason = null, sent = () => {}, failed = (
       return tried.map(({ answer }) => answer).filter(Boolean);
     },
     then: (answers) => {
-      paintAwaiting();
       if (answers.some((answer) => answer.wanted)) paintWanted();
       sent(answers);
     },

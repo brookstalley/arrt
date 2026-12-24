@@ -246,7 +246,7 @@ def test_enter_with_no_match_opens_the_results_page_saying_so(ui, seeded_service
 def test_a_failed_library_lookup_still_offers_the_search_of_everything(ui, seeded_service):
     """The dropdown is a shortcut, so a failed lookup costs the matches and says so.
 
-    Silence would read as "nothing in your library", and the row left is a paid
+    Silence would read as "nothing in your collection", and the row left is a paid
     museum search for a work the curator may already own.
     """
     ui.page.route("**/api/works?q=*", lambda route: route.fulfill(status=503, body="{}"))

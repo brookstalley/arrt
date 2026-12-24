@@ -12,7 +12,7 @@
 import { acquisitionLine } from "./acquiring.js";
 import { attempt } from "./acting.js";
 import { api } from "./api.js";
-import { paintAwaiting, paintWanted } from "./awaiting.js";
+import { paintWanted } from "./awaiting.js";
 import { agree, counted, number } from "./counting.js";
 import {
   absentImage,
@@ -309,10 +309,7 @@ function instanceRows(instance, work, after, decided = false) {
   const act = (control, words, path, message = null) =>
     attempt(control, words, () => api(path, { method: "POST", body: JSON.stringify({}) }), {
       then: async () => {
-        // Turning a scan down can leave the work with no image to accept, which
-        // takes it off New arrivals; choosing one can put it back. Turning down the
-        // scan on offer also makes the work wanted, which Wanted's count shows.
-        paintAwaiting();
+        // Turning down the scan on offer makes the work wanted, which Wanted's count shows.
         paintWanted();
         await after(message);
       },
@@ -557,9 +554,6 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
           keepalive,
         }),
       then: async (outcome) => {
-        // A verdict is one fewer work to review: the sidebar's count is read
-        // again as soon as it is recorded, whatever happens to the repaint.
-        paintAwaiting();
         await repaint(outcome.notice);
       },
     });
@@ -626,7 +620,6 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
       () => api(`/api/candidates/${encodeURIComponent(work.work_id)}/want`, { method: "POST", body: JSON.stringify({}) }),
       {
         then: async () => {
-          paintAwaiting();
           paintWanted();
           await repaint(WANTED_NO_SCAN);
         },
@@ -728,7 +721,7 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
       card.held_artwork_id && !decided
         ? el("p", { class: "note already-held" }, [
             el("span", { class: "glyph", text: GLYPHS.good, "aria-hidden": true }),
-            el("span", { text: " Already in your library, by title and artist. Accepting it again acquires a second artwork." }),
+            el("span", { text: " Already in your collection, by title and artist. Accepting it again acquires a second artwork." }),
           ])
         : null,
       decided ? decidedLine(work) : controls,
@@ -754,7 +747,7 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
 function decidedLine(work) {
   const accepted = work.verdict === "accepted";
   return el("div", { class: "row decided" }, [
-    el("p", { class: "muted", text: accepted ? "Accepted. It is in your library." : "Rejected. It will not be proposed again." }),
+    el("p", { class: "muted", text: accepted ? "Accepted. It is in your collection." : "Rejected. It will not be proposed again." }),
     accepted && work.artwork_id
       ? link({ view: "work", id: work.artwork_id }, { class: "action quiet", text: "Open it in Collection", "aria-label": `Open ${work.title} in Collection` })
       : null,

@@ -394,7 +394,7 @@ class TestSearchIgnoresAccentsAndCase:
         assert self.titles(folded_http, "goldoil") == []
 
     def test_one_artists_works_by_their_catalogue_id_with_counts_to_match(self, folded_http, seeded_service):
-        """The Artist page's *In your library*: by the work's own link to its artist, not by the facet."""
+        """The Artist page's *In your collection*: by the work's own link to its artist, not by the facet."""
         entries = seeded_service.list_artworks().entries
         dali = next(entry.artwork for entry in entries if entry.artwork.title == "The Persistence of Memory")
 

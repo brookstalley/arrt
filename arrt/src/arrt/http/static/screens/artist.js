@@ -25,16 +25,19 @@ import { identityControl, storeIdentity } from "../core/identity.js";
 import { calledOf, factsOf } from "../core/label.js";
 import { look } from "../core/looking.js";
 import { offeredThemes } from "../core/membership.js";
+import { asShown, recall, remember } from "../core/met.js";
 import { passage } from "../core/passage.js";
 import { copiesOf, picture } from "../core/picture.js";
 import { isQid, lifeDates, named, personLink, wikidataLink } from "../core/registry.js";
-import { el, fill, render } from "../core/render.js";
+import { el, fill, meanwhile, render, whileAsking } from "../core/render.js";
 import { room } from "../core/room.js";
 import { backRow, link, redirect, refresh, setTitle } from "../core/router.js";
 import { selectionMode } from "../core/selecting.js";
+import { state } from "../core/state.js";
 import { recordReaction } from "../core/taste.js";
 import { theirWork } from "../core/theirs.js";
 import { toolbar } from "../core/toolbar.js";
+import { roomToCome } from "../core/unheld.js";
 
 export async function viewArtist(artistId, generation) {
   if (isQid(artistId)) await registryArtist(artistId, generation);
@@ -57,7 +60,7 @@ function opening({ name, works, first, beside }) {
   frame.addEventListener("click", open);
   const { title, date } = factsOf(first);
   const caption = el("p", { class: "artist-shown" }, [
-    link({ view: "work", id: first.artwork_id || first.qid }, { text: title, "aria-label": `${calledOf(first)}, the picture shown` }),
+    link({ view: "work", id: first.artwork_id || first.qid, known: first.artwork_id ? null : () => asShown({ ...first, artist: name, artist_qid: state.detailId }, frame.querySelector("img")) }, { text: title, "aria-label": `${calledOf(first)}, the picture shown` }),
     date ? `, ${date}` : null,
   ]);
   return [
@@ -145,18 +148,20 @@ async function heldArtist(artistId, generation) {
 
   // After the page is drawn, and into its own places: see the module's note on the two
   // halves.
-  let view;
-  try {
-    view = await api(`/api/artists/${encodeURIComponent(artistId)}/registry`);
-  } catch (failure) {
-    view = { state: "unavailable", note: "Wikidata could not be asked just now. What you have is above; try again later." };
-  }
-  if (!theirs.node.isConnected) return;
-  if (!artist.biography) paintWords(words, view);
-  paintTwice(twice, view, hung);
-  paintTheirs(theirs, view, { name: artist.name, artistId, selection, here: new Set(hung.map((work) => work.artwork_id)) });
-  paintHoldings(holdings, view);
-  if (similar) await paintSimilar(similar, artist.wikidata_qid);
+  meanwhile(generation, async () => {
+    let view;
+    try {
+      view = await api(`/api/artists/${encodeURIComponent(artistId)}/registry`);
+    } catch (failure) {
+      view = { state: "unavailable", note: "Wikidata could not be asked just now. What you have is above; try again later." };
+    }
+    if (!theirs.node.isConnected) return;
+    if (!artist.biography) paintWords(words, view);
+    paintTwice(twice, view, hung);
+    paintTheirs(theirs, view, { name: artist.name, qid: artist.wikidata_qid, artistId, selection, here: new Set(hung.map((work) => work.artwork_id)) });
+    paintHoldings(holdings, view);
+    if (similar) await paintSimilar(similar, artist.wikidata_qid);
+  });
 }
 
 /* Two works here that Wikidata has as one item: a duplicate to see, and to archive. */
@@ -201,21 +206,35 @@ function tasteControls(artist) {
 
 /* -- an artist the library does not hold ------------------------------------------------ */
 
+/* Their page before Wikidata has answered: who they are as the link that was pressed said
+ * it (`core/met.js`), and the place of the picture that is coming. */
+function whoItIs(qid, met) {
+  if (!met || !met.name) return roomToCome("Asking Wikidata about this artist…");
+  return roomToCome("Asking Wikidata for their work…", [
+    el("h1", { class: "artist-name", text: met.name }),
+    met.life ? el("p", { class: "label-life", text: met.life }) : null,
+  ]);
+}
+
 async function registryArtist(qid, generation) {
+  const met = recall(qid);
+  const asked = api(`/api/registry/artists/${encodeURIComponent(qid)}`);
+  if (state.arriving && met && met.name) setTitle(generation, met.name);
   let view;
   try {
-    view = await api(`/api/registry/artists/${encodeURIComponent(qid)}`);
+    view = await (state.arriving ? whileAsking(generation, asked, () => whoItIs(qid, met)) : asked);
   } catch (failure) {
     if (failure.status !== 400) throw failure;
     view = { state: "unavailable", note: "That is not a Wikidata address.", works: [], holdings: [], movements: [] };
   }
   if (view.artist_id) {
-    redirect("artist", view.artist_id);
+    if (generation === state.nav) redirect("artist", view.artist_id);
     return;
   }
   const known = view.state === "known";
   const name = view.name ? named(view.name, qid) : `Wikidata ${qid}`;
   setTitle(generation, name);
+  if (view.name) remember(qid, { name, life: lifeDates(view) });
   const selection = selectionMode({ notHeld: {} });
   const words = el("div", { class: "artist-words" });
   paintWords(words, view);
@@ -245,9 +264,9 @@ async function registryArtist(qid, generation) {
   );
   // The toolbar stands inside their work, which is what it selects from.
   if (known && view.works.length) theirs.node.querySelector(".passage-head").after(toolbar({ selection }));
-  paintTheirs(theirs, view, { name: view.name && view.name !== qid ? view.name : null, selection });
+  paintTheirs(theirs, view, { name: view.name && view.name !== qid ? view.name : null, qid, selection });
   paintHoldings(holdings, view);
-  await paintSimilar(similar, qid);
+  meanwhile(generation, () => paintSimilar(similar, qid));
 }
 
 /* A library artist of this name with no Wikidata item: most likely the same person, held
@@ -264,7 +283,7 @@ function namesakeOffer(artist, qid) {
       class: "action",
       type: "button",
       text: "Link them to this item",
-      "aria-label": `Link the Library's ${artist.name} to ${qid}`,
+      "aria-label": `Link ${artist.name}, in your collection, to ${qid}`,
       onclick: (event) =>
         attempt(event.currentTarget, `link ${artist.name} to ${qid}`, () => storeIdentity("artist", artist.artist_id, qid), {
           then: () => redirect("artist", artist.artist_id),
@@ -288,7 +307,7 @@ function paintWords(place, view) {
  * the library's works already hung above, which are not hung twice. Every work that is
  * not here can be ticked and got, picture or not: a museum may hold one Wikidata has no
  * picture of (`core/theirs.js`). */
-function paintTheirs(part, view, { name = null, artistId = null, selection, here = new Set() }) {
+function paintTheirs(part, view, { name = null, qid = null, artistId = null, selection, here = new Set() }) {
   if (view.state !== "known") {
     const candidates = view.candidates || [];
     // Said once: the server's note says why nothing is listed, and where people are
@@ -303,7 +322,7 @@ function paintTheirs(part, view, { name = null, artistId = null, selection, here
   if (others.length) {
     part.put(
       view.works_total > view.works.length ? el("p", { class: "muted", text: `The best known of the ${number(view.works_total)} works Wikidata lists.` }) : null,
-      ...theirWork(others, { name: part.node.querySelector("h2").textContent, selection }),
+      ...theirWork(others, { name: part.node.querySelector("h2").textContent, by: { name, qid }, selection }),
     );
   } else if (view.works.length) part.say("Everything Wikidata lists of theirs is in your collection.");
   else {

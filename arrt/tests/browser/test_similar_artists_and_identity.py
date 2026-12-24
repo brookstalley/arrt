@@ -286,7 +286,7 @@ class TestSettingAnItemByHand:
         _open_control(ui)
 
         expect(_look_up(ui, ROTHKO)).to_have_text(
-            f"Another artist in your library already has {ROTHKO}. Correct that one first.", use_inner_text=True
+            f"Another artist in your collection already has {ROTHKO}. Correct that one first.", use_inner_text=True
         )
         expect(ui.page.locator("#view .identity button:has-text('Use ')")).to_be_hidden()
 

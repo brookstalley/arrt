@@ -13,6 +13,34 @@ import json
 from PIL import Image
 
 
+class Held:
+    """Requests kept back until they are let go, and then answered by whatever answers them otherwise, or refused.
+
+    What is asked after that is answered the same way: the client asks again for a read that got no answer.
+    """
+
+    def __init__(self):
+        self.waiting = []
+        self._then = None
+
+    def take(self, route) -> None:
+        if self._then:
+            self._then(route)
+        else:
+            self.waiting.append(route)
+
+    def _settle(self, then) -> None:
+        self._then = then
+        for route in self.waiting:
+            then(route)
+
+    def let_go(self) -> None:
+        self._settle(lambda route: route.fallback())
+
+    def refuse(self) -> None:
+        self._settle(lambda route: route.abort())
+
+
 class Ui:
     """The page under test, with the few things every test here needs.
 
@@ -82,6 +110,12 @@ class Ui:
             )
 
         self.page.route(pattern, handler)
+
+    def hold(self, pattern) -> Held:
+        """Keep back everything asked of `pattern` until the test says."""
+        held = Held()
+        self.page.route(pattern, held.take)
+        return held
 
     def serve_image(self, pattern: str, *, colour=(84, 66, 132)) -> None:
         """Answer `pattern` with a real JPEG the browser can actually decode.

@@ -107,6 +107,27 @@ def test_the_list_pages_hold_their_controls_in_one_order_on_the_right(ui, dali):
     assert sum("select" in side["right"] for side in read.values()) == 3
 
 
+def test_every_list_at_the_front_is_named_alike_and_its_controls_are_words(ui, dali):
+    """One head for all of them: the name in one size and weight, with the count on its line, and
+    how a list is shown in words without a box, so only an act on it looks like a button."""
+    themes_and_topics = {"Themes": ("#theme", "#view .page-facts"), "Topics": ("#topics", "#view h1")}
+    named = {}
+    for page, (address, painted) in (list_pages(dali) | themes_and_topics).items():
+        if page == "Artist":  # not a list's name but a person's, on the label of their room
+            continue
+        ui.open(address)
+        expect(ui.page.locator(painted).first).to_be_visible()
+        named[page] = ui.page.locator("#view h1").evaluate("""(name) => {
+              const { fontSize, fontWeight, fontFamily } = getComputedStyle(name);
+              return [fontSize, fontWeight, fontFamily];
+            }""")
+        boxes = ui.page.locator("#view .page-toolbar-controls button:visible").evaluate_all("""(all) => all
+              .filter((one) => getComputedStyle(one).borderTopColor !== 'rgba(0, 0, 0, 0)')
+              .map((one) => one.textContent)""")
+        assert boxes == [], f"{page} draws a control as a button"
+    assert len({tuple(look) for look in named.values()}) == 1, f"the lists' names are set differently: {named}"
+
+
 #: The lists that have a selection to act on (the Artists index has none).
 SELECTING = ("Works", "Search", "Artist")
 

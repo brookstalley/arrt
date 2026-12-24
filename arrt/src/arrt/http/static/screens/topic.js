@@ -24,6 +24,7 @@ import { hang, hangMore } from "../core/hang.js";
 import { keepControl } from "../core/keeping.js";
 import { calledOf, factsOf } from "../core/label.js";
 import { offeredThemes } from "../core/membership.js";
+import { asShown } from "../core/met.js";
 import { picture } from "../core/picture.js";
 import {
   gettable,
@@ -43,7 +44,7 @@ import {
   workState,
   yearCell,
 } from "../core/registry.js";
-import { el, fill, render } from "../core/render.js";
+import { el, fill, meanwhile, render } from "../core/render.js";
 import { room, setRoom } from "../core/room.js";
 import { backRow, link, notFound, setTitle } from "../core/router.js";
 import { selectionMode } from "../core/selecting.js";
@@ -104,7 +105,12 @@ export async function viewTopic(qid, generation) {
     artistsSection,
   );
 
-  // After the page is drawn, all three at once, each into its own section. The
+  meanwhile(generation, () => fillIn({ page, opens, worksSection, artistsSection, asList, heldGrid, toggleSlot, themesAsked, generation }));
+}
+
+/* What Wikidata says of the topic, once the page is drawn. */
+async function fillIn({ page, opens, worksSection, artistsSection, asList, heldGrid, toggleSlot, themesAsked, generation }) {
+  // All three at once, each into its own section. The
   // works wait for the head as well: a period's are headed with its years, and
   // a Get from them is named after the topic.
   const ask = (path, empty) =>
@@ -216,7 +222,8 @@ function opening(page) {
   );
   // The work it opens on, once there is one.
   let standing = null;
-  const credit = (work, id) => fill(shown, "Shown: ", link({ view: "work", id }, { text: calledOf(work) }));
+  const credit = (work, id) =>
+    fill(shown, "Shown: ", link({ view: "work", id, known: id === work.qid ? () => asShown(work, place.querySelector("img")) : null }, { text: calledOf(work) }));
   const stand = (work) => {
     standing = work;
     const frame = picture(work, { eager: true });
@@ -274,8 +281,6 @@ function passageHead(id, title, words = null) {
   return el("header", { class: "passage-head" }, [el("h2", { id, text: title }), words ? el("p", { text: words }) : null]);
 }
 
-const heldHeading = (works) => `In your library (${number(works.length)})`;
-
 const NONE_HELD = "None of your works in circulation is in this topic.";
 
 /* -- as pictures ------------------------------------------------------------------------ */
@@ -283,7 +288,7 @@ const NONE_HELD = "None of your works in circulation is in this topic.";
 /* None is said in the room above, and not again under a heading of its own. */
 function heldHung(works) {
   if (!works.length) return null;
-  const hung = hang(works.slice(0, HUNG), { name: "In your library" });
+  const hung = hang(works.slice(0, HUNG), { name: "In your collection" });
   const more = el("button", { type: "button", class: "action quiet", text: `Show all ${number(works.length)}` });
   more.addEventListener("click", () => {
     hangMore(hung, works.slice(HUNG));
@@ -291,8 +296,8 @@ function heldHung(works) {
     hung.querySelectorAll("a.hang-link")[HUNG].focus();
     more.remove();
   });
-  return el("section", { class: "passage", "aria-labelledby": "in-your-library" }, [
-    passageHead("in-your-library", heldHeading(works)),
+  return el("section", { class: "passage", "aria-labelledby": "in-your-collection" }, [
+    passageHead("in-your-collection", "In your collection"),
     hung,
     works.length > HUNG ? el("p", { class: "topic-more" }, [more]) : null,
   ]);
@@ -373,12 +378,12 @@ function defaultName(page, known) {
   return null;
 }
 
-/* *In your library*: your works in circulation in the topic, each opening its
+/* *In your collection*: your works in circulation in the topic, each opening its
  * page. Drawn before the selection exists; `topicSelection` adds the ticks. */
 function heldSection(works, grid) {
   fill(grid, ...works.map(heldCard));
-  return el("section", { class: "passage", "aria-labelledby": "in-your-library" }, [
-    passageHead("in-your-library", heldHeading(works)),
+  return el("section", { class: "passage", "aria-labelledby": "in-your-collection" }, [
+    passageHead("in-your-collection", "In your collection"),
     works.length ? grid : el("p", { class: "muted", text: NONE_HELD }),
   ]);
 }
@@ -395,7 +400,7 @@ function topicSelection(heldWorks, grid, themes, name) {
             hang: true,
             filter: null,
             total: 0,
-            // Archived works leave circulation, and so leave *In your library*.
+            // Archived works leave circulation, and so leave *In your collection*.
             onArchived: (ids) => {
               for (const artworkId of ids) {
                 const card = grid.querySelector(`[data-artwork="${CSS.escape(artworkId)}"]`);
@@ -450,7 +455,7 @@ function listWorks(section, known, view, selection) {
   fill(section,
     head,
     el("div", { class: "artist-works" }, [el("table", { class: "select-column" }, [
-      el("caption", { text: "The most renowned works Wikidata lists in it, pictures made to hang first, each marked where the Library holds it" }),
+      el("caption", { text: "The most renowned works Wikidata lists in it, pictures made to hang first, each marked where you have it" }),
       el("thead", {}, [listHeadings(["Get", "Work", "By", "Year", "State"])]),
       el("tbody", {}, rows),
     ])]),
@@ -477,7 +482,7 @@ function listArriving(section, head, view) {
     head,
     el("p", { class: "muted", "aria-live": "polite", text: "Still asking Wikidata who made them…" }),
     el("div", { class: "artist-works" }, [el("table", { class: "select-column" }, [
-      el("caption", { text: "The most renowned works Wikidata lists in it, pictures made to hang first, each marked where the Library holds it" }),
+      el("caption", { text: "The most renowned works Wikidata lists in it, pictures made to hang first, each marked where you have it" }),
       el("thead", {}, [listHeadings(["Get", "Work", "By", "Year", "State"])]),
       el("tbody", {}, rows),
     ])]),

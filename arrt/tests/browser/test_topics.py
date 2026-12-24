@@ -1,7 +1,7 @@
 """Discover › Topics and the Topic page, in a real browser against a real server.
 
 The index shows the topics the library's works are in, by kind, each by a picture with
-its count; a Topic page draws the topic and *In your library* at once and fills
+its count; a Topic page draws the topic and *In your collection* at once and fills
 *Representative works* and *Artists* after, each saying when Wikidata did not answer,
 as the Artist page's *Their work* does. It is shown as pictures, each work not held
 with Keep, or as a list (`?as=list`), every work with its state in a table, where a
@@ -65,7 +65,7 @@ WORKS = "section[aria-labelledby='representative-works']"
 #: works lives since every list shares one selection model.
 BAR = "#view .selection"
 ARTISTS = "section[aria-labelledby='topic-artists']"
-HELD = "section[aria-labelledby='in-your-library']"
+HELD = "section[aria-labelledby='in-your-collection']"
 LISTBOX = "#search-suggestions"
 
 
@@ -314,6 +314,26 @@ class TestTheIndex:
             },
         )
 
+    def test_no_picture_is_shown_twice_while_another_work_would_do(self, ui, services, service, work_with_an_image):
+        """Three topics, and as many works to show them by: the one with a single work gets it."""
+        works = [work_with_an_image(title=title) for title in ("The Raft", "The Wave", "The Harbour")]
+        for value, qid, kind, among in [
+            ("16th century", SIXTEENTH, "era", works[:2]),
+            ("Baroque", BAROQUE, "movement", works[:1]),
+            ("winter", WINTER, "subject", works),
+        ]:
+            for work in among:
+                service.record_facet(artwork_id=work.id, kind=kind, value=value, derivation="sourced", value_qid=qid)
+        services.topic_sweep.run()
+        # All of the page in the window, so that every picture is asked for.
+        ui.page.set_viewport_size({"width": 1280, "height": 3000})
+        ui.open("#topics")
+
+        shown = ui.page.locator("ul.topic-held .way-picture img")
+        expect(shown).to_have_count(3)
+        sources = shown.evaluate_all("(all) => all.map((one) => one.getAttribute('src'))")
+        assert sorted(sources) == sorted(f"/api/works/{work.id}/thumbnail" for work in works)
+
     @pytest.mark.parametrize(("width", "to_a_row"), [(1280, 5), (390, 2)], ids=["desktop", "phone"])
     def test_a_kind_of_thirty_uses_the_width(self, ui, width, to_a_row):
         """The owner's ruling: by name, and set across the page, so a long kind uses the width."""
@@ -418,7 +438,7 @@ class TestTheTopicPage:
             )
         open_topic(ui)
 
-        expect(ui.page.locator(f"{HELD} h2")).to_have_text("In your library (2)", use_inner_text=True)
+        expect(ui.page.locator(f"{HELD} h2")).to_have_text("In your collection", use_inner_text=True)
         # The two as a set, since the order they are listed in is not the claim:
         # two cards, and each title is one of them.
         cards = ui.page.locator(f"{HELD} .card-title")
@@ -618,7 +638,7 @@ class TestTheTopicPage:
 
         expect(ui.page.locator(f"{ARTISTS} li")).to_have_text(
             [
-                "Pieter Bruegel the Elder 1525–1569 · 40 works with an image ● In your library",
+                "Pieter Bruegel the Elder 1525–1569 · 40 works with an image ● In your collection",
                 "Rembrandt 1606–1669 · 1 work with an image ○ Not held",
             ],
             use_inner_text=True,

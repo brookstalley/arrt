@@ -25,7 +25,7 @@ they are all of the kind somebody asked for.
 
 **The library's half asks no registry at all.** `index` and `page` read the
 facet rows the topic sweep (`topic_sweep.py`) writes, so Library › Topics and a
-Topic page's *In your library* draw at once, whatever Wikidata is doing; the
+Topic page's *In your collection* draw at once, whatever Wikidata is doing; the
 registry sections are asked for separately, as the Artist page's are.
 """
 

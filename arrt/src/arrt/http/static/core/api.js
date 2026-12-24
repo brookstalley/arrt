@@ -98,7 +98,7 @@ function facetQuery(chosen) {
  *
  * The order is the server's to apply, for the reason the search is: paging a
  * set the client sorted would sort only what had arrived. One artist's works,
- * and only those in circulation, are the Artist page's *In your library*; one
+ * and only those in circulation, are the Artist page's *In your collection*; one
  * theme's works are Works' Theme filter. All narrow on the server, which
  * composes them. */
 function worksFilter(query, chosen, sort, { artistId = null, status = null, theme = null, notOnWall = false, shown = null, limit = null } = {}) {

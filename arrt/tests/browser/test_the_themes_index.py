@@ -188,18 +188,18 @@ def test_a_long_title_stays_inside_its_poster_on_a_phone(ui, services, name, wid
 
 
 def test_the_index_opens_with_its_name_its_facts_and_its_one_act(ui, services, winter):
-    """The page rules: the name, one line of facts with the act beside them, then the posters."""
+    """The page rules: the name, its line of facts and its one act on one line, then the posters."""
     all_works = services.display.add_theme(name="All works")
     services.display.make_default(all_works.id)
     ui.open("#theme")
     ui.page.wait_for_selector("li.poster")
 
     order = ui.page.locator("#view").evaluate("(node) => [...node.children].map((child) => child.className || child.tagName)")
-    assert order == ["H1", "themes-line", "posters", "whole-collection"]
-    expect(ui.page.locator("#view .themes-line .page-facts")).to_have_text(
+    assert order == ["page-head", "posters", "whole-collection"]
+    expect(ui.page.locator("#view .page-head .page-facts")).to_have_text(
         "2 themes · All works is the default", use_inner_text=True
     )
-    expect(ui.page.locator("#view .themes-line").get_by_role("button", name="New theme…")).to_be_visible()
+    expect(ui.page.locator("#view .page-head").get_by_role("button", name="New theme…")).to_be_visible()
 
 
 @pytest.mark.parametrize("name", ["All works", "all works"])

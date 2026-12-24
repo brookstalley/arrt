@@ -347,7 +347,9 @@ def test_a_theme_the_address_names_that_is_gone_says_so_and_the_page_is_still_ch
     _, study = walls
     ui.open(f"#collection?hang_on={study.id}&theme=a-theme-that-is-gone")
 
-    expect(ui.page.locator("#view .stale-theme-note")).to_contain_text("is not in the Library", use_inner_text=True)
+    expect(ui.page.locator("#view .stale-theme-note")).to_contain_text(
+        "The theme this address names is not here.", use_inner_text=True
+    )
     expect(ui.page.locator("#view .hang-for-wall")).to_contain_text("Choosing works to hang on The study.", use_inner_text=True)
     for work in two_works:
         expect(ui.page.locator(f"#view .hang li[data-artwork='{work.id}']")).to_have_count(1)

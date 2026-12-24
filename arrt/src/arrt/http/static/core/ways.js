@@ -86,12 +86,14 @@ function worksFor(qid, held) {
 
 /* -- the ways ------------------------------------------------------------------------ */
 
-/* A topic as a way in. `topic` is `{ qid, label, works? }`, as the index lists it. */
+/* A topic as a way in. `topic` is `{ qid, label, works? }`, as the index lists it. `here` is
+ * that the library is who is asked what can stand for it. */
 export function topicWay(topic) {
   return {
     to: { view: "topic", id: topic.qid },
     name: topicName(topic.label, topic.qid),
     count: topic.works ? counted(topic.works, "work") : null,
+    here: Boolean(topic.works),
     works: () => worksFor(topic.qid, Boolean(topic.works)),
   };
 }
@@ -102,6 +104,7 @@ export function artistWay({ artist, held, pictured_artwork_id: pictureId }) {
     to: { view: "artist", id: artist.artist_id },
     name: artist.name,
     count: counted(held, "work"),
+    here: true,
     works: async () => (pictureId ? [{ artwork_id: pictureId, title: artist.name, image: { available: true } }] : []),
   };
 }
@@ -121,25 +124,37 @@ export function waysIn(listing, artists, most = 12) {
   return [...theirs, ...offered].slice(0, most);
 }
 
-/* The list itself. `attrs` goes on it, for what names it. */
-export function ways(doors, attrs = {}) {
-  const used = new Map();
+/* What the lists of one page share: which works have been shown on it, and the places
+ * waiting for theirs. Made once for a page that has several lists, so that the subjects do
+ * not show again what the movements over them did. */
+export function onOnePage() {
+  const shown = new Map();
   const places = new Map();
   const near = new IntersectionObserver(
     (entries) => {
-      for (const { isIntersecting, target } of entries) {
-        if (!isIntersecting) continue;
-        near.unobserve(target);
-        show(places.get(target), target, used);
-      }
+      const coming = entries.filter((entry) => entry.isIntersecting).map(({ target }) => ({ place: target, door: places.get(target) }));
+      for (const { place } of coming) near.unobserve(place);
+      // What the library answers comes together and is hung together; what Wikidata does, as it comes.
+      showTogether(coming.filter(({ door }) => door.here), shown);
+      for (const one of coming) if (!one.door.here) showTogether([one], shown);
     },
     { rootMargin: NEAR },
   );
+  return {
+    add(place, door) {
+      places.set(place, door);
+      near.observe(place);
+    },
+  };
+}
+
+/* The list itself. `attrs` goes on it, for what names it; `page` is `onOnePage()`, the
+ * same for every list of a page that has more than one. */
+export function ways(doors, attrs = {}, page = onOnePage()) {
   return el("ul", { ...attrs, class: ["ways", attrs.class].filter(Boolean).join(" ") }, doors.map((door) => {
     // The name beside it is the link's, and "No picture found" is no part of a name.
     const place = el("span", { class: "way-picture way-waiting", "aria-hidden": "true" });
-    places.set(place, door);
-    near.observe(place);
+    page.add(place, door);
     return el("li", {}, [
       link(door.to, { class: "way" }, [
         place,
@@ -150,19 +165,28 @@ export function ways(doors, attrs = {}) {
   }));
 }
 
-async function show(door, place, used) {
-  const works = await door.works();
-  place.classList.remove("way-waiting");
-  if (!works || !works.length) {
-    // Not the shared "No picture", which is said of a work: this is of a topic.
-    fill(place, el("span", { class: "way-none", text: works ? "No picture found" : "Wikidata did not answer" }));
-    return;
+const keyOf = (work) => work.artwork_id || work.qid;
+
+/* Give each of these places a picture. One work can be in four movements, and four tiles
+ * of it say nothing of any, so each is given the work shown least on the page so far.
+ * **Those with the fewest to choose from choose first**, and of works shown as often the one
+ * the fewest others here could have had: a topic of forty works leaves the one work of a
+ * smaller topic to it. */
+async function showTogether(coming, shown) {
+  const each = await Promise.all(coming.map(async ({ place, door }) => ({ place, works: await door.works() })));
+  const wanted = new Map();
+  for (const { works } of each) for (const work of works || []) wanted.set(keyOf(work), (wanted.get(keyOf(work)) || 0) + 1);
+  const times = (work) => shown.get(keyOf(work)) || 0;
+  const better = (one, other) => times(one) - times(other) || wanted.get(keyOf(one)) - wanted.get(keyOf(other));
+  for (const { place, works } of each.toSorted((one, other) => (one.works || []).length - (other.works || []).length)) {
+    place.classList.remove("way-waiting");
+    if (!works || !works.length) {
+      // Not the shared "No picture", which is said of a work: this is of a topic.
+      fill(place, el("span", { class: "way-none", text: works ? "No picture found" : "Wikidata did not answer" }));
+      continue;
+    }
+    const chosen = works.reduce((best, work) => (better(work, best) < 0 ? work : best));
+    shown.set(keyOf(chosen), times(chosen) + 1);
+    fill(place, picture(chosen, { alt: "", sizes: "(max-width: 52rem) 45vw, 14rem" }));
   }
-  const key = (work) => work.artwork_id || work.qid;
-  // One work can be in four movements, and four tiles of it say nothing of any: the
-  // one shown least so far.
-  const times = (work) => used.get(key(work)) || 0;
-  const chosen = works.reduce((least, work) => (times(work) < times(least) ? work : least));
-  used.set(key(chosen), times(chosen) + 1);
-  fill(place, picture(chosen, { alt: "", sizes: "(max-width: 52rem) 45vw, 14rem" }));
 }

@@ -20,6 +20,7 @@ import { openPanel } from "../core/editing.js";
 import { keepControl, NOT_STARTED_WORDS } from "../core/keeping.js";
 import { calledOf, factsOf, label } from "../core/label.js";
 import { look } from "../core/looking.js";
+import { asShown } from "../core/met.js";
 import { moodLike } from "../core/moods.js";
 import { picture } from "../core/picture.js";
 import { isQid } from "../core/registry.js";
@@ -167,7 +168,7 @@ function ours() {
 }
 
 const MISSING = {
-  gone: ["That picture is not here", "Nothing in your library has this address. It was most likely removed."],
+  gone: ["That picture is not here", "Nothing in your collection has this address. It was most likely removed."],
   unknown: ["That picture is not here", "Wikidata has no work at this address."],
   unanswered: ["That picture cannot be shown just now", "It is not one of yours, and Wikidata, which knows it, did not answer."],
   empty: ["There is no picture to start from yet", "Bring one in, and it leads to others from here."],
@@ -227,14 +228,12 @@ function blank(work) {
 function stand(on, work, { arrived }) {
   const under = on.tiles.get(keyOf(work));
   on.centre = work;
-  const frame = picture(work, { eager: true, sizes: "(max-width: 52rem) 100vw, 55vw" });
+  // The copy its door showed stands in until the large one is here.
+  const frame = picture(work, { eager: true, sizes: "(max-width: 52rem) 100vw, 55vw", under });
   const image = frame.querySelector("img");
   const closely = el("button", { type: "button", class: "action quiet", text: "Look closely" });
   closely.addEventListener("click", () => look([work], 0, { trigger: closely }));
   if (image) {
-    // The copy its door showed stands in until the large one is here.
-    if (under) frame.style.backgroundImage = `url("${under}")`;
-    image.addEventListener("load", () => frame.style.removeProperty("background-image"));
     frame.classList.add("picture-opens");
     frame.addEventListener("click", () => closely.click());
   }
@@ -242,7 +241,7 @@ function stand(on, work, { arrived }) {
     heading: "h1",
     sentences: 1,
     kicker: "Pick any picture to go on from it.",
-    acts: [isHeld(work) ? hanging(work) : keepControl(work, { className: "action" }), image ? closely : null, more(work)],
+    acts: [isHeld(work) ? hanging(work) : keepControl(work, { className: "action" }), image ? closely : null, more(work, image)],
   });
   const name = told.querySelector("h1");
   name.tabIndex = -1;
@@ -259,8 +258,8 @@ function hanging(work) {
   return button;
 }
 
-function more(work) {
-  return link({ view: "work", id: keyOf(work) }, { class: "action quiet", text: "More about it", "aria-label": `More about ${work.title}` });
+function more(work, image) {
+  return link({ view: "work", id: keyOf(work), known: () => asShown(work, image) }, { class: "action quiet", text: "More about it", "aria-label": `More about ${work.title}` });
 }
 
 /* What Wikidata's own page of a work adds to what its door said: what of and how

@@ -5,7 +5,8 @@
  * there is none or it will not load. **The frame has the picture's shape before
  * the picture is here** (`--shape`, from the size the server says it is), so
  * nothing on the page moves when it lands; one whose size nobody has said takes
- * its shape as it loads.
+ * its shape as it loads, unless a page that drew it already has seen it (`work.shape`,
+ * `core/met.js`).
  *
  * `copiesOf(work)` is where each copy of a work's picture is, for this and for the
  * viewer (`core/looking.js`): the library's own, the one Commons holds of a work the
@@ -37,7 +38,7 @@ function pixelsOf(work) {
 /* Width over height, or null where nobody has said. */
 export function shapeOf(work) {
   const pixels = pixelsOf(work);
-  return pixels ? pixels.width / pixels.height : null;
+  return pixels ? pixels.width / pixels.height : work.shape || null;
 }
 
 /* Where each copy of a work's picture is: `{ large, full, srcset, src, pixels }`,
@@ -78,8 +79,9 @@ export function within(pixels, longest, edge = Math.max(pixels.width, pixels.hei
 
 /* `sizes` is how wide it will be drawn, as `<img sizes>` says it, so the browser
  * can choose a copy; `alt` its name, empty where words beside it in the same link
- * already say it; `eager` for the one picture a page opens on. */
-export function picture(work, { sizes = "(max-width: 52rem) 100vw, 60vw", alt = calledOf(work), eager = false } = {}) {
+ * already say it; `eager` for the one picture a page opens on; `under` the address of a
+ * smaller copy the browser has already, which stands in until this one is here. */
+export function picture(work, { sizes = "(max-width: 52rem) 100vw, 60vw", alt = calledOf(work), eager = false, under = null } = {}) {
   const frame = el("span", { class: "picture" });
   const copies = copiesOf(work);
   if (!copies) {
@@ -91,7 +93,7 @@ export function picture(work, { sizes = "(max-width: 52rem) 100vw, 60vw", alt = 
   if (shape) {
     takeShape(frame, shape);
     // Never drawn wider than it is: a small scan stays small and sharp.
-    frame.style.setProperty("--across", `${copies.pixels.width}px`);
+    if (copies.pixels) frame.style.setProperty("--across", `${copies.pixels.width}px`);
   }
   const image = el("img", {
     alt,
@@ -111,8 +113,19 @@ export function picture(work, { sizes = "(max-width: 52rem) 100vw, 60vw", alt = 
     frame.classList.add("picture-absent");
     fill(frame, el("span", { class: "no-picture", text: "The picture could not be loaded" }));
   });
-  fill(frame, image);
+  fill(frame, image, shape && under ? standingIn(under, image) : null);
   return frame;
+}
+
+/* The smaller copy, over the place of the larger until that can be drawn. An image of its
+ * own and not a background: the browser has an image it is already showing at once, and
+ * goes back to Commons for a background, telling it what page it is for. */
+function standingIn(src, image) {
+  const copy = el("img", { class: "picture-under", src, alt: "", "aria-hidden": true, referrerpolicy: "no-referrer" });
+  const done = () => copy.remove();
+  image.addEventListener("load", () => image.decode().then(done, done));
+  copy.addEventListener("error", done);
+  return copy;
 }
 
 function takeShape(frame, shape) {
