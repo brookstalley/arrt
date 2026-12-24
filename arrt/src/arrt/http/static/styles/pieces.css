@@ -209,7 +209,7 @@
   overflow-anchor: none;
 }
 
-.hang ul {
+.hang :is(ul, ol) {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -219,7 +219,7 @@
   list-style: none;
 }
 
-.hang-line ul {
+.hang-line :is(ul, ol) {
   gap: 3rem clamp(1.5rem, 4vw, 4rem);
 }
 
@@ -264,7 +264,8 @@
 
 .hang-title,
 .hang-byline,
-.hang-why {
+.hang-why,
+.hang-place {
   display: block;
   overflow-wrap: break-word;
 }
@@ -273,6 +274,18 @@
   margin-top: 0.7rem;
   font: italic 400 1.0625rem / 1.25 var(--font-label);
   color: var(--ink, var(--text-strong));
+}
+
+/* Its place in an order that means something, over its title. */
+.hang-place {
+  margin-top: 0.7rem;
+  font: 500 0.8125rem / 1.25 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.hang-place + .hang-title {
+  margin-top: 0.1rem;
 }
 
 .hang-link:hover .hang-title {
@@ -569,11 +582,11 @@ dialog.looking {
     margin-bottom: 0.9rem;
   }
 
-  .hang ul {
+  .hang :is(ul, ol) {
     gap: 1.5rem 1rem;
   }
 
-  .hang-line ul {
+  .hang-line :is(ul, ol) {
     gap: 2.2rem 1.5rem;
   }
 
