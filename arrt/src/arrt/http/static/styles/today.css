@@ -1,2 +1,184 @@
-/* Today: `screens/today.js`. Rules for this screen alone; what it shares is in
-   `pieces.css`. */
+/* Today: `screens/today.js`, and the band `core/part.js` draws for it. Rules for this
+ * screen alone; what it shares is in `pieces.css`. */
+
+/* -- why it is today's --------------------------------------------------------------- */
+
+.today-because {
+  display: block;
+  margin-top: 0.2rem;
+}
+
+/* A picture that is up in the house now is said louder than the date. */
+.today-on-wall {
+  font-size: 1.0625rem;
+  font-weight: 500;
+  color: var(--ink, var(--text-strong));
+}
+
+.today-on-wall a {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+/* -- what shares something ------------------------------------------------------------- */
+
+.today-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-left: auto;
+}
+
+.passage-head > .today-said {
+  flex-basis: 100%;
+}
+
+.today-said:empty {
+  display: none;
+}
+
+/* -- a part of one, and then the whole --------------------------------------------------- */
+
+.room.part {
+  position: relative;
+  padding: 0;
+}
+
+.part-stage {
+  position: relative;
+  height: min(68vh, 40rem);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.part-stage img {
+  position: absolute;
+  max-width: none;
+  transform-origin: 0 0;
+  transition: transform 1.4s cubic-bezier(0.5, 0, 0.15, 1);
+}
+
+.part[data-whole] .part-stage img {
+  box-shadow: var(--shadow-hung);
+}
+
+.part-card {
+  position: absolute;
+  left: var(--gutter);
+  bottom: var(--gutter);
+  width: min(21.6rem, 36vw);
+  box-sizing: border-box;
+  padding: 1.3rem 1.4rem 1.4rem;
+}
+
+.part-card .part-words > p {
+  margin: 0;
+  color: var(--text);
+}
+
+.part-card .label-acts {
+  margin-top: 1.1rem;
+}
+
+.part-card .label-title {
+  font-size: 1.5rem;
+}
+
+/* -- from the museums ------------------------------------------------------------------------ */
+
+/* The first row's height before the pictures are here. */
+.today-finds-place[data-waiting] {
+  min-height: 22rem;
+}
+
+/* -- a birthday: its name stands beside its pictures, not over them ---------------------------- */
+
+.today-anniversary {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(0, 2.6fr);
+  gap: clamp(1.5rem, 4vw, 4rem);
+  align-items: end;
+}
+
+.today-anniversary .passage-head {
+  margin-bottom: 4.4rem;
+}
+
+.today-anniversary .passage-head h2 {
+  max-width: 11ch;
+  font-size: clamp(2.2rem, 4.4vw, 3.8rem);
+  line-height: 1;
+}
+
+/* -- the end of the page ------------------------------------------------------------------------ */
+
+.today-waiting {
+  margin: clamp(3rem, 6vw, 5.5rem) 0 0;
+  color: var(--text-muted);
+}
+
+/* -- before there is anything --------------------------------------------------------------------- */
+
+.today-welcome {
+  display: grid;
+  align-items: center;
+  min-height: min(62vh, 40rem);
+}
+
+.today-welcome .empty {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+  color: var(--ink);
+  background: none;
+  border: 0;
+}
+
+.today-welcome .empty-lead {
+  max-width: 22ch;
+  margin: 0;
+  font: 400 clamp(2rem, 4.6vw, 4rem) / 1.08 var(--font-label);
+  letter-spacing: -0.018em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.today-welcome .empty .muted {
+  margin: 1.4rem 0 1.8rem;
+  font-size: var(--text-lg);
+  color: var(--ink-muted);
+}
+
+@media (max-width: 52rem) {
+  .today-acts {
+    margin-left: 0;
+  }
+
+  .part-stage {
+    height: min(58vh, 30rem);
+  }
+
+  /* No room beside the picture for a card, so it stands under it. */
+  .part-card {
+    position: static;
+    width: auto;
+    padding: 1.2rem var(--gutter) 1.6rem;
+  }
+
+  .today-anniversary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .today-anniversary .passage-head {
+    margin-bottom: 1.4rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .part-stage img {
+    transition: none;
+  }
+}
