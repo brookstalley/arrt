@@ -14,7 +14,7 @@ import { menuButton, toolbar } from "../core/toolbar.js";
 
 export async function viewArtists(generation) {
   const listing = await api("/api/artists");
-  const count = `${counted(listing.artists.length, "artist")} with works in the Library`;
+  const count = `${counted(listing.artists.length, "artist")} in your collection`;
   const shown = artistView();
   render(
     generation,

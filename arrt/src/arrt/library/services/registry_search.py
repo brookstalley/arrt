@@ -146,7 +146,7 @@ class RegistrySearchService:
             return RegistrySearch(
                 state=RegistrySearchState.NOT_CONFIGURED,
                 # The shared sentence, continued: what the curator is shown instead.
-                note=f"{NOT_CONFIGURED_NOTE.removesuffix('.')}, so only your library is searched.",
+                note=f"{NOT_CONFIGURED_NOTE.removesuffix('.')}, so only your collection is searched.",
             )
         try:
             artists, works = self._found(words, self._registry, prefix=prefix, wide=wide)

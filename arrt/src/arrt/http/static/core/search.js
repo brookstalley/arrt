@@ -76,7 +76,7 @@ function askAnswers() {
  * A server with no registry is said in the household's words here, whatever
  * the server's own sentence says: the setting it names is the operator's, on
  * Sources and Status, and not the dropdown's to read out. */
-const WIKIDATA_OFF = "Wikidata is not set up on this server, so only your library is searched.";
+const WIKIDATA_OFF = "Wikidata is not set up on this server, so only your collection is searched.";
 function unsaidOf(answer) {
   if (!answer) return null;
   return answer.state === "not_configured" ? WIKIDATA_OFF : answer.note || null;
@@ -302,7 +302,7 @@ function installSuggestions(field) {
           el("li", {
             role: "presentation",
             class: "search-suggestions-note",
-            text: "Your library could not be searched just now.",
+            text: "Your collection could not be searched just now.",
           }),
         ]
       : [];

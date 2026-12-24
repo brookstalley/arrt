@@ -215,13 +215,13 @@ function workPicture(kind, src) {
 }
 
 /* What the library holds of an artist, or of a work whose page this is, as one
- * mark with one wording wherever it appears: ● *In your library*, ◑ *Wanted*,
+ * mark with one wording wherever it appears: ● *In your collection*, ◑ *Wanted*,
  * ◐ *Not held · Image found*, or ○ *Not held*. Glyph, word and the badge's
  * colour, in that order, as every state mark here carries one
  * (`accessibility-spec.md`). A work in a list takes `workState`, which adds
  * its picture. */
 export function stateMark({ held = false, wanted = false, image = false } = {}) {
-  if (held) return stateBadge("badge-held", GLYPHS.good, "In your library");
+  if (held) return stateBadge("badge-held", GLYPHS.good, "In your collection");
   if (wanted) return stateBadge("badge-wanted", GLYPHS.wanted, "Wanted");
   if (image) return stateBadge("badge-image-found", GLYPHS.imageFound, "Not held · Image found");
   return stateBadge("badge-not-held", GLYPHS.none, "Not held");

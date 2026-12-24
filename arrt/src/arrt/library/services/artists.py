@@ -345,7 +345,7 @@ class ArtistService:
             log.warning("Could not ask Wikidata about %s: %s", qid, exc)
             return RegistryView(state=RegistryState.UNAVAILABLE, note=unavailable)
         wanted = self._wanted.wanted_qids()
-        # "Held" means in circulation, as *In your library* does, so an archived
+        # "Held" means in circulation, as *In your collection* does, so an archived
         # work is neither listed there nor marked here. Matched by QID, or by
         # title and this artist for a held work with none (`twins.py`).
         twins = Twins(self._store, self._awaiting)

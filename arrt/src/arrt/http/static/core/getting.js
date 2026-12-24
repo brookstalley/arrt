@@ -165,7 +165,7 @@ function defaultDestination() {
 /* Why the server left an item out, as a clause after "N works" or "1 work". The keys
  * are `SkipReason`'s values, held to it by the vocabulary test. */
 export const SKIP_WORDS = {
-  held: ["is already in your library", "are already in your library"],
+  held: ["is already in your collection", "are already in your collection"],
   being_got: ["is already being got", "are already being got"],
   in_review: ["is already waiting for review", "are already waiting for review"],
   not_found: ["is not a work Wikidata has", "are not works Wikidata has"],

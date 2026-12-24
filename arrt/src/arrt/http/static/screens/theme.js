@@ -223,7 +223,7 @@ async function oneTheme(themeId, generation) {
   // The address outlives the theme, and a selection hanging on a wall is not one
   // anybody can open.
   if (!detail || detail.theme.hidden) {
-    render(generation, ...notFound(null, "Nothing in the Library has this address. It was most likely deleted."));
+    render(generation, ...notFound(null, "Nothing here has this address. It was most likely deleted."));
     return;
   }
   setTitle(generation, detail.theme.name);
@@ -543,7 +543,7 @@ async function remove(control, theme) {
   const confirmed = await confirmAct({
     title: `Delete ${theme.name}?`,
     consequence: held
-      ? `The ${number(held)} ${held === 1 ? "work it holds stays" : "works it holds stay"} in the Library. Only the grouping goes, and it cannot be brought back.`
+      ? `The ${number(held)} ${held === 1 ? "work it holds stays" : "works it holds stay"} in your collection. Only the grouping goes, and it cannot be brought back.`
       : "It holds no works. The grouping cannot be brought back.",
     confirmLabel: "Delete",
   });

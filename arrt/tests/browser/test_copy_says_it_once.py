@@ -193,7 +193,7 @@ def test_a_run_is_broken_by_another_verdict_or_another_get(ui, service):
 @pytest.mark.parametrize(
     ("address", "said"),
     [
-        ("#theme/no-such-theme", "Nothing in the Library has this address."),
+        ("#theme/no-such-theme", "Nothing here has this address."),
         ("#collection?artist=Nobody%20At%20All", "the Library holds what has been acquired"),
     ],
     ids=["theme-not-found", "artist-with-nothing"],

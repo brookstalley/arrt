@@ -167,7 +167,7 @@ function ours() {
 }
 
 const MISSING = {
-  gone: ["That picture is not here", "Nothing in your library has this address. It was most likely removed."],
+  gone: ["That picture is not here", "Nothing in your collection has this address. It was most likely removed."],
   unknown: ["That picture is not here", "Wikidata has no work at this address."],
   unanswered: ["That picture cannot be shown just now", "It is not one of yours, and Wikidata, which knows it, did not answer."],
   empty: ["There is no picture to start from yet", "Bring one in, and it leads to others from here."],

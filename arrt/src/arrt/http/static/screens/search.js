@@ -385,7 +385,7 @@ function artworksLink(query, library) {
   if (!library.works.length) return null;
   const more = library.total > library.works.length;
   return el("p", { class: "muted" }, [
-    more ? `Your library has ${number(library.total)} matching works; the first ${number(library.works.length)} are here. ` : "",
+    more ? `Your collection has ${number(library.total)} matching works; the first ${number(library.works.length)} are here. ` : "",
     link({ view: "collection", params: { q: query } }, { class: "link", text: library.total > 1 ? `All ${number(library.total)} in Collection` : "Open in Collection" }),
   ]);
 }

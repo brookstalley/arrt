@@ -241,7 +241,7 @@ def test_each_card_is_a_poster_pictured_by_what_it_names(pictures_load, ask_mode
     expect(picture("topic")).to_have_attribute("src", f"{MENINAS_FILE}?width=330")
     # Nothing is said of what the library does not hold.
     expect(ui.page.locator(".ask-cards")).not_to_contain_text("Not held", use_inner_text=True)
-    expect(ui.page.locator(".ask-cards")).not_to_contain_text("In your library", use_inner_text=True)
+    expect(ui.page.locator(".ask-cards")).not_to_contain_text("In your collection", use_inner_text=True)
 
 
 def test_a_held_artist_is_pictured_as_library_artists_pictures_them(pictures_load, services, service, ready_work, ask_model):
@@ -263,11 +263,11 @@ def test_a_held_artist_is_pictured_as_library_artists_pictures_them(pictures_loa
 
     card = ui.page.locator(".ask-card[data-ask-card='artist']")
     expect(card.locator(".card-image img")).to_have_attribute("src", f"/api/works/{work.id}/thumbnail")
-    expect(card).to_contain_text("In your library", use_inner_text=True)
+    expect(card).to_contain_text("In your collection", use_inner_text=True)
 
 
 def test_a_held_work_is_pictured_by_its_thumbnail_marked_and_not_offered_for_get(pictures_load, services, service, ask_model):
-    """A work the agent read from the library: its own thumbnail, *In your library*, and no Get."""
+    """A work the agent read from the library: its own thumbnail, *In your collection*, and no Get."""
     ui = pictures_load
     work = service.add_artwork(title="The Hunters in the Snow")
     services.identity.set_work_identity(work.id, HUNTERS)
@@ -283,7 +283,7 @@ def test_a_held_work_is_pictured_by_its_thumbnail_marked_and_not_offered_for_get
 
     card = ui.page.locator(".ask-card[data-ask-card='work']")
     expect(card.locator(".card-image img")).to_have_attribute("src", f"/api/works/{work.id}/thumbnail")
-    expect(card).to_contain_text("In your library", use_inner_text=True)
+    expect(card).to_contain_text("In your collection", use_inner_text=True)
     expect(card.get_by_role("button", name="Get this work")).to_have_count(0)
 
 

@@ -279,7 +279,7 @@ def test_words_naming_one_artist_put_them_first(ui, matched):
     _answered(ui)
 
     top = ui.page.locator("section[aria-labelledby='results-top']")
-    expect(top.locator("p")).to_have_text("Salvador Dalí 1904–1989 ● In your library", use_inner_text=True)
+    expect(top.locator("p")).to_have_text("Salvador Dalí 1904–1989 ● In your collection", use_inner_text=True)
     top.locator("a").click()
     ui.page.wait_for_function("(id) => window.location.hash.startsWith(`#artist/${id}`)", arg=dali.id)
 
@@ -345,7 +345,7 @@ def test_more_library_matches_than_listed_are_all_one_click_away_in_artworks(ui,
 
     works = ui.page.locator("section[aria-labelledby='results-held-works']")
     works.locator("a:text-is('All 120 in Collection')").wait_for()
-    expect(works).to_contain_text("Your library has 120 matching works; the first 1 are here.", use_inner_text=True)
+    expect(works).to_contain_text("Your collection has 120 matching works; the first 1 are here.", use_inner_text=True)
     works.locator("a:text-is('All 120 in Collection')").click()
     ui.page.wait_for_function("() => window.location.hash === '#collection?q=dali'")
 
@@ -359,7 +359,7 @@ class TestWithNoRegistryConfigured:
         _results(ui, "dali")
         _answered(ui)
 
-        expect(_note(ui)).to_contain_text("only your library is searched", use_inner_text=True)
+        expect(_note(ui)).to_contain_text("only your collection is searched", use_inner_text=True)
         expect(_rows(ui, "held", "artists")).to_have_text(["Salvador Dalí 1904–1989"], use_inner_text=True)
 
 

@@ -589,7 +589,7 @@ def test_a_shared_address_of_a_work_that_is_theirs_by_now_opens_theirs(ui, world
 @pytest.mark.parametrize(
     ("address", "registry", "said"),
     [
-        ("gone", {}, "Nothing in your library has this address."),
+        ("gone", {}, "Nothing in your collection has this address."),
         ("Q404", {}, "Wikidata has no work at this address."),
         (
             "Q12",

@@ -721,7 +721,7 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
       card.held_artwork_id && !decided
         ? el("p", { class: "note already-held" }, [
             el("span", { class: "glyph", text: GLYPHS.good, "aria-hidden": true }),
-            el("span", { text: " Already in your library, by title and artist. Accepting it again acquires a second artwork." }),
+            el("span", { text: " Already in your collection, by title and artist. Accepting it again acquires a second artwork." }),
           ])
         : null,
       decided ? decidedLine(work) : controls,
@@ -747,7 +747,7 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
 function decidedLine(work) {
   const accepted = work.verdict === "accepted";
   return el("div", { class: "row decided" }, [
-    el("p", { class: "muted", text: accepted ? "Accepted. It is in your library." : "Rejected. It will not be proposed again." }),
+    el("p", { class: "muted", text: accepted ? "Accepted. It is in your collection." : "Rejected. It will not be proposed again." }),
     accepted && work.artwork_id
       ? link({ view: "work", id: work.artwork_id }, { class: "action quiet", text: "Open it in Collection", "aria-label": `Open ${work.title} in Collection` })
       : null,

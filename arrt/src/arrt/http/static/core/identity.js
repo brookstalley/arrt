@@ -144,7 +144,7 @@ async function describeWork(qid, artworkId) {
   const by = page.creators.length ? `, by ${listed(page.creators.map((c) => named(c.name, c.qid)))}` : "";
   const year = page.year ? ` (${page.year})` : "";
   const others = page.held_artwork_ids.filter((other) => other !== artworkId);
-  const duplicate = others.length ? " Another work in your library already has this item; both will show as one." : "";
+  const duplicate = others.length ? " Another work in your collection already has this item; both will show as one." : "";
   return { words: `${qid} is “${named(page.title, qid)}”${by}${year}.${duplicate}`, usable: true };
 }
 
@@ -153,7 +153,7 @@ async function describeArtist(qid, artistId) {
   if (page.state === "held") {
     return page.artist_id === artistId
       ? { words: `This artist already has ${qid}.`, usable: false }
-      : { words: `Another artist in your library already has ${qid}. Correct that one first.`, usable: false };
+      : { words: `Another artist in your collection already has ${qid}. Correct that one first.`, usable: false };
   }
   if (page.state === "not_configured") return unchecked(qid);
   if (page.state !== "known") return { words: page.note || "Wikidata could not be asked just now.", usable: false };

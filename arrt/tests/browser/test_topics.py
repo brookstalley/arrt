@@ -1,7 +1,7 @@
 """Discover › Topics and the Topic page, in a real browser against a real server.
 
 The index shows the topics the library's works are in, by kind, each by a picture with
-its count; a Topic page draws the topic and *In your library* at once and fills
+its count; a Topic page draws the topic and *In your collection* at once and fills
 *Representative works* and *Artists* after, each saying when Wikidata did not answer,
 as the Artist page's *Their work* does. It is shown as pictures, each work not held
 with Keep, or as a list (`?as=list`), every work with its state in a table, where a
@@ -65,7 +65,7 @@ WORKS = "section[aria-labelledby='representative-works']"
 #: works lives since every list shares one selection model.
 BAR = "#view .selection"
 ARTISTS = "section[aria-labelledby='topic-artists']"
-HELD = "section[aria-labelledby='in-your-library']"
+HELD = "section[aria-labelledby='in-your-collection']"
 LISTBOX = "#search-suggestions"
 
 
@@ -418,7 +418,7 @@ class TestTheTopicPage:
             )
         open_topic(ui)
 
-        expect(ui.page.locator(f"{HELD} h2")).to_have_text("In your library (2)", use_inner_text=True)
+        expect(ui.page.locator(f"{HELD} h2")).to_have_text("In your collection", use_inner_text=True)
         # The two as a set, since the order they are listed in is not the claim:
         # two cards, and each title is one of them.
         cards = ui.page.locator(f"{HELD} .card-title")
@@ -618,7 +618,7 @@ class TestTheTopicPage:
 
         expect(ui.page.locator(f"{ARTISTS} li")).to_have_text(
             [
-                "Pieter Bruegel the Elder 1525–1569 · 40 works with an image ● In your library",
+                "Pieter Bruegel the Elder 1525–1569 · 40 works with an image ● In your collection",
                 "Rembrandt 1606–1669 · 1 work with an image ○ Not held",
             ],
             use_inner_text=True,

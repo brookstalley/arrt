@@ -428,7 +428,7 @@ function posterPicture(item, target) {
  * under it, and what can be done with it (a work's Get, an artist's or topic's
  * two reactions). Held things are marked; nothing is said of what is not. */
 function card(item) {
-  const held = item.held ? el("p", { class: "card-meta" }, [el("span", { class: "glyph", text: GLYPHS.good, "aria-hidden": true }), " In your library"]) : null;
+  const held = item.held ? el("p", { class: "card-meta" }, [el("span", { class: "glyph", text: GLYPHS.good, "aria-hidden": true }), " In your collection"]) : null;
   if (item.kind === "work") {
     const work = { qid: item.qid, title: item.label, image: item.image, held_artwork_ids: item.held ? [item.held] : [] };
     const target = { view: "work", id: item.held || item.qid };

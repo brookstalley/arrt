@@ -264,7 +264,7 @@ function namesakeOffer(artist, qid) {
       class: "action",
       type: "button",
       text: "Link them to this item",
-      "aria-label": `Link the Library's ${artist.name} to ${qid}`,
+      "aria-label": `Link ${artist.name}, in your collection, to ${qid}`,
       onclick: (event) =>
         attempt(event.currentTarget, `link ${artist.name} to ${qid}`, () => storeIdentity("artist", artist.artist_id, qid), {
           then: () => redirect("artist", artist.artist_id),
