@@ -140,15 +140,15 @@ function offeredBy(item) {
 
 /* A picture to begin on, other than the one just left. */
 async function beginning(not) {
-  const finds = api("/api/today/finds").then(
-    (answer) => answer.finds,
-    // Nothing found today is one of theirs instead, not a page that failed.
-    () => [],
-  );
+  const finds = todaysFinds();
   const [offers, pool] = await Promise.all([Promise.race([finds, wait(FINDS_WAIT_MS).then(() => [])]), ours()]);
-  const start = startOn({ finds: offers, pool, not });
+  // With none of theirs to begin on, the finds are worth the whole wait.
+  const start = startOn({ finds: pool.length ? offers : await finds, pool, not });
   return start ? { work: start.work } : { missing: "empty" };
 }
+
+/* Today's finds, or none: nothing found today is one of theirs instead, not a page that failed. */
+const todaysFinds = () => api("/api/today/finds").then((answer) => answer.finds, () => []);
 
 /* Some of the household's own works, a different handful each visit. */
 function ours() {
@@ -329,6 +329,13 @@ async function leadOn(on, centre, generation) {
       return;
     }
     answer = await askBeyond();
+  }
+  if (!places.length) {
+    // An empty library, and nobody to say what this one leads to: the day's others are
+    // still pictures to go on to, each for the reason it was found.
+    places = null;
+    from.offers = await todaysFinds();
+    show(false);
   }
   if (!here()) return;
   const count = places.length;

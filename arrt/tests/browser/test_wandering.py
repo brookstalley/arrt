@@ -762,6 +762,25 @@ def test_todays_finds_are_somewhere_to_start(ui, world):
     here(ui, "Q12")
 
 
+def test_an_empty_library_waits_for_todays_finds_and_goes_on_among_them(ui, world):
+    """The first minute: nothing held, finds that take a while, and a Wikidata that does not answer."""
+    world.works = []
+    world.finds = [offered(f"Q{number}", f"Find {number}", because("chosen")) for number in range(21, 29)]
+    world.broken.add("beyond")
+    world.hold("finds")
+    ui.open("#discover")
+    ui.page.wait_for_timeout(
+        900
+    )  # sleep: proves an empty library waits past FINDS_WAIT_MS, which is what a library with pictures waits
+    expect(ui.view).not_to_contain_text("There is no picture to start from yet.")
+
+    world.let_go("finds")
+
+    expect(ui.page.locator(NAME)).to_have_text(re.compile(r"^Find 2\d$"))
+    expect(ui.page.locator(DOORS)).to_have_count(5)
+    expect(ui.page.locator("#view .door-reason").first).to_have_text("Chosen for today")
+
+
 def test_finds_that_do_not_come_hold_nothing_up(ui, world):
     world.hold("finds")
 

@@ -13,6 +13,7 @@ from arrt.library.forms import WorkForm
 from arrt.library.reasons import Reason, ReasonKind
 from arrt.library.registry import ItemId, RegistryPerson, RegistryText, RegistryUnavailable, TopicKind
 from arrt.library.services.finds import _BEGINNINGS, FINDS_TASK, SHOWN, Gathering, start_finds
+from arrt.library.services.first_edition import FIRST_EDITION
 from arrt.library.services.offers import NoOffers, OffersState
 from arrt.periodic import Outcome
 from arrt.persistence.discovery_records import InitiatedBy, Verdict
@@ -312,7 +313,52 @@ class TestSomewhereToBegin:
             ]
         return registry
 
-    def test_a_library_with_nothing_in_it_is_offered_pictures_from_several_movements(self, services):
+    def test_the_first_page_has_pictures_before_any_pass_and_with_wikidata_silent(self, services, registry):
+        """The first minute: nothing gathered, and a registry that will never answer."""
+        registry.failing = True
+
+        view = services.finds.today()
+
+        assert (view.state, view.reason, len(view.offers)) == (OffersState.READY, None, SHOWN)
+        assert reasons(view) == {Reason(ReasonKind.CHOSEN)}
+        assert set(qids(view)) <= {work.qid for work in FIRST_EDITION}
+        # And the pass that comes after does not swap the page under the reader.
+        services.finds.gather()
+        assert qids(services.finds.today()) == qids(view)
+
+    def test_the_three_first_days_deal_every_picture_the_server_carries(self, services, registry, shared_clock):
+        seen: list[str] = []
+        for _ in range(3):
+            services.finds.gather()
+            seen.extend(qids(services.finds.today()))
+            shared_clock.advance(A_DAY)
+
+        assert sorted(seen) == sorted(work.qid for work in FIRST_EDITION)
+        # The registry is asked first by the third pass, which gathers the fourth day too.
+        assert len([asked for asked, _ in registry.topic_sections_asked if asked == "works"]) == 4
+
+    def test_one_turned_down_is_replaced_on_the_first_page_too(self, services, registry, discovery_store, run):
+        registry.failing = True
+        first = services.finds.today().offers[0].work
+        a_proposal(discovery_store, run, first.title, first.artist, qid=first.qid, verdict=Verdict.REJECTED)
+
+        now = qids(services.finds.today())
+
+        assert first.qid not in now
+        assert len(now) == SHOWN
+
+    def test_with_wikidata_silent_for_good_there_are_still_pictures_every_day(self, services, registry, shared_clock):
+        registry.failing = True
+        for _ in range(5):
+            services.finds.gather()
+            assert len(services.finds.today().offers) == SHOWN
+            shared_clock.advance(A_DAY)
+
+    def test_a_library_with_nothing_in_it_is_offered_pictures_from_several_movements(self, services, shared_clock):
+        # The three days the server's own pictures fill, and then the registry's.
+        for _ in range(3):
+            services.finds.gather()
+            shared_clock.advance(A_DAY)
         done = services.finds.gather()
 
         view = services.finds.today()
