@@ -265,7 +265,8 @@ field asks for it as a change to the package.
     its token names a Player (§ Transport). The answer is still `413` whatever
     the token.
   - `contract/vectors/label-corpus.json`: the `anonymous` record's title is
-    "Untitled", the title a server sends for an untitled work, and two records
+    "Untitled", a title the catalogue can hold and one Arrt never makes up (§
+    The manifest's label), and two records
     join it: `wright-panels` (the longest title and the longest stored dimensions
     the 2024 index holds, as sent) and `multi-line` (a line break inside its
     commentary). A `_verbatim` map names the records that are, field by field,

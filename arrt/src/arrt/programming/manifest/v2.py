@@ -10,7 +10,7 @@ keeps a second copy that could drift from what the Players were sent.
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -151,12 +151,17 @@ class Published:
         """The slot covering `now`, if one does (a gap, or a horizon run out, has none)."""
         return next((slot for slot in self.slots if slot.covers(now)), None)
 
-    def after(self, now: datetime) -> str | None:
-        """The work the slot after the one on the wall now names, or None if there is none."""
-        for here, following in zip(self.slots, self.slots[1:], strict=False):
-            if here.covers(now):
-                return following.work_id
-        return None
+    def after(self, now: datetime, going: Collection[str]) -> str | None:
+        """The work after the wall's place (`schedule.standing`), or None if no slot follows it.
+
+        After the one on the wall now or, while it is dark, after the one it opens
+        on. Only a work in `going` is gone on to, or opens a dark wall: a feed can
+        still name a work taken out of its theme while the theme hung nowhere.
+        """
+        coming = [slot.work_id for slot in self.slots if slot.start > now and slot.work_id in going]
+        if self.on_the_wall(now) is None:
+            coming = coming[1:]
+        return coming[0] if coming else None
 
 
 def _scene_read(scene: object) -> SceneEntry | None:

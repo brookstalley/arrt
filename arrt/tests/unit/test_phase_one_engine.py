@@ -504,6 +504,17 @@ def test_a_blank_run_that_finished_normally_is_not_called_a_runaway():
     assert "'stop'" in str(raised.value)
 
 
+@pytest.mark.parametrize("tail", ["\n" * 300, "\n\r" * 3000], ids=["newlines", "the-recorded-run"])
+def test_a_complete_list_with_blank_space_after_it_is_read(tail):
+    """The model wrote the whole list and then ran on into blank space: it is a paid-for answer, and it parses."""
+    works = [{"title": "Impression, Sunrise", "artist": "Claude Monet", "rationale": "It names the movement."}]
+    answer = json.dumps({"strategy": "s", "works": works}) + tail
+
+    found = engine_over(cut_off(answer)).enumerate_works(asked())
+
+    assert [(work.title, work.artist) for work in found.works] == [("Impression, Sunrise", "Claude Monet")]
+
+
 def test_an_answer_of_nothing_but_blank_space_cut_off_is_a_runaway():
     """Empty once stripped, so it reaches the empty-answer path; a reservation spent on blank space is a runaway there too."""
     said = failure_for("\n\r" * 3000)

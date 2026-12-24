@@ -532,10 +532,8 @@ class Themes:
                     f"Artwork {artwork_id!r} is not in {theme.name!r}, which is what hangs on {wall.name!r}, "
                     "so there is nothing to take it out of."
                 )
-            self._take_out(theme.id, artwork_id)
+            walls = self._take_out(theme.id, [artwork_id])
             theme = self._lookups.get_theme(theme.id)
-            walls = self.walls_hanging(theme.id)
-            self._feeds.withdraw(artwork_id, [hung.id for hung in walls], cause="leaving its theme")
         self._record_left(theme, [artwork_id], walls)
         return theme
 
@@ -752,11 +750,8 @@ class Themes:
             for artwork_id in dict.fromkeys(artwork_ids):
                 if self._store.get_membership(theme_id, artwork_id) is None:
                     continue
-                self._take_out(theme_id, artwork_id)
                 removed.append(artwork_id)
-            walls = self.walls_hanging(theme_id)
-            for wall in walls:
-                self._feeds.withdraw_v2(wall.id, set(removed), cause="leaving its theme")
+            walls = self._take_out(theme_id, removed)
         self._record_left(theme, removed, walls)
         return removed
 
@@ -852,9 +847,7 @@ class Themes:
                 raise ServiceError(f"Artwork {artwork_id!r} is not in theme {theme_id!r}.")
             # A membership names a theme the store holds, so this finds it.
             theme = self._lookups.get_theme(theme_id)
-            self._take_out(theme_id, artwork_id)
-            walls = self.walls_hanging(theme_id)
-            self._feeds.withdraw(artwork_id, [wall.id for wall in walls], cause="leaving its theme")
+            walls = self._take_out(theme_id, [artwork_id])
         self._record_left(theme, [artwork_id], walls)
 
     def update_theme(
@@ -961,16 +954,6 @@ class Themes:
         answer = self._library.playable([work_id])[work_id]
         return not isinstance(answer, PlayableWork) and answer.reason is UnplayableReason.ARCHIVED
 
-    def _take_out(self, theme_id: str, artwork_id: str) -> None:
-        """Remove one membership, and the theme's cover with it when that work was the cover.
-
-        Every removal goes through here. Called inside the caller's transaction.
-        """
-        store_write(self._store.remove_membership, theme_id, artwork_id)
-        theme = self._store.get_theme(theme_id)
-        if theme is not None and theme.cover_work_id == artwork_id:
-            store_write(self._store.update_theme, replace(theme, cover_work_id=None))
-
     def retire_selection(self, replaced: ThemeAssignment | None) -> None:
         """Delete the selection a wall stopped hanging, if no other wall still hangs it.
 
@@ -989,6 +972,23 @@ class Themes:
         for membership in self._store.list_memberships(theme.id):
             store_write(self._store.remove_membership, theme.id, membership.artwork_id)
         store_write(self._store.remove_theme, theme.id)
+
+    def _take_out(self, theme_id: str, artwork_ids: Sequence[str]) -> Sequence[Wall]:
+        """Take these works out of the theme and off the walls hanging it, and return those walls.
+
+        Its cover goes too when it was one of them. Every removal goes through
+        here, inside the caller's act.
+        """
+        for artwork_id in artwork_ids:
+            store_write(self._store.remove_membership, theme_id, artwork_id)
+        theme = self._store.get_theme(theme_id)
+        if theme is not None and theme.cover_work_id in artwork_ids:
+            store_write(self._store.update_theme, replace(theme, cover_work_id=None))
+        walls = self.walls_hanging(theme_id)
+        for wall in walls:
+            self._feeds.withdraw_v2(wall.id, set(artwork_ids), cause="leaving its theme")
+        self._feeds.left_theme(theme_id, artwork_ids)
+        return walls
 
     def _record_left(self, theme: Theme, artwork_ids: Sequence[str], walls: Sequence[Wall]) -> None:
         """Tell each wall's history that these works left the theme it hangs, once the removal has committed.

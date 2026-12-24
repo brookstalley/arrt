@@ -1353,7 +1353,7 @@ class DiscoveryService:
         **A work the curator asked to keep is accepted here, in the same
         transaction**, when the scan chosen is one to be sure of
         (`_not_kept_because`), so no crash can fall between a work being found
-        and being kept. Otherwise it waits in To review saying why. It waits too
+        and being kept. Otherwise it waits in New arrivals saying why. It waits too
         where the curator has turned a scan of it down: they are choosing by eye,
         and the next scan is theirs to see.
         """

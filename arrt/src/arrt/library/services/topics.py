@@ -500,7 +500,7 @@ class TopicService:
         """Topics the registry finds for a typed name: periods, movements, media, and subjects something depicts.
 
         Kept for a week by what was typed, ignoring case, as the registry's own
-        search is: the top bar asks this beside that search on every word, and
+        search is: the masthead asks this beside that search on every word, and
         Wikidata has refused a run of questions before (`wikidata-findings.md`).
         """
         wanted = text.strip()

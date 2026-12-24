@@ -1,0 +1,52 @@
+---
+schema: 1
+type: feature
+scope: art-first
+date: 2026-12-24
+title: Art first, the app rebuilt around looking at pictures
+closes: []
+---
+The owner's request of 2026-12-23: make the app awesome for people who love art, in discovery, collection and
+presentation. `experience-vision.md` says what that means as ten needs and nine rules, and `build-plan-art-first.md`
+is the plan. What each screen does is in `information-architecture.md`.
+
+- **Four places and a back room.** Today, Discover, Collection and Walls run across the top, on a phone along the
+  bottom. Everything that keeps the machinery running is behind *Manage*, laid out as before.
+- **The work sets the room.** A page that opens on a picture takes its colour from that picture's own mat, held or
+  not. A picture is never cropped, and stands at its own shape everywhere.
+- **Today** opens on one picture a day, says why it was chosen, and offers ways on from it, what came lately and what
+  has not been seen for a while. A library with nothing in it is offered well-known works to begin with.
+- **Look closely** fills the screen with the largest copy held and zooms into it, by mouse, touch or keyboard.
+- **Discover** wanders: pick any picture and go on from it, each step with its reason. Topics are pictures. Ask keeps
+  its page.
+- **Collection** shows the works hung, at true scale beside a person, by year, by colour, or as a list. *Narrow*
+  replaces the filter rail.
+- **A work's page** has its wall label, its size beside a person, a private note, its life in the house, what it is
+  like among the works held, and where it leads elsewhere.
+- **A theme is a show**: a title and words on its own wall, a cover, an order set by dragging or by keys, and *Walk
+  through*. The page offers *Hang on…*.
+- **New arrivals** (*To review* until now) shows each arrival as a picture to look at, with its scans side by side.
+- **Walls** draws each wall as it hangs, lit or dark, in its frame and mat. Hanging is one press, and one press puts
+  back what was there.
+- **Keep** is one act. A work kept from any page is fetched, and is accepted by itself when its scan is confirmed and
+  large enough; a doubtful one waits in New arrivals and says why.
+- **Facts come with the work.** A work Arrt fetches by itself is filled from the museum's record, then Wikidata, and its
+  few words from the museum, then Wikipedia, each with its source. Only empty fields are filled, and a corrected match
+  takes its unedited facts with it.
+
+## Consumer note
+
+- **Settings:** none is new, renamed or removed. `WIKIDATA_USER_AGENT` now also covers Wikipedia, which is asked for
+  the opening paragraph of a kept work no museum describes.
+- **Network and cost:** no page and no act added here calls a paid model. Preparing a kept work makes the model calls
+  it already made.
+- **Addresses:** every old page address still opens. `#collection` is Works; `density=table` opens the list.
+- **Catalogue:** new nullable columns for a work's note, the source of its description, a theme's cover and what a Get
+  asked to keep, and a table recording which works' facts were looked up. Added to an existing file at startup; no
+  migration and no schema generation change; an older release ignores them.
+- **API and MCP:** new reads `GET /api/today`, `/api/today/finds`, `/api/works/{id}/related`, `/life`, `/beyond` and
+  `/picture`, and `/api/registry/works/{qid}/beyond` and `/mat`; new write `PUT /api/works/{id}/note`, which answers
+  409 when the note changed since it was read. New tool `art_wander`, with a new `keep` on `art_discovery(action='get')`
+  and `cover_work_id` on `art_theme`. The note is on no tool: only the work's page shows it.
+- **Player contract:** unchanged. No Player needs an update.
+- **Sizes** follow the *label units* setting on every page, so a page that said centimetres may now say inches.

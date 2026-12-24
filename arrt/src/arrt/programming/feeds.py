@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from arrt import atomic
 from arrt.library.facade import LibraryFacade, PlayableWork, Unplayable
-from arrt.persistence.records import Scene, ScenePin, SceneStatus, Wall
+from arrt.persistence.records import AskedWork, Scene, ScenePin, SceneStatus, Wall
 from arrt.programming import shape
 from arrt.programming.lookups import Clock, Lookups, machine_now
 from arrt.programming.manifest.builder import Exclusion, KeptOff, ManifestBuild, write_atomically
@@ -44,13 +44,15 @@ from arrt.programming.schedule import (
     Schedule,
     Start,
     StartFresh,
+    again,
+    leaves_dark,
     run_household_pass,
 )
 from arrt.programming.schedule import build as build_schedule
 from arrt.programming.settings import DisplaySettings
 from arrt.programming.store import ProgrammingStore
 from arrt.services.errors import ServiceError
-from arrt.services.store import ActState
+from arrt.services.store import ActState, store_write
 
 #: Named for the module the feed's lines were said from before it had a module
 #: of its own, and kept: a logger's name is what a reader of the journal filters
@@ -83,12 +85,15 @@ class _Plan:
     wall_id: str
     playlist: tuple[str, str]
     #: The theme's order; any other work in `works` may only finish the slot it
-    #: is in now, or be the one a `StartFresh` names.
+    #: is in now, or be `asked`.
     order: Sequence[str]
     works: Mapping[str, Mapping[str, Any]]
     slot_seconds: int
     shuffle: bool
     start: Start
+    #: The work outside the cycle somebody asked for by name, which a republish in
+    #: the dark may still open the wall on (`FeedPublisher._asked_for`), or None.
+    asked: str | None = None
 
     @property
     def cycle(self) -> list[str]:
@@ -105,10 +110,8 @@ class _Rebuilt:
     wall is left scheduled round a first slot that was never published.
     """
 
-    wall_id: str
-    playlist: tuple[str, str]
+    plan: _Plan
     schedule: Schedule
-    works: Mapping[str, Mapping[str, Any]]
 
 
 @dataclass(slots=True)
@@ -584,6 +587,10 @@ class FeedPublisher:
         searched for here: a feed names only what its horizon schedules, so a
         member it does not name may simply not be due, and the next roll, which
         builds the hung theme, carries it (`roll_v2`).
+
+        With none named, a wall whose published nights are not its dark hours
+        as they are read now, in its slots or in its scene, is republished too
+        (`_follow_time_zone`).
         """
         named = None if work_ids is None else set(work_ids)
         # Whether this is its own act or a step of a person's: what a feed
@@ -646,6 +653,8 @@ class FeedPublisher:
                             ", ".join(back),
                             cause,
                         )
+            if named is None:
+                republished += self._follow_time_zone(own=own, cause=cause)
 
         result = Reconciliation(
             asked=len(asked),
@@ -656,6 +665,63 @@ class FeedPublisher:
         if work_ids is None:
             _say_reconciled(result, {wall.id: wall.name for wall in walls}, cause=cause)
         return result
+
+    def follow_time_zone(self) -> None:
+        """Republish each wall whose published nights are not its dark hours as the household's time zone reads them now.
+
+        For the setting changing: a wall's hours are local, so its nights move
+        with the zone, in its slots and in its scene, and Walls states the zone
+        in force now.
+        """
+        with self.publishing():
+            self._follow_time_zone(own=True, cause="the time zone changing")
+
+    def _follow_time_zone(self, *, own: bool, cause: str) -> list[str]:
+        """`follow_time_zone`'s walls, and a whole reconcile's, which is what notices a zone set in the environment.
+
+        Judged on each feed's own gaps, and on the stretch it gives its scene,
+        against a fresh reading of the hours, never on what the zone was before,
+        so it holds whatever changed them and rewrites nothing that agrees. The
+        scene is judged apart from the slots: a wall may show one with no slot to
+        come, and its stretch is cut by the same hours.
+        """
+        followed: list[str] = []
+        for wall in self._store.list_walls():
+            # Read as its turn comes: an earlier wall's republish may have rebuilt it.
+            feed = self.published(wall.id)
+            if feed is None or wall.dark_from is None:
+                continue
+            placed = leaves_dark(feed.slots, self._now(), self.dark_hours(wall))
+            if placed and self._scene_as_now(wall.id, feed):
+                continue
+            with self._passed_over_if_too_large(own=own):
+                # With its nights where they should be, the scene alone is
+                # published afresh and no slot moves.
+                if placed:
+                    self.patch_v2_works(wall.id, feed, {})
+                else:
+                    self.republish(wall.id, feed)
+                followed.append(wall.id)
+                zone = self.time_zone()
+                log.info(
+                    "Wall %r: republished with its dark hours %s (after %s).",
+                    wall.name,
+                    "not applied, no time zone being set" if zone is None else f"in {zone.key} time",
+                    cause,
+                )
+        return followed
+
+    def _scene_as_now(self, wall_id: str, feed: Published) -> bool:
+        """Whether the scene a feed still has to show, if any, is the one it would be published with now.
+
+        One the feed shows no more is none, so a scene that has ended is not
+        published again only to take it off. One whose work the Library or the
+        curator refuses is none either way.
+        """
+        shown = feed.scene
+        if shown is not None and shown.until is not None and shown.until <= self._now():
+            shown = None
+        return shown == self._control(wall_id)[0].scene
 
     @contextmanager
     def _passed_over_if_too_large(self, *, own: bool) -> Iterator[None]:
@@ -757,7 +823,8 @@ class FeedPublisher:
         if previous is not None and previous.playlist_id == build.theme.id:
             start = Keep()
             # A work on the wall now that the theme does not hold (shown from
-            # outside it, or just taken out of it) finishes its slot. A member is
+            # outside it, or taken out of it) finishes its slot, and one asked
+            # for by name while the wall is dark still opens it. A member is
             # never a guest: one the Library now refuses, or one that lost its
             # master, would otherwise finish its slot on a superseded entry.
             members = {work.work_id for work in build.entries} | {exclusion.work_id for exclusion in build.exclusions}
@@ -770,12 +837,17 @@ class FeedPublisher:
             slot_seconds=build.rotation_interval_seconds,
             shuffle=build.shuffle,
             start=start,
+            asked=self._asked_for(build.wall.id, guests),
         )
 
     def restart(self, wall_id: str, *, pinned: PlayableWork | None) -> str:
         """Republish the wall's feed starting now, and return the work it starts with.
 
-        With the pinned work, or with the one after the work on the wall now.
+        With the pinned work, or with the one after the work on the wall now. On a
+        dark wall that work goes up when it is lit again, and the one after is
+        after the work it would have opened on (`schedule`, A wall's place in its
+        cycle). The one after is a member of the feed's theme, or a work asked for
+        by name before: never one the feed only still carries (`_going`).
         Refused by name when there is nothing to restart, or the work has nothing
         the feed could send: answering "done" while the wall goes on as it was is
         the silence this product exists to avoid.
@@ -787,24 +859,41 @@ class FeedPublisher:
                 f"Nothing has been hung on {wall.name!r} yet, so there is nothing to move on. Hang a theme there first."
             )
         if pinned is None and not previous.works:
-            raise ServiceError(
-                f"Nothing hanging on {wall.name!r} can be shown yet, so there is nothing to move on to. "
-                "Walls lists each of its works that is not on the wall, with why."
-            )
+            raise self._nothing_to_move_on_to(wall)
         works = dict(previous.works)
         if pinned is not None:
             works[pinned.work_id] = work_document(pinned)
-        # The work after the one on the wall at the act's instant, which is the
+            # So a republish later in the night knows it may still open the wall.
+            store_write(self._store.set_asked_work, AskedWork(wall_id, pinned.work_id))
+        # The work after the wall's place at the act's instant, which is the
         # instant the schedule below starts from (`_now`).
-        first = pinned.work_id if pinned is not None else previous.after(self._now())
+        first = pinned.work_id if pinned is not None else previous.after(self._now(), self._going(wall_id, previous))
         schedule = self._rebuild_v2(wall_id, previous, works=works, start=StartFresh(first))
+        if not schedule.slots:
+            # The feed still carries a work and its theme's cycle holds none: a guest
+            # up alone, or works that left the theme after it was taken down.
+            # Refusing ends the act, so the wall's feed stands.
+            raise self._nothing_to_move_on_to(wall)
         return schedule.slots[0].work_id
+
+    def _nothing_to_move_on_to(self, wall: Wall) -> ServiceError:
+        """The refusal of a step with no work to go to: what would help depends on whether a theme hangs there."""
+        if self._store.get_assignment(wall.id) is None:
+            return ServiceError(
+                f"No theme is hanging on {wall.name!r}, and the last one there has no work left to show, "
+                "so there is nothing to move on to. Hang a theme there first."
+            )
+        return ServiceError(
+            f"Nothing hanging on {wall.name!r} can be shown yet, so there is nothing to move on to. "
+            "Walls lists each of its works that is not on the wall, with why."
+        )
 
     def withdraw_v2(self, wall_id: str, refused: set[str], *, cause: str) -> bool:
         """Take these works off the wall's feed, adding none. True if the feed carried any of them.
 
         The slot on the wall now is kept unless it shows one of them, and then the
-        wall starts fresh: `Keep` keeps only a work the rebuild still carries.
+        wall goes on at once to the next work its schedule named that is still
+        there: `Keep` keeps only a work the rebuild still carries.
         """
         previous = self.published(wall_id)
         if previous is None or not refused & set(previous.carried):
@@ -904,15 +993,50 @@ class FeedPublisher:
     def _plan_of_feed(self, wall_id: str, previous: Published, *, works: Mapping[str, Mapping[str, Any]], start: Start) -> _Plan:
         """What the wall's feed is built from when it is rebuilt from what it carries (`_rebuild_v2`)."""
         slot_seconds, shuffle = self.pace(self._lookups.get_wall(wall_id))
+        order = self._v2_order(previous.playlist_id, works)
         return _Plan(
             wall_id,
             playlist=(previous.playlist_id, previous.playlist_name),
-            order=self._v2_order(previous.playlist_id, works),
+            order=order,
             works=works,
             slot_seconds=slot_seconds,
             shuffle=shuffle,
             start=start,
+            asked=self._asked_for(wall_id, set(works) - set(order)),
         )
+
+    def _asked_for(self, wall_id: str, guests: Collection[str]) -> str | None:
+        """The one of these works from outside the wall's cycle that somebody asked for by name, or None.
+
+        Read from its own record (`AskedWork`): the feed says a dark wall opens on
+        a work and not why, and one taken out of the theme while the theme hung
+        nowhere is in the feed the same way. A member is never asked about: it
+        opens the wall when it is due, and not each night because it was asked
+        for once. Whether the work is still to come, `schedule` reads from its slots.
+        """
+        asked = self._store.get_asked_work(wall_id)
+        return asked.work_id if asked is not None and asked.work_id in guests else None
+
+    def _going(self, wall_id: str, feed: Published) -> set[str]:
+        """The works the wall may go on to from what its feed carries: its cycle, and one asked for by name."""
+        cycle = set(self._v2_order(feed.playlist_id, feed.works))
+        asked = self._asked_for(wall_id, set(feed.works) - cycle)
+        return cycle if asked is None else {*cycle, asked}
+
+    def left_theme(self, theme_id: str, work_ids: Collection[str]) -> None:
+        """These works were taken out of the theme, so none counts as asked for on a wall whose feed is of it.
+
+        A wall hanging the theme has just lost them; one the theme was taken
+        down from goes on with the feed it has (`Themes.clear_wall`), and would
+        otherwise open on one asked for before it was taken out.
+        """
+        for wall in self._store.list_walls():
+            asked = self._store.get_asked_work(wall.id)
+            if asked is None or asked.work_id not in work_ids:
+                continue
+            feed = self.published(wall.id)
+            if feed is not None and feed.playlist_id == theme_id:
+                store_write(self._store.remove_asked_work, wall.id)
 
     def _v2_order(self, playlist_id: str, works: Mapping[str, Any]) -> list[str]:
         """The cycle: the theme's members the feed carries, in its order.
@@ -967,20 +1091,19 @@ class FeedPublisher:
         #: neighbour's published slot starts, which this wall lines up with.
         outside: list[datetime] = []
 
-        def scheduled(view: PassView, start: Start, also: Collection[str]) -> Schedule:
+        def scheduled(view: PassView, start: Start) -> Schedule:
             discounted.clear()
             discounted.update(view.movable)
-            schedule = self._schedule(plan, view, start, also)
+            schedule = self._schedule(plan, view, start)
             if not outside or view.align_to:
                 return schedule
             # Lined up with the neighbour left out of the pass, as with one
             # refused before this wall (`run_household_pass`): built again
-            # keeping its first slot, which runs on to that wall's next boundary,
+            # with its first slot run on to that wall's next boundary,
             # so a slot here does not span two of its slots and meet both of
             # two works the walls share.
-            first = schedule.slots[0]
-            again = PassView({**view.published, wall_id: (first,)}, view.movable, tuple(outside))
-            return self._schedule(plan, again, Keep(), {*also, first.work_id})
+            start, own = again(start, schedule, view.published.get(wall_id, ()))
+            return self._schedule(plan, PassView({**view.published, wall_id: own}, view.movable, tuple(outside)), start)
 
         household = self._household(wall_id, plan.works, plan.cycle)
         while True:
@@ -1004,7 +1127,9 @@ class FeedPublisher:
             for neighbour in household.rebuilt_in(built):
                 rebuilt = household.rebuilt[neighbour]
                 try:
-                    self._publish_feed(neighbour, playlist=rebuilt.playlist, schedule=rebuilt.schedule, works=rebuilt.works)
+                    self._publish_feed(
+                        neighbour, playlist=rebuilt.plan.playlist, schedule=rebuilt.schedule, works=rebuilt.plan.works
+                    )
                 except ServiceError as error:
                     household.refused[neighbour] = error
                     refused_at_staging = True
@@ -1016,12 +1141,11 @@ class FeedPublisher:
         self._say_pass(household, wall_id, schedule)
         return schedule
 
-    def _schedule(self, plan: _Plan, view: PassView, start: Start, also: Collection[str]) -> Schedule:
+    def _schedule(self, plan: _Plan, view: PassView, start: Start) -> Schedule:
         """One wall's schedule, from its plan, against one view of a household pass: the one builder of every feed's slots.
 
         From the act's one instant (`_now`), so every wall of one pass is
-        scheduled for one moment. `also` names works a kept slot may hold
-        beside the plan's own.
+        scheduled for one moment.
         """
         now = self._now()
         cycle = plan.cycle
@@ -1034,7 +1158,8 @@ class FeedPublisher:
             start=start,
             published=view.published,
             seed=f"{plan.wall_id}:{now.isoformat()}",
-            also_showable={*plan.works, *also} - set(cycle),
+            also_showable=set(plan.works) - set(cycle),
+            asked_for=plan.asked,
             movable=view.movable,
             align_to=view.align_to,
             dark=self.dark_hours(self._lookups.get_wall(plan.wall_id)),
@@ -1117,7 +1242,7 @@ class FeedPublisher:
         )
 
     def _rebuild_beside(self, wall_id: str, view: PassView) -> _Rebuilt | None:
-        """Rebuild a wall's slots to come in a household pass, keeping the work on it now, unwritten.
+        """Rebuild a wall's slots to come in a household pass, keeping the work on it now or its place, unwritten.
 
         As its roll would (`republish`), against the pass's view, with one
         difference: a feed not of the hung theme is rebuilt from what it
@@ -1130,7 +1255,7 @@ class FeedPublisher:
         _, plan = self._republishing(wall_id, feed, beside=True)
         if plan is None:
             return None
-        return _Rebuilt(wall_id, plan.playlist, self._schedule(plan, view, plan.start, ()), plan.works)
+        return _Rebuilt(plan, self._schedule(plan, view, plan.start))
 
     def republish(self, wall_id: str, feed: Published | None) -> ManifestBuild | None:
         """Republish a wall keeping the work on it now: from its hung theme, else from what its feed carries.
@@ -1342,10 +1467,22 @@ class FeedPublisher:
         it cannot carry is one the Player refuses whole. The wall then shows its
         schedule, which is what it would show with no scene.
         """
+        control, dropped = self._control(wall_id)
+        if dropped:
+            log.warning(
+                "Wall %r: its scene names works it can no longer show (%s); the wall shows its schedule in their place.",
+                self._lookups.get_wall(wall_id).name,
+                ", ".join(dropped),
+                extra={"event": "scene.work_dropped", "wall_id": wall_id, "work_ids": dropped},
+            )
+        return control
+
+    def _control(self, wall_id: str) -> tuple[_Control, list[str]]:
+        """`_control_layer`'s answer unsaid, and the works its scene or staging names that the wall can no longer show."""
         now = self._now()
         pinned, staged = self._control_pins(wall_id, now)
         if pinned is None and not staged:
-            return _Control(scene=None, staging=(), works={})
+            return _Control(scene=None, staging=(), works={}), []
         wanted = sorted(set(staged) | ({pinned[1].work_id} if pinned else set()))
         answers = self._library.playable(wanted)
         kept_off = self._lookups.kept_off()
@@ -1354,14 +1491,6 @@ class FeedPublisher:
             for work_id, answer in answers.items()
             if isinstance(answer, PlayableWork) and work_id not in kept_off
         }
-        dropped = sorted(set(wanted) - set(works))
-        if dropped:
-            log.warning(
-                "Wall %r: its scene names works it can no longer show (%s); the wall shows its schedule in their place.",
-                self._lookups.get_wall(wall_id).name,
-                ", ".join(dropped),
-                extra={"event": "scene.work_dropped", "wall_id": wall_id, "work_ids": dropped},
-            )
         scene = None
         if pinned is not None and pinned[1].work_id in works:
             applied, pin = pinned
@@ -1371,7 +1500,7 @@ class FeedPublisher:
         staging = tuple(dict.fromkeys(work_id for work_id in staged if work_id in works))
         # A pinned work with no scene to show it in (all of it dark) is carried
         # by nothing: the document holds only the works it names (`as_document`).
-        return _Control(scene=scene, staging=staging, works=works)
+        return _Control(scene=scene, staging=staging, works=works), sorted(set(wanted) - set(works))
 
     def scene_stretch(self, scene: Scene, wall: Wall, now: datetime) -> tuple[datetime, datetime | None] | None:
         """When a wall's feed shows this scene: its own span, cut to outside the wall's dark hours, or None.

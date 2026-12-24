@@ -25,6 +25,7 @@ from arrt.persistence.records import (
     Artist,
     Artwork,
     ArtworkStatus,
+    AskedWork,
     FetchStatus,
     MatColor,
     MatMethod,
@@ -134,6 +135,7 @@ _EXPECTED_SCHEMA = {
     # A surface that captions a wall, on the client that holds it.
     "label_outputs": {"id", "client_id", "output", "wall_id"},
     "theme_assignments": {"wall_id", "theme_id", "assigned_at"},
+    "asked_works": {"wall_id", "work_id"},
     "sources": {
         "id",
         "artwork_id",
@@ -579,6 +581,22 @@ def test_a_walls_rotation_survives_a_reopen(tmp_path, interval, shuffle):
         assert (again.rotation_interval_seconds, again.shuffle) == (interval, shuffle)
     finally:
         reopened.close()
+
+
+def test_the_work_last_asked_for_is_one_a_wall_and_survives_a_reopen(tmp_path):
+    path = tmp_path / "catalogue.sqlite"
+    store = SqliteCatalogue(open_catalogue(path))
+    for wall, work in (("hall", "first"), ("study", "its own"), ("hall", "second")):
+        store.set_asked_work(AskedWork(wall, work))
+    store.close()
+
+    store = SqliteCatalogue(open_catalogue(path))
+    assert store.get_asked_work("hall") == AskedWork("hall", "second")
+    store.remove_asked_work("hall")
+    store.remove_asked_work("hall")
+    assert store.get_asked_work("hall") is None
+    assert store.get_asked_work("study") == AskedWork("study", "its own")
+    store.close()
 
 
 def test_a_second_theme_on_a_wall_is_a_row_that_cannot_be_inserted(tmp_path):

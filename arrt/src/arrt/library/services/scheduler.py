@@ -18,7 +18,7 @@ attribution: the scheduler checks permission because it is what starts
 unattended work, never because of what a run is labelled.
 
 **A Watch's run is an ordinary discovery run**, started `unattended` with the
-Watch's id and the household's unattended model. Its finds stop in To review:
+Watch's id and the household's unattended model. Its finds stop in New arrivals:
 nothing here writes a verdict (`security-model.md` § The unattended trigger fired).
 """
 

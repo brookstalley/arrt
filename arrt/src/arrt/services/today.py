@@ -173,7 +173,7 @@ class Today:
     thread: Thread | None = None
     unseen: Sequence[LongUnseen] = ()
     anniversary: Anniversary | None = None
-    #: The works in To review.
+    #: The works in New arrivals.
     waiting: int = 0
     #: The card of every work named above.
     cards: Mapping[str, WorkSurvey] = field(default_factory=dict)

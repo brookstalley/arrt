@@ -110,7 +110,7 @@ def start_get(request: Request, body: StartGet) -> GetOut:
     starts), and the Library starts the Get.
 
     With `keep`, each work found by a confirmed scan is accepted as it is found,
-    and the rest wait in To review saying why.
+    and the rest wait in New arrivals saying why.
     """
     services = services_of(request)
     destination = None if body.theme_id is None else services.display.get_listed_theme(body.theme_id).id

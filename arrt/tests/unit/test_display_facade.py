@@ -144,6 +144,7 @@ ADDED = {
     ),
     "dark_hours_of": "(self, wall: 'Wall') -> 'DarkHoursReading | None'",
     "feeds_over_bound": "(self) -> 'Mapping[str, int]'",
+    "follow_time_zone": "(self) -> 'None'",
     "judge_sizes_of": "(self, wall: 'Wall') -> 'SizeJudgement'",
     "read_wall_reports": "(self) -> 'WallsReading'",
     "read_themes": "(self) -> 'ThemesSeen'",

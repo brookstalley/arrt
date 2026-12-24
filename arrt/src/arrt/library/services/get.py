@@ -7,11 +7,11 @@ the asking.
 
 **An item is skipped, never refused, when it cannot be asked for**: one the
 library already holds, one a Get under way is already looking for, one a run
-already found that waits in To review, and one the registry has no work for. A selection usually mixes these, and a Get that
+already found that waits in New arrivals, and one the registry has no work for. A selection usually mixes these, and a Get that
 refused the whole selection over one held work would make the curator untick it
 by hand to get the rest. Every skip is reported with its reason.
 
-A work waiting in To review is matched as Search and the Artist page match it
+A work waiting in New arrivals is matched as Search and the Artist page match it
 (`twins.Twins.waiting_work`): by the item, or by title and artist for one
 proposed by name. Asking for it again would pay a second time for an image a
 verdict is already owed on.
@@ -53,7 +53,7 @@ class SkipReason(StrEnum):
     BEING_GOT = "being_got"
     IN_REVIEW = "in_review"
     NOT_FOUND = "not_found"
-    #: It was waiting in To review on a scan to be sure of, and the asking to
+    #: It was waiting in New arrivals on a scan to be sure of, and the asking to
     #: keep it accepted it there. Only a Get that asks to keep gives this.
     KEPT = "kept"
 
@@ -122,7 +122,7 @@ class GetService:
         unknown one is refused there before anything starts.
 
         With `keep`, a work a Get is already looking for is marked to be kept
-        when it is found, and one waiting in To review **under this item** is
+        when it is found, and one waiting in New arrivals **under this item** is
         accepted now if its scan is one to be sure of. One waiting under a name
         only is left waiting: a title and an artist are enough to not search
         twice, and not enough to say which work the curator has just chosen. A

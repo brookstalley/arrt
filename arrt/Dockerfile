@@ -7,7 +7,7 @@
 # is not here: this repository is public, and that half lives in the owner's
 # homelab repository. `deploy/nas/compose.example.yaml` shows its shape.
 #
-#   docker buildx build --platform linux/amd64 -t arrt:<commit> arrt/
+#   docker buildx build --platform linux/amd64 --build-arg ARRT_COMMIT=<commit> -t arrt:<commit> arrt/
 #   docker buildx build --platform linux/amd64 --target test --build-context repo=. arrt/
 #
 # The test target needs the repository root as a second context (`repo`): the

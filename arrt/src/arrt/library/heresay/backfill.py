@@ -13,38 +13,57 @@ What it holds to:
   page read for two works is read once. A page no installed plugin claims is
   counted and left, since nothing here knows how to read it (Wikidata's entities
   are the registry's, told as the matcher asks them).
-- **A page already read is not read again.** The address a museum was asked at is
-  not the page's, so a fetch cannot say which page it was made for: each page a
-  run reads is marked in the queue's file (`Outbox.mark_backfilled`), and a page
-  whose own address is a queued fetch (`Outbox.has_fetch`) is left too. A page that
-  could not be asked is not marked, so the next run asks it again.
+- **One record per page says whether it is done** (`Outbox.mark_backfilled`). It is
+  written as not finished before the page is asked, and as what came of it after, so
+  a run killed part way through a page leaves it to be asked again. When it cannot
+  be written, the page is not asked. That record is believed whenever there is one.
+  The queue cannot stand in for it: the address a museum was asked at is not always
+  the page's, and where it is, it is only the first of the documents some readers ask
+  for. Only for a page with no record is the queue asked (`Outbox.has_fetch`): a page
+  whose own address is a queued fetch was read by the running server.
+- **A page is done when its record was told, as read or as gone, and the queue kept
+  all of it.** What fails after the record (an image service) does not reopen the page.
+  An answer that is not the record does, a museum's outage page under a 200 included:
+  the reader stopped at it, where it goes on from a record (`reads.PageRead.record`).
+- **Every page the museum answers ends.** A record whose reader stops at it for what
+  it names (an image kept on some other host) looks from here like that outage page,
+  and would be asked, told and counted toward `--limit` by every run. So the runs
+  that stopped at a told record are counted, and the third sets the page aside
+  (`MOST_TRIES`). A run in which the museum did not answer, or the queue did not keep
+  what it said, is not counted: an outage uses no page up.
 - **Paced by plugin, two seconds apart by default.** Every read a plugin makes
   goes to its own museum whatever host the page is on, so the plugin is what is
   paced. No museum here publishes a limit (`*-api-findings.md`), so the pace is
   the figure the operator may raise.
-- **One page never ends the run.** A holder that says the page is gone, one that
-  could not be asked, and a queue write another connection holds for now are each
-  counted and the walk goes on. A queue that cannot be used at all stops it.
-- **`--dry-run` asks nothing:** no reader is called and nothing is marked. It
+- **One page never ends the run.** A holder that says the page is gone, and any
+  page counted failed, leave the walk going on, and each failed page is a log line
+  of its own with its address and why. A queue that cannot be used at all stops it.
+- **`--dry-run` asks nothing:** no reader is called and nothing is recorded. It
   counts what a run would read.
 """
 
 import logging
 from collections.abc import Callable, Iterator
+from contextlib import suppress
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TextIO
 
 from arrt.library.discovery.images import ImageSearchFailure, LinkGone
+from arrt.library.heresay import reads
 from arrt.library.sources.loading import NotAskedThisPass, Route
 from arrt.library.sources.reading import Reader
+from arrt.logs import scrub
 from arrt.persistence.catalogue import CatalogueStore, WorkQuery
-from arrt.persistence.heresay_outbox import Busy, Outbox, Unusable
+from arrt.persistence.heresay_outbox import Busy, Outbox, PageOutcome, Unusable
 
 log = logging.getLogger(__name__)
 
 #: The seconds between two reads of one plugin's museum, when the operator names none.
 DEFAULT_PACE_SECONDS = 2.0
+
+#: The runs that may stop at a page's told record before the page is set aside.
+MOST_TRIES = 3
 
 #: Works read from the catalogue at a time.
 _PAGE = 200
@@ -57,7 +76,7 @@ UNCLAIMED = "(no plugin)"
 class Tally:
     """What happened to the pages of one plugin."""
 
-    #: Read: the holder answered, and the plugin's reader returned.
+    #: Read: the page's record was told, whatever its image service did after; or its reader returned, telling nothing.
     read: int = 0
     #: Of those read, how many queued a fetch for Heresay.
     told: int = 0
@@ -65,9 +84,11 @@ class Tally:
     not_told: int = 0
     #: The holder said the page is not there (told as a failed fetch where the label marks it).
     gone: int = 0
-    #: Could not be asked, or the queue could not be written for now; asked again next run.
+    #: Not finished: the holder gave no record the reader could use, or the queue could not keep it. Asked again next run.
     failed: int = 0
-    #: Left alone because an earlier run read it, or its address is already a queued fetch.
+    #: Asked no more: `MOST_TRIES` runs stopped at its record, this one the last of them or all of them earlier.
+    set_aside: int = 0
+    #: Left alone because an earlier run finished it, or no run asked it and its address is already a queued fetch.
     already: int = 0
     #: Left alone because the plugin is installed and not loaded here, or no plugin claims the page.
     unreadable: int = 0
@@ -103,12 +124,28 @@ def source_pages(catalogue: CatalogueStore) -> Iterator[tuple[str, str]]:
             return
 
 
+#: The outcomes after which a page's record was told.
+_DONE = frozenset({PageOutcome.READ, PageOutcome.GONE})
+
+
 class _Step(Enum):
     """What a visit to one page came to."""
 
     LEFT = "left"
     READ = "read"
     LIMITED = "limited"
+
+
+class _PageFailed(Exception):
+    """One page's read that did not finish: logged with this message, and asked again by the next run unless set aside.
+
+    `at_its_record` when the reader stopped at a record that was told, which is a
+    try the page has few of.
+    """
+
+    def __init__(self, why: str, *, at_its_record: bool = False) -> None:
+        super().__init__(why)
+        self.at_its_record = at_its_record
 
 
 class Backfill:
@@ -165,63 +202,120 @@ class Backfill:
         if route.reader is None:
             tally.unreadable += 1
             return _Step.LEFT
-        if self._already(url):
-            tally.already += 1
+        if self._settled(url, tally):
             return _Step.LEFT
         if not may_read:
             return _Step.LIMITED
         if self._dry_run:
             tally.would_read += 1
             return _Step.READ
+        return self._ask(url, route.plugin, route.reader, tally)
+
+    def _ask(self, url: str, plugin: str, reader: Reader, tally: Tally) -> _Step:
+        """One page asked for, with its record written before and after."""
         try:
-            self._read(url, route.plugin, route.reader, tally)
-        except Busy:
-            tally.failed += 1
+            self._outbox.mark_backfilled(url, PageOutcome.ASKED)
+        except Busy as exc:
+            # Not asked, so it is no part of `--limit`: asked with no record of
+            # it, a page whose address is then queued would pass for a finished one.
+            self._failed(url, plugin, tally, str(exc))
+            return _Step.LEFT
+        try:
+            self._read(url, plugin, reader, tally)
+        except _PageFailed as exc:
+            if self._record_failure(url, exc) is PageOutcome.SET_ASIDE:
+                self._set_aside(url, plugin, tally, str(exc))
+            else:
+                self._failed(url, plugin, tally, str(exc))
         return _Step.READ
 
-    def _already(self, url: str) -> bool:
+    def _record_failure(self, url: str, failure: _PageFailed) -> PageOutcome:
+        """The outcome the page is left with, counting the run when it stopped at the page's record."""
+        # Held for now, the record still says asked and not finished, which the
+        # next run reads as failed, and a try goes uncounted.
+        with suppress(Busy):
+            if failure.at_its_record:
+                return self._outbox.mark_tried(url, most=MOST_TRIES)
+            self._outbox.mark_backfilled(url, PageOutcome.FAILED)
+        return PageOutcome.FAILED
+
+    @staticmethod
+    def _failed(url: str, plugin: str, tally: Tally, why: str) -> None:
+        tally.failed += 1
+        log.warning(
+            "the heresay backfill could not finish a page, so the next run asks it again",
+            extra={"event": "heresay.backfill_page_failed", "plugin": plugin, "page": scrub(url), "error": scrub(why)},
+        )
+
+    @staticmethod
+    def _set_aside(url: str, plugin: str, tally: Tally, why: str) -> None:
+        tally.set_aside += 1
+        log.warning(
+            "the heresay backfill set a page aside: every try stopped at its record, so no later run asks it",
+            extra={
+                "event": "heresay.backfill_page_set_aside",
+                "plugin": plugin,
+                "page": scrub(url),
+                "tries": MOST_TRIES,
+                "error": scrub(why),
+            },
+        )
+
+    def _settled(self, url: str, tally: Tally) -> bool:
+        """Whether the page is left alone for what an earlier read made of it, counted as that."""
         if not self._outbox.path.exists():
             return False
         # A dry run writes nothing to a queue the server is using: no table, no index.
         writing = not self._dry_run
-        return self._outbox.backfilled(url, making_table=writing) or self._outbox.has_fetch(url, making_index=writing)
+        recorded = self._outbox.backfilled(url, making_table=writing)
+        if recorded is PageOutcome.SET_ASIDE:
+            tally.set_aside += 1
+            return True
+        done = self._outbox.has_fetch(url, making_index=writing) if recorded is None else recorded in _DONE
+        tally.already += done
+        return done
 
     def _read(self, url: str, plugin: str, reader: Reader, tally: Tally) -> None:
+        """Read one page and record what came of it. Raises `_PageFailed` when a later run should ask it again."""
         last = self._last.get(plugin)
         if last is not None:
             wait = last + self._pace - self._monotonic()
             if wait > 0:
                 self._sleep(wait)
-        queued = self._outbox.counts().queued
-        told = False
-        try:
-            reader.read(url)
-        except LinkGone:
-            outcome = "gone"
-        except ImageSearchFailure, NotAskedThisPass:
-            # A reader that fails on a record the museum says is not there (a
-            # 404 or 410) has had that told as a failed fetch by the tap, so the
-            # page is done: asking again would tell the same thing twice. A
-            # failure the tap did not tell is the holder not answering, and the
-            # next run asks it again.
-            if self._outbox.counts().queued == queued:
-                tally.failed += 1
-                self._last[plugin] = self._monotonic()
-                return
-            outcome = "gone"
-        else:
-            outcome = "read"
-            told = self._outbox.counts().queued > queued
+        before = self._outbox.counts()
+        refused: ImageSearchFailure | NotAskedThisPass | None = None
+        with reads.watching() as asked:
+            try:
+                reader.read(url)
+            except (ImageSearchFailure, NotAskedThisPass) as exc:
+                refused = exc
         self._last[plugin] = self._monotonic()
-        # Counted once the page is marked: a mark another connection holds the
-        # file against leaves the page to the next run, and it is not both.
-        self._outbox.mark_backfilled(url, outcome)
-        if outcome == "gone":
-            tally.gone += 1
+        after = self._outbox.counts()
+        if after.lost > before.lost:
+            state = "is full" if after.full > before.full else "could not be written"
+            raise _PageFailed(f"Heresay's queue {state}, so what the page said was not kept")
+        if refused is None:
+            outcome = PageOutcome.READ
+        elif isinstance(refused, LinkGone) or asked.record() is reads.Telling.GONE:
+            outcome = PageOutcome.GONE
+        elif asked.record() is reads.Telling.READ:
+            outcome = PageOutcome.READ
         else:
-            tally.read += 1
-            tally.told += told
-            tally.not_told += not told
+            at_its_record = asked.record() is reads.Telling.STOPPED
+            raise _PageFailed(str(refused) or type(refused).__name__, at_its_record=at_its_record) from refused
+        # Counted once it is recorded: a record another connection holds the file
+        # against leaves the page to the next run, and it is not both.
+        try:
+            self._outbox.mark_backfilled(url, outcome)
+        except Busy as exc:
+            raise _PageFailed(str(exc)) from exc
+        if outcome is PageOutcome.GONE:
+            tally.gone += 1
+            return
+        told = after.queued > before.queued
+        tally.read += 1
+        tally.told += told
+        tally.not_told += not told
 
 
 def _counts(tally: Tally) -> dict[str, int]:
@@ -231,6 +325,7 @@ def _counts(tally: Tally) -> dict[str, int]:
         "not_told": tally.not_told,
         "gone": tally.gone,
         "failed": tally.failed,
+        "set_aside": tally.set_aside,
         "already": tally.already,
         "unreadable": tally.unreadable,
         "would_read": tally.would_read,
@@ -244,14 +339,15 @@ def describe(report: Report, *, dry_run: bool, out: TextIO) -> None:
     for plugin, tally in sorted(report.plugins.items()):
         if dry_run:
             print(
-                f"{plugin:<12} would read {tally.would_read}; already read {tally.already}; "
-                f"not readable here {tally.unreadable}",
+                f"{plugin:<12} would read {tally.would_read}; set aside after {MOST_TRIES} tries {tally.set_aside}; "
+                f"already read {tally.already}; not readable here {tally.unreadable}",
                 file=out,
             )
         else:
             print(
                 f"{plugin:<12} read {tally.read}; told {tally.told}; not told {tally.not_told}; gone {tally.gone}; "
-                f"failed {tally.failed}; already read {tally.already}; not readable here {tally.unreadable}",
+                f"failed {tally.failed}; set aside after {MOST_TRIES} tries {tally.set_aside}; "
+                f"already read {tally.already}; not readable here {tally.unreadable}",
                 file=out,
             )
     if report.limited:
