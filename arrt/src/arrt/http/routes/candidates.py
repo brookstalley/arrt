@@ -119,7 +119,8 @@ def pick_wikidata_item(request: Request, work_id: str, body: PickItem) -> Candid
 @router.post("/candidate-images/{image_id}/select")
 def select_candidate_image(request: Request, image_id: str, body: SelectImage) -> SelectedImageOut:
     """Make this the scan the work stands on, over the one the pipeline chose."""
-    return _selected(services_of(request).discovery.select_image(image_id, rationale=body.rationale))
+    chosen = services_of(request).discovery.select_image(image_id, rationale=body.rationale, putting_back=body.put_back)
+    return _selected(chosen)
 
 
 @router.post("/candidate-images/{image_id}/reject")

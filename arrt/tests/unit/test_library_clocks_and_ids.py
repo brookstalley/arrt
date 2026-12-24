@@ -223,6 +223,7 @@ def _found_work(lib: Library, *, artist: str | None = None, images: int = 1) -> 
             acquisition_method=AcquisitionMethod.DEZOOMIFY,
             # Sure enough that a work asked to be kept is accepted on it.
             confidence=0.95,
+            shows_picture=True,
             estimated_width=6000,
             estimated_height=4000,
             rights_status=RightsStatus.PUBLIC_DOMAIN,

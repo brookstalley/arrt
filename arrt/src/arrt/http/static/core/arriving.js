@@ -250,21 +250,22 @@ export function decide(chosen, act, { reason = null, sent = () => {}, failed = (
 }
 
 /* Take a decision back, if it has not been sent: whether it could be. A scan selected
- * for it is put back too, where another was on offer before. */
+ * for it is put back too, where another was on offer before, and said to be put back:
+ * the server keeps a work on a scan a person chose, and nobody chose this one now. */
 export function takeBack(record) {
   if (!release(record)) return false;
   record.chosen.forEach(({ arrival }, at) => {
     const { work, shown, shown_is_on_offer: onOffer } = arrival.card;
     DECIDED.delete(work.work_id);
     if (record.picks[at] && onOffer) {
-      record.picks[at].then(() => select(shown.image_id)).catch((failure) => reportElsewhere(`Couldn't put back the scan of ${work.title}: ${outcome(failure)}`));
+      record.picks[at].then(() => select(shown.image_id, { put_back: true })).catch((failure) => reportElsewhere(`Couldn't put back the scan of ${work.title}: ${outcome(failure)}`));
     }
   });
   return true;
 }
 
-function select(imageId) {
-  return api(`/api/candidate-images/${encodeURIComponent(imageId)}/select`, { method: "POST", body: "{}", keepalive: true });
+function select(imageId, how = {}) {
+  return api(`/api/candidate-images/${encodeURIComponent(imageId)}/select`, { method: "POST", body: JSON.stringify(how), keepalive: true });
 }
 
 async function send({ arrival, scan, work }, act, reason, keepalive) {

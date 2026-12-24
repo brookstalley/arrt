@@ -87,9 +87,13 @@ def artist_with(artist: Artist, facts: RecordFacts, *, fillable: frozenset[str])
     )
 
 
-def from_registry(said: RegistryWorkFacts) -> RecordFacts:
-    """What a registry knows of a work, worded as a label prints it."""
-    return RecordFacts(date=_made(said), medium=_made_of(said), dimensions=_sized(said))
+def from_registry(said: RegistryWorkFacts, *, size: tuple[float | None, float | None]) -> RecordFacts:
+    """What a registry knows of a work, worded as a label prints it.
+
+    `size` is the work's height and width in centimetres **as believed**
+    (`registry/sizes.py`), and not what `said` gives, which nobody has checked.
+    """
+    return RecordFacts(date=_made(said), medium=_made_of(said), dimensions=_sized(*size))
 
 
 def _made(said: RegistryWorkFacts) -> str | None:
@@ -109,7 +113,7 @@ def _made_of(said: RegistryWorkFacts) -> str | None:
     return words[:1].upper() + words[1:]
 
 
-def _sized(said: RegistryWorkFacts) -> str | None:
-    if said.height_cm is None or said.width_cm is None:
+def _sized(height_cm: float | None, width_cm: float | None) -> str | None:
+    if height_cm is None or width_cm is None:
         return None
-    return f"{said.height_cm:g} × {said.width_cm:g} cm"
+    return f"{height_cm:g} × {width_cm:g} cm"

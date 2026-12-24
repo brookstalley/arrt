@@ -79,7 +79,6 @@ _EXPECTED_SCHEMA = {
         "decided_at",
         "keep",
         "not_kept_because",
-        "scan_question",
     },
     "candidate_images": {
         "id",
@@ -100,6 +99,7 @@ _EXPECTED_SCHEMA = {
         "rejected_at",
         "facts",
         "shows_picture",
+        "selected_by_person",
     },
     "spend_records": {
         "id",

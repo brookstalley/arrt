@@ -1326,7 +1326,10 @@ ART_REVIEW: Final = ToolRecord(
         ),
         Action(
             name="set_canonical",
-            description="Choose which of a work's scans represents it, overriding the automatic choice.",
+            description=(
+                "Choose which of a work's scans represents it, overriding the automatic choice. The choice stands: a "
+                "later search leaves it on offer, and keeping the work takes this scan."
+            ),
             example="art_review(action='set_canonical', image_id='<an image_id from action=list_images>')",
             params=(
                 _IMAGE_ID,

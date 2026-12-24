@@ -1,7 +1,7 @@
 {
   "what": "Pairs of small pictures from Wikimedia Commons, each labelled by eye on contact sheets and then laid over each other by library/services/likeness.py. Numbers and Commons file names only; no picture is kept. The reference of the first group is the file Wikidata names for the work (P18); a scan is another file Commons ties to it (P6243), or one a Keep was offered on 2026-12-24. A version is one work's own picture against that of another work of the same subject by the same maker.",
   "measured_on": "2026-12-24",
-  "measured_with": {"side": 192, "border": 0.05, "trim": 0.06, "coarse_px": 16, "starts": 3, "worth_registering": 0.4, "finer": [[24, 0.02], [32, 0.01], [48, 0.005], [64, 0.0025]]},
+  "measured_with": {"side": 192, "finest": 1, "coarsest": 7, "border": 0.05, "trim": 0.06, "coarse": [-1.0, -0.5, 0.0, 0.5, 1.0], "coarse_px": 16, "starts": 3, "worth_registering": 0.4, "finer": [[24, 0.02], [32, 0.01], [48, 0.005], [64, 0.0025]]},
   "kinds": {"whole": "another scan of the same picture, a thin border, a colour cast, a faded or a black-and-white plate included", "impression": "another impression of the same print", "detail": "part of it", "trimmed": "most of it, cut by more than a scan's trim", "margins": "a plate of it with wide margins or a caption", "framed": "a photograph of it in its frame", "room": "a photograph of the room it hangs in, or of somebody before it", "cover": "a book's cover", "after": "somebody else's copy or print after it", "version": "the maker's own other version of the subject", "angle": "a sculpture from another side", "other": "something else"},
   "pair_columns": ["work", "kind", "alike", "stretch", "reference", "scan"],
   "pairs": [

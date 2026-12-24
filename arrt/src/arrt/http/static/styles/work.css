@@ -240,27 +240,6 @@
   font-size: var(--text-sm);
 }
 
-/* -- whether the scan it hangs from is the whole picture --------------------------------- */
-
-.work-scans {
-  padding-top: clamp(2.5rem, 5vw, 4rem);
-}
-
-.work-scans p {
-  max-width: 60ch;
-  margin: 0 0 var(--space-5);
-}
-
-/* There is only the strip to judge by here, and no picture above it to press them onto,
-   so they stand taller than in New arrivals. */
-.work-scans .arrival-strip {
-  --stands: min(13rem, 34rem / var(--widest, 1));
-}
-
-.work-scans .action {
-  margin-top: var(--space-5);
-}
-
 /* -- about it, how big it is, with you --------------------------------------------- */
 
 .work-about {
@@ -280,7 +259,7 @@
   flex: 1.6 1 24rem;
 }
 
-:is(.work-about, .work-scans) h2 {
+.work-about h2 {
   margin: 0 0 0.9rem;
   font: 400 1.55rem / 1.15 var(--font-label);
   letter-spacing: -0.01em;

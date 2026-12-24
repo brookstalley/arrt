@@ -37,8 +37,7 @@ is the plan. What each screen does is in `information-architecture.md`.
   its end, and when the picture is yours it is drawn on one of the household's walls, beside what hangs there now, with
   *Hang it*.
 - **A scan is compared with the picture.** One that seems a detail, a photograph of the room or a book's cover says so
-  wherever scans are listed, after those that show the whole. Works kept before are looked over once, and Today names any
-  whose scan may show only part of the picture. Nothing is changed until you say.
+  wherever scans are listed, after those that show the whole. None is hidden, and any can be chosen.
 - **Nothing is learnt after the hang that could be said before.** A picture too small for a wall is drawn there at its
   own size first, and a theme somebody arranged says when the wall would shuffle it, with *Play in order*.
 - **No page waits blank, and Back goes back.** A work or an artist not held opens on the picture that was pressed, while
@@ -51,18 +50,19 @@ is the plan. What each screen does is in `information-architecture.md`.
 ## Consumer note
 
 - **Settings:** none is new, renamed or removed. `WIKIDATA_USER_AGENT` now also covers Wikipedia, which is asked for
-  the opening paragraph of a kept work no museum describes.
+  the opening paragraph of a kept work no museum describes, and Wikimedia Commons, for a small copy of the picture of a
+  work looked at or kept. Each copy is fetched once and stays in the picture store.
 - **Network and cost:** no page and no act added here calls a paid model. Preparing a kept work makes the model calls
   it already made.
 - **Addresses:** every old page address still opens. `#collection` is Works; `density=table` opens the list.
 - **Catalogue:** new nullable columns for a work's note, the source of its description, a theme's cover and what a Get
-  asked to keep, what a scan shows and whether a person was asked about it, and a table recording which works' facts were looked up. Added to an existing file at startup; no
-  migration and no schema generation change; an older release ignores them.
+  asked to keep, what a scan shows and whether a person chose it, and a table recording which works' facts were looked
+  up. Added to an existing file at startup; no migration and no schema generation change; an older release ignores them.
 - **Colours are read again.** By colour now files a picture under the vivid colour the eye goes to before a dull one
   covering more. Each held work is read again by itself, on this machine, in the background after the first start.
 - **API and MCP:** new reads `GET /api/search`, `GET /api/today`, `/api/today/finds`, `/api/works/{id}/related`,
-  `/life`, `/beyond` and `/picture`, and `/api/registry/works/{qid}/beyond` and `/mat`; new writes `PUT
-  /api/works/{id}/note`, which answers 409 when the note changed since it was read, and `POST /api/works/{id}/scan`.
+  `/life`, `/beyond` and `/picture`, and `/api/registry/works/{qid}/beyond` and `/mat`; new write `PUT
+  /api/works/{id}/note`, which answers 409 when the note changed since it was read.
   Every scan carries `shows_picture`, and `not_kept_because` has two new values, `another_picture` and `not_compared`.
   New tool `art_wander` (its `search` is the same search), with a new `keep` on `art_discovery(action='get')` and
   `cover_work_id` on `art_theme`. The note is on no tool: only the work's page shows it.

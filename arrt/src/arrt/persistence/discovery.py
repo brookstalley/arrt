@@ -115,17 +115,6 @@ class DiscoveryStore(Protocol):
         """Every undecided work asked to be kept that no search has settled yet, whatever its run is doing."""
         ...
 
-    def list_kept_works_with_a_doubtful_scan(self) -> Sequence[CandidateWork]:
-        """The accepted works asked to be kept whose chosen scan is not known to show the picture, the latest first.
-
-        Without those a person has been asked about, or has chosen the scan of.
-        """
-        ...
-
-    def list_works_with_a_scan_question(self) -> Sequence[CandidateWork]:
-        """The works whose scan a person is asked about, by title."""
-        ...
-
     def list_wanted_works(self) -> Sequence[CandidateWork]:
         """Every work, across runs, whose verdict is `wanted`.
 

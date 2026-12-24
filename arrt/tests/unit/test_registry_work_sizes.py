@@ -9,7 +9,7 @@ rows are the cases here, with the values Wikidata gave on 2026-10-05.
 import pytest
 
 from arrt.library.registry import RegistryImageSize
-from arrt.library.services.registry_works import plausible_size
+from arrt.library.registry.sizes import plausible_size
 
 
 def _picture(width, height):

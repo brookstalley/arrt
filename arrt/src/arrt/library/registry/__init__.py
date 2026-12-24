@@ -311,9 +311,12 @@ class RegistryWorkFacts:
     #: What it is made with, and what that is on, where the registry tells the two apart.
     materials: tuple[RegistryText, ...] = ()
     supports: tuple[RegistryText, ...] = ()
-    #: As `RegistryWork` gives them.
+    #: As `RegistryWork` gives them: raw, so checked before anything relies on them
+    #: (`registry/sizes.py`), against the picture below.
     height_cm: float | None = None
     width_cm: float | None = None
+    #: Its picture, where the registry names one.
+    image: CommonsFile | None = None
     #: The title of its article in the English Wikipedia, where it has one.
     article: RegistryText | None = None
 

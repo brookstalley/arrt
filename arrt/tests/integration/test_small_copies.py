@@ -111,7 +111,7 @@ def test_commons_not_answering_is_said_and_nothing_is_remembered(small_pictures,
 
 
 def test_a_page_and_a_comparison_share_one_copy_as_the_server_is_wired(services, small_pictures):
-    assert services.look._witness.of(HUNTERS).glance is not None
+    assert services.look._witness.of(HUNTERS).pictured.glance is not None
     assert services.picture_mats.mat(HUNTERS) is not None
 
     assert small_pictures.asked == [FILE]

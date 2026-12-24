@@ -94,7 +94,6 @@ _REGISTRATION_ORDER: tuple[str, ...] = (
     "list_cause_works",
     "retry_failure_cause",
     "set_work_identity",
-    "choose_scan",
     "list_artists",
     "get_artist",
     "get_artist_registry",

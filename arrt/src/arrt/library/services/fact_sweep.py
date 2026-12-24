@@ -56,7 +56,8 @@ from arrt.counting import counted
 from arrt.library.discovery.images import ImageQuery
 from arrt.library.discovery.phase_two import CONFIDENT
 from arrt.library.discovery.pool import AskOutcome, ImageSourcePool
-from arrt.library.registry import ItemId, Registry, RegistryUnavailable
+from arrt.library.registry import ItemId, Registry, RegistryUnavailable, RegistryWorkFacts
+from arrt.library.registry.sizes import believed_size
 from arrt.library.registry.wikipedia import LICENCE, SOURCE, Encyclopedia
 from arrt.library.services.catalogue import CatalogueService
 from arrt.library.services.facts import from_registry, held_facts, open_facts
@@ -437,12 +438,25 @@ class FactSweep:
         said = registry.work_facts(qid)
         written = 0
         if said is not None:
-            written = len(self._catalogue.fill_work(work.id, from_registry(said), through=qid))
+            size = self._size(work, said, registry, qid)
+            written = len(self._catalogue.fill_work(work.id, from_registry(said, size=size), through=qid))
             if said.article is not None and "description" in self._open(work):
                 written += self._from_encyclopedia(work, said.article, qid)
         # Only now: a work whose article could not be asked for is asked about again.
         self._catalogue.fill_work(work.id, qid=qid)
         return True, written
+
+    def _size(self, work: Artwork, said: RegistryWorkFacts, registry: Registry, qid: str) -> tuple[float | None, float | None]:
+        """The work's size as Wikidata has it, or none where its label has one or this one cannot be right.
+
+        Checked against how large its picture is, as its page checked it before it was
+        held. Commons is asked that once a work, and before anything is written, so one
+        it does not answer about is asked about whole again.
+        """
+        if "dimensions" not in self._open(work) or said.height_cm is None or said.width_cm is None:
+            return None, None
+        picture = None if said.image is None else registry.image_size(said.image)
+        return believed_size(qid, said.height_cm, said.width_cm, picture)
 
     def _from_encyclopedia(self, work: Artwork, article: str, qid: str) -> int:
         if self._encyclopedia is None:

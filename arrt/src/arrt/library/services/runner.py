@@ -68,12 +68,11 @@ from arrt.library.registry import ItemId
 #: Re-exported from `arrt.library.discovery_settings`, where they are declared: importing them from here gives the same object.
 __all__ = ["DiscoverySettings"]
 from arrt.library.services.discovery import ChosenWork, DiscoveryService
-from arrt.library.services.likeness import Pictured
 from arrt.library.services.previews import PreviewCache
 from arrt.library.services.sightings import SightingService, page_host
 from arrt.library.services.spend import SpendService, SpendTotal
 from arrt.library.services.spending import CostTier, cost_tier
-from arrt.library.services.witness import PictureWitness
+from arrt.library.services.witness import PictureWitness, Pressed
 from arrt.library.sources.loading import one_pass
 from arrt.library.sources.names import museum_name
 from arrt.logs import run_context, scrub
@@ -776,13 +775,13 @@ class DiscoveryRunner:
         uncompared = [
             image
             for image in self._discovery.list_candidate_images(candidate_work_id)
-            if image.shows_picture is None and image.rejected_at is None and image.preview_path is not None
+            if image.shows_picture is None and image.rejected_at is None
         ]
         if witness is None or not uncompared:
             return
         pressed = witness.of(self._discovery.get_candidate_work(candidate_work_id).wikidata_qid)
         for image in uncompared:
-            shows = witness.shows(pressed, stored=image.preview_path)
+            shows = witness.compare(pressed, scan=image.url, stored=image.preview_path).shows
             if shows is not None:
                 self._discovery.record_comparison(image.id, shows_picture=shows)
 
@@ -1403,7 +1402,7 @@ class DiscoveryRunner:
             return WorkOutcome.VERDICT_STOOD
         return WorkOutcome.RESOLVED if outcome.resolution_status is ResolutionStatus.RESOLVED else WorkOutcome.UNRESOLVED
 
-    def _record_instance(self, work: CandidateWork, entry: JudgedImage, previews: PreviewCache, pressed: Pictured | None) -> None:
+    def _record_instance(self, work: CandidateWork, entry: JudgedImage, previews: PreviewCache, pressed: Pressed | None) -> None:
         """Write down one judged instance, keeping its picture on the way in and comparing it with the one `pressed`.
 
         The picture store answers from what it keeps, fetching the preview only
@@ -1413,6 +1412,9 @@ class DiscoveryRunner:
         """
         found = entry.found
         kept_at = previews.store(found.provider, found.url, found.preview_url) if found.preview_url else None
+        shows = None
+        if self._witness is not None and pressed is not None:
+            shows = self._witness.compare(pressed, scan=found.url, stored=kept_at).shows
         self._discovery.record_image(
             candidate_work_id=work.id,
             url=found.url,
@@ -1422,7 +1424,7 @@ class DiscoveryRunner:
             confidence=entry.confidence,
             preview_url=found.preview_url,
             preview_path=kept_at,
-            shows_picture=None if self._witness is None else self._witness.shows(pressed, stored=kept_at),
+            shows_picture=shows,
             estimated_width=found.estimated_width,
             estimated_height=found.estimated_height,
             rights_status=found.rights_status,

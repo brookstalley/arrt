@@ -56,7 +56,6 @@ from arrt.persistence.discovery_records import (
     ResolveRunWork,
     RunKind,
     RunStatus,
-    ScanQuestion,
     SearchOutcome,
     SearchTally,
     Sighting,
@@ -227,10 +226,7 @@ CREATE TABLE IF NOT EXISTS candidate_works (
     -- were all left for review. A release from before these columns ignores them
     -- and leaves such a work in review, which is where it would have gone.
     keep               INTEGER,
-    not_kept_because   TEXT,
-    -- Whether a person is asked about the scan a Keep took (`ScanQuestion`). Null on
-    -- every older row, which is one the look-over has not come to.
-    scan_question      TEXT
+    not_kept_because   TEXT
 );
 
 -- Work-scoped suppression is a lookup by this key on every proposal, and it
@@ -259,7 +255,10 @@ CREATE TABLE IF NOT EXISTS candidate_images (
     -- Whether the scan shows the whole of the picture the work's page showed: 1, 0,
     -- or null where the two were not compared. Nullable so widening reaches older
     -- files, whose scans were never compared. A release from before it ignores it.
-    shows_picture        INTEGER
+    shows_picture        INTEGER,
+    -- 1 where a person chose the scan and not a search. Nullable so widening reaches
+    -- older files, where nobody wrote down which it was: null reads as a search's.
+    selected_by_person   INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS candidate_images_by_work ON candidate_images(candidate_work_id);
@@ -528,18 +527,6 @@ class SqliteDiscovery(TableAdapter):
             _BY_TITLE,
             _candidate_work,
         )
-
-    def list_kept_works_with_a_doubtful_scan(self) -> Sequence[CandidateWork]:
-        rows = self._store.select_rows(
-            "SELECT w.* FROM candidate_works w JOIN candidate_images i ON i.candidate_work_id = w.id AND i.is_selected = 1 "
-            "WHERE w.keep = 1 AND w.verdict = ? AND w.scan_question IS NULL AND (i.shows_picture IS NULL OR i.shows_picture = 0) "
-            "ORDER BY w.decided_at DESC, w.id",
-            [str(Verdict.ACCEPTED)],
-        )
-        return tuple(_candidate_work(row) for row in rows)
-
-    def list_works_with_a_scan_question(self) -> Sequence[CandidateWork]:
-        return self._list("candidate_works", {"scan_question": str(ScanQuestion.ASKED)}, _BY_TITLE, _candidate_work)
 
     def list_wanted_works(self) -> Sequence[CandidateWork]:
         return self._list("candidate_works", {"verdict": str(Verdict.WANTED)}, _BY_TITLE, _candidate_work)
@@ -833,7 +820,6 @@ def _candidate_work_row(work: CandidateWork) -> dict[str, Any]:
         "decided_at": to_iso(work.decided_at),
         "keep": int(work.keep),
         "not_kept_because": None if work.not_kept_because is None else str(work.not_kept_because),
-        "scan_question": None if work.scan_question is None else str(work.scan_question),
     }
 
 
@@ -857,6 +843,7 @@ def _candidate_image_row(image: CandidateImage) -> dict[str, Any]:
         "rejected_at": to_iso(image.rejected_at),
         "facts": None if image.facts is None else _facts_text(image.facts),
         "shows_picture": None if image.shows_picture is None else int(image.shows_picture),
+        "selected_by_person": int(image.selected_by_person),
     }
 
 
@@ -1011,7 +998,6 @@ def _candidate_work(row: Mapping[str, Any]) -> CandidateWork:
         decided_at=from_iso(row["decided_at"]),
         keep=bool(row["keep"]),
         not_kept_because=NotKept(row["not_kept_because"]) if row["not_kept_because"] else None,
-        scan_question=ScanQuestion(row["scan_question"]) if row["scan_question"] else None,
     )
 
 
@@ -1035,6 +1021,7 @@ def _candidate_image(row: Mapping[str, Any]) -> CandidateImage:
         rejected_at=from_iso(row["rejected_at"]),
         facts=None if row["facts"] is None else _facts(row["facts"]),
         shows_picture=None if row["shows_picture"] is None else bool(row["shows_picture"]),
+        selected_by_person=bool(row["selected_by_person"]),
     )
 
 

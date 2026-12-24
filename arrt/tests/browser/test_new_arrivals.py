@@ -140,7 +140,7 @@ class Door:
 
     def _scan_act(self, route):
         name, what = re.search(r"/candidate-images/([^/]+)/(select|reject)", route.request.url).groups()
-        self.sent.append((what, name, {}))
+        self.sent.append((what, name, json.loads(route.request.post_data or "{}")))
         self._answer(route, {})
 
     def _picture(self, route):
@@ -693,7 +693,8 @@ def test_taking_back_a_keep_of_another_scan_puts_the_first_one_back(ui):
     showing(ui, "Study one")
     ui.page.clock.run_for(HELD_AND_MORE)
 
-    assert [(what, name) for what, name, _ in door.sent] == [("select", "one-warm"), ("select", "one-taken")]
+    # Said to be put back, or the scan a search chose would pass for the person's own choice.
+    assert door.sent == [("select", "one-warm", {}), ("select", "one-taken", {"put_back": True})]
 
 
 COMPARING = "dialog.comparing[open]"

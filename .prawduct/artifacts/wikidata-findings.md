@@ -994,8 +994,10 @@ Wikidata names for the work (`P18`), from two small copies (`library/services/li
 over the picture, each side of either allowed to give up a strip (5% of the scan as a
 border, 6% of the picture as trim), and what is compared is shapes a few hundredths of the
 picture across. It shows the picture where they are at least **0.70** alike and the shapes
-agree within **1.05**. A flat work's recorded size is a second witness: a scan further than
-**1.25** from its shape is refused, and a `P18` that far from it is not used as a reference.
+agree within **1.05**. A flat work's recorded size is a second witness, where a work can
+have that size at all (`library/registry/sizes.py`): a scan further than **1.25** from its
+shape is refused. Where the `P18` itself is that far from it, one of the two is wrong and
+nothing says which, so neither is used and every scan waits for a person.
 
 **What it was set on**: 509 pairs from Commons, labelled by eye, each number in
 `arrt/tests/fixtures/scan_likeness.json`, which `test_likeness.py` reads.
@@ -1021,7 +1023,8 @@ agree within **1.05**. A flat work's recorded size is a second witness: a scan f
 - **A sculpture from another side** cannot be told from another cast, so of a thing in the
   round "no" is never said, only "not compared".
 - **Recorded sizes** agree with the picture for all but one of the flat works measured:
-  *Whaam!*, whose `P18` is a photograph of Lichtenstein standing before it.
+  *Whaam!*, whose `P18` is a photograph of Lichtenstein standing before it. So setting both
+  aside where they disagree makes none of the 135 honest scans wait that did not.
 
 **What it cannot see.** A black-and-white plate of a painting in colour shows the picture,
 and only the order among scans keeps it from being chosen. A work with no `P18` has nothing
