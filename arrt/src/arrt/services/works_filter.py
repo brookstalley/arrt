@@ -203,6 +203,7 @@ def filtered_ids(services: Services, chosen: ChosenFilter) -> Sequence[str]:
         artist_id=chosen.artist_id,
         within=composed.within(),
         sort=chosen.sort,
+        last_shown=composed.last_shown,
     )
 
 

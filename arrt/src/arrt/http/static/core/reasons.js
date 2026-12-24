@@ -12,7 +12,7 @@
 
 import { day } from "./dates.js";
 
-export const REASON_WORDS = {
+export const OFFERED_BECAUSE = {
   artist: (name) => `Also by ${name}`,
   movement: (name) => `Also ${name}`,
   subject: (name) => `Same subject: ${name}`,
@@ -21,7 +21,6 @@ export const REASON_WORDS = {
   medium: (medium) => `Also ${lowered(medium)}`,
   decade: (decade) => `Also from the ${decade}`,
   surprise: () => "Something else entirely",
-  chance: () => "One of yours, by chance",
   on_wall: (wall) => `On ${wall} now`,
   anniversary: (years) => `${years} years old this year`,
   oldest: () => "Nothing you have is older",
@@ -36,6 +35,12 @@ export const REASON_WORDS = {
   never_hung: () => "It has never been on a wall",
   unseen: (date) => `Last on a wall on ${day(date)}`,
   chosen: () => "Chosen for today",
+};
+
+/* A kind only the client gives (`core/wander.js`): a held work beside one the library
+ * does not hold and was not asked to compare. */
+const OFFERED_HERE = {
+  chance: () => "One of yours, by chance",
 };
 
 /* The kinds that read differently beside something you do not have. */
@@ -67,7 +72,7 @@ function lowered(text) {
 /* One reason in words, or null for a kind with none. */
 export function reasonWords(reason, { against = "work" } = {}) {
   if (!reason) return null;
-  const words = (against === "collection" && AGAINST_THE_COLLECTION[reason.kind]) || REASON_WORDS[reason.kind];
+  const words = (against === "collection" && AGAINST_THE_COLLECTION[reason.kind]) || OFFERED_BECAUSE[reason.kind] || OFFERED_HERE[reason.kind];
   return words ? words(reason.value) : null;
 }
 
