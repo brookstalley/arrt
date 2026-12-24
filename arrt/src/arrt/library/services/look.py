@@ -116,8 +116,9 @@ MAX_LOOKS: Final[int] = 256
 UNWATCHED_AFTER: Final[timedelta] = timedelta(seconds=20)
 
 #: How long a source's pictures may take to compare with the work's own before its
-#: answer is given without the rest compared: a person is waiting for that answer, and
-#: a fetch that will not come is worth less to them than the pictures that have.
+#: answer is given without the rest compared: a person is waiting for that answer. Ten
+#: files from Commons took 2.6 s for one work and 8 s for another on 2026-12-24, nearly
+#: all of it fetching the small copies the page shows next.
 COMPARING_SECONDS: Final[float] = 8.0
 
 #: How often an ask waiting behind a run checks whether anyone still wants it.

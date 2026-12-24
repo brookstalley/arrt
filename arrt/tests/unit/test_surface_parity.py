@@ -1611,6 +1611,10 @@ WRITES_NOT_FOR_AN_AGENT: dict[str, str] = {
 #: with why it was not built with the inventory. A twin was built here only where
 #: it is one binding over an existing service method on a tool with room.
 WRITES_OWED_TO_MCP: dict[str, str] = {
+    "POST /api/works/{artwork_id}/scan": (
+        "answers whether a kept work's scan is the right one, and art_catalogue has no room; "
+        "art_catalogue(action='retry_acquisition', source_id=...) takes another scan in its place"
+    ),
     "POST /api/works/archive": (
         "archives a selection by ids or by every work a Library filter matches (Artworks' Select all); the handler "
         "resolves the filter (http/api.py _selected_ids), not a service method, and art_catalogue has no room; "

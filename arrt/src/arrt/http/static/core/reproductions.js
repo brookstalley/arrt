@@ -150,10 +150,11 @@ export const takenOf = (scans) => scans.find((scan) => scan.is_selected) || null
 // -- side by side -----------------------------------------------------------------------------
 
 /* The scans of `card` in a row, one height, each a button that puts it on the wall above.
- * `showing` is the scan there now; `choose(scan)` is told of a press. Answers
+ * `showing` is the scan there now; `choose(scan)` is told of a press; `takenWords` is
+ * what is said of the selected one, which on a work's own page is the one it hangs from. Answers
  * `{ node, show(scan), looks }`: `looks` is each scan's measured look by id, which fills
  * as the pictures arrive. */
-export function scanStrip(card, scans, { showing, choose }) {
+export function scanStrip(card, scans, { showing, choose, takenWords = "Arrt would take this one" }) {
   const taken = takenOf(scans);
   // What the others are beside: the one Arrt would take, or the first.
   const against = taken || scans[0];
@@ -167,7 +168,7 @@ export function scanStrip(card, scans, { showing, choose }) {
       el("span", { class: "scan-size", text: sizeWords(scan, scans) }),
       colour,
       scan.shows_picture === false ? el("span", { class: "scan-another", text: ANOTHER_PICTURE }) : null,
-      scan === taken ? el("span", { class: "scan-taken" }, [el("span", { "aria-hidden": true, text: `${GLYPHS.picked} ` }), "Arrt would take this one"]) : null,
+      scan === taken ? el("span", { class: "scan-taken" }, [el("span", { "aria-hidden": true, text: `${GLYPHS.picked} ` }), takenWords]) : null,
     ]);
     button.addEventListener("click", () => choose(scan));
     return { scan, button, frame, colour };

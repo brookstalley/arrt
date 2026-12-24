@@ -31,6 +31,7 @@ RECORDED: tuple[tuple[str, str, str, str | None], ...] = (
     ("GET", "/api/acquisitions/causes/works", "list_cause_works", "CauseWorksOut"),
     ("POST", "/api/acquisitions/causes/retry", "retry_failure_cause", "RetryCauseOut"),
     ("POST", "/api/works/{artwork_id}/wikidata", "set_work_identity", "WorkDetailOut"),
+    ("POST", "/api/works/{artwork_id}/scan", "choose_scan", "WorkDetailOut"),
     ("GET", "/api/artists", "list_artists", "ArtistListOut"),
     ("GET", "/api/artists/{artist_id}", "get_artist", "HeldArtistOut"),
     ("GET", "/api/artists/{artist_id}/registry", "get_artist_registry", "ArtistRegistryOut"),

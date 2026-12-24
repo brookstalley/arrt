@@ -56,6 +56,7 @@ from arrt.persistence.discovery_records import (
     ResolveRunWork,
     RunKind,
     RunStatus,
+    ScanQuestion,
     SearchOutcome,
     SearchTally,
     Sighting,
@@ -226,7 +227,10 @@ CREATE TABLE IF NOT EXISTS candidate_works (
     -- were all left for review. A release from before these columns ignores them
     -- and leaves such a work in review, which is where it would have gone.
     keep               INTEGER,
-    not_kept_because   TEXT
+    not_kept_because   TEXT,
+    -- Whether a person is asked about the scan a Keep took (`ScanQuestion`). Null on
+    -- every older row, which is one the look-over has not come to.
+    scan_question      TEXT
 );
 
 -- Work-scoped suppression is a lookup by this key on every proposal, and it
@@ -525,6 +529,18 @@ class SqliteDiscovery(TableAdapter):
             _candidate_work,
         )
 
+    def list_kept_works_with_a_doubtful_scan(self) -> Sequence[CandidateWork]:
+        rows = self._store.select_rows(
+            "SELECT w.* FROM candidate_works w JOIN candidate_images i ON i.candidate_work_id = w.id AND i.is_selected = 1 "
+            "WHERE w.keep = 1 AND w.verdict = ? AND w.scan_question IS NULL AND (i.shows_picture IS NULL OR i.shows_picture = 0) "
+            "ORDER BY w.decided_at DESC, w.id",
+            [str(Verdict.ACCEPTED)],
+        )
+        return tuple(_candidate_work(row) for row in rows)
+
+    def list_works_with_a_scan_question(self) -> Sequence[CandidateWork]:
+        return self._list("candidate_works", {"scan_question": str(ScanQuestion.ASKED)}, _BY_TITLE, _candidate_work)
+
     def list_wanted_works(self) -> Sequence[CandidateWork]:
         return self._list("candidate_works", {"verdict": str(Verdict.WANTED)}, _BY_TITLE, _candidate_work)
 
@@ -817,6 +833,7 @@ def _candidate_work_row(work: CandidateWork) -> dict[str, Any]:
         "decided_at": to_iso(work.decided_at),
         "keep": int(work.keep),
         "not_kept_because": None if work.not_kept_because is None else str(work.not_kept_because),
+        "scan_question": None if work.scan_question is None else str(work.scan_question),
     }
 
 
@@ -994,6 +1011,7 @@ def _candidate_work(row: Mapping[str, Any]) -> CandidateWork:
         decided_at=from_iso(row["decided_at"]),
         keep=bool(row["keep"]),
         not_kept_because=NotKept(row["not_kept_because"]) if row["not_kept_because"] else None,
+        scan_question=ScanQuestion(row["scan_question"]) if row["scan_question"] else None,
     )
 
 

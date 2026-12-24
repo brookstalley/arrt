@@ -76,6 +76,7 @@ from arrt.library.services.finds import FindsService
 from arrt.library.services.get import GetService
 from arrt.library.services.held_search import HeldSearchService
 from arrt.library.services.identity import IdentityService
+from arrt.library.services.kept_scans import KeptScans
 from arrt.library.services.look import LookService
 from arrt.library.services.picture_mats import PictureMatService
 from arrt.library.services.pictures import PictureStore, import_previews
@@ -328,6 +329,9 @@ class Services:
     #: Filling the labels of the library's works from their museums, Wikidata and
     #: Wikipedia. Started by the application, as the topic sweep is.
     fact_sweep: FactSweep
+    #: Compares the scans kept before scans were compared, and takes the answer where one is
+    #: in question. Started by the application, as the topic sweep is.
+    kept_scans: KeptScans
     #: Wikidata's items for a wanted work, for the curator to pick from. Over the
     #: same registry as `identity`; says it is off without one.
     wikidata_match: WikidataMatchService
@@ -611,6 +615,13 @@ class Services:
         # One witness for a run, a look and the pass over works already kept, so none of
         # them can say of a scan what another would not.
         witness = PictureWitness(registry_works, small_pictures, pictures, now=now)
+        kept_scans = KeptScans(
+            discovery,
+            discovery_service,
+            catalogue_service,
+            witness,
+            fetch=lambda artwork_id, source_id: acquisition_queue.retry(artwork_id, source_id=source_id),
+        )
         # One judge for a run and a look, so the two cannot judge a find apart.
         judge = None if pool is None else PhaseTwoEngine(pool, profile=quality_profile, registry=registry)
         # One taste service, whose brief both Ask's prompt and phase 1's read.
@@ -735,6 +746,7 @@ class Services:
             topics=topic_service,
             topic_sweep=topic_sweep,
             fact_sweep=fact_sweep,
+            kept_scans=kept_scans,
             wikidata_match=WikidataMatchService(discovery_service, registry),
             sightings=sighting_service,
             budget=BudgetService(key_status, monthly_budget_usd=monthly_budget_usd),
@@ -762,6 +774,7 @@ class Services:
                 collection=collection,
                 display=display_service,
                 discovery=discovery_service,
+                kept_scans=kept_scans,
                 taste=taste_service,
                 details=DetailService(thumbnail_service),
                 survey=survey,

@@ -30,7 +30,8 @@ from arrt.periodic import Outcome
 class TaskReading:
     """One job as the board holds it."""
 
-    #: The fixed key: `backup`, `scheduler`, `topic_sweep`, `fact_sweep`, `todays_finds`, `acquisition_queue`, `heresay`.
+    #: The fixed key: `backup`, `scheduler`, `topic_sweep`, `fact_sweep`, `kept_scans`, `todays_finds`, `acquisition_queue`,
+    #: `heresay`.
     task: str
     title: str
     #: When it runs, in words.

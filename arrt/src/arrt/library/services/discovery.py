@@ -57,6 +57,7 @@ from arrt.persistence.discovery_records import (
     ResolveRunWork,
     RunKind,
     RunStatus,
+    ScanQuestion,
     UnresolvedReason,
     Verdict,
     WorkProvenance,
@@ -1009,7 +1010,8 @@ class DiscoveryService:
             if work.verdict.is_terminal:
                 raise ServiceError(f"Candidate work {candidate_work_id!r} was already {work.verdict}, and that is final.")
             if target is Verdict.ACCEPTED:
-                return self._accepted(work, at=at)
+                # Whoever accepts it here has seen the scan, so nothing asks about it after.
+                return self._accepted(replace(work, scan_question=ScanQuestion.ANSWERED) if work.keep else work, at=at)
             rejected = replace(work, verdict=target, rejected_reason=reason, decided_at=at)
             store_write(self._store.update_candidate_work, rejected)
             # A turned-down candidate never became a work, so the event names it

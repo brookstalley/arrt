@@ -513,6 +513,24 @@ def test_what_is_waiting_is_one_line_at_the_end(ui, waiting, said):
     expect(last.get_by_role("link")).to_have_attribute("href", "#to_review")
 
 
+@pytest.mark.parametrize(
+    ("titles", "said"),
+    [
+        (["The Night Watch"], "Your scan of The Night Watch may show only part of the picture."),
+        (["The Night Watch", "Whaam!"], "Your scans of The Night Watch and Whaam! may show only part of the picture."),
+        (["A", "B", "C", "D"], "Your scans of A, B and C may show only part of the picture."),
+    ],
+)
+def test_a_scan_in_question_is_named_and_leads_to_its_page(ui, titles, said):
+    works = [{"artwork_id": f"work-{n}", "title": title} for n, title in enumerate(titles)]
+    open_today(ui, a_day(lead=a_lead(), waiting=1, scans_to_check=works))
+
+    last = ui.page.locator("#view > :last-child")
+    expect(last).to_have_text(said, use_inner_text=True)
+    expect(last.get_by_role("link").first).to_have_attribute("href", "#work/work-0?from=today")
+    expect(ui.page.locator("#view .today-waiting")).to_have_count(2)
+
+
 # -- days with less on them ----------------------------------------------------------------------------------
 
 
