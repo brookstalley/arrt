@@ -133,7 +133,7 @@ async def test_an_agent_and_a_page_are_told_the_same(server_url, http, harbour, 
 def test_today_has_the_shape_the_page_is_built_on(http, harbour, wall_id):
     today = http.get("/api/today").raise_for_status().json()
 
-    assert set(today) == {"date", "lead", "detail", "thread", "unseen", "anniversary", "waiting"}
+    assert set(today) == {"date", "lead", "detail", "thread", "unseen", "anniversary", "waiting", "scans_to_check"}
     assert today["date"] == "2026-01-01"
     assert today["lead"]["work"]["artwork_id"] == harbour[23].id
     assert today["lead"]["why"]["kind"] == "on_wall"
