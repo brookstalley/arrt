@@ -2194,9 +2194,14 @@ class CandidateCardOut(BaseModel):
     shown_is_on_offer: bool
     instances_held: int
     instances_surviving: int
-    #: The catalogue artwork this work already became through an earlier run,
-    #: or null. Additive: a client that ignores it offers Accept as before.
+    #: The catalogue artwork this work already is, or null: by its item, through an
+    #: earlier run, or by its title and maker. Additive: a client that ignores it
+    #: offers Accept as before.
     held_artwork_id: str | None = None
+    #: When it was made and of what, as a label says them, or null where neither the
+    #: scan's own record, the registry's kept answer nor the held work says.
+    date_created: str | None = None
+    medium: str | None = None
 
 
 class CandidatePageOut(BaseModel):

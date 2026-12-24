@@ -272,13 +272,26 @@ nothing to show.
 **A work the library already holds says so (2026-09-30).** A run refuses only a
 work the curator rejected, so it can propose one an earlier run acquired.
 `list_works` and `get_work` (and the browser's candidate listing) carry
-`held_artwork_id`: the catalogue artwork an earlier proposal of the same
-`work_dedup_key` became, or null. It is additive, and a caller that ignores it
+`held_artwork_id`: the catalogue artwork it already is, or null: the one with its
+Wikidata item, or that an earlier proposal of the same `work_dedup_key` became, or
+(since 2026-12-24, `build-plan-art-first.md` Chunk 15) the one with its title and
+maker, however it came to be held. Two different items are never one work, and a title
+that names nothing (*Untitled*) finds nothing by itself. It is additive, and a caller that ignores it
 behaves as before. The browser shows *Already in your library*, makes opening
 that artwork the card's first control and keeps a quieter *Accept anyway*,
 following Sonarr's Add New
-(`information-architecture.md` § The *arr layout). The identity is the dedup
-key, with that key's limits: two works sharing a title and an artist read as one.
+(`information-architecture.md` § The *arr layout). An earlier proposal
+is found by the dedup key, with that key's limits: two works sharing a title and an
+artist read as one.
+
+**A work waiting for a verdict says when it was made and of what (2026-12-24,
+`build-plan-art-first.md` Chunk 15).** `GET /api/runs/{id}/candidates` and
+`GET /api/candidates/{id}` carry `date_created` and `medium` on each card, and
+`art_review(action='get_work')` the same: from the pictured scan's own record, else
+from what the registry last said of the work's item, else from the same work held.
+Nothing is asked for them, so each is null where none of the three says.
+`list_works` leaves them out: thirty rows of them put a page past the size at which a
+client warns (§ Token budget).
 
 **`rights_status` is returned alongside**, as a provenance and source-quality
 signal. It gates nothing (`data-model.md` constraint 13).

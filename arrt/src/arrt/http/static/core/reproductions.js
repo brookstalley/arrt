@@ -38,10 +38,12 @@ function copiesOfScan(scan) {
 }
 
 /* The work a card is about, pictured by one of its scans. */
-export function asWork({ work }, scan) {
+export function asWork({ work, date_created: made, medium }, scan) {
   return {
     title: work.title,
     artist: work.artist,
+    date_created: made,
+    medium,
     copies: copiesOfScan(scan),
     image_width: scan && scan.width,
     image_height: scan && scan.height,

@@ -457,6 +457,21 @@ def test_a_held_work_is_reported_as_held_on_every_surface():
     assert bindings._candidate_detail(view, bindings._Pictures())["held_artwork_id"] == "aw_7"
 
 
+def test_when_a_waiting_work_was_made_and_of_what_reaches_every_surface():
+    from arrt.library.services.review import CandidateView
+
+    view = CandidateView(
+        work=_work(), instances_held=0, instances_surviving=0, shown=None, date_created="c. 1834", medium="Oil on panel"
+    )
+
+    card = candidate_card_out(view)
+    assert (card.date_created, card.medium) == ("c. 1834", "Oil on panel")
+    said = bindings._candidate_detail(view, bindings._Pictures())
+    assert (said["date_created"], said["medium"]) == ("c. 1834", "Oil on panel")
+    # Not in the listing, whose page has no room for them (`test_review_surface.py`).
+    assert "medium" not in bindings._candidate_summary(view, bindings._Pictures())
+
+
 def test_the_wikidata_match_projections_carry_the_same_field_names():
     """The browser's picker and `art_review(action='wikidata_matches')` read one listing."""
     from arrt.library.registry import ItemId, RegistryText, RegistryWorkMatch

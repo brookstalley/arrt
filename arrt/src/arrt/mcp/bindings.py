@@ -3387,6 +3387,10 @@ def _candidate_detail(view: CandidateView, pictures: _Pictures) -> dict[str, Any
         # The same answer the review card gives: this work is already an artwork
         # in the catalogue, so accepting it again would acquire a duplicate.
         "held_artwork_id": view.held_artwork_id,
+        # Here and not in the listing: on every row they put a page past the size
+        # at which a client warns.
+        "date_created": view.date_created,
+        "medium": view.medium,
         "shown_image": None if view.shown is None else _instance_fields(view.shown, pictures),
         # The engine's account of why this work answers the intent. A curator
         # judges a work against the reading of their request rather than against

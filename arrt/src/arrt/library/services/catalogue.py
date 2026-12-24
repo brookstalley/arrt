@@ -40,6 +40,7 @@ from arrt.library.acquisition.color import parse_hex, rgb_to_lab
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR
 from arrt.library.events import LibraryEvents, WorkChange, WorkChanged, WorkChangedHandler
 from arrt.library.ordering import STORED, WorkSort, in_order
+from arrt.library.repeats import work_name
 from arrt.library.services.facts import artist_with, held_facts, open_facts, without_the_items_facts, work_with
 from arrt.library.services.quality import Fit, QualityProfile
 from arrt.persistence.catalogue import CatalogueStore, WorkQuery
@@ -344,6 +345,8 @@ class CatalogueService:
         #: the bytes, so the size under it never changes, and a picture's header
         #: is read once per process rather than on every manifest build.
         self._sizes: dict[str, tuple[int, int]] = {}
+        #: What `_ids_by_name` last read, and the file's mark when it did, as one value.
+        self._named: tuple[tuple[int, int], Mapping[str, Sequence[tuple[str, str | None]]]] | None = None
         #: Where a render's relative path points, so its bytes can be hashed.
         #: None for a catalogue that never serves media, which records renders
         #: without a content hash and serves none.
@@ -630,9 +633,39 @@ class CatalogueService:
         artwork = self._require_artwork(artwork_id)
         return ArtworkDetail(artwork=artwork, artist=self._resolve_artist(artwork.artist_id, {}))
 
-    def holds_item(self, qid: str) -> bool:
-        """Whether a work in circulation carries this Wikidata item."""
-        return qid in self._store.circulating_ids_by_qid()
+    def held_as(self, *, title: str, artist: str | None, qid: str | None) -> str | None:
+        """The held work something found elsewhere is, by its item, else by its title and its maker's name; None where none is.
+
+        A work in circulation before an archived one, and the oldest first. A
+        title that names nothing (*Untitled*, *Composition*) is no answer on its
+        own (`library/repeats.py`), and neither is one title where both works
+        carry an item and the items differ: two items are two works.
+        """
+        if qid is not None:
+            held = self._store.circulating_ids_by_qid().get(qid)
+            if held:
+                return held[0]
+        name = work_name(title, artist)
+        if name is None:
+            return None
+        return next((held_id for held_id, item in self._ids_by_name().get(name, ()) if None in (item, qid) or item == qid), None)
+
+    def _ids_by_name(self) -> Mapping[str, Sequence[tuple[str, str | None]]]:
+        """Every held work that its title and maker name, by that name, each with its item; read again only after a write."""
+        with self._store.reading():
+            mark, kept = self._store.written_mark(), self._named
+            if kept is not None and kept[0] == mark:
+                return kept[1]
+            works = self._store.list_artworks(WorkQuery(), limit=-1, offset=0).artworks
+            makers = {artist.id: artist.name for artist in self._store.list_artists()}
+        named: dict[str, list[tuple[str, str | None]]] = {}
+        for work in sorted(works, key=lambda work: (work.status is not ArtworkStatus.ACCEPTED, work.created_at, work.id)):
+            name = work_name(work.title, makers.get(work.artist_id or ""))
+            if name is not None:
+                named.setdefault(name, []).append((work.id, work.wikidata_qid))
+        if mark is not None:
+            self._named = (mark, named)
+        return named
 
     def accepted_work_ids(self) -> Sequence[str]:
         """Every work in circulation, by id, oldest first: what Programming reconciles against."""

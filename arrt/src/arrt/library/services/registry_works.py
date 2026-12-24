@@ -149,6 +149,10 @@ class RegistryWorkService:
             fit=None if size is None else self._profile.judge(width=size.width, height=size.height),
         )
 
+    def kept(self, qid: str) -> RegistryWork | None:
+        """What the registry said of a work the last time it was asked, if that is still kept. Asks nothing."""
+        return self._kept.get(qid)
+
     def known(self, qid: str) -> RegistryWorkView:
         """The work as the registry knows it, or why there is none, and what the library holds of it.
 
