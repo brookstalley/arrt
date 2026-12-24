@@ -68,6 +68,10 @@ GAP_UNDER_THE_NAME = """() => {
   return tops.length ? Math.round(Math.min(...tops) - below) : null;
 }"""
 
+#: Pages whose name is for a screen reader alone, a picture standing where it would:
+#: no gap is seen under a name that is not. A page drops out of the rule only here.
+NAMED_FOR_THE_EAR = {"today"}
+
 #: A line box's half-leading above its words, at most: the gap may grow by this
 #: much from a line's own spacing without a second gap having been added.
 HALF_LEADING = 8
@@ -81,6 +85,9 @@ def test_a_pages_name_has_one_gap_to_what_follows_it(ui, route):
     ui.open(f"#{route.key}")
     ui.page.wait_for_selector("#view h1")
     ui.page.wait_for_load_state("networkidle")
+    if route.key in NAMED_FOR_THE_EAR:
+        expect(ui.page.locator("#view h1")).to_have_class("visually-hidden")
+        return
     expected = ui.page.locator("#view h1").evaluate("(h1) => Math.round(parseFloat(getComputedStyle(h1).marginBottom))")
     gap = ui.page.evaluate(GAP_UNDER_THE_NAME)
     assert expected <= gap <= expected + HALF_LEADING, f"{gap}px under the page's name"

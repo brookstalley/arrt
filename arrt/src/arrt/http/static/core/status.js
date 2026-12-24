@@ -7,11 +7,13 @@
  * shown by a number alone has no word, which `accessibility-spec.md` counts as a
  * bug at every viewport.
  *
- * **At the front of the house it says nothing while all is well**, because someone
- * looking at pictures is owed no report on the machine (§ Direction). When it is
- * not, its glyph and its state in a word stand beside *Manage*, on every page. The
- * stylesheet keeps the silence (`styles/frame.css`), so what is said is decided
- * here once for both.
+ * **At the front of the house it speaks only when something stops a picture reaching
+ * a person** (`experience-vision.md`, rule 8): a wall that is not showing, a Player not
+ * reporting, a museum that cannot be asked. Then its glyph and its state in a word
+ * stand beside *Manage*. Everything else that wants doing waits behind Manage, and
+ * `AT_THE_FRONT` says which is which, kind by kind. So the front may be silent while
+ * Manage is not well; it is never silent about a wall. The stylesheet hides a front
+ * with nothing to say (`styles/frame.css`).
  *
  * **The badge is Sonarr's**: a count of the problems on the System link, shown
  * only when there is one, with the link's name saying the count in words — or
@@ -66,6 +68,43 @@ import { GLYPHS } from "./glyphs.js";
 import { el, fill } from "./render.js";
 import { go } from "./router.js";
 
+/* Which kinds of trouble and of setup step stand at the front of the house, by the
+ * server's `TroubleKind` and `SetupKind` (`services/health.py`). Every kind is here
+ * with a side: `test_client_vocabulary.py` fails for one that has not been given one.
+ * One this does not know, from a server newer than the page, is said at the front,
+ * since the mistake that can be seen is the one that is put right. */
+export const AT_THE_FRONT = {
+  troubles: {
+    wall: true,
+    player: true,
+    // Two Players claim one screen, so neither shows its wall.
+    display_fault: true,
+    // The wall keeps what it had, so what was hung on it is not there.
+    feed: true,
+    source: true,
+    // One work's picture, said on that work and in Activity: the rest still arrive.
+    failed_fetches: false,
+    backup: false,
+    watch: false,
+    heresay: false,
+  },
+  // Each of them is a wall with nothing on it.
+  steps: { no_wall: true, wall: true, player: true },
+};
+
+const stands = (sides, { about }) => !Object.hasOwn(sides, about) || sides[about];
+
+/* The part of a reading the front of the house is told. A reading missing a part is
+ * left as it is, for `statusReading` to say so. */
+export function forTheFront(health) {
+  if (!health || !Array.isArray(health.troubles) || !Array.isArray(health.setup_steps)) return health;
+  return {
+    ...health,
+    troubles: health.troubles.filter((trouble) => stands(AT_THE_FRONT.troubles, trouble)),
+    setup_steps: health.setup_steps.filter((step) => stands(AT_THE_FRONT.steps, step)),
+  };
+}
+
 /* The indicator's reading: `state` is `well`, `unwell` or `setup`; `count` is
  * how many troubles the badge shows; `words` what the indicator says of them
  * (or, in `setup`, of the steps); `steps` the words of every setup step, which
@@ -117,7 +156,19 @@ function stepsAfter(reading) {
  * third carrier rather than the only one. */
 const OPENS = "Open System › Status";
 
-function paint(reading) {
+/* The last answer to `GET /api/health`, or the reading that stands for its failure. */
+let last = null;
+
+/* The indicator says its frame's reading, and the badge, which is only ever behind
+ * Manage, the whole one. */
+function paint() {
+  const whole = last.failed || statusReading(last.health);
+  paintBadge(whole);
+  const front = document.body.dataset.frame === "front";
+  paintIndicator(front && !last.failed ? statusReading(forTheFront(last.health)) : whole);
+}
+
+function paintIndicator(reading) {
   const indicator = document.getElementById("status");
   const state = reading.state;
   // The indicator is a live region, and every navigation reads the panel
@@ -125,10 +176,7 @@ function paint(reading) {
   // on every page (`accessibility-spec.md`: a live region is not rewritten
   // with content it already holds). Only a change is written.
   const said = stepsAfter(reading);
-  if (indicator.dataset.state === state && indicator.dataset.words === reading.words && indicator.dataset.setup === said) {
-    paintBadge(reading);
-    return;
-  }
+  if (indicator.dataset.state === state && indicator.dataset.words === reading.words && indicator.dataset.setup === said) return;
   indicator.dataset.state = state;
   indicator.dataset.words = reading.words;
   indicator.dataset.setup = said;
@@ -146,7 +194,6 @@ function paint(reading) {
     said ? el("span", { class: "status-setup", text: said }) : null,
     el("span", { class: "status-short", text: SHOWN[state].short, "aria-hidden": true }),
   );
-  paintBadge(reading);
 }
 
 function paintBadge(reading) {
@@ -173,14 +220,15 @@ function paintBadge(reading) {
  * could not run is not a refusal of whatever the curator just did. It is a fact
  * about the indicator, and it belongs in the indicator. */
 export async function paintStatus() {
-  let health = null;
+  // The page may have changed frame, and the two are told different things: what was
+  // last read is said for this one now, not once the server has been asked again.
+  if (last) paint();
   try {
-    health = await api("/api/health");
+    last = { health: await api("/api/health") };
   } catch (failure) {
-    paint(unwell(1, `The health reading could not be fetched: ${failure.message}`));
-    return;
+    last = { failed: unwell(1, `The health reading could not be fetched: ${failure.message}`) };
   }
-  paint(statusReading(health));
+  paint();
 }
 
 /* A plain click goes through the router, as the sidebar's links do, so the

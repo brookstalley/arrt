@@ -32,11 +32,10 @@ PAGES = {key: route for key, route in ROUTES.items() if route.page}
 #: which holds three works by two artists and nothing else. The others say
 #: something else first: Works and Artists list what is held, Ask opens on
 #: its intent box, Walls on its wall, Sources on the built-in plugins, Status
-#: on its readings. Their empty pages are checked below with the listing
+#: on its readings. Today is not one either: with no picture held it is a page to
+#: arrive at (`test_today.py`). Their empty pages are checked below with the listing
 #: stubbed empty, because the suite's server always holds its three works.
 EMPTY_WHEN_NOTHING_IS_HELD = {
-    # The library's three works hold no picture.
-    "today",
     "discover",
     "theme",
     "topics",

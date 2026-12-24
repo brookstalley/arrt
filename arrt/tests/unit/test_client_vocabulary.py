@@ -18,6 +18,7 @@ import shutil
 import subprocess
 
 import pytest
+from client_modules import answer
 
 from arrt.http.pages import STATIC_DIR
 from arrt.library.reasons import ReasonKind
@@ -38,6 +39,7 @@ from arrt.persistence.discovery_records import (
     WorkProvenance,
 )
 from arrt.persistence.records import VocabularyKind
+from arrt.services.health import SetupKind, TroubleKind
 
 #: Every module the client is made of, boot and `core/` and `screens/` alike.
 #:
@@ -438,6 +440,20 @@ def test_every_reason_a_get_skips_an_item_has_words():
 def test_every_reason_a_keep_starts_nothing_has_words():
     """A Keep of one work that started nothing says why in its own sentence; one missing here would print nothing."""
     assert _object_keys("NOT_STARTED_WORDS") == {str(reason) for reason in SkipReason}
+
+
+@pytest.mark.parametrize(("side", "kinds"), [("troubles", TroubleKind), ("steps", SetupKind)])
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed; this check is opportunistic")
+@pytest.mark.uncacheable("runs the shipped client's JavaScript under node: the child process is what is tested")
+def test_every_trouble_and_step_is_given_a_side(side, kinds):
+    """Whether the front of the house says it, or it waits in Manage (`core/status.js`, `AT_THE_FRONT`).
+
+    A kind with no side is said at the front, beside a painting, until somebody
+    decides: so a new one fails here, where the deciding is one line.
+    """
+    sides = answer("core/status.js", f"m.AT_THE_FRONT.{side}")
+    assert sides.keys() == {str(kind) for kind in kinds}
+    assert set(sides.values()) <= {True, False}
 
 
 def test_every_reason_a_picture_is_offered_has_words():
