@@ -82,6 +82,16 @@ export function clockTime(iso, timeZone = undefined) {
   return at.toLocaleTimeString(undefined, { timeStyle: "short", ...(timeZone ? { timeZone } : {}) });
 }
 
+/* How many minutes until a clock in `timeZone` (an IANA name) next reads `time`,
+ * a setting's "22:00"; 0 while it reads it. For saying which of two things comes
+ * first, today or tonight: on the two nights a year the clocks change it can be
+ * an hour out. */
+export function minutesUntil(time, timeZone, now = Date.now()) {
+  const minutes = (clock) => clock.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+  const reads = new Date(now).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
+  return (minutes(time) - minutes(reads) + 1440) % 1440;
+}
+
 /* A day without its time, "23 December" and with its year when that is not this
  * one: for a sentence where the hour would be noise ("Last on a wall on …").
  * Takes a calendar date ("2026-12-23"), which is that day wherever it is read,
