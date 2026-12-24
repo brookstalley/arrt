@@ -62,6 +62,7 @@ from arrt.library.sources import (
     ImageService,
     ItemId,
     OutgoingRequest,
+    RecordFacts,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -72,6 +73,8 @@ from arrt.library.sources import (
     SourcePlugin,
     TellFetch,
     TellSearch,
+    height_by_width,
+    one_line,
     read_preview,
 )
 
@@ -362,6 +365,39 @@ def _artist(record: Mapping[str, Any]) -> str | None:
     return maker
 
 
+#: What the V&A writes beside a measurement of the work itself: nothing, or that it is unframed.
+_OWN_PARTS: Final[frozenset[str]] = frozenset({"", "unframed", "without frame"})
+
+
+def _facts(record: Mapping[str, Any]) -> RecordFacts:
+    """What the record says of the work.
+
+    No description: the V&A states no licence for its text in an answer. A
+    measurement noted as an estimate, a frame's or a mount's is not the work's
+    size; the V&A notes nothing beside the work's own.
+    """
+    dates = [entry.get("date") for entry in _entries(record, "productionDates")]
+    printed = [one_line(date.get("text")) for date in dates if isinstance(date, dict)]
+    own = [
+        entry
+        for entry in _entries(record, "dimensions")
+        if entry.get("unit") == "cm" and str(entry.get("part") or "").strip().casefold() in _OWN_PARTS
+    ]
+    return RecordFacts(
+        date=printed[0] if len(printed) == 1 else None,
+        medium=one_line(record.get("materialsAndTechniques")),
+        dimensions=height_by_width(
+            [entry.get("value") for entry in own if entry.get("dimension") == "Height"],
+            [entry.get("value") for entry in own if entry.get("dimension") == "Width"],
+        ),
+    )
+
+
+def _entries(record: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
+    entries = record.get(key)
+    return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
+
+
 class VamFinder:
     """The V&A's images of a work, found by Wikidata item or by search."""
 
@@ -476,6 +512,7 @@ class VamFinder:
             estimated_width=service.width,
             estimated_height=service.height,
             rights_status=RightsStatus.UNKNOWN,
+            facts=_facts(record),
         )
 
 

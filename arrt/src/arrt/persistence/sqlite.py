@@ -47,6 +47,7 @@ from arrt.persistence.records import (
     EventKind,
     EventPage,
     FacetDerivation,
+    FactLookup,
     FailureKind,
     FetchOutcome,
     FetchStatus,
@@ -67,6 +68,7 @@ from arrt.persistence.records import (
     Showing,
     Source,
     SourceClass,
+    TextCredit,
     Theme,
     ThemeAssignment,
     ThemeMembership,
@@ -126,7 +128,10 @@ CREATE TABLE IF NOT EXISTS artworks (
     -- `set_work_note`, and no field of `Artwork`: that record is what labels,
     -- feeds and models are built from.
     note            TEXT,
-    note_updated_at TEXT
+    note_updated_at TEXT,
+    description_source  TEXT,
+    description_url     TEXT,
+    description_licence TEXT
 );
 
 CREATE INDEX IF NOT EXISTS artworks_by_status ON artworks(status);
@@ -536,6 +541,21 @@ CREATE TABLE IF NOT EXISTS acquisition_queue (
     settled_qid  TEXT,
     failed_at    TEXT,
     failure_kind TEXT
+);
+
+-- What was last asked to fill a work's empty facts, or an artist's: the item the
+-- registry answered about, the source whose museum record was read, and when. A
+-- subject with a row is asked about again only when one of the two changes or the
+-- answer has aged, so a fact nobody publishes is not looked for every day.
+-- `had` is a JSON list of the fields known to have held a value: one of them
+-- found empty was emptied by a person, and is not filled again. `subject_id` is an
+-- artwork's id or an artist's, so it references neither table.
+CREATE TABLE IF NOT EXISTS fact_lookups (
+    subject_id   TEXT PRIMARY KEY,
+    looked_at    TEXT NOT NULL,
+    wikidata_qid TEXT,
+    source_url   TEXT,
+    had          TEXT NOT NULL
 );
 """
 
@@ -1281,6 +1301,25 @@ class SqliteCatalogue(TableAdapter):
     def remove_queued_acquisition(self, artwork_id: str) -> None:
         self._delete("acquisition_queue", {"artwork_id": artwork_id})
 
+    # -- what was asked to fill empty facts -----------------------------------
+
+    def get_fact_lookup(self, subject_id: str) -> FactLookup | None:
+        return self._get("fact_lookups", {"subject_id": subject_id}, _fact_lookup)
+
+    def set_fact_lookup(self, lookup: FactLookup) -> None:
+        self._store.upsert(
+            "fact_lookups",
+            {
+                "subject_id": lookup.subject_id,
+                "looked_at": to_iso(lookup.looked_at),
+                "wikidata_qid": lookup.wikidata_qid,
+                "source_url": lookup.source_url,
+                "had": json.dumps(sorted(lookup.had)),
+            },
+            pk=("subject_id",),
+            on_conflict="update",
+        )
+
     # -- themes ---------------------------------------------------------------
 
     def add_theme(self, theme: Theme) -> None:
@@ -1624,6 +1663,9 @@ def _artwork_row(artwork: Artwork) -> dict[str, Any]:
         "commentary": artwork.commentary,
         "wikidata_qid": artwork.wikidata_qid,
         "wikidata_qid_set_by": None if artwork.wikidata_qid_set_by is None else str(artwork.wikidata_qid_set_by),
+        "description_source": None if artwork.description_credit is None else artwork.description_credit.source,
+        "description_url": None if artwork.description_credit is None else artwork.description_credit.url,
+        "description_licence": None if artwork.description_credit is None else artwork.description_credit.licence,
     }
 
 
@@ -1826,6 +1868,21 @@ def _artwork(row: Mapping[str, Any]) -> Artwork:
         commentary=row["commentary"],
         wikidata_qid=row["wikidata_qid"],
         wikidata_qid_set_by=_set_by(row["wikidata_qid_set_by"]),
+        description_credit=(
+            None
+            if row["description_source"] is None
+            else TextCredit(source=row["description_source"], url=row["description_url"], licence=row["description_licence"])
+        ),
+    )
+
+
+def _fact_lookup(row: Mapping[str, Any]) -> FactLookup:
+    return FactLookup(
+        subject_id=row["subject_id"],
+        looked_at=require_datetime(row["looked_at"], "looked_at"),
+        wikidata_qid=row["wikidata_qid"],
+        source_url=row["source_url"],
+        had=frozenset(json.loads(row["had"])),
     )
 
 

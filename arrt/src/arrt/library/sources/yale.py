@@ -61,7 +61,9 @@ from arrt.library.sources import (
     ImageSearchFailure,
     ImageService,
     ItemId,
+    MakerLife,
     OutgoingRequest,
+    RecordFacts,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -70,8 +72,11 @@ from arrt.library.sources import (
     SourceParts,
     SourcePlugin,
     TellFetch,
+    maker_life,
     manifest_images,
     manifest_metadata,
+    one_line,
+    own_size,
     read_preview,
 )
 
@@ -288,6 +293,26 @@ def _first_canvas(manifest: Mapping[str, Any]) -> CanvasImage | None:
     return images[0] if images else None
 
 
+def _facts(metadata: Mapping[str, Sequence[str]]) -> RecordFacts:
+    """What the manifest says of the work. No description: Yale's is the picture put into words for a screen reader."""
+
+    def one(*labels: str) -> str | None:
+        texts = [text for label in labels for value in metadata.get(label, ()) if (text := value.strip())]
+        return texts[0] if len(texts) == 1 else None
+
+    role, _, maker = (one("Creator(s)") or "").partition(": ")
+    life = maker_life(maker) if role == _ARTIST_ROLE else MakerLife()
+    return RecordFacts(
+        date=one_line(one("Date")),
+        medium=one_line(one("Medium")),
+        # YUAG's label, then YCBA's.
+        dimensions=own_size(one("Dimensions", "Physical Description")),
+        nationality=life.nationality,
+        born=life.born,
+        died=life.died,
+    )
+
+
 class YaleFinder:
     """The image of a work at YUAG or YCBA, found from the museum page its Wikidata item records."""
 
@@ -377,6 +402,7 @@ class YaleFinder:
             estimated_width=width,
             estimated_height=height,
             rights_status=_rights(canvas),
+            facts=_facts(metadata),
         )
 
 

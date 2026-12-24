@@ -47,6 +47,7 @@ from arrt.library.sources import (
     ImageSearchFailure,
     ItemId,
     OutgoingRequest,
+    RecordFacts,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -58,6 +59,8 @@ from arrt.library.sources import (
     TellFetch,
     TellSearch,
     jpeg_size,  # noqa: F401 -- a public name of this module, which callers outside it import
+    one_line,
+    own_size,
     read_image_size,
     read_preview,
 )
@@ -263,6 +266,38 @@ def _json(response: httpx.Response) -> Mapping[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
+#: What makes the years beside a maker's name less than certain, as the Met
+#: prints them: "Netherlandish, Breda (?) ca. 1525–1569 Brussels". Its own year
+#: fields hold 1525 and say nothing of it.
+_UNSURE: Final[re.Pattern[str]] = re.compile(r"\bca?\.|\?|\b(?:about|active|after|before|circa|or|probably)\b", re.IGNORECASE)
+
+
+def _facts(record: Mapping[str, Any]) -> RecordFacts:
+    """What the record says of the work; the Met's records hold no description.
+
+    The maker's nationality and years only where the record names one maker and
+    says nothing before the name ("Workshop of"), and the years only where the
+    Met's own printed line does not doubt them.
+    """
+    makers = record.get("constituents")
+    alone = isinstance(makers, list) and len(makers) == 1 and not record.get("artistPrefix") and not record.get("artistSuffix")
+    sure = alone and not _UNSURE.search(str(record.get("artistDisplayBio") or ""))
+    return RecordFacts(
+        date=one_line(record.get("objectDate")),
+        medium=one_line(record.get("medium")),
+        dimensions=own_size(record.get("dimensions")),
+        nationality=one_line(record.get("artistNationality")) if alone else None,
+        born=_year(record.get("artistBeginDate")) if sure else None,
+        died=_year(record.get("artistEndDate")) if sure else None,
+    )
+
+
+def _year(value: object) -> int | None:
+    """A four-figure year as the Met spells one; the Met writes 9999 for a maker still living."""
+    found = re.fullmatch(r"\d{4}", value.strip()) if isinstance(value, str) else None
+    return None if found is None or found.group() == "9999" else int(found.group())
+
+
 class MetFinder:
     """The Met's public-domain originals of a work, found by Wikidata item or by search."""
 
@@ -388,6 +423,7 @@ class MetFinder:
             estimated_width=size[0] if size else None,
             estimated_height=size[1] if size else None,
             rights_status=RightsStatus.PUBLIC_DOMAIN if record.get("isPublicDomain") is True else RightsStatus.UNKNOWN,
+            facts=_facts(record),
         )
 
     def _size(self, url: str) -> tuple[int, int] | None:

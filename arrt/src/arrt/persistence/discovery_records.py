@@ -21,7 +21,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Final
 
-from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass, VocabularyKind
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus, SourceClass, VocabularyKind
 
 
 class RunKind(StrEnum):
@@ -250,6 +250,32 @@ _REFUSAL_DEPTH: Final[dict[UnresolvedReason, int]] = {
 }
 
 
+class NotKept(StrEnum):
+    """Why a work the curator asked to keep on sight was left in To review instead.
+
+    A Get asked with `keep` accepts what it finds without a second act, and only
+    what it is sure of: a confirmed match, at or above the quality minimum. Each
+    value here is one way a search fell short of that, for a client to word.
+    Written by the attempt that decided it (`DiscoveryService.record_resolution`),
+    as `UnresolvedReason` is, and cleared when the work is accepted.
+    """
+
+    #: The best scan's record agrees on too little to be sure it is this work.
+    DOUBTFUL_MATCH = "doubtful_match"
+    #: The work was found, and every scan of it is under the quality minimum.
+    BELOW_MINIMUM = "below_minimum"
+    #: The work was found, and no record says how large its scan is.
+    SIZE_UNKNOWN = "size_unknown"
+    #: Every source that could be asked was, and none holds it.
+    NOT_FOUND = "not_found"
+    #: No source could be asked, so nothing is known either way.
+    NOT_ASKED = "not_asked"
+    #: The curator has turned down a scan of it, so the next one is theirs to judge.
+    TURNED_DOWN = "turned_down"
+    #: The catalogue came to hold it by another way while this search ran.
+    ALREADY_HELD = "already_held"
+
+
 class Verdict(StrEnum):
     """What the curator decided about a proposed work.
 
@@ -458,6 +484,15 @@ class CandidateWork:
     #: confirms the work, false when none does. `None` when it said nothing, and
     #: on every chosen or offered work, which no model named.
     source_confirmed: bool | None = None
+    #: The curator asked to keep this work when choosing it, so a search that
+    #: finds a confirmed scan at or above the minimum accepts it. On the work
+    #: rather than on its run, because pressing *keep* on one work of a Get
+    #: already under way is about that work alone; and stored, so a restart
+    #: between the asking and the finding does not lose it.
+    keep: bool = False
+    #: Why the last search left a work asked to be kept for review; `None` until
+    #: one has, on a work never asked to be kept, and once it is accepted.
+    not_kept_because: NotKept | None = None
 
     @property
     def confirmation(self) -> Confirmation:
@@ -531,6 +566,11 @@ class CandidateImage:
     quality_score: float | None = None
     selection_rationale: str | None = None
     rejected_at: datetime | None = None
+    #: What the holder's own record says of the work and its maker, read with the
+    #: instance and applied if this is the instance the work is accepted on.
+    #: Null on a row written before it was kept, which is not a record that said
+    #: nothing: that one is an empty `RecordFacts`.
+    facts: RecordFacts | None = None
 
 
 @dataclass(frozen=True, slots=True)

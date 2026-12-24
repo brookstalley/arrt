@@ -111,14 +111,15 @@ configured the plugin.
   also load on an older Arrt, and decline when you need it and it is `None`.
 
 `api_major` is the interface major the plugin was written for. Today that is
-`1` (`API_VERSION` is `(1, 10)`). Arrt refuses a plugin written for another major,
+`1` (`API_VERSION` is `(1, 11)`). Arrt refuses a plugin written for another major,
 by name, and loads one written for an older minor, because a minor only adds
 optional capabilities. 1.1 added `ImageQuery.pages`, 1.2 `SourceContext.data_dir`,
 1.3 the IIIF parsers (§ Reading IIIF), 1.4 `SourcePlugin.museum`, 1.5
 `SourcePlugin.api_minor` and `SourcePlugin.deadlines`, 1.6 `LinkGone`
 (§ Answers), 1.8 `JpegTiles`, `jpeg_tiles` and a tile locator's `headers` (§ Reading IIIF), 1.9
 `read_preview`, `read_image_size`, `jpeg_size`, `ImageGone`, `IMAGE_HEAD_BYTES`, `check_fetchable` and
-`UrlRefused` (§ A finder), 1.10 `FoundImage.culture`, `FoundImage.from_registry` and `Finder.list_works` (§ A finder), and 1.7
+`UrlRefused` (§ A finder), 1.10 `FoundImage.culture`, `FoundImage.from_registry` and `Finder.list_works` (§ A finder),
+1.11 `FoundImage.facts`, `RecordFacts`, `TextCredit`, `maker_life`, `own_size`, `height_by_width` and `one_line` (§ A finder), and 1.7
 `SourceContext.transport` and `SourcePlugin.tells`: build
 every `httpx.Client` you ask your holder with on `context.transport`, and the
 host tells Heresay what your `tells` label marks (a `TellFetch` for a GET of one
@@ -174,6 +175,22 @@ At most one of each, in `SourceParts`:
   creator as `title` and `artist`, as Commons does, says so, and the review card
   then says Wikidata was compared and no museum record. A plugin built for 1.9
   sets neither field, and its images are judged and worded as before.
+- **What the same record says of the work goes in `facts`** (1.11), a
+  `RecordFacts`: its `date`, `medium`, `dimensions`, `description` and its maker's
+  `nationality`, `born` and `died`. Arrt fills a kept work's empty fields from the
+  image it is accepted on, so the holder is not asked twice. **Give a fact only
+  where the record is sure of it**: each is written once and stays, so a year the
+  record calls approximate, a frame's size, or the years of a master whose
+  workshop made the work are left `None`. A `description` is HTML (escape plain
+  text), in English, and needs its `credit`: a `TextCredit` naming the holder, the
+  page's `https` address and the licence the holder states for that text. The address becomes a link in the
+  curator's browser, so build it from the record's id, or check that its host is the
+  holder's: never pass on an address a record gives. A description
+  without a credit is not used, so give none where the holder states no licence.
+  `maker_life("French, 1859–1891")` reads a maker's printed line, `own_size` picks
+  the work's own size out of a list with its frame's, `height_by_width` joins two
+  measurements kept apart, and `one_line` tidies a label's text; each answers
+  nothing for what it cannot read for certain.
 - **An image read from a page the work's Wikidata item records is identified by
   that link**, under whatever title the holder gives it; the artist is still
   checked. It holds only when the image's `url` is the page exactly as the item
@@ -331,7 +348,10 @@ raise `ImageSearchFailure` when it is absent.
 not `True`); its `title` is text and its `title`, `artist` and `culture` at most
 2,000 characters, as is a `FetchLocator.none` reason; its `from_registry` is a bool; a preview is at most
 `context.preview_max_bytes`. Anything else is a fault, as below, and a preview
-past the ceiling is also the `None` of a failed preview.
+past the ceiling is also the `None` of a failed preview. An image whose `facts`
+are not a sound `RecordFacts` (a text past 2,000 characters, a description past
+20,000, a year that is not a whole number, a credit whose page is not `https`) is
+kept without them, and the journal says which plugin and what was wrong.
 
 **What you yield before you fail is kept.** A finder whose `find_images` is a
 generator that yields an image and then raises `ImageSearchFailure` (or

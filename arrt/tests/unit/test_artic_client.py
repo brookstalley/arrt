@@ -23,7 +23,7 @@ from arrt.library.discovery.pool import ImageSourcePool
 from arrt.library.services.quality import QualityProfile
 from arrt.library.sources.artic import PROVIDER, ArticFinder, ArticReader
 from arrt.library.sources.reading import FetchLocator, JpegTiles, LocatorKind
-from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus, SourceClass, TextCredit
 
 USER_AGENT = "arrt (test@example.org)"
 
@@ -778,3 +778,49 @@ class TestReadingAnObjectsImageService:
     def test_the_client_reports_the_provider_its_instances_are_recorded_under(self):
         """Wiring names the plugin by this rather than repeating the name."""
         assert _client(lambda request: httpx.Response(200, json=GOLDEN_BIRD_OBJECT)).provider == PROVIDER
+
+
+# -- what the record says of the work --------------------------------------------------------
+
+
+SEURAT = {
+    **AMERICAN_GOTHIC,
+    "id": 27992,
+    "api_link": "https://api.artic.edu/api/v1/artworks/27992",
+    "artist_title": "Georges Seurat",
+    "artist_display": "Georges Seurat (French, 1859–1891)",
+    "date_display": "1884–86, border added 1888–89",
+    "medium_display": "Oil on canvas",
+    "dimensions": "207.5 × 308.1 cm (81 3/4 × 121 1/4 in.)",
+    "description": "<p>In <em>Ferris Bueller’s Day Off</em>.</p>",
+}
+
+
+def test_the_image_carries_what_its_record_says_of_the_work_asked_for_in_the_one_search():
+    asked: list[httpx.Request] = []
+
+    (image,) = _client(_serving(SEURAT, capture=asked)).find_images(ImageQuery(title="La Grande Jatte", artist="Georges Seurat"))
+
+    assert image.facts == RecordFacts(
+        date="1884–86, border added 1888–89",
+        medium="Oil on canvas",
+        dimensions="207.5 × 308.1 cm (81 3/4 × 121 1/4 in.)",
+        description="<p>In <em>Ferris Bueller’s Day Off</em>.</p>",
+        credit=TextCredit(source="Art Institute of Chicago", url="https://www.artic.edu/artworks/27992", licence="CC BY 4.0"),
+        nationality="French",
+        born=1859,
+        died=1891,
+    )
+    (search,) = asked
+    # The museum answers only the fields named, so one left out is a fact never read.
+    assert {"date_display", "medium_display", "dimensions", "description", "artist_display"} <= set(
+        search.url.params["fields"].split(",")
+    )
+
+
+def test_a_place_printed_where_the_maker_goes_is_nobodys_nationality():
+    place = {**SEURAT, "artist_title": None, "artist_display": "Kyoto (Japanese, 1700–1750)"}
+
+    (image,) = _client(_serving(place)).find_images(ImageQuery(title="American Gothic"))
+
+    assert (image.facts.nationality, image.facts.born) == (None, None)

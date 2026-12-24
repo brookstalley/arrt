@@ -108,10 +108,13 @@ def start_get(request: Request, body: StartGet) -> GetOut:
     default. Two calls composed, with no branch on the first's answer:
     Programming says the theme exists (refusing an unknown one, so nothing
     starts), and the Library starts the Get.
+
+    With `keep`, each work found by a confirmed scan is accepted as it is found,
+    and the rest wait in To review saying why.
     """
     services = services_of(request)
     destination = None if body.theme_id is None else services.display.get_listed_theme(body.theme_id).id
-    outcome = services.get.start(body.qids, initiated_by=InitiatedBy.WEB_UI, destination_theme_id=destination)
+    outcome = services.get.start(body.qids, initiated_by=InitiatedBy.WEB_UI, destination_theme_id=destination, keep=body.keep)
     return GetOut(
         run=None if outcome.run is None else _run(outcome.run, services.spend),
         skipped=[SkippedOut(qid=entry.qid, reason=str(entry.reason)) for entry in outcome.skipped],

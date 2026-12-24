@@ -372,6 +372,21 @@ between planes.
 > At a daily interval `topics.swept` is one line a day plus one per acceptance or
 > QID change, so its absence over a day is the signal that the sweep died.
 
+> **The label facts job's events, added 2026-12-23** (`library/services/fact_sweep.py`,
+> `build-plan-art-first.md` Chunk 02). It fills what a held work's label leaves
+> empty, when a work is accepted, when an item changes, and daily. Its failure mode
+> is any periodic job's: new works stay undated and undescribed.
+>
+> | Event | Level | Says |
+> |---|---|---|
+> | `facts.off` | INFO | logged **once, at start**: no image source is installed and `WIKIDATA_USER_AGENT` is unset, so there is nobody to ask |
+> | `facts.swept` | INFO | a pass finished: works asked about, works filled, facts written, works waiting for a source to answer, and whether Wikimedia's silence ended it early. Logged on every pass, including one that asked nothing |
+> | `facts.work_filled`, `facts.artist_filled` | INFO | which facts one source wrote, by field name, and to which work or artist; an acceptance logs them too |
+> | `facts.lookup_unavailable` | WARNING | Wikidata or Wikipedia could not be asked about one work, which the next pass asks again; three in a row end the pass |
+> | `facts.work_failed` | ERROR | one work raised, with its traceback; the pass goes on, and takes that work last from then on |
+> | `facts.sweep_error` | ERROR | a whole pass raised, with its traceback; the loop continues |
+> | `facts.sweep_wedged` | WARNING | shutdown asked the job to stop and it did not within five seconds |
+
 > **The palette's events, added 2026-12-14** (`library/acquisition/preparation.py`
 > and `queue.py`, `build-plan-artist-identity-and-facets.md` Chunk 03). A work's
 > palette is read from its master by preparation, free; its failure mode is a

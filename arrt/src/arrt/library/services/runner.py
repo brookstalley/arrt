@@ -84,6 +84,7 @@ from arrt.persistence.discovery_records import (
     RunStatus,
     WorkProvenance,
 )
+from arrt.persistence.records import RecordFacts
 from arrt.services.errors import ServiceError
 
 log = logging.getLogger(__name__)
@@ -764,12 +765,13 @@ class DiscoveryRunner:
         works: Sequence[ChosenWork],
         initiated_by: InitiatedBy,
         destination_theme_id: str | None = None,
+        keep: bool = False,
     ) -> DiscoveryRun:
         """Begin a Get over works the curator chose, and return its handle at once.
 
         Refused with no image source, for `resolve_images`' reason: a Get has
         nothing in it but phase 2, so a run nothing would pick up would be
-        reported as under way. `destination_theme_id` is recorded on the run as
+        reported as under way. `destination_theme_id` and `keep` are recorded as
         `DiscoveryService.start_get_run` says.
         """
         images = self._images
@@ -778,7 +780,9 @@ class DiscoveryRunner:
                 "This deployment has no image source configured, so a Get has nothing to ask. "
                 "Nothing was started and nothing was spent."
             )
-        run = self._discovery.start_get_run(works=works, initiated_by=initiated_by, destination_theme_id=destination_theme_id)
+        run = self._discovery.start_get_run(
+            works=works, initiated_by=initiated_by, destination_theme_id=destination_theme_id, keep=keep
+        )
         with self._changed:
             self._in_flight.add(run.id)
         self._bump()
@@ -790,10 +794,27 @@ class DiscoveryRunner:
                     "initiated_by": str(run.initiated_by),
                     "works_chosen": len(self._discovery.list_candidate_works(run.id)),
                     "destination_theme_id": run.destination_theme_id,
+                    "keep": keep,
                 },
             )
         self._spawn(lambda: self._resolve_run(run.id))
         return run
+
+    def resume_kept(self) -> Sequence[DiscoveryRun]:
+        """Search again for every work asked to be kept whose search ended without an answer. Run once, as the server starts.
+
+        A re-search per Get, so each keeps its place in that Get's history and
+        its works go where that Get said. Free, as every phase 2 is. After
+        `DiscoveryService.reconcile`, which is what ends the searches a dead
+        process left. With no image source there is nothing to ask, and the works
+        wait for a start that has one.
+        """
+        if self._images is None:
+            return ()
+        return [
+            self.resolve_images(candidate_work_ids=work_ids, initiated_by=self._discovery.get_run(run_id).initiated_by)
+            for run_id, work_ids in self._discovery.kept_works_unsettled().items()
+        ]
 
     # -- phase 1 --------------------------------------------------------------
 
@@ -1333,6 +1354,7 @@ class DiscoveryRunner:
                     "work_title": work.proposed_title,
                 },
             )
+            self._discovery.keep_not_asked(work.id)
             return WorkOutcome.UNREACHABLE
         if self._sightings is not None:
             # Recorded from an attempt that answered, whatever it found. Phase 2
@@ -1376,6 +1398,9 @@ class DiscoveryRunner:
             rights_status=found.rights_status,
             quality_score=entry.quality_score,
             selection_rationale=entry.rationale,
+            # A finder that gave none was still asked, which is what an empty
+            # record says and a missing one does not (`CandidateImage.facts`).
+            facts=found.facts if found.facts is not None else RecordFacts(),
         )
 
     def _close_phase_two(

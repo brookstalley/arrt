@@ -55,7 +55,9 @@ from arrt.library.sources import (
     ImageQueryUnanswerable,
     ImageSearchFailure,
     ItemId,
+    MakerLife,
     OutgoingRequest,
+    RecordFacts,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -66,6 +68,9 @@ from arrt.library.sources import (
     SourcePlugin,
     TellFetch,
     TellSearch,
+    maker_life,
+    one_line,
+    own_size,
     read_image_size,
     read_preview,
 )
@@ -381,6 +386,29 @@ def _artist(row: Mapping[str, Any]) -> str | None:
     return made or None
 
 
+def _facts(row: Mapping[str, Any]) -> RecordFacts:
+    """What the record's label lines say of the work: each only where the record prints one line of its kind."""
+    text = _mapping(row, "content", "freetext")
+
+    def printed(group: str, label: str) -> str | None:
+        lines = [line for line in text.get(group) or [] if isinstance(line, dict) and line.get("label") == label]
+        return one_line(lines[0].get("content")) if len(lines) == 1 else None
+
+    date = printed("date", "Date")
+    names = [credit for credit in text.get("name") or [] if isinstance(credit, dict)]
+    # "Thomas Eakins, American, 1844–1916": what follows the name is the life.
+    life = maker_life(str(names[0].get("content") or "").partition(", ")[2]) if len(names) == 1 else MakerLife()
+    return RecordFacts(
+        # The Hirshhorn prints its dates in brackets: "(c. 1899)".
+        date=date[1:-1] if date and date.startswith("(") and date.endswith(")") else date,
+        medium=printed("physicalDescription", "Medium"),
+        dimensions=own_size(printed("physicalDescription", "Dimensions")),
+        nationality=life.nationality,
+        born=life.born,
+        died=life.died,
+    )
+
+
 def _picture(row: Mapping[str, Any]) -> _Picture | None:
     """The record's first image: its original where it names one, else its delivery copy; `None` when it shows none."""
     media = _mapping(row, "content", "descriptiveNonRepeating", "online_media").get("media")
@@ -532,6 +560,7 @@ class SmithsonianFinder:
             estimated_width=size[0] if size else None,
             estimated_height=size[1] if size else None,
             rights_status=picture.rights,
+            facts=_facts(row),
         )
 
 

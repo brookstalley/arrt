@@ -36,7 +36,7 @@ from typing import Protocol, runtime_checkable
 
 from arrt.defaults import DEFAULT_PREVIEW_MAX_BYTES
 from arrt.library.registry import ItemId
-from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus, SourceClass
 
 #: Re-exported from `arrt.defaults`, where they are declared: importing them from here gives the same object.
 __all__ = ["DEFAULT_PREVIEW_MAX_BYTES"]
@@ -97,6 +97,13 @@ class FoundImage:
     work's Wikidata item, as Commons does, reports the item's label and creator,
     so the identity check compared the request with Wikidata and no museum
     record; the rationale says so rather than "the museum holds this as".
+
+    **`facts` is what the same record says of the work beyond its name**
+    (interface 1.11): its date, medium, size, description and its maker's years.
+    Carried because the finder has just read the record, so a work accepted on
+    this image is labelled without asking the holder again. It is evidence of
+    nothing: phase 2 does not read it. `None` for a finder that reads no record,
+    or was written before 1.11.
     """
 
     url: str
@@ -111,6 +118,7 @@ class FoundImage:
     rights_status: RightsStatus | None = None
     culture: str | None = None
     from_registry: bool = False
+    facts: RecordFacts | None = None
 
 
 @dataclass(frozen=True, slots=True)

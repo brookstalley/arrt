@@ -56,6 +56,7 @@ from arrt.library.registry import (
     RegistryHolding,
     RegistryImageSize,
     RegistryPerson,
+    RegistryPersonFacts,
     RegistrySimilar,
     RegistryText,
     RegistryTopic,
@@ -66,6 +67,7 @@ from arrt.library.registry import (
     RegistryUnavailable,
     RegistryWork,
     RegistryWorkEntry,
+    RegistryWorkFacts,
     RegistryWorkMatch,
     TopicKind,
     WorkPage,
@@ -232,6 +234,42 @@ AFTER_DEATH_YEARS: Final[int] = 50
 #: century is stored as one year of it, which can stand decades from the real
 #: one, so only a date at least this precise bounds a work's year.
 _YEAR_PRECISION: Final[int] = 9
+
+
+#: The *sourcing circumstances* (`P1480`) value for "circa".
+_CIRCA: Final[ItemId] = ItemId("Q5727902")
+
+#: The *applies to part* (`P518`) value for the surface a painting is on.
+_SUPPORT_PART: Final[str] = "Q861259"
+
+#: Materials that are what a work is on wherever another is named beside them,
+#: since many items name a support without saying it is one: canvas and the
+#: fabric, paper, panel (as a support and as a plank), oak and poplar panel,
+#: and cardboard (as a support and as a material). Checked 2026-12-23.
+_SUPPORTS: Final[frozenset[ItemId]] = frozenset(
+    ItemId(qid)
+    for qid in (
+        "Q12321255",
+        "Q4259259",
+        "Q11472",
+        "Q106857709",
+        "Q1348059",
+        "Q106857823",
+        "Q106857865",
+        "Q18668582",
+        "Q389782",
+    )
+)
+
+#: What Wikidata qualifies a plural demonym with ("Mexicans").
+_PLURAL: Final[str] = "Q146786"
+
+#: A time value of the common era, with its year.
+_DATED: Final[re.Pattern[str]] = re.compile(r"^(\d{4})-\d{2}-\d{2}T")
+
+#: How an English demonym that is also an adjective ends, and how one that is only a person does.
+_ADJECTIVE: Final[re.Pattern[str]] = re.compile(r"(?:ish|ese|ch|an|i|ic)$")
+_A_PERSON: Final[re.Pattern[str]] = re.compile(r"(?:sh|ch|s|se)(?:wo)?man$")
 
 
 def plausible_year(year: int | None, *, born: int | None, died: int | None, this_year: int) -> int | None:
@@ -842,6 +880,69 @@ class WikidataRegistry:
                 names.setdefault(creator, set()).add(RegistryText(name))
         return {creator: frozenset(written) for creator, written in names.items()}
 
+    def work_facts(self, qid: str) -> RegistryWorkFacts | None:
+        item = _require_qid(qid)
+        # Each statement of a date or a material is a row of its own, beside one
+        # row (or a few) for what the work has one of: a date and its bounds are
+        # read together, which a join of everything would lose.
+        rows = self._select(f"""SELECT ?links ?article ?height ?width ?bornYear ?diedYear
+                   ?dated ?time ?precision ?certainty ?from ?fromPrecision ?to ?toPrecision
+                   ?material ?materialLabel ?support WHERE {{
+              {{ VALUES ?work {{ wd:{item} }}
+                 ?work wikibase:sitelinks ?links .
+                 OPTIONAL {{ SELECT {_LIVES} WHERE {{ {_makers_lived(f"wd:{item}")} }} }}
+                 OPTIONAL {{ ?page schema:about ?work ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?article . }}
+                 {_measured("P2048", "height")}
+                 {_measured("P2049", "width")} }}
+              UNION
+              {{ wd:{item} p:P571 ?dated . ?dated a wikibase:BestRank ; psv:P571 ?when .
+                 ?when wikibase:timeValue ?time ; wikibase:timePrecision ?precision .
+                 OPTIONAL {{ ?dated pq:P1480 ?certainty }}
+                 OPTIONAL {{ ?dated pqv:P1319|pqv:P580 ?since .
+                            ?since wikibase:timeValue ?from ; wikibase:timePrecision ?fromPrecision }}
+                 OPTIONAL {{ ?dated pqv:P1326|pqv:P582 ?until .
+                            ?until wikibase:timeValue ?to ; wikibase:timePrecision ?toPrecision }} }}
+              UNION
+              {{ wd:{item} p:P186 ?made . ?made a wikibase:BestRank ; ps:P186 ?material .
+                 BIND(EXISTS {{ ?made pq:P518 wd:{_SUPPORT_PART} }} AS ?support) }}
+              SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABELS}". }}
+            }} LIMIT {_WORK_ROWS}""")
+        known = [row for row in rows if "links" in row]
+        if not known:
+            return None
+        articles = {_value(row, "article") for row in known if "article" in row}
+        year, year_to, circa = _made(item, rows, _integer(known[0], "bornYear"), _integer(known[0], "diedYear"))
+        materials, supports = _made_of(rows)
+        return RegistryWorkFacts(
+            year=year,
+            year_to=year_to,
+            circa=circa,
+            materials=materials,
+            supports=supports,
+            height_cm=_centimetres(known, "height"),
+            width_cm=_centimetres(known, "width"),
+            article=RegistryText(articles.pop()) if len(articles) == 1 else None,
+        )
+
+    def person_facts(self, qid: str) -> RegistryPersonFacts | None:
+        item = _require_qid(qid)
+        rows = self._select(f"""SELECT ?links ?born ?died ?country ?demonym WHERE {{
+              {{ wd:{item} wikibase:sitelinks ?links . }}
+              UNION {{ {_sure_year(item, "P569", "born")} }}
+              UNION {{ {_sure_year(item, "P570", "died")} }}
+              UNION
+              {{ wd:{item} wdt:P27 ?country .
+                 OPTIONAL {{ ?country p:P1549 ?called . ?called ps:P1549 ?demonym .
+                            FILTER(LANG(?demonym) = "en") FILTER NOT EXISTS {{ ?called ?as wd:{_PLURAL} }} }} }}
+            }} LIMIT {_WORK_ROWS}""")
+        if not any("links" in row for row in rows):
+            return None
+        born, died = _only_year(rows, "born"), _only_year(rows, "died")
+        backwards = born is not None and died is not None and died <= born
+        return RegistryPersonFacts(
+            born=None if backwards else born, died=None if backwards else died, nationality=_nationality(rows)
+        )
+
     def close(self) -> None:
         self._http.close()
 
@@ -1272,6 +1373,121 @@ def _centimetres(rows: Sequence[Mapping[str, Any]], name: str) -> float | None:
     if len(metres) != 1:
         return None
     return round(next(iter(metres)) * 100, 1)
+
+
+def _sure_year(person: ItemId, prop: str, name: str) -> str:
+    """Binds `?<name>` to a person's best-ranked year of `prop`, where it is known to the year and not marked unsure."""
+    return (
+        f"wd:{person} p:{prop} ?said . ?said a wikibase:BestRank ; psv:{prop} ?at . "
+        f"?at wikibase:timePrecision ?known ; wikibase:timeValue ?day . "
+        f"FILTER(?known >= {_YEAR_PRECISION}) FILTER NOT EXISTS {{ ?said pq:P1480 ?unsure }} BIND(YEAR(?day) AS ?{name})"
+    )
+
+
+def _only_year(rows: Sequence[Mapping[str, Any]], name: str) -> int | None:
+    """The one year these rows give, of the common era and not still to come; None for none, or for two."""
+    years = {_integer(row, name) for row in rows if name in row}
+    if len(years) != 1:
+        return None
+    (year,) = years
+    return year if year is not None and 0 < year <= ambient.now().year else None
+
+
+def _year_of(row: Mapping[str, Any], name: str, precision: str) -> int | None:
+    """The year a time value names, where it is known at least to the year and is of the common era."""
+    known = _integer(row, precision)
+    found = _DATED.match(row.get(name, {}).get("value", ""))
+    if known is None or known < _YEAR_PRECISION or found is None:
+        return None
+    return int(found.group(1)) or None
+
+
+def _made(
+    work: ItemId, rows: Sequence[Mapping[str, Any]], born: int | None, died: int | None
+) -> tuple[int | None, int | None, bool]:
+    """When a work was made, as `(year, last year, circa)`, or three nothings where its statements do not settle it.
+
+    A statement is read by its bounds where it has exactly one of each, else by
+    its own year. One known only to its decade or century says nothing, and so
+    does one qualified as anything but "circa" ("presumably"). Every statement
+    that says something must say the same thing: two best-ranked years are two
+    opinions, and a label can print only one.
+    """
+    said: dict[str, list[Mapping[str, Any]]] = {}
+    for row in rows:
+        if "dated" in row:
+            said.setdefault(_value(row, "dated"), []).append(row)
+    readings = {reading for statement in said.values() if (reading := _reading(statement)) is not None}
+    if len(readings) != 1:
+        return None, None, False
+    ((year, year_to, circa),) = readings
+    years = {year} if year_to is None else {year, year_to}
+    if _believed_years(work, years, born, died) != years:
+        return None, None, False
+    return year, year_to, circa
+
+
+def _reading(statement: Sequence[Mapping[str, Any]]) -> tuple[int, int | None, bool] | None:
+    """One inception statement's rows as `(year, last year, circa)`, or None where it does not say."""
+    certainties = {_optional_qid(row, "certainty") for row in statement if "certainty" in row}
+    if certainties - {_CIRCA}:
+        return None
+    starts = {_year_of(row, "from", "fromPrecision") for row in statement if "from" in row}
+    ends = {_year_of(row, "to", "toPrecision") for row in statement if "to" in row}
+    if starts or ends:
+        start, end = (bound.pop() if len(bound) == 1 else None for bound in (starts, ends))
+        if start is None or end is None or end < start:
+            return None
+        return (start, None if end == start else end, bool(certainties))
+    year = _year_of(statement[0], "time", "precision")
+    return None if year is None else (year, None, bool(certainties))
+
+
+def _made_of(rows: Sequence[Mapping[str, Any]]) -> tuple[tuple[RegistryText, ...], tuple[RegistryText, ...]]:
+    """A work's materials and its supports, each by name.
+
+    A support is what a statement says is one, or a material that is nothing else
+    beside another (`_SUPPORTS`). One with no readable name is left out with the
+    rest: "oil paint" alone, of a work on something unnamed, would be half a line.
+    """
+    materials: dict[ItemId, RegistryText] = {}
+    marked: set[ItemId] = set()
+    for row in rows:
+        material = _optional_qid(row, "material")
+        if material is None:
+            continue
+        name = _value(row, "materialLabel")
+        if QID.match(name):
+            return (), ()
+        materials[material] = RegistryText(name)
+        if row.get("support", {}).get("value") == "true":
+            marked.add(material)
+    supports = marked or (materials.keys() & _SUPPORTS)
+    made_with = tuple(sorted(name for material, name in materials.items() if material not in supports))
+    return made_with, tuple(sorted(materials[material] for material in supports)) if made_with else ()
+
+
+def _nationality(rows: Sequence[Mapping[str, Any]]) -> RegistryText | None:
+    """The one word every country of a person's gives its people, or None: a citizen of two has no single answer."""
+    countries: dict[str, set[str]] = {}
+    for row in rows:
+        if "country" in row:
+            words = countries.setdefault(_value(row, "country"), set())
+            if "demonym" in row:
+                words.add(_value(row, "demonym"))
+    named = {_adjective(words) for words in countries.values()}
+    if len(named) != 1:
+        return None
+    (word,) = named
+    return None if word is None else RegistryText(word)
+
+
+def _adjective(words: set[str]) -> str | None:
+    """Of a country's words for its people, the one that also describes them: "Danish", not "Dane"."""
+    if len(words) == 1:
+        return next(iter(words))
+    adjectives = [word for word in words if _ADJECTIVE.search(word) and not _A_PERSON.search(word)]
+    return adjectives[0] if len(adjectives) == 1 else None
 
 
 def _integer(row: Mapping[str, Any], name: str) -> int | None:

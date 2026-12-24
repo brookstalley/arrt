@@ -480,7 +480,11 @@ properties, and each is weaker than "the tool cannot do this":
    on the surface takes a URL as an argument; `retry_acquisition` re-fetches what a
    `Source` already holds, and a `Source` exists only because a verdict promoted a
    reviewed candidate. This is real but **not** a human URL audit — a curator
-   approves a picture, not a hostname.
+   approves a picture, not a hostname. *(Since 2026-12-23 the verdict may be given
+   before the scan is found: a Get with `keep` accepts the best confirmed scan at
+   the quality minimum. A person still chose the work, but nobody looked at the
+   scan, so what bounds its address is bound 2 and the source plugin, as for every
+   tiled fetch below.)*
 
    > **Narrowed 2026-08-04, and it no longer holds as first written.** A tiled
    > fetch is now made against a URL **no record holds**: the provider is asked
@@ -1016,6 +1020,32 @@ that no model reads, so the prompt-injection bounds above do not cover it.
   supplied.
 - **The server asks one constant endpoint and follows no redirect**, so nothing
   the registry says can steer a request at the operator's network.
+
+**Wikipedia, since 2026-12-23** (`library/registry/wikipedia.py`). The server asks
+the English Wikipedia for the opening paragraph of a work's article, when no museum
+describes the work. The article's title is Wikidata's, so anyone can choose it:
+
+- **One host, a constant, and no redirect followed**, HTTP or wiki. The title is a
+  query parameter and nothing else; one holding a character no title can hold is not
+  sent.
+- **The answer must name the work's own item**, or it is not used, so a title moved
+  onto another article describes nothing.
+- **At most 256 KB read, in at most ten seconds over the whole answer**, not per
+  read, so a server that trickles is given up on.
+- **The paragraph is text.** It is escaped before `description_markup`, which every
+  description passes through, so it reaches the page as the characters it is.
+- **The link shown beside it is built here from the title**, on that host. A
+  museum's credit links to that museum's own host: each built-in plugin builds the
+  address from the object's id, or checks the one it was given as it checks a page it
+  claims (`_facts` in `artic.py`, `cleveland.py`, `getty.py`, `rijksmuseum.py`).
+  Arrt then keeps only an `https` address with nothing a link cannot carry
+  (`sources/loading.py`), which is all it can say of a plugin from elsewhere.
+- **A request says one title** and the deployment's `WIKIDATA_USER_AGENT`: nothing
+  about the household or the library.
+
+A stranger who edits an article can still put words on the operator's own screen,
+under Wikipedia's name. That is accepted: they are credited, they are not markup,
+and no model is given them as instructions.
 
 **Now a norm.** These were properties of one page, enforced by its tests. Since
 2026-10-01 they are § Direction, which binds every page that shows outside text,

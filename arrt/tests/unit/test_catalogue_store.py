@@ -80,6 +80,10 @@ _EXPECTED_SCHEMA = {
         "wikidata_qid_set_by",
         "note",
         "note_updated_at",
+        # Whose words the description is; all three null, or none.
+        "description_source",
+        "description_url",
+        "description_licence",
     },
     # Widened 2026-07-31 with the per-theme rotation settings. This was the first
     # change to a table files already on disk carried, so it is also what the
@@ -192,6 +196,13 @@ _EXPECTED_SCHEMA = {
     # `CREATE TABLE IF NOT EXISTS` and the legacy-file test below holds it to that.
     # Widened with what the last failed fetch said, its plugin, the item a work
     # was settled under and when it last failed.
+    "fact_lookups": {
+        "subject_id",
+        "looked_at",
+        "wikidata_qid",
+        "source_url",
+        "had",
+    },
     "acquisition_queue": {
         "artwork_id",
         "failures",

@@ -441,7 +441,8 @@ only entity the curator thinks of as "a piece of art".
 | `date_created` | string | nullable | Free text — sources give "1931", "c. 1650", "1888–89". Not a date type; normalising would destroy information. |
 | `medium` | string | nullable | e.g. "Oil and graphite on fiber board". |
 | `dimensions` | string | nullable | Physical dimensions as the source states them. Never rewritten: a label states the first measurement in the household's `label_units` setting, rounded to whole units, when its text is set (`arrt/src/arrt/library/dimensions.py`; accessibility-spec.md § Dimensions on the label). |
-| `description` | text | nullable | May contain limited markup; see Constraints. The **holding institution's own paragraph**, at whatever length it was written. |
+| `description` | text | nullable | May contain limited markup; see Constraints. The **holding institution's own paragraph**, at whatever length it was written; since 2026-12-23, where no institution gives one, the opening paragraph of the work's English Wikipedia article. |
+| `description_source`, `description_url`, `description_licence` | string | nullable; all three or none | Whose words `description` is, the `https` page they stand on, and their licence's short name. Null for a description a person or an older release wrote. |
 | `commentary` | text | nullable | A line written **for a wall label**, to be read at standing distance. Not `description`, and neither substitutes for the other. |
 | `rights` | string | nullable | Rights statement as given. Display-only — rights gate nothing (decided 2026-07-20; constraint 13). |
 | `status` | enum | required | `accepted` \| `archived`. See State Machines. |
@@ -471,6 +472,24 @@ only entity the curator thinks of as "a piece of art".
 > `rejected` on one and `accepted` on the other is unresolvable, and nothing would
 > flag it. Pre-acceptance state lives on `CandidateWork`; the catalogue holds only
 > works that made it.
+
+> **Filled facts** *(2026-12-23, `build-plan-art-first.md` Chunk 02)*. A work's
+> `date_created`, `medium`, `dimensions` and `description`, and its artist's
+> `nationality`, `born` and `died`, are filled **only where they are empty**, from
+> the first of these that says: the accepted source's own museum record
+> (`CandidateImage.facts`, read when the scan was found, and written with the
+> acceptance), then Wikidata by QID, then, for the description alone, Wikipedia by
+> the article the item links. The last two, and the museum for a work accepted
+> before records were kept, are asked by the *Label facts* job
+> (`library/services/fact_sweep.py`), woken by an acceptance and daily. The rules
+> are `library/services/facts.py`'s: a held fact is never written over, whoever
+> wrote it; a description is kept only with its credit; an artist's facts come from
+> a museum's record only when the match was confirmed, and not at all from a source
+> that gives another year of birth or death; and a value a source is not sure of (a
+> date known to its decade, two that disagree, a citizen of two countries) is left
+> empty. Where a filled fact came from is recorded for the description only; the
+> rest are logged (`facts.work_filled`). So a wrong QID corrected later leaves the
+> facts it brought, for a person to correct.
 
 > **Registry identity** *(the owner's ruling 7, built 2026-10-01; `wikidata-findings.md`)*.
 > Two fields, on Artwork and on Artist alike:
@@ -697,6 +716,21 @@ the art tree that rsync carries and git does not.
 > (`programming/adequacy.py`; § Reported screen), and the Player composes and
 > does not judge. The paragraphs above stay as the record of why the verdict is
 > derived.
+
+### FactLookup
+
+What was last asked, for one work or one artist, to fill its empty facts (§
+Artwork, Filled facts). Added 2026-12-23, table `fact_lookups`. **It makes a second
+pass free**: a question is put again only when the work's item or primary source
+is another one, or after 180 days.
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `subject_id` | UUID | PK | The Artwork's id or the Artist's. No foreign key, since it is either; a row outliving its subject is never read. |
+| `looked_at` | datetime | required | When the last answer was written down. |
+| `wikidata_qid` | string | nullable | The item Wikidata (and Wikipedia, through it) last answered about. Null ⇒ not asked. |
+| `source_url` | string | nullable | The primary source whose museum record was last read. Null ⇒ not read. |
+| `had` | JSON array of field names | required | The facts known to have held a value. One of them found empty was emptied by someone, and is never filled again. A fact typed and taken out between two passes is not known to have been there. |
 
 ### AcquisitionQueue
 
@@ -1724,6 +1758,8 @@ artworks.
 | `rejected_reason` | text | nullable | Optional curator note. |
 | `decided_at` | datetime | nullable | |
 | `source_confirmed` | boolean | nullable | Phase 1's word on a work it **proposed**: true when a search result it was given names the work by its artist, false when none does (the structured output's `source_found`). True on a work a gallery listed, whose own page names it (see `rationale`). Null when it said nothing, on every work proposed before it was asked (widened without backfill), and on every chosen or offered work, which no model named. Read through the derived **`confirmation`** (`confirmed` \| `unconfirmed` \| `unknown`): a chosen or offered work is `confirmed` by where it came from, a proposed one only on phase 1's true, and a null is `unknown`, never confirmed. The review listing orders confirmed, unknown, unconfirmed within each resolution group (#276, `build-plan-walls-work-and-trust.md` Chunk 08). |
+| `keep` | boolean | nullable, null reads false | The curator asked to keep the work as they chose it (`POST /api/gets` with `keep`, 2026-12-23), so a search that finds a confirmed scan at or above the quality minimum accepts it (`DiscoveryService.record_resolution`). On the work and not its run, because it can be asked of one work of a Get already under way. A kept work whose run ended without settling it, any way but by being cancelled, is searched for again at the next start. |
+| `not_kept_because` | enum | nullable | Why the latest search left such a work for review: `doubtful_match` \| `below_minimum` \| `size_unknown` \| `not_found` \| `not_asked` \| `turned_down` \| `already_held`. Null until a search settles it, on a work never asked to be kept, and once it is accepted. A pending work carrying one counts as waiting in To review even with no image, since it was promised. |
 
 > **`confidence` has a fourth derivation, and it is not a comparison result.**
 > The three tiers below this table grade *how much of an identity was
@@ -2002,6 +2038,7 @@ selected. Produced by phase 2.
 | `estimated_width`, `estimated_height` | integer | nullable | Best pre-acquisition guess at available resolution. |
 | `rights_status` | enum | nullable | `public_domain` \| `in_copyright` \| `unknown`. |
 | `confidence` | float | required | Is this genuinely that work — not a detail crop, study, poster, or "after"? |
+| `facts` | JSON | nullable | What the holder's record says of the work and its maker (`RecordFacts`: date, medium, dimensions, description with its credit, nationality, born, died), as the finder read it. `{}` ⇒ read, and it says nothing; null ⇒ found before records were kept (2026-12-23), so it was never asked. |
 | `quality_score` | float | nullable | Resolution, fidelity, rights, institutional provenance. |
 | `selection_rationale` | text | nullable | Why this instance was chosen over the others. **Q10.** |
 | `is_selected` | boolean | required | Exactly one per work at a time. |
@@ -2217,6 +2254,7 @@ transform" checkable rather than asserted:
 | `url`, `provider`, `source_class`, `acquisition_method`, `confidence`, `selection_rationale` | same field | Carried unchanged |
 | `rights_status` | `rights_status` | `unknown` where the candidate has none: constraint 13 forbids absence, and "we did not check" is honestly `unknown` |
 | `is_selected` | `is_primary` | The selected instance becomes the primary source; the rest are retained as alternates (**Q6**) |
+| `facts` | *(the Artwork's and the Artist's empty fields)* | The selected instance's only: another instance's record may be of another picture (§ Artwork, Filled facts) |
 | `preview_url`, `preview_path`, `estimated_width`, `estimated_height`, `quality_score` | *(not carried)* | Pre-acceptance facts. The kept picture stays in the picture store, keyed by the instance's URL, which the `Source` carries; real dimensions come from the acquired `Original` rather than from an estimate |
 
 `CandidateWork.proposed_artist` is **not** carried into an `Artist` row here. It

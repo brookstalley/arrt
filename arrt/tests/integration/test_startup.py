@@ -458,6 +458,27 @@ def test_the_entry_point_asks_for_the_topic_sweep(tmp_path, monkeypatch):
     assert built["sweep_topics"] is True
 
 
+def test_the_entry_point_asks_for_labels_to_be_filled_in_and_gives_the_job_an_encyclopedia(tmp_path, monkeypatch):
+    """Off unless asked for, as every job is; and without a Wikipedia client it would fill in no description."""
+    art_root = tmp_path / "art"
+    art_root.mkdir()
+    _stub_settings(monkeypatch, art_root, wikidata_user_agent="arrt tests (+https://example.org)")
+    built: dict = {}
+
+    def capture(services, **kwargs):
+        built.update(kwargs, services=services)
+        return object()
+
+    monkeypatch.setattr(entry_point, "create_app", capture)
+    monkeypatch.setattr(entry_point.uvicorn, "run", lambda app, **kwargs: None)
+
+    entry_point.main()
+
+    assert built["fill_facts"] is True
+    encyclopedia = built["services"].fact_sweep._encyclopedia
+    assert encyclopedia._http.headers["User-Agent"] == "arrt tests (+https://example.org)"
+
+
 def test_the_entry_point_asks_for_the_acquisition_queue(tmp_path, monkeypatch):
     """`create_app` starts the acquisition queue only when asked, and this entry point is the one that asks.
 

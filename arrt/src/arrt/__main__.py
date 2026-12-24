@@ -33,6 +33,7 @@ from arrt.library.heresay.wiring import registry_transport, tap_over
 from arrt.library.registry import Registry
 from arrt.library.registry.remembering import RememberingRegistry
 from arrt.library.registry.wikidata import INTERACTIVE_TIMEOUT_SECONDS, WikidataRegistry
+from arrt.library.registry.wikipedia import WikipediaClient
 from arrt.library.services.imaging import bound_decodes, decodes_at_most
 from arrt.library.services.thumbnails import ThumbnailSettings
 from arrt.library.sources import SourceContext
@@ -475,6 +476,9 @@ def main(argv: Sequence[str] = ()) -> None:
             ),
             mat_engine=_mat_engine(settings),
             registry=registry,
+            # Under the same name as Wikidata's requests, and with it: an
+            # article is only ever found from a work's item.
+            encyclopedia=(WikipediaClient(user_agent=settings.wikidata_user_agent) if settings.wikidata_user_agent else None),
             kept=kept,
             heresay=outbox,
             heresay_sending=(lambda: HERESAY_OFF) if heresay_sender is None else heresay_sender.status,
@@ -500,6 +504,7 @@ def main(argv: Sequence[str] = ()) -> None:
             create_app(
                 services,
                 sweep_topics=True,
+                fill_facts=True,
                 acquire_queue=True,
                 schedule=True,
                 backup=(

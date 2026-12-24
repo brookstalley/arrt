@@ -295,6 +295,8 @@ def candidate_work_out(work: CandidateWork) -> CandidateWorkOut:
         resolution_status=str(work.resolution_status),
         unresolved_reason=None if work.unresolved_reason is None else str(work.unresolved_reason),
         confirmation=str(work.confirmation),
+        keep=work.keep,
+        not_kept_because=None if work.not_kept_because is None else str(work.not_kept_because),
     )
 
 
