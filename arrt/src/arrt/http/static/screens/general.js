@@ -33,6 +33,7 @@ import { stamp } from "../core/dates.js";
 import { el, emptyState, render } from "../core/render.js";
 import { refresh } from "../core/router.js";
 import { dollars } from "../core/spend.js";
+import { learnUnits } from "../core/units.js";
 
 /* How a choice's value reads, by setting. A value with no words here reads as itself. */
 const CHOICE_WORDS = {
@@ -59,6 +60,8 @@ function choiceWords(setting, value) {
 export async function viewGeneral(generation) {
   const [listing, unattended] = await Promise.all([api("/api/settings"), api("/api/unattended")]);
   const settings = Array.isArray(listing.settings) ? listing.settings : [];
+  // One just changed here is what every page says sizes in from now on.
+  learnUnits(settings);
   const locked = settings.filter((setting) => setting.locked).length;
   render(
     generation,

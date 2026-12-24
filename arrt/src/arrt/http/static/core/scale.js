@@ -24,6 +24,7 @@ import { picture, shapeOf } from "./picture.js";
 import { el, fill } from "./render.js";
 import { link } from "./router.js";
 import { alongTheWall, between, mixed, realSize, wallFor } from "./sizes.js";
+import { VISITOR } from "./visitor.js";
 
 /* Between two works, and the least of the wall one work has, for its words: rem. */
 const GAP = 3;
@@ -32,30 +33,14 @@ const LEAST = 8;
 /* How far past the window works are hung, in windows. */
 const AHEAD = 1;
 
-/* Somebody 170 cm tall, from behind: a coat, one hand in its pocket, the weight on one
- * leg. The drawing's units are centimetres. */
-const PERSON = { wide: 62, tall: 170 };
-const PERSON_PATH =
-  "M30.8 1.4C36 1.2 39.7 4.9 39.8 10.4C39.9 14.4 39.4 17.4 38.2 20C37.5 21.5 36.6 22.4 35.8 22.9" +
-  "C35.6 24.4 36 25.4 37.2 26C39.6 27.2 43 28 46.4 29.4C50.4 31 52.2 34 53.1 38.4C54.5 45.4 55.5 55 56 65" +
-  "C56.4 74 56.3 82 55.7 89.4C55.6 93.4 55.2 97.4 53.6 99.4C52.4 100.8 50.8 100 50.4 98L49.8 95" +
-  "C50.4 107 50.9 119 51.1 129C47 130.2 43.4 130.8 42.7 130.8C42.7 140 42.6 149 42.6 156C42.6 159.4 43.4 161.6 45.2 163.4" +
-  "C47.6 165.6 50 166.8 50.4 168.6C50.5 169.6 49.8 170 48.8 170L40 170C38 170 37.2 169 37.2 167" +
-  "C37.3 160 36.4 152 35.7 146C35 140.6 34.5 136 34.2 131.4L30.7 131.4C30.4 140 30 148 29.5 156" +
-  "C29.3 160 29.5 164 29.5 167.4C29.5 169.2 28.7 170 27.1 170L18.9 170C17.1 170 16.5 169 16.9 167.4" +
-  "C17.5 165 18.9 163 19.1 160C19.3 152 19.1 141 18.9 131C15.6 130.6 12.4 130 10.6 129.2C11 117 11.8 105 13 93.4" +
-  "C10 91 7 86 6 79.4C5 72 6 60.4 7.4 50C8.4 43 9.2 37.8 10.6 34.6C12 31.6 15 29.8 18.6 28.4C21.4 27.3 23.6 26.8 24.8 26" +
-  "C25.8 25.3 26 24.2 25.8 22.9C24.6 22.4 23.4 21.6 22.6 19.8C21.6 17.4 21.2 14.2 21.3 10.6C21.5 5.2 25.2 1.6 30.8 1.4Z" +
-  "M15.4 55C14.4 62 13.6 69 13.6 74.6C13.7 79 14.3 82 15.2 84C16.4 75 16.6 64 15.4 55ZM47.4 55C48.8 66 49.6 78 49.7 92" +
-  "C48.4 80 47.2 67 47.4 55Z";
-
+/* The visitor, standing as tall as the scale they are drawn at. */
 function visitor() {
   const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  node.setAttribute("viewBox", `0 0 ${PERSON.wide} ${PERSON.tall}`);
+  node.setAttribute("viewBox", `0 0 ${VISITOR.wide} ${VISITOR.tall}`);
   node.setAttribute("class", "scale-visitor");
   node.setAttribute("aria-hidden", "true");
   const outline = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  outline.setAttribute("d", PERSON_PATH);
+  outline.setAttribute("d", VISITOR.outline);
   outline.setAttribute("fill-rule", "evenodd");
   node.append(outline);
   return node;
@@ -106,16 +91,16 @@ export function wallAtScale(all, { opens = (work) => ({ view: "work", id: work.a
     scale = floor.offsetTop / high;
     // The person walks along with the wall, so works start past them and are brought to
     // rest clear of them.
-    clear = inset + PERSON.wide * scale + GAP * rem;
+    clear = inset + VISITOR.wide * scale + GAP * rem;
     places = alongTheWall(
       hung.map(({ size }) => size.width * scale),
       { from: clear, least: LEAST * rem, gap: GAP * rem },
     );
     run.style.width = `${places.end - GAP * rem + inset}px`;
     wall.style.scrollPaddingInline = `${clear}px ${GAP * rem}px`;
-    person.style.width = `${PERSON.wide * scale}px`;
-    person.style.height = `${PERSON.tall * scale}px`;
-    person.style.marginTop = `${floor.offsetTop - PERSON.tall * scale}px`;
+    person.style.width = `${VISITOR.wide * scale}px`;
+    person.style.height = `${VISITOR.tall * scale}px`;
+    person.style.marginTop = `${floor.offsetTop - VISITOR.tall * scale}px`;
   }
 
   function place(item, at) {

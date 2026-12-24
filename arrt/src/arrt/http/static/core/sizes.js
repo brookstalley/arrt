@@ -7,11 +7,11 @@
 
 /* The height of the line works are hung on, middle to middle: a standing person's
  * eye, and what galleries hang to. */
-const CENTRE = 150;
+export const CENTRE = 150;
 
 /* A work so tall that its middle on the line would put its foot in the floor is
  * raised until this much wall shows under it. */
-const SKIRTING = 15;
+export const SKIRTING = 15;
 
 /* The least and the most wall drawn. A collection of small pictures is still seen on
  * a wall a person could stand at, and one enormous work does not shrink the rest to

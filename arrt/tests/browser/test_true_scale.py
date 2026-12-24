@@ -65,7 +65,7 @@ def test_every_work_is_drawn_to_one_scale_with_its_middle_at_the_eye(ui):
     expect(ui.page.locator(".scale-title")).to_have_text(
         ["A miniature", "A vast canvas", "An easel picture"], use_inner_text=True
     )
-    expect(ui.page.locator(".scale-size").first).to_have_text("12 × 9 cm", use_inner_text=True)
+    expect(ui.page.locator(".scale-size").first).to_have_text("4.7 × 3.5 in", use_inner_text=True)
 
 
 def test_a_sculpture_stands_and_a_painting_on_copper_hangs(ui):

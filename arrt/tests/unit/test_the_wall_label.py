@@ -6,8 +6,12 @@ one really ends: these passages are the ways a museum writes a full stop that en
 nothing. How a label is drawn is `tests/browser/test_the_room_and_its_label.py`'s.
 """
 
+import json
+
 import pytest
 from client_modules import NEEDS_NODE, answer
+
+from arrt.http.pages import STATIC_DIR
 
 pytestmark = NEEDS_NODE
 
@@ -87,9 +91,39 @@ def test_a_missing_fact_is_nothing_rather_than_a_word_for_it():
     assert set(known.values()) == {None}
 
 
-def test_a_size_is_in_centimetres_or_as_the_museum_wrote_it():
-    assert facts({"height_cm": 84.13, "width_cm": 152.4})["size"] == "84.1 × 152.4 cm"
+def test_a_size_is_in_the_household_s_units_or_as_the_museum_wrote_it():
+    assert facts({"height_cm": 84.13, "width_cm": 152.4})["size"] == "84.1 × 152.4 cm", "before the units are known"
     assert facts({"dimensions": "84.1 × 152.4 cm (33 1/8 × 60 in.)"})["size"] == "84.1 × 152.4 cm"
+
+
+def said(units: str | None, height: float | None, width: float | None, *, module: str = "core/units.js") -> object:
+    """A size as a page says it once it has learnt `units`: the words, or from `core/label.js` the label's."""
+    settings = [{"key": "motd", "value": "imperial"}, *([] if units is None else [{"key": "label_units", "value": units}])]
+    learn = f"(await import({json.dumps((STATIC_DIR / "core" / "units.js").as_uri())})).learnUnits(given.settings)"
+    words = "m.sizeWords(given.height_cm, given.width_cm)" if module == "core/units.js" else "m.factsOf(given).size"
+    return answer(module, f"({learn}, {words})", {"settings": settings, "height_cm": height, "width_cm": width})
+
+
+@pytest.mark.parametrize(
+    ("units", "height", "width", "words"),
+    [
+        ("metric", 84.1, 152.4, "84.1 × 152.4 cm"),
+        ("imperial", 84.1, 152.4, "33.1 × 60 in"),
+        ("imperial", 117, None, "46.1 in high"),
+        ("metric", None, 40, "40 cm wide"),
+        ("metric", None, None, None),
+        # A server that lists no such setting, and one whose value nobody here knows.
+        (None, 84.1, 152.4, "84.1 × 152.4 cm"),
+        ("cubits", 84.1, 152.4, "84.1 × 152.4 cm"),
+    ],
+)
+def test_a_size_is_said_in_the_household_s_units(units, height, width, words):
+    assert said(units, height, width) == words
+
+
+@pytest.mark.parametrize(("units", "words"), [("metric", "84.1 × 152.4 cm"), ("imperial", "33.1 × 60 in")])
+def test_the_label_says_it_in_the_same_ones(units, words):
+    assert said(units, 84.1, 152.4, module="core/label.js") == words
 
 
 def test_a_work_wikidata_has_no_title_for_says_so_and_is_not_called_by_its_item():
