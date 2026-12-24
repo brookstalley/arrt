@@ -98,6 +98,24 @@ export function whenDrawn(does) {
   return pending;
 }
 
+/* The control on the page that says it is `key` (`data-focus-key`), or null.
+ *
+ * A control that is the same control after its page is drawn again says so with this
+ * attribute, unique on the page: a facet option by its kind and value, a wall's act by the
+ * wall's id. Its text cannot be the key, since the count in it is what the repaint
+ * changes. */
+export function keyed(key) {
+  const view = document.getElementById("view");
+  return [...view.querySelectorAll("[data-focus-key]")].find((node) => node.dataset.focusKey === key && !node.disabled) || null;
+}
+
+/* `control` as it stands now: itself while it is on the page, else the one its page drew in
+ * its place, else null. */
+export function standing(control) {
+  if (!control || control.isConnected) return control || null;
+  return control.dataset.focusKey ? keyed(control.dataset.focusKey) : null;
+}
+
 /* Write a view's nodes to the page, unless the curator has moved on.
  *
  * `generation` is `state.nav` as it stood when this paint began, and passing it
@@ -116,14 +134,21 @@ export function whenDrawn(does) {
  *
  * It is also why the argument comes first and is required: a view that forgets
  * it passes a DOM node where a number belongs, and the check below throws
- * instead of silently painting whatever it was handed. */
+ * instead of silently painting whatever it was handed.
+ *
+ * The keyboard stays on the control it was on when the same page is drawn again and the
+ * control is still there under its key: the page changed what it says, and nobody moved.
+ * On arriving, where the keyboard goes is the router's to say. */
 export function render(generation, ...nodes) {
   if (typeof generation !== "number") {
     throw new TypeError("render() takes the navigation generation first; a view that omits it cannot be superseded.");
   }
   if (generation !== state.nav) return;
   const view = document.getElementById("view");
+  const on = !state.arriving && view.contains(document.activeElement) ? document.activeElement : null;
   fill(view, ...nodes);
+  const still = on && !on.isConnected ? standing(on) : null;
+  if (still) still.focus({ preventScroll: true });
   const does = first;
   first = null;
   if (does) does();

@@ -573,6 +573,15 @@ def holding(ui, pattern):
     return held, stop, release
 
 
+def until(ui, done, what):
+    """Wait for something only the route handler can make true, which it does while Playwright is called."""
+    for _ in range(500):  # as `until_held`: at least five seconds
+        if done():
+            return
+        ui.page.wait_for_timeout(10)  # sleep: paces a poll of the test's own list, which only fills while Playwright runs
+    raise AssertionError(f"waited in vain for {what}")
+
+
 def test_a_second_press_while_the_read_is_out_opens_one_dialog(ui, the_wall):
     ui.open("#walls")
     held, _, release = holding(ui, "**/api/walls")
@@ -676,6 +685,122 @@ def test_a_read_that_returns_after_leaving_and_coming_back_opens_nothing(ui, the
     # came back to, which is the one it must not open a dialog on.
     expect(ui.page.locator("section.wall .wall-title")).to_have_text(the_wall.name, use_inner_text=True)
     expect(ui.page.locator("dialog.panel-dialog")).to_have_count(0)
+
+
+PRESSED_READS = {
+    "hang": ("Hang on Study", lambda ui, wall: card(ui, wall).get_by_role("button", name=f"Hang something on {wall}")),
+    "edit": ("Edit Study", lambda ui, wall: card(ui, wall).get_by_role("button", name=f"Edit {wall}…")),
+    "scene": ("Scene", lambda ui, wall: ui.page.get_by_role("button", name="Scene…")),
+}
+
+
+def drawn_again(ui, answer):
+    """Let the page's repaint have its walls, and wait until every button on it has been made anew.
+
+    The mark is the test's own, on the page as it was, so what is waited for is the
+    replacement and not a state that both paints share.
+    """
+    ui.page.evaluate("() => { document.querySelector('section.wall').dataset.before = '1'; }")
+    answer.continue_()
+    expect(ui.page.locator("section.wall")).not_to_have_attribute("data-before", "1")
+
+
+@pytest.mark.parametrize("pressed", PRESSED_READS)
+def test_a_press_is_answered_though_the_page_is_drawn_again_while_it_reads(ui, services, the_wall, a_theme_to_hang, pressed):
+    """*Edit…* closes on a change, and the page behind it is drawn again. A press made in
+    that moment is the person's, and the buttons being replaced under it does not unask it.
+    """
+    title, control = PRESSED_READS[pressed]
+    dialog = open_edit(ui, the_wall.name)
+    held, _, _ = holding(ui, "**/api/walls")
+    dialog.get_by_label("Name", exact=True).fill("Study")
+    dialog.get_by_role("button", name=f"Rename {the_wall.name}").click()
+    expect(ui.page.locator("dialog")).to_have_count(0)
+    until(ui, lambda: len(held) == 1, "the page to ask for its walls again")
+
+    control(ui, the_wall.name).focus()
+    ui.page.keyboard.press("Enter")
+    until(ui, lambda: len(held) == 2, "the press to ask for the walls")
+    drawn_again(ui, held[0])
+    held[1].continue_()
+
+    sheet = ui.page.locator("dialog.panel-dialog")
+    expect(sheet.get_by_role("heading", name=title)).to_be_visible()
+    # And the keyboard goes back to the button as it stands now.
+    ui.page.keyboard.press("Escape")
+    expect(sheet).to_have_count(0)
+    expect(control(ui, "Study")).to_be_focused()
+
+
+def test_a_sheet_opened_before_the_page_is_drawn_again_gives_the_keyboard_back_to_its_button(
+    ui, services, the_wall, a_theme_to_hang
+):
+    dialog = open_edit(ui, the_wall.name)
+    held, _, _ = holding(ui, "**/api/walls")
+    dialog.get_by_label("Name", exact=True).fill("Study")
+    dialog.get_by_role("button", name=f"Rename {the_wall.name}").click()
+    until(ui, lambda: len(held) == 1, "the page to ask for its walls again")
+    _, control = PRESSED_READS["hang"]
+    control(ui, the_wall.name).focus()
+    ui.page.keyboard.press("Enter")
+    until(ui, lambda: len(held) == 2, "the press to ask for the walls")
+    held[1].continue_()
+    sheet = ui.page.locator("dialog.panel-dialog")
+    expect(sheet).to_be_visible()
+    drawn_again(ui, held[0])
+
+    ui.page.keyboard.press("Escape")
+    expect(sheet).to_have_count(0)
+    expect(control(ui, "Study")).to_be_focused()
+
+
+@pytest.mark.parametrize("first", ["read", "repaint"])
+def test_a_press_whose_read_fails_is_said_beside_the_button_as_it_stands_now(ui, services, the_wall, first):
+    """Whichever ends first: the words are beside a button a person can see, and not taken off with the old one."""
+    dialog = open_edit(ui, the_wall.name)
+    held, _, _ = holding(ui, "**/api/walls")
+    dialog.get_by_label("Name", exact=True).fill("Study")
+    dialog.get_by_role("button", name=f"Rename {the_wall.name}").click()
+    until(ui, lambda: len(held) == 1, "the page to ask for its walls again")
+    _, control = PRESSED_READS["edit"]
+    control(ui, the_wall.name).click()
+    until(ui, lambda: len(held) == 2, "the press to ask for the walls")
+
+    def fail():
+        with ui.page.expect_response("**/api/walls"):
+            held[1].fulfill(status=500, content_type="application/json", body='{"error": "the catalogue is locked"}')
+
+    if first == "read":
+        fail()
+    drawn_again(ui, held[0])
+    if first == "repaint":
+        fail()
+
+    said = card(ui, "Study").locator(".act-failure")
+    expect(said).to_contain_text(f"Couldn't open {the_wall.name}'s settings", use_inner_text=True)
+    expect(control(ui, "Study").locator("xpath=following-sibling::*[1]")).to_have_class("act-failure")
+    expect(ui.page.locator("dialog")).to_have_count(0)
+
+
+def test_a_press_after_coming_back_is_answered_while_the_first_ones_read_is_still_out(ui, the_wall):
+    """Only the page the press was made on is left with it: the one come back to starts afresh."""
+    ui.open("#walls")
+    held, _, _ = holding(ui, "**/api/walls")
+    edit = card(ui, the_wall.name).get_by_role("button", name=f"Edit {the_wall.name}…")
+    edit.click()
+    until(ui, lambda: len(held) == 1, "the press to ask for the walls")
+    ui.page.evaluate("() => { location.hash = '#theme'; }")
+    ui.page.wait_for_selector("#view h1:text-is('Themes')")
+    ui.page.evaluate("() => { location.hash = '#walls'; }")
+    until(ui, lambda: len(held) == 2, "Walls to ask for its walls")
+    held[1].continue_()
+    edit.click()
+    until(ui, lambda: len(held) == 3, "the second press to ask for the walls")
+    held[2].continue_()
+    expect(ui.page.locator("dialog.panel-dialog")).to_have_count(1)
+    held[0].continue_()
+    ui.page.wait_for_load_state("networkidle")
+    expect(ui.page.locator("dialog.panel-dialog")).to_have_count(1)
 
 
 # -- Delete… -------------------------------------------------------------------

@@ -21,7 +21,8 @@
  * load is a fact about the page, not about any one control on it.
  */
 
-import { el, guard, showError } from "./render.js";
+import { el, guard, showError, standing } from "./render.js";
+import { state } from "./state.js";
 
 /* The sentence beside each control that has one, so the next press removes it. */
 const said = new WeakMap();
@@ -75,9 +76,11 @@ function sayBeside(control, sentence) {
  * landed is not the act failing: saying "Couldn't reject" over a rejection the
  * server recorded is the one wrong thing this sentence must never say.
  *
- * Answers whether the write succeeded, and never throws. A control the write
- * took off the page has nowhere to be beside, so its failure goes to the banner
- * rather than nowhere, or to `elsewhere` when the caller names a better place. */
+ * Answers whether the write succeeded, and never throws. A page drawn again
+ * meanwhile has another control in the pressed one's place (`standing`), and the
+ * failure is said beside that. A control the write took off the page has nowhere
+ * to be beside, so its failure goes to the banner rather than nowhere, or to
+ * `elsewhere` when the caller names a better place. */
 export async function attempt(control, act, write, { then = null, elsewhere = showError } = {}) {
   if (control) forget(control);
   let answer;
@@ -85,12 +88,54 @@ export async function attempt(control, act, write, { then = null, elsewhere = sh
     answer = await write();
   } catch (failure) {
     const sentence = failedSentence(act, failure);
-    if (control && control.isConnected) sayBeside(control, sentence);
+    const beside = standing(control);
+    if (beside) sayBeside(beside, sentence);
     else elsewhere(sentence);
     return false;
   }
   if (then) await guard(() => then(answer));
   return true;
+}
+
+/* What a press reads before it can open anything: a dialog is drawn from the server as it
+ * is now, never from the page's last paint. Answers what `read` did, or null when there is
+ * nothing to open: the read failed, which is said, or the press is one of the two below.
+ *
+ * **Once per `key`.** A second press while the first read is out does nothing, so two
+ * dialogs never stack. Keyed by the dialog and not the button, because two buttons can open
+ * the same one.
+ *
+ * **Only on the page it was pressed on.** What comes back after the person has left, or has
+ * left and come back, opens nothing and says nothing. A page drawn again under them is the
+ * page they pressed it on: `state.nav` counts navigations and not paints, so it tells the two
+ * apart where the button cannot, having been replaced in both. */
+const reading = new Set();
+
+export async function readFirst(key, control, act, read) {
+  const { nav } = state;
+  const asked = `${nav} ${key}`;
+  if (reading.has(asked)) return null;
+  reading.add(asked);
+  let found = null;
+  try {
+    const answered = await attempt(
+      control,
+      act,
+      async () => {
+        try {
+          found = await read();
+        } catch (failure) {
+          // The page being drawn again would take the words away with the button.
+          if (state.nav === nav) await state.painting;
+          throw failure;
+        }
+      },
+      { elsewhere: (sentence) => state.nav === nav && showError(sentence) },
+    );
+    return answered && state.nav === nav ? found : null;
+  } finally {
+    reading.delete(asked);
+  }
 }
 
 /* Say a failure at page level, where it outlives the next paint.

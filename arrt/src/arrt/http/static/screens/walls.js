@@ -61,7 +61,7 @@
  * screen with a decision on it.
  */
 
-import { attempt } from "../core/acting.js";
+import { attempt, readFirst } from "../core/acting.js";
 import { ago, clockTime, inWords, minutesUntil, readable } from "../core/dates.js";
 import { api } from "../core/api.js";
 import { facts, table } from "../core/badges.js";
@@ -233,13 +233,14 @@ function sceneOpener(scene) {
     type: "button",
     text: "Scene…",
     "aria-haspopup": "dialog",
+    "data-focus-key": "scene",
     onclick: async (event) => {
       // Read when pressed, not from the page's last paint: a draft assembled or a
       // scene released elsewhere (over MCP) since then is what this dialog acts
       // on, and a wall added or renamed since is one it offers. A scene that
       // cannot be read opens the dialog to say so; walls that cannot be read
       // leave the ones the page has.
-      const fresh = await readingOnce("scene", event.currentTarget, () =>
+      const fresh = await readFirst("scene", event.currentTarget, "open the scene", () =>
         Promise.all([api("/api/scenes/live").catch(() => null), api("/api/walls").catch(() => null)]),
       );
       if (!fresh) return;
@@ -312,6 +313,7 @@ function setupLine(wall, edit, shownBy) {
         text: "Choose its Player…",
         "aria-haspopup": "dialog",
         "aria-label": `Choose the Player for ${wall.name}…`,
+        "data-focus-key": `player ${wall.wall_id}`,
         onclick: edit,
       }),
     ]),
@@ -1385,17 +1387,15 @@ function hangButton(card) {
     text,
     "aria-haspopup": "dialog",
     "aria-label": `${text} on ${wall.name}`,
+    "data-focus-key": `hang ${wall.wall_id}`,
     onclick: async () => {
-      let found = null;
-      const read = await readingOnce(`hang-${wall.wall_id}`, button, () =>
-        attempt(button, `open what could hang on ${wall.name}`, async () => {
-          const [walls, themes] = await Promise.all([api("/api/walls"), api("/api/themes")]);
-          const current = walls.walls.find((each) => each.wall_id === wall.wall_id);
-          if (!current) throw new Error("it is no longer recorded; reload the page");
-          found = { wall: current, themes: themes.themes, onHung: (hung) => afterHanging(current, hung) };
-        }),
-      );
-      if (read) openHangSheet(found);
+      const found = await readFirst(`hang ${wall.wall_id}`, button, `open what could hang on ${wall.name}`, async () => {
+        const [walls, themes] = await Promise.all([api("/api/walls"), api("/api/themes")]);
+        const current = walls.walls.find((each) => each.wall_id === wall.wall_id);
+        if (!current) throw new Error("it is no longer recorded; reload the page");
+        return { wall: current, themes: themes.themes, onHung: (hung) => afterHanging(current, hung) };
+      });
+      if (found) openHangSheet(found);
     },
   });
   return button;
@@ -1619,6 +1619,7 @@ function footer(wall, manifest, edit) {
       text: "Edit…",
       "aria-haspopup": "dialog",
       "aria-label": `Edit ${wall.name}…`,
+      "data-focus-key": `edit ${wall.wall_id}`,
       onclick: edit,
     }),
     kept.length
@@ -1754,19 +1755,14 @@ async function editWall(control, painted) {
   // dialog, or on another surface, lands before any repaint that follows it, and
   // a dialog drawn from that paint offers what the write just changed (a label
   // panel still captioning the wall it was taken off, a screen still taken).
-  let wall = null;
-  let shownBy = null;
-  let feed = null;
-  const read = await readingOnce(`edit-${painted.wall_id}`, control, () =>
-    attempt(control, `open ${painted.name}'s settings`, async () => {
-      const [walls, listing] = await Promise.all([api("/api/walls"), clientListing()]);
-      wall = walls.walls.find((each) => each.wall_id === painted.wall_id);
-      if (!wall) throw new Error("it is no longer recorded; reload the page");
-      shownBy = listing;
-      feed = await built(wall);
-    }),
-  );
+  const read = await readFirst(`edit ${painted.wall_id}`, control, `open ${painted.name}'s settings`, async () => {
+    const [walls, listing] = await Promise.all([api("/api/walls"), clientListing()]);
+    const current = walls.walls.find((each) => each.wall_id === painted.wall_id);
+    if (!current) throw new Error("it is no longer recorded; reload the page");
+    return { wall: current, shownBy: listing, feed: await built(current) };
+  });
   if (!read) return;
+  const { wall, shownBy, feed } = read;
   const manifest = feed.manifest || null;
   const edit = editing();
   edit.panel = openPanel({
@@ -1863,25 +1859,6 @@ function deletingSays(wall, shownBy) {
   ]
     .filter(Boolean)
     .join(" ");
-}
-
-/* Run a dialog's read once per dialog. A second press while the first read is
- * out does nothing, so two dialogs never stack, keyed by the dialog rather than
- * the button because two buttons open a wall's *Edit…* (the wall's, and *Choose
- * its Player…*). A read that comes back after its button has gone — the curator
- * left Walls, or left and came back to a page painted since — opens nothing.
- * Answers what the read did, or null for a press ignored or arriving too late. */
-const reading = new Set();
-
-async function readingOnce(key, control, read) {
-  if (reading.has(key)) return null;
-  reading.add(key);
-  try {
-    const answer = await read();
-    return state.view === "walls" && control.isConnected ? answer : null;
-  } finally {
-    reading.delete(key);
-  }
 }
 
 /* What a dialog that changes walls needs: `changed` when an act lands, `done`
