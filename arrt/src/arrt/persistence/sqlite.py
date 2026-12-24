@@ -72,6 +72,7 @@ from arrt.persistence.records import (
     ThemeMembership,
     VocabularyKind,
     Wall,
+    WallHangings,
     WorkExclusion,
     WorkFacet,
     WorkOrder,
@@ -980,6 +981,23 @@ class SqliteCatalogue(TableAdapter):
         rows = self._list("work_facets", {"artwork_id": artwork_id}, _BY_KIND_VALUE, dict)
         return [_facet(row) for row in rows if _known_kind(row["kind"]) is not None]
 
+    def facet_values_of(
+        self, artwork_ids: Collection[str], kinds: Collection[VocabularyKind]
+    ) -> Mapping[str, Sequence[tuple[VocabularyKind, str]]]:
+        if not artwork_ids or not kinds:
+            return {}
+        # `rowid` is the order of writing, and a palette is withdrawn and written
+        # again as one act, so its rows stand in the order it was read in.
+        rows = self._store.select_rows(
+            'SELECT "artwork_id", "kind", "value" FROM work_facets '  # noqa: S608 -- constants and ? placeholders only
+            f'WHERE "artwork_id" IN {_AMONG} AND "kind" IN {_AMONG} ORDER BY rowid',
+            (json.dumps(sorted(set(artwork_ids))), json.dumps(sorted(str(kind) for kind in kinds))),
+        )
+        found: dict[str, list[tuple[VocabularyKind, str]]] = {}
+        for row in rows:
+            found.setdefault(row["artwork_id"], []).append((VocabularyKind(row["kind"]), row["value"]))
+        return found
+
     def facet_vocabulary(self, *, status: ArtworkStatus | None) -> Mapping[VocabularyKind, Sequence[str]]:
         selects = _matching(WorkQuery(status=status))
         rows = self._store.select_rows(
@@ -1361,6 +1379,33 @@ class SqliteCatalogue(TableAdapter):
     def last_shown_by_work(self) -> Mapping[str, datetime]:
         rows = self._store.select_rows("SELECT work_id, MAX(last_seen_at) AS last_seen_at FROM showings GROUP BY work_id", ())
         return {row["work_id"]: require_datetime(row["last_seen_at"], "last_seen_at") for row in rows}
+
+    def last_shown_before(self, moment: datetime) -> Mapping[str, datetime]:
+        rows = self._store.select_rows(
+            "SELECT work_id, MAX(MIN(last_seen_at, ?)) AS last_seen_at FROM showings WHERE started_at < ? GROUP BY work_id",
+            (to_iso(moment), to_iso(moment)),
+        )
+        return {row["work_id"]: require_datetime(row["last_seen_at"], "last_seen_at") for row in rows}
+
+    def hangings_of(self, work_id: str) -> Sequence[WallHangings]:
+        rows = self._store.select_rows(
+            "SELECT wall_id, COUNT(*) AS times, MIN(started_at) AS first_at, MAX(last_seen_at) AS last_at "
+            "FROM showings WHERE work_id = ? GROUP BY wall_id ORDER BY times DESC, last_at DESC, wall_id",
+            (work_id,),
+        )
+        return [
+            WallHangings(
+                wall_id=row["wall_id"],
+                times=int(row["times"]),
+                first_at=require_datetime(row["first_at"], "first_at"),
+                last_at=require_datetime(row["last_at"], "last_at"),
+            )
+            for row in rows
+        ]
+
+    def first_showing_at(self) -> datetime | None:
+        rows = self._store.select_rows("SELECT MIN(started_at) AS first_at FROM showings", ())
+        return None if rows[0]["first_at"] is None else require_datetime(rows[0]["first_at"], "first_at")
 
     # -- walls ----------------------------------------------------------------
 

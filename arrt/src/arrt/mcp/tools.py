@@ -29,6 +29,7 @@ from typing import Final
 
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR, MAT_PRESETS
 from arrt.library.acquisition.preparation import MAT_OFFER_KEPT_FOR
+from arrt.library.ordering import WorkSort
 from arrt.library.services.catalogue import MAX_COMMENTARY_CHARS, MAX_LIST_LIMIT
 from arrt.library.services.look import ANSWER_KEPT_FOR, LOOK_HOLD_SECONDS, UNREACHABLE_KEPT_FOR
 from arrt.library.services.review import MAX_REVIEW_LIMIT
@@ -36,7 +37,7 @@ from arrt.library.services.settings import SETTINGS
 from arrt.library.services.survey import FIT_BANDS
 from arrt.mcp.registry import Action, Param, RegistryError, ToolRecord
 from arrt.persistence.discovery_records import AffinityDerivation, AffinitySentiment, RunKind, RunStatus
-from arrt.persistence.records import ArtworkStatus, EventKind, VocabularyKind, WorkOrder
+from arrt.persistence.records import ArtworkStatus, EventKind, VocabularyKind
 from arrt.programming.display import (
     DEFAULT_SHUFFLE,
     IN_ORDER,
@@ -109,10 +110,11 @@ _SORT = Param(
     name="sort",
     type="string",
     description=(
-        "The order the works come back in: title (the default), artist (by surname, unattributed works last) or newest (most "
-        "recently added first). Orders the page only; the total and the facet counts are the same whatever it is."
+        "The order the works come back in: title (the default), artist (by surname, unattributed works last), newest (most "
+        "recently added first), year (oldest first), unseen (never on a wall first, then longest off one) or size (largest "
+        "first). Orders the page only; the total and the facet counts are the same whatever it is."
     ),
-    choices=tuple(member.value for member in WorkOrder),
+    choices=tuple(member.value for member in WorkSort),
 )
 
 _QUERY = Param(

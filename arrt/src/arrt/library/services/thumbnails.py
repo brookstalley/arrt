@@ -29,7 +29,7 @@ from PIL import Image
 from arrt import atomic
 from arrt.library.services.catalogue import CatalogueService
 from arrt.library.services.imaging import UNDECODABLE, encode_downscaled
-from arrt.persistence.records import RenditionKind
+from arrt.persistence.records import Original, RenditionKind
 from arrt.services.errors import ServiceError
 
 log = logging.getLogger(__name__)
@@ -126,7 +126,10 @@ class ThumbnailService:
 
     def tile_source(self, artwork_id: str) -> ThumbnailSource:
         """The master a tile is drawn from, or `ThumbnailUnavailable` saying why there is none."""
-        original = self._catalogue.get_original(artwork_id)
+        return self.source_in(self._catalogue.get_original(artwork_id))
+
+    def source_in(self, original: Original | None) -> ThumbnailSource:
+        """`tile_source` for a work whose original the caller has read, as a listing has for all of its page at once."""
         if original is None:
             raise ThumbnailUnavailable("This work has no picture yet.")
         return self._master(original.relative_path)

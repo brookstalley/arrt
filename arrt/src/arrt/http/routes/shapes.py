@@ -26,6 +26,7 @@ from arrt.http.models import (
     ManifestEntryOut,
     ManifestOut,
     OutputStateOut,
+    PictureOut,
     PlayerStateOut,
     RegistryHoldingOut,
     RegistryWorkOut,
@@ -75,6 +76,12 @@ def work_out(survey: WorkSurvey) -> WorkOut:
             available=survey.image.available,
             note=survey.image.note,
         ),
+        year=survey.year,
+        height_cm=None if survey.size is None else survey.size.height_cm,
+        width_cm=None if survey.size is None else survey.size.width_cm,
+        palette=list(survey.palette),
+        mat=survey.mat_hex,
+        picture=None if survey.pixels is None else PictureOut(width=survey.pixels[0], height=survey.pixels[1]),
     )
 
 

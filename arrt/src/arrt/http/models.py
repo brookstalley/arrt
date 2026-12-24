@@ -501,6 +501,13 @@ class TopicSearchOut(BaseModel):
     topics: list[TopicFoundOut]
 
 
+class PictureOut(BaseModel):
+    """A held picture's size in pixels."""
+
+    width: int
+    height: int
+
+
 class WorkOut(BaseModel):
     """One work as a grid card shows it."""
 
@@ -526,6 +533,21 @@ class WorkOut(BaseModel):
     #: with no size must not read like a card whose work is small.
     fit_note: str | None
     image: ImageOut
+    #: The first year `date_created` states ("1921/33" is 1921, "c. 1834" 1834),
+    #: negative before the common era. Null when it states none: a century is not
+    #: a year. For ordering and counting; the words to show are `date_created`.
+    year: int | None
+    #: The work's own height and width in centimetres, read from `dimensions`.
+    #: Each is null when the source does not surely say it: a framed size, a
+    #: mount's and one panel's are not the picture's.
+    height_cm: float | None
+    width_cm: float | None
+    #: The colours it is made of, in words, the most present first; empty until read.
+    palette: list[str]
+    #: The mat in force, as `#rrggbb`; null while none is chosen.
+    mat: str | None
+    #: The held picture's size in pixels, so a page can lay it out before it loads.
+    picture: PictureOut | None
 
 
 class WorkFacetOut(BaseModel):

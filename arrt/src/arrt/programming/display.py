@@ -70,6 +70,7 @@ from arrt.programming.reports import (
     ThemesSeen,
     Unjudged,
     WallHeartbeat,
+    WorkHangings,
     describe_wall_status,
     wall_statuses,
 )
@@ -123,6 +124,7 @@ __all__ = [
     "WallHeartbeat",
     "WallView",
     "WallsSeen",
+    "WorkHangings",
     "WorkPlacements",
     "describe_wall_status",
     "feed_notice",
@@ -453,6 +455,14 @@ class DisplayService:
     def last_shown_by_work(self) -> Mapping[str, datetime]:
         """Each work any wall has shown, with the latest report naming it; walls since removed count."""
         return self._reports.last_shown_by_work()
+
+    def last_shown_before(self, moment: datetime) -> Mapping[str, datetime]:
+        """`last_shown_by_work` as it stood at `moment`."""
+        return self._reports.last_shown_before(moment)
+
+    def hangings_of(self, work_id: str) -> WorkHangings:
+        """What the walls have shown of one work, and when the record of what they show begins."""
+        return self._reports.hangings_of(work_id)
 
     # -- too small for this wall ----------------------------------------------
 

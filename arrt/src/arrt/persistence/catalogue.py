@@ -263,7 +263,10 @@ class CatalogueStore(Protocol):
         ...
 
     def list_artworks(self, query: WorkQuery, *, limit: int, offset: int, order: WorkOrder = WorkOrder.TITLE) -> ArtworkPage:
-        """Return a page of works matching `query` in `order`, stable across pages, with the unpaged total."""
+        """Return a page of works matching `query` in `order`, stable across pages, with the unpaged total.
+
+        A negative `limit` is no limit: every work the query selects.
+        """
         ...
 
     def artwork_ids_matching(self, query: WorkQuery) -> frozenset[str]:
@@ -327,6 +330,17 @@ class CatalogueStore(Protocol):
         """Return the facets stored for a work, in `list_facets`' order: what a write may withdraw or must not duplicate.
 
         Never the derived `artist` facet, which is no row and cannot be removed.
+        """
+        ...
+
+    def facet_values_of(
+        self, artwork_ids: Collection[str], kinds: Collection[VocabularyKind]
+    ) -> Mapping[str, Sequence[tuple[VocabularyKind, str]]]:
+        """The stored facets of these kinds on each of these works, by work id, in one read; a work with none is absent.
+
+        In the order they were written, which for a palette is most present
+        first (`replace_inferred_facets` writes it whole, in the order it was read).
+        Never the derived `artist` facet: a caller has the work's artist.
         """
         ...
 

@@ -182,6 +182,7 @@ def _list_artworks(services: Services, arguments: Mapping[str, Any]) -> dict[str
         sort=arguments.get("sort"),
         artist_id=arguments.get("artist_id"),
         within=narrowing.within(),
+        last_shown=narrowing.last_shown,
     )
     return ok(
         artworks=[_summary(entry) for entry in listing.entries],

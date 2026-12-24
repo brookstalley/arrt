@@ -115,6 +115,7 @@ def list_works(
         sort=sort,
         artist_id=artist_id,
         within=narrowing.within(),
+        last_shown=narrowing.last_shown,
     )
     # The theme options, counted as the facets are, with the theme's own
     # selection ignored: the Library names what the other filters select, and
