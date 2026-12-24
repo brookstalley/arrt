@@ -21,6 +21,7 @@ from arrt.http.models import (
     SetIdentity,
     SetWorkMat,
     SourceOut,
+    TextCreditOut,
     ThemeOptionOut,
     WorkDetailOut,
     WorkFacetOut,
@@ -35,7 +36,7 @@ from arrt.http.routes.shapes import acquisition_out, placement_out, work_out
 from arrt.library.acquisition.preparation import MatCandidatesEstimate, MatRequest, OfferedMats
 from arrt.library.services.catalogue import FacetGroup, RenditionView
 from arrt.library.services.survey import WorkDossier
-from arrt.persistence.records import HistoryEvent, MatColor, Original, Source, WorkFacet
+from arrt.persistence.records import HistoryEvent, MatColor, Original, Source, TextCredit, WorkFacet
 from arrt.programming.display import ThemeCount
 from arrt.services import works_filter
 from arrt.services.container import Services
@@ -409,7 +410,12 @@ def _dossier(dossier: WorkDossier, brought: HistoryEvent | None) -> WorkDetailOu
             if brought is None or brought.run_id is None
             else WorkGetOut(run_id=brought.run_id, accepted_at=brought.occurred_at.isoformat())
         ),
+        description_credit=_credit(dossier.survey.detail.artwork.description_credit),
     )
+
+
+def _credit(credit: TextCredit | None) -> TextCreditOut | None:
+    return None if credit is None else TextCreditOut(source=credit.source, url=credit.url, licence=credit.licence)
 
 
 def _facet(facet: WorkFacet) -> WorkFacetOut:

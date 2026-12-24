@@ -15,6 +15,7 @@ what the shared service layer exists to avoid.
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict
 from datetime import datetime
 from typing import Any, Final
 
@@ -2593,6 +2594,8 @@ def _artwork_fields(artwork: Artwork) -> dict[str, Any]:
         # holding museum's identifier, never a title) or `curator`.
         "wikidata_qid": artwork.wikidata_qid,
         "wikidata_qid_set_by": None if artwork.wikidata_qid_set_by is None else str(artwork.wikidata_qid_set_by),
+        # Whose words the description is, to credit wherever it is repeated.
+        "description_credit": None if artwork.description_credit is None else asdict(artwork.description_credit),
     }
 
 

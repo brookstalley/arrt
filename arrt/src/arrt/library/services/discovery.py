@@ -61,7 +61,7 @@ from arrt.persistence.discovery_records import (
     Verdict,
     WorkProvenance,
 )
-from arrt.persistence.records import AcquisitionMethod, Artist, EventKind, RightsStatus, SourceClass
+from arrt.persistence.records import AcquisitionMethod, Artist, EventKind, RecordFacts, RightsStatus, SourceClass
 from arrt.services.errors import NotFound, ServiceError
 from arrt.services.fields import relative_path, require_member, require_text
 from arrt.services.store import store_write
@@ -1066,6 +1066,7 @@ class DiscoveryService:
         rights_status: RightsStatus | None = None,
         quality_score: float | None = None,
         selection_rationale: str | None = None,
+        facts: RecordFacts | None = None,
     ) -> CandidateImage | None:
         """Record one image instance found for a work, or decline to.
 
@@ -1138,6 +1139,7 @@ class DiscoveryService:
                 ),
                 quality_score=quality_score,
                 selection_rationale=selection_rationale,
+                facts=facts,
             )
             # Decided from the built row rather than from the arguments, so the
             # minimum is judged against exactly the dimensions being stored.
@@ -1545,6 +1547,9 @@ class DiscoveryService:
         if attributed.mint is not None:
             minted = self._catalogue.add_artist(name=attributed.mint)
         artist = attributed.matched if minted is None else minted
+        # What the accepted instance's own record says, and no other instance's: a
+        # museum's version of the same title is not this picture.
+        chosen = next(image for image in images if image.is_selected)
         artwork = self._catalogue.add_artwork(
             title=work.proposed_title,
             artist_id=None if artist is None else artist.id,
@@ -1574,6 +1579,10 @@ class DiscoveryService:
                 confidence=image.confidence,
                 selection_rationale=image.selection_rationale,
             )
+        if chosen.facts is not None:
+            self._catalogue.fill_work(artwork.id, chosen.facts, source_url=chosen.url, at=at)
+            if artist is not None and chosen.confidence >= CONFIDENT:
+                self._catalogue.fill_artist(artist.id, chosen.facts, at=at)
         accepted = replace(work, verdict=Verdict.ACCEPTED, artwork_id=artwork.id, decided_at=at, not_kept_because=None)
         store_write(self._store.update_candidate_work, accepted)
         return VerdictOutcome(

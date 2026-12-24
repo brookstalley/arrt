@@ -836,6 +836,17 @@ class WorkGetOut(BaseModel):
     accepted_at: str
 
 
+class TextCreditOut(BaseModel):
+    """Where a text came from and the licence it is shown under."""
+
+    #: "Art Institute of Chicago", "Wikipedia".
+    source: str
+    #: The page the text stands on, always `https`.
+    url: str
+    #: "CC BY 4.0", "CC0", "CC BY-SA 4.0".
+    licence: str
+
+
 class WorkDetailOut(BaseModel):
     """One work in full."""
 
@@ -857,6 +868,9 @@ class WorkDetailOut(BaseModel):
     #: which every grid card carries: one history read per card for a fact
     #: only the Work page shows.
     get: WorkGetOut | None
+    #: Whose words `work.description` is, for the page to credit beside it; null
+    #: when there is no description, or one a person or an older release wrote.
+    description_credit: TextCreditOut | None = None
 
 
 class ThemeOut(BaseModel):

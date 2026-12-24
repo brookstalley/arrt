@@ -84,6 +84,7 @@ from arrt.persistence.discovery_records import (
     RunStatus,
     WorkProvenance,
 )
+from arrt.persistence.records import RecordFacts
 from arrt.services.errors import ServiceError
 
 log = logging.getLogger(__name__)
@@ -1397,6 +1398,9 @@ class DiscoveryRunner:
             rights_status=found.rights_status,
             quality_score=entry.quality_score,
             selection_rationale=entry.rationale,
+            # A finder that gave none was still asked, which is what an empty
+            # record says and a missing one does not (`CandidateImage.facts`).
+            facts=found.facts if found.facts is not None else RecordFacts(),
         )
 
     def _close_phase_two(

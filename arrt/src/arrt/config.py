@@ -510,6 +510,7 @@ class Settings:
     #: identifier, or a default pretending to be one, would misrepresent whoever
     #: runs this to a third party. Unset switches matching off, and the registry
     #: features say so.
+    #: Wikipedia is asked under it too.
     wikidata_user_agent: str | None = None
     #: Which model Ask's agent runs on (`ASK_MODEL`).
     ask_model: str = DEFAULT_ASK_MODEL

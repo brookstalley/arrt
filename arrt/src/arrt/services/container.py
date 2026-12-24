@@ -63,9 +63,11 @@ from arrt.library.facade import LibraryFacade
 from arrt.library.heresay.sender import OFF as HERESAY_OFF
 from arrt.library.heresay.sender import SenderStatus
 from arrt.library.registry import Registry
+from arrt.library.registry.wikipedia import Encyclopedia
 from arrt.library.services.artists import ArtistService
 from arrt.library.services.catalogue import CatalogueService, machine_now, new_id
 from arrt.library.services.discovery import DiscoveryService
+from arrt.library.services.fact_sweep import FactSweep
 from arrt.library.services.get import GetService
 from arrt.library.services.identity import IdentityService
 from arrt.library.services.look import LookService
@@ -292,6 +294,9 @@ class Services:
     #: registry; without one it does nothing, and the application
     #: says so once when it would have started it.
     topic_sweep: TopicSweep
+    #: Filling the labels of the library's works from their museums, Wikidata and
+    #: Wikipedia. Started by the application, as the topic sweep is.
+    fact_sweep: FactSweep
     #: Wikidata's items for a wanted work, for the curator to pick from. Over the
     #: same registry as `identity`; says it is off without one.
     wikidata_match: WikidataMatchService
@@ -354,6 +359,8 @@ class Services:
         #: client, for the reason `sources` has none: a test suite must not
         #: be able to reach a foreign API through a wiring default.
         registry: Registry | None = None,
+        #: Wikipedia, on the same terms as `registry` and with the same User-Agent.
+        encyclopedia: Encyclopedia | None = None,
         #: Where the registry pages keep answers across restarts. Defaults to
         #: keeping them for the life of the process, which is a real deployment
         #: and not a stub: it is what every registry page did before the file.
@@ -460,11 +467,13 @@ class Services:
         def identity_changed() -> None:
             # A Wikidata item set, cleared or matched changes what a work's
             # topics come from, and makes a work the queue settled under
-            # another item due again (`AcquisitionQueue._standing`): both are
-            # woken, so neither waits for its next pass or its idle day. Both
-            # are assigned below, before anything can set, clear or match one.
+            # another item due again (`AcquisitionQueue._standing`), and an item
+            # is what a label's facts are looked up by: all three are woken, so
+            # none waits for its next pass or its idle day. Each is assigned
+            # below, before anything can set, clear or match one.
             topic_sweep.nudge()
             acquisition_queue.nudge()
+            fact_sweep.nudge()
 
         identity_service = IdentityService(catalogue, registry, on_changed=identity_changed)
         # The sweep's thread is the one Wikidata thread the server runs; it
@@ -477,6 +486,8 @@ class Services:
         # accepted or restored work is asked about now rather than at the
         # interval. Identity changes reach it through `identity_changed` above.
         catalogue_service.subscribe(lambda event: topic_sweep.nudge() if event.change is WorkChange.ACCEPTED else None)
+        fact_sweep = FactSweep(catalogue, catalogue_service, registry, encyclopedia, pool, now=now)
+        catalogue_service.subscribe(lambda event: fact_sweep.nudge() if event.change is WorkChange.ACCEPTED else None)
         # The picture store's directory is derived, never configured, as the
         # catalogue's filename is. `art_root` is read off the thumbnail settings
         # rather than taken as an argument of its own: it is the same deployment
@@ -626,6 +637,7 @@ class Services:
             ),
             topics=topic_service,
             topic_sweep=topic_sweep,
+            fact_sweep=fact_sweep,
             wikidata_match=WikidataMatchService(discovery_service, registry),
             sightings=sighting_service,
             budget=BudgetService(key_status, monthly_budget_usd=monthly_budget_usd),

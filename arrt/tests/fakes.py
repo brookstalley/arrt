@@ -551,7 +551,15 @@ class FakeRegistry:
         pages=None,
         image_sizes=None,
         names=None,
+        work_facts=None,
+        person_facts=None,
     ):
+        #: QID → the `RegistryWorkFacts` or `RegistryPersonFacts` it answers; an
+        #: absent QID is an item the registry does not have. `facts_asked` is
+        #: every QID either was asked about, in order.
+        self.facts_of_works = work_facts or {}
+        self.facts_of_people = person_facts or {}
+        self.facts_asked: list[str] = []
         self.items = items or {}
         #: Commons file → the `RegistryImageSize` `image_size` answers; an
         #: absent file is one Commons does not have. `sizes_failing` fails only
@@ -713,6 +721,31 @@ class FakeRegistry:
         self._check()
         self.names_asked.append(qid)
         return {creator: frozenset(written) for creator, written in self.names.get(qid, {}).items()}
+
+    def work_facts(self, qid):
+        self.facts_asked.append(qid)
+        self._check()
+        return self.facts_of_works.get(qid)
+
+    def person_facts(self, qid):
+        self.facts_asked.append(qid)
+        self._check()
+        return self.facts_of_people.get(qid)
+
+
+class FakeEncyclopedia:
+    """An `Encyclopedia` answering from a table: article title → its `ArticleOpening`; an absent one has none."""
+
+    def __init__(self, openings=None):
+        self.openings = openings or {}
+        self.asked: list[tuple[str, str]] = []
+        self.failing = False
+
+    def opening(self, article, *, about):
+        self.asked.append((article, about))
+        if self.failing:
+            raise RegistryUnavailable("the encyclopedia is down")
+        return self.openings.get(article)
 
 
 class NothingWanted:

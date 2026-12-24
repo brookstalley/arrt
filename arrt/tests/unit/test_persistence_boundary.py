@@ -184,6 +184,9 @@ _MAY_REACH_THE_NETWORK = {
     # clients. The identity service above it takes a `Registry`, so the matching
     # rules are exercised against stated answers and never against the service.
     "arrt.library.registry.wikidata",
+    # The Wikipedia client, on the far side of `Encyclopedia` in the same
+    # arrangement: the sweep that asks it is handed one, or none.
+    "arrt.library.registry.wikipedia",
     # `urllib.parse` only, for reading identifiers out of legacy filenames. No
     # request is made; the module is listed because the guard matches on the
     # top-level name rather than pretending to know which submodule is inert.

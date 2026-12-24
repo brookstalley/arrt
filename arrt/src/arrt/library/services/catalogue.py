@@ -39,6 +39,7 @@ from arrt import clock as ambient
 from arrt.library.acquisition.color import parse_hex, rgb_to_lab
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR
 from arrt.library.events import LibraryEvents, WorkChange, WorkChanged, WorkChangedHandler
+from arrt.library.services.facts import artist_with, held_facts, open_facts, work_with
 from arrt.library.services.quality import Fit, QualityProfile
 from arrt.persistence.catalogue import CatalogueStore, WorkQuery
 from arrt.persistence.records import (
@@ -49,6 +50,7 @@ from arrt.persistence.records import (
     EventKind,
     EventPage,
     FacetDerivation,
+    FactLookup,
     FetchOutcome,
     FetchStatus,
     HistoryEvent,
@@ -56,6 +58,7 @@ from arrt.persistence.records import (
     MatColor,
     MatMethod,
     Original,
+    RecordFacts,
     Rendition,
     RenditionKind,
     RightsStatus,
@@ -71,6 +74,9 @@ from arrt.services.fields import description_markup, relative_path, require_memb
 from arrt.services.store import ActState, store_write
 
 log = logging.getLogger(__name__)
+
+#: More works than one artist can have here: a page that is every one of them.
+_EVERY_WORK: Final[int] = 1_000_000
 
 #: How many works a listing returns when the caller does not say.
 DEFAULT_LIST_LIMIT: Final[int] = 25
@@ -923,6 +929,99 @@ class CatalogueService:
         )
         self._announce(WorkChange.LABEL_CHANGED, artwork_id)
         return updated
+
+    # -- facts a source supplies ----------------------------------------------
+
+    def fill_work(
+        self,
+        artwork_id: str,
+        facts: RecordFacts | None = None,
+        *,
+        source_url: str | None = None,
+        qid: str | None = None,
+        at: datetime | None = None,
+    ) -> frozenset[str]:
+        """Write what one source says onto the work's empty facts, and remember who was asked; the facts written.
+
+        `source_url` or `qid` says which question this settles: the museum record
+        behind that source, or the registry's answer about that item. Neither
+        settles none, which is how a source's facts are kept while the rest of its
+        question is still open. One transaction with the row read inside it, so a
+        fact a person types while the source is being asked is not written over.
+        """
+        with self._store.transaction():
+            artwork = self._require_artwork(artwork_id)
+            lookup = self._store.get_fact_lookup(artwork_id)
+            filled = artwork if facts is None else work_with(artwork, facts, fillable=open_facts(artwork, lookup))
+            written = held_facts(filled) - held_facts(artwork)
+            if written:
+                store_write(self._store.update_artwork, filled)
+                self._announce(WorkChange.LABEL_CHANGED, artwork_id)
+            self._remember_asked(filled, lookup, source_url=source_url, qid=qid, at=at)
+        if written:
+            log.info(
+                "filled a work's empty facts from a source's record",
+                extra={"event": "facts.work_filled", "artwork_id": artwork_id, "facts": sorted(written)},
+            )
+        return written
+
+    def fill_artist(
+        self, artist_id: str, facts: RecordFacts | None = None, *, qid: str | None = None, at: datetime | None = None
+    ) -> frozenset[str]:
+        """`fill_work`, for an artist's nationality and years; every work of theirs in circulation has a new label."""
+        with self._store.transaction():
+            artist = self._store.get_artist(artist_id)
+            if artist is None:
+                raise NotFound(f"No artist with id {artist_id!r} is in the Library.")
+            lookup = self._store.get_fact_lookup(artist_id)
+            filled = artist if facts is None else artist_with(artist, facts, fillable=open_facts(artist, lookup))
+            written = held_facts(filled) - held_facts(artist)
+            if written:
+                store_write(self._store.update_artist, filled)
+                theirs = self._store.list_artworks(
+                    WorkQuery(artist_id=artist_id, status=ArtworkStatus.ACCEPTED), limit=_EVERY_WORK, offset=0
+                )
+                with self._announcing_together():
+                    for artwork in theirs.artworks:
+                        self._announce(WorkChange.LABEL_CHANGED, artwork.id)
+            self._remember_asked(filled, lookup, source_url=None, qid=qid, at=at)
+        if written:
+            log.info(
+                "filled an artist's empty facts from a source's record",
+                extra={"event": "facts.artist_filled", "artist_id": artist_id, "facts": sorted(written)},
+            )
+        return written
+
+    def forget_asked(self, subject_id: str) -> FactLookup | None:
+        """Let every source be asked about this work or artist again, keeping which facts it is known to have had."""
+        with self._store.transaction():
+            lookup = self._store.get_fact_lookup(subject_id)
+            if lookup is None:
+                return None
+            open_again = replace(lookup, source_url=None, wikidata_qid=None)
+            store_write(self._store.set_fact_lookup, open_again)
+        return open_again
+
+    def _remember_asked(
+        self,
+        subject: Artwork | Artist,
+        lookup: FactLookup | None,
+        *,
+        source_url: str | None,
+        qid: str | None,
+        at: datetime | None,
+    ) -> None:
+        known = lookup if lookup is not None else FactLookup(subject_id=subject.id, looked_at=self._now() if at is None else at)
+        asked = source_url is not None or qid is not None
+        now = replace(
+            known,
+            looked_at=(self._now() if at is None else at) if asked else known.looked_at,
+            source_url=known.source_url if source_url is None else source_url,
+            wikidata_qid=known.wikidata_qid if qid is None else qid,
+            had=known.had | held_facts(subject),
+        )
+        if now != lookup:
+            store_write(self._store.set_fact_lookup, now)
 
     # -- the history ----------------------------------------------------------
 

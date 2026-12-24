@@ -276,6 +276,37 @@ class RegistryTopicsOf:
     artists: Mapping[ItemId, tuple[RegistryTopicRef, ...]] = field(default_factory=dict)
 
 
+@dataclass(frozen=True, slots=True)
+class RegistryWorkFacts:
+    """What a registry is sure of about a work: what a label may say and go on saying."""
+
+    #: The year it was made, or the first of the years it was made between.
+    year: int | None = None
+    #: The last of those years, where the registry bounds them.
+    year_to: int | None = None
+    #: Whether the registry calls the year approximate.
+    circa: bool = False
+    #: What it is made with, and what that is on, where the registry tells the two apart.
+    materials: tuple[RegistryText, ...] = ()
+    supports: tuple[RegistryText, ...] = ()
+    #: As `RegistryWork` gives them.
+    height_cm: float | None = None
+    width_cm: float | None = None
+    #: The title of its article in the English Wikipedia, where it has one.
+    article: RegistryText | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RegistryPersonFacts:
+    """What a registry is sure of about a person: what a label may say and go on saying."""
+
+    born: int | None = None
+    died: int | None = None
+    #: The word for someone of their country ("Dutch"), where every country the
+    #: registry gives them has the same one.
+    nationality: RegistryText | None = None
+
+
 class RegistryUnavailable(Exception):
     """The registry could not be asked, or did not answer in the shape it promises.
 
@@ -385,4 +416,17 @@ class Registry(Protocol):
         alias, and some name another person too, so a name here is evidence only
         beside something else that identifies the work (`phase_two.py`).
         """
+        ...
+
+    def work_facts(self, qid: str) -> RegistryWorkFacts | None:
+        """What a label may say of this work, each fact only where the registry is sure of it; None for no such item.
+
+        Beside `work`, which a page shows as the registry's words, because these
+        are written into the library and stay: a year known to a decade, or two
+        statements that disagree, is no fact here though a page may show one.
+        """
+        ...
+
+    def person_facts(self, qid: str) -> RegistryPersonFacts | None:
+        """What a label may say of this artist, on the same terms as `work_facts`; None for no such item."""
         ...
