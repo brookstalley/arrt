@@ -10,6 +10,7 @@ changed in the test that uses it, by `changed`.
 """
 
 import json
+import logging
 from pathlib import Path
 
 import httpx
@@ -25,7 +26,7 @@ from arrt.library.services.quality import QualityProfile
 from arrt.library.sources import LocatorKind, OutgoingRequest, SourceContext, SourceParts, TellFetch, TellSearch, cleveland
 from arrt.library.sources.cleveland import PLUGIN, ClevelandFinder, ClevelandReader, claims, record_url, tells
 from arrt.persistence.discovery_records import UnresolvedReason
-from arrt.persistence.records import AcquisitionMethod, RightsStatus
+from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "cleveland"
 
@@ -51,6 +52,9 @@ SEARCHES = {
 STAG_ITEM = ItemId("Q3425144")
 OTHER_ITEM = ItemId("Q90000001")
 WEB_PAGE = "https://www.clevelandart.org/art/1922.1133"
+
+#: The longest accession the plugin reads: 40 characters.
+LONGEST = "1922." + "1" * 35
 
 PROFILE = QualityProfile(minimum_long_edge_px=DEFAULT_QUALITY_MINIMUM_PX)
 
@@ -117,6 +121,17 @@ def engine_over(finder: ClevelandFinder, registry=None) -> PhaseTwoEngine:
     return PhaseTwoEngine(ImageSourcePool([finder]), profile=PROFILE, registry=registry)
 
 
+def stag_with(change) -> httpx.Response:
+    """The Stag record, its `data` changed by hand by `change`: a constructed answer, not a recorded one."""
+    return changed(RECORDS[STAG], lambda record: change(record["data"]))
+
+
+def found_through_the_item(change) -> list:
+    """What the item naming the Stag's page finds, the record changed by hand by `change`."""
+    finder = a_finder(pages(WEB_PAGE), records={STAG: stag_with(change)})
+    return list(finder.find_images(ImageQuery(title="x", qid=STAG_ITEM)))
+
+
 # -- claims ------------------------------------------------------------------------------
 
 
@@ -129,6 +144,8 @@ def engine_over(finder: ClevelandFinder, registry=None) -> PhaseTwoEngine:
         "http://www.clevelandart.org/art/1922.1133",
         "https://clevelandart.org/art/1922.1133/",
         f"{API}1916.1975.a-b",
+        f"{API}{LONGEST}",
+        f"https://clevelandart.org/art/{LONGEST}",
     ],
 )
 def test_the_plugin_claims_a_record_and_a_web_page_of_an_accession(url):
@@ -147,6 +164,13 @@ def test_the_plugin_claims_a_record_and_a_web_page_of_an_accession(url):
         "https://openaccess-api.clevelandart.org/api/artworks/",
         "https://openaccess-api.clevelandart.org/api/artworks/92937",
         "https://openaccess-api.clevelandart.org/api/artworks/1922..1133",
+        f"{API}{LONGEST}1",
+        f"{API}3922.1133",
+        f"{API}1922-1133",
+        "https://:secret@openaccess-api.clevelandart.org/api/artworks/1922.1133",
+        "https://openaccess-api.clevelandart.org:https/api/artworks/1922.1133",
+        "https://[openaccess-api.clevelandart.org/api/artworks/1922.1133",
+        "ftp://clevelandart.org/art/1922.1133",
         "https://openaccess-api.clevelandart.org/art/1922.1133",
         "https://www.clevelandart.org/art/1922.1133/../../etc",
         "https://www.clevelandart.org/art/1922.1133?x=1",
@@ -237,6 +261,31 @@ def test_a_registry_that_cannot_be_asked_is_a_search_that_could_not_be_asked():
         a_finder(FakeRegistry(failing=True)).find_images(ImageQuery(title="x", qid=STAG_ITEM))
 
 
+def test_an_item_naming_more_pages_than_the_limit_has_only_the_first_ten_read():
+    asked: list[httpx.Request] = []
+    named = [f"https://clevelandart.org/art/1930.{n}" for n in range(100, 112)]
+
+    a_finder(pages(*named), asked).find_images(ImageQuery(title="x", qid=STAG_ITEM))
+
+    assert [r.url.path for r in asked] == [f"/api/artworks/1930.{n}" for n in range(100, 110)]
+
+
+def test_a_finder_with_no_registry_searches_for_a_work_that_has_an_item():
+    found = a_finder(None).find_images(ImageQuery(title="Stag at Sharkey's", artist="George Bellows", qid=STAG_ITEM))
+
+    assert [image.url for image in found] == [record_url(STAG), record_url("1921.909")]
+
+
+def test_how_a_work_was_found_is_logged_with_how_many_images_were_usable(caplog):
+    caplog.set_level(logging.INFO, logger=cleveland.__name__)
+
+    a_finder(pages(WEB_PAGE)).find_images(ImageQuery(title="x", qid=STAG_ITEM))
+    search("Stag at Sharkey's", "George Bellows")
+
+    searched = [(r.by, r.instances_usable) for r in caplog.records if getattr(r, "event", None) == "phase_two.searched"]
+    assert searched == [("wikidata", 1), ("title and artist", 2)]
+
+
 # -- finding by search -------------------------------------------------------------------
 
 
@@ -301,12 +350,23 @@ def test_a_blank_title_is_not_searched_for():
     [
         httpx.Response(200, json={"error": "maintenance"}),
         httpx.Response(200, json={"info": {"total": "2"}, "data": []}),
+        httpx.Response(200, json={"info": {"total": True}, "data": []}),
         httpx.Response(200, json={"info": {"total": 2}, "data": {"1922.1133": {}}}),
         httpx.Response(200, json=[]),
+        httpx.Response(200, json=[{"info": {"total": 0}, "data": []}]),
         httpx.Response(200, text="<html>This site is unavailable</html>"),
         httpx.Response(503),
     ],
-    ids=["another-object", "total-a-string", "data-not-a-list", "a-list", "not-json", "unavailable"],
+    ids=[
+        "another-object",
+        "total-a-string",
+        "total-a-boolean",
+        "data-not-a-list",
+        "a-list",
+        "a-list-of-pages",
+        "not-json",
+        "unavailable",
+    ],
 )
 def test_a_search_answer_that_is_not_a_page_of_records_could_not_be_asked(answer):
     with pytest.raises(ImageSearchFailure):
@@ -329,6 +389,54 @@ def test_a_network_failure_could_not_be_asked():
     finder = ClevelandFinder(user_agent="t", transport=httpx.MockTransport(handler))
     with pytest.raises(ImageSearchFailure, match="Could not search"):
         finder.find_images(ImageQuery(title="Stag at Sharkey's", artist="George Bellows"))
+
+
+def test_an_answer_that_is_not_json_says_so():
+    """The operator reads why: not a JSON object, rather than the shape check that would also refuse it."""
+    page = httpx.Response(200, text="<html>This site is unavailable</html>")
+
+    with pytest.raises(ImageSearchFailure, match="not a JSON object"):
+        search("Stag at Sharkey's", "George Bellows", searches={("Stag at Sharkey's", "George Bellows"): page})
+    with pytest.raises(ImageSearchFailure, match="not a JSON object"):
+        a_reader(records={STAG: page}).read(record_url(STAG))
+
+
+def test_a_404_that_does_not_say_cleveland_has_no_such_artwork_says_so():
+    """Not "HTTP 404" alone: the 404 is Cleveland's answer for no artwork, and this one did not say that."""
+    with pytest.raises(ImageSearchFailure, match="without saying it has none"):
+        a_reader(records={STAG: httpx.Response(404, text="<html>Not Found</html>")}).read(record_url(STAG))
+
+
+def test_a_search_hit_that_is_not_a_record_is_skipped_and_the_rest_stand():
+    def with_a_bare_number(answer):
+        answer["data"].insert(0, "1922.1133")
+
+    found = search(
+        "Stag at Sharkey's",
+        "George Bellows",
+        searches={("Stag at Sharkey's", "George Bellows"): changed("search_bellows_stag_at_sharkeys.json", with_a_bare_number)},
+    )
+
+    assert [image.url for image in found] == [record_url(STAG), record_url("1921.909")]
+
+
+@pytest.mark.parametrize("accession", [1922.1133, "../../1922.1133", "1922.1133?x=1"], ids=["a-number", "a-path", "a-query"])
+def test_a_search_hit_whose_accession_is_not_one_is_skipped_logged_and_never_read(accession, caplog):
+    asked: list[httpx.Request] = []
+
+    def odd(answer):
+        answer["data"][0]["accession_number"] = accession
+
+    found = search(
+        "Stag at Sharkey's",
+        "George Bellows",
+        asked=asked,
+        searches={("Stag at Sharkey's", "George Bellows"): changed("search_bellows_stag_at_sharkeys.json", odd)},
+    )
+
+    assert [image.url for image in found] == [record_url("1921.909")]
+    assert len(asked) == 1, "a search hit is the whole record: nothing is read after it"
+    assert "cleveland.unexpected_artwork" in [getattr(r, "event", None) for r in caplog.records]
 
 
 # -- what a record yields ----------------------------------------------------------------
@@ -364,6 +472,12 @@ def test_the_print_and_its_stated_size_are_reported_never_the_web_image_or_the_t
         (lambda images: images["print"].update(url="http://openaccess-cdn.clevelandart.org/x.jpg"), "a print over http"),
         (lambda images: images["print"].update(width="wide"), "a width that is not a number"),
         (lambda images: images["print"].update(height="0"), "a height of nothing"),
+        (lambda images: images["print"].update(width="³⁴⁰⁰"), "a width in digits that are not ASCII"),
+        (lambda images: images["print"].update(width=True), "a width that is a boolean"),
+        (
+            lambda images: images["print"].update(url="https://openaccess-cdn.clevelandart.org.example.com/x.jpg"),
+            "a print on a look-alike host",
+        ),
     ],
 )
 def test_a_record_whose_print_is_not_the_shape_measured_is_not_offered_or_read(change, what, caplog):
@@ -390,12 +504,13 @@ def test_a_preview_off_the_cdn_is_not_offered():
     "answer",
     [
         httpx.Response(404, text="<html>Not Found</html>"),
+        httpx.Response(404, json=["Artwork not found"]),
         httpx.Response(200, json=fixture(RECORDS[HOLY_FAMILY])),
         httpx.Response(200, json={"data": []}),
         httpx.Response(200, text="<html>challenge</html>"),
         httpx.Response(503),
     ],
-    ids=["unrecognised-404", "another-records-answer", "data-not-a-record", "not-json", "unavailable"],
+    ids=["unrecognised-404", "a-404-list", "another-records-answer", "data-not-a-record", "not-json", "unavailable"],
 )
 def test_a_record_answer_that_is_not_the_record_asked_for_could_not_be_asked(answer):
     with pytest.raises(ImageSearchFailure):
@@ -452,6 +567,98 @@ def test_a_search_hit_with_no_accession_is_skipped_and_the_rest_stand(caplog):
     assert [image.url for image in found] == [record_url("1921.909")]
 
 
+# Each case below is constructed, not recorded: a recorded record changed by hand,
+# for a shape Cleveland was not seen to answer but this plugin decides on.
+
+
+def test_a_record_with_no_web_image_is_offered_with_no_preview():
+    (image,) = found_through_the_item(lambda data: data["images"].pop("web"))
+
+    assert image.preview_url is None
+    assert (image.estimated_width, image.estimated_height) == (3400, 2542)
+
+
+def test_a_size_stated_as_a_number_is_read_as_that_number():
+    """Cleveland states sizes as strings; one stated as a JSON number means the same."""
+    (image,) = found_through_the_item(lambda data: data["images"]["print"].update(width=3400, height=2542))
+
+    assert (image.estimated_width, image.estimated_height) == (3400, 2542)
+
+
+@pytest.mark.parametrize(
+    ("change", "what"),
+    [
+        (lambda data: data.update(images=None), "images null"),
+        (lambda data: data.update(images=[]), "images a list"),
+        (lambda data: data["images"].update(print="1922.1133_print.jpg"), "a print that is a bare name"),
+    ],
+)
+def test_a_record_whose_images_are_not_files_offers_nothing_and_reads_as_none(change, what):
+    assert found_through_the_item(change) == [], what
+    assert a_reader(records={STAG: stag_with(change)}).read(record_url(STAG)).kind is LocatorKind.NONE, what
+
+
+def test_a_record_with_no_title_is_not_offered_and_a_spaced_title_is_written_plainly():
+    assert found_through_the_item(lambda data: data.pop("title")) == []
+    (image,) = found_through_the_item(lambda data: data.update(title=" Stag  at\nSharkey's "))
+    assert image.title == "Stag at Sharkey's"
+
+
+def test_an_image_is_institutional_and_a_licence_status_of_another_shape_is_unknown():
+    (image,) = found_through_the_item(lambda data: data.update(share_license_status=["CC0"]))
+
+    assert image.source_class is SourceClass.INSTITUTIONAL
+    assert image.rights_status is RightsStatus.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("change", "artist"),
+    [
+        (lambda creator: creator.update(name="  "), "George Bellows"),
+        (lambda creator: (creator.pop("name"), creator.pop("description")), None),
+        (lambda creator: creator.update(name=" George\n Bellows "), "George Bellows"),
+        (lambda creator: creator.update(name="Unknown American"), None),
+        (lambda creator: creator.update(qualifier=""), "George Bellows"),
+        (lambda creator: creator.update(qualifier="  "), "George Bellows"),
+        (lambda creator: creator.update(qualifier=" attributed\tto "), "attributed to George Bellows"),
+    ],
+    ids=[
+        "blank-name",
+        "no-name-or-description",
+        "spaced-name",
+        "unknown-hand",
+        "empty-qualifier",
+        "blank-qualifier",
+        "spaced-qualifier",
+    ],
+)
+def test_the_makers_name_and_qualifier_are_read_for_what_they_say(change, artist):
+    (image,) = found_through_the_item(lambda data: change(data["creators"][0]))
+
+    assert image.artist == artist
+
+
+@pytest.mark.parametrize("creators", [None, "George Bellows", ["George Bellows"]], ids=["null", "a-string", "no-objects"])
+def test_a_record_whose_creators_are_not_a_list_of_objects_names_no_maker(creators):
+    (image,) = found_through_the_item(lambda data: data.update(creators=creators))
+
+    assert image.artist is None
+
+
+def test_the_maker_is_the_creator_credited_as_artist_wherever_it_stands_and_else_the_first():
+    def printer_first(data):
+        data["creators"].insert(0, {"role": "printer", "name": "Ignatz Printer", "qualifier": None})
+
+    def none_as_artist(data):
+        printer_first(data)
+        data["creators"][1]["role"] = "maker"
+
+    (credited,), (first,) = found_through_the_item(printer_first), found_through_the_item(none_as_artist)
+
+    assert credited.artist == "George Bellows"
+    assert first.artist == "Ignatz Printer"
+
+
 # -- previews ----------------------------------------------------------------------------
 
 
@@ -465,6 +672,15 @@ def test_a_preview_is_read_from_the_cdn_only_and_under_the_ceiling():
     assert [str(r.url) for r in asked] == [STAG_WEB]
     roomy = ClevelandFinder(user_agent="t", transport=a_transport(image=body))
     assert roomy.fetch_preview(STAG_WEB) == b"x" * 100
+
+
+def test_a_preview_is_asked_for_as_an_image():
+    asked: list[httpx.Request] = []
+
+    a_finder(asked=asked).fetch_preview(STAG_WEB)
+
+    (preview,) = asked
+    assert preview.headers["Accept"] == "image/*"
 
 
 # -- reading -----------------------------------------------------------------------------
@@ -523,6 +739,41 @@ def test_the_label_tells_a_record_as_a_fetch_and_the_search_as_a_search_and_noth
     assert tells(OutgoingRequest(method="POST", url=record_url(STAG))) is None
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://openaccess-api.clevelandart.org/api/artworks/1922.1133",
+        "https://example.com/api/artworks/1922.1133",
+        "https://example.com/api/artworks/?title=Stag",
+        f"{record_url(STAG)}/images",
+        "https://openaccess-api.clevelandart.org/api/creators/1",
+        "https://[openaccess-api.clevelandart.org/api/artworks/1922.1133",
+    ],
+)
+def test_the_label_tells_nothing_off_the_api_or_off_its_two_shapes(url):
+    assert tells(OutgoingRequest(method="GET", url=url)) is None
+
+
+def test_the_labels_search_results_keep_each_records_place_and_a_title_only_where_there_is_one():
+    """Constructed: the recorded search with a hit of each shape the results refuse, and a blank title."""
+    answer = fixture("search_bellows_stag_at_sharkeys.json")
+    answer["data"][1]["title"] = "  "
+    answer["data"] += ["1922.1133", {"accession_number": "../1922.1133"}, {"title": "no accession"}]
+    results = tells(OutgoingRequest(method="GET", url=f"{API}?title=Stag")).results
+
+    hits = results(answer)
+
+    assert [(hit.url, hit.title) if hit else None for hit in hits] == [
+        (record_url(STAG), "Stag at Sharkey's"),
+        (record_url("1921.909"), None),
+        None,
+        None,
+        None,
+    ]
+    assert results([answer]) == []
+    assert results({"data": {"1922.1133": {}}}) == []
+
+
 # -- the factory -------------------------------------------------------------------------
 
 
@@ -543,6 +794,25 @@ def test_the_factory_wires_the_deployments_registry_agent_and_preview_ceiling(mo
     assert parts.finder.fetch_preview(STAG_WEB) is None
     roomy = PLUGIN.create(SourceContext(environ={}, user_agent="t", preview_max_bytes=1000, registry=None))
     assert roomy.finder.fetch_preview(STAG_WEB) == b"x" * 100
+
+
+def test_the_factory_gives_the_reader_the_deployments_agent(monkeypatch):
+    asked: list[httpx.Request] = []
+    real = cleveland._client
+    monkeypatch.setattr(cleveland, "_client", lambda transport: real(transport or a_transport(asked)))
+
+    parts = PLUGIN.create(SourceContext(environ={}, user_agent="deployment/7", preview_max_bytes=50, registry=None))
+    parts.reader.read(WEB_PAGE)
+
+    assert [r.headers["User-Agent"] for r in asked] == ["deployment/7"]
+
+
+def test_the_client_is_bounded_in_time_and_follows_no_redirect():
+    """The policy `_client` states, read off the client it builds: a hung museum costs 5 s to connect and 20 s to answer."""
+    client = cleveland._client(httpx.MockTransport(lambda request: httpx.Response(200)))
+
+    assert client.timeout == httpx.Timeout(connect=5.0, read=20.0, write=20.0, pool=20.0)
+    assert client.follow_redirects is False
 
 
 def test_the_plugin_never_declines_and_searches_without_a_registry():

@@ -134,7 +134,9 @@ def accession_of(url: str) -> str | None:
         port = parts.port
     except ValueError:
         return None
-    if port is not None or parts.username is not None or parts.password is not None or parts.query or parts.fragment:
+    # Credentials are refused by `username` alone: a URL carrying a password has
+    # a username too, the empty string for `https://:secret@…`, never None.
+    if port is not None or parts.username is not None or parts.query or parts.fragment:
         return None
     if parts.scheme == "https" and parts.hostname == _API_HOST:
         match = _RECORD_PATH.fullmatch(parts.path)
