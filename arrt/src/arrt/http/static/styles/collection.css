@@ -63,6 +63,11 @@
   outline: none;
 }
 
+/* A long title takes a few lines and not one for every word, however narrow the page. */
+.collection .work-table td:has(> .row-title) {
+  min-width: 12rem;
+}
+
 .collection .page-toolbar {
   margin-bottom: 1.4rem;
 }
@@ -499,7 +504,11 @@ dialog.narrow-sheet::backdrop {
   padding: 0;
   overflow: hidden;
   background: var(--surface-2);
-  font-size: 0;
+}
+
+/* A stamp has no room for words on it; they are still there to be read out. */
+.scale .picture-absent > * {
+  opacity: 0;
 }
 
 .scale-plinth {
