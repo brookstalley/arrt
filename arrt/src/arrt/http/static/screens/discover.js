@@ -32,7 +32,7 @@ import { go, link, setTitle, settleOn } from "../core/router.js";
 import { hangOnAWall } from "../core/wallsheet.js";
 import { state } from "../core/state.js";
 import { roomFromPicture } from "../core/unheld.js";
-import { waysIn, ways } from "../core/ways.js";
+import { onOnePage, waysIn, ways } from "../core/ways.js";
 import { doorWords, freeName, hangDoors, isHeld, keepWalk, keptWalk, keyOf, nameFor, startOn, walkedOn } from "../core/wander.js";
 
 /* How many of the household's own are read to choose a start or a stranger from. */
@@ -192,6 +192,13 @@ function elsewhere(className) {
 /* -- the room ------------------------------------------------------------------------ */
 
 function blank(work) {
+  const on = drawn(work);
+  // Pictures under the room are never one of those in it.
+  on.ways = onOnePage({ once: true, elsewhere: () => [on.centre, ...on.led] });
+  return on;
+}
+
+function drawn(work) {
   const centre = el("div", { class: "wander-centre" });
   const doors = el("ul", { class: "doors", "aria-labelledby": "wander-doors" });
   doors.addEventListener("keydown", alongTheDoors);
@@ -200,6 +207,7 @@ function blank(work) {
   const walked = el("div", { class: "wander-walk" });
   return {
     centre: work,
+    led: [],
     leads: new Set(),
     tiles: new Map(),
     hung: centre,
@@ -363,6 +371,7 @@ function hangThem(on, places, { afresh }) {
     on.leads = new Set();
     fill(on.doors, ...places.map(({ name, door }) => el("li", { "data-place": name, "aria-hidden": door ? null : true }, [door ? null : waiting()])));
   }
+  on.led = places.filter(({ door }) => door).map(({ door }) => door.work);
   for (const item of [...on.doors.children]) {
     const place = places.find(({ name }) => name === item.dataset.place);
     if (!place) item.remove();
@@ -371,6 +380,7 @@ function hangThem(on, places, { afresh }) {
       fill(item, doorTo(on, place.door));
     }
   }
+  on.ways.again();
 }
 
 function waiting() {
@@ -551,7 +561,7 @@ async function onFromHere(on) {
             el("p", { text: "Movements, centuries, subjects and artists, each by a picture of what it means." }),
             link({ view: "topics" }, { class: "action quiet", text: "All topics" }),
           ]),
-          ways(doors),
+          ways(doors, {}, on.ways),
         ])
       : null,
   );

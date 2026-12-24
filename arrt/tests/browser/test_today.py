@@ -27,6 +27,7 @@ from pictures import a_jpeg, a_pictured_work, serve_pictures
 from playwright.sync_api import expect
 
 from arrt.http.models import ExclusionOut, GetOut, LastShownOut, ManifestOut
+from arrt.library.services.first_edition import FIRST_EDITION, pixels_of
 
 WIDE = {"width": 1440, "height": 900}
 PHONE = {"width": 390, "height": 844}
@@ -538,20 +539,81 @@ def test_the_way_to_a_second_gives_way_to_pictures(ui):
     expect(headings(ui)).to_have_text(["Nighthawks", "From the museums"], use_inner_text=True)
 
 
+#: What the server carries for a first page: known works, and how large each picture is.
+FIRST = [
+    an_offered_work(
+        work.qid,
+        title=work.title,
+        artist=work.artist,
+        year=work.year,
+        image=work.image,
+        reasons=[{"kind": "chosen", "value": None}],
+        picture={"width": pixels_of(work)[0], "height": pixels_of(work)[1]},
+    )
+    for work in FIRST_EDITION[:8]
+]
+
+
+def beginnings(ui):
+    return ui.page.get_by_role("list", name="Pictures to begin with")
+
+
+def in_their_shapes(route) -> None:
+    """Commons, answering each of `FIRST` in its own shape."""
+    [work] = [work for work in FIRST if route.request.url.startswith(work.image)]
+    route.fulfill(status=200, content_type="image/jpeg", body=a_jpeg(500, round(500 * work.picture.height / work.picture.width)))
+
+
 def test_an_empty_collection_is_told_what_arrt_is_and_shown_pictures(ui):
     chosen = [{"kind": "chosen", "value": None}]
     offered = [an_offered_work(qid, title=title, reasons=chosen) for qid, title in (("Q1", "Irises"), ("Q2", "The Sower"))]
     open_today(ui, a_day(), a_finds_answer(*offered))
 
+    # One place: the pictures, under a sentence saying what this is and the other way to begin.
     welcome = ui.page.locator("#view > .room")
     expect(welcome).to_contain_text("hangs them on the walls of your home", use_inner_text=True)
-    expect(welcome.get_by_role("link")).to_have_count(1)
-    expect(welcome.get_by_role("link")).to_have_attribute("href", "#discover")
-    begin = section(ui, "Or start with one of these")
-    expect(begin.locator(".hang-title")).to_have_text(["Irises", "The Sower"], use_inner_text=True)
-    expect(begin.get_by_role("button", name=re.compile("^Keep"))).to_have_count(2)
+    elsewhere = welcome.locator(".welcome-words").get_by_role("link")
+    expect(elsewhere).to_have_count(1)
+    expect(elsewhere).to_have_attribute("href", "#discover")
+    expect(beginnings(ui).locator(".hang-title")).to_have_text(["Irises", "The Sower"], use_inner_text=True)
+    expect(welcome.get_by_role("button", name=re.compile("^Keep"))).to_have_count(2)
     # The server chooses them: the page names no work of its own to ask about.
     assert not ui.requests_matching("/beyond")
+
+
+@pytest.mark.parametrize(("size", "abreast"), [(WIDE, 4), (PHONE, 2)], ids=["wide", "phone"])
+def test_an_empty_collection_s_first_screen_is_pictures_in_their_places_before_they_come(ui, size, abreast):
+    """The first row whole, each at its own shape, with its Keep; and not one of them moves as they arrive."""
+    held, hold = held_requests()
+    open_today(ui, a_day(), a_finds_answer(*FIRST), size=size, commons=hold)
+    expect(beginnings(ui).locator("li")).to_have_count(len(FIRST))
+    ui.page.evaluate("() => document.fonts.ready.then(() => true)")
+
+    measure = """(list) => {
+      const bar = document.querySelector('.front').getBoundingClientRect();
+      const foot = bar.top > innerHeight / 2 ? bar.top : innerHeight;
+      return [...list.querySelectorAll('li')].map((item) => {
+        const [all, picture] = [item, item.querySelector('.picture')].map((node) => node.getBoundingClientRect());
+        return { top: Math.round(all.top), shape: picture.width / picture.height, matted: item.hasAttribute('data-matted'),
+                 whole: all.bottom <= foot, image: picture.bottom <= foot, wide: Math.round(picture.width) };
+      });
+    }"""
+    before = beginnings(ui).evaluate(measure)
+    first = [each for each in before if each["top"] == before[0]["top"]]
+    assert len(first) >= abreast, before
+    assert all(each["whole"] for each in first), before
+    # Whole, never cut to fit: a frame has its picture's shape, or holds it whole on a mat.
+    for each, work in zip(before, FIRST, strict=True):
+        assert each["matted"] or each["shape"] == pytest.approx(work.picture.width / work.picture.height, rel=0.02), work.title
+
+    ui.page.route("https://commons.wikimedia.org/**", in_their_shapes)
+    for route in held:
+        in_their_shapes(route)
+    ui.page.wait_for_function(
+        "(many) => [...document.querySelectorAll('#view .hang img')].filter((image) => image.naturalWidth).length >= many",
+        arg=abreast,
+    )
+    assert beginnings(ui).evaluate(measure) == before
 
 
 def test_an_empty_collection_s_pictures_arrive_by_themselves_once_gathered(ui):
@@ -559,11 +621,11 @@ def test_an_empty_collection_s_pictures_arrive_by_themselves_once_gathered(ui):
     ui.page.clock.install()
     open_today(ui, a_day(), [a_finds_answer(state="gathering"), a_finds_answer(an_offered_work("Q1", title="Irises"))])
     expect(ui.page.get_by_role("link", name="Find a first picture")).to_be_visible()
-    expect(headings(ui)).to_have_count(0)
+    expect(beginnings(ui)).to_have_count(0)
 
     ui.page.clock.run_for(20_000)
 
-    expect(section(ui, "Or start with one of these").locator(".hang-title")).to_have_text(["Irises"], use_inner_text=True)
+    expect(beginnings(ui).locator(".hang-title")).to_have_text(["Irises"], use_inner_text=True)
 
 
 @pytest.mark.parametrize("answer", [a_finds_answer(state="unavailable", reason="not_configured"), (500, {"error": "no"})])
@@ -578,6 +640,15 @@ def test_an_empty_collection_with_no_pictures_to_show_is_still_a_page(ui, answer
     expect(headings(ui)).to_have_count(0)
     expect(ui.page.locator("#error")).to_be_hidden()
     assert not failures, failures
+
+
+@pytest.mark.parametrize("sized", [True, False], ids=["sizes known", "sizes not known"])
+def test_with_commons_out_of_reach_the_words_are_the_page_and_no_empty_frame_is(ui, sized):
+    finds = FIRST if sized else [an_offered_work("Q1", title="Irises")]
+    open_today(ui, a_day(), a_finds_answer(*finds), commons=lambda route: route.abort())
+
+    expect(ui.page.get_by_role("link", name="Find a first picture")).to_be_visible()
+    expect(ui.page.locator("#view .hang")).to_have_count(0)
 
 
 # -- the awkward ones -------------------------------------------------------------------------------------------

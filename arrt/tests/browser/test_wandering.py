@@ -962,13 +962,13 @@ def test_ways_in_are_pictures_of_topics_and_artists(ui, world):
             "qid": "Q80113",
             "label": "expressionism",
             "kinds": ["movement"],
-            "works": [world.harbour],
+            "works": [world.works[4]],
         },
     )
     ui.page.route("**/api/topics/Q37853/works", lambda route: route.abort())
     ui.serve(
         "**/api/artists",
-        {"artists": [{"artist": an_artist().model_dump(mode="json"), "held": 3, "pictured_artwork_id": "sunset"}]},
+        {"artists": [{"artist": an_artist().model_dump(mode="json"), "held": 3, "pictured_artwork_id": "poplars"}]},
     )
     stand_at(ui, "sunset")
 
@@ -976,14 +976,119 @@ def test_ways_in_are_pictures_of_topics_and_artists(ui, world):
     expect(ways).to_have_count(3)
     expect(ways.locator(".way-name")).to_have_text(["Expressionism", "Salvador Dalí", "Baroque"])
     ways.first.scroll_into_view_if_needed()
-    expect(ways.nth(0).locator("img")).to_have_attribute("src", "/api/works/harbour/thumbnail")
-    expect(ways.nth(1).locator("img")).to_have_attribute("src", "/api/works/sunset/thumbnail")
+    expect(ways.nth(0).locator("img")).to_have_attribute("src", "/api/works/wave/thumbnail")
+    expect(ways.nth(1).locator("img")).to_have_attribute("src", "/api/works/poplars/thumbnail")
     # A picture that did not come is said, in a place of the size it would have had.
     expect(ways.nth(2)).to_contain_text("Wikidata did not answer")
     heights = ways.locator(".way-picture").evaluate_all("(all) => all.map((each) => each.offsetHeight)")
     assert len(set(heights)) == 1
     ways.first.get_by_role("link").click()
     expect(ui.page).to_have_url(re.compile("#topic/Q80113"))
+
+
+#: Every picture hung on the page, however it is named; not the walk's, which are the way back.
+HUNG = "#view .wander-centre .picture img, #view .doors .picture img, #view .ways .picture img"
+
+
+def ways_in(ui, world, topics: dict[str, list[dict]], artists: dict[str, str] | None = None) -> None:
+    """The movements the library holds, by name, each with its works here; and the artists, each by the work it is pictured by."""
+    listed = [
+        {"qid": f"Q80{number}", "label": label, "works": len(works)} for number, (label, works) in enumerate(topics.items())
+    ]
+    ui.serve("**/api/topics", {"state": "known", "note": None, "kinds": [{"kind": "movement", "topics": listed, "offered": []}]})
+    for topic, works in zip(listed, topics.values(), strict=True):
+        ui.serve(
+            f"**/api/topics/{topic['qid']}",
+            {"state": "known", "note": None, "qid": topic["qid"], "label": topic["label"], "kinds": ["movement"], "works": works},
+        )
+    ui.serve(
+        "**/api/artists",
+        {
+            "artists": [
+                {
+                    "artist": an_artist(name=name, artist_id=f"by-{key}").model_dump(mode="json"),
+                    "held": 2,
+                    "pictured_artwork_id": key,
+                }
+                for name, key in (artists or {}).items()
+            ]
+        },
+    )
+
+
+def way(ui, name: str):
+    return ui.page.get_by_role("region", name="Ways in").get_by_role("link", name=re.compile(f"^{name}"))
+
+
+def pictures_hung(ui) -> list[str]:
+    return ui.page.locator(HUNG).evaluate_all("(all) => all.map((image) => image.getAttribute('src').split('?')[0])")
+
+
+def test_no_picture_stands_on_the_page_twice(ui, world):
+    """Of a way whose own are all up already another is shown, and one with no other says its name."""
+    wave, poplars = world.works[4], world.works[5]
+    ways_in(
+        ui,
+        world,
+        # Each could be shown by the wave alone, or by a picture that is in the room.
+        {"Cubism": [wave, world.harbour], "Orphism": [wave]},
+        {"Paul Klee": "sunset", "Arthur Dove": "harbour"},
+    )
+    # Wikidata's first for Cubism is at a door above, under its own item.
+    beyond = [
+        {**world.fish, "creators": [], "held_artwork_ids": []},
+        {**offered("Q21", "Violin"), "creators": [], "held_artwork_ids": []},
+    ]
+    ui.serve("**/api/topics/Q800/works", {"state": "known", "note": None, "complete": True, "works": beyond})
+    ui.page.route(
+        re.compile(r"/api/works\?.*artist_id=by-"),
+        lambda route: route.fulfill(
+            content_type="application/json",
+            body=json.dumps(
+                {**a_listing([]), "works": [world.sunset, poplars] if "by-sunset" in route.request.url else [world.harbour]}
+            ),
+        ),
+    )
+    stand_at(ui, "sunset")
+    way(ui, "Cubism").scroll_into_view_if_needed()
+
+    expect(way(ui, "Orphism").locator("img")).to_have_attribute("src", "/api/works/wave/thumbnail")
+    expect(way(ui, "Cubism").locator("img")).to_have_attribute("src", re.compile("/Q21.jpg"))
+    expect(way(ui, "Paul Klee").locator("img")).to_have_attribute("src", "/api/works/poplars/thumbnail")
+    # Nothing left for this one: its name, large, in the place of a picture, and said once to who is read to.
+    named = way(ui, "Arthur Dove")
+    expect(named.locator(".way-plate")).to_have_text("Arthur Dove")
+    expect(named.locator("img")).to_have_count(0)
+    expect(named).to_have_accessible_name("Arthur Dove 2 works")
+    places = ui.page.locator("#view .way-picture")
+    assert len(set(places.evaluate_all("(all) => all.map((each) => each.offsetHeight)"))) == 1
+    hung = pictures_hung(ui)
+    assert len(hung) == len(set(hung)) == 9
+
+
+def test_a_step_that_puts_a_way_s_picture_in_the_room_gives_that_way_another(ui, world):
+    wave, poplars = world.works[4], world.works[5]
+    world.related["harbour"].append((wave, because("subject", "sea")))
+    ways_in(ui, world, {"Cubism": [wave, poplars], "Orphism": [wave]})
+    ui.serve("**/api/topics/Q801/works", {"state": "known", "note": None, "complete": True, "works": []})
+    stand_at(ui, "sunset")
+    way(ui, "Cubism").scroll_into_view_if_needed()
+    expect(way(ui, "Cubism").locator("img")).to_have_attribute("src", "/api/works/poplars/thumbnail")
+    expect(way(ui, "Orphism").locator("img")).to_have_attribute("src", "/api/works/wave/thumbnail")
+    tall = ui.page.locator("#view .ways").evaluate("(list) => list.offsetHeight")
+
+    walk_to(ui, "Harbour")
+
+    expect(door(ui, "Wave")).to_have_count(1)
+    expect(way(ui, "Orphism").locator(".way-plate")).to_have_text("Orphism")
+    # One whose picture is still its own keeps it, and the page is as tall as it was.
+    expect(way(ui, "Cubism").locator("img")).to_have_attribute("src", "/api/works/poplars/thumbnail")
+    assert ui.page.locator("#view .ways").evaluate("(list) => list.offsetHeight") == tall
+
+    # And it has its picture again once the room has let it go.
+    ui.page.go_back()
+    expect(ui.page.locator(NAME)).to_have_text("Sunset")
+    expect(way(ui, "Orphism").locator("img")).to_have_attribute("src", "/api/works/wave/thumbnail")
 
 
 # -- a phone -----------------------------------------------------------------------------

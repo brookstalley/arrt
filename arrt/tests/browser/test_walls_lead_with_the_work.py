@@ -446,14 +446,14 @@ def test_a_wall_no_client_shows_leads_with_that_whatever_its_heartbeat_says(ui, 
 
     lead = card(ui, the_wall).locator(".wall-now")
     expect(lead).to_have_attribute("data-state", "unassigned")
-    # The state is said once, in the badge, and the wall is drawn with an outline
-    # where its screen would hang, holding the way to give it one. No screen is
-    # drawn, and the work it last reported is not led with.
-    expect(lead.locator(".wall-pencilled")).to_be_visible()
-    expect(lead.locator(".wall-pencilled").get_by_role("button", name=f"Choose the Player for {the_wall.name}…")).to_have_count(1)
-    expect(lead.locator(".wall-frame")).to_have_count(0)
-    expect(lead).not_to_contain_text("Nighthawks", use_inner_text=True)
-    expect(card(ui, the_wall).locator("figure")).to_have_count(0)
+    # The state is said once, in the badge, and the wall is drawn as it would hang,
+    # with the way to give it a Player beside it. Nothing says when, as it does of
+    # a screen: neither what it reported nor what it showed last.
+    expect(lead.locator(".wall-pencilled")).to_have_count(0)
+    expect(lead.locator(".wall-says").get_by_role("button", name=f"Choose the Player for {the_wall.name}…")).to_have_count(1)
+    expect(lead.locator(".wall-frame img")).to_have_count(1)
+    expect(lead.locator(".wall-now-when")).to_have_count(0)
+    expect(lead).not_to_contain_text("On now", use_inner_text=True)
     expect(card(ui, the_wall).locator(".wall-badge[data-state='unassigned']")).to_have_text(
         re.compile(r"No Player yet\s*$"), use_inner_text=True
     )
@@ -854,7 +854,7 @@ def test_an_assigned_wall_carries_no_no_player_badge_and_an_unassigned_one_does(
         re.compile(r"No Player yet\s*$"), use_inner_text=True
     )
     expect(card(ui, study).locator(".wall-problem")).to_have_text(
-        re.compile(r"^No Player shows this wall\."), use_inner_text=True
+        re.compile(r"^No Player shows this wall yet\."), use_inner_text=True
     )
     expect(card(ui, the_wall).locator(".wall-badge[data-state='unassigned']")).to_have_count(0)
     expect(card(ui, the_wall).locator(".wall-problem")).to_have_count(0)

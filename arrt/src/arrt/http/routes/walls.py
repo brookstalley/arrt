@@ -21,7 +21,7 @@ from arrt.http.models import (
     SetDarkHours,
     SetMatMode,
     SetPlayback,
-    UpcomingOut,
+    SlotOut,
     WallAssignmentOut,
     WallLabelOut,
     WallListOut,
@@ -32,6 +32,7 @@ from arrt.http.routes.shapes import display_out, display_state_out, manifest_out
 from arrt.persistence.records import Showing, Wall
 from arrt.programming import shape
 from arrt.programming.display import UNSET, SizeJudgement, WallView, feed_notice
+from arrt.programming.schedule import Slot
 from arrt.services.container import Services
 from arrt.services.health import WallsNow
 
@@ -279,12 +280,17 @@ def _wall(services: Services, view: WallView, now: WallsNow) -> WallOut:
         **_shape_fields(view.wall),
         **_size_fields(services.display.judge_sizes_of(view.wall)),
         last_shown=None if view.last_shown is None else _last_shown(view.last_shown),
-        upcoming=[UpcomingOut(work_id=slot.work_id, starts_at=slot.start.isoformat()) for slot in view.upcoming],
+        scheduled=None if view.scheduled is None else _slot(view.scheduled),
+        upcoming=[_slot(slot) for slot in view.upcoming],
         waiting_for=wall_wait_out(now.waiting.get(view.wall.id)),
         report_problem=now.report_problems.get(view.wall.id),
         dark_hours=_dark_hours_out(services, view.wall),
         dark_by_schedule_until=None if view.dark_until is None else view.dark_until.isoformat(),
     )
+
+
+def _slot(slot: Slot) -> SlotOut:
+    return SlotOut(work_id=slot.work_id, starts_at=slot.start.isoformat())
 
 
 def _dark_hours_out(services: Services, wall: Wall) -> DarkHoursOut | None:

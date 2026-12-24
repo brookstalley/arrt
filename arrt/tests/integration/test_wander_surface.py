@@ -130,10 +130,22 @@ async def test_an_agent_and_a_page_are_told_the_same(server_url, http, harbour, 
     assert tool == as_an_agent_reads_it(route)
 
 
+async def test_the_first_finds_say_how_large_each_picture_is_to_both(server_url, http, services):
+    """An empty library's, which the server carries the sizes of, so the first page anybody sees is laid out at once."""
+    services.finds.gather()
+    route = http.get("/api/today/finds").raise_for_status().json()
+    tool, _ = await wander(server_url, action="finds")
+
+    sizes = [find["picture"] for find in route["finds"]]
+    assert len(sizes) == 8
+    assert all(size["width"] > 0 and size["height"] > 0 for size in sizes)
+    assert [find["picture"] for find in tool["finds"]] == sizes
+
+
 def test_today_has_the_shape_the_page_is_built_on(http, harbour, wall_id):
     today = http.get("/api/today").raise_for_status().json()
 
-    assert set(today) == {"date", "lead", "detail", "thread", "unseen", "anniversary", "waiting"}
+    assert set(today) == {"date", "lead", "detail", "thread", "unseen", "anniversary", "waiting", "scans_to_check"}
     assert today["date"] == "2026-01-01"
     assert today["lead"]["work"]["artwork_id"] == harbour[23].id
     assert today["lead"]["why"]["kind"] == "on_wall"
@@ -195,6 +207,8 @@ def test_related_and_beyond_have_their_shapes(http, harbour, discovery_store, ru
             "state": "wanted" if qid == waiting.wikidata_qid else "image_found",
             "in_review": None,
             "reasons": [{"kind": "artist", "value": "Claude Monet"}],
+            # Wikidata does not say how large a picture is.
+            "picture": None,
         }
 
 

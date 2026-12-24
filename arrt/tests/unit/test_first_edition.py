@@ -1,13 +1,14 @@
 """The works the server carries for an empty library (`library/services/first_edition.py`), as a list and as three days."""
 
+from dataclasses import replace
 from datetime import date, timedelta
 
 from arrt.library.forms import WorkForm
 from arrt.library.reasons import Reason, ReasonKind
-from arrt.library.registry import QID
+from arrt.library.registry import QID, CommonsFile
 from arrt.library.registry.wikidata import _commons_file
 from arrt.library.services.finds import SHOWN
-from arrt.library.services.first_edition import FIRST_EDITION, dealt_on
+from arrt.library.services.first_edition import FIRST_EDITION, dealt_on, pixels_of
 
 
 def test_every_entry_is_whole_and_no_work_or_maker_is_there_twice():
@@ -21,6 +22,17 @@ def test_every_entry_is_whole_and_no_work_or_maker_is_there_twice():
         assert work.reasons == (Reason(ReasonKind.CHOSEN),)
         # The address is one the registry's own reader would have handed over as a picture.
         assert _commons_file(work.image) == work.image
+
+
+def test_each_picture_s_size_is_known_and_another_file_of_the_same_work_has_none():
+    for work in FIRST_EDITION:
+        width, height = pixels_of(work)
+        assert max(width, height) >= 2000, work.title
+    assert pixels_of(replace(FIRST_EDITION[0], image=FIRST_EDITION[1].image)) == pixels_of(FIRST_EDITION[1])
+    assert (
+        pixels_of(replace(FIRST_EDITION[0], image=CommonsFile("https://commons.wikimedia.org/wiki/Special:FilePath/X.jpg")))
+        is None
+    )
 
 
 def test_they_are_not_all_from_one_time():

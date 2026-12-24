@@ -15,9 +15,11 @@
  * and `/api/walls` carries it as `display_state`. Showing art: the work, lit. A
  * dark screen: the work it showed last, dimmed, or the next one while nothing has
  * been logged. Dark by its hours: the room in low light, with when it lights
- * again. No Player yet: a pencil outline where the screen would hang, holding the
- * step to take. Nothing hung: the same outline, holding the invitation. Which
- * Player and screen show the wall is said only when it is a problem.
+ * again. **No Player yet: the wall as it would hang**, the work its schedule has up
+ * now in a frame, as the sheet it was hung from drew it, and beside it that none
+ * shows it and how one is added. Nothing hung: a pencil outline where the screen
+ * would hang, holding the invitation. Which Player and screen show the wall is said
+ * only when it is a problem.
  *
  * **One wall is the degenerate case of many, never a special case.** There is one
  * section per wall and no single-wall layout for a second display to replace:
@@ -127,9 +129,14 @@ export async function viewWalls(generation) {
   // hangs nothing, and once under them all when several do (said once, for the
   // reason `takeDownNote` gives).
   const takenDown = walls.walls.filter(keepsShowing);
+  // What a Player is is said once on the page, at the first wall that lacks one.
+  const lacking = walls.walls.find(lacksAPlayer);
   drawn.clear();
   const sections = walls.walls.map((wall, index) =>
-    wallSection(wall, builds[index], nows[index], shownBy, live, takenDown.length === 1 && keepsShowing(wall)),
+    wallSection(wall, builds[index], nows[index], shownBy, live, {
+      withNote: takenDown.length === 1 && keepsShowing(wall),
+      explains: wall === lacking,
+    }),
   );
   // The live scene, if any, is above the walls; assembling one is the Scene…
   // dialog's, which reads the scene again when pressed. Both are painted by
@@ -296,29 +303,47 @@ function faultNotice(wall) {
   ]);
 }
 
+/* Whether no Player shows this wall because none has been chosen for it: not one in
+ * fault, which two Players claim, and whose notice says so. */
+function lacksAPlayer(wall) {
+  return !(wall.display && wall.display.fault) && !shownByAPlayer(wall);
+}
+
 /* A wall no Player shows yet (`unassigned`, whose `setup` flag is true): a step
- * of setting the wall up, never a fault, so a muted line with the way to take
+ * of setting the wall up, never a fault, so quiet words with the way to take
  * it rather than a notice, and nothing coloured (`clients.md` § The model). It
  * is mended in this wall's own *Edit…*, where its Player and screen are set
- * (ruling 4 of 2026-10-27), so the line opens it. Null for a wall a Player
- * shows, and for one in fault, whose notice says why neither shows it. */
-function setupLine(wall, edit, shownBy) {
-  if ((wall.display && wall.display.fault) || shownByAPlayer(wall)) return null;
+ * (ruling 4 of 2026-10-27), so the line opens it, **where there is a Player to
+ * choose**: with none added there is nothing in that list, and the way on is
+ * Settings › Players, where one is. `explains` says what a Player is as well. */
+function setupLine(wall, edit, shownBy, explains) {
+  if (!lacksAPlayer(wall)) return null;
   const waiting = waitingPlayers(shownBy);
   const one = waiting.length === 1;
+  // A listing that did not arrive says nothing of whether there are any.
+  const none = Boolean(shownBy.byId) && !shownBy.byId.size;
   return el("div", { class: "wall-setup" }, [
     el("p", { class: "muted wall-problem" }, [
-      el("span", { text: "No Player shows this wall. " }),
-      el("button", {
-        class: "action quiet",
-        type: "button",
-        text: "Choose its Player…",
-        "aria-haspopup": "dialog",
-        "aria-label": `Choose the Player for ${wall.name}…`,
-        "data-focus-key": `player ${wall.wall_id}`,
-        onclick: edit,
-      }),
+      el("span", { text: "No Player shows this wall yet. " }),
+      none
+        ? null
+        : el("button", {
+            class: "action quiet",
+            type: "button",
+            text: "Choose its Player…",
+            "aria-haspopup": "dialog",
+            "aria-label": `Choose the Player for ${wall.name}…`,
+            "data-focus-key": `player ${wall.wall_id}`,
+            onclick: edit,
+          }),
     ]),
+    explains || none
+      ? el("p", { class: "muted wall-player" }, [
+          explains ? el("span", { text: "A Player is the small computer behind a screen in your home that shows what hangs here. " }) : null,
+          none ? link({ view: "clients" }, { text: "Add one in Settings › Players", "aria-label": `Add a Player for ${wall.name} in Settings › Players` }) : null,
+          none ? ", then choose it here." : null,
+        ])
+      : null,
     // A Player added and not yet reporting is the step a household is on
     // while setting a wall up, so what the page waits for is said where the
     // next step is, rather than found as a screen picker with nothing in it.
@@ -430,7 +455,10 @@ function shownWork(shown) {
  * With no work on the screen, the work the wall showed last (`last_shown`, the
  * server's log of what each wall has shown), which a dark screen leads with
  * (the owner's ruling 3 of 2026-10-11). And the next three the wall's schedule
- * puts up (`upcoming`), whatever the screen is doing. */
+ * puts up (`upcoming`), whatever the screen is doing.
+ *
+ * `holds` is the work a wall nobody shows yet would have up: the one its schedule
+ * has up now (`scheduled`) or, in its dark hours, the one it opens on. */
 async function nowOn(wall) {
   const shown = wall.display_state || null;
   const workId = shownWork(shown);
@@ -438,9 +466,11 @@ async function nowOn(wall) {
   // is its History's, and a lead must not read as a claim about a screen.
   const lastShown = workId || (shown && shown.state === "unassigned") ? null : wall.last_shown || null;
   const upcoming = wall.upcoming || [];
-  const [current, last, next] = await Promise.all([
+  const held = nobodyShows(wall) ? wall.scheduled || upcoming[0] || null : null;
+  const [current, last, holds, next] = await Promise.all([
     workId ? workOf(workId) : {},
     lastShown ? workOf(lastShown.work_id) : null,
+    held ? workOf(held.work_id) : null,
     Promise.all(upcoming.map((slot) => workOf(slot.work_id))),
   ]);
   return {
@@ -448,8 +478,16 @@ async function nowOn(wall) {
     workId,
     ...current,
     last: lastShown ? { showing: lastShown, ...last } : null,
+    holds: held ? { slot: held, up: Boolean(wall.scheduled), ...holds } : null,
     next: upcoming.map((slot, at) => ({ slot, ...next[at] })),
   };
+}
+
+/* Whether a wall hangs something no screen has shown: no Player shows it, or the one
+ * chosen for it is still being set up and has said nothing of it. */
+function nobodyShows(wall) {
+  if (!wall.theme) return false;
+  return !shownByAPlayer(wall) || Boolean(waitOf(wall) && !(wall.display_state && wall.display_state.last));
 }
 
 /* One work by id, with its master's size and its mat colours, which the wall is
@@ -545,7 +583,7 @@ function wallNotice(wall, reason, build, shownBy, dark) {
 /* One wall: its name, the wall as it is in the room, then what it says of itself.
  * The name is first for a reader moving by heading, so each room's work is met
  * inside its room; the stylesheet draws the wall above it. */
-function wallSection(wall, build, now, shownBy, live, withNote = false) {
+function wallSection(wall, build, now, shownBy, live, { withNote = false, explains = false } = {}) {
   const manifest = build.manifest;
   const reason = reasonFor(wall, build);
   // None of the theme reaches the wall: said only then, which is when it stops
@@ -559,13 +597,14 @@ function wallSection(wall, build, now, shownBy, live, withNote = false) {
   const card = { wall, now, live, screen: screenOf(wall, client), said: el("p", { class: "wall-said", role: "status" }), back: el("div", { class: "row wall-back", hidden: true }) };
   drawn.set(wall.wall_id, card);
   const edit = (event) => editWall(event.currentTarget, wall);
-  const setup = setupLine(wall, edit, shownBy);
+  const setup = setupLine(wall, edit, shownBy, explains);
   const notices = wallNotice(wall, reason, build, shownBy, dark ? manifest : null);
   const bare = isBare(wall, now);
-  // What to do about a wall with nothing to draw stands where the screen would
-  // hang: hang something, or give it its Player.
-  const step = !bare ? null : !wall.theme ? invitation(card) : setup || notices.find((part) => part.classList.contains("wall-waits")) || null;
-  card.lead = bare ? bareWall(card, step) : nowShowing(wall, now, card.screen);
+  // What to do about its Player stands beside the work it would show, and where
+  // there is no work to draw, where the screen would hang, as *Hang something* does.
+  const awaits = setup || notices.find((part) => part.classList.contains("wall-waits")) || null;
+  const step = now.holds || (bare && wall.theme) ? awaits : bare ? invitation(card) : null;
+  card.lead = bare ? bareWall(card, step) : now.holds ? asItWouldHang(wall, now, card.screen, step) : nowShowing(wall, now, card.screen);
   card.next = nextUp(wall, now);
   return el("section", { class: "wall", "data-wall": wall.wall_id }, [
     // `h2` for the wall and `h3` for what is in it, so the nesting survives a
@@ -591,12 +630,13 @@ function wallSection(wall, build, now, shownBy, live, withNote = false) {
   ]);
 }
 
-/* Whether there is nothing of the wall's to draw: no Player shows it, or its
- * Player has yet to say anything, and it is not known to have shown a work. A
+/* Whether there is nothing of the wall's to draw: nothing hangs on it that a Player
+ * will show once it has one, and it is not known to have shown a work. A
  * wall hanging a theme whose Player should be reporting has a screen, so it is
  * drawn with nothing on it. */
 function isBare(wall, now) {
   const { shown, last } = now;
+  if (now.holds) return false;
   if (shown && shown.state === "unassigned") return true;
   if (last || (shown && (shown.state !== "silent" || shown.last))) return false;
   return !wall.theme || Boolean(waitOf(wall));
@@ -1158,17 +1198,30 @@ function nowShowing(wall, now, screen) {
   return theWall(wall, shown.state, [says(wall), hung]);
 }
 
+/* A wall nobody shows yet, drawn with the work it would have up now, framed as the
+ * sheet it was hung from framed it (`core/wallsheet.js`), so hanging a picture ends at
+ * that picture on the wall. Beside it, `step`: that no Player shows it and what to do
+ * about that, which is what keeps the drawing from claiming anything of a screen. In its
+ * dark hours the work is the one it opens on, dimmed. */
+function asItWouldHang(wall, now, screen, step) {
+  const { slot, up, work, failure } = now.holds;
+  const when = up ? null : `Next, from ${near(slot.starts_at)}`;
+  const hung = work ? workFigure(wall, work, when, screen) : unreadWork(when, `${wall.name} hangs a work that could not be read: ${failure}.`, screen);
+  return theWall(wall, now.shown ? now.shown.state : "unassigned", [says(wall, step), hung], { dim: !up });
+}
+
 /* A frame whose work the library could not answer for: nothing on its screen, and
  * why beside it. */
 function unreadWork(when, sentence, screen, kind = null) {
   return el("div", { class: ["wall-work", kind].filter(Boolean).join(" ") }, [
     blankFrame(screen),
-    el("div", { class: "wall-now-label" }, [el("p", { class: "wall-now-when" }, when), el("p", { class: "note", text: sentence })]),
+    el("div", { class: "wall-now-label" }, [when ? el("p", { class: "wall-now-when" }, when) : null, el("p", { class: "note", text: sentence })]),
   ]);
 }
 
-/* A work in the wall's frame with its label: the work on the wall now, or the one
- * it showed last. The label is the card in the room where a label panel captions
+/* A work in the wall's frame with its label: the work on the wall now, the one
+ * it showed last, or the one it would show. `when` says which, and is null where the
+ * words beside the frame do. The label is the card in the room where a label panel captions
  * this wall, and otherwise the same words with no card, since there is none
  * there to draw. */
 function workFigure(wall, work, when, screen, kind = null) {
@@ -1177,7 +1230,7 @@ function workFigure(wall, work, when, screen, kind = null) {
   return el("figure", { class: ["wall-work", kind].filter(Boolean).join(" ") }, [
     framedWork(work, wall, screen),
     el("figcaption", { class: "wall-now-label" }, [
-      el("p", { class: "wall-now-when" }, when),
+      when ? el("p", { class: "wall-now-when" }, when) : null,
       el("div", { class: wall.labels && wall.labels.length ? "wall-card" : "wall-caption" }, [
         facts.artist
           ? el("p", { class: "wall-now-artist" }, [facts.artistId ? link({ view: "artist", id: facts.artistId }, { text: facts.artist }) : facts.artist])
@@ -1210,10 +1263,10 @@ function ledWith(now) {
  * goes up. Nothing while the wall has no feed: there is nothing coming. */
 function nextUp(wall, now) {
   // So the row starts at the second rather than drawing the lead's work twice.
-  const led = Boolean(ledWith(now));
+  const led = Boolean(ledWith(now) || (now.holds && !now.holds.up));
   // A work that follows itself is not a change to wait for: one hung alone has nothing
   // coming, and one that is on its way is said once.
-  const drawing = led ? now.next[0].slot.work_id : now.workId;
+  const drawing = led ? now.next[0].slot.work_id : now.holds ? now.holds.slot.work_id : now.workId;
   const next = now.next.slice(led ? 1 : 0).filter(({ slot }, at, all) => slot.work_id !== (at ? all[at - 1].slot.work_id : drawing));
   if (!next.length) return el("div", { class: "wall-next", hidden: true });
   return el("div", { class: "wall-next" }, [

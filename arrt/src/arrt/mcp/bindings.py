@@ -104,6 +104,7 @@ from arrt.programming.display import (
 from arrt.programming.display_state import DisplayState
 from arrt.programming.manifest.builder import ManifestBuild
 from arrt.programming.player_state import PlayerReading
+from arrt.programming.schedule import Slot
 from arrt.services import works_filter
 from arrt.services.container import Services
 from arrt.services.errors import ServiceError
@@ -2446,6 +2447,7 @@ def _offer_fields(offer: Offer) -> dict[str, Any]:
         "state": str(offer.state),
         "in_review": _in_review_fields(offer.in_review),
         "reasons": [_reason_fields(reason) for reason in work.reasons],
+        "picture": None if offer.pixels is None else {"width": offer.pixels[0], "height": offer.pixels[1]},
     }
 
 
@@ -2895,6 +2897,10 @@ def _one_wall_fields(services: Services, wall_id: str) -> dict[str, Any]:
     return _wall_view_fields(services, view, now)
 
 
+def _slot_fields(slot: Slot) -> dict[str, Any]:
+    return {"artwork_id": slot.work_id, "starts_at": _moment(slot.start)}
+
+
 def _wall_view_fields(services: Services, view: WallView, now: WallsNow) -> dict[str, Any]:
     """One wall, what hangs on it, and whether its Player reads the feed, every part from `now`.
 
@@ -2910,10 +2916,11 @@ def _wall_view_fields(services: Services, view: WallView, now: WallsNow) -> dict
         "display_state": _display_state_fields(view.display_state),
         "reads_feed": view.reads_feed,
         "feed_notice": feed_notice(reads_feed=view.reads_feed),
-        # The work it showed last, whatever its screen does now, and what its
-        # schedule puts up next; in `GET /api/walls`' shape.
+        # The work it showed last, whatever its screen does now, then what its
+        # schedule has up now and puts up next; in `GET /api/walls`' shape.
         "last_shown": None if view.last_shown is None else _last_shown_fields(view.last_shown),
-        "upcoming": [{"artwork_id": slot.work_id, "starts_at": _moment(slot.start)} for slot in view.upcoming],
+        "scheduled": None if view.scheduled is None else _slot_fields(view.scheduled),
+        "upcoming": [_slot_fields(slot) for slot in view.upcoming],
         # Whom the wall waits for while its Player is set up, as `GET /api/walls` says it.
         "waiting_for": _wall_wait_fields(now.waiting.get(view.wall.id)),
         # Why its last report cannot be read, from the read its state is; null when it can.

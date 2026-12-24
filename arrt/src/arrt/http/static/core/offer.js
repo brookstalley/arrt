@@ -16,11 +16,10 @@
  * none that takes a picture of this shape. The work is theirs all the same, and says so. */
 
 import { hangBeneath } from "./hang.js";
-import { wallsNow } from "./hanging.js";
-import { hang, hungNow } from "./hangsheet.js";
+import { hang } from "./hangsheet.js";
 import { hungPlace } from "./hung.js";
 import { el, fill } from "./render.js";
-import { hangsThere, hasScreen, openWallSheet, suiting, takesShape, warnings } from "./wallsheet.js";
+import { hasScreen, openWallSheet, suiting, takesShape, wallsToHangOn, warnings } from "./wallsheet.js";
 import { hungAs } from "./wallpicture.js";
 
 /* The offer standing on the page, and what takes it away. */
@@ -35,7 +34,7 @@ const engaged = (node) => node.contains(document.activeElement) || node.matches(
  * says here what such a way hung. */
 export async function offerOf(detail, { changed = () => {}, focusKey = null, others = true } = {}) {
   const work = { ...detail.work, original: detail.original, mat_colors: detail.mat_colors };
-  const walls = await wallsNow();
+  const walls = await wallsToHangOn();
   const [best] = suiting(work, walls.filter((wall) => hasScreen(wall) && takesShape(work, wall)));
   if (!best) return null;
   const choice = { artwork_ids: [work.artwork_id], title: work.title };
@@ -83,25 +82,16 @@ export async function offerOf(detail, { changed = () => {}, focusKey = null, oth
       await changed(hung);
       if (hung) return;
       // Undone, the offer stands as it did, over what the wall now holds.
-      const fresh = (await wallsNow()).find((one) => one.wall_id === wall.wall_id);
-      if (fresh) draw(fresh, await thereNow(fresh));
+      const fresh = (await wallsToHangOn()).find((one) => one.wall_id === wall.wall_id);
+      if (fresh) draw(fresh, fresh.there);
     },
   });
-  draw(best, await thereNow(best));
+  draw(best, best.there);
   const node = el("section", { class: "offer", "aria-label": `Hang ${work.title}` }, [
     drawing,
     el("div", { class: "offer-words" }, [where, now, warned, place.said, place.acts]),
   ]);
   return { node, wall: best, tell: onHung };
-}
-
-/* What hangs on the wall now, by name: the one picture where one was hung by itself, which
- * is how most offers taken before this one were. */
-async function thereNow(wall) {
-  if (!wall.theme || !wall.theme.hidden) return hangsThere(wall);
-  const now = await hungNow(wall);
-  if (!now) return hangsThere(wall);
-  return `Hanging there now: ${now.title}.`;
 }
 
 /* Put the offer where the Keep was pressed: `beside` is its control. Answers the wall it

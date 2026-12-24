@@ -111,6 +111,8 @@ class Offer:
     state: OfferState
     #: The card to open, with `in_review`.
     in_review: InReview | None = None
+    #: Its picture's width and height in pixels, where this server knows them.
+    pixels: tuple[int, int] | None = None
 
 
 class Undertakings(AwaitingReview, Protocol):

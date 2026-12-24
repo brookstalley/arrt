@@ -117,7 +117,7 @@ def test_where_it_shows_puts_the_wall_on_a_players_screen_and_none_takes_it_off(
     assert walls_read(ui)[the_wall.id]["client_id"] is None
     problem = card(ui, the_wall.name).locator(".wall-problem")
     problem.wait_for()
-    expect(problem).to_have_text(re.compile(r"^No Player shows this wall\."), use_inner_text=True)
+    expect(problem).to_have_text(re.compile(r"^No Player shows this wall yet\."), use_inner_text=True)
 
 
 FRAME = {
@@ -654,7 +654,7 @@ def test_a_wall_gone_since_the_page_painted_is_said_beside_its_edit_and_opens_no
     expect(ui.page.locator("dialog.panel-dialog")).to_have_count(0)
 
 
-def test_choose_its_player_and_edit_pressed_together_open_one_dialog(ui, the_wall):
+def test_choose_its_player_and_edit_pressed_together_open_one_dialog(ui, the_wall, hall):
     ui.open("#walls")
     held, _, release = holding(ui, "**/api/walls")
     head = card(ui, the_wall.name)

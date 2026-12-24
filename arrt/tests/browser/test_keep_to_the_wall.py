@@ -185,6 +185,35 @@ def test_one_press_hangs_it_and_one_more_puts_back_what_was_there(ui, services, 
     expect(the_offer(ui)).to_contain_text("Hanging there now: Winter.")
 
 
+#: The pictures with nothing after them and a page before, so *Hang it* can stand at the foot of the window.
+AT_THE_FOOT = """
+  const { keepControl } = await import("/static/core/keeping.js");
+  const { el } = await import("/static/core/render.js");
+  const room = () => el("div", { style: "height: 1500px" });
+  const offers = given.map((offered) => el("section", { class: "offered" }, [
+    el("h2", { text: offered.title }), keepControl(offered),
+  ]));
+  return [room(), ...offers, room()];
+"""
+
+
+def test_on_a_phone_what_was_hung_is_said_clear_of_the_bar(ui_in_a_hand, shown, the_wall, winter):
+    """The sentence is longer than the button it replaces, and pushes the way back down behind the bar."""
+    ui = ui_in_a_hand
+    keep_until_offered(ui, Finding(ui), shown(), script=AT_THE_FOOT)
+    foot = "document.querySelector('.front').getBoundingClientRect().top"
+    hang_it(ui).evaluate(f"(node) => window.scrollBy(0, node.getBoundingClientRect().bottom - {foot} + 2)")
+
+    hang_it(ui).tap()
+
+    back = the_offer(ui).get_by_role("button", name=f"Put Winter back on {the_wall.name}")
+    expect(back).to_be_visible()
+    ui.page.wait_for_function(
+        f"() => [...document.querySelectorAll('.offer :is(.hung-said, .hung-acts)')]"
+        f".every((node) => node.textContent && node.getBoundingClientRect().bottom <= {foot})"
+    )
+
+
 def test_where_nothing_hung_one_more_press_takes_it_down(ui, services, shown, the_wall):
     work = shown()
     keep_until_offered(ui, Finding(ui), work)
@@ -510,7 +539,19 @@ def test_the_page_becomes_the_work_s_own_and_the_picture_stays_where_it_is(ui, s
 
     ui.page.keyboard.press("Enter")
     expect(ui.page.locator(".on-walls")).to_have_text(f"Hangs on {the_wall.name}.")
-    assert ui.page.evaluate(PICTURE_AT) == before
+    if size[0] > 832:
+        assert ui.page.evaluate(PICTURE_AT) == before
+        return
+    # On a phone the answer would be behind the bar, and the keyboard with it: the page
+    # moves as far as shows them, and no further (its own room above the bar is 24px).
+    clear = """() => {
+      const said = document.querySelector('.offer .hung-said');
+      const foot = document.querySelector('.offer .hung-acts').getBoundingClientRect().bottom;
+      const over = document.querySelector('.front').getBoundingClientRect().top - foot;
+      return said.textContent !== '' && over >= 0 && over <= 24;
+    }"""
+    ui.page.wait_for_function(clear)
+    expect(the_offer(ui).get_by_role("button", name=re.compile("^Put Winter back"))).to_be_focused()
 
 
 def test_the_page_waits_for_somebody_reading_further_down(ui, shown, the_wall):

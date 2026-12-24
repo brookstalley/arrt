@@ -51,7 +51,7 @@ export async function viewToday(generation) {
   const today = await api("/api/today");
   if (generation !== state.nav) return;
   if (!today.lead) {
-    drawEmpty(generation, today, finds);
+    await drawEmpty(generation, today, finds);
     return;
   }
   const passages = [
@@ -274,50 +274,79 @@ function waitingLine(waiting) {
 
 /* -- before there is anything -------------------------------------------------------------------- */
 
-/* A page to arrive at, and not the shape other pages take when a list of theirs is
- * empty (`emptyState`): this is the first thing anyone sees of Arrt, and it is where
- * they are told what it is. */
-function drawEmpty(generation, today, finds) {
-  const begin = el("div");
-  render(
-    generation,
-    room(
-      null,
-      [
-        el("h1", { class: "visually-hidden", text: "Today" }),
-        el("div", {}, [
-          el("p", {
-            class: "welcome-lead",
-            text: "Arrt finds pictures in the world’s museums, keeps the ones you choose, and hangs them on the walls of your home.",
-          }),
-          el("p", { class: "welcome-next", text: "It begins with one you like." }),
-          link({ view: "discover" }, { class: "action", text: "Find a first picture" }),
-        ]),
-      ],
-      { class: "today-welcome" },
-    ),
-    begin,
-    waitingLine(today.waiting),
+/* The first thing anyone sees of Arrt, and not the shape other pages take when a list of
+ * theirs is empty (`emptyState`): **pictures, on the first screen**, under one sentence
+ * saying what this is and the way to begin. The server has some to offer an empty
+ * collection before any museum has answered (`first_edition.py`), and they are asked for
+ * with the page, so it is drawn once and whole. With none to show, the words are the page. */
+async function drawEmpty(generation, today, finds) {
+  const answer = await finds;
+  if (generation !== state.nav) return;
+  const place = el("div", { class: "welcome-pictures" });
+  const next = el("p", { class: "welcome-next" });
+  const welcome = room(
+    null,
+    [
+      el("h1", { class: "visually-hidden", text: "Today" }),
+      el("div", { class: "welcome-words" }, [
+        el("p", {
+          class: "welcome-lead",
+          text: "Arrt finds pictures in the world’s museums, keeps the ones you choose, and hangs them on the walls of your home.",
+        }),
+        next,
+      ]),
+      place,
+    ],
+    { class: "today-welcome" },
   );
-  beginnings(generation, finds).then((works) => {
-    if (generation !== state.nav || !works.length) return;
-    const named = "Or start with one of these";
-    begin.replaceWith(passage({ class: "today-begin" }, named, [el("p", { text: "Keep one to begin your collection." })], [offeredHang(works, { name: named })]));
-  });
+  const alone = () => {
+    welcome.setAttribute("data-alone", "");
+    fill(next, "It begins with one you like.");
+    fill(place, link({ view: "discover" }, { class: "action", text: "Find a first picture" }));
+  };
+  const show = (works) => {
+    welcome.removeAttribute("data-alone");
+    fill(next, "Keep one to begin, or ", link({ view: "discover" }, { text: "find another" }), ".");
+    fill(place, firstPictures(works, alone));
+  };
+  const works = answer.finds.filter((work) => work.image);
+  if (works.length) show(works);
+  else alone();
+  render(generation, welcome, waitingLine(today.waiting));
+  if (answer.state !== "gathering") return;
+  const found = await beginnings(generation, answer);
+  if (generation === state.nav && found.length) show(found);
 }
 
-/* Pictures for somebody who has none. The server chooses them, as it does everybody's,
- * and a new one is still gathering its first when this page is first opened: they come
- * by themselves, under a page that is whole without them. Nothing, when it has none. */
-async function beginnings(generation, finds) {
-  let answer = await finds;
+/* The hang of them: at once where the server says how large each picture is, so each has
+ * its place before it is here; otherwise the place is held open until they have shown
+ * their shapes. `none` is told when not one can be seen: Commons is out of reach. */
+function firstPictures(works, none) {
+  const drawn = (shown) => {
+    const node = offeredHang(shown, { name: "Pictures to begin with" });
+    node.addEventListener("error", () => window.setTimeout(() => node.isConnected && !node.querySelector(".picture:not(.picture-absent)") && none()), true);
+    return node;
+  };
+  if (works.every((work) => work.picture)) return drawn(works);
+  const held = el("div", { class: "today-finds-place", "data-waiting": "" });
+  thatLoad(works).then((seen) => {
+    if (!held.isConnected) return;
+    if (seen.length) held.replaceWith(drawn(seen));
+    else none();
+  });
+  return held;
+}
+
+/* The first pictures of a server that is still gathering them, asked for until they come. */
+async function beginnings(generation, first) {
+  let answer = first;
   for (let asks = 0; answer.state === "gathering" && asks < ASK_AGAIN_MOST; asks += 1) {
     await new Promise((done) => window.setTimeout(done, ASK_AGAIN_MS));
     if (generation !== state.nav) return [];
     const last = answer;
     answer = await api("/api/today/finds").catch(() => last);
   }
-  return thatLoad(answer.finds);
+  return answer.finds.filter((work) => work.image);
 }
 
 /* A passage of the page: its name, what stands on the name's line, and what is under it. */

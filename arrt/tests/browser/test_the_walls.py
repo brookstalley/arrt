@@ -402,6 +402,8 @@ def test_a_wall_waiting_for_its_players_first_report_is_a_step_and_no_notice(ui,
     expect(badge).to_have_class(re.compile(r"\bwall-badge-setup\b"))
     waits = card.locator("p.wall-waits")
     expect(waits.get_by_role("link", name=words)).to_have_attribute("href", f"#clients?client={hall.id}")
+    # Beside the work it would show, drawn as it would hang.
+    expect(card.locator(".wall-hung", has=ui.page.locator("p.wall-waits")).locator(".wall-frame img")).to_have_count(1)
     expect(card.locator(".wall-badge[data-state='silent']")).to_have_count(0)
     expect(card.locator("p.note")).to_have_count(0)
     _expect_reasons_named(ui)
@@ -475,7 +477,7 @@ def test_a_wall_no_player_shows_says_so_once_and_not_twice(ui, a_hung_wall):
     card = ui.page.locator("section.wall")
     # The sentence first: it shows the card has painted, so the absences after it
     # are not met by a card still on its way.
-    expect(card.locator("p.wall-problem")).to_have_text(re.compile(r"^No Player shows this wall\."), use_inner_text=True)
+    expect(card.locator("p.wall-problem")).to_have_text(re.compile(r"^No Player shows this wall yet\."), use_inner_text=True)
     _expect_reasons_named(ui)
     expect(card.locator("p.note")).to_have_count(0)
     expect(card.get_by_role("link", name="Status", exact=False)).to_have_count(0)
@@ -1263,7 +1265,7 @@ def test_an_assigned_wall_says_which_client_shows_it_and_on_which_output(ui, ser
     # A wall with no Player says so on its card (the page rules of 2026-10-27); its
     # Edit… dialog's Player picker reads None rather than repeating the sentence.
     study = ui.page.locator("section.wall", has=ui.page.locator("h2.wall-title:has-text('Study')"))
-    expect(study.locator(".wall-problem")).to_have_text(re.compile(r"^No Player shows this wall\."), use_inner_text=True)
+    expect(study.locator(".wall-problem")).to_have_text(re.compile(r"^No Player shows this wall yet\."), use_inner_text=True)
 
 
 def test_a_wall_on_an_output_with_no_screen_detected_is_not_said_to_be_shown(ui, services, settings, the_wall):
@@ -1334,7 +1336,7 @@ def test_an_unassigned_wall_says_no_player_shows_it_and_opens_where_one_is_chose
     # Edit…, where a Player is chosen since ruling 7 of 2026-10-27 took that
     # off Settings › Players, which it linked to until then.
     line = ui.page.locator("section.wall p.wall-problem")
-    expect(line).to_have_text("No Player shows this wall. Choose its Player…", use_inner_text=True)
+    expect(line).to_have_text("No Player shows this wall yet. Choose its Player…", use_inner_text=True)
     expect(line.get_by_role("link")).to_have_count(0)
     line.get_by_role("button", name=f"Choose the Player for {the_wall.name}…").click()
 

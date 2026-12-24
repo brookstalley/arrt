@@ -417,6 +417,7 @@ def offered_work_out(offer: Offer) -> OfferedWorkOut:
         state=str(offer.state),
         in_review=in_review_out(offer.in_review),
         reasons=[reason_out(reason) for reason in work.reasons],
+        picture=None if offer.pixels is None else PictureOut(width=offer.pixels[0], height=offer.pixels[1]),
     )
 
 

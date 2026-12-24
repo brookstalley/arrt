@@ -1336,6 +1336,10 @@ when it is wrong:
   than a coincidence of it, and a link in a consequence or a relaid-out button row
   would break the coincidence silently. Same disposition `MEASURE_EM` carries
   above.
+- **The sheet of walls (`core/wallsheet.js`) starts on the first wall instead**
+  *(second walk, 2026-12-24)*. It asks nothing: hanging is what it was opened for,
+  one press puts back what was there, and Escape leaves. A key still held from the
+  press that opened it hangs nothing, and the ring round the wall is drawn whole.
 - **Focus restoration on close is inherited and unasserted.** The browser returns
   focus to whatever held it before `showModal()`, and the dialog is removed in the
   `close` handler — after that restoration, which is the ordering that makes it
