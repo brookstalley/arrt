@@ -386,7 +386,7 @@ between planes.
 > | `facts.off` | INFO | logged **once, at start**: no image source is installed and `WIKIDATA_USER_AGENT` is unset, so there is nobody to ask |
 > | `facts.swept` | INFO | a pass finished: works asked about, works filled, facts written, works waiting for a source to answer, and whether Wikimedia's silence ended it early. Logged on every pass, including one that asked nothing |
 > | `facts.work_filled`, `facts.artist_filled` | INFO | which facts one source wrote, by field name, and to which work or artist; an acceptance logs them too |
-> | `registry.size_implausible` | INFO | Wikidata's size of a work cannot be right (a side no work has, or a shape its picture has not), so it is left off the label, or off the page of a work not held, which logs it too: the item, and the size as recorded |
+> | `registry.size_implausible` | INFO | Wikidata's size of a work cannot be right (a side no work has, or a shape its picture has not, where it is no sculpture or other object, whose photograph has a shape of its own), so it is left off the label, or off the page of a work not held, which logs it too: the item, and the size as recorded |
 > | `facts.taken_back` | INFO | a person corrected a work's or an artist's Wikidata item, and these facts, by field name, went with the old one; the pass the correction wakes fills them from the new |
 > | `facts.lookup_unavailable` | WARNING | Wikidata or Wikipedia could not be asked about one work, which a pass within minutes asks again; three in a row end the pass |
 > | `facts.work_failed` | ERROR | one work raised, with its traceback; the pass goes on, and takes that work last from then on |

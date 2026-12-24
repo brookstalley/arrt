@@ -947,12 +947,13 @@ class WikidataRegistry:
         # Each statement of a date or a material is a row of its own, beside one
         # row (or a few) for what the work has one of: a date and its bounds are
         # read together, which a join of everything would lose.
-        rows = self._select(f"""SELECT ?links ?article ?height ?width ?image ?bornYear ?diedYear
+        rows = self._select(f"""SELECT ?links ?article ?height ?width ?image ?bornYear ?diedYear ?said
                    ?dated ?time ?precision ?certainty ?from ?fromPrecision ?to ?toPrecision
                    ?material ?materialLabel ?support WHERE {{
               {{ VALUES ?work {{ wd:{item} }}
                  ?work wikibase:sitelinks ?links .
                  OPTIONAL {{ SELECT {_LIVES} WHERE {{ {_makers_lived(f"wd:{item}")} }} }}
+                 OPTIONAL {{ SELECT {_SAID} WHERE {{ {_told(f"wd:{item}")} }} }}
                  OPTIONAL {{ ?page schema:about ?work ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?article . }}
                  OPTIONAL {{ ?work wdt:P18 ?image }}
                  {_measured("P2048", "height")}
@@ -987,6 +988,7 @@ class WikidataRegistry:
             width_cm=_centimetres(known, "width"),
             image=min((image for image in images if image is not None and _shows(image, None)), default=None),
             article=RegistryText(articles.pop()) if len(articles) == 1 else None,
+            form=_form(known[0]),
         )
 
     def person_facts(self, qid: str) -> RegistryPersonFacts | None:

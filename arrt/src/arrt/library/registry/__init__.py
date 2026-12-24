@@ -319,6 +319,9 @@ class RegistryWorkFacts:
     image: CommonsFile | None = None
     #: The title of its article in the English Wikipedia, where it has one.
     article: RegistryText | None = None
+    #: Whether it is a picture or an object, as `RegistryWork` says it: the shape of an
+    #: object's photograph says nothing of its size.
+    form: WorkForm = WorkForm.UNSAID
 
 
 @dataclass(frozen=True, slots=True)

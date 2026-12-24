@@ -9,6 +9,7 @@ what matters most is each answer that must come to nothing.
 import httpx
 import pytest
 
+from arrt.library.forms import WorkForm
 from arrt.library.registry import RegistryPersonFacts, RegistryUnavailable, RegistryWorkFacts
 from arrt.library.registry.wikidata import WikidataRegistry
 
@@ -67,6 +68,15 @@ def test_a_work_the_registry_knows_well_is_dated_made_and_measured():
     assert _asking(*rows).work_facts("Q45585") == RegistryWorkFacts(
         year=1889, materials=("oil paint",), supports=("canvas",), height_cm=73.7, width_cm=92.1, article="The Starry Night"
     )
+
+
+@pytest.mark.parametrize(
+    ("said", "form"), [("Q860861", WorkForm.OBJECT), ("Q3305213", WorkForm.PICTURE), (None, WorkForm.UNSAID)]
+)
+def test_whether_it_is_a_picture_or_stands_in_a_room_is_read_with_its_size(said, form):
+    also = {} if said is None else {"said": f"http://www.wikidata.org/entity/{said}"}
+
+    assert _asking(_known(height="1.8", width="0.98", **also)).work_facts("Q1").form is form
 
 
 def test_an_item_the_registry_does_not_have_has_no_facts():
