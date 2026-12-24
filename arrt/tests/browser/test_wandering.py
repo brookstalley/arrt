@@ -388,12 +388,25 @@ def test_gone_from_a_picture_nobody_asks_for_the_rest_of_its_doors(ui, world):
 
 
 def test_with_wikidata_silent_their_own_five_stand_and_it_says_so(ui, world):
-    world.broken.add("beyond")
+    world.beyond["sunset"] = world.said(state="unavailable", reason="registry_unavailable")
     stand_at(ui, "sunset")
 
     expect(ui.page.locator("#view .doors .door-title")).to_have_text(["Poplars", "Harbour", "Wave", "Window", "Cat"])
     expect(ui.page.locator("#view .wander-note")).to_have_text("Wikidata did not answer, so these are all yours.")
     expect(ui.page.locator("#error")).to_be_hidden()
+
+
+def test_a_server_that_fails_is_not_said_to_be_wikidata(ui, world):
+    """This page never heard from Wikidata either way, so it blames nobody, and says it where whoever looks will find it."""
+    warned = []
+    ui.page.on("console", lambda message: warned.append(message.text) if message.type == "warning" else None)
+    world.broken.add("beyond")
+    stand_at(ui, "sunset")
+
+    expect(ui.page.locator("#view .doors .door-title")).to_have_text(["Poplars", "Harbour", "Wave", "Window", "Cat"])
+    expect(ui.page.locator("#view .wander-note")).to_have_text("Looking further did not work just now, so these are all yours.")
+    expect(ui.page.locator("#error")).to_be_hidden()
+    assert any("Something broke." in words for words in warned)
 
 
 def test_a_library_that_cannot_say_what_is_like_it_still_leads_somewhere(ui, world):

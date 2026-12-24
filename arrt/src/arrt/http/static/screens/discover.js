@@ -311,7 +311,12 @@ async function leadOn(on, centre, generation) {
     if (here()) hangThem(on, places, { afresh: first });
   };
   const path = isHeld(centre) ? `/api/works/${encodeURIComponent(key)}` : `/api/registry/works/${encodeURIComponent(key)}`;
-  const askBeyond = () => api(`${path}/beyond`).catch(() => ({ beyond: [], state: "unavailable", reason: "registry_unavailable", complete: true }));
+  const askBeyond = () =>
+    api(`${path}/beyond`).catch((failure) => {
+      console.warn(`What is beyond the collection could not be read: ${failure.message}`);
+      // Nothing was heard of Wikidata, so nothing is said of it.
+      return { beyond: [], state: "unread", reason: null, complete: true };
+    });
   const beyond = askBeyond();
   if (isHeld(centre)) from.related = await api(`${path}/related`).then((answer) => answer.related, () => []);
   // Theirs to choose from where the library cannot be asked what is like this one.
@@ -344,8 +349,9 @@ async function leadOn(on, centre, generation) {
   const count = places.length;
   on.status.textContent = count ? `${count} ${count === 1 ? "picture leads" : "pictures lead"} on from here.` : "";
   if (!count) on.note.textContent = "Nothing leads on from this picture yet.";
-  else if (answer.reason === "registry_unavailable" && places.every(({ door }) => isHeld(door.work))) {
-    on.note.textContent = "Wikidata did not answer, so these are all yours.";
+  else if (places.every(({ door }) => isHeld(door.work))) {
+    if (answer.reason === "registry_unavailable") on.note.textContent = "Wikidata did not answer, so these are all yours.";
+    else if (answer.state === "unread") on.note.textContent = "Looking further did not work just now, so these are all yours.";
   }
 }
 
