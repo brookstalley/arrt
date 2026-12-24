@@ -25,6 +25,13 @@ to release, or to change the Player contract. What it departs from:
 3. **Almost nothing moves** (`design-direction.md` § Motion, the builder's own norm). A room's colour, a detail opening
    into its whole and, since 2026-12-24, a picture taking another's place each ease once; nothing else does, and none
    of it under reduced motion.
+4. **"Collection" leaves what a person reads** (ruling 2 of 2026-11-19) and **the strings that say "your library" stay as
+   they are** (ruling 4 of 2026-11-25), both reversed for the front of the house. This is wider than layout, so it is
+   named here on its own. What the household holds is *your collection* in every sentence there, the
+   section is *Collection* and its first page *Works* (it was *Artworks*). Behind *Manage*, in the records and to an
+   agent it is still the Library; *catalogue* and *playlist* are still never said. The builder's reason: a person who
+   loves art has a collection, and the owner's own words for this work were "Discovery, collection, presentation".
+   A veto puts back *your library* and *Artworks*, in the client's strings and about ten sentences of the server's.
 
 Where it landed: `.prawduct/artifacts/experience-vision.md` and `.prawduct/artifacts/build-plan-art-first.md`.
 
@@ -366,6 +373,8 @@ are set where; that plan's Chunks 81 and 84). As ruled:
    an agent relays to a person, says "Get".
 4. **The strings that say "your library" stay as they are.** About thirty sentences say
    "your library" or "In your library" in lower case; they are not capitalised.
+   *(Departed from on 2026-12-24, open to the owner's veto: item 4 of the 2026-12-23
+   entry. They say *your collection*.)*
 5. **The delegate-verification norm keeps "runs all five".** There are six suites; the
    sixth, `image`, runs only on a run signed with the owner's secret, which neither CI nor
    a delegate's run holds. `project-preferences.md` `## Workflow`, `Delegate verification`,
@@ -489,7 +498,8 @@ the root ownership in number 7", and a qualification on number 8. As ruled:
 1. **Theme, not playlist, wherever a person reads.** The contract's `playlist`
    field keeps its name until the contract's next breaking version.
 2. **The household's holdings are the Library; the screen is Artworks.** The other
-   names (collection, catalogue) leave what a person reads.
+   names (collection, catalogue) leave what a person reads. *(Departed from on
+   2026-12-23, open to the owner's veto: item 4 of that day's entry.)*
 3. **The MCP surface may break, once.** `work_id` becomes `artwork_id` in wall
    outputs and the acts on a wall are gathered into one tool, in one release,
    announced in the change record.

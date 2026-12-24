@@ -14,7 +14,10 @@ added tomorrow is read tomorrow.
    id …", "There is no setting …", "… has no facet with id …".
 2. **No refusal says catalogue, collection or playlist** (the owner's rulings
    1 and 2 of 2026-11-19: the household's holdings are the Library; theme, not
-   playlist, wherever a person reads). A museum's collection is still a
+   playlist, wherever a person reads), but for *your collection*, which is what
+   the front of the house calls those holdings since 2026-12-23 (item 4 of that
+   day's entry in `owner-rulings.md`), and so *your library* is refused beside it.
+   A museum's collection is still a
    collection, and no refusal names one today; one that comes to would be
    worded for the museum here, with its reason.
 
@@ -45,8 +48,8 @@ SRC = Path(arrt.__file__).resolve().parent
 #: A sentence that says the thing named is not there.
 NOT_FOUND = re.compile(r"^No [A-Za-z][\w -]* with id\b|^There is no setting\b| has no facet with id ")
 
-#: The words rulings 1 and 2 take out of what a person reads.
-REFUSED_WORDS = re.compile(r"\b(catalogue|collections?|playlists?)\b", re.IGNORECASE)
+#: The words rulings 1 and 2 take out of what a person reads, and the second name for *your collection*.
+REFUSED_WORDS = re.compile(r"\b(?:catalogue|(?<!\byour )collection|collections|playlists?|your library)\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -379,7 +382,7 @@ def exempt(sentence: Sentence) -> str | None:
             return reason
     if sentence.module.startswith(MUSEUM_MODULES):
         # A museum's collection is a collection; its catalogue or its playlist is still not the Library's.
-        words = {match.group(1).lower() for match in REFUSED_WORDS.finditer(sentence.text)}
+        words = {match.group().lower() for match in REFUSED_WORDS.finditer(sentence.text)}
         if words <= {"collection", "collections"}:
             return "a museum speaks of its own collection"
     return None
@@ -438,6 +441,23 @@ FIVE_AS_THEY_WERE = {
         '        f"{check.free} free ({check.short} short); acquisition would risk the catalogue on the same disk."\n    )\n'
     ),
 }
+
+
+@pytest.mark.parametrize(
+    ("text", "refused"),
+    [
+        ("Looking through your collection", False),
+        ("Your collection's topics are being read", False),
+        ("It is already in your library", True),
+        ("It is already in the collection", True),
+        ("It is one of your collections", True),
+        ("Add it to a collection first", True),
+        ("Your collection is in the catalogue", True),
+    ],
+)
+def test_your_collection_is_the_one_way_a_sentence_may_say_the_word(text, refused, tmp_path):
+    found = _planted(tmp_path, f"def f():\n    return {text!r}\n")
+    assert bool(said(found)) is refused
 
 
 @pytest.mark.parametrize("name", sorted(FIVE_AS_THEY_WERE))
