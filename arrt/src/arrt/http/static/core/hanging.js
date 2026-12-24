@@ -1,15 +1,18 @@
-/* Putting a theme on walls — the one act the IA gives a confirmation contract to.
+/* Putting a theme on walls: the write, who sees it, and the question asked away
+ * from the wall.
  *
- * **In `core/` because two screens perform it.** Walls' Hanging picker puts a
- * theme on one wall; a theme's page puts it up on, and takes it down from, the
- * walls ticked in its *Hang…* (ruling 9 of 2026-10-27). `screens/` modules may
- * not import each other (`architecture.md` § Components & Responsibilities), so
- * the question lives here, once: `hangTheme` is `hangOnWalls` with one wall.
+ * **In `core/` because two screens perform it.** A theme's page puts it up on, and
+ * takes it down from, the walls ticked in its *Hang on…*, and asks first
+ * (`hangOnWalls`): the walls it changes are somewhere the curator is not looking.
+ * On Walls the curator has opened one wall's own sheet and pressed a picture, so
+ * nothing is asked and what was there is offered back (`core/hangsheet.js`). Both
+ * send the one write (`putUp`) and say who sees the wall change in the one set of
+ * words (`whoSees`).
  *
  * **The sentence matters more than the request does.** Hanging is the act flow 6
- * singles out for a confirmation, because it is the one that changes what other
- * people in the house see, and a curator answering two wordings of one act has
- * no way to know which they answered.
+ * singles out, because it is the one that changes what other people in the house
+ * see, and a curator reading two wordings of one act has no way to know which
+ * they were told.
  *
  * **The preview is fetched at the moment the question is asked**, never taken
  * from whatever the screen last painted: the consequence sentence is a statement
@@ -63,21 +66,13 @@ export function whoSees(walls) {
     .join(" ");
 }
 
-/* Ask, and hang `themeName` on `wall` if the answer is yes: Walls' Hanging
- * picker. One wall's case of `hangOnWalls`, so the two screens ask one question
- * in one wording. `control` is what was pressed, and a preview or a hang that
- * fails is said beside it (`core/acting.js`).
- *
- * Returns whether it hung, so a caller can tell a declined question from a
- * completed one without inferring it from the screen not having changed.
- *
- * Unlike a theme's *Hang…*, it hangs even what is hanging already: that is how
- * Walls republishes a wall's feed (the picker lists the theme showing too). */
-export function hangTheme({ control, themeId, themeName, wall, then }) {
-  return hangOnWalls({ control, themeId, themeName, hangOn: [wall], takeDownFrom: [], then });
+/* Put a theme up on one wall, and answer with the feed that was built. Putting up
+ * what is up already builds it again, which is how Walls republishes a wall. */
+export function putUp(themeId, wall) {
+  return api(`/api/themes/${encodeURIComponent(themeId)}/activate`, { method: "POST", body: JSON.stringify({ wall_id: wall.wall_id }) });
 }
 
-/* *Hang…* on a theme's page: the walls ticked where it should hang, as one
+/* *Hang on…* on a theme's page: the walls ticked where it should hang, as one
  * change asked once (ruling 9 of 2026-10-27, in place of a button per wall and
  * *Take down*). `hangOn` are the walls newly ticked and `takeDownFrom` those
  * unticked; a wall left as it was is in neither and is sent nothing, so a
@@ -128,7 +123,7 @@ export async function hangOnWalls({ control, themeId, themeName, hangOn, takeDow
   const steps = [
     ...hangOn.map((wall) => [
       `hang ${themeName} on ${wall.name}`,
-      () => api(`/api/themes/${encodeURIComponent(themeId)}/activate`, { method: "POST", body: JSON.stringify({ wall_id: wall.wall_id }) }),
+      () => putUp(themeId, wall),
     ]),
     ...takeDownFrom.map((wall) => [
       `take ${themeName} down from ${wall.name}`,

@@ -199,6 +199,10 @@
   --card-text: #1e1b16;
   --card-muted: #5c5548;
 
+  /* A wall's own screen where neither picture nor mat covers it: black, a shade
+     lifted by a lit room and not at night. */
+  --screen-black: #080706;
+
   /* Under a picture shown large, hung clear of the wall and lit from above. */
   --shadow-hung: 0 1px 2px rgb(0 0 0 / 35%), 0 18px 40px -12px rgb(0 0 0 / 45%);
 
@@ -253,6 +257,7 @@
     --shadow-2: 0 2px 10px rgb(0 0 0 / 55%);
     --shadow-art: 0 1px 4px rgb(0 0 0 / 50%);
     --frame: #0c0907;
+    --screen-black: #000000;
     --card: #1e1b16;
     --card-text: #f4ece0;
     --card-muted: #b3a695;
@@ -1136,14 +1141,6 @@ p.breadcrumb {
   outline-offset: -2px;
 }
 
-/* The theme new works join. Solid accent, because it is a standing role rather
-   than a state a curator is warned about; the star and the word carry it first. */
-.badge-default {
-  background: var(--accent);
-  color: var(--accent-text);
-  border-color: var(--accent);
-}
-
 .badge-below_minimum {
   border-style: double;
   border-width: 3px;
@@ -1759,6 +1756,7 @@ label {
 }
 
 input[type="text"],
+input[type="search"],
 textarea,
 select {
   min-height: var(--control-h);

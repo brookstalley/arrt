@@ -23,6 +23,7 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from hang_sheet import hang
 from playwright.sync_api import expect
 
 REPORT = {
@@ -270,14 +271,15 @@ def test_a_label_panel_captioning_another_wall_is_not_offered(ui, services, the_
     expect(offered).to_have_text(["label panel epd-1 on Hall Pi"], use_inner_text=True)
 
 
-def test_a_rotation_set_in_the_dialog_is_on_the_card_once_it_closes(ui, services, the_wall, a_theme_to_hang):
+def test_a_rotation_set_in_the_dialog_is_on_the_card_once_it_closes(ui, services, the_wall, a_theme_to_hang, ready_work):
+    # Two works, since one alone stays up whatever the interval, and the page says that instead.
+    services.display.add_to_theme(theme_id=a_theme_to_hang.id, artwork_id=ready_work("Automat").id)
     services.display.activate_theme(a_theme_to_hang.id, wall_id=the_wall.id)
     dialog = open_edit(ui, the_wall.name)
-    changes = card(ui, the_wall.name).locator(".wall-hanging dt:text-is('Changes') + dd")
+    changes = card(ui, the_wall.name).locator(".wall-hanging")
     # What the card said before is asserted before the act, rather than read and
     # compared after it: the card is there (it says something), and not yet "7 minutes".
-    expect(changes).to_be_visible()
-    expect(changes).not_to_contain_text("7 minutes", use_inner_text=True)
+    expect(changes).to_contain_text("a new work every 3 minutes", use_inner_text=True)
     dialog.get_by_label(f"Minutes each work stays up on {the_wall.name}", exact=True).fill("7")
     dialog.get_by_role("button", name=f"Set the rotation on {the_wall.name}").click()
     dialog.locator(".wall-said", has_text="Rotation on").wait_for()
@@ -286,7 +288,7 @@ def test_a_rotation_set_in_the_dialog_is_on_the_card_once_it_closes(ui, services
     ui.page.locator("dialog.panel-dialog").wait_for(state="detached")
 
     assert services.display.get_wall(the_wall.id).rotation_interval_seconds == 7 * 60
-    card(ui, the_wall.name).locator(".wall-hanging dt:text-is('Changes') + dd", has_text="7 minutes").wait_for()
+    expect(changes).to_contain_text("a new work every 7 minutes", use_inner_text=True)
 
 
 def test_a_rotation_whose_feed_would_be_too_large_is_refused_in_the_services_words_and_nothing_changes(
@@ -480,7 +482,7 @@ def a_theme_to_hang(services, work_with_an_image, service, settings, decodable_j
 def test_a_wall_added_here_can_be_put_on_a_screen_and_hung_and_its_feed_is_published(
     ui, services, server_url, hall, a_theme_to_hang
 ):
-    """Add wall…, then its Edit… and its Hanging picker: the new wall's feed, read as
+    """Add wall…, then its Edit… and *Hang something*: the new wall's feed, read as
     its Player reads it, carries the work hung. The Player itself is arrt-player's,
     walked on the real wall by the operator."""
     ui.open("#walls")
@@ -497,9 +499,8 @@ def test_a_wall_added_here_can_be_put_on_a_screen_and_hung_and_its_feed_is_publi
     dialog.get_by_role("button", name="Show Study there").click()
     ui.page.locator("dialog.panel-dialog").wait_for(state="detached")
 
-    ui.page.select_option(f"select#hang-{study.id}", a_theme_to_hang.id)
-    ui.page.locator("dialog.confirm[open]").get_by_role("button", name="Hang").click()
-    card(ui, "Study").locator(".wall-hanging dt:text-is('Changes')").wait_for()
+    hang(ui, "Study", a_theme_to_hang.name)
+    expect(card(ui, "Study").locator(".wall-hanging")).to_contain_text(f"Hanging {a_theme_to_hang.name}", use_inner_text=True)
 
     assert walls_read(ui)[study.id]["client_id"] == hall.id
     assert services.display.hanging_on(study.id).id == a_theme_to_hang.id
@@ -746,11 +747,18 @@ def test_the_last_wall_deleted_leaves_a_page_that_offers_add_wall_and_it_works(u
     dialog.get_by_role("button", name=f"Delete {the_wall.name}…").click()
     _confirm(ui).get_by_role("button", name=f"Delete {the_wall.name}").click()
 
-    empty = ui.page.locator("#view .empty")
+    empty = ui.page.locator("#view .walls-none")
     empty.wait_for()
-    # Its two sentences and nothing else: each on a line of its own, with only
-    # blank lines around and between them (the read dropped the empty lines).
-    sentences = ["No wall is recorded, so there is nowhere to hang anything.", "Add a wall to give art a place to hang."]
+    # What a wall is, how to have one, and the act, and nothing else: each on a
+    # line of its own, with only blank lines around and between them.
+    sentences = [
+        "No wall yet",
+        (
+            "A wall is a screen in your home that shows art: a television in its frame, or any display with a small "
+            "computer behind it. Give it a name, then choose what hangs there."
+        ),
+        "Add wall…",
+    ]
     expect(empty).to_have_text(
         re.compile(r"^\n*" + r"\n+".join(re.escape(line) for line in sentences) + r"\n*$"), use_inner_text=True
     )

@@ -212,16 +212,19 @@ def test_leaving_hang_as_it_was_or_closing_it_sends_nothing(ui, a_theme, service
     assert services.display.hanging_on(wall.id) is None
 
 
-def test_a_wall_with_nothing_hanging_says_so_instead_of_showing_an_empty_manifest(ui, a_theme):
+def test_a_wall_with_nothing_hanging_says_so_instead_of_showing_an_empty_manifest(ui, services, a_theme, a_player_shows):
     """The wall view names the wall and the fix, rather than rendering nothing.
 
     An empty table under a heading reads as "the theme is empty"; this state is
     "no theme has been chosen", and the two lead to different actions.
     """
+    # On a Player's screen, where there can be something up to go on showing.
+    a_player_shows(services.display.survey_walls()[0].wall.id)
     ui.open("#walls")
     ui.page.wait_for_selector("h1")
 
-    expect(ui.view).to_contain_text("Nothing is hanging on The wall", use_inner_text=True)
+    wall = ui.page.locator("section.wall", has=ui.page.get_by_role("heading", name="The wall", exact=True))
+    expect(wall).to_contain_text("Nothing is hanging here", use_inner_text=True)
     # And the fact the MCP surface states after an unhang, which the human
     # surface withheld: taking a theme down rewrites no manifest, so the set goes
     # on showing the picture. Without this line the empty wall reads as a failed
@@ -229,7 +232,7 @@ def test_a_wall_with_nothing_hanging_says_so_instead_of_showing_an_empty_manifes
     expect(ui.view).to_contain_text("goes on showing what it was showing until a theme is hung", use_inner_text=True)
 
 
-def test_the_take_down_note_is_said_once_however_many_walls_are_empty(ui, services):
+def test_the_take_down_note_is_said_once_however_many_walls_are_empty(ui, services, a_player_shows):
     """One fact about how taking down works, not a property of any wall.
 
     It reads as a caption under the list of empty rooms; repeated per room it
@@ -239,6 +242,9 @@ def test_the_take_down_note_is_said_once_however_many_walls_are_empty(ui, servic
     suite still green — which is exactly where it started.
     """
     services.display.add_wall(name="Study")
+    walls = {view.wall.name: view.wall.id for view in services.display.survey_walls()}
+    player = a_player_shows(walls["The wall"])
+    a_player_shows(walls["Study"], player=player, output="hdmi-a-2")
 
     ui.open("#walls")
     ui.page.wait_for_selector("h1")
@@ -246,8 +252,9 @@ def test_the_take_down_note_is_said_once_however_many_walls_are_empty(ui, servic
     expect(ui.page.locator("p", has_text="goes on showing what it was showing")).to_have_count(1)
     # Both rooms are named, so the one note is standing for two walls rather
     # than one of them having gone missing.
-    expect(ui.view).to_contain_text("Nothing is hanging on The wall", use_inner_text=True)
-    expect(ui.view).to_contain_text("Nothing is hanging on Study", use_inner_text=True)
+    for name in ("The wall", "Study"):
+        wall = ui.page.locator("section.wall", has=ui.page.get_by_role("heading", name=name, exact=True))
+        expect(wall).to_contain_text("Nothing is hanging here", use_inner_text=True)
 
 
 def test_each_walls_panels_nest_under_that_wall_rather_than_beside_it(ui, a_theme, services):
