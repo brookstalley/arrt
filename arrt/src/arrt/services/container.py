@@ -63,6 +63,7 @@ from arrt.library.facade import LibraryFacade
 from arrt.library.heresay.sender import OFF as HERESAY_OFF
 from arrt.library.heresay.sender import SenderStatus
 from arrt.library.registry import Registry
+from arrt.library.registry.pictures import SmallPictures
 from arrt.library.registry.wikipedia import Encyclopedia
 from arrt.library.services.artists import ArtistService
 from arrt.library.services.beyond import BeyondService
@@ -75,6 +76,7 @@ from arrt.library.services.finds import FindsService
 from arrt.library.services.get import GetService
 from arrt.library.services.identity import IdentityService
 from arrt.library.services.look import LookService
+from arrt.library.services.picture_mats import PictureMatService
 from arrt.library.services.pictures import PictureStore, import_previews
 from arrt.library.services.previews import PreviewCache
 from arrt.library.services.quality import QualityProfile
@@ -284,6 +286,8 @@ class Services:
     #: One registry work, for the page of a work the library may not hold, and
     #: which held works are it. Over the same registry as `artists`.
     registry_works: RegistryWorkService
+    #: The mat for the page of a work the library does not hold, read off its picture.
+    picture_mats: PictureMatService
     #: The registry's half of one-world search: artists and works found for a
     #: few typed words, each marked where the library holds it.
     registry_search: RegistrySearchService
@@ -380,6 +384,7 @@ class Services:
         registry: Registry | None = None,
         #: Wikipedia, on the same terms as `registry` and with the same User-Agent.
         encyclopedia: Encyclopedia | None = None,
+        small_pictures: SmallPictures | None = None,
         #: Where the registry pages keep answers across restarts. Defaults to
         #: keeping them for the life of the process, which is a real deployment
         #: and not a stub: it is what every registry page did before the file.
@@ -500,7 +505,9 @@ class Services:
             finds_service.topics_swept()
             return topic_service.warm_offered()
 
-        identity_service = IdentityService(catalogue, registry, on_changed=identity_changed)
+        identity_service = IdentityService(
+            catalogue, registry, on_changed=identity_changed, on_corrected=catalogue_service.take_back_item_facts
+        )
         # The sweep's thread is the one Wikidata thread the server runs; it
         # matches the library's works and artists before each pass and warms
         # what Library › Topics offers after it, rather than starting more.
@@ -673,6 +680,7 @@ class Services:
             identity=identity_service,
             artists=artists,
             registry_works=registry_works,
+            picture_mats=PictureMatService(registry_works, small_pictures, kept=kept),
             registry_search=RegistrySearchService(
                 catalogue, registry, kept=kept, wanted=discovery_service, awaiting=discovery_service, pictures=catalogue_service
             ),

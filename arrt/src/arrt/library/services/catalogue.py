@@ -40,7 +40,7 @@ from arrt.library.acquisition.color import parse_hex, rgb_to_lab
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR
 from arrt.library.events import LibraryEvents, WorkChange, WorkChanged, WorkChangedHandler
 from arrt.library.ordering import STORED, WorkSort, in_order
-from arrt.library.services.facts import artist_with, held_facts, open_facts, work_with
+from arrt.library.services.facts import artist_with, held_facts, open_facts, without_the_items_facts, work_with
 from arrt.library.services.quality import Fit, QualityProfile
 from arrt.persistence.catalogue import CatalogueStore, WorkQuery
 from arrt.persistence.records import (
@@ -297,6 +297,22 @@ def _offered(options: Sequence[FacetOption]) -> Sequence[FacetOption]:
     # order — nothing is re-sorted and the kept prefix does not move.
     kept.extend(option for option in ordered[MAX_FACET_VALUES:] if option.selected)
     return kept
+
+
+@dataclass(frozen=True, slots=True)
+class NoteAsRead:
+    """The note a caller has read and means to replace: when it was written, or None where there was none."""
+
+    updated_at: datetime | None
+
+
+class NoteChanged(ServiceError):
+    """A refusal to write over a note the caller has not read. Its message never says the note's words."""
+
+    def __init__(self, current: WorkNote | None) -> None:
+        super().__init__("The note was changed somewhere else since it was read here. Nothing was replaced.")
+        #: What is there now, or None where it was cleared.
+        self.current = current
 
 
 class CatalogueService:
@@ -997,18 +1013,30 @@ class CatalogueService:
         self._require_artwork(artwork_id)
         return self._store.get_work_note(artwork_id)
 
-    def set_note(self, artwork_id: str, text: str) -> None:
+    def set_note(self, artwork_id: str, text: str, *, replacing: NoteAsRead | None = None) -> None:
         """Write the person's private note, or clear it with blank text.
 
         Trimmed at its ends, line breaks kept and spelled `\n`, and refused
         past `MAX_NOTE_CHARS` counted after that. Announces and records nothing:
         no wall, history line or listener may learn of it.
+
+        `replacing` says which note the caller last read. Where another stands
+        there now it is kept and `NoteChanged` raised, unless it says the same:
+        a save whose answer was lost is sent again. Left out, whatever stands
+        there is replaced.
         """
         self._require_artwork(artwork_id)
         note = text.replace("\r\n", "\n").replace("\r", "\n").strip()
         if len(note) > MAX_NOTE_CHARS:
             raise ServiceError(f"The note is {len(note)} characters, longer than the {MAX_NOTE_CHARS} a note may be.")
-        store_write(self._store.set_work_note, artwork_id, WorkNote(text=note, updated_at=self._now()) if note else None)
+        # Read and written as one, or two pages saving at once would both find the note they read.
+        with self._store.transaction():
+            current = self._store.get_work_note(artwork_id)
+            if replacing is not None and replacing.updated_at != (None if current is None else current.updated_at):
+                if note == ("" if current is None else current.text):
+                    return
+                raise NoteChanged(current)
+            store_write(self._store.set_work_note, artwork_id, WorkNote(text=note, updated_at=self._now()) if note else None)
         # Never the words: a log is read by others than the note's writer.
         log.info("the note on %s was %s", artwork_id, "set" if note else "cleared", extra={"event": "catalogue.note_set"})
 
@@ -1019,27 +1047,33 @@ class CatalogueService:
         artwork_id: str,
         facts: RecordFacts | None = None,
         *,
-        source_url: str | None = None,
+        sources: Collection[str] = (),
         qid: str | None = None,
+        through: str | None = None,
         at: datetime | None = None,
     ) -> frozenset[str]:
         """Write what one source says onto the work's empty facts, and remember who was asked; the facts written.
 
-        `source_url` or `qid` says which question this settles: the museum record
-        behind that source, or the registry's answer about that item. Neither
+        `sources` or `qid` says which question this settles: the museum's record at
+        those addresses, or the registry's answer about that item. Neither
         settles none, which is how a source's facts are kept while the rest of its
-        question is still open. One transaction with the row read inside it, so a
-        fact a person types while the source is being asked is not written over.
+        question is still open. `through` is the item these facts were learned
+        through, which they go with if it turns out to be the wrong one. One
+        transaction with the row read inside it, so a fact a person types while the
+        source is being asked is not written over, and an answer about an item they
+        have corrected meanwhile is not written at all.
         """
         with self._store.transaction():
             artwork = self._require_artwork(artwork_id)
+            if any(item not in (None, artwork.wikidata_qid) for item in (qid, through)):
+                return frozenset()
             lookup = self._store.get_fact_lookup(artwork_id)
             filled = artwork if facts is None else work_with(artwork, facts, fillable=open_facts(artwork, lookup))
             written = held_facts(filled) - held_facts(artwork)
             if written:
                 store_write(self._store.update_artwork, filled)
                 self._announce(WorkChange.LABEL_CHANGED, artwork_id)
-            self._remember_asked(filled, lookup, source_url=source_url, qid=qid, at=at)
+            self._remember_asked(filled, lookup, sources=sources, qid=qid, learned=written if through else (), at=at)
         if written:
             log.info(
                 "filled a work's empty facts from a source's record",
@@ -1050,23 +1084,23 @@ class CatalogueService:
     def fill_artist(
         self, artist_id: str, facts: RecordFacts | None = None, *, qid: str | None = None, at: datetime | None = None
     ) -> frozenset[str]:
-        """`fill_work`, for an artist's nationality and years; every work of theirs in circulation has a new label."""
+        """`fill_work`, for an artist's nationality and years; every work of theirs in circulation has a new label.
+
+        `qid` is the artist's item, which answered, and the one the facts came through.
+        """
         with self._store.transaction():
             artist = self._store.get_artist(artist_id)
             if artist is None:
                 raise NotFound(f"No artist with id {artist_id!r} is in the Library.")
+            if qid not in (None, artist.wikidata_qid):
+                return frozenset()
             lookup = self._store.get_fact_lookup(artist_id)
             filled = artist if facts is None else artist_with(artist, facts, fillable=open_facts(artist, lookup))
             written = held_facts(filled) - held_facts(artist)
             if written:
                 store_write(self._store.update_artist, filled)
-                theirs = self._store.list_artworks(
-                    WorkQuery(artist_id=artist_id, status=ArtworkStatus.ACCEPTED), limit=_EVERY_WORK, offset=0
-                )
-                with self._announcing_together():
-                    for artwork in theirs.artworks:
-                        self._announce(WorkChange.LABEL_CHANGED, artwork.id)
-            self._remember_asked(filled, lookup, source_url=None, qid=qid, at=at)
+                self._announce_labels_of(artist_id)
+            self._remember_asked(filled, lookup, sources=(), qid=qid, learned=written if qid else (), at=at)
         if written:
             log.info(
                 "filled an artist's empty facts from a source's record",
@@ -1074,13 +1108,57 @@ class CatalogueService:
             )
         return written
 
+    def take_back_item_facts(self, subject_id: str) -> None:
+        """Take off a work or an artist what its item told, for its item was the wrong one; the next is asked in its place.
+
+        Only what still reads as it was filled in: a fact someone has changed since is
+        theirs. A museum's record read because the item named its page is read again
+        too, by the page the next one names.
+        """
+        with self._store.transaction():
+            lookup = self._store.get_fact_lookup(subject_id)
+            if lookup is None:
+                return
+            artwork = self._store.get_artwork(subject_id)
+            artist = self._store.get_artist(subject_id) if artwork is None else None
+            if artwork is not None:
+                own = frozenset(source.url for source in self._store.list_sources(subject_id) if source.is_primary)
+                cleared, lookup = without_the_items_facts(artwork, replace(lookup, sources=lookup.sources & own))
+                gone = held_facts(artwork) - held_facts(cleared)
+                if gone:
+                    store_write(self._store.update_artwork, cleared)
+                    self._announce(WorkChange.LABEL_CHANGED, subject_id)
+            elif artist is not None:
+                without, lookup = without_the_items_facts(artist, lookup)
+                gone = held_facts(artist) - held_facts(without)
+                if gone:
+                    store_write(self._store.update_artist, without)
+                    self._announce_labels_of(subject_id)
+            else:
+                return
+            store_write(self._store.set_fact_lookup, lookup)
+        if gone:
+            log.info(
+                "took back the facts that came with a corrected Wikidata item",
+                extra={"event": "facts.taken_back", "subject_id": subject_id, "facts": sorted(gone)},
+            )
+
+    def _announce_labels_of(self, artist_id: str) -> None:
+        """Say that the label of every work of theirs in circulation reads differently."""
+        theirs = self._store.list_artworks(
+            WorkQuery(artist_id=artist_id, status=ArtworkStatus.ACCEPTED), limit=_EVERY_WORK, offset=0
+        )
+        with self._announcing_together():
+            for artwork in theirs.artworks:
+                self._announce(WorkChange.LABEL_CHANGED, artwork.id)
+
     def forget_asked(self, subject_id: str) -> FactLookup | None:
         """Let every source be asked about this work or artist again, keeping which facts it is known to have had."""
         with self._store.transaction():
             lookup = self._store.get_fact_lookup(subject_id)
             if lookup is None:
                 return None
-            open_again = replace(lookup, source_url=None, wikidata_qid=None)
+            open_again = replace(lookup, sources=frozenset(), wikidata_qid=None)
             store_write(self._store.set_fact_lookup, open_again)
         return open_again
 
@@ -1089,20 +1167,22 @@ class CatalogueService:
         subject: Artwork | Artist,
         lookup: FactLookup | None,
         *,
-        source_url: str | None,
+        sources: Collection[str],
         qid: str | None,
+        learned: Collection[str],
         at: datetime | None,
     ) -> None:
         # Read once: the record made here and the question settled on it are one moment.
         moment = self._now() if at is None else at
         known = lookup if lookup is not None else FactLookup(subject_id=subject.id, looked_at=moment)
-        asked = source_url is not None or qid is not None
+        asked = bool(sources) or qid is not None
         now = replace(
             known,
             looked_at=moment if asked else known.looked_at,
-            source_url=known.source_url if source_url is None else source_url,
+            sources=known.sources | frozenset(sources),
             wikidata_qid=known.wikidata_qid if qid is None else qid,
             had=known.had | held_facts(subject),
+            from_item={**known.from_item, **{name: getattr(subject, name) for name in learned}},
         )
         if now != lookup:
             store_write(self._store.set_fact_lookup, now)

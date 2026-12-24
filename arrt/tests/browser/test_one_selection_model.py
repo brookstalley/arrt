@@ -116,7 +116,7 @@ LISTS = {
     "artworks": ("#collection", HELD_ACTS),
     "artist": (f"#artist/{BRUEGEL}", GET_ACTS),
     "search": ("#search?q=harvest", HELD_ACTS + GET_ACTS),
-    "topic": (f"#topic/{SIXTEENTH}", HELD_ACTS + GET_ACTS),
+    "topic": (f"#topic/{SIXTEENTH}?as=list", HELD_ACTS + GET_ACTS),
 }
 
 
@@ -544,7 +544,7 @@ def test_archiving_asks_first_and_a_no_changes_nothing(ui, seeded_service):
 #: and the fixture that puts a held work on it.
 HELD_ON = {
     "search": ("#search?q=harvest", "a_search_held"),
-    "topic": (f"#topic/{SIXTEENTH}", "a_topic_held"),
+    "topic": (f"#topic/{SIXTEENTH}?as=list", "a_topic_held"),
 }
 
 
@@ -623,7 +623,7 @@ def test_a_topic_whose_works_wikidata_cannot_list_still_selects_its_held_works(
         entry.artwork for entry in seeded_service.list_artworks().entries if entry.artwork.title == "The Hunters in the Snow"
     )
 
-    tick_held(ui, f"#topic/{SIXTEENTH}", work)
+    tick_held(ui, f"#topic/{SIXTEENTH}?as=list", work)
     ui.page.click("button.selection-add")
     ui.page.select_option("#add-to-theme", theme.id)
     ui.page.click("dialog button.add-confirm")

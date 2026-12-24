@@ -48,7 +48,7 @@ def test_a_hung_work_is_the_work_at_its_own_aspect(ui, composed, view):
 def test_the_work_page_shows_the_work_at_its_own_aspect_larger_than_a_tile(ui, composed):
     work = composed()
     ui.open(f"#work/{work.id}")
-    width, height = _decoded_shape(ui.page.locator(".work-hero img.work-picture"))
+    width, height = _decoded_shape(ui.page.locator(".work-room > .picture img"))
     assert height / width == pytest.approx(4000 / 3000, abs=0.02), "the Work page is not the portrait work"
     assert width > 480, "the Work page draws a tile-sized picture across its column"
 

@@ -1047,6 +1047,19 @@ A stranger who edits an article can still put words on the operator's own screen
 under Wikipedia's name. That is accepted: they are credited, they are not markup,
 and no model is given them as instructions.
 
+**A picture off Commons, since 2026-12-24** (`library/registry/pictures.py`). The
+server reads one small copy of the picture Wikidata names for a work the library does
+not hold, for the colour its page stands it in. Which file it is, anyone can choose:
+
+- **The first address is a Commons file path, and Commons answers it with a redirect**,
+  so this one client follows them: at most three, each checked before it is asked, and
+  only `https` on Commons' own three hosts.
+- **Only what is served as a picture is read**, at most 1 MB of it, in at most ten
+  seconds for the whole of it. An SVG is not a picture here.
+- **It is opened for its colours and thrown away**: nothing is stored but one hex, and
+  a file that would open to more than sixteen million pixels is not opened.
+- **A request says one file name** and the deployment's `WIKIDATA_USER_AGENT`.
+
 **Now a norm.** These were properties of one page, enforced by its tests. Since
 2026-10-01 they are § Direction, which binds every page that shows outside text,
 one-world search first.

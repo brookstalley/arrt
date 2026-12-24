@@ -163,7 +163,8 @@ def test_a_plugin_that_names_its_museum_is_called_by_it_on_every_page(ui, a_sour
     expect(panels(ui).locator("h2")).to_have_text(["The Museum of Modern Art"], use_inner_text=True)
 
     ui.open(f"#work/{work.id}")
-    obtained = ui.page.locator(".panel", has=ui.page.locator("h2:text-is('Where it can be obtained')"))
+    ui.page.click(".work-record > summary")
+    obtained = ui.page.locator(".work-record section", has=ui.page.locator("h3:text-is('Where it can be obtained')"))
     obtained.wait_for()
     expect(obtained).to_contain_text("The Museum of Modern Art", use_inner_text=True)
     # The id on a line of its own is the plugin's name shown raw: a pattern, which sees the line break.

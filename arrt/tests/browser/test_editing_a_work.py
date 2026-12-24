@@ -16,24 +16,27 @@ from playwright.sync_api import expect
 from arrt.library.services.catalogue import MAX_COMMENTARY_CHARS
 
 LINE = "Painted the winter he moved to the coast."
-EDIT = ".page-toolbar-actions > button:text-is('Edit…')"
+MORE = ".work-room .action-menu-trigger"
+EDIT = ".toolbar-menu [role='menuitem']:text-is('Edit…')"
 
 
 def open_work(ui, work):
     ui.open(f"#work/{work.id}")
-    ui.page.wait_for_selector(".state-strip dl")
+    ui.page.wait_for_selector(".state-strip .in-themes")
 
 
 def open_edit(ui, work):
     open_work(ui, work)
+    ui.page.click(MORE)
     ui.page.click(EDIT)
     dialog = ui.page.get_by_role("dialog", name=f"Edit {work.title}")
     expect(dialog).to_be_visible()
     return dialog
 
 
-def commentary_fact(ui):
-    return ui.page.locator(".work-label dt:text-is('Commentary') + dd")
+def commentary(ui):
+    """The household's own line, in the page's account of the work and apart from the museum's."""
+    return ui.page.locator(".work-story .work-commentary .commentary-text")
 
 
 def test_a_commentary_is_written_saved_and_shown_under_the_label(ui, service, work_with_an_image):
@@ -48,10 +51,12 @@ def test_a_commentary_is_written_saved_and_shown_under_the_label(ui, service, wo
     dialog.get_by_role("button", name=f"Save the commentary on {work.title}").click()
 
     expect(dialog).to_have_count(0)
-    expect(commentary_fact(ui)).to_have_text(LINE)
+    expect(commentary(ui)).to_have_text(LINE)
     assert service.get_artwork(work.id).artwork.commentary == LINE
-    # Back on the act that opened it, on the repainted page.
-    expect(ui.page.locator(EDIT)).to_be_focused()
+    # It is what the label beside the picture says, too.
+    expect(ui.page.locator(".work-room .label-words")).to_have_text(LINE)
+    # Back on More, which opened it, on the repainted page.
+    expect(ui.page.locator(MORE)).to_be_focused()
 
 
 def test_a_commentary_is_revised_and_cleared_from_the_same_field(ui, service, work_with_an_image):
@@ -65,7 +70,7 @@ def test_a_commentary_is_revised_and_cleared_from_the_same_field(ui, service, wo
     dialog.get_by_role("button", name=f"Save the commentary on {work.title}").click()
 
     expect(dialog).to_have_count(0)
-    expect(ui.page.locator(".work-label dt:text-is('Commentary')")).to_have_count(0)
+    expect(commentary(ui)).to_have_count(0)
     assert service.get_artwork(work.id).artwork.commentary is None
 
 
@@ -97,15 +102,16 @@ def test_cancel_writes_nothing(ui, service, work_with_an_image):
 
     expect(dialog).to_have_count(0)
     assert service.get_artwork(work.id).artwork.commentary == LINE
-    expect(commentary_fact(ui)).to_have_text(LINE)
+    expect(commentary(ui)).to_have_text(LINE)
 
 
 def test_edit_and_its_field_are_reached_by_the_keyboard(ui, work_with_an_image):
     work = work_with_an_image("Automat")
     open_work(ui, work)
 
-    edit = ui.page.get_by_role("button", name=f"Edit {work.title}…")
-    edit.focus()
+    ui.page.get_by_role("button", name=f"More acts on {work.title}").focus()
+    ui.page.keyboard.press("Enter")
+    expect(ui.page.locator(EDIT)).to_be_focused()
     ui.page.keyboard.press("Enter")
     dialog = ui.page.get_by_role("dialog", name=f"Edit {work.title}")
     expect(dialog).to_be_visible()
@@ -124,8 +130,8 @@ def test_a_commentary_reaches_the_page_as_text(ui, service, work_with_an_image):
     service.set_commentary(work.id, "<b>Bold</b> & <img src=x onerror=alert(1)>")
     open_work(ui, work)
 
-    expect(commentary_fact(ui)).to_have_text("<b>Bold</b> & <img src=x onerror=alert(1)>")
-    expect(commentary_fact(ui).locator("b, img")).to_have_count(0)
+    expect(commentary(ui)).to_have_text("<b>Bold</b> & <img src=x onerror=alert(1)>")
+    expect(commentary(ui).locator("b, img")).to_have_count(0)
 
 
 def test_a_two_line_commentary_keeps_its_break_and_shows_it(ui, service, work_with_an_image):
@@ -144,5 +150,5 @@ def test_a_two_line_commentary_keeps_its_break_and_shows_it(ui, service, work_wi
     assert service.get_artwork(work.id).artwork.commentary == (
         "Painted the winter he moved to the coast.\nBought by his sister in 1931."
     )
-    shown = commentary_fact(ui).evaluate("node => node.innerText")
+    shown = commentary(ui).evaluate("node => node.innerText")
     assert shown == "Painted the winter he moved to the coast.\nBought by his sister in 1931."

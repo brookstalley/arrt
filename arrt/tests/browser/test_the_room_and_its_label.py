@@ -12,7 +12,7 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
-from payloads import a_listing, an_artist
+from payloads import a_day, a_finds_answer, an_artist
 from pictures import a_pictured_work, serve_pictures
 from playwright.sync_api import expect
 
@@ -37,7 +37,7 @@ CONTRASTS = """(root) => {
 
 
 def today_on(ui, *mats) -> list[dict]:
-    """Today, whose newest works are these, the first of them in its own room."""
+    """Today, whose picture is on the first of these mats and whose others are on the rest."""
     hopper = an_artist(name="Edward Hopper", nationality="American", born=1882, died=1967)
     works = [
         a_pictured_work(
@@ -52,7 +52,9 @@ def today_on(ui, *mats) -> list[dict]:
         for at, mat in enumerate(mats)
     ]
     serve_pictures(ui, works)
-    ui.serve("**/api/works?sort=newest*", {**a_listing([]), "works": works, "total": len(works)})
+    lead, others = works[0], [{"work": work, "last_hung_at": None} for work in works[1:]]
+    ui.serve("**/api/today", a_day(lead={"work": lead, "why": {"kind": "chosen", "value": None}, "wall": None}, unseen=others))
+    ui.serve("**/api/today/finds", a_finds_answer(state="unavailable", reason="nothing_to_go_on"))
     ui.open("#today")
     ui.page.locator("#view .room").wait_for()
     return works
@@ -135,12 +137,3 @@ def test_a_museum_s_markup_is_text_on_a_label(ui):
     expect(ui.page.locator("#view .label-words")).to_contain_text("in the catalogue.", use_inner_text=True)
     expect(ui.page.locator("#view .wall-label img")).to_have_count(0)
     assert ui.page.evaluate("() => window.ran === undefined")
-
-
-def test_today_with_no_picture_at_all_says_so_and_offers_a_way_to_one(ui):
-    ui.serve("**/api/works?sort=newest*", a_listing([]))
-    ui.open("#today")
-
-    expect(ui.page.locator("#view .empty")).to_contain_text("There is no picture to show yet.", use_inner_text=True)
-    expect(ui.page.locator("#view .empty a[href='#topics']")).to_be_visible()
-    expect(ui.page.locator("header.masthead.in-room")).to_have_count(0)

@@ -62,7 +62,9 @@ def screens(records):
     met by the first paint (the heading, the placeholder) would read the page
     before the dates the records put there were drawn."""
     return [
-        ("#to_review", "#view tbody time[datetime]"),
+        # Shows no date of its own: when its Get ran is in *How it was found*, whose
+        # date `test_new_arrivals.py` reads.
+        ("#to_review", "#view .arrival .label-title"),
         ("#queue", "#view tbody time[datetime]"),
         ("#history", "#view .history-events li time[datetime]"),
         ("#wanted", "#view .wanted tbody tr:has-text('Lobster Telephone')"),

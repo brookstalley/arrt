@@ -270,6 +270,7 @@ async def test_an_unknown_tool_is_reported_with_the_names_that_do_exist(server_u
         "art_spend",
         "art_taste",
         "art_theme",
+        "art_wander",
         "art_watches",
     }
     # The hint must name something callable. This is the one error raised

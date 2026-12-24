@@ -33,6 +33,13 @@
  * `detail: true` gets its index address falling through to the product's home,
  * three files from the entry that caused it. `core/route.js` holds the grammar
  * and the reasoning.
+ *
+ * **`steps: "<param>"` is a listed page that goes from one thing to another**, and
+ * names the parameter saying which. Going to another is an arrival, as opening
+ * another work is: it starts at its top, and Back returns to the place and the link
+ * it was left by. Any other change of parameters repaints the page a person is on.
+ * It is not a `detail`, whose id would make the page contextual and take away its
+ * section's line of pages.
  */
 
 import { state } from "./state.js";
@@ -373,6 +380,20 @@ export function goWithParams(changes) {
  * a screen from repainting the one already there. */
 let shown = null;
 
+function showing() {
+  const { steps } = table[state.view];
+  return `${state.view}/${state.detailId || (steps && state.params[steps]) || ""}`;
+}
+
+/* Say in the address what a page has settled on showing, once it knows: where a
+ * page that starts somewhere began. The entry is rewritten, not added to, and
+ * nothing is repainted, so a reload and Back both return to what was seen. */
+export function settleOn(changes) {
+  state.params = { ...state.params, ...changes };
+  window.history.replaceState(window.history.state, "", formatRoute(state.view, state.detailId, state.params));
+  shown = showing();
+}
+
 /* The product's name, after the page's in every title, as the *arr apps write
  * theirs: the page is what a tab strip, a bookmark and a history list need to
  * tell apart, and every one of them used to read "Arrt". */
@@ -413,7 +434,7 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
   // Captured here, before the view starts, so it is the navigation that
   // commissioned this paint rather than whatever is current when it finishes.
   const generation = state.nav;
-  const here = `${state.view}/${state.detailId || ""}`;
+  const here = showing();
   const arrived = here !== shown;
   shown = here;
   if (arrived) document.title = titled(routeTitle(entry));
@@ -477,7 +498,9 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
       // marked it, and the reader came for that rather than the page's top.
       const asked = arrived && !restoring ? document.querySelector("#view [data-arrive]") : null;
       if (asked) {
-        asked.scrollIntoView({ block: "start" });
+        // `data-arrive="top"` is what a page is about, seen with the page at its top:
+        // it takes the focus, and scrolling to it would hide what is over it.
+        if (asked.dataset.arrive !== "top") asked.scrollIntoView({ block: "start" });
         asked.focus({ preventScroll: true });
         return;
       }
@@ -496,7 +519,7 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
     // leaves the focus where a freshly loaded page has it.
     done.then(() => {
       const asked = generation === state.nav ? document.querySelector("#view [data-arrive]") : null;
-      if (asked) asked.scrollIntoView({ block: "start" });
+      if (asked && asked.dataset.arrive !== "top") asked.scrollIntoView({ block: "start" });
     });
   }
   return done;

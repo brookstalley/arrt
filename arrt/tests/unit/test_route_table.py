@@ -38,6 +38,7 @@ RECORDED: tuple[tuple[str, str, str, str | None], ...] = (
     ("GET", "/api/registry/search", "search_registry", "RegistrySearchOut"),
     ("GET", "/api/registry/artists/{qid}/similar", "get_similar_artists", "SimilarArtistsOut"),
     ("GET", "/api/registry/works/{qid}", "get_registry_work", "RegistryWorkPageOut"),
+    ("GET", "/api/registry/works/{qid}/mat", "get_registry_work_mat", "RegistryWorkMatOut"),
     ("GET", "/api/registry/works/{qid}/look", "get_registry_work_look", "LookOut"),
     ("GET", "/api/registry/works/{qid}/look/pictures/{key}", "get_registry_work_look_picture", None),
     ("GET", "/api/topics", "list_topics", "TopicsOut"),

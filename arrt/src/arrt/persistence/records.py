@@ -13,8 +13,8 @@ would make the row a claim about one configuration that goes silently wrong the
 day the minimum changes.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -415,11 +415,16 @@ class FactLookup:
     #: The artwork's id or the artist's. Both are minted ids, so neither can be the other's.
     subject_id: str
     looked_at: datetime
-    #: The Wikidata item the registry last answered about, and the address of the
-    #: source whose museum record was last read; a different one is a new question.
+    #: The Wikidata item the registry last answered about, and the addresses of the
+    #: sources whose museum's record was read; another one is a new question.
     wikidata_qid: str | None = None
-    source_url: str | None = None
+    sources: frozenset[str] = frozenset()
     had: frozenset[str] = frozenset()
+    #: What was learned through the item, by field, as it was written: Wikidata's
+    #: facts, and the words of an article or a museum's page the item records. A
+    #: field that still reads the same is the item's word and nobody else's, so it
+    #: goes when a person says the item was the wrong one.
+    from_item: Mapping[str, str | int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

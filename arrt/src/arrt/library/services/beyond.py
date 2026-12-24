@@ -6,6 +6,10 @@ are what the Artist and Topic pages ask and keep for a week, so a picture whose
 artist's page was opened is answered at once, and one nobody asked about waits
 for at most `ANSWER_WITHIN_SECONDS` and shows what arrived.
 
+**A picture leads to pictures, and a sculpture to sculpture** (`offers.py` § the
+module). What a held work is comes from its own label and topics, so it costs no
+question.
+
 **A slow part never costs the rest.** `complete` is false when something was
 still being asked or could not be: the answer is what there was, and asking
 again a little later has the remainder.
@@ -18,8 +22,10 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Final
 
+from arrt.library.forms import WorkForm, form_held
 from arrt.library.reasons import Reason, ReasonKind
 from arrt.library.registry import ItemId, Registry, RegistryText, RegistryTopicRef, RegistryUnavailable, TopicKind
+from arrt.library.repeats import work_name
 from arrt.library.services.artists import REGISTRY_KEPT_FOR, ArtistService, RegistryState
 from arrt.library.services.asking import Asker
 from arrt.library.services.offers import (
@@ -34,13 +40,15 @@ from arrt.library.services.offers import (
     dealt,
     gathered,
     in_topic,
+    one_of_each,
+    worth_offering,
 )
 from arrt.library.services.registry_works import RegistryWorkService, RegistryWorkState
 from arrt.library.services.remembered import REMEMBERED, checked_qid
 from arrt.library.services.topics import FACET_KINDS, TopicService, TopicState
 from arrt.persistence.catalogue import CatalogueStore
 from arrt.persistence.kept import JsonCodec, Kept, KeptAnswers
-from arrt.persistence.records import ArtworkStatus
+from arrt.persistence.records import ArtworkStatus, VocabularyKind
 from arrt.services.errors import NotFound
 
 log = logging.getLogger(__name__)
@@ -57,6 +65,9 @@ _WAITING: Final[int] = 12
 #: How many works are offered, and how many by one artist.
 OFFERED: Final[int] = 12
 _EACH_ARTIST: Final[int] = 4
+
+#: Fewer than this is a thin answer, and works of the other form fill it up to here.
+_ENOUGH: Final[int] = 6
 
 #: How many movements and subjects are followed out of one work, the rarest in
 #: the library first: "portrait" leads everywhere, and "pear" leads somewhere.
@@ -84,6 +95,10 @@ class _LeadsOut:
     itself: str | None
     artist_qid: str | None
     topics: Sequence[RegistryTopicRef]
+    #: What it goes by (`repeats.work_name`), so that another cast of it is not where it leads.
+    name: str | None = None
+    #: The form of work it leads to first: its own, or a picture where nothing says.
+    wanted: WorkForm = WorkForm.PICTURE
 
 
 class BeyondService:
@@ -134,6 +149,13 @@ class BeyondService:
                 itself=work.wikidata_qid,
                 artist_qid=None if artist is None else artist.wikidata_qid,
                 topics=topics,
+                name=work_name(work.title, None if artist is None else artist.name),
+                wanted=_led_to(
+                    form_held(
+                        work.medium,
+                        [facet.value_qid for facet in facets if facet.kind is VocabularyKind.MEDIUM and facet.value_qid],
+                    )
+                ),
             ),
             until=time.monotonic() + self._within,
         )
@@ -164,7 +186,14 @@ class BeyondService:
             answer = registry.topics_of([qid], [] if artist_qid is None else [artist_qid])
             topics = (*answer.works.get(ItemId(qid), ()), *(answer.artists.get(artist_qid, ()) if artist_qid else ()))
             self._work_topics.put(qid, topics)
-        return _LeadsOut(seed=qid, itself=qid, artist_qid=artist_qid, topics=topics)
+        return _LeadsOut(
+            seed=qid,
+            itself=qid,
+            artist_qid=artist_qid,
+            topics=topics,
+            name=None if view.known is None else work_name(view.known.title, makers[0].name if makers else None),
+            wanted=_led_to(WorkForm.UNSAID if view.known is None else view.known.form),
+        )
 
     def _beyond(self, leads: _LeadsOut, *, until: float) -> BeyondView:
         if self._registry is None:
@@ -179,11 +208,24 @@ class BeyondService:
         answers = self._asker.ask(questions, until=until)
         if not answers.found:
             return BeyondView(state=OffersState.UNAVAILABLE, reason=NoOffers.REGISTRY_UNAVAILABLE, complete=False)
-        lists = [dealt(answers.found[key], seed=leads.seed) for key in questions if key in answers.found]
-        works = [work for work in gathered(lists, each_artist=_EACH_ARTIST) if work.qid != leads.itself]
+        wanted = leads.wanted
+        lists = [
+            # One entry for a work before the deal, so the likeliest is dealt and not whichever cast came up.
+            dealt(one_of_each(answers.found[key], wanted=wanted), seed=leads.seed, wanted=wanted)
+            for key in questions
+            if key in answers.found
+        ]
+        works = [
+            work
+            for work in gathered(lists, each_artist=_EACH_ARTIST, wanted=wanted)
+            if work.qid != leads.itself and (leads.name is None or work_name(work.title, work.artist) != leads.name)
+        ]
         offers = Standing(self._store, self._undertakings).placed(works)
-        # What was turned down stays reachable, and stands last.
-        ordered = sorted(offers, key=lambda offer: offer.state is OfferState.DECLINED)
+        # What was turned down stays reachable, and stands last: it fills no thin answer.
+        declined = [offer for offer in offers if offer.state is OfferState.DECLINED]
+        open_to = {offer.work.qid: offer for offer in offers if offer.state is not OfferState.DECLINED}
+        chosen = worth_offering([offer.work for offer in open_to.values()], enough=_ENOUGH, wanted=wanted)
+        ordered = [*(open_to[work.qid] for work in chosen), *declined]
         return BeyondView(state=OffersState.READY, offers=ordered[:OFFERED], complete=answers.complete)
 
     def _followed(self, topics: Sequence[RegistryTopicRef]) -> list[RegistryTopicRef]:
@@ -207,3 +249,8 @@ class BeyondService:
             raise RegistryUnavailable(view.note)
         kind = ReasonKind.MOVEMENT if topic.kind is TopicKind.MOVEMENT else ReasonKind.SUBJECT
         return in_topic(view, Reason(kind, topic.label))
+
+
+def _led_to(form: WorkForm) -> WorkForm:
+    """The form of work to lead to from one of this form: a wall hangs pictures, so anything but a known object leads to them."""
+    return WorkForm.OBJECT if form is WorkForm.OBJECT else WorkForm.PICTURE

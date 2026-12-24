@@ -17,6 +17,11 @@
  * does. The buttons fade while a mouse rests, so the picture is left alone, and
  * never for a keyboard, a finger, or somebody who has asked for less motion.
  *
+ * **A run may open and close with a card** (`opening`, `closing`), as a show does: a
+ * page of the caller's own in the picture's place, on a room of its own. One with
+ * either has ends, so it stops at them where a plain run goes round, and a slideshow
+ * comes to rest on the closing card.
+ *
  * Every listener and timer belongs to one `AbortController` and ends with it, on
  * closing and on any navigation. */
 
@@ -55,15 +60,24 @@ const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 /* `works` in the order to go through them, `index` the one to open on, `title` what
  * they are together (a theme's name), `trigger` what the focus goes back to: the
- * control pressed, unless a caller knows better. */
-export function look(works, index = 0, { title = null, trigger = document.activeElement } = {}) {
+ * control pressed, unless a caller knows better.
+ *
+ * `opening` and `closing` are cards before the first work and after the last, each
+ * `{ mat, name, draw }`: the room it stands in, what it is announced as, and
+ * `draw({ next, close })`, which answers its node and is asked again each time it is
+ * shown. A viewer with an opening card opens on it, unless `index` names a work. */
+export function look(works, index = null, { title = null, trigger = document.activeElement, opening = null, closing = null } = {}) {
   if (!works.length) return null;
   if (open) open.close();
 
   const ended = new AbortController();
   const { signal } = ended;
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let at = clamp(index, 0, works.length - 1);
+  // Where a run with cards begins and ends, a card counted one place outside the works.
+  const ends = Boolean(opening || closing);
+  const first = opening ? -1 : 0;
+  const last = closing ? works.length : works.length - 1;
+  let at = clamp(index ?? first, first, last);
   let navigated = false;
 
   // The picture showing: its element, its size on the screen at rest, how many
@@ -82,23 +96,26 @@ export function look(works, index = 0, { title = null, trigger = document.active
     node.addEventListener("click", act, { signal });
     return node;
   };
-  const several = works.length > 1;
+  const several = works.length > 1 || ends;
   const count = el("span", { class: "looking-count" });
   const words = el("div", { class: "looking-label", "aria-live": "polite" });
   const closer = button("+", "Closer", () => step(STEP));
   const further = button("−", "Further away", () => step(1 / STEP));
   const whole = button("Whole", "Whole picture", () => rest());
   const labelled = button("Label", "Label", () => setLabelled(words.hidden));
+  labelled.classList.add("looking-into");
   const alone = button("Slideshow", "Slideshow", () => setAlone(!running()));
   const wide = button("Full screen", "Full screen", () => fullScreen());
+  const back = button("←", "Previous", () => turn(-1));
+  const forward = button("→", "Next", () => turn(1));
   const close = button("Close", "Close", () => dialog.close());
   close.classList.add("looking-close");
   const stage = el("div", { class: "looking-stage" });
   const bar = el("div", { class: "looking-bar" }, [
     words,
     el("div", { class: "looking-acts" }, [
-      several ? el("div", { class: "looking-group" }, [button("←", "Previous", () => turn(-1)), count, button("→", "Next", () => turn(1))]) : null,
-      el("div", { class: "looking-group" }, [further, whole, closer]),
+      several ? el("div", { class: "looking-group" }, [back, count, forward]) : null,
+      el("div", { class: "looking-group looking-into" }, [further, whole, closer]),
       el("div", { class: "looking-group" }, [labelled, several ? alone : null, document.fullscreenEnabled ? wide : null]),
       close,
     ]),
@@ -197,15 +214,54 @@ export function look(works, index = 0, { title = null, trigger = document.active
   // -- the pictures ----------------------------------------------------------------
 
   function show(next) {
-    at = (next + works.length) % works.length;
-    const work = works[at];
-    setRoom(dialog, work.mat);
-    count.textContent = `${at + 1} of ${works.length}`;
-    fill(words, label(work, { kicker: title, sentences: 0, links: false }));
+    at = ends ? clamp(next, first, last) : (next + works.length) % works.length;
+    if (ends) {
+      able([back], at > first);
+      able([forward], at < last);
+    }
+    const card = at < 0 ? opening : at === works.length ? closing : null;
+    // What has the focus may be about to go, and with it every key: a card's own
+    // control, or one for a picture as a card comes.
+    const held = document.activeElement;
+    const leaving = stage.contains(held) || Boolean(card && held.closest(".looking-into"));
     if (full) full.src = "";
     full = null;
     size = null;
     place.zoom = 1;
+    dialog.toggleAttribute("data-card", Boolean(card));
+    if (card) showCard(card);
+    else showWork(works[at]);
+    if (leaving) forward.focus();
+  }
+
+  /* A card in the picture's place. It is not one of the works, so it has no number, no
+   * label and nothing to go into, and the controls for those are put away. */
+  function showCard(card) {
+    setRoom(dialog, card.mat);
+    count.textContent = "";
+    fill(words, el("p", { class: "visually-hidden", text: card.name }));
+    image = null;
+    pixels = null;
+    copies = null;
+    dialog.removeAttribute("data-close");
+    fill(stage, el("div", { class: "looking-card" }, [card.draw({ next: () => turn(1), close: () => dialog.close() })]));
+    able([alone], card !== closing);
+    if (card === closing) setAlone(false);
+    else ahead(0);
+    again();
+  }
+
+  /* Ask for a work's picture before it is turned to, so it does not open on an empty room. */
+  function ahead(index) {
+    const next = copiesOf(works[index]);
+    if (next) new Image().src = next.large;
+  }
+
+  function showWork(work) {
+    setRoom(dialog, work.mat);
+    count.textContent = `${at + 1} of ${works.length}`;
+    fill(words, label(work, { kicker: title, sentences: 0, links: false }));
+    able([alone], true);
     copies = copiesOf(work);
     if (!copies) return absent(noPicture(work.image && work.image.note));
     pixels = copies.pixels;
@@ -222,9 +278,7 @@ export function look(works, index = 0, { title = null, trigger = document.active
     drawn.src = copies.large;
     fill(stage, drawn);
     fit();
-    // The next one along, so turning to it does not show an empty room.
-    const after = several && copiesOf(works[(at + 1) % works.length]);
-    if (after) new Image().src = after.large;
+    if (works.length > 1 && !(ends && at === works.length - 1)) ahead((at + 1) % works.length);
     return again();
   }
 
@@ -269,7 +323,8 @@ export function look(works, index = 0, { title = null, trigger = document.active
   }
 
   function turn(by) {
-    if (several) show(at + by);
+    if (!several || (ends && clamp(at + by, first, last) !== at + by)) return;
+    show(at + by);
   }
 
   // -- by itself, the label, the full screen -------------------------------------------
@@ -289,6 +344,7 @@ export function look(works, index = 0, { title = null, trigger = document.active
   }
 
   function setAlone(on) {
+    if (on && closing && at === last) return;
     alone.setAttribute("aria-pressed", on ? "true" : "false");
     // Not read out every few seconds: the changes are the machine's, not theirs.
     words.setAttribute("aria-live", on ? "off" : "polite");
@@ -296,6 +352,7 @@ export function look(works, index = 0, { title = null, trigger = document.active
   }
 
   function setLabelled(on) {
+    if (dialog.hasAttribute("data-card")) return;
     words.hidden = !on;
     labelled.setAttribute("aria-pressed", on ? "true" : "false");
     fit();
@@ -342,7 +399,8 @@ export function look(works, index = 0, { title = null, trigger = document.active
   stage.addEventListener(
     "pointerdown",
     (event) => {
-      if (event.button !== 0) return;
+      // A card's own controls are pressed, not taken for a swipe.
+      if (event.button !== 0 || event.target.closest("a, button")) return;
       // Kept when the pointer leaves the window mid-drag. A press a script made has
       // no pointer to keep, which is not a reason to lose the press.
       try {
@@ -394,6 +452,8 @@ export function look(works, index = 0, { title = null, trigger = document.active
   stage.addEventListener(
     "wheel",
     (event) => {
+      // A long card scrolls.
+      if (dialog.hasAttribute("data-card")) return;
       event.preventDefault();
       const point = pointOf(event);
       // A wheel that counts in lines counts in sixteens; a pinch on a trackpad
@@ -438,7 +498,11 @@ export function look(works, index = 0, { title = null, trigger = document.active
 
   // -- opening and closing ------------------------------------------------------------------------
 
-  const watched = new ResizeObserver(() => fit());
+  const watched = new ResizeObserver(() => {
+    // What a card keeps clear of.
+    stage.style.setProperty("--foot", `${bar.offsetHeight}px`);
+    fit();
+  });
   // Any address the browser goes to, by a link, Back or the bar, is a page this is
   // not over.
   window.addEventListener(
@@ -471,6 +535,7 @@ export function look(works, index = 0, { title = null, trigger = document.active
   watched.observe(stage);
   watched.observe(bar);
   show(at);
-  close.focus();
+  // An opening card is read from its first words, however long it is.
+  (stage.querySelector("a, button") || close).focus({ preventScroll: true });
   return dialog;
 }

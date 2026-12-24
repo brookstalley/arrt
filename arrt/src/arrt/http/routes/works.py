@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from arrt.http.models import (
     ArchivedWorksOut,
@@ -16,6 +16,7 @@ from arrt.http.models import (
     MatCandidatesOut,
     MatColorOut,
     MatPresetOut,
+    NoteChangedOut,
     OriginalOut,
     RelatedOut,
     RelatedWorkOut,
@@ -40,7 +41,7 @@ from arrt.http.models import (
 from arrt.http.routes.common import API_PREFIX, THUMBNAIL_CACHE_CONTROL, selected_ids, services_of
 from arrt.http.routes.shapes import acquisition_out, beyond_out, instant_out, placement_out, reason_out, work_out
 from arrt.library.acquisition.preparation import MatCandidatesEstimate, MatRequest, OfferedMats
-from arrt.library.services.catalogue import FacetGroup, RenditionView
+from arrt.library.services.catalogue import FacetGroup, NoteAsRead, NoteChanged, RenditionView
 from arrt.library.services.survey import WorkDossier
 from arrt.persistence.records import HistoryEvent, MatColor, Original, Source, TextCredit, WorkFacet
 from arrt.programming.display import ThemeCount
@@ -503,11 +504,23 @@ def _mat_color(mat: MatColor) -> MatColorOut:
     )
 
 
-@router.put("/works/{artwork_id}/note")
-def set_work_note(request: Request, artwork_id: str, body: SetNote) -> WorkDetailOut:
-    """Write or clear the person's private note on a work."""
+@router.put("/works/{artwork_id}/note", response_model=WorkDetailOut, responses={409: {"model": NoteChangedOut}})
+def set_work_note(request: Request, artwork_id: str, body: SetNote) -> WorkDetailOut | JSONResponse:
+    """Write or clear the person's private note on a work; a 409 with the note there now, where it is not the one replaced."""
     services = services_of(request)
-    services.catalogue.set_note(artwork_id, body.note)
+    replacing = NoteAsRead(updated_at=body.replaces) if "replaces" in body.model_fields_set else None
+    try:
+        services.catalogue.set_note(artwork_id, body.note, replacing=replacing)
+    except NoteChanged as changed:
+        now = changed.current
+        return JSONResponse(
+            status_code=409,
+            content=NoteChangedOut(
+                error=str(changed),
+                note=None if now is None else now.text,
+                note_updated_at=None if now is None else now.updated_at.isoformat(),
+            ).model_dump(),
+        )
     return _work_detail(services, artwork_id)
 
 

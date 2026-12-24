@@ -9,6 +9,8 @@ rules are the same whoever answered:
   knows something the record does not, and the first source asked outranks the
   next;
 - **a fact someone took out stays out** (`FactLookup.had`);
+- **a fact learned through an item goes with the item** (`FactLookup.from_item`)
+  when a person says it was the wrong one, unless someone has changed it since;
 - **a description needs its credit**, or it is nobody's words under nobody's
   licence, and is not used;
 - **an artist's facts are taken together or not at all where they disagree** with
@@ -17,7 +19,7 @@ rules are the same whoever answered:
 """
 
 from dataclasses import replace
-from typing import Final
+from typing import Any, Final
 
 from arrt.counting import listed
 from arrt.library.registry import RegistryWorkFacts
@@ -41,6 +43,15 @@ def open_facts(subject: Artwork | Artist, lookup: FactLookup | None) -> frozense
     """The facts a source may still fill: empty, and not known to have been emptied by someone."""
     names = WORK_FACTS if isinstance(subject, Artwork) else ARTIST_FACTS
     return frozenset(names) - held_facts(subject) - (frozenset() if lookup is None else lookup.had)
+
+
+def without_the_items_facts[T: (Artwork, Artist)](subject: T, lookup: FactLookup) -> tuple[T, FactLookup]:
+    """`subject` without what its item told and nobody has changed, and `lookup` with those facts open to be filled again."""
+    gone = frozenset(name for name, said in lookup.from_item.items() if getattr(subject, name) == said)
+    emptied: dict[str, Any] = dict.fromkeys(gone)
+    if "description" in gone:
+        emptied["description_credit"] = None
+    return replace(subject, **emptied), replace(lookup, wikidata_qid=None, had=lookup.had - gone, from_item={})
 
 
 def work_with(artwork: Artwork, facts: RecordFacts, *, fillable: frozenset[str]) -> Artwork:

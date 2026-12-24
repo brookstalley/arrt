@@ -11,7 +11,7 @@ from dataclasses import replace
 
 import httpx
 import pytest
-from fakes import FakeEncyclopedia, FakeFinder, FakeRegistry, a_roster, an_image
+from fakes import FakeCommons, FakeEncyclopedia, FakeFinder, FakeRegistry, a_roster, an_image
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -85,7 +85,14 @@ def museum() -> FakeFinder:
 
 
 @pytest.fixture
-def bind(store, discovery_store, wall_settings, thumbnail_settings, settings, engine, registry, museum, shared_clock, shared_ids):
+def finders(museum) -> list[FakeFinder]:
+    return [museum]
+
+
+@pytest.fixture
+def bind(
+    store, discovery_store, wall_settings, thumbnail_settings, settings, engine, registry, finders, shared_clock, shared_ids
+):
     """The server over this test's catalogue; built again, it is the process after a restart."""
 
     def _bind() -> Services:
@@ -97,7 +104,7 @@ def bind(store, discovery_store, wall_settings, thumbnail_settings, settings, en
             quality_profile=settings.quality_profile,
             engine=engine,
             discovery_settings=settings.discovery_settings,
-            sources=a_roster(museum),
+            sources=a_roster(*finders),
             registry=registry,
             encyclopedia=FakeEncyclopedia(
                 {
@@ -188,6 +195,55 @@ def test_what_its_museum_leaves_out_is_filled_with_no_second_act(http, services,
         },
     }
     assert len(museum.asked) == searched
+
+
+def test_a_corrected_item_changes_the_label_and_not_what_a_person_wrote_on_it(http, services, store, registry):
+    """The right item on the wrong work's page: the answer has the old facts off it already, and the job puts the new ones on."""
+    registry.facts_of_works[BIRDS] = RegistryWorkFacts(year=1957)
+    artwork_id = kept(http, SCIENCE)
+    services.topic_sweep.run()
+    services.fact_sweep.run()
+    store.update_artwork(replace(store.get_artwork(artwork_id), medium="Oil on masonite"))
+
+    answer = http.post(f"/api/works/{artwork_id}/wikidata", json={"qid": BIRDS}).raise_for_status().json()
+
+    facts = {name: answer["work"][name] for name in ("date_created", "medium", "dimensions", "description")}
+    assert facts == {"date_created": None, "medium": "Oil on masonite", "dimensions": None, "description": None}
+    assert services.fact_sweep._wake.is_set()
+    services.fact_sweep.run()
+    assert label(http, artwork_id)["date_created"] == "1957"
+
+
+class TestTheBestScanWasOnCommons:
+    @pytest.fixture
+    def finders(self, museum) -> list[FakeFinder]:
+        """The museum has a scan too small to choose over Commons', and the words about the work."""
+        whole, _ = museum.holdings["Creation of the Birds"]
+        museum.holdings["Creation of the Birds"] = (replace(whole, url=CREDIT.url, estimated_width=1200, estimated_height=1500),)
+        ours = an_image("Creation of the Birds", artist="Remedios Varo", provider="commons", url=self.SCAN)
+        return [museum, FakeCommons(holdings={"Creation of the Birds": (ours,)})]
+
+    SCAN = "https://commons.wikimedia.org/wiki/File:Birds.jpg"
+
+    def test_the_museums_own_words_come_with_the_jobs_an_acceptance_wakes(self, http, services, store, registry):
+        registry.pages[BIRDS] = [CREDIT.url]
+
+        artwork_id = kept(http, BIRDS)
+        services.topic_sweep.run()
+        services.fact_sweep.run()
+
+        (primary,) = [source for source in store.list_sources(artwork_id) if source.is_primary]
+        assert primary.url == self.SCAN
+        assert label(http, artwork_id) == {
+            "date_created": "1957",
+            "medium": "Oil on canvas",
+            "dimensions": "49 × 60 cm",
+            "description": "An <i>owl</i> &amp; a sky.",
+            "nationality": "Spanish",
+            "born": 1908,
+            "died": 1963,
+            "credit": {"source": "The Museum", "url": "https://museum.example/birds", "licence": "CC0"},
+        }
 
 
 def test_a_label_waits_out_a_restart_between_the_get_and_the_accept(http, services, bind):

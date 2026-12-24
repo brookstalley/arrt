@@ -44,7 +44,9 @@ from urllib.parse import quote, unquote, urlsplit
 import httpx
 
 from arrt import clock as ambient
+from arrt.library.forms import PICTURE_CLASSES, TELLING, WorkForm, form_of
 from arrt.library.registry import (
+    PICTURES_WANTED,
     QID,
     RASTER_TYPES,
     CommonsFile,
@@ -382,26 +384,12 @@ class WikidataRegistry:
               OPTIONAL {{ ?item wdt:P570 ?died }}
               SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABELS}". }}
             }} GROUP BY ?itemLabel""")
-        listed = self._select(f"""SELECT ?work ?workLabel ?links {_INCEPTIONS} (SAMPLE(?image) AS ?img) {_LIVES} WHERE {{
-              ?work wdt:P170 wd:{item} ; wikibase:sitelinks ?links .
-              OPTIONAL {{ ?work wdt:P571 ?inception }}
-              OPTIONAL {{ ?work wdt:P18 ?image }}
-              {_makers_lived("?work")}
-              SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABELS}". }}
-            }} GROUP BY ?work ?workLabel ?links ORDER BY DESC(?links) ?workLabel LIMIT {int(works)}""")
+        by_them = f"?work wdt:P170 wd:{item} ."
+        listed = self._with_pictures(self._listed(by_them, limit=works), f"{by_them} {_PICTURE}", asked=works)
         listed_qids = {_qid(row, "work") for row in listed}
         wanted = sorted({_require_qid(extra) for extra in include} - listed_qids)
         if wanted:
-            listed = listed + self._select(
-                f"""SELECT ?work ?workLabel ?links {_INCEPTIONS} (SAMPLE(?image) AS ?img) {_LIVES} WHERE {{
-                  VALUES ?work {{ {" ".join(f"wd:{extra}" for extra in wanted)} }}
-                  ?work wikibase:sitelinks ?links .
-                  OPTIONAL {{ ?work wdt:P571 ?inception }}
-                  OPTIONAL {{ ?work wdt:P18 ?image }}
-                  {_makers_lived("?work")}
-                  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABELS}". }}
-                }} GROUP BY ?work ?workLabel ?links ORDER BY DESC(?links) ?workLabel"""
-            )
+            listed += self._listed(f"VALUES ?work {{ {' '.join(f'wd:{extra}' for extra in wanted)} }}", limit=len(wanted))
         total = self._select(f"SELECT (COUNT(DISTINCT ?work) AS ?n) WHERE {{ ?work wdt:P170 wd:{item} . }}")
         held_by = self._select(f"""SELECT ?collection ?collectionLabel (COUNT(DISTINCT ?work) AS ?n) WHERE {{
               ?work wdt:P170 wd:{item} ; wdt:P195 ?collection .
@@ -429,6 +417,7 @@ class WikidataRegistry:
                     sitelinks=_integer(row, "links") or 0,
                     year=_earliest(_row_years(_qid(row, "work"), row)),
                     image=_commons_file(row.get("img", {}).get("value")),
+                    form=_form(row),
                 )
                 for row in listed
             ),
@@ -446,13 +435,14 @@ class WikidataRegistry:
         # One query whose rows are every combination of the work's creators,
         # media, collections and inventory numbers: a single work has few of each,
         # and one round trip beats four. Read back into sets below.
-        # Its makers' lives are one row joined to every combination, so they
-        # multiply none of them.
+        # Its makers' lives and what it is are one row each, joined to every
+        # combination, so they multiply none of them.
         rows = self._select(f"""SELECT ?workLabel ?links ?year ?img ?creator ?creatorLabel ?mediumLabel
-                   ?collection ?collectionLabel ?inventory ?inventoryAt ?height ?width ?bornYear ?diedYear WHERE {{
+                   ?collection ?collectionLabel ?inventory ?inventoryAt ?height ?width ?bornYear ?diedYear ?said WHERE {{
               VALUES ?work {{ wd:{item} }}
               ?work wikibase:sitelinks ?links .
               OPTIONAL {{ SELECT {_LIVES} WHERE {{ {_makers_lived(f"wd:{item}")} }} }}
+              OPTIONAL {{ SELECT {_SAID} WHERE {{ {_told(f"wd:{item}")} }} }}
               OPTIONAL {{ ?work wdt:P571 ?inception . BIND(YEAR(?inception) AS ?year) }}
               OPTIONAL {{ ?work wdt:P18 ?img }}
               OPTIONAL {{ ?work wdt:P170 ?creator }}
@@ -505,6 +495,7 @@ class WikidataRegistry:
             ),
             height_cm=_centimetres(rows, "height"),
             width_cm=_centimetres(rows, "width"),
+            form=_form(first),
         )
 
     def image_size(self, image: CommonsFile) -> RegistryImageSize | None:
@@ -643,27 +634,18 @@ class WikidataRegistry:
         # query that takes seconds, and then their makers, asked by VALUES over
         # just those works. Nothing here is asked twice to make a first answer
         # sooner: the ranking is one scan and sort over the whole topic, and a
-        # part of it (a decade, an OFFSET, one class of work) rescans it.
+        # part of it (a decade, an OFFSET, one class of work) rescans it. The
+        # pictures that bring a short list up are asked for before the first
+        # answer, though they rescan it: the page opens on a picture from that
+        # answer, and without them it may hold none but a statue's.
         where = _works_in(topic)
         if where is None:
             yield RegistryTopicWorksStage(works=(), complete=True)
             return
-        # The most renowned works are chosen first and named after: the label
-        # service and the optional facts, run over every work in a century, are
-        # what would make this slow. One row per work, however many made it.
-        rows = self._select(
-            f"""SELECT ?work ?workLabel ?links {_INCEPTIONS} (SAMPLE(?image) AS ?img) {_LIVES} WHERE {{
-              {{ SELECT DISTINCT ?work ?links WHERE {{
-                  {where}
-                  ?work wikibase:sitelinks ?links .
-                }} ORDER BY DESC(?links) STR(?work) LIMIT {int(limit)} }}
-              OPTIONAL {{ ?work wdt:P571 ?inception }}
-              OPTIONAL {{ ?work wdt:P18 ?image }}
-              {_makers_lived("?work")}
-              SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABELS}" . ?work rdfs:label ?workLabel . }}
-            }} GROUP BY ?work ?workLabel ?links ORDER BY DESC(?links) ?workLabel""",
-            timeout=SECTION_TIMEOUT_SECONDS,
-        )
+        rows = self._listed(where, limit=limit, timeout=SECTION_TIMEOUT_SECONDS)
+        pictures = _works_in(topic, artwork=_PICTURE) if topic.kind in _BROUGHT_UP else None
+        if pictures is not None:
+            rows = self._with_pictures(rows, pictures, asked=limit, timeout=SECTION_TIMEOUT_SECONDS)
         ranked = [(_qid(row, "work"), row) for row in rows]
         believed = {work: _row_years(work, row) for work, row in ranked}
         works = [
@@ -946,6 +928,53 @@ class WikidataRegistry:
     def close(self) -> None:
         self._http.close()
 
+    def _listed(self, where: str, *, limit: int, timeout: float | None = None) -> list[Mapping[str, Any]]:
+        """The `limit` most renowned works `where` binds as `?work`, one row each, with what a list shows of one.
+
+        They are chosen first and described after: the label service and the
+        optional facts, run over every work in a century, are what would make
+        this slow. One row per work, however many made it.
+        """
+        return self._select(
+            f"""SELECT ?work ?workLabel ?links {_INCEPTIONS} (SAMPLE(?image) AS ?img) (SAMPLE(?by) AS ?maker) {_LIVES} {_SAID}
+            WHERE {{
+              {{ SELECT DISTINCT ?work ?links WHERE {{
+                  {where}
+                  ?work wikibase:sitelinks ?links .
+                }} ORDER BY DESC(?links) STR(?work) LIMIT {int(limit)} }}
+              OPTIONAL {{ ?work wdt:P571 ?inception }}
+              OPTIONAL {{ ?work wdt:P18 ?image }}
+              OPTIONAL {{ ?work wdt:P170 ?by }}
+              OPTIONAL {{ {_told("?work")} }}
+              {_makers_lived("?work")}
+              SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{_LABELS}" . ?work rdfs:label ?workLabel . }}
+            }} GROUP BY ?work ?workLabel ?links ORDER BY DESC(?links) ?workLabel""",
+            timeout=timeout,
+        )
+
+    def _with_pictures(
+        self, rows: list[Mapping[str, Any]], pictures: str, *, asked: int, timeout: float | None = None
+    ) -> list[Mapping[str, Any]]:
+        """`rows`, then the most renowned of what `pictures` binds, where `rows` has fewer than `PICTURES_WANTED` to show.
+
+        One more question, asked only of a list that is short of them and was cut
+        off at the `asked`: one that holds everything there is has nothing to add.
+        No maker has more than `_EACH_MAKER` while another has any, because
+        renown says nothing this far down, where most works are in no Wikipedia.
+        """
+        seen = {row["work"]["value"] for row in rows if "work" in row}
+        short = PICTURES_WANTED - sum(1 for row in rows if _form(row) is WorkForm.PICTURE and "img" in row)
+        if short <= 0 or len(rows) < asked:
+            return rows
+        found = [row for row in self._listed(pictures, limit=_PICTURES_READ, timeout=timeout) if row["work"]["value"] not in seen]
+        by_maker: dict[str, int] = {}
+        turns: list[tuple[int, int]] = []
+        for place, row in enumerate(found):
+            maker = row.get("maker", row["work"])["value"]
+            turns.append((by_maker.get(maker, 0) // _EACH_MAKER, place))
+            by_maker[maker] = by_maker.get(maker, 0) + 1
+        return rows + [found[place] for place in sorted(place for _, place in sorted(turns)[:short])]
+
     def _with_images(self, people: Sequence[tuple[ItemId, Mapping[str, Any]]], label: str) -> list[RegistrySimilar]:
         """People listed, each with a count of their works that have a free image: one more question, or none for nobody."""
         if not people:
@@ -1054,6 +1083,37 @@ def _is_work(row: Mapping[str, Any]) -> bool:
 #: Binds `?work` to a work of visual art: an instance of one of the ten classes.
 _ARTWORK: Final[str] = f"?work wdt:P31 ?class . VALUES ?class {{ {' '.join(f'wd:{qid}' for qid in _ARTWORK_CLASSES)} }}"
 
+#: Binds `?work` to a picture made to hang that has an image.
+_PICTURE: Final[str] = (
+    f"?work wdt:P18 ?pictured ; wdt:P31 ?class . VALUES ?class {{ {' '.join(f'wd:{qid}' for qid in PICTURE_CLASSES)} }}"
+)
+
+#: The kinds of topic whose list is brought up to `PICTURES_WANTED`. A medium's
+#: works are all of one kind already. A period's ranking takes 7 to 26 seconds,
+#: and a second scan of it would double that.
+_BROUGHT_UP: Final[frozenset[TopicKind]] = frozenset({TopicKind.MOVEMENT, TopicKind.SUBJECT})
+
+#: How many pictures are read to choose the ones a list is brought up with, and
+#: how many one maker may have of them while there are others.
+_PICTURES_READ: Final[int] = 100
+_EACH_MAKER: Final[int] = 4
+
+#: What a work is an instance of, with everything above it, and what it is made
+#: of, as far as either tells its form (`library/forms.py`): joined in one value.
+#: Asked for by name from the item upwards, as a topic's kind is.
+_SAID: Final[str] = "(GROUP_CONCAT(DISTINCT STR(?told)) AS ?said)"
+
+
+def _told(work: str) -> str:
+    """Binds `?told` to each telling thing `work` is or is made of, for `_SAID` to join."""
+    telling = ", ".join(f"wd:{qid}" for qid in sorted(TELLING))
+    return f"{{ {work} wdt:P31/wdt:P279* ?told }} UNION {{ {work} wdt:P186 ?told }} FILTER(?told IN ({telling}))"
+
+
+def _form(row: Mapping[str, Any]) -> WorkForm:
+    """What a row's work is, from the items `_SAID` joined."""
+    return form_of(frozenset(said.rsplit("/", 1)[-1] for said in row.get("said", {}).get("value", "").split()))
+
 
 def _topic_work(
     work: ItemId,
@@ -1072,16 +1132,20 @@ def _topic_work(
         image=_commons_file(row.get("img", {}).get("value")),
         creators=creators,
         creator_unknown=creator_unknown,
+        form=_form(row),
     )
 
 
-def _works_in(topic: RegistryTopic) -> str | None:
-    """The pattern binding `?work` to the topic's works of visual art, by its kind; None for a period with no years."""
+def _works_in(topic: RegistryTopic, *, artwork: str = _ARTWORK) -> str | None:
+    """The pattern binding `?work` to the topic's works of visual art, by its kind; None for a period with no years.
+
+    `artwork` is what makes one a work of visual art, or `_PICTURE` for a picture that can be seen.
+    """
     item = _require_qid(topic.qid)
     match topic.kind:
         case TopicKind.MOVEMENT:
             # `P135` sits on artists, not works (`wikidata-findings.md` § Topics).
-            return f"?maker wdt:P135 wd:{item} . ?work wdt:P170 ?maker . {_ARTWORK}"
+            return f"?maker wdt:P135 wd:{item} . ?work wdt:P170 ?maker . {artwork}"
         case TopicKind.PERIOD:
             if topic.start is None or topic.end is None:
                 return None
@@ -1092,13 +1156,13 @@ def _works_in(topic: RegistryTopic) -> str | None:
             # more for the Belle Époque and the Edo period (`wikidata-findings.md`).
             return (
                 "?work wdt:P571 ?made . hint:Prior hint:rangeSafe true . "
-                f"FILTER(?made >= {_instant(topic.start)} && ?made < {_instant(topic.end + 1)}) {_ARTWORK}"
+                f"FILTER(?made >= {_instant(topic.start)} && ?made < {_instant(topic.end + 1)}) {artwork}"
             )
         case TopicKind.MEDIUM:
             # A kind of work is itself the class, and is often not one of the ten.
             return f"?work wdt:P31 wd:{item} ."
         case TopicKind.SUBJECT:
-            return f"{{ ?work wdt:P180 wd:{item} }} UNION {{ ?work wdt:P136 wd:{item} }} {_ARTWORK}"
+            return f"{{ ?work wdt:P180 wd:{item} }} UNION {{ ?work wdt:P136 wd:{item} }} {artwork}"
 
 
 def _within(topic: RegistryTopic, year: int) -> bool:

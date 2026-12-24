@@ -18,8 +18,11 @@ import shutil
 import subprocess
 
 import pytest
+from client_modules import answer
 
 from arrt.http.pages import STATIC_DIR
+from arrt.library.acquisition.palette import CHARACTER_NAMES, COLOUR_NAMES
+from arrt.library.discovery.phase_two import CONFIDENT
 from arrt.library.reasons import ReasonKind
 from arrt.library.services.get import SkipReason
 from arrt.library.services.look import SourceState
@@ -30,6 +33,7 @@ from arrt.persistence.discovery_records import (
     AffinityDerivation,
     AffinitySentiment,
     Confirmation,
+    NotKept,
     ResolutionStatus,
     RunKind,
     RunStatus,
@@ -38,6 +42,7 @@ from arrt.persistence.discovery_records import (
     WorkProvenance,
 )
 from arrt.persistence.records import VocabularyKind
+from arrt.services.health import SetupKind, TroubleKind
 
 #: Every module the client is made of, boot and `core/` and `screens/` alike.
 #:
@@ -186,6 +191,18 @@ def test_every_unresolved_reason_has_words_for_a_curator(name):
     A raw `identity_refused` on the page communicates none of that.
     """
     assert _object_keys(name) == {str(reason) for reason in UnresolvedReason}
+
+
+def test_every_reason_a_work_was_not_kept_has_words_for_a_curator():
+    """New arrivals says what Arrt is unsure of, and a reason with no words would be said as nothing much."""
+    assert _object_keys("NOT_KEPT_WORDS") == {str(reason) for reason in NotKept}
+
+
+def test_the_client_doubts_a_match_where_the_server_does():
+    """The server keeps a work unasked only at `CONFIDENT` or above. A client drawing its own
+    line would call a scan doubtful that the server took, or say nothing of one it would not."""
+    [stated] = re.findall(r"^const CONFIDENT = ([0-9.]+);$", CLIENT, re.MULTILINE)
+    assert float(stated) == CONFIDENT
 
 
 def test_every_resolution_status_has_words_for_a_curator():
@@ -438,6 +455,29 @@ def test_every_reason_a_get_skips_an_item_has_words():
 def test_every_reason_a_keep_starts_nothing_has_words():
     """A Keep of one work that started nothing says why in its own sentence; one missing here would print nothing."""
     assert _object_keys("NOT_STARTED_WORDS") == {str(reason) for reason in SkipReason}
+
+
+@pytest.mark.parametrize(("side", "kinds"), [("troubles", TroubleKind), ("steps", SetupKind)])
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed; this check is opportunistic")
+@pytest.mark.uncacheable("runs the shipped client's JavaScript under node: the child process is what is tested")
+def test_every_trouble_and_step_is_given_a_side(side, kinds):
+    """Whether the front of the house says it, or it waits in Manage (`core/status.js`, `AT_THE_FRONT`).
+
+    A kind with no side is said at the front, beside a painting, until somebody
+    decides: so a new one fails here, where the deciding is one line.
+    """
+    sides = answer("core/status.js", f"m.AT_THE_FRONT.{side}")
+    assert sides.keys() == {str(kind) for kind in kinds}
+    assert set(sides.values()) <= {True, False}
+
+
+@pytest.mark.parametrize("word", COLOUR_NAMES + CHARACTER_NAMES)
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed; this check is opportunistic")
+@pytest.mark.uncacheable("runs the shipped client's JavaScript under node: the child process is what is tested")
+def test_a_palette_s_word_reads_as_a_colour_or_as_a_character(word):
+    """A picture can be "in the same blue" and cannot be "in the same vivid": the palette names both."""
+    said = answer("core/reasons.js", "m.reasonWords(given)", {"kind": "palette", "value": word})
+    assert said == (f"Just as {word.lower()}" if word in CHARACTER_NAMES else f"In the same {word.lower()}")
 
 
 def test_every_reason_a_picture_is_offered_has_words():

@@ -451,7 +451,7 @@ def test_hanging_a_work_promises_the_house_sees_it_only_where_a_player_shows_the
         hall = services.clients.add_client(name="Hall Pi")
         services.clients.assign_wall(the_wall.id, client_id=hall.id, output="hdmi-a-1")
     ui.open(f"#work/{work.id}")
-    ui.page.locator(".page-toolbar button:text-is('Hang…')").click()
+    ui.page.locator(".work-room button:text-is('Hang…')").click()
 
     consequence = ui.page.locator("dialog.confirm[open] .confirm-consequence")
     if shown is True:

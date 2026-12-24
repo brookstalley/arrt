@@ -81,15 +81,18 @@ def test_the_run_page_s_costs_break_between_words(ui):
     measured(ui, at_least=3)
 
 
-def test_the_work_page_s_facts_break_between_words(ui, work_with_an_image):
-    """The work's own facts, and its master image's, which carry a path and a hash."""
+def test_the_work_page_s_facts_break_between_words(ui, service, work_with_an_image):
+    """What the work is filed under, and its master image's facts, which carry a path and a hash."""
     work = work_with_an_image("Untitled (Purple, White, and Red)")
+    for value in ("abstract expressionism", "colour-field painting", "unprimed canvas"):
+        service.record_facet(artwork_id=work.id, kind="movement", value=value, derivation="sourced")
     at_phone_width(ui)
     # What this checks shows only in debug (ruling 1 of 2026-10-11).
     ui.open(f"?debug#work/{work.id}")
     ui.page.wait_for_selector("#view dt:text-is('Content hash')")
 
-    measured(ui, at_least=6)
+    # The movements' one row, and the master's pixels, size, path and hash.
+    measured(ui, at_least=5)
 
 
 def test_the_health_page_s_facts_break_between_words(ui):
@@ -107,13 +110,3 @@ def test_the_health_page_s_facts_break_between_words(ui):
     ui.page.wait_for_selector("#view dl.facts dd")
 
     measured(ui, at_least=2)
-
-
-def test_the_artist_page_s_facts_break_between_words(ui, service):
-    artist = service.add_artist(name="Mark Rothko", born=1903, died=1970)
-    service.add_artwork(title="Untitled (Purple, White, and Red)", artist_id=artist.id, date_created="1953")
-    at_phone_width(ui)
-    ui.open(f"#artist/{artist.id}")
-    ui.page.wait_for_selector("#view dl.facts dd")
-
-    measured(ui, at_least=1)

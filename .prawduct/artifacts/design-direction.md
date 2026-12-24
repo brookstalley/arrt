@@ -178,7 +178,9 @@ test.
   width of the window, and the masthead over it takes the same ground and ink. The ink is
   paper or print, whichever reads; where neither clears 4.5:1 the ground's lightness moves,
   and only as far as it must. Quieter text is a tested mixture of the two, never opacity. A
-  work with no mat yet has a dark neutral room. Nothing in a room uses the accent or a status
+  work with no mat yet has a dark neutral room. One not held has that room until its
+  picture is on the page, and then the mat the library would take from the same picture
+  (`core/unheld.js`). Nothing in a room uses the accent or a status
   colour: there the glyph and the word carry a state alone.
 - **The hang** (`core/hang.js`). Pictures at their own shapes in rows that fill the wall
   exactly, never cropped to fit and never more than about a third taller than their
@@ -393,9 +395,10 @@ classes the client never had.*
 
 ## Motion & Transitions
 
-**Almost none, and that is the direction rather than an omission.** Three things may move,
+**Almost none, and that is the direction rather than an omission.** Four things may move,
 each because it says something: **a room's colour** eases when one picture gives way to another
-in the same room; **a detail** may open into the whole it came from; and the viewer's controls
+in the same room, or when the mat of a picture not held arrives after it; **the picture itself** eases in once where another stood, when the next is asked for or a wall
+changes; **a detail** may open into the whole it came from; and the viewer's controls
 fade while a mouse rests. Beyond those, opacity on hover-revealed metadata (120ms) and width on
 a progress bar. No screen transitions, no scroll-triggered reveals, no entrance animation on a
 wall of paintings, and a hang never slides into place.

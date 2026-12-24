@@ -32,11 +32,10 @@ PAGES = {key: route for key, route in ROUTES.items() if route.page}
 #: which holds three works by two artists and nothing else. The others say
 #: something else first: Works and Artists list what is held, Ask opens on
 #: its intent box, Walls on its wall, Sources on the built-in plugins, Status
-#: on its readings. Their empty pages are checked below with the listing
+#: on its readings. Today is not one either: with no picture held it is a page to
+#: arrive at (`test_today.py`). Their empty pages are checked below with the listing
 #: stubbed empty, because the suite's server always holds its three works.
 EMPTY_WHEN_NOTHING_IS_HELD = {
-    # The library's three works hold no picture.
-    "today",
     "discover",
     "theme",
     "topics",
@@ -58,31 +57,33 @@ def test_the_empty_pages_named_here_are_listed_pages():
     assert PAGES.keys() >= EMPTY_WHEN_NOTHING_IS_HELD
 
 
+#: The pages whose name is a `.page-head`, large and alone at the head of pictures.
+FRONT_NAMES = {"ask", "collection", "topics"}
+
+
 @pytest.mark.parametrize("key", sorted(PAGES))
 def test_every_page_heading_has_the_one_h1_treatment(ui, key):
     """Every page names itself at the same size: Walls included, which once had
     a heading twice the others' as "the product's home".
 
-    There are two sizes and not one per page: a page that opens on pictures has its name in
-    a `.page-head` (`styles/pieces.css`), set as large as an exhibition's, and every other
-    page has the one heading. Each is read from the sheet through a probe of its own kind.
+    A page of pictures whose name stands alone at its head (`FRONT_NAMES`) has the
+    larger one, the same on each of them.
     """
     ui.open(f"#{key}")
     ui.page.wait_for_selector("#view h1")
-    size, expected = ui.page.evaluate("""() => {
-          const name = document.querySelector('#view h1');
-          const probe = document.createElement('div');
-          probe.innerHTML = '<h1 style="font-size: var(--text-3xl)">A page</h1>';
-          if (name.closest('.page-head')) {
-            probe.className = 'page-head';
-            probe.innerHTML = '<h1>A page</h1>';
-          }
+    size, expected = ui.page.evaluate(
+        """(wanted) => {
+          const probe = document.createElement('span');
+          probe.style.fontSize = wanted;
           document.body.append(probe);
-          const expected = getComputedStyle(probe.firstChild).fontSize;
+          const expected = getComputedStyle(probe).fontSize;
           probe.remove();
-          return [getComputedStyle(name).fontSize, expected];
-        }""")
+          return [getComputedStyle(document.querySelector('#view h1')).fontSize, expected];
+        }""",
+        "clamp(2.6rem, 5vw, 4rem)" if key in FRONT_NAMES else "var(--text-3xl)",
+    )
     assert size == expected
+    expect(ui.page.locator("#view .page-head h1")).to_have_count(1 if key in FRONT_NAMES else 0)
 
 
 #: Headings that are deliberately not a section's: a tile's or card's title
@@ -107,27 +108,33 @@ def test_every_section_heading_has_the_one_h2_treatment(ui, key):
     """A section's heading is the second level everywhere: `--text-xl` in the
     label serif, whichever rank (h2, h3, h4) the document needs there. The
     headings are taken from the page, not from the stylesheet's selectors, so a
-    heading nothing styles is caught rather than skipped."""
+    heading nothing styles is caught rather than skipped. A passage's, over pictures,
+    is the larger one every `.passage-head` has."""
     ui.open(f"#{key}")
     ui.page.wait_for_selector("#view h1")
     ui.page.wait_for_load_state("networkidle")
     found, expected = ui.page.evaluate(
         """(excluded) => {
-          const probe = document.createElement('span');
-          probe.style.fontSize = 'var(--text-xl)';
-          document.body.append(probe);
-          const expected = getComputedStyle(probe).fontSize;
-          probe.remove();
+          const measured = (size) => {
+            const probe = document.createElement('span');
+            probe.style.fontSize = size;
+            document.body.append(probe);
+            const measure = getComputedStyle(probe).fontSize;
+            probe.remove();
+            return measure;
+          };
+          const [section, passage] = [measured('var(--text-xl)'), measured('clamp(1.7rem, 3vw, 2.5rem)')];
           const headings = [...document.querySelectorAll('#view :is(h2, h3, h4)')]
             .filter((h) => !h.matches(excluded) && h.offsetParent !== null);
-          return [headings.map((h) => [h.textContent.trim(), getComputedStyle(h).fontSize]), expected];
+          const wanted = (h) => (h.matches('.passage-head h2') ? passage : section);
+          return [headings.map((h) => [h.textContent.trim(), getComputedStyle(h).fontSize, wanted(h)]), section];
         }""",
         NOT_SECTION_HEADINGS,
     )
     if key in PAGES_WITH_SECTIONS:
         assert found, f"{key} drew no section heading to check"
-    wrong = [(text, size) for text, size in found if size != expected]
-    assert not wrong, f"expected {expected}: {wrong}"
+    wrong = [(text, size, wanted) for text, size, wanted in found if size != wanted]
+    assert not wrong, f"expected {expected}, or a passage's: {wrong}"
 
 
 def test_no_rule_is_drawn_above_a_page_s_name(ui, service):

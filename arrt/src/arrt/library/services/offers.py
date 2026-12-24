@@ -5,6 +5,12 @@ work must be one a person can look at and act on. So every one has an image, a
 title a person can read, and a reason that is true of it; and each says what the
 household has already done about it, read fresh from the library whatever age
 the registry's answer is.
+
+**Pictures made to hang come first** (`library/forms.py`), and one work is one
+offer however many items the registry has for it (`library/repeats.py`). A
+sculpture or a building is offered where its reason is strong, which is that it is
+by the same artist, and otherwise only to bring a thin answer up to a few. Led
+from a sculpture, the preference turns round.
 """
 
 from collections.abc import Iterable, Sequence
@@ -13,13 +19,16 @@ from enum import StrEnum
 from typing import Final, Protocol
 
 from arrt.library.discovery.dedup import work_dedup_key
+from arrt.library.forms import WorkForm, made_to_hang_first, standing
 from arrt.library.reasons import Reason, ReasonKind, shuffled
 from arrt.library.registry import CommonsFile, ItemId, RegistryText
+from arrt.library.repeats import one_entry_each
 from arrt.library.services.artists import RegistryView
 from arrt.library.services.topics import TopicWorksView
 from arrt.library.services.twins import AwaitingReview, InReview, Twins
 from arrt.persistence.catalogue import CatalogueStore
 from arrt.persistence.discovery_records import CandidateWork
+from arrt.persistence.folding import search_fold
 
 #: How far down each list, the most renowned first, the works offered are dealt
 #: from. Always the top of it would lead every Impressionist to the same three.
@@ -77,6 +86,21 @@ class OfferedWork:
     image: CommonsFile
     #: The strongest first; never empty.
     reasons: tuple[Reason, ...]
+    #: Whether it was made to hang.
+    form: WorkForm = WorkForm.UNSAID
+
+    @property
+    def by_the_same_hand(self) -> bool:
+        """Whether it is offered for its artist: the reason that is strong enough for a work of any form."""
+        return any(
+            reason.kind is ReasonKind.ARTIST
+            or (
+                reason.kind is ReasonKind.TASTE
+                and self.artist is not None
+                and search_fold(self.artist) == search_fold(reason.value or "")
+            )
+            for reason in self.reasons
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +173,7 @@ def by_artist(view: RegistryView, *, reason: Reason | None = None) -> list[Offer
             year=work.year,
             image=work.image,
             reasons=(why,),
+            form=work.form,
         )
         for work in known.works
         if work.image is not None and _is_named(work.title, work.qid)
@@ -172,6 +197,7 @@ def in_topic(view: TopicWorksView, reason: Reason) -> list[OfferedWork]:
                 year=work.year,
                 image=work.image,
                 reasons=(reason,),
+                form=work.form,
             )
         )
     return offers
@@ -182,34 +208,59 @@ def _is_named(name: str, qid: str) -> bool:
     return name != qid
 
 
-def dealt(works: Sequence[OfferedWork], *, seed: str) -> list[OfferedWork]:
-    """The most renowned of these in an order `seed` decides, then the rest as they stood."""
-    renowned = {work.qid: work for work in works[:_DEALT_FROM]}
-    return [*(renowned[qid] for qid in shuffled(renowned, seed=f"dealt {seed}")), *works[_DEALT_FROM:]]
+def one_of_each(works: Iterable[OfferedWork], *, wanted: WorkForm = WorkForm.PICTURE) -> list[OfferedWork]:
+    """These works with one entry for each, where its first stood and with every reason given for any of them.
+
+    The entry kept is the one of the wanted form, then the first, which is the
+    best known: whose file is the largest is a question to Commons for each.
+    """
+    entries = one_entry_each(works, title=lambda work: work.title, maker=lambda work: work.artist, image=lambda work: work.image)
+    return [
+        replace(
+            min(entry, key=lambda work: standing(work.form, wanted)),
+            reasons=tuple(dict.fromkeys(reason for work in entry for reason in work.reasons)),
+        )
+        for entry in entries
+    ]
 
 
-def gathered(lists: Sequence[Sequence[OfferedWork]], *, each_artist: int) -> list[OfferedWork]:
+def dealt(works: Sequence[OfferedWork], *, seed: str, wanted: WorkForm = WorkForm.PICTURE) -> list[OfferedWork]:
+    """The most renowned of the wanted form, and of the others where it has too few, in an order `seed` decides; then the rest."""
+    ranked = made_to_hang_first(works, wanted=wanted)
+    renowned = {work.qid: work for work in ranked[:_DEALT_FROM]}
+    return [*(renowned[qid] for qid in shuffled(renowned, seed=f"dealt {seed}")), *ranked[_DEALT_FROM:]]
+
+
+def gathered(
+    lists: Sequence[Sequence[OfferedWork]], *, each_artist: int, wanted: WorkForm = WorkForm.PICTURE
+) -> list[OfferedWork]:
     """One of each list in turn until all are used, a work in several lists once and with every reason.
 
-    The works with more than one reason come first: a still life by the same
-    artist says more than another of either. No artist is offered more than
-    `each_artist` times, so one painter of a movement does not stand for it.
+    The wanted form comes first, and then the works with more than one reason: a
+    still life by the same artist says more than another of either. No artist is
+    offered more than `each_artist` times, so one painter of a movement does not
+    stand for it.
     """
-    reasons: dict[str, tuple[Reason, ...]] = {}
-    for offers in lists:
-        for work in offers:
-            reasons[work.qid] = tuple(dict.fromkeys((*reasons.get(work.qid, ()), *work.reasons)))
-    in_turn: dict[str, OfferedWork] = {}
+    in_turn: list[OfferedWork] = []
     for place in range(max((len(offers) for offers in lists), default=0)):
-        for offers in lists:
-            if place < len(offers):
-                in_turn.setdefault(offers[place].qid, replace(offers[place], reasons=reasons[offers[place].qid]))
+        in_turn.extend(offers[place] for offers in lists if place < len(offers))
     chosen: list[OfferedWork] = []
     by_maker: dict[str, int] = {}
     # A stable sort, so the turns taken above stand among works with as many reasons.
-    for work in sorted(in_turn.values(), key=lambda each: -len(each.reasons)):
+    for work in sorted(one_of_each(in_turn, wanted=wanted), key=lambda each: (standing(each.form, wanted), -len(each.reasons))):
         maker = work.artist_qid or work.artist or work.qid
         if by_maker.get(maker, 0) < each_artist:
             by_maker[maker] = by_maker.get(maker, 0) + 1
             chosen.append(work)
     return chosen
+
+
+def worth_offering(works: Sequence[OfferedWork], *, enough: int, wanted: WorkForm = WorkForm.PICTURE) -> list[OfferedWork]:
+    """The works of the wanted form or by the same hand, and of the others only what brings an answer up to `enough`.
+
+    So a movement whose painters may not be shown still leads somewhere, and one
+    whose painters may does not lead to its fountains.
+    """
+    strong = [work for work in works if work.form is wanted or work.by_the_same_hand]
+    others = [work for work in works if work.form is not wanted and not work.by_the_same_hand]
+    return [*strong, *made_to_hang_first(others, wanted=wanted)[: max(0, enough - len(strong))]]

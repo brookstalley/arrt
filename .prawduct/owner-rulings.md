@@ -22,6 +22,10 @@ to release, or to change the Player contract. What it departs from:
 2. **No new top-level sections** (2026-10-01, ruling 9 of `ia-proposal.md`) and **home is the library** (ruling 1, where
    the builder had recommended Now Showing). Home is *Today*, and the top level is Today, Discover, Collection and Walls.
 
+3. **Almost nothing moves** (`design-direction.md` § Motion, the builder's own norm). A room's colour, a detail opening
+   into its whole and, since 2026-12-24, a picture taking another's place each ease once; nothing else does, and none
+   of it under reduced motion.
+
 Where it landed: `.prawduct/artifacts/experience-vision.md` and `.prawduct/artifacts/build-plan-art-first.md`.
 
 ## 2026-12-22: the backlog program's seven asks, "Yes to all"

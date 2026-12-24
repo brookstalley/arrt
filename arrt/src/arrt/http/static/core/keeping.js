@@ -27,6 +27,10 @@ export const NOT_STARTED_WORDS = {
   kept: "It was waiting in New arrivals, and is yours now.",
 };
 
+/* What the button reads after a Keep that started nothing and still got the person what
+ * they asked for: it is theirs, or it is coming. The rest leave it as it was. */
+const NOW = { kept: "Kept", being_got: "Keeping" };
+
 /* What stands in the button's place for a work something has already happened
  * to, by the server's `state` for it. The states not here offer the button. */
 export const ALREADY_WORDS = {
@@ -64,7 +68,7 @@ export function keepControl(offered, { kept = () => {}, className = "action quie
         then: (answer) => {
           done = true;
           const skipped = (answer.skipped || [])[0];
-          button.textContent = skipped ? "Keep" : "Keeping";
+          button.textContent = skipped ? NOW[skipped.reason] || "Keep" : "Keeping";
           button.setAttribute("aria-label", `${button.textContent} ${offered.title}`);
           button.setAttribute("aria-disabled", "true");
           fill(status, skipped ? NOT_STARTED_WORDS[skipped.reason] : KEEPING);

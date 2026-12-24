@@ -27,7 +27,9 @@ import { installSearch, paintSearch } from "./core/search.js";
 import { installStatus, paintStatus } from "./core/status.js";
 import { paintAwaiting, paintWanted } from "./core/awaiting.js";
 import { state } from "./core/state.js";
-import { viewHistory, viewQueue, viewToReview, viewWanted } from "./screens/activity.js";
+import { viewHistory, viewQueue, viewWanted } from "./screens/activity.js";
+import { viewToReview } from "./screens/arrivals.js";
+import { viewArtist } from "./screens/artist.js";
 import { viewArtists } from "./screens/artists.js";
 import { viewAsk } from "./screens/ask.js";
 import { viewClients } from "./screens/clients.js";
@@ -47,7 +49,8 @@ import { viewWatches } from "./screens/watches.js";
 import { viewTaste } from "./screens/taste.js";
 import { viewTheme } from "./screens/theme.js";
 import { viewToday } from "./screens/today.js";
-import { viewTopic, viewTopics } from "./screens/topics.js";
+import { viewTopic } from "./screens/topic.js";
+import { viewTopics } from "./screens/topics.js";
 import { viewWalls } from "./screens/walls.js";
 import { viewWork } from "./screens/work.js";
 import { learnMuseums } from "./core/providers.js";
@@ -118,7 +121,8 @@ const ROUTES = {
   // Labelled as its section, so it is the section's link and has no line of
   // pages under it; Walls likewise.
   today: { render: viewToday, section: "today", page: "Today" },
-  discover: { render: viewDiscover, section: "discover", page: "Wander" },
+  // From one picture to the next, each a step a person can go back from.
+  discover: { render: viewDiscover, section: "discover", page: "Wander", steps: "at" },
   // One thread with Ask's agent. After Wander, which costs nothing: a page that
   // spends is never the one a section opens on.
   ask: { render: viewAsk, section: "discover", page: "Ask" },
@@ -128,7 +132,7 @@ const ROUTES = {
   collection: { render: viewCollection, section: "collection", page: "Works" },
   // Lidarr's artist index, which is that app's library: every held artist, and
   // at `#artist/<id>` one of them as the hub (ruling 4).
-  artist: { render: viewArtists, detail: OPTIONAL_ID, section: "collection", page: "Artists", thing: "artist", returnLabel: "Artist", returnFor: ["work", "artist", "topic", "search"] },
+  artist: { render: (artistId, generation) => (artistId ? viewArtist(artistId, generation) : viewArtists(generation)), detail: OPTIONAL_ID, section: "collection", page: "Artists", thing: "artist", returnLabel: "Artist", returnFor: ["work", "artist", "topic", "search"] },
   // An index *and* an addressable detail, which is what the optional id buys:
   // `#theme` is every theme, `#theme/<id>` is one. § Navigation Structure
   // requires every consequential state to be addressable and one theme is one —
