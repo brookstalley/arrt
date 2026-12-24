@@ -472,8 +472,8 @@ export function installSearch() {
     event.preventDefault();
     dismiss();
     const query = field.value.trim();
-    // At rest the search is a magnifier and a word, and pressing the magnifier is
-    // somebody opening it, with nothing yet to look for.
+    // Nothing to look for yet: whoever pressed it is asking for the field, and a
+    // page of results for no words would be no answer.
     if (!query) {
       field.focus();
       return;

@@ -140,7 +140,7 @@ function offeredHeading(group) {
 
 /* *Find a topic*: any period, movement, subject or medium Wikidata knows, not
  * only those your works are in. A navigation, so the search is in the address
- * and Back undoes it, as the top bar's is. */
+ * and Back undoes it, as the masthead's is. */
 function searchForm(query) {
   // Text, as every other field on a page here is, so it takes their styling.
   const field = el("input", { type: "text", id: "topic-search-words", autocomplete: "off", value: query });

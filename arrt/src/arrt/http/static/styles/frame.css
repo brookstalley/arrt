@@ -224,6 +224,13 @@ body[data-frame="manage"] .masthead {
   color: var(--ink, var(--text-strong));
 }
 
+/* At rest a press on it goes through to the field beneath. The button taking the
+   press would open the field, which grows to the left and carries the button out from
+   under the pointer before it is let go, so nothing would come of it. */
+.search:not(:focus-within):has(input:placeholder-shown) .search-submit {
+  pointer-events: none;
+}
+
 /* The dropdown under the search box: library matches, then the row that hands
    the words to Ask. `aria-selected` marks the highlighted option, and is
    what the styling follows, so the highlight a sighted reader sees is the one a
