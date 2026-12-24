@@ -479,6 +479,29 @@ def test_the_entry_point_asks_for_labels_to_be_filled_in_and_gives_the_job_an_en
     assert encyclopedia._http.headers["User-Agent"] == "arrt tests (+https://example.org)"
 
 
+def test_the_entry_point_asks_for_todays_finds(tmp_path, monkeypatch):
+    """`create_app` gathers finds only when asked, and this entry point is the one that asks.
+
+    Without that one argument a deployment says it is gathering for ever, and
+    every test of the finds still passes.
+    """
+    art_root = tmp_path / "art"
+    art_root.mkdir()
+    _stub_settings(monkeypatch, art_root)
+    built: dict = {}
+
+    def capture(services, **kwargs):
+        built.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(entry_point, "create_app", capture)
+    monkeypatch.setattr(entry_point.uvicorn, "run", lambda app, **kwargs: None)
+
+    entry_point.main()
+
+    assert built["gather_finds"] is True
+
+
 def test_the_entry_point_asks_for_the_acquisition_queue(tmp_path, monkeypatch):
     """`create_app` starts the acquisition queue only when asked, and this entry point is the one that asks.
 

@@ -281,6 +281,23 @@ class ArtistService:
             held={person.qid: ours[person.qid] for person in people if person.qid in ours},
         )
 
+    def qid_of(self, name: str) -> str | None:
+        """The registry's item for an artist known only by name, where exactly one person there answers to it.
+
+        For a name the household gave, which may belong to nobody the library
+        holds. Two people of one name are nobody: guessing between them would
+        offer one's works for love of the other. `RegistryUnavailable` is the
+        caller's to answer.
+        """
+        if self._registry is None:
+            return None
+        people = self._people.get(name)
+        if people is None:
+            people = tuple(self._registry.people_named(name))
+            self._people.put(name, people)
+        same = {person.qid for person in people if search_fold(person.label) == search_fold(name)}
+        return same.pop() if len(same) == 1 else None
+
     def _unlinked_view(self, artist: Artist) -> RegistryView:
         """The registry half for an artist with no QID: who they might be, or why nobody is offered."""
         if artist.wikidata_qid_set_by is IdentitySetBy.CURATOR:
