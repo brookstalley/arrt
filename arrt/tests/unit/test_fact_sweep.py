@@ -413,6 +413,8 @@ class TestTheRunningJob:
         """The container's own sweep, so what wakes it is what the server wires."""
         sweep = services.fact_sweep
         sweep._pause = 0
+        # Held before the first pass, so only its item changing can bring the job back to it.
+        unmatched = hold("Swans Reflecting Elephants", qid=None, url=None)
         board = TaskBoard()
         halt = start_fact_sweep(sweep, board=board)
         try:
@@ -422,7 +424,6 @@ class TestTheRunningJob:
             (reading,) = board.readings()
             assert (reading.task, reading.title) == (FACT_SWEEP_TASK, "Label facts")
 
-            unmatched = hold("Swans Reflecting Elephants", qid=None, url=None)
             services.identity.set_work_identity(unmatched.id, SWANS)
             until(lambda: label(unmatched)[0] == "1937")
         finally:
@@ -456,6 +457,7 @@ class TestTheRunningJob:
 
     def test_a_filled_label_is_announced_so_every_wall_showing_the_work_is_told(self, sweep, hold, service, dali):
         first, second = hold(url=None), hold("Untitled", qid=None, url=None)
+        unattributed = service.add_artwork(title="The Elephants", artist_id=None, wikidata_qid=ELEPHANTS)
         heard = []
         service.subscribe(heard.append)
 
@@ -465,6 +467,7 @@ class TestTheRunningJob:
         assert {(work_id, str(event.change)) for event in heard for work_id in event.work_ids} == {
             (first.id, "work.label_changed"),
             (second.id, "work.label_changed"),
+            (unattributed.id, "work.label_changed"),
         }
 
 

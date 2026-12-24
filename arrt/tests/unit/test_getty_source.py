@@ -904,3 +904,11 @@ def test_a_page_its_item_spells_with_http_is_credited_at_https():
 
     assert image.url == spelled
     assert image.facts.credit.url == "https://www.getty.edu/art/collection/object/103JNH"
+
+
+def test_a_workshops_work_is_not_given_the_masters_life():
+    """The record gives the master's nationality and years, "Flemish, 1577 - 1640", beside a prefix of "Workshop of"."""
+    (image,) = find(RUBENS_PAGE)
+
+    assert image.artist == "Workshop of Peter Paul Rubens"
+    assert (image.facts.nationality, image.facts.born, image.facts.died) == (None, None, None)

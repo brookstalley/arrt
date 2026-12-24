@@ -394,8 +394,8 @@ class FactSweep:
                 return sorted(works, key=lambda work: work.id in self._failed)
 
     def _open(self, work: Artwork) -> frozenset[str]:
-        """The facts still to fill, of the work as it is now: what one source filled is not asked of the next."""
-        return open_facts(self._store.get_artwork(work.id) or work, self._store.get_fact_lookup(work.id))
+        """The facts still to fill: what one source filled is in the lookup's `had` by now, so the next is not asked for it."""
+        return open_facts(work, self._store.get_fact_lookup(work.id))
 
     def _remember_held(self, subject: Artwork | Artist) -> None:
         """Note the facts held now, so that one taken out later is known to have been there. Asks nobody."""
