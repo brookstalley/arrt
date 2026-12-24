@@ -11,6 +11,10 @@
  *
  * `hangMore(node, works)` adds to the end, for a list that arrives in pages: rows
  * already hung stay where they are, except the last, which was waiting for them.
+ * `hangLess(node, ids)` takes works down, by the library's ids, and closes the rows up
+ * from the first of them. `hangNow(node)` hangs a wall just put on the page without
+ * waiting for the browser to say how wide it is, for a page gone back to: it is as tall
+ * as it will be before it is scrolled to where it was left.
  *
  * Laid out in script rather than by the stylesheet, which can grow a row's
  * pictures to its width but cannot choose where to break it. Laid out again when
@@ -80,6 +84,21 @@ export function hangMore(node, works) {
   if (own.width) lay(node, from);
 }
 
+export function hangLess(node, ids) {
+  const own = hangs.get(node);
+  const gone = new Set(ids);
+  const from = own.tiles.findIndex((tile) => gone.has(tile.item.dataset.artwork));
+  if (from < 0) return;
+  for (const tile of own.tiles) if (gone.has(tile.item.dataset.artwork)) tile.item.remove();
+  own.tiles = own.tiles.filter((tile) => !gone.has(tile.item.dataset.artwork));
+  own.list.classList.toggle("hang-many", own.tiles.length > MANY);
+  if (own.width) lay(node, from);
+}
+
+export function hangNow(node) {
+  lay(node);
+}
+
 function tileOf(work, node, own) {
   const { title, artist, date } = factsOf(work);
   // Named by the words under it, in the same link.
@@ -89,7 +108,7 @@ function tileOf(work, node, own) {
   const why = own.why && own.why(work);
   const act = own.act && own.act(work);
   const tile = {
-    item: el("li", {}, [
+    item: el("li", { "data-artwork": work.artwork_id }, [
       link(own.opens(work), { class: "hang-link" }, [
         frame,
         el("span", { class: "hang-title", text: title }),
