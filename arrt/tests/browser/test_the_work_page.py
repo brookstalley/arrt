@@ -226,7 +226,7 @@ def test_the_label_says_who_when_what_and_how_big(ui, service):
 def test_a_fact_nobody_knows_leaves_no_trace(ui):
     """No date, medium, size, description or maker: no empty line, no dash, and no part of
     the page about something there is nothing to say of."""
-    work = a_pictured_work("w1", date_created=None)
+    work = a_pictured_work("w1", date_created=None, year=None)
     serve_a_work(ui, work)
     serve_pictures(ui, [work])
 
