@@ -3137,6 +3137,10 @@ artifact_manifest:
       file_path: .prawduct/artifacts/user-scenarios.md
       version: 1
       depends_on: [product-brief, re-architecture, information-architecture, data-model]
+    - name: experience-vision
+      file_path: .prawduct/artifacts/experience-vision.md
+      version: 1
+      depends_on: [product-brief, user-scenarios]
     - name: ia-proposal
       file_path: .prawduct/artifacts/ia-proposal.md
       version: 1
