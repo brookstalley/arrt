@@ -27,7 +27,7 @@ import { part } from "../core/part.js";
 import { copiesOf, picture } from "../core/picture.js";
 import { wallLink } from "../core/places.js";
 import { firstReason, reasonWords } from "../core/reasons.js";
-import { el, emptyState, fill, render } from "../core/render.js";
+import { el, fill, render } from "../core/render.js";
 import { room } from "../core/room.js";
 import { link } from "../core/router.js";
 import { hangOnAWall } from "../core/selection.js";
@@ -291,6 +291,9 @@ function waitingLine(waiting) {
 
 /* -- before there is anything -------------------------------------------------------------------- */
 
+/* A page to arrive at, and not the shape other pages take when a list of theirs is
+ * empty (`emptyState`): this is the first thing anyone sees of Arrt, and it is where
+ * they are told what it is. */
 function drawEmpty(generation, today, finds) {
   const begin = el("div");
   render(
@@ -299,11 +302,14 @@ function drawEmpty(generation, today, finds) {
       null,
       [
         el("h1", { class: "visually-hidden", text: "Today" }),
-        emptyState(
-          "Arrt finds pictures in the world’s museums, keeps the ones you choose, and hangs them on the walls of your home.",
-          "It begins with one you like.",
-          [link({ view: "discover" }, { class: "action", text: "Find a first picture" })],
-        ),
+        el("div", {}, [
+          el("p", {
+            class: "welcome-lead",
+            text: "Arrt finds pictures in the world’s museums, keeps the ones you choose, and hangs them on the walls of your home.",
+          }),
+          el("p", { class: "welcome-next", text: "It begins with one you like." }),
+          link({ view: "discover" }, { class: "action", text: "Find a first picture" }),
+        ]),
       ],
       { class: "today-welcome" },
     ),

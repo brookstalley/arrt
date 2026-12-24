@@ -126,26 +126,15 @@
   min-height: min(62vh, 40rem);
 }
 
-.today-welcome .empty {
-  max-width: none;
-  margin: 0;
-  padding: 0;
-  text-align: left;
-  color: var(--ink);
-  background: none;
-  border: 0;
-}
-
-.today-welcome .empty-lead {
+.today-welcome .welcome-lead {
   max-width: 22ch;
   margin: 0;
   font: 400 clamp(2rem, 4.6vw, 4rem) / 1.08 var(--font-label);
   letter-spacing: -0.018em;
-  color: var(--ink);
   text-wrap: balance;
 }
 
-.today-welcome .empty .muted {
+.today-welcome .welcome-next {
   margin: 1.4rem 0 1.8rem;
   font-size: var(--text-lg);
   color: var(--ink-muted);

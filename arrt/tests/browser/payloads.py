@@ -24,6 +24,7 @@ from arrt.http.models import (
     AffinityListOut,
     AffinityOut,
     ArtistOut,
+    BeyondOut,
     CandidateCardOut,
     CandidatePageOut,
     CandidateWorkOut,
@@ -37,6 +38,8 @@ from arrt.http.models import (
     LookOut,
     LookPictureOut,
     LookSourceOut,
+    OfferedWorkOut,
+    ReasonOut,
     RunOut,
     RunTallyOut,
     RunViewOut,
@@ -49,6 +52,8 @@ from arrt.http.models import (
     TasksOut,
     ThemeDetailOut,
     ThemeOut,
+    TodayFindsOut,
+    TodayOut,
     UnknownCostCallOut,
     VerdictOut,
     WorkOut,
@@ -99,6 +104,36 @@ def a_catalogue_work(**overrides) -> WorkOut:
         "image": ImageOut(available=False, note="No image held."),
     }
     return WorkOut(**(fields | overrides))
+
+
+def a_day(**parts) -> dict:
+    """What Today is on one day, with nothing on it but the parts asked for."""
+    nothing = {"lead": None, "detail": None, "thread": None, "unseen": [], "anniversary": None, "waiting": 0}
+    return TodayOut(**({"date": "2026-12-24"} | nothing | parts)).model_dump(mode="json")
+
+
+def an_offered_work(qid="Q45585", **overrides) -> OfferedWorkOut:
+    """A work the library does not hold, offered because it holds one by the same artist."""
+    fields = {
+        "qid": qid,
+        "title": f"Offered {qid}",
+        "artist": "Vincent van Gogh",
+        "artist_qid": "Q5582",
+        "year": 1889,
+        "image": f"https://commons.wikimedia.org/wiki/Special:FilePath/{qid}.jpg",
+        "state": "image_found",
+        "in_review": None,
+        "reasons": [ReasonOut(kind="artist", value="Vincent van Gogh")],
+    }
+    return OfferedWorkOut(**(fields | overrides))
+
+
+def a_finds_answer(*finds, state="ready", reason=None) -> dict:
+    return TodayFindsOut(finds=list(finds), state=state, reason=reason).model_dump(mode="json")
+
+
+def a_beyond_answer(*beyond, state="ready", reason=None, complete=True) -> dict:
+    return BeyondOut(beyond=list(beyond), state=state, reason=reason, complete=complete).model_dump(mode="json")
 
 
 def a_listing(works=(), *, total=None, truncated=False, offset=0, facets=()) -> dict:
