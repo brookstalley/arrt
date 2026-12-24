@@ -472,7 +472,7 @@ async def test_the_status_carries_the_health_models_readings_value_for_value(
     One reading, held still so its ages are one instant's, built through both
     surfaces' own formatters: `art_display(action='status')`'s binding and
     `GET /api/health`'s. The household is made over the tool surface to hold one
-    of each thing the top bar can say: a Player not heard from for three hours
+    of each thing the masthead can say: a Player not heard from for three hours
     and the wall it shows (one trouble), a wall no Player shows and a Player with
     no token (two setup steps), and a work whose picture failed to fetch.
     """

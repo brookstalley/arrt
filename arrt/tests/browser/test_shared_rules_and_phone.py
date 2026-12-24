@@ -4,8 +4,8 @@ Rows, gaps and type go wrong in a few shared rules, not page by
 page: a row aligning text to its button's bottom edge, a tile's title taking a
 heading's margin inside a panel, its badge floating to the next row's picture,
 three gaps under a page's name, every quiet act gilt in dark, prose running the
-full width, numbers left-aligned. At 390 px the top bar cut its status to "● W…",
-the open drawer covered its own Menu button, Artworks put its toolbar before
+full width, numbers left-aligned. At 390 px the masthead cut its status to "● W…",
+the open drawer covered its own Menu button, Works put its toolbar before
 any picture, and Clients' tables overflowed and wrapped identifiers mid-word.
 
 Measured, not looked at: each test reads the geometry or the computed style the
@@ -274,7 +274,7 @@ def test_on_a_phone_the_whole_trouble_is_still_read_out(ui, a_health_reading, a_
 
 def test_on_a_phone_the_open_drawer_leaves_menu_to_close_it(ui):
     ui.page.set_viewport_size(PHONE)
-    ui.open("#collection")
+    ui.open("#queue")
     menu = ui.page.locator(".menu-button")
     menu.click()
     ui.page.wait_for_selector("nav.sidebar[data-open]")
@@ -447,14 +447,14 @@ def test_a_sub_heading_after_a_list_stands_clear_of_it(ui):
 
 
 def test_ask_offers_start_over_only_once_something_has_been_said(ui):
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
     expect(ui.page.locator("#view button:text-is('Start over')")).to_be_hidden()
 
 
 def test_the_sidebars_budget_line_starts_on_the_navs_glyph_line(ui):
     ui.page.set_viewport_size({"width": 1280, "height": 800})
-    ui.open("#collection")
+    ui.open("#queue")
     ui.page.wait_for_selector(".sidebar .budget p")
     lefts = ui.page.evaluate("""() => {
           const range = document.createRange();

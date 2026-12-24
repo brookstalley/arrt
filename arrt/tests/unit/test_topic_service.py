@@ -274,7 +274,7 @@ def test_a_search_is_passed_through_and_an_empty_one_asks_nothing():
 
 
 def test_a_search_is_kept_by_what_was_typed_ignoring_case_and_a_failure_is_not():
-    """The top bar asks this beside the registry's own search on every word, so asking twice doubles Wikidata's load."""
+    """The masthead asks this beside the registry's own search on every word, so asking twice doubles Wikidata's load."""
     registry = TopicRegistry(named={"Winter": [WINTER]}, failing=True)
     service = _service(registry)
 

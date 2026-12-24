@@ -2,7 +2,7 @@
 
 The accessibility faults pinned here: a focus ring clipped on card pictures, a facet
 click that threw the keyboard to the top, same-titled works with the same name,
-a live region that re-announced itself on every page, and at 390 px a To review
+a live region that re-announced itself on every page, and at 390 px a New arrivals
 whose only action sat past the screen's edge. Each is pinned here where it was
 found. The phone checks run at 390 × 844, an iPhone 14's CSS viewport, which is
 the width the screens are checked at.
@@ -158,16 +158,16 @@ def test_at_desktop_width_an_activity_table_is_still_a_table(ui):
     assert ui.page.locator("#view tbody tr").first.evaluate("(tr) => getComputedStyle(tr).display") == "table-row"
 
 
-def test_the_top_bar_is_one_row_on_a_phone(ui):
+def test_the_masthead_is_one_row_on_a_phone(ui):
     ui.page.set_viewport_size(PHONE)
     ui.open("#collection")
     ui.page.wait_for_selector("#status[data-state]")
     tops = ui.page.evaluate(
-        "() => [...document.querySelector('header.topbar').children]"
+        "() => [...document.querySelector('header.masthead .masthead-line').children]"
         ".filter((n) => n.offsetParent !== null).map((n) => Math.round(n.getBoundingClientRect().top))"
     )
     assert len(tops) >= 3, "the bar lost one of its parts rather than fitting them"
-    assert max(tops) - min(tops) <= 8, f"the top bar wraps onto more than one row: {tops}"
+    assert max(tops) - min(tops) <= 8, f"the masthead wraps onto more than one row: {tops}"
     expect(ui.page.locator("#status"), "the indicator was pushed off rather than fitted").to_be_visible()
 
 
@@ -303,9 +303,9 @@ def test_the_status_indicator_is_written_only_when_it_changes(ui, seeded_service
 def test_the_status_indicator_still_says_a_change(ui, seeded_service, a_health_reading):
     """The other half: a reading that moves is written, so the region still speaks."""
     ui.serve("**/api/health", [a_health_reading(), a_health_reading(walls=[])])
-    ui.open("#collection")
+    ui.open("#queue")
     ui.page.wait_for_selector("#status[data-state='well']")
-    ui.page.evaluate("() => { location.hash = '#walls'; }")
+    ui.page.evaluate("() => { location.hash = '#history'; }")
     # No wall recorded is a setup step, neither
     # well nor a problem: the reading still moved, and is written.
     ui.page.wait_for_selector("#status[data-state='setup']")
@@ -358,8 +358,8 @@ def test_a_table_wider_than_its_box_takes_the_keyboard(ui, a_health_reading):
 
 
 def chrome_above(ui) -> str:
-    """Where each part of Artworks above its first title sits, to name in a failure."""
-    return ui.page.evaluate("""() => ['header.topbar', '#view h1', '#view .page-facts', '#view aside.rails',
+    """Where each part of Works above its first title sits, to name in a failure."""
+    return ui.page.evaluate("""() => ['header.masthead', '#view h1', '#view .page-facts', '#view aside.rails',
           '#view .page-toolbar', 'ul.grid']
           .map((s) => { const n = document.querySelector(s); if (!n) return `${s} absent`;
             const r = n.getBoundingClientRect(); return `${s} at ${Math.round(r.top)}, ${Math.round(r.height)} tall`; })
@@ -374,7 +374,7 @@ def test_artworks_first_title_is_on_the_first_screen_of_a_phone(ui, services, se
     """At 390 × 844 the first work's title is whole on the screen on load, with no scrolling.
 
     About 450 px of chrome stood above the first tile on a phone,
-    so a curator opening Artworks met controls and no art. The title is what is
+    so a curator opening Works met controls and no art. The title is what is
     asked for rather than the picture's top, because a tile is read as a work
     by its label. Both picture views are measured: Overview is what a household
     of a few hundred works opens on, Posters what a larger one does.

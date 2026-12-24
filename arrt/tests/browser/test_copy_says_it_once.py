@@ -6,7 +6,7 @@ Copy that explains the system rather than the art is what these pin out:
 - An unmatched artist told so three times, with a QID.
 - A Get's cost in four rows.
 - History's forty near-identical rows.
-- The Artworks rail offering a heading over one dead option.
+- The Works rail offering a heading over one dead option.
 """
 
 import re
@@ -90,7 +90,7 @@ def test_an_unmatched_artist_is_told_so_once(ui, service):
     expect(ui.view).to_have_text(exactly_once, use_inner_text=True)
 
 
-# -- Artworks' rail ----------------------------------------------------------------------
+# -- Works' rail ----------------------------------------------------------------------
 
 
 def test_the_rail_shows_no_group_whose_every_option_is_zero(ui, service, services):

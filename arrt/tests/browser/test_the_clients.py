@@ -180,15 +180,17 @@ def test_a_row_offers_only_edit_and_never_assigns_or_captions(ui, services, sett
     expect(dialog.locator("select")).to_have_count(0)
 
 
-#: What each sidebar page paints only once it has its data, so a test that reads a
-#: page waits for it first. `#view h1` is not that: Artworks paints its heading in
+#: What each listed page paints only once it has its data, so a test that reads a
+#: page waits for it first. `#view h1` is not that: Works paints its heading in
 #: a loading state, and several pages paint it before their rows, so a test that
 #: waited for the heading and read the page read what had not arrived.
 #: A page with nothing of its own in this state anchors on the empty
-#: sentence it says instead. A sidebar page missing here fails the test below.
+#: sentence it says instead. A listed page missing here fails the test below.
 PAINTED = {
+    "today": "#view :is(.empty, .room)",
+    "discover": "#view .empty",
     "collection": "#view ul.grid li[data-artwork]",
-    "discover": "#view .panel.ask",
+    "ask": "#view .panel.ask",
     "theme": "#view .page-facts",
     "topics": "#view :is(.empty, section)",
     "artist": "#view ul.artist-posters li.card, #view section[aria-label$='in the library']",
@@ -214,12 +216,12 @@ PAINTED = {
 def test_no_page_calls_a_player_a_client(ui, services, settings, hall, the_wall):
     """§ Vocabulary: a Player is never a client on a screen a person reads.
 
-    Every page the sidebar lists, read with a Player that reports, shows a wall
+    Every page the masthead and the sidebar list, read with a Player that reports, shows a wall
     and captions it, so the Walls card and its dialog have something to say
     about it. The address and the routes keep `client`; only text is read.
 
     **Each page is read after its own data has painted** (`PAINTED`), never after
-    its heading alone: Artworks draws "Loading Artworks…" under an `h1` and then
+    its heading alone: Works draws "Loading your works…" under an `h1` and then
     its tiles, so a "client" in a tile painted late was passed over.
     """
     services.access.issue(hall.id)
@@ -227,12 +229,14 @@ def test_no_page_calls_a_player_a_client(ui, services, settings, hall, the_wall)
     services.clients.assign_wall(the_wall.id, client_id=hall.id, output="hdmi-a-1")
     services.clients.add_label(the_wall.id, client_id=hall.id, output="epd-0")
     ui.open("#walls")
-    views = ui.page.evaluate("() => [...document.querySelectorAll('nav.sidebar a[data-view]')].map((link) => link.dataset.view)")
+    views = ui.page.evaluate(
+        "() => [...document.querySelectorAll('.masthead a[data-view], nav.sidebar a[data-view]')].map((a) => a.dataset.view)"
+    )
     assert "clients" in views
     assert "walls" in views
     assert set(views) <= set(
         PAINTED
-    ), f"sidebar pages with nothing to wait for before reading them: {sorted(set(views) - set(PAINTED))}"
+    ), f"listed pages with nothing to wait for before reading them: {sorted(set(views) - set(PAINTED))}"
     for view in views:
         ui.open(f"#{view}")
         ui.page.locator(PAINTED[view]).first.wait_for()

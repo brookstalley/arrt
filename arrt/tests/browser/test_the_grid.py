@@ -48,7 +48,7 @@ SETTLED = (
 
 # -- the paging loop --------------------------------------------------------
 #
-# Artworks loads
+# Works loads
 # one page and then more as the curator scrolls, with *Show more* for the
 # keyboard, instead of walking to `PAGE_CEILING` before it paints. The tests
 # below reach the end through *Show more*, the way a keyboard does, and their
@@ -274,7 +274,7 @@ def test_the_grid_stops_when_a_page_comes_back_empty(ui):
 def test_the_grid_pages_past_the_old_ceiling_and_misses_nothing(ui):
     """Every work is reachable, however many pages that takes.
 
-    Replaces "the grid reports what the runaway guard left out": Artworks used
+    Replaces "the grid reports what the runaway guard left out": Works used
     to stop at `PAGE_CEILING` pages and say how many it had left out. It now
     pages as far as there are works, so the claim kept is the one behind the
     guard's note — nothing held is silently missing — asserted past the old
@@ -383,7 +383,7 @@ def test_navigating_moves_focus_into_the_view(ui, seeded_service):
     ui.open("#collection")
     ui.page.wait_for_selector("ul.grid")
 
-    ui.page.click("nav.sidebar a[data-view='walls']")
+    ui.page.click("#front a[data-view='walls']")
     ui.page.wait_for_selector("h1:has-text('Walls')")
 
     assert ui.focused() == "view"

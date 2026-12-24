@@ -2,7 +2,7 @@
 
 The owner's ruling of 2026-11-20 (`.prawduct/owner-rulings.md`, a hang can be started
 from Walls): a wall's Hanging line offers *Choose works* beside its themes, which opens
-Artworks selecting for that wall; the selection's *Hang…* then hangs there without asking
+Works selecting for that wall; the selection's *Hang…* then hangs there without asking
 which wall.
 
 **The claim is the request and what the server then holds**, as in
@@ -68,7 +68,7 @@ def card(ui, wall):
 
 
 def choose_works_for(ui, wall):
-    """From Walls, press the wall's *Choose works*, and wait for Artworks selecting for it."""
+    """From Walls, press the wall's *Choose works*, and wait for Works selecting for it."""
     ui.open("#walls")
     card(ui, wall).locator("a.wall-choose-works").click()
     expect(ui.page.locator("#view .hang-for-wall")).to_be_visible()
@@ -239,7 +239,7 @@ def test_after_back_to_walls_a_selection_on_artworks_asks_which_wall(ui, walls, 
     ui.page.go_back()
     card(ui, study).locator("a.wall-choose-works").wait_for()
 
-    ui.page.locator("nav.sidebar a[data-view='collection']").first.click()
+    ui.page.locator("#front a[data-view='collection']").first.click()
     start_an_ordinary_selection(ui, two_works[0])
     asks_which_wall(ui)
 
@@ -248,7 +248,7 @@ def test_the_sidebar_s_artworks_is_an_ordinary_selection(ui, walls, two_works):
     _, study = walls
     choose_works_for(ui, study)
 
-    ui.page.locator("nav.sidebar a[data-view='collection']").first.click()
+    ui.page.locator("#front a[data-view='collection']").first.click()
     expect(ui.page).to_have_url(re.compile(r"#collection$"))
     start_an_ordinary_selection(ui, two_works[0])
     asks_which_wall(ui)
@@ -336,7 +336,7 @@ def test_a_theme_filter_chosen_while_choosing_keeps_the_wall_and_the_hang_still_
 def test_a_theme_the_address_names_that_is_gone_says_so_and_the_page_is_still_choosing_for_the_wall(ui, walls, two_works):
     """A bookmark outlives its theme: the note says so, and choosing works for the wall is not what it takes down.
 
-    The Artworks listing refuses an unknown theme (400 or 404) and the page then asks again
+    The Works listing refuses an unknown theme (400 or 404) and the page then asks again
     without it (`screens/collection.js`); that retry must drop the theme and nothing else, so
     the wall in the address still names the wall being chosen for, and the hang still goes there.
     """

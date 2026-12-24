@@ -176,5 +176,5 @@ for vocabulary, a term table built from the inventory before reading
 `ia-proposal.md` § Objects. Expect each to take ten to fifteen minutes.
 
 **The synthetic corpus has works and nothing else** — no themes, runs, history
-or walls — so Themes, History and To review at scale are extrapolated until
+or walls — so Themes, History and New arrivals at scale are extrapolated until
 the corpus grows them. Say so in the report's limits.

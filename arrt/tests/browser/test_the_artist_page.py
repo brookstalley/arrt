@@ -592,7 +592,7 @@ class TestWhenWikidataListsNoWorks:
         ui.page.click("#view a:text-is('Ask for their work')")
         ui.page.wait_for_selector("#view textarea#ask-words")
 
-        assert ui.page.evaluate("() => window.location.hash") == "#discover?term=Paintings%20by%20Lucy%20Bull"
+        assert ui.page.evaluate("() => window.location.hash") == "#ask?term=Paintings%20by%20Lucy%20Bull"
         expect(ui.page.locator("#ask-words")).to_have_value("Paintings by Lucy Bull")
 
     def test_a_held_artist_wikidata_lists_nothing_for_offers_it_too(self, ui, services, service, lucy_bull):

@@ -1,4 +1,4 @@
-"""One selection model on every list: Artworks, an Artist's page, the search results, a Topic.
+"""One selection model on every list: Works, an Artist's page, the search results, a Topic.
 
 Selection once worked three ways and offered one action. Now every list
 has a *Select* toggle whose label says which mode the page is in, ticks only in

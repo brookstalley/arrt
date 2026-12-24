@@ -249,7 +249,7 @@ def test_a_browser_that_will_not_copy_says_so_and_leaves_the_token_selected(ui, 
 
 # -- the words ------------------------------------------------------------------
 
-#: The words a person never reads on Walls, Players, Status or the top bar
+#: The words a person never reads on Walls, Players, Status or the masthead
 #: (`information-architecture.md` § Vocabulary): the retired architecture, the wire's word for a report, and a
 #: Player called a display. Bare "display" is not refused, since a work is
 #: displayable; "a display", "its display" and the like are what called the
@@ -358,7 +358,7 @@ PAGES = {
 def test_no_retired_word_is_read_on_these_screens(
     ui, services, service, settings, the_wall, a_health_reading, a_wall_reading, state, screen
 ):
-    """Every string the page and the top bar render, in each seeded state, scanned for the retired words."""
+    """Every string the page and the masthead render, in each seeded state, scanned for the retired words."""
     seed = SimpleNamespace(
         ui=ui,
         services=services,

@@ -354,7 +354,7 @@ def test_an_accepted_card_says_so_in_place_of_its_controls(grid):
 
     _expect_controls(grid, why=0, accept=0, reject=0)
     expect(grid.page.locator("li.card .decided p")).to_have_text("Accepted. It is in your library.", use_inner_text=True)
-    grid.page.click("li.card .decided a:text-is('Open it in Artworks')")
+    grid.page.click("li.card .decided a:text-is('Open it in Collection')")
     grid.page.wait_for_function("() => window.location.hash.startsWith('#work/art-1')")
 
 
@@ -1395,7 +1395,7 @@ def test_a_work_already_in_the_library_says_so_and_leads_with_opening_it(ui):
     expect(fresh_card).not_to_contain_text("Already in your library", use_inner_text=True)
     expect(fresh_card.locator("button:has-text('Accept anyway')")).to_have_count(0)
 
-    held_card.locator("a:has-text('Open it in Artworks')").click()
+    held_card.locator("a:has-text('Open it in Collection')").click()
     ui.page.wait_for_function("() => window.location.hash.startsWith('#work/artwork-held')")
 
 
@@ -1430,7 +1430,7 @@ def test_a_work_opened_from_a_review_card_returns_to_that_review(ui, service):
     ui.open(f"#review/{RUN_ID}")
     ui.page.wait_for_selector("li.card")
 
-    ui.page.click("a:has-text('Open it in Artworks')")
+    ui.page.click("a:has-text('Open it in Collection')")
     ui.page.wait_for_selector("#view a:has-text('← Review')")
     assert ui.page.evaluate("() => window.location.hash") == f"#work/{artwork.id}?from=review%2F{RUN_ID}"
 

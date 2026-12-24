@@ -41,7 +41,7 @@ class Ui:
         # The client marks <html> once it has started (`app.js`). The view is
         # served holding a "Loading the Library…" placeholder, so waiting on
         # its content returned before the script had run, and a test could act
-        # on a top bar with nothing installed behind it. Then the first paint's
+        # on a masthead with nothing installed behind it. Then the first paint's
         # content, as before: `data-started` is set before the paint begins.
         self.page.wait_for_selector("html[data-started]", state="attached")
         self.page.wait_for_selector("#view *")
@@ -151,7 +151,7 @@ class Ui:
         return [url for url in self.requests if needle in url]
 
     def show_more(self, *, until: int | None = None, presses: int = 400) -> None:
-        """Press Artworks' *Show more* until `until` tiles are on screen, or until it is gone.
+        """Press Works' *Show more* until `until` tiles are on screen, or until it is gone.
 
         As a keyboard user reaches the end of a grid that pages as it scrolls.
         The scroll asks for pages too — pressing brings the row into view — so

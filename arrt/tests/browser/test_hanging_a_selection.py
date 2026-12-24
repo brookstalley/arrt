@@ -1,4 +1,4 @@
-"""Hang… on any selection: Artworks, an Artist's works, the search results, a Topic.
+"""Hang… on any selection: Works, an Artist's works, the search results, a Topic.
 
 `information-architecture.md` § Flow 6 and § One selection model on every list:
 the IA gives *Hang…* to any set of works, so hanging an artist's works never

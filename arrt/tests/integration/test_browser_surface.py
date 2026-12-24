@@ -591,7 +591,7 @@ class TestHealth:
     def test_a_wall_with_no_player_is_a_step_not_yet_taken_and_never_a_trouble(self, http, wall):
         """Acceptance 1 of the one health model: `unassigned`, not named, not counted.
 
-        The fresh deployment's own wall, which no Player shows: the top bar once
+        The fresh deployment's own wall, which no Player shows: the masthead once
         said "The wall has not reported" and Status called it the correct reading
         on the same page.
         """
@@ -1119,7 +1119,7 @@ class TestHealth:
         # 2026-11-09 because a Watch runs with nobody watching.
         # `players`, `failed_fetches` and `troubles` are the one health model:
         # each Player's state, the queue's failed works, and
-        # the faults among every reading here, which the top bar counts.
+        # the faults among every reading here, which the masthead counts.
         # `setup_steps` is what remains to be set up, which it states and never
         # counts: a step, never a verdict. `heresay` is what waits to be told to
         # Heresay and whether sending is on, added 2026-11-29: a queue that

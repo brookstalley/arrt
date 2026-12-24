@@ -1,4 +1,4 @@
-"""Artworks' clean-up facets in the rail: *Size* and *Not on any wall*, and *Last shown*.
+"""Works' clean-up facets in the rail: *Size* and *Not on any wall*, and *Last shown*.
 
 The server's half — the counts, the composition, the seam — is
 `tests/integration/test_clean_up_facet_routes.py`. This is what the rail does with

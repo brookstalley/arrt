@@ -28,13 +28,16 @@ from payloads import a_listing
 ROUTES = ux_walk.declared_routes(ux_walk.APP_JS.read_text(encoding="utf-8"))
 PAGES = {key: route for key, route in ROUTES.items() if route.page}
 
-#: The sidebar pages that open on their empty state in the suite's library,
+#: The listed pages that open on their empty state in the suite's library,
 #: which holds three works by two artists and nothing else. The others say
-#: something else first: Artworks and Artists list what is held, Ask opens on
+#: something else first: Works and Artists list what is held, Ask opens on
 #: its intent box, Walls on its wall, Sources on the built-in plugins, Status
 #: on its readings. Their empty pages are checked below with the listing
 #: stubbed empty, because the suite's server always holds its three works.
 EMPTY_WHEN_NOTHING_IS_HELD = {
+    # The library's three works hold no picture.
+    "today",
+    "discover",
     "theme",
     "topics",
     "to_review",
@@ -50,7 +53,7 @@ EMPTY_WHEN_NOTHING_IS_HELD = {
 }
 
 
-def test_the_empty_pages_named_here_are_sidebar_pages():
+def test_the_empty_pages_named_here_are_listed_pages():
     # A renamed route would otherwise leave its key here, unchecked.
     assert PAGES.keys() >= EMPTY_WHEN_NOTHING_IS_HELD
 
