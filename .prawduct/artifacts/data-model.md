@@ -493,8 +493,9 @@ only entity the curator thinks of as "a piece of art".
 > wrote it; a description is kept only with its credit; an artist's facts come from
 > a museum's record only when the match was confirmed, and not at all from a source
 > that gives another year of birth or death; and a value a source is not sure of (a
-> date known to its decade, two that disagree, a citizen of two countries) is left
-> empty. Where a filled fact came from is recorded for the description only; the
+> date known to its decade, two heights that disagree, a citizen of two countries) is
+> left empty; of two years of making the earlier is taken, as the lists and the
+> work's own page take it *(2026-12-24)*. Where a filled fact came from is recorded for the description only; the
 > rest are logged (`facts.work_filled`). **What was learned through an item goes with
 > it** *(2026-12-24)*: when a person gives a work or an artist another item, or none,
 > each fact the old one told that still reads as it was filled in is emptied in the

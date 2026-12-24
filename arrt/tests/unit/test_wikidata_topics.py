@@ -286,7 +286,8 @@ def _listed(work, year, *, links="9"):
 
 
 def _known(maker, movement, works):
-    return {"item": _uri(maker), "movement": _uri(movement), "movementLabel": {"value": movement}, "works": {"value": str(works)}}
+    named = {"value": f"the movement {movement}"}
+    return {"item": _uri(maker), "movement": _uri(movement), "movementLabel": named, "works": {"value": str(works)}}
 
 
 def test_a_movements_works_are_the_ones_it_is_known_for():
@@ -529,6 +530,18 @@ def test_an_unknown_subject_and_an_item_not_asked_about_are_left_out():
     found = _answering(rows).topics_of(["Q1"], [])
 
     assert {qid: [ref.label for ref in refs] for qid, refs in found.works.items()} == {"Q1": ["kept"]}
+
+
+def test_a_topic_with_no_name_in_a_language_we_read_is_left_out():
+    """The Great Wave depicts a town named only in Japanese and Korean, and *Q66686028* stood among its subjects."""
+    rows = [
+        {"item": _uri("Q1"), "subject": _uri("Q66686028"), "subjectLabel": {"value": "Q66686028"}},
+        {"item": _uri("Q1"), "subject": _uri("Q39231"), "subjectLabel": {"value": "Mount Fuji"}},
+    ]
+
+    found = _answering(rows).topics_of(["Q1"], [])
+
+    assert [ref.label for ref in found.works["Q1"]] == ["Mount Fuji"]
 
 
 def _uri(qid):

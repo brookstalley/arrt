@@ -882,6 +882,14 @@ of the queries below has been timed against the live service since the change.
   there is believed. A year passed over beside a believed one is logged as
   `registry.inception_passed_over` (the year kept and those rejected);
   `registry.year_implausible` means none was believed and the year is unknown.
+- **A kept work has the year its page showed** *(2026-12-24)*. The label facts
+  gave no year at all where two best-ranked inceptions differ, so *The Lovers*
+  (`Q3230453`: 1930, and 1928) and *Broadway Boogie Woogie* (`Q2915406`: 1942, and
+  1942 to 1943) had a year until somebody kept them. They now take the earliest a
+  statement gives, as the lists do, and with it the last year of a statement that
+  begins there: 1928, and 1942–1943. One known only to its decade, or "presumably",
+  still says nothing. A work kept before this has its year when it is next asked
+  about: half a year after the last asking, or when its item is set again.
 - **Only a life known to the year counts.** The lives are read through the
   statement's value (`p:`/`psv:`) for its `wikibase:timePrecision`, and a date
   known only to its decade or century is left out: Wikidata stores one as a
@@ -1039,6 +1047,13 @@ its labels in every language, the title recorded on it (`P1476`), and the langua
 the work (`P407`) or its maker (`P103`) by its two-letter code (`P218`). It is not
 asked where every work has a title. People and museums come from the label service with
 a longer list of languages, which costs nothing.
+
+**A topic with none is no topic** *(2026-12-24)*. The Great Wave depicts Kanagawa's
+port town (`Q66686028`), named only in Japanese and Korean, and its number stood
+among the picture's subjects. A subject, movement, kind or century of a kept work
+or of an artist that has no name in a language read is left out
+(`WikidataRegistry.topics_of`), and the next pass of the topics job takes the
+number off a work that has one.
 
 ## Reproducing
 

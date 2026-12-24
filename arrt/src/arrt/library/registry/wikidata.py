@@ -1476,10 +1476,17 @@ def _collect(
 
 
 def _sorted_refs(found: Mapping[ItemId, set[RegistryTopicRef]]) -> dict[ItemId, tuple[RegistryTopicRef, ...]]:
+    """Each item's topics in the order a page lists them, without any that has no name in a language this reads.
+
+    The label service gives such a topic's own number for its name, and *Q66686028*
+    stood among the subjects of the Great Wave.
+    """
     order = {kind: index for index, kind in enumerate(_KIND_ORDER)}
+    named = {item: [ref for ref in refs if ref.label != ref.qid] for item, refs in sorted(found.items())}
     return {
         item: tuple(sorted(refs, key=lambda ref: (order[ref.kind], ref.label.casefold(), ref.qid)))
-        for item, refs in sorted(found.items())
+        for item, refs in named.items()
+        if refs
     }
 
 
@@ -1631,26 +1638,33 @@ def _year_of(row: Mapping[str, Any], name: str, precision: str) -> int | None:
 def _made(
     work: ItemId, rows: Sequence[Mapping[str, Any]], born: int | None, died: int | None
 ) -> tuple[int | None, int | None, bool]:
-    """When a work was made, as `(year, last year, circa)`, or three nothings where its statements do not settle it.
+    """When a work was made, as `(year, last year, circa)`, or three nothings where no statement says.
 
     A statement is read by its bounds where it has exactly one of each, else by
     its own year. One known only to its decade or century says nothing, and so
-    does one qualified as anything but "circa" ("presumably"). Every statement
-    that says something must say the same thing: two best-ranked years are two
-    opinions, and a label can print only one.
+    does one qualified as anything but "circa" ("presumably"), and one whose years
+    are outside its makers' lives.
+
+    **Of several, the earliest, and with it all the years a statement gives that
+    begins there**: "1942" and "1942 to 1943" is one picture begun and finished.
+    Two that differ are two opinions, and the lists and the work's page show the
+    earlier (`_earliest`): a work that was *The Lovers, 1928* where it was found
+    is the same once it is kept, and not a picture nobody could date.
     """
     said: dict[str, list[Mapping[str, Any]]] = {}
     for row in rows:
         if "dated" in row:
             said.setdefault(_value(row, "dated"), []).append(row)
     readings = {reading for statement in said.values() if (reading := _reading(statement)) is not None}
-    if len(readings) != 1:
+    years = {year for start, end, _circa in readings for year in (start, end) if year is not None}
+    believed = _believed_years(work, years, born, died) if years else frozenset()
+    stand = [reading for reading in readings if {reading[0], reading[1] or reading[0]} <= believed]
+    if not stand:
         return None, None, False
-    ((year, year_to, circa),) = readings
-    years = {year} if year_to is None else {year, year_to}
-    if _believed_years(work, years, born, died) != years:
-        return None, None, False
-    return year, year_to, circa
+    first = min(start for start, _end, _circa in stand)
+    begun = [reading for reading in stand if reading[0] == first]
+    last = max(end or start for start, end, _circa in begun)
+    return first, None if last == first else last, any(circa for _start, _end, circa in begun)
 
 
 def _reading(statement: Sequence[Mapping[str, Any]]) -> tuple[int, int | None, bool] | None:
