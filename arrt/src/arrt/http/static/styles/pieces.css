@@ -178,11 +178,12 @@
   display: block;
   margin-top: var(--space-2);
   max-width: 38ch;
+  text-wrap: pretty;
 }
 
 /* What was pressed is done with, and still under the keyboard. */
-.keep .action[aria-disabled="true"],
-.keep .action[aria-disabled="true"]:hover {
+.keep .action:is([aria-disabled="true"], [aria-busy="true"]),
+.keep .action:is([aria-disabled="true"], [aria-busy="true"]):hover {
   color: var(--ink, var(--text));
   background: transparent;
   border: 1px dashed currentColor;

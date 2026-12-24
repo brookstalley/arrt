@@ -9,6 +9,7 @@ test's own (`Finding`); the work, the walls and the hanging are the real server'
 
 import json
 import re
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -19,7 +20,7 @@ pytest.importorskip(
 
 from fakes import FakeRegistry
 from hang_sheet import hung_words, the_walls, wall_to_press
-from payloads import a_candidate, a_finds_answer, a_run, a_run_view, an_offered_work
+from payloads import a_candidate, a_card, a_finds_answer, a_run, a_run_view, an_instance, an_offered_work
 from pictures import a_jpeg, on_a_page
 from playwright.sync_api import expect
 from wall_page import LANDSCAPE, PORTRAIT, report
@@ -79,6 +80,8 @@ class Finding:
         self.looked_again: list[dict] = []
         self.asked = 0
         self.view: dict | tuple = {}
+        #: What one run answers where it is not `view`, by its id.
+        self.of: dict[str, dict] = {}
         self.is_now()
         ui.page.route("**/api/gets", self._get)
         ui.page.route("**/api/runs/resolve", self._again)
@@ -107,7 +110,8 @@ class Finding:
 
     def _run(self, route):
         self.asked += 1
-        status, body = self.view if isinstance(self.view, tuple) else (200, self.view)
+        view = self.of.get(route.request.url.rpartition("/")[2], self.view)
+        status, body = view if isinstance(view, tuple) else (200, view)
         self._json(route, body, status)
 
 
@@ -121,6 +125,24 @@ def status(ui):
 
 def the_offer(ui):
     return ui.page.locator(".offer")
+
+
+def heard(ui) -> None:
+    """Remember what the Keep's region is given, each time it is given anything: the same words again count again."""
+    status(ui).evaluate("""(node) => {
+      window.heard = [];
+      new MutationObserver((given) => {
+        for (const { addedNodes } of given) {
+          if (addedNodes.length) window.heard.push([...addedNodes].map((one) => one.textContent).join(""));
+        }
+      }).observe(node, { childList: true });
+    }""")
+
+
+def the_server_says(ui, **facts):
+    """Wikidata's page of the work, as the server answers it with these facts changed."""
+    page = ui.page.request.get(f"{ui.base_url}/api/registry/works/{QID}").json()
+    ui.serve(f"**/api/registry/works/{QID}", {**page, **facts})
 
 
 def hang_it(ui):
@@ -401,16 +423,100 @@ def test_one_nobody_holds_says_so_and_can_be_looked_for_again(ui, shown, the_wal
     expect(the_offer(ui)).to_be_visible()
 
 
-def test_one_not_every_museum_was_asked_about_does_not_say_nobody_holds_it(ui, the_wall):
-    """The server leaves a work pending when any museum could not be asked, whatever the rest answered."""
+def test_one_not_every_museum_was_asked_about_names_them_and_promises_nothing(ui, the_wall):
+    """The server leaves a work pending when any museum could not be asked, whatever the rest answered. It
+    is not said that nobody holds it, and another try is not spoken of where the server makes none."""
     finding = Finding(ui)
-    finding.is_now(over=True, not_kept_because="not_asked")
+    finding.is_now(over=True, not_kept_because="not_asked", not_asked_of=["commons", "artic"])
     on_a_page(ui, DRAWN, [OFFERED])
     keep_button(ui).click()
 
-    expect(status(ui)).to_have_text("No copy was found, and not every museum could be reached.", timeout=ASKED)
+    expect(status(ui)).to_have_text("Wikimedia Commons and Art Institute of Chicago could not be asked.", timeout=ASKED)
     expect(keep_button(ui)).to_have_text("Try again")
     expect(ui.page.get_by_role("button", name="Add Sunset to Wanted")).to_be_visible()
+
+
+def test_when_the_server_asks_again_is_said_and_what_came_of_it_is_shown_then(ui, shown, the_wall):
+    """The sentence is the server's own time for it, and nobody has to press anything or load the page again."""
+    finding = Finding(ui)
+    on_a_page(ui, DRAWN, [OFFERED])
+    again_at = (datetime.now(UTC) + timedelta(seconds=5)).isoformat()
+    finding.is_now(over=True, not_kept_because="not_asked", not_asked_of=["commons"], asked_again_at=again_at)
+    keep_button(ui).click()
+
+    clock = ui.page.evaluate("async (at) => (await import('/static/core/dates.js')).clockTime(at)", again_at)
+    expect(status(ui)).to_have_text(
+        f"Wikimedia Commons could not be asked just now. Arrt asks again by itself at about {clock}.", timeout=ASKED
+    )
+    expect(ui.page.get_by_role("button", name="Try again to keep Sunset")).to_be_enabled()
+
+    # The time has come: the first search is over and promises no more, and there is another.
+    finding.is_now(over=True, not_kept_because="not_asked", not_asked_of=["commons"])
+    finding.of["run-1"] = finding.view
+    the_server_says(ui, asked={"run_id": "run-2", "work_id": f"c-{QID}"})
+    finding.found(shown())
+
+    expect(status(ui)).to_contain_text("It's yours.", timeout=ASKED)
+    expect(the_offer(ui)).to_be_visible()
+    assert (len(finding.kept), finding.looked_again) == (1, [])
+
+
+def test_a_small_copy_is_said_with_its_size_and_can_be_kept_as_it_is(ui, services, shown, the_wall):
+    """Whatever museum could not be asked: the copy is there, and the person can act on it today."""
+    report(services, the_wall, "dark", screen=LANDSCAPE)
+    services.display.hang_selection([shown("Snow").id], wall_id=the_wall.id)
+    finding, sent = Finding(ui), []
+    finding.is_now(over=True, not_kept_because="below_minimum", not_asked_of=["commons"])
+    small = an_instance(image_id="small", work_id=f"c-{QID}", width=601, height=500, is_selected=False)
+    ui.serve(f"**/api/candidates/c-{QID}", a_card(a_candidate(work_id=f"c-{QID}"), small).model_dump(mode="json"))
+    work = shown(width=601, height=500)
+
+    def decided(route):
+        sent.append((route.request.url.partition("/api/")[2], json.loads(route.request.post_data)))
+        route.fulfill(content_type="application/json", body=json.dumps({"artwork_id": work.id}))
+
+    ui.page.route(re.compile(r"/api/(candidate-images/[^/]+/select|candidates/[^/]+/verdict)$"), decided)
+    on_a_page(ui, DRAWN, [OFFERED])
+    keep_button(ui).click()
+
+    expect(status(ui)).to_have_text("The best copy found is 601 × 500 px, too small for a wall.", timeout=ASKED)
+    whole = "601\u00a0×\u00a0500\u00a0px"
+    expect(status(ui), "no line ends inside the size").to_have_js_property(
+        "textContent", f"The best copy found is {whole}, too small for a wall."
+    )
+    expect(ui.page.get_by_role("button", name="Add Sunset to Wanted")).to_be_visible()
+    anyway = ui.page.get_by_role("button", name="Keep it anyway: Sunset")
+    expect(anyway).to_have_text("Keep it anyway")
+    anyway.focus()
+    ui.page.keyboard.press("Enter")
+
+    expect(status(ui)).to_contain_text("It's yours.", timeout=ASKED)
+    assert sent == [("candidate-images/small/select", {}), (f"candidates/c-{QID}/verdict", {"verdict": "accepted"})]
+    expect(keep_button(ui)).to_have_text("Kept")
+    expect(keep_button(ui)).to_be_focused()
+    expect(ui.page.get_by_role("button", name="Add Sunset to Wanted")).to_have_count(0)
+    # And the wall it is offered says for itself how small it hangs there.
+    expect(the_offer(ui)).to_contain_text("Small for this wall")
+
+
+def test_a_screen_reader_hears_each_thing_that_becomes_of_it_once(ui, the_wall):
+    """The press, the follower and every asking after say the same of it, and the region is given it once."""
+    finding = Finding(ui)
+    on_a_page(ui, DRAWN, [OFFERED])
+    heard(ui)
+    keep_button(ui).click()
+    expect(status(ui)).to_contain_text("Keeping it.")
+    ui.page.wait_for_function(
+        "() => performance.getEntriesByType('resource').filter((r) => r.name.endsWith('/runs/run-1')).length > 2"
+    )
+
+    finding.is_now(over=True, resolution_status="unresolved", unresolved_reason="not_held", not_kept_because="not_found")
+    expect(status(ui)).to_have_text("No copy of it could be found.", timeout=ASKED)
+
+    assert ui.page.evaluate("() => window.heard") == [
+        "Keeping it. It joins your collection when a good copy is found, or waits in New arrivals if there is a doubt.",
+        "No copy of it could be found.",
+    ]
 
 
 def test_one_nobody_holds_can_be_put_on_the_wanted_list(ui, the_wall):
@@ -560,16 +666,51 @@ def test_leaving_the_page_loses_nothing_and_coming_back_tells_the_truth(ui, show
 def test_after_a_reload_the_server_is_asked_how_it_stands(ui, the_wall):
     """Nothing here remembers across a reload, so the page is told which Get is looking."""
     finding = Finding(ui)
-    finding.is_now(over=True, resolution_status="resolved", not_kept_because="below_minimum")
-    page = ui.page.request.get(f"{ui.base_url}/api/registry/works/{QID}").json()
-    ui.serve(f"**/api/registry/works/{QID}", {**page, "asked": {"run_id": "run-1", "work_id": f"c-{QID}"}})
+    finding.is_now(over=True, resolution_status="resolved", not_kept_because="another_picture")
+    the_server_says(ui, asked={"run_id": "run-1", "work_id": f"c-{QID}"})
+    # A run that is long over is asked about once, and *Keeping it* is not said first.
+    ui.page.add_init_script("""
+      window.heard = [];
+      new MutationObserver(() => {
+        const said = document.querySelector(".keep-status")?.textContent;
+        if (said && said !== window.heard.at(-1)) window.heard.push(said);
+      }).observe(document, { childList: true, subtree: true });
+    """)
 
     ui.open(f"#work/{QID}")
 
-    expect(ui.page.locator(".keep-status")).to_have_text(
-        "It waits in New arrivals. The best scan is smaller than your walls like.", timeout=ASKED
-    )
+    waits = "It waits in New arrivals. None of the copies found is surely this picture."
+    expect(ui.page.locator(".keep-status")).to_have_text(waits, timeout=ASKED)
+    assert ui.page.evaluate("() => window.heard") == [waits]
     assert finding.kept == []
+
+
+def test_one_drawn_again_while_an_earlier_keep_is_being_read_does_not_say_it_is_looked_for(ui, the_wall):
+    """Gone from and come back to before the answer: it is not known yet how the Keep went, and that is not *Keeping*."""
+    finding, held = Finding(ui), []
+    finding.is_now(over=True, resolution_status="resolved", not_kept_because="another_picture")
+
+    def hold(route):
+        held.append(route)
+
+    ui.page.route("**/api/runs/run-1", hold)
+    again = """
+      const { keepControl } = await import("/static/core/keeping.js");
+      const { el } = await import("/static/core/render.js");
+      const drawn = (how) => el("section", { class: "offered" }, [el("h2", { text: given.title }), keepControl(given, how)]);
+      window.drawnAgain = () => document.querySelector("#view").append(drawn({}));
+      return [drawn({ asked: Promise.resolve({ run_id: "run-1", work_id: given.work_id }) })];
+    """
+    with ui.page.expect_request("**/api/runs/run-1"):
+        on_a_page(ui, again, {**OFFERED, "work_id": f"c-{QID}"})
+
+    ui.page.evaluate("() => window.drawnAgain()")
+
+    expect(ui.page.locator(".offered .keep button")).to_have_text(["Keep", "Keep"])
+    assert len(held) == 1, "the server has answered, so this measures nothing"
+    held[0].fulfill(content_type="application/json", body=json.dumps(finding.view))
+    waits = "It waits in New arrivals. None of the copies found is surely this picture."
+    expect(ui.page.locator(".keep-status")).to_have_text([waits, waits])
 
 
 def test_a_picture_already_on_its_way_is_followed_from_where_it_is_shown(ui, shown, the_wall):

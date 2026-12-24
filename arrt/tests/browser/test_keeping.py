@@ -131,6 +131,26 @@ def test_a_refusal_is_said_beside_it_and_can_be_tried_again(ui):
     assert len(asked.bodies) == 2
 
 
+def test_the_button_answers_before_the_server_has(ui):
+    """Under the finger, and as it was with the reason beside it where the server will not."""
+    asked = Asked(ui, held=True)
+    asked.answer = (400, {"error": "There is no default theme to keep it in."})
+    offer(ui)
+
+    button(ui).click()
+
+    expect(button(ui)).to_have_text("Keeping")
+    expect(ui.page.get_by_role("button", name="Keeping Sunset", exact=True)).to_have_attribute("aria-busy", "true")
+    assert len(asked.waiting) == 1, "the server has answered, so this measures nothing"
+    # What becomes of it is the server's to say.
+    expect(status(ui)).to_have_text("")
+
+    asked.let_go()
+
+    expect(ui.page.get_by_role("button", name="Keep Sunset", exact=True)).not_to_have_attribute("aria-disabled", "true")
+    assert ui.said_beside(button(ui)).startswith("Couldn't keep Sunset: There is no default theme")
+
+
 @pytest.mark.parametrize(
     ("answer", "said"),
     [
