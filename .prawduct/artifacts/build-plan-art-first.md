@@ -164,6 +164,14 @@ and artists that are pictures; Ask in reach on the same page.
 To review as a viewing: one work at a time, large, on a mat, keep or pass, with the keyboard, and the reasons a scan
 was doubted in plain words.
 
+### Chunk 14: what the screens asked of the server
+
+Seen when the first screens met real answers. `beyond` and `finds` put pictures made to hang first (paintings, prints,
+drawings, photographs), since most of what Commons may share of a modern artist is a street sculpture somebody
+photographed, and name no work twice. A library with nothing in it is offered finds, so the client keeps no list of
+its own. A note written on one device is not overwritten by another's older copy. A new artist's life, and a museum's
+own words about a work whose scan came from Commons, arrive with the work and not a day later.
+
 ### Chunk 13: integration
 
 Merges, the whole suites, the walk at two scales and two widths with real pictures, the change record, the boundary
