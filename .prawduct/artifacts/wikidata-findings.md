@@ -983,6 +983,54 @@ work's**: *stamp* is the Querini Stampalia, *render* is Prendergast and *surrend
 *reconstruction* is a polyptych put together again, and *diagram* is a print of one or
 a sheet that has one on it. The one mock-up is Newman's *Black Fire I*.
 
+## A scan that is not the picture (2026-12-24)
+
+Commons ties to a work (`P6243`) its details, its frame, the room it hangs in and the
+covers of books about it, each a confirmed match by title and maker, and often larger
+than the whole. Nine real Keeps took four of those. So a scan is compared with the file
+Wikidata names for the work (`P18`), from two small copies (`library/services/likeness.py`).
+
+**The rule.** Both are read in grey on a small square and evened out. The scan is laid
+over the picture, each side of either allowed to give up a strip (5% of the scan as a
+border, 6% of the picture as trim), and what is compared is shapes a few hundredths of the
+picture across. It shows the picture where they are at least **0.70** alike and the shapes
+agree within **1.05**. A flat work's recorded size is a second witness: a scan further than
+**1.25** from its shape is refused, and a `P18` that far from it is not used as a reference.
+
+**What it was set on**: 509 pairs from Commons, labelled by eye, each number in
+`arrt/tests/fixtures/scan_likeness.json`, which `test_likeness.py` reads.
+
+| Kind | Pairs | Taken | Alike: least, middle, most |
+|---|---|---|---|
+| another scan of the same picture | 122 | 121 | 0.67, 0.95, 1.00 |
+| another impression of the same print | 13 | 13 | 0.73, 0.89, 0.94 |
+| the maker's other version of the subject | 228 | 0 | 0.03, 0.20, 0.66 |
+| a detail | 88 | 0 | -0.03, 0.14, 0.27 |
+| in its frame | 21 | 0 | 0.09, 0.29, 0.74 |
+| the room, or somebody before it | 13 | 0 | 0.09, 0.16, 0.28 |
+| a sculpture from another side | 8 | 0 | 0.13, 0.26, 0.41 |
+| cut by more than a trim | 7 | 0 | 0.08, 0.38, 0.64 |
+| somebody's copy after it, a wide margin, a cover, something else | 9 | 0 | 0.12 to 0.65 |
+
+- The one honest scan refused is a sepia plate of *The Fighting Temeraire* (0.667), which
+  waits for a person. The nearest wrong one is *The Sleeping Gypsy* in its frame: 0.74
+  alike, and 1.075 out of shape.
+- **Versions and impressions.** The *Sunflowers*, the *Water Lilies*, the *Berceuse*s and
+  the Rouen cathedrals are told from each other, 0.66 at the most alike. The *Great Wave*'s
+  impressions are one picture, whichever museum's they are.
+- **A sculpture from another side** cannot be told from another cast, so of a thing in the
+  round "no" is never said, only "not compared".
+- **Recorded sizes** agree with the picture for all but one of the flat works measured:
+  *Whaam!*, whose `P18` is a photograph of Lichtenstein standing before it.
+
+**What it cannot see.** A black-and-white plate of a painting in colour shows the picture,
+and only the order among scans keeps it from being chosen. A work with no `P18` has nothing
+to compare with, so a Keep of it always waits: *Sky above Clouds IV* is one, whose only scan
+is the museum's own and whole.
+
+**What it costs**: 10 to 30 ms a scan, and one small copy from Commons a work, where the
+page has not asked for it already.
+
 ## A title in its own language (2026-12-24)
 
 A work with no `en` or `mul` label comes back from the label service as its QID. One

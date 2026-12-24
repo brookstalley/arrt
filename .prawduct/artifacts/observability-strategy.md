@@ -389,6 +389,19 @@ between planes.
 > | `facts.sweep_error` | ERROR | a whole pass raised, with its traceback; the loop continues |
 > | `facts.sweep_wedged` | WARNING | shutdown asked the job to stop and it did not within five seconds |
 
+> **What a scan shows, added 2026-12-24** (`library/services/witness.py`, `kept_scans.py`,
+> `build-plan-art-first.md` Chunk 15). A scan is compared with the picture Wikidata
+> names for its work before a Keep takes it, and *Scans already kept* does the same
+> once, daily until none is left, for what was kept before. The failure mode is Keeps
+> that all wait in New arrivals as `not_compared`: Commons is refusing the small copies.
+>
+> | Event | Level | Says |
+> |---|---|---|
+> | `likeness.no_reference` | WARNING | Commons could not give the picture a work's scans are compared with, and why; it is asked again after a minute |
+> | `kept_scans.looked_over` | INFO | a pass finished: works compared, works a person is now asked about, works left because there was nothing to compare with. Logged on every pass |
+> | `kept_scans.error` | ERROR | a whole pass raised, with its traceback; the loop continues |
+> | `kept_scans.wedged` | WARNING | shutdown asked the job to stop and it did not within five seconds |
+
 > **The palette's events, added 2026-12-14** (`library/acquisition/preparation.py`
 > and `queue.py`, `build-plan-artist-identity-and-facets.md` Chunk 03). A work's
 > palette is read from its master by preparation, free; its failure mode is a
