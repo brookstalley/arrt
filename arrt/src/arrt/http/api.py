@@ -101,6 +101,7 @@ _REGISTRATION_ORDER: tuple[str, ...] = (
     "search_registry",
     "get_similar_artists",
     "get_registry_work",
+    "get_registry_work_mat",
     "get_registry_work_look",
     "get_registry_work_look_picture",
     "list_topics",

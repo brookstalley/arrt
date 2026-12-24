@@ -108,7 +108,7 @@ NDJSON: Final[str] = "application/x-ndjson"
 
 @router.get("/topics/{qid}/works", responses={200: {"content": {NDJSON: {}}}})
 def get_topic_works(request: Request, qid: str) -> Response:
-    """*Representative works*: the topic's most renowned works, each with what marks it: held, wanted, its image.
+    """*Representative works*: the topic's best known, pictures first, each with what marks it: held, wanted, its image.
 
     Asked after the page is drawn: a period's works took 7 to 26 seconds to
     ask for. Always a 200 for a well-formed QID; a malformed one is a 400.

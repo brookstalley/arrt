@@ -7,11 +7,12 @@ from itertools import pairwise
 import pytest
 from fakes import FakeRegistry
 from galleries import a_picture
-from registry_scenes import a_proposal, a_topic, an_artist, entries, in_a_topic
+from registry_scenes import a_proposal, a_topic, an_artist, an_entry, entries, in_a_topic
 
+from arrt.library.forms import WorkForm
 from arrt.library.reasons import Reason, ReasonKind
 from arrt.library.registry import ItemId, RegistryPerson, RegistryText, RegistryUnavailable, TopicKind
-from arrt.library.services.finds import FINDS_TASK, SHOWN, Gathering, start_finds
+from arrt.library.services.finds import _BEGINNINGS, FINDS_TASK, SHOWN, Gathering, start_finds
 from arrt.library.services.offers import NoOffers, OffersState
 from arrt.periodic import Outcome
 from arrt.persistence.discovery_records import InitiatedBy, Verdict
@@ -99,6 +100,59 @@ def test_finds_come_from_what_is_held_each_for_a_true_reason(held):
     assert max(artists.count(artist) for artist in set(artists)) == 2
 
 
+def test_the_days_finds_are_pictures_where_there_are_eight(held, registry):
+    """Forty statues better known than any painting, and enough paintings behind them."""
+    statues = [
+        in_a_topic(f"Q9{number}", f"Statue {number}", maker=(f"Q7{number}", f"Sculptor {number}"), form=WorkForm.OBJECT)
+        for number in range(40)
+    ]
+    registry.topic_works_of[IMPRESSIONISM] = [*statues, *registry.topic_works_of[IMPRESSIONISM]]
+
+    held.finds.gather()
+
+    assert {offer.work.form for offer in held.finds.today().offers} == {WorkForm.PICTURE}
+    assert len(held.finds.today().offers) == SHOWN
+
+
+def test_a_day_with_few_pictures_is_filled_up_with_sculpture_to_eight(held, registry):
+    registry.artists[MONET] = an_artist(MONET, "Claude Monet", entries("1", 1))
+    registry.artists[DEGAS] = an_artist(DEGAS, "Edgar Degas", [an_entry("Q20", "Little Dancer", form=WorkForm.OBJECT)])
+    registry.topic_works_of[IMPRESSIONISM] = [
+        in_a_topic(f"Q9{number}", f"Statue {number}", maker=(f"Q7{number}", f"Sculptor {number}"), form=WorkForm.OBJECT)
+        for number in range(20)
+    ]
+
+    held.finds.gather()
+
+    offers = held.finds.today().offers
+    # The artist held is reason enough for a sculpture; the movement is not, and only fills the day.
+    assert [offer.work.artist for offer in offers[:2]] == ["Claude Monet", "Edgar Degas"]
+    assert [offer.work.form for offer in offers] == [WorkForm.PICTURE] + [WorkForm.OBJECT] * (SHOWN - 1)
+
+
+def test_a_loved_artists_sculpture_is_reason_enough_and_a_loved_subjects_is_not(services, registry):
+    registry.artists[KLEE] = an_artist(KLEE, "Paul Klee", [an_entry("Q40", "A puppet", form=WorkForm.OBJECT)])
+    registry.topic_works_of[SEA] = [
+        in_a_topic("Q90", "Neptune", maker=("Q70", "A Sculptor"), form=WorkForm.OBJECT),
+        *(in_a_topic(f"Q5{number}", f"Seascape {number}", maker=(f"Q6{number}", f"Painter {number}")) for number in range(12)),
+    ]
+    services.taste.set_affinity(kind="artist", value="Paul Klee", sentiment="loves", open_to_more=True)
+    services.taste.set_affinity(kind="subject", value="Sea", sentiment="loves", open_to_more=True)
+
+    services.finds.gather()
+
+    kept = services.finds._editions.get(services.finds._day().isoformat())
+    assert [work.title for work in kept.works if work.form is WorkForm.OBJECT] == ["A puppet"]
+
+
+def test_a_print_in_three_museums_is_one_find(held, registry):
+    registry.artists[MONET] = an_artist(MONET, "Claude Monet", [an_entry(f"Q1{number}", "The Wave") for number in range(3)])
+
+    held.finds.gather()
+
+    assert [offer.work.title for offer in held.finds.today().offers].count("The Wave") == 1
+
+
 def test_what_is_loved_is_followed_though_nothing_of_it_is_held(services):
     services.taste.set_affinity(kind="artist", value="Paul Klee", sentiment="loves", open_to_more=True)
     services.taste.set_affinity(kind="subject", value="Sea", sentiment="likes", open_to_more=True)
@@ -110,6 +164,7 @@ def test_what_is_loved_is_followed_though_nothing_of_it_is_held(services):
 
 
 def test_a_loved_subject_is_not_followed_to_a_movement_of_the_same_name(services, registry):
+    a_picture(services, "Unmatched", artist="Somebody")
     registry.topics_found["Sea"] = [a_topic(IMPRESSIONISM, "sea", TopicKind.MOVEMENT)]
     services.taste.set_affinity(kind="subject", value="Sea", sentiment="loves", open_to_more=True)
 
@@ -119,6 +174,7 @@ def test_a_loved_subject_is_not_followed_to_a_movement_of_the_same_name(services
 
 
 def test_a_loved_name_two_people_share_is_followed_to_neither(services, registry):
+    a_picture(services, "Unmatched", artist="Somebody")
     registry.people["Paul Klee"].append(RegistryPerson(qid=ItemId(GOYA), label=RegistryText("Paul Klee")))
     services.taste.set_affinity(kind="artist", value="Paul Klee", sentiment="loves", open_to_more=True)
 
@@ -232,6 +288,89 @@ def test_when_there_are_no_others_the_longest_ago_come_back(services, registry, 
     # Two a day by one artist, of three: each day leads with the one the day before left out.
     assert all(len(day) == 2 for day in shown)
     assert all(after[0] not in before for before, after in pairwise(shown))
+
+
+# -- a library with nothing in it ----------------------------------------------
+
+
+class TestSomewhereToBegin:
+    @pytest.fixture
+    def registry(self, registry):
+        """Every movement a library may begin with lists twelve paintings and a better known statue."""
+        for place, qid in enumerate(_BEGINNINGS, start=10):
+            registry.topics[qid] = a_topic(qid, f"Movement {place}", TopicKind.MOVEMENT)
+            registry.topic_works_of[qid] = [
+                in_a_topic(f"Q6{place}99", f"Statue {place}", maker=(f"Q7{place}99", f"Sculptor {place}"), form=WorkForm.OBJECT),
+                *(
+                    in_a_topic(
+                        f"Q6{place}{number:02}",
+                        f"Painting {place}-{number}",
+                        maker=(f"Q7{place}{number:02}", f"Painter {number}"),
+                    )
+                    for number in range(12)
+                ),
+            ]
+        return registry
+
+    def test_a_library_with_nothing_in_it_is_offered_pictures_from_several_movements(self, services):
+        done = services.finds.gather()
+
+        view = services.finds.today()
+        assert (view.state, len(view.offers), done.reason) == (OffersState.READY, SHOWN, None)
+        assert {offer.work.form for offer in view.offers} == {WorkForm.PICTURE}
+        assert len({qid[:4] for qid in qids(view)}) == 4
+        # Nobody here has or loves anything yet, so nothing but the date is claimed.
+        assert reasons(view) == {Reason(ReasonKind.CHOSEN)}
+
+    def test_a_different_handful_every_day(self, services, shared_clock):
+        seen: list[str] = []
+        for _ in range(7):
+            services.finds.gather()
+            seen.extend(qids(services.finds.today()))
+            shared_clock.advance(A_DAY)
+
+        assert len(seen) == len(set(seen)) == 7 * SHOWN
+
+    def test_they_give_way_the_day_there_is_something_to_go_on(self, services):
+        services.finds.gather()
+        began = set(qids(services.finds.today()))
+        held_by(services, "Claude Monet", MONET)
+
+        services.finds.gather()
+
+        now = services.finds.today()
+        assert Reason(ReasonKind.ARTIST, "Claude Monet") in reasons(now)
+        assert not began & set(qids(now))
+
+    def test_the_first_sweep_after_a_first_work_wakes_the_job(self, services):
+        services.finds.gather()
+        # The second pass finds both days gathered, and still has only somewhere to begin.
+        services.finds.gather()
+        services.finds.topics_swept()
+
+        waiter = threading.Thread(target=services.finds.wait_for_work, daemon=True)
+        waiter.start()
+        waiter.join(30.0)
+
+        assert not waiter.is_alive()
+
+    def test_an_outage_does_not_take_them_away(self, services, registry):
+        services.finds.gather()
+        began = qids(services.finds.today())
+        held_by(services, "Claude Monet", MONET)
+        registry.failing = True
+
+        assert services.finds.gather().reason is NoOffers.REGISTRY_UNAVAILABLE
+
+        assert qids(services.finds.today()) == began
+
+    def test_a_library_whose_works_lead_nowhere_yet_is_not_told_to_begin(self, services, registry):
+        a_picture(services, "Unmatched", artist="Somebody")
+
+        services.finds.gather()
+
+        assert services.finds.today().reason is NoOffers.NOTHING_TO_GO_ON
+        assert registry.topic_sections_asked == []
 
 
 # -- when there is nothing -----------------------------------------------------
@@ -356,6 +495,7 @@ def test_a_day_is_the_households_as_the_first_pages_is(held):
 
 def test_a_day_with_nothing_is_tried_again_when_the_topics_were_swept(services, registry):
     """A new library has nothing matched until its first sweep, and the finds job starts beside it."""
+    a_picture(services, "Unmatched", artist="Somebody")
     services.finds.gather()
     assert services.finds.today().reason is NoOffers.NOTHING_TO_GO_ON
     held_by(services, "Claude Monet", MONET)

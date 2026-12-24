@@ -18,9 +18,11 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
-from fakes import FakeRegistry
+from fakes import FakePictures, FakeRegistry
+from pictures import a_jpeg
 from playwright.sync_api import expect
 
+from arrt.library.acquisition.mat import derived_from
 from arrt.library.registry import (
     RegistryArtist,
     RegistryCreator,
@@ -97,6 +99,11 @@ def rothko(services, service):
     return artist, work
 
 
+@pytest.fixture
+def small_pictures():
+    return FakePictures({COMMONS: a_jpeg(330, 240)})
+
+
 def _fact(ui, term):
     """The value beside `term` in the page's facts: a page that states no such fact has none, and an assertion on it waits."""
     terms = ui.page.locator("#view dl.facts dt", has_text=term)
@@ -120,6 +127,32 @@ class TestAWorkNotHeld:
         expect(image).to_have_attribute("src", re.compile("^" + re.escape(f"{COMMONS}?width=")))
         expect(image).to_have_attribute("referrerpolicy", "no-referrer")
         expect(ui.page.locator(f"#view a[href='https://www.wikidata.org/wiki/{HUNTERS}']")).to_have_count(1)
+
+    def test_its_room_takes_its_colour_from_the_picture_once_that_is_there(self, ui, small_pictures):
+        """The mat the library would take from the same picture, asked for only when there is a picture on the page."""
+        waiting = []
+
+        def hold(route):
+            waiting.append(route)
+
+        ui.page.route("https://commons.wikimedia.org/**", hold)
+        ground = "async (mat) => `--ground: ${(await import('/static/core/room.js')).roomFor(mat).ground};`"
+        room = ui.page.locator("#view .work-room")
+
+        with ui.page.expect_request("https://commons.wikimedia.org/**"):
+            ui.open(f"#work/{HUNTERS}")
+        # Everything else on the page has come, and the picture has not.
+        expect(ui.page.locator("#more-by")).to_have_count(1)
+        expect(room).to_have_attribute("style", re.compile(re.escape(ui.page.evaluate(ground, None))))
+        assert small_pictures.asked == []
+
+        for route in waiting:
+            route.fulfill(content_type="image/jpeg", body=a_jpeg(330, 240))
+
+        mat = derived_from(a_jpeg(330, 240))
+        assert mat is not None
+        expect(room).to_have_attribute("style", re.compile(re.escape(ui.page.evaluate(ground, mat))))
+        assert small_pictures.asked == [COMMONS]
 
     def test_keep_is_the_one_filled_act_and_get_is_the_slower_way(self, ui):
         """Keep is the page's one filled act, on its label. *Get this work*, which lets a

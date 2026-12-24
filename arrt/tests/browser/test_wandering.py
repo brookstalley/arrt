@@ -34,6 +34,9 @@ COMMONS = "https://commons.wikimedia.org/wiki/Special:FilePath"
 #: Two pictures' mats, far enough apart that a room cannot be mistaken for the other's.
 GREEN, WINE = "#3b4a3f", "#5a1f2b"
 
+#: And the one read off a picture nobody here holds.
+BLUE = "#22406e"
+
 
 def because(kind: str, value: str | None = None) -> dict:
     return {"kind": kind, "value": value}
@@ -87,6 +90,8 @@ class World:
         self.beyond: dict[str, dict] = {"sunset": self.said(self.fish, self.gelmeroda)}
         self.finds: list[dict] = []
         self.registry: dict[str, dict] = {}
+        #: The mat the server reads off the picture of a work not held; one not here gives none.
+        self.mats: dict[str, str] = {}
         self.ask = True
         self.themes: tuple[str, ...] = ()
         #: Kept back until `let_go`, by route: the page is then seen between two answers.
@@ -156,6 +161,8 @@ class World:
         about = path.split("/")[-2]
         if part == "beyond":
             return self.beyond.get(about) or self.said()
+        if part == "mat":
+            return {"mat": self.mats.get(about)}
         if part == "related":
             return {"related": [{"work": work, "reasons": [reason]} for work, reason in self.related.get(about, [])]}
         if path.startswith("registry/"):
@@ -467,8 +474,96 @@ def test_the_act_on_a_picture_that_is_not_is_to_keep_it(ui, world):
     expect(acts.get_by_role("button", name="Keeping Fish Magic")).to_be_focused()
 
 
+def ground_for(ui, mat: str | None) -> re.Pattern:
+    """The style of a room on this mat, or on none."""
+    ground = ui.page.evaluate("async (mat) => (await import('/static/core/room.js')).roomFor(mat).ground", mat)
+    return re.compile(re.escape(f"--ground: {ground};"))
+
+
+def hear_the_mat(ui) -> None:
+    """Have `matHeard` say when the page has acted on a mat's answer, so a test can say that nothing came of it."""
+    ui.page.evaluate("""() => {
+        const asking = window.fetch;
+        window.fetch = async (...asked) => {
+            const answer = await asking(...asked);
+            if (!String(asked[0]).endsWith("/mat")) return answer;
+            const read = answer.json.bind(answer);
+            answer.json = async () => {
+                const body = await read();
+                // After everything the page does with the answer, which awaits nothing more.
+                requestAnimationFrame(() => { window.matHeard = true; });
+                return body;
+            };
+            return answer;
+        };
+    }""")
+
+
+def test_a_picture_not_theirs_takes_a_room_of_its_own_once_it_is_there(ui, world):
+    """The neutral room first, and then its own, eased; the masthead over it follows."""
+    world.mats["Q12"] = BLUE
+    world.hold("mat")
+    stand_at(ui, "sunset")
+    room = ui.page.locator("#view .room")
+    door(ui, "Fish Magic").click()
+    expect(ui.page.locator(NAME)).to_have_text("Fish Magic")
+    expect(room).to_have_attribute("style", ground_for(ui, None))
+
+    world.let_go("mat")
+
+    expect(room).to_have_attribute("style", ground_for(ui, BLUE))
+    expect(room).to_have_attribute("data-eases", "")
+    expect(ui.page.locator("header.masthead")).to_have_attribute("style", ground_for(ui, BLUE))
+
+
+def test_a_mat_that_comes_late_turns_no_other_pictures_room(ui, world):
+    world.mats["Q12"] = BLUE
+    world.hold("mat")
+    stand_at(ui, "sunset")
+    hear_the_mat(ui)
+    room = ui.page.locator("#view .room")
+    # Asked for once its picture is there, and left before the answer.
+    with ui.page.expect_request("**/api/registry/works/Q12/mat"):
+        door(ui, "Fish Magic").click()
+    door(ui, "Harbour").click()
+    expect(ui.page.locator(NAME)).to_have_text("Harbour")
+    expect(room).to_have_attribute("style", ground_for(ui, GREEN))
+
+    world.let_go("mat")
+    ui.page.wait_for_function("() => window.matHeard")
+
+    assert ground_for(ui, GREEN).search(room.get_attribute("style"))  # one-shot: the late answer has been acted on by now
+    # Its own room has it when they go back, with nothing asked again.
+    ui.page.go_back()
+    expect(ui.page.locator(NAME)).to_have_text("Fish Magic")
+    expect(room).to_have_attribute("style", ground_for(ui, BLUE))
+    assert world.times("/mat") == 1
+
+
+def test_a_mat_that_cannot_be_had_leaves_the_neutral_room_and_says_nothing(ui, world):
+    world.broken.add("mat")
+    stand_at(ui, "sunset")
+    hear_the_mat(ui)
+    door(ui, "Fish Magic").click()
+    expect(ui.page.locator(NAME)).to_have_text("Fish Magic")
+    ui.page.wait_for_function("() => window.matHeard")
+
+    expect(ui.page.locator("#view .room")).to_have_attribute("style", ground_for(ui, None))
+    expect(ui.page.locator("#error")).to_be_hidden()
+
+
+def test_a_picture_that_never_came_has_no_mat_to_ask_for(ui, world):
+    ui.page.route(f"{COMMONS}/**", lambda route: route.abort())
+    stand_at(ui, "sunset")
+    door(ui, "Fish Magic").click()
+
+    expect(ui.page.locator("#view .room .wander-centre .no-picture")).to_have_text("The picture could not be loaded")
+    expect(door(ui, "Harbour")).to_have_count(1)
+    assert world.times("/mat") == 0
+
+
 def test_a_picture_not_theirs_stands_in_the_neutral_room_and_leads_on(ui, world):
-    """No mat has been chosen for it, and its colours cannot be read from here."""
+    """Where its picture gives no mat."""
     world.beyond["Q12"] = world.said(offered("Q13", "Senecio", because("artist", "Paul Klee"), artist="Paul Klee", year=1922))
     stand_at(ui, "sunset")
     door(ui, "Fish Magic").click()

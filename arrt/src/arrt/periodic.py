@@ -47,6 +47,21 @@ log = logging.getLogger(__name__)
 DETAIL_CHARACTERS: Final[int] = 500
 
 
+#: How soon a job asks again after someone did not answer it.
+ASK_AGAIN_SECONDS: Final[float] = 300.0
+
+
+def asked_again_in(silences: int, *, longest: float) -> float:
+    """How long to leave someone who has not answered `silences` times running, in seconds.
+
+    Five minutes, and three times as long each time after, up to `longest`: most
+    silences are over in a minute, and one that is not should not be asked about
+    all day.
+    """
+    # The power is bounded because only the wait has a limit: silences have none.
+    return min(ASK_AGAIN_SECONDS * 3 ** min(silences - 1, 10), longest)
+
+
 class Outcome(StrEnum):
     """How a pass ended."""
 

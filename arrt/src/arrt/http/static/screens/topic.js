@@ -49,6 +49,7 @@ import { backRow, link, notFound, setTitle } from "../core/router.js";
 import { selectionMode } from "../core/selecting.js";
 import { state } from "../core/state.js";
 import { toolbar } from "../core/toolbar.js";
+import { roomFromPicture } from "../core/unheld.js";
 
 /* What a section says when its request failed outright, rather than answering
  * with a state of its own. The server's own sentence for an outage, so the
@@ -174,8 +175,8 @@ export async function viewTopic(qid, generation) {
 /* -- what it opens on ----------------------------------------------------------------- */
 
 /* The topic's own room: a picture of what it is beside its name. One of yours at once
- * where you have one; otherwise the best known that Wikidata has a picture of, whose
- * place is kept until it comes. `tell(known)` adds what Wikidata says of the topic, and
+ * where you have one, on its mat; otherwise the best known that Wikidata has a picture
+ * of, whose place is kept until it comes and whose colour follows it. `tell(known)` adds what Wikidata says of the topic, and
  * `show(works)` finds the picture among its works. */
 function opening(page) {
   // The server's QID, which it has checked; checked again here because it is
@@ -218,12 +219,14 @@ function opening(page) {
   const credit = (work, id) => fill(shown, "Shown: ", link({ view: "work", id }, { text: calledOf(work) }));
   const stand = (work) => {
     standing = work;
-    fill(place, picture(work, { eager: true }));
+    const frame = picture(work, { eager: true });
+    fill(place, frame);
     const held = work.artwork_id || (work.held_artwork_ids || [])[0];
     const id = held || work.qid;
     fill(wander, link({ view: "discover", params: { at: id } }, { class: "action", text: "Wander from here" }));
     credit(work, id);
     if (work.mat) setRoom(node, work.mat);
+    else roomFromPicture(work, frame);
   };
   const mine = page.works.find(pictured);
   if (mine) stand(mine);
@@ -424,8 +427,8 @@ function heldCard(work) {
   ]);
 }
 
-/* *Representative works*: the most renowned first, each with its state as glyph
- * and word, and every one the library does not hold tickable to get. */
+/* *Representative works*: the most renowned, in the server's order (pictures made to
+ * hang first), each with its state as glyph and word, and every one the library does not hold tickable to get. */
 function listWorks(section, known, view, selection) {
   const head = passageHead("representative-works", worksHeading(known));
   const none = nothingListed(view);
@@ -447,7 +450,7 @@ function listWorks(section, known, view, selection) {
   fill(section,
     head,
     el("div", { class: "artist-works" }, [el("table", { class: "select-column" }, [
-      el("caption", { text: "The most renowned works Wikidata lists in it, by how many Wikipedias cover them, each marked where the Library holds it" }),
+      el("caption", { text: "The most renowned works Wikidata lists in it, pictures made to hang first, each marked where the Library holds it" }),
       el("thead", {}, [listHeadings(["Get", "Work", "By", "Year", "State"])]),
       el("tbody", {}, rows),
     ])]),
@@ -474,7 +477,7 @@ function listArriving(section, head, view) {
     head,
     el("p", { class: "muted", "aria-live": "polite", text: "Still asking Wikidata who made them…" }),
     el("div", { class: "artist-works" }, [el("table", { class: "select-column" }, [
-      el("caption", { text: "The most renowned works Wikidata lists in it, by how many Wikipedias cover them, each marked where the Library holds it" }),
+      el("caption", { text: "The most renowned works Wikidata lists in it, pictures made to hang first, each marked where the Library holds it" }),
       el("thead", {}, [listHeadings(["Get", "Work", "By", "Year", "State"])]),
       el("tbody", {}, rows),
     ])]),

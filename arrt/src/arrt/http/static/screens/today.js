@@ -38,11 +38,6 @@ import { state } from "../core/state.js";
 const ASK_AGAIN_MS = 20_000;
 const ASK_AGAIN_MOST = 15;
 
-/* Where a collection with nothing in it might begin: works nearly everyone has seen,
- * by their Wikidata items, one each day. What hangs beside one of them is asked of
- * the same route a work's own page asks. */
-const BEGINNINGS = ["Q45585", "Q185372", "Q151047"];
-
 const pictured = (work) => Boolean(work && work.image && work.image.available);
 
 export async function viewToday(generation) {
@@ -311,25 +306,25 @@ function drawEmpty(generation, today, finds) {
     begin,
     waitingLine(today.waiting),
   );
-  beginnings(generation, today, finds).then((works) => {
+  beginnings(generation, finds).then((works) => {
     if (generation !== state.nav || !works.length) return;
     const named = "Or start with one of these";
     begin.replaceWith(passage({ class: "today-begin" }, named, [el("p", { text: "Keep one to begin your collection." })], [offeredHang(works, { name: named })]));
   });
 }
 
-/* Pictures for somebody who has none: the museums' finds if there are any, and
- * otherwise what hangs beside a famous one. Nothing, when neither can be asked. */
-async function beginnings(generation, today, finds) {
-  const found = await thatLoad((await finds).finds);
-  if (found.length || generation !== state.nav) return found;
-  const turn = Math.floor(Date.parse(today.date) / 86_400_000) % BEGINNINGS.length;
-  try {
-    const { beyond } = await api(`/api/registry/works/${BEGINNINGS[turn]}/beyond`);
-    return await thatLoad(beyond);
-  } catch {
-    return [];
+/* Pictures for somebody who has none. The server chooses them, as it does everybody's,
+ * and a new one is still gathering its first when this page is first opened: they come
+ * by themselves, under a page that is whole without them. Nothing, when it has none. */
+async function beginnings(generation, finds) {
+  let answer = await finds;
+  for (let asks = 0; answer.state === "gathering" && asks < ASK_AGAIN_MOST; asks += 1) {
+    await new Promise((done) => window.setTimeout(done, ASK_AGAIN_MS));
+    if (generation !== state.nav) return [];
+    const last = answer;
+    answer = await api("/api/today/finds").catch(() => last);
   }
+  return thatLoad(answer.finds);
 }
 
 /* A passage of the page: its name, what stands on the name's line, and what is under it. */

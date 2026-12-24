@@ -332,12 +332,12 @@ def _record_mat_color(lib: Library) -> Act:
 def _fill_work(lib: Library) -> Act:
     work = _work(lib)
     facts = RecordFacts(medium="Oil on canvas")
-    return lambda: lib.catalogue.fill_work(work, facts, source_url="https://museum.example/nighthawks")
+    return lambda: lib.catalogue.fill_work(work, facts, sources=["https://museum.example/nighthawks"])
 
 
 def _fill_artist(lib: Library) -> Act:
     artist = lib.catalogue.add_artist(name="Edward Hopper").id
-    return lambda: lib.catalogue.fill_artist(artist, RecordFacts(born=1882), qid="Q203401")
+    return lambda: lib.catalogue.fill_artist(artist, RecordFacts(born=1882))
 
 
 def _set_note(lib: Library) -> Act:

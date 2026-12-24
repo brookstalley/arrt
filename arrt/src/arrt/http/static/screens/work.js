@@ -21,8 +21,8 @@
  * and a person who learns that a confirmation overstates will read the next one
  * less carefully.
  *
- * **A work the library does not hold has the same page**, at `#work/Q…`: the same room
- * from what Wikidata says of it, *Keep* as its one filled act, and further down the
+ * **A work the library does not hold has the same page**, at `#work/Q…`: the same room,
+ * in the picture's own colour once it is there to be read, from what Wikidata says of it, *Keep* as its one filled act, and further down the
  * slower way, where the scans the sources hold can be compared and the theme chosen. A
  * QID the library holds is sent to the library's own page, in place. Every string on it
  * is registry text, shown as text. */
@@ -60,6 +60,7 @@ import { hangOnAWall } from "../core/selection.js";
 import { sizeFigure } from "../core/size.js";
 import { theirWork } from "../core/theirs.js";
 import { actionMenu } from "../core/toolbar.js";
+import { roomFromPicture } from "../core/unheld.js";
 
 /* The typed vocabulary a work is filed under, in the words a label uses.
  *
@@ -981,6 +982,7 @@ async function viewRegistryWork(qid, generation, among) {
     more ? more.node : null,
     scans,
   );
+  roomFromPicture(page, frame);
   // Asked after the page is drawn, and neither waits for the other: the scans are polled
   // for as long as a source is still being asked.
   const watching = watchLook(scans, qid, { first, lead: slowerWay(page, qid) });

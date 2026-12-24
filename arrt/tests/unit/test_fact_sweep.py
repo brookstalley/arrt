@@ -12,9 +12,10 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
-from fakes import FakeEncyclopedia, FakeFinder, FakeRegistry, a_roster, an_image
+from fakes import FakeCommons, FakeEncyclopedia, FakeFinder, FakeRegistry, a_roster, an_image
 
 from arrt.library.discovery.pool import ImageSourcePool
+from arrt.library.events import WorkChange
 from arrt.library.registry import RegistryPersonFacts, RegistryText, RegistryWorkFacts
 from arrt.library.registry.wikipedia import ArticleOpening
 from arrt.library.services.fact_sweep import (
@@ -221,6 +222,125 @@ class TestWhoIsAsked:
         assert (registry.facts_asked, museum.asked) == ([], [])
 
 
+class TestAMuseumWhoseScanWasNotTheBest:
+    """The picture came from Commons, and a museum's record of the same work was found beside it."""
+
+    COMMONS_URL = "https://commons.wikimedia.org/wiki/File:Elephants.jpg"
+
+    @pytest.fixture
+    def commons(self) -> FakeCommons:
+        return FakeCommons(holdings={"The Elephants": (an_image("The Elephants", provider="commons", url=self.COMMONS_URL),)})
+
+    @pytest.fixture
+    def make_sweep(self, store, service, registry, encyclopedia, museum, commons, shared_clock):
+        pool = ImageSourcePool(a_roster(museum, commons).finders)
+        return lambda: FactSweep(store, service, registry, encyclopedia, pool, pause_seconds=0, now=shared_clock)
+
+    @pytest.fixture
+    def hold_from_commons(self, service, hold):
+        def _hold(title="The Elephants", *, museum_url=ELEPHANTS_URL, **changes):
+            work = hold(title, url=None, **changes)
+            for url, provider, primary in ((self.COMMONS_URL, "commons", True), (museum_url, "artic", False)):
+                service.add_source(
+                    artwork_id=work.id,
+                    url=url,
+                    provider=provider,
+                    source_class=SourceClass.INSTITUTIONAL,
+                    acquisition_method=AcquisitionMethod.DEZOOMIFY,
+                    rights_status=RightsStatus.PUBLIC_DOMAIN,
+                    is_primary=primary,
+                    confidence=0.95,
+                )
+            # As an acceptance leaves it: Commons' record was read with the picture, and says nothing.
+            service.fill_work(work.id, RecordFacts(), sources=[self.COMMONS_URL])
+            return work
+
+        return _hold
+
+    def test_its_words_are_the_works_where_the_works_item_records_its_page(
+        self, sweep, hold_from_commons, label, service, registry, commons, encyclopedia
+    ):
+        registry.pages[ELEPHANTS] = [ELEPHANTS_URL]
+        work = hold_from_commons()
+
+        sweep.run()
+
+        assert label(work) == ("1948", "Oil on canvas", "49 × 60 cm", "Two <i>elephants</i>.")
+        assert service.get_artwork(work.id).artwork.description_credit == MUSEUM_SAYS.credit
+        # The museum said it all, so nobody else was asked about the work, and Commons not again.
+        assert [qid for qid in registry.facts_asked if qid != DALI] == []
+        assert (encyclopedia.asked, commons.asked) == ([], [])
+
+    def test_a_record_read_from_the_museums_api_is_known_by_the_page_it_credits(
+        self, sweep, hold_from_commons, museum, registry, label
+    ):
+        api = "https://api.museum.example/v1/elephants"
+        museum.holdings["The Elephants"] = (replace(an_image("The Elephants", url=api), facts=MUSEUM_SAYS),)
+        registry.pages[ELEPHANTS] = [ELEPHANTS_URL]
+        work = hold_from_commons(museum_url=api)
+
+        sweep.run()
+
+        assert label(work)[1] == "Oil on canvas"
+
+    def test_another_version_by_the_same_name_says_nothing_of_this_one(self, sweep, hold_from_commons, registry, label):
+        """The title and the artist are both right, and the item records another page."""
+        registry.pages[ELEPHANTS] = ["https://museum.example/the-other-elephants"]
+        work = hold_from_commons()
+
+        sweep.run()
+
+        assert label(work) == ("c. 1948", "Oil paint on canvas", "49 × 60 cm", "The Elephants is a &lt;painting&gt; by Dalí.")
+
+    def test_it_is_asked_once(self, sweep, hold_from_commons, museum, registry):
+        work = hold_from_commons("Nobody Knows", qid="Q404")
+        sweep.run()
+        sweep.run()
+
+        assert museum.asked == [work.title]
+        # Its record said nothing, so there was nothing to be sure of.
+        assert registry.pages_asked == []
+
+    def test_its_words_wait_for_the_work_to_have_an_item(self, sweep, hold_from_commons, museum, registry, services, label):
+        """Nothing vouches for the record until then, and it is not taken for one already read."""
+        registry.pages[ELEPHANTS] = [ELEPHANTS_URL]
+        work = hold_from_commons(qid=None)
+        sweep.run()
+        assert museum.asked == []
+        services.identity.set_work_identity(work.id, ELEPHANTS)
+
+        sweep.run()
+
+        assert label(work)[1] == "Oil on canvas"
+
+    def test_its_words_go_with_the_item_that_vouched_for_them(
+        self, sweep, hold_from_commons, museum, commons, registry, services, label
+    ):
+        registry.pages[ELEPHANTS] = [ELEPHANTS_URL]
+        work = hold_from_commons()
+        sweep.run()
+        services.identity.set_work_identity(work.id, SWANS)
+        assert label(work) == (None, None, None, None)
+
+        sweep.run()
+
+        # Asked again, for the new item might have recorded another of its pages; Commons, whose picture it is, was not.
+        assert (museum.asked, commons.asked) == (["The Elephants"] * 2, [])
+        assert label(work) == ("1937", "Oil paint on canvas", "49 × 60 cm", None)
+
+    def test_a_silent_wikidata_leaves_the_museums_words_for_the_next_pass(self, sweep, hold_from_commons, registry, label):
+        registry.pages[ELEPHANTS] = [ELEPHANTS_URL]
+        work = hold_from_commons()
+        registry.failing = True
+        assert sweep.run().waiting == 1
+        assert label(work)[0] is None
+        registry.failing = False
+
+        sweep.run()
+
+        assert label(work)[1] == "Oil on canvas"
+
+
 class TestWhatIsNeverWrittenOver:
     def test_a_fact_already_there_stays_and_the_rest_are_filled(self, sweep, hold, label):
         work = hold(date_created="1947, signed 1948")
@@ -275,6 +395,119 @@ class TestWhatIsNeverWrittenOver:
         assert life(work) == (None, 1905, None)
 
 
+class TestAnItemThatWasTheWrongOne:
+    """A person says which item a work is, or an artist: what the last one told goes with it, and the new one is asked."""
+
+    def test_what_it_told_goes_at_once_and_the_right_one_is_asked(self, sweep, hold, label, service, services):
+        work = hold(url=None)
+        sweep.run()
+        assert label(work)[0] == "c. 1948"
+        assert label(work)[3] is not None
+
+        services.identity.set_work_identity(work.id, SWANS)
+
+        assert label(work) == (None, None, None, None)
+        assert service.get_artwork(work.id).artwork.description_credit is None
+        sweep.run()
+        assert label(work) == ("1937", "Oil paint on canvas", "49 × 60 cm", None)
+
+    def test_what_a_person_wrote_and_what_the_pictures_own_museum_said_stay(self, sweep, hold, museum, label, store, services):
+        said = replace(MUSEUM_SAYS, medium=None, dimensions=None, description=None)
+        museum.holdings["The Elephants"] = (replace(an_image("The Elephants", url=ELEPHANTS_URL), facts=said),)
+        work = hold()
+        sweep.run()
+        assert label(work)[:3] == ("1948", "Oil paint on canvas", "49 × 60 cm")
+        store.update_artwork(replace(store.get_artwork(work.id), dimensions="50 × 61 cm, framed"))
+
+        services.identity.set_work_identity(work.id, "Q404")
+        sweep.run()
+
+        assert label(work) == ("1948", None, "50 × 61 cm, framed", None)
+
+    def test_a_fact_someone_took_out_stays_out(self, sweep, hold, label, store, services):
+        work = hold(url=None)
+        sweep.run()
+        store.update_artwork(replace(store.get_artwork(work.id), date_created=None))
+
+        services.identity.set_work_identity(work.id, SWANS)
+        sweep.run()
+
+        assert label(work)[:2] == (None, "Oil paint on canvas")
+
+    def test_with_no_item_at_all_nothing_takes_its_place(self, sweep, hold, label, services):
+        work = hold(url=None)
+        sweep.run()
+
+        services.identity.set_work_identity(work.id, None)
+        sweep.run()
+
+        assert label(work) == (None, None, None, None)
+
+    def test_confirming_the_same_item_takes_nothing(self, sweep, hold, label, services, registry):
+        work = hold(url=None)
+        sweep.run()
+        before, asked = label(work), list(registry.facts_asked)
+
+        services.identity.set_work_identity(work.id, ELEPHANTS)
+        sweep.run()
+
+        assert label(work) == before
+        assert registry.facts_asked == asked
+
+    def test_an_artists_life_goes_with_the_artists_item(self, sweep, hold, life, services, dali, registry):
+        work = hold(url=None)
+        sweep.run()
+        assert life(work) == ("Spanish", 1904, 1989)
+        registry.facts_of_people["Q242128"] = RegistryPersonFacts(born=1908, died=1963, nationality=RegistryText("Mexican"))
+
+        services.identity.set_artist_identity(dali.id, "Q242128")
+
+        assert life(work) == (None, None, None)
+        sweep.run()
+        assert life(work) == ("Mexican", 1908, 1963)
+
+    def test_an_answer_about_it_that_comes_after_the_correction_is_not_written(self, sweep, hold, label, services, registry):
+        work = hold(url=None)
+        answer = registry.work_facts
+
+        def corrected_meanwhile(qid):
+            if qid == ELEPHANTS:
+                services.identity.set_work_identity(work.id, "Q404")
+            return answer(qid)
+
+        registry.work_facts = corrected_meanwhile
+        sweep.run()
+
+        assert label(work) == (None, None, None, None)
+
+    def test_an_answer_about_an_artists_old_item_is_not_written_either(self, sweep, hold, life, services, dali, registry):
+        work = hold(url=None)
+        answer = registry.person_facts
+
+        def corrected_meanwhile(qid):
+            if qid == DALI:
+                services.identity.set_artist_identity(dali.id, "Q404")
+            return answer(qid)
+
+        registry.person_facts = corrected_meanwhile
+        sweep.run()
+
+        assert life(work) == (None, None, None)
+
+    def test_the_walls_are_told_that_the_label_reads_differently(self, sweep, hold, service, services, dali):
+        first, second = hold(url=None), hold("Untitled", qid=None, url=None)
+        sweep.run()
+        told = []
+        service.subscribe(told.append)
+
+        services.identity.set_work_identity(first.id, "Q404")
+        assert [(event.change, event.work_ids) for event in told] == [(WorkChange.LABEL_CHANGED, (first.id,))]
+        told.clear()
+        services.identity.set_artist_identity(dali.id, "Q404")
+
+        assert [(event.change, set(event.work_ids)) for event in told] == [(WorkChange.LABEL_CHANGED, {first.id, second.id})]
+
+
 class TestWhatIsNotAskedAgain:
     def test_a_second_pass_asks_nobody_anything(self, sweep, hold, museum, registry, encyclopedia):
         """Of works that were filled, of one nobody knows, and of one with no source and no item."""
@@ -325,14 +558,16 @@ class TestWhatIsNotAskedAgain:
 
 class TestWhenSomebodyDoesNotAnswer:
     def test_a_museum_that_is_down_holds_its_works_back_for_its_better_answer(
-        self, sweep, hold, museum, registry, label, shared_clock
+        self, sweep, hold, museum, registry, label, life, shared_clock
     ):
         work = hold()
         museum.unreachable = True
 
         assert sweep.run().waiting == 1
         assert label(work) == (None, None, None, None)
-        assert registry.facts_asked == []
+        # Wikidata is not asked about the work before the museum it came from, and is asked for the artist's life.
+        assert registry.facts_asked == [DALI]
+        assert life(work) == ("Spanish", 1904, 1989)
 
         # Woken again at once, it does not go back to a museum that just failed.
         sweep.run()
@@ -354,6 +589,47 @@ class TestWhenSomebodyDoesNotAnswer:
         sweep.run()
 
         assert label(work)[0] == "c. 1948"
+
+    def test_a_museum_is_asked_again_in_minutes_and_then_less_and_less_often(self, sweep, hold, museum, label, shared_clock):
+        """Busy with the run that found the work, most often, and free a minute later."""
+        work = hold()
+        museum.unreachable = True
+        waits = []
+        for _ in range(3):
+            sweep.run()
+            waits.append(sweep.due_in())
+            shared_clock.advance(timedelta(seconds=waits[-1]))
+
+        assert waits == pytest.approx([300, 900, 2700], abs=1)
+        assert len(museum.asked) == 3
+        museum.unreachable = False
+        sweep.run()
+        assert label(work)[1] == "Oil on canvas"
+        assert sweep.due_in() == sweep.interval_seconds
+
+    def test_wikimedia_is_asked_again_in_minutes_too(self, sweep, hold, registry, label, shared_clock):
+        work = hold(url=None)
+        registry.failing = True
+        sweep.run()
+        first = sweep.due_in()
+        shared_clock.advance(timedelta(seconds=first))
+        sweep.run()
+
+        assert (first, sweep.due_in()) == pytest.approx((300, 900), abs=1)
+        registry.failing = False
+        sweep.run()
+        assert label(work)[0] == "c. 1948"
+        assert sweep.due_in() == sweep.interval_seconds
+
+    def test_a_work_archived_while_it_waited_keeps_nobody_asking(self, sweep, hold, museum, service):
+        work = hold()
+        museum.unreachable = True
+        sweep.run()
+        service.archive_artwork(work.id)
+
+        sweep.run()
+
+        assert sweep.due_in() == sweep.interval_seconds
 
     def test_a_museum_that_fails_once_is_not_asked_again_in_the_pass(self, sweep, hold, museum):
         hold()
@@ -447,6 +723,30 @@ class TestTheRunningJob:
 
         works = [qid for qid in registry.facts_asked if qid != DALI]
         assert works == ["Q902", ELEPHANTS, "Q901", "Q900"]
+
+    def test_an_artist_given_their_item_after_their_work_was_looked_at_has_a_life_in_the_same_pass(
+        self, sweep, service, services, store, hold, registry
+    ):
+        """An acceptance wakes two jobs at once: the other finds who the artist is when this one has gone on to the next work."""
+        hold("Swans Reflecting Elephants", qid=SWANS, url=None)
+        varo = service.add_artist(name="Remedios Varo")
+        registry.facts_of_people["Q242128"] = RegistryPersonFacts(born=1908, died=1963, nationality=RegistryText("Spanish"))
+        service.add_artwork(title="Useless Science", artist_id=varo.id, wikidata_qid=ELEPHANTS)
+        answer = registry.work_facts
+
+        def linked_meanwhile(qid):
+            if qid == SWANS:
+                services.identity.set_artist_identity(varo.id, "Q242128")
+                sweep.nudge()
+            return answer(qid)
+
+        registry.work_facts = linked_meanwhile
+
+        sweep.run()
+
+        assert store.get_artist(varo.id).born == 1908
+        # Each work's own question was answered the first time, and is not put again.
+        assert registry.facts_asked == [ELEPHANTS, SWANS, DALI, "Q242128"]
 
     def test_with_nobody_to_ask_it_says_so_and_starts_nothing(self, make_sweep, caplog):
         with caplog.at_level(logging.INFO, logger="arrt.library.services.fact_sweep"):

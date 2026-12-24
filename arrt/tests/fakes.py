@@ -412,6 +412,14 @@ class FakeFinder:
         return self.preview_bytes
 
 
+class FakeCommons(FakeFinder):
+    """Wikimedia Commons: a finder whose pictures come with no record of the work."""
+
+    @property
+    def provider(self) -> str:
+        return "commons"
+
+
 @dataclass
 class FakeReader:
     """A reader that answers as the Art Institute's does: an object URL to its image service.
@@ -746,6 +754,25 @@ class FakeEncyclopedia:
         if self.failing:
             raise RegistryUnavailable("the encyclopedia is down")
         return self.openings.get(article)
+
+
+class FakePictures:
+    """A `SmallPictures` answering from a table: Commons file → its bytes, None, or the exception to raise."""
+
+    def __init__(self, copies):
+        self.copies = copies
+        self.asked: list[str] = []
+        #: When set, each copy waits here until the test opens it.
+        self.gate: threading.Event | None = None
+
+    def small_copy(self, image):
+        self.asked.append(image)
+        if self.gate is not None:
+            self.gate.wait(30.0)
+        copy = self.copies[image]
+        if isinstance(copy, Exception):
+            raise copy
+        return copy
 
 
 class NothingWanted:

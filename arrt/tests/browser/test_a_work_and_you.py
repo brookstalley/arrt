@@ -21,6 +21,8 @@ from work_page import serve_a_work
 
 NOTE = "#work-note"
 SAID = ".work-note .note-status"
+#: The note from somewhere else, and the choice between it and this one.
+OTHER = ".work-note .note-other"
 
 
 def open_the_page(ui, work, **answers):
@@ -169,7 +171,7 @@ def failing(services, monkeypatch):
     kept alive past it, and nothing in the browser's own machinery can answer that one.
     """
 
-    def unwritable(artwork_id, text):
+    def unwritable(artwork_id, text, *, replacing):
         raise OSError("the disk is full")
 
     monkeypatch.setattr(services.catalogue, "set_note", unwritable)
@@ -257,6 +259,97 @@ def test_a_note_written_elsewhere_since_is_kept_beside_the_words_that_failed(ui,
     failing()
     expect(ui.page.locator(SAID)).to_have_text("Saved.")
     assert held.note() == both
+
+
+@pytest.fixture
+def two_notes(ui, held, service):
+    """This page's words refused, because another screen wrote since they were begun: both are here and nothing is chosen."""
+    service.set_note(held.work.id, "From the other room.\nTwo lines of it.")
+    ui.page.fill(NOTE, "From this room.")
+    expect(ui.page.locator(OTHER)).to_be_visible()
+    return held
+
+
+def test_a_note_changed_on_another_screen_is_not_written_over_and_both_are_in_sight(ui, two_notes):
+    expect(ui.page.locator(SAID)).to_have_text("Not saved: this note was changed somewhere else. Yours is as you left it.")
+    expect(ui.page.locator(NOTE)).to_have_value("From this room.")
+    expect(ui.page.locator(f"{OTHER} blockquote")).to_have_text("From the other room.\nTwo lines of it.", use_inner_text=True)
+    assert two_notes.note() == "From the other room.\nTwo lines of it."
+
+    # Neither resting nor leaving the field decides it, and what is written meanwhile stays.
+    saves = len(ui.requests_matching("/note"))
+    ui.page.locator(NOTE).press_sequentially(" And on.")
+    ui.page.locator(NOTE).blur()
+    expect(ui.page.locator(OTHER)).to_be_visible()
+    expect(ui.page.locator(NOTE)).to_have_value("From this room. And on.")
+    assert len(ui.requests_matching("/note")) == saves
+    assert two_notes.note() == "From the other room.\nTwo lines of it."
+
+
+@pytest.mark.parametrize(
+    ("choice", "words"),
+    [
+        ("Keep both", "From the other room.\nTwo lines of it.\n\nFrom this room. And on."),
+        ("Keep mine", "From this room. And on."),
+        ("Keep the other", "From the other room.\nTwo lines of it."),
+    ],
+)
+def test_the_person_says_which_note_stays(ui, two_notes, choice, words):
+    ui.page.locator(NOTE).press_sequentially(" And on.")
+    ui.page.locator(OTHER).get_by_role("button", name=choice, exact=True).click()
+
+    expect(ui.page.locator(NOTE)).to_have_value(words)
+    expect(ui.page.locator(NOTE)).to_be_focused()
+    expect(ui.page.locator(OTHER)).to_have_count(0)
+    if choice != "Keep the other":
+        expect(ui.page.locator(SAID)).to_have_text("Saved.")
+    assert two_notes.note() == words
+    # And it saves by itself again from there.
+    ui.page.locator(NOTE).press_sequentially("!")
+    expect(ui.page.locator(SAID)).to_have_text("Saved.")
+    assert two_notes.note() == f"{words}!"
+
+
+def test_a_note_cleared_on_another_screen_is_said_to_be(ui, held, service):
+    ui.page.fill(NOTE, "Both had this.")
+    expect(ui.page.locator(SAID)).to_have_text("Saved.")
+    service.set_note(held.work.id, "")
+    ui.page.locator(NOTE).press_sequentially(" And more.")
+
+    other = ui.page.locator(OTHER)
+    expect(other).to_contain_text("It was cleared somewhere else.")
+    expect(other.get_by_role("button")).to_have_text(["Keep mine", "Leave it cleared"])
+    other.get_by_role("button", name="Keep mine").click()
+    expect(ui.page.locator(SAID)).to_have_text("Saved.")
+    assert held.note() == "Both had this. And more."
+
+
+def test_two_notes_undecided_are_both_there_when_the_page_is_opened_again(ui, two_notes):
+    two_notes.open()
+
+    both = "From the other room.\nTwo lines of it.\n\nFrom this room."
+    expect(ui.page.locator(NOTE)).to_have_value(both)
+    expect(ui.page.locator(SAID)).to_have_text("Saved.")
+    assert two_notes.note() == both
+
+
+def test_a_save_whose_answer_was_lost_is_not_taken_for_somebody_else_s(ui, held):
+    """It landed, and the page cannot know: what it reads there next is its own words."""
+
+    def lost(route):
+        route.fetch()
+        route.abort()
+
+    ui.page.route("**/note", lost, times=1)
+    ui.page.fill(NOTE, "Landed unheard.")
+    expect(ui.page.locator(SAID)).to_contain_text("Not saved yet")
+    assert held.note() == "Landed unheard."
+
+    ui.page.locator(NOTE).press_sequentially(" And on.")
+
+    expect(ui.page.locator(SAID)).to_have_text("Saved.")
+    expect(ui.page.locator(OTHER)).to_have_count(0)
+    assert held.note() == "Landed unheard. And on."
 
 
 def test_leaving_the_page_mid_sentence_keeps_the_sentence(ui, held):

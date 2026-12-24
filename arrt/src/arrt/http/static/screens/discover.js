@@ -11,7 +11,8 @@
  *
  * **The room stays and what is in it changes**, because the room's colour moving from
  * one picture's to the next is the walk being felt (`design-direction.md` § Motion);
- * a page drawn afresh would cut. `core/wander.js` decides what stands at each door. */
+ * a page drawn afresh would cut. One not held moves it twice: to the neutral room, and
+ * to its own once the picture is there to be read (`core/unheld.js`). `core/wander.js` decides what stands at each door. */
 
 import { api } from "../core/api.js";
 import { attempt } from "../core/acting.js";
@@ -27,6 +28,7 @@ import { room, setRoom } from "../core/room.js";
 import { go, link, setTitle, settleOn } from "../core/router.js";
 import { hangOnAWall } from "../core/selection.js";
 import { state } from "../core/state.js";
+import { roomFromPicture } from "../core/unheld.js";
 import { waysIn, ways } from "../core/ways.js";
 import { doorWords, freeName, hangDoors, isHeld, keepWalk, keptWalk, keyOf, nameFor, startOn, walkedOn } from "../core/wander.js";
 
@@ -246,6 +248,7 @@ function stand(on, work, { arrived }) {
   name.tabIndex = -1;
   if (arrived) name.dataset.arrive = "top";
   fill(on.hung, frame, told);
+  roomFromPicture(work, frame);
   if (on.words) on.words.placeholder = moodLike(factsOf(work).artist);
   if (!isHeld(work)) moreFacts(on, work, told);
 }

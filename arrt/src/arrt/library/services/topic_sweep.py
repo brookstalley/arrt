@@ -34,7 +34,7 @@ new answer written in one transaction (`CatalogueService.replace_sourced_facets`
 so a topic the registry no longer gives leaves the rail, and an `inferred` row is
 never touched. A work whose QIDs were cleared loses its Wikidata rows without a
 question being asked. A registry that cannot be asked replaces nothing and is
-asked again next pass.
+asked again in minutes, then less and less often (`periodic.asked_again_in`).
 
 **The same thread warms what Library › Topics offers.** After each pass,
 `warm` asks for the kept answers of `OFFERED_TOPICS` that are missing or a week
@@ -144,6 +144,8 @@ class TopicSweep:
         self._wake = threading.Event()
         #: One pass at a time: a nudge arriving mid-pass runs the next one.
         self._lock = threading.Lock()
+        #: Passes running that Wikidata did not answer.
+        self._silences = 0
         #: Set by `stop`: a pass in flight stops between registry calls and asks nothing more.
         self._stopping = threading.Event()
 
@@ -172,14 +174,22 @@ class TopicSweep:
         self._wake.set()
 
     def wait_for_work(self) -> None:
-        """Wait until nudged, or for the interval, whichever is sooner.
+        """Wait until nudged, or until the next pass is due, whichever is sooner.
 
         The nudge is cleared on the way out, before the next pass reads
         anything: a nudge landing after that wakes the pass after, and one
         landing before it is covered by the pass about to run.
         """
-        self._wake.wait(self._interval)
+        self._wake.wait(self.due_in())
         self._wake.clear()
+
+    def due_in(self) -> float:
+        """How many seconds to the next pass with no nudge: the interval, or sooner after one Wikidata did not answer.
+
+        A new artist's item is what their life is looked up by, so a minute's
+        refusal at the acceptance is asked again in minutes and not next day.
+        """
+        return periodic.asked_again_in(self._silences, longest=self._interval) if self._silences else self._interval
 
     def run(self) -> TopicSweepResult:
         """Bring every due work's topics up to date. Safe to call at any time, any number of times."""
@@ -187,8 +197,9 @@ class TopicSweep:
         if registry is None:
             return TopicSweepResult()
         with self._lock:
+            silences, self._silences = self._silences, 0
             # Before anything is read for the topics, so what it matches is seen below.
-            matched = self._match()
+            matched = self._match(after=silences)
             if self._stopping.is_set():
                 return TopicSweepResult(identity=matched)
             log.debug("sweeping topics", extra={"event": "topics.sweep_started"})
@@ -207,6 +218,7 @@ class TopicSweep:
                     else RegistryTopicsOf()
                 )
             except RegistryUnavailable as exc:
+                self._silences = silences + 1
                 log.warning(
                     "Wikidata could not be asked for the library's topics; the next pass asks again",
                     extra={"event": "topics.sweep_unavailable", "due": len(due), "reason": str(exc)},
@@ -235,13 +247,14 @@ class TopicSweep:
         )
         return result
 
-    def _match(self) -> IdentityReport | None:
-        """Match what is due to the registry; never raises, so the topic pass after it always runs."""
+    def _match(self, *, after: int) -> IdentityReport | None:
+        """Match what is due to the registry, `after` so many silences; never raises, so the topic pass after it always runs."""
         if self._identity is None:
             return None
         try:
             return self._identity.match(memory=self._matching, stopping=self._stopping.is_set)
         except RegistryUnavailable as exc:
+            self._silences = after + 1
             log.warning(
                 "Wikidata could not be asked to match the library; topics are still swept, and the next pass asks again",
                 extra={"event": "identity.match_unavailable", "reason": str(exc)},
@@ -344,7 +357,8 @@ def _job(sweep: TopicSweep) -> periodic.Job:
         task=TOPIC_SWEEP_TASK,
         title="Topic sweep",
         schedule=(
-            f"{periodic.every(sweep.interval_seconds)}, and when a work is accepted or a work's or artist's Wikidata item changes"
+            f"{periodic.every(sweep.interval_seconds)}, when a work is accepted or a work's or artist's Wikidata item changes, "
+            "and sooner after Wikidata did not answer"
         ),
         thread_name=TOPIC_SWEEP_THREAD_NAME,
         run_pass=lambda _stop: _sweep_pass(sweep),

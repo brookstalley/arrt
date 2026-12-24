@@ -16,6 +16,7 @@ from arrt.http.models import (
     RegistryPersonFoundOut,
     RegistrySearchOut,
     RegistryWorkFoundOut,
+    RegistryWorkMatOut,
     RegistryWorkPageOut,
     SimilarArtistOut,
     SimilarArtistsOut,
@@ -143,6 +144,17 @@ def get_registry_work(request: Request, qid: str) -> RegistryWorkPageOut:
         image_height=None if view.image_size is None else view.image_size.height,
         fit=None if view.fit is None else fit_out(view.fit),
     )
+
+
+@router.get("/registry/works/{qid}/mat")
+def get_registry_work_mat(request: Request, qid: str) -> RegistryWorkMatOut:
+    """The mat of the picture Wikidata names for the work, by the rule that gives a held work its mat "from the picture".
+
+    Asked after the picture is on the page: a small copy is read from Commons the
+    first time, and the answer kept. Null where there is no picture, it cannot be
+    read, or it did not come within six seconds. A malformed QID is a 400.
+    """
+    return RegistryWorkMatOut(mat=services_of(request).picture_mats.mat(qid))
 
 
 #: What a browser is told when a picture key is not one a work's current look

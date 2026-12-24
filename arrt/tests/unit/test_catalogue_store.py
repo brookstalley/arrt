@@ -200,8 +200,9 @@ _EXPECTED_SCHEMA = {
         "subject_id",
         "looked_at",
         "wikidata_qid",
-        "source_url",
+        "sources",
         "had",
+        "from_item",
     },
     "acquisition_queue": {
         "artwork_id",

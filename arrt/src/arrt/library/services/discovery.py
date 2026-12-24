@@ -1580,7 +1580,7 @@ class DiscoveryService:
                 selection_rationale=image.selection_rationale,
             )
         if chosen.facts is not None:
-            self._catalogue.fill_work(artwork.id, chosen.facts, source_url=chosen.url, at=at)
+            self._catalogue.fill_work(artwork.id, chosen.facts, sources=[chosen.url], at=at)
             if artist is not None and chosen.confidence >= CONFIDENT:
                 self._catalogue.fill_artist(artist.id, chosen.facts, at=at)
         accepted = replace(work, verdict=Verdict.ACCEPTED, artwork_id=artwork.id, decided_at=at, not_kept_because=None)

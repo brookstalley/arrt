@@ -893,6 +893,47 @@ of the queries below has been timed against the live service since the change.
   after its maker's death reads as unknown, though its century may have been
   right.
 
+## What a work is, and which of it can be seen (2026-12-24)
+
+Measured for `build-plan-art-first.md` Chunk 14, one query at a time.
+
+- **The best known works of a modern movement that Commons can show are
+  statues.** Of the fifty best known of abstract expressionism, 14 have an image
+  and one of those is a painting; of cubism 7. Of Rothko's fifty one has an
+  image, a chapel's; of Bourgeois' nine, all sculpture; of Calder's 25. Degas has
+  50 of 50. Freedom of panorama is why: a photograph of a statue in a street may
+  be free where one of a painting is not.
+- **There are dozens of pictures further down**: Gorky, Newman, Guston,
+  Gottlieb. One more question, for the best known of a picture's classes that
+  have an image, brings abstract expressionism to 24 pictures in 5.8 s and cubism
+  in 5.5 s, both questions counted. It is asked of a movement, a subject and an
+  artist only: a period's scan is 7 to 26 s already.
+- **What a work is comes from instance of (`P31`) and the classes above it, and
+  from what it is made of (`P186`) where that says nothing.** The classes and
+  materials read are in `arrt/src/arrt/library/forms.py`, each checked on the day.
+- **Choose first, then describe.** Ranking and capping in an inner `SELECT`, with
+  every other property `OPTIONAL` outside it, answers in about a second where the
+  same properties joined inside took 34 to 60 s or a 500.
+- **Movements a new library can begin with.** Asked one at a time, the fifty best
+  known works of sixteen of them each held 42 to 50 pictures made to hang that can
+  be seen, in 1 to 16 s: Impressionism, Post-Impressionism, ukiyo-e, High
+  Renaissance, Dutch Golden Age painting, Romanticism, Symbolism, Expressionism,
+  Baroque, the Pre-Raphaelites, Rococo, Northern Renaissance, the Hudson River
+  School, realism, Rinpa and Persian miniature. Mexican muralism had 16, Mughal
+  painting 16, Pictorialism 8, and the items for photography and for Chinese
+  painting next to none.
+- **What `/beyond` offers, before and after**, run on both trees through the
+  service with nothing held (pictures + sculpture and buildings):
+
+  | Led from | Before | After |
+  |---|---|---|
+  | Rothko, *Orange, Red, Yellow* | 0 + 12 | 12 + 0 |
+  | Miró, *The Farm* | 8 + 4 | 12 + 0 |
+  | Picasso, *Weeping Woman* (cubism) | 11 + 1 | 12 + 0 |
+  | Mondrian, *Broadway Boogie Woogie* | 12 + 0 | 12 + 0 |
+  | O'Keeffe, *Blue and Green Music* | 5 + 0 | 11 + 0 |
+  | Bourgeois, *Maman* (a sculpture) | 3 + 9, two of them repeats | 0 + 12, no repeats |
+
 ## Reproducing
 
 The probes were scratch scripts, not product code: a SPARQL helper with the

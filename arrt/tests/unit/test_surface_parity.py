@@ -1394,6 +1394,7 @@ READS_NOT_FOR_AN_AGENT: dict[str, str] = {
     "/api/works/{artwork_id}/picture": "image bytes for an <img>; art_catalogue answers ids, not pictures",
     "/api/candidate-images/{image_id}/preview": "image bytes for an <img>; art_review inlines the picture as an image block",
     "/api/registry/works/{qid}/look/pictures/{key}": "image bytes for an <img>; art_discovery(action='look') inlines them",
+    "/api/registry/works/{qid}/mat": "the colour a page stands a picture in; a held work's own mat is twinned",
     "/api/ask": "Ask is the browser's agent over this same surface; an agent asking it would ask itself",
     "/api/ask/threads/{thread_id}": "an Ask thread, the browser's conversation with that agent",
 }
