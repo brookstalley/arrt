@@ -224,6 +224,13 @@ class TestTheRecordedSizeIsASecondWitness:
         work = pictured(None, height_cm=100.0, width_cm=250.0, in_the_round=False)
         assert shows(glance(as_jpeg(PAINTING)), work) is False
 
+    @pytest.mark.parametrize("why", [Why.COMMONS_SILENT, Why.PICTURE_UNREADABLE])
+    def test_it_doubts_nothing_while_the_picture_it_is_checked_against_is_named_and_not_to_be_had(self, why):
+        """A size is believed once it agrees with the picture; until that can be asked it may be the size that is wrong."""
+        work = pictured(None, height_cm=100.0, width_cm=250.0, in_the_round=False, without=why)
+
+        assert compare(glance(as_jpeg(PAINTING)), work) == Compared(shows=None, why=why)
+
     def test_it_vouches_for_nothing(self):
         assert shows(glance(as_jpeg(a_painting("another"))), the_work(height_cm=70.0, width_cm=90.0)) is False
 

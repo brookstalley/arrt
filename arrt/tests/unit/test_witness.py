@@ -222,6 +222,20 @@ def test_a_recorded_size_doubts_a_scan_though_there_is_no_picture_to_compare_wit
     assert said(stored) == (False, Why.OUT_OF_SHAPE)
 
 
+def test_a_recorded_size_doubts_no_scan_until_commons_gives_the_picture_it_is_checked_against(
+    said, stored, registry, commons, clock
+):
+    """Its sides are swapped on Wikidata, and the picture that would show it cannot be fetched just now."""
+    registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], height_cm=200.0, width_cm=50.0)
+    commons.copies[a_file("elephants")] = RegistryUnavailable("Commons answered HTTP 429 for a picture.")
+
+    assert said(stored) == (None, Why.COMMONS_SILENT)
+
+    commons.copies[a_file("elephants")] = THE_WHOLE
+    clock.at += module.REFUSED_FOR
+    assert said(stored) == (None, Why.SIZE_AT_ODDS)
+
+
 def test_a_sculpture_s_size_is_not_its_photographs(said, stored, registry):
     registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], form=WorkForm.OBJECT, height_cm=200.0, width_cm=50.0)
 

@@ -997,7 +997,8 @@ picture across. It shows the picture where they are at least **0.70** alike and 
 agree within **1.05**. A flat work's recorded size is a second witness, where a work can
 have that size at all (`library/registry/sizes.py`): a scan further than **1.25** from its
 shape is refused. Where the `P18` itself is that far from it, one of the two is wrong and
-nothing says which, so neither is used and every scan waits for a person.
+nothing says which, so neither is used and every scan waits for a person. While a `P18` is
+named and could not be fetched, that check cannot be made, so the size refuses nothing.
 
 **What it was set on**: 509 pairs from Commons, labelled by eye, each number in
 `arrt/tests/fixtures/scan_likeness.json`, which `test_likeness.py` reads.
