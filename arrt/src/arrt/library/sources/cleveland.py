@@ -286,20 +286,29 @@ def _artist(creators: object) -> str | None:
 
 
 def _facts(record: Mapping[str, Any]) -> RecordFacts:
-    """What the record says of the work; its description only where the record itself is CC0, as Cleveland's open data is."""
+    """What the record says of the work; its description only where the record itself is CC0, as Cleveland's open data is.
+
+    The credit links to the page the record names, so that is one of Cleveland's own or there is no credit.
+    """
     creators = record.get("creators")
     makers = [maker for maker in creators if isinstance(maker, dict)] if isinstance(creators, list) else []
     # One maker, unqualified: "workshop of" is kept beside the name, not in it.
     life = maker_life(makers[0].get("description")) if len(makers) == 1 and not makers[0].get("qualifier") else MakerLife()
     page = record.get("url")
     description = record.get("description")
-    told = isinstance(description, str) and bool(description.strip()) and record.get("share_license_status") == "CC0"
+    told = (
+        isinstance(description, str)
+        and bool(description.strip())
+        and record.get("share_license_status") == "CC0"
+        and isinstance(page, str)
+        and claims(page)
+    )
     return RecordFacts(
         date=one_line(record.get("creation_date")),
         medium=one_line(record.get("technique")),
         dimensions=own_size(record.get("measurements")),
         description=description if told else None,
-        credit=TextCredit(source=MUSEUM, url=page, licence="CC0") if told and isinstance(page, str) else None,
+        credit=TextCredit(source=MUSEUM, url=str(page), licence="CC0") if told else None,
         nationality=life.nationality,
         born=life.born,
         died=life.died,

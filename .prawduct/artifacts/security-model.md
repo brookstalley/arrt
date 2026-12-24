@@ -1025,8 +1025,11 @@ describes the work. The article's title is Wikidata's, so anyone can choose it:
 - **The paragraph is text.** It is escaped before `description_markup`, which every
   description passes through, so it reaches the page as the characters it is.
 - **The link shown beside it is built here from the title**, on that host. A
-  museum's credit link is its plugin's word, as a source's page is, and is kept
-  only as an `https` address with nothing a link cannot carry (`sources/loading.py`).
+  museum's credit links to that museum's own host: each built-in plugin builds the
+  address from the object's id, or checks the one it was given as it checks a page it
+  claims (`_facts` in `artic.py`, `cleveland.py`, `getty.py`, `rijksmuseum.py`).
+  Arrt then keeps only an `https` address with nothing a link cannot carry
+  (`sources/loading.py`), which is all it can say of a plugin from elsewhere.
 - **A request says one title** and the deployment's `WIKIDATA_USER_AGENT`: nothing
   about the household or the library.
 

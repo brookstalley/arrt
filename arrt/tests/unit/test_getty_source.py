@@ -894,3 +894,13 @@ def test_a_text_under_no_licence_arrt_can_credit_is_not_taken(licence):
     (image,) = find(IRISES_PAGE, records={_uuid(fixture("record_irises.json")["id"]): irises(licence)})
 
     assert (image.facts.description, image.facts.credit) == (None, None)
+
+
+def test_a_page_its_item_spells_with_http_is_credited_at_https():
+    """The image keeps the item's own spelling, which identifies it; the link beside the text need not."""
+    spelled = "http://www.getty.edu/art/collection/object/103JNH"
+
+    (image,) = find(spelled, records={_uuid(fixture("record_irises.json")["id"]): irises(BY)})
+
+    assert image.url == spelled
+    assert image.facts.credit.url == "https://www.getty.edu/art/collection/object/103JNH"

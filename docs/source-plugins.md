@@ -183,7 +183,9 @@ At most one of each, in `SourceParts`:
   record calls approximate, a frame's size, or the years of a master whose
   workshop made the work are left `None`. A `description` is HTML (escape plain
   text), in English, and needs its `credit`: a `TextCredit` naming the holder, the
-  page's `https` address and the licence the holder states for that text. One
+  page's `https` address and the licence the holder states for that text. The address becomes a link in the
+  curator's browser, so build it from the record's id, or check that its host is the
+  holder's: never pass on an address a record gives. A description
   without a credit is not used, so give none where the holder states no licence.
   `maker_life("French, 1859–1891")` reads a maker's printed line, `own_size` picks
   the work's own size out of a list with its frame's, `height_by_width` joins two

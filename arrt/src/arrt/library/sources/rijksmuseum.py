@@ -467,7 +467,7 @@ def _facts(record: Mapping[str, Any], *, page: str) -> RecordFacts:
         medium=stated(_MEDIUM_STATEMENT),
         dimensions=height_by_width([n for side, n in sides if side == "height"], [n for side, n in sides if side == "width"]),
         description=escape(written[0]) if told else None,
-        credit=TextCredit(source=MUSEUM, url=page, licence="CC0") if told else None,
+        credit=TextCredit(source=MUSEUM, url=page.replace("http://", "https://", 1), licence="CC0") if told else None,
     )
 
 

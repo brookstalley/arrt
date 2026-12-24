@@ -933,3 +933,13 @@ def test_a_text_the_record_does_not_licence_is_not_taken():
 
     assert (image.facts.description, image.facts.credit) == (None, None)
     assert image.facts.medium == "oil on canvas"
+
+
+def test_a_page_its_item_spells_with_http_is_credited_at_https():
+    """The image keeps the item's own spelling, which identifies it; the link beside the text need not."""
+    spelled = NIGHT_WATCH.replace("https://", "http://")
+
+    (image,) = find(spelled, linked={NIGHT_WATCH: night_watch(*LABEL_TEXTS, OPEN_DATA)})
+
+    assert image.url == spelled
+    assert image.facts.credit.url == NIGHT_WATCH

@@ -589,8 +589,14 @@ def test_the_image_carries_what_its_record_says_of_the_work():
     )
 
 
-def test_a_description_whose_record_is_not_cc0_is_not_taken():
-    records = {"1922.1133": changed(RECORDS["1922.1133"], with_its_label(share_license_status="Copyrighted"))}
+@pytest.mark.parametrize(
+    "changes",
+    [{"share_license_status": "Copyrighted"}, {"url": "https://evil.example/art/1922.1133"}, {"url": None}],
+    ids=["not-cc0", "a-strangers-page", "no-page"],
+)
+def test_a_description_that_cannot_be_credited_to_the_museums_own_page_is_not_taken(changes):
+    """The credit's page becomes a link in the curator's browser, and the record is outside text."""
+    records = {"1922.1133": changed(RECORDS["1922.1133"], with_its_label(**changes))}
 
     (image,) = a_finder(pages(WEB_PAGE), records=records).find_images(ImageQuery(title="Stag", qid=STAG_ITEM))
 

@@ -481,7 +481,9 @@ def _facts(record: Mapping[str, Any], *, page: str) -> RecordFacts:
         medium=media[0] if len(media) == 1 else None,
         dimensions=own_size("\n".join(sizes)),
         description=told[0][0] if len(told) == 1 else None,
-        credit=TextCredit(source=MUSEUM, url=page, licence=told[0][1]) if len(told) == 1 else None,
+        credit=(
+            TextCredit(source=MUSEUM, url=page.replace("http://", "https://", 1), licence=told[0][1]) if len(told) == 1 else None
+        ),
         nationality=life.nationality,
         born=life.born,
         died=life.died,
