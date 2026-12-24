@@ -237,6 +237,8 @@ def test_a_fact_nobody_knows_leaves_no_trace(ui):
         ["With you", "Like it, in your collection", "Elsewhere", "Where it came from"], use_inner_text=True
     )
     expect(ui.page.locator(".work-room .wall-label > p:visible")).to_have_count(0)
+    # Nor an empty one, which is seen only as a gap.
+    expect(ui.page.locator(".work-room .wall-label > p[class^='label-']")).to_have_count(0)
     for word in ("unknown", "undefined", "null", "Unknown"):
         expect(ui.view).not_to_contain_text(word, use_inner_text=True)
 
