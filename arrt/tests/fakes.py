@@ -776,10 +776,13 @@ class FakePictures:
 
 
 class NothingWanted:
-    """A `WantedItems` for a test about something else: no wanted work names any item."""
+    """An `AskedItems` for a test about something else: nothing is wanted, and nobody asked for anything."""
 
     def wanted_qids(self) -> frozenset[str]:
         return frozenset()
+
+    def asked_for(self, qid: str) -> None:
+        return None
 
 
 class NothingWaiting:

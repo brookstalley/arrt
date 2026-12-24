@@ -1153,6 +1153,7 @@ def _registry_work(services: Services, arguments: Mapping[str, Any]) -> dict[str
         holders=[] if known is None else [{"qid": h.qid, "name": h.name, "inventory": h.inventory} for h in known.holders],
         held_artwork_ids=list(view.held),
         wanted=view.wanted,
+        asked=None if view.asked is None else {"run_id": view.asked.run_id, "work_id": view.asked.candidate_work_id},
         height_cm=view.height_cm,
         width_cm=view.width_cm,
         image_width=None if view.image_size is None else view.image_size.width,

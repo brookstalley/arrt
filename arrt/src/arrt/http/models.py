@@ -200,6 +200,13 @@ class RegistryHolderOut(BaseModel):
     inventory: str | None
 
 
+class AskedForOut(BaseModel):
+    """The search of an item somebody asked for: `run_id` follows it at `/api/runs/{run_id}`, whose `works` hold `work_id`."""
+
+    run_id: str
+    work_id: str
+
+
 class RegistryWorkPageOut(BaseModel):
     """One work as Wikidata knows it, for the page of a work the library may not hold.
 
@@ -226,6 +233,10 @@ class RegistryWorkPageOut(BaseModel):
     #: `held_artwork_ids` rather than instead of it: the page decides which mark
     #: wins (held), and both are true when a wanted work has since been acquired.
     wanted: bool
+    #: While the item is looked for, or what was found of it waits in New
+    #: arrivals: a Get goes on after its page is left, and this is how the page
+    #: says so to somebody who comes back. Null for a held work.
+    asked: AskedForOut | None
     #: The work's own height and width in centimetres, each null where Wikidata
     #: gives none, or more than one that disagree.
     height_cm: float | None

@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from arrt.http.models import (
     ArtistRegistryOut,
+    AskedForOut,
     BeyondOut,
     LookOut,
     LookPictureOut,
@@ -138,6 +139,7 @@ def get_registry_work(request: Request, qid: str) -> RegistryWorkPageOut:
         ),
         held_artwork_ids=list(view.held),
         wanted=view.wanted,
+        asked=None if view.asked is None else AskedForOut(run_id=view.asked.run_id, work_id=view.asked.candidate_work_id),
         height_cm=view.height_cm,
         width_cm=view.width_cm,
         image_width=None if view.image_size is None else view.image_size.width,

@@ -360,3 +360,58 @@ def test_two_presses_at_once_look_for_the_work_once(services, registry):
 
     assert len(services.discovery.list_runs(kind=RunKind.GET)) == 1
     assert sorted(len(outcome.skipped) for outcome in outcomes) == [0, 1]
+
+
+class TestAPageComeBackToSaysHowTheKeepStands:
+    """`asked` on the work's page: a Get goes on after the page that started it is left."""
+
+    @staticmethod
+    def page(http, qid: str) -> dict:
+        return http.get(f"/api/registry/works/{qid}").raise_for_status().json()
+
+    def test_nobody_has_asked(self, http, services):
+        assert self.page(http, ELEPHANTS)["asked"] is None
+
+    def test_while_it_is_looked_for_it_names_the_run_and_the_work_in_it(self, http, services):
+        held_back = []
+        services.runner._spawn = held_back.append
+        run = press(http, ELEPHANTS)["run"]
+
+        asked = self.page(http, ELEPHANTS)["asked"]
+
+        followed = http.get(f"/api/runs/{asked['run_id']}").raise_for_status().json()
+        assert asked["run_id"] == run["run_id"]
+        assert [work["wikidata_qid"] for work in followed["works"] if work["work_id"] == asked["work_id"]] == [ELEPHANTS]
+        assert followed["run"]["is_terminal"] is False
+
+    @pytest.mark.parametrize(("qid", "because"), [(SWANS, "doubtful_match"), (NOWHERE, "not_found")])
+    def test_what_could_not_be_kept_is_still_named_and_its_run_says_why(self, http, services, qid, because):
+        press(http, qid)
+
+        asked = self.page(http, qid)["asked"]
+
+        works = http.get(f"/api/runs/{asked['run_id']}").raise_for_status().json()["works"]
+        assert [work["not_kept_because"] for work in works if work["work_id"] == asked["work_id"]] == [because]
+
+    def test_a_second_search_is_the_one_named_while_it_goes_on(self, http, services):
+        """A re-search of a Get's work is a run of its own, and the first has ended."""
+        first = press(http, NOWHERE)["run"]["run_id"]
+        asked = self.page(http, NOWHERE)["asked"]
+        services.runner._spawn = lambda work: None
+        again = services.runner.resolve_images(candidate_work_ids=[asked["work_id"]], initiated_by=InitiatedBy.WEB_UI)
+
+        assert self.page(http, NOWHERE)["asked"] == {"run_id": again.id, "work_id": asked["work_id"]}
+        assert again.id != first
+
+    def test_a_work_kept_is_held_and_no_longer_asked_for(self, http, services):
+        press(http, ELEPHANTS)
+
+        page = self.page(http, ELEPHANTS)
+
+        assert (page["held_artwork_ids"], page["asked"]) == (holding(services, ELEPHANTS), None)
+
+    def test_one_the_curator_turned_down_is_not_asked_for(self, http, services):
+        press(http, SWANS)
+        services.discovery.set_verdict(self.page(http, SWANS)["asked"]["work_id"], Verdict.REJECTED)
+
+        assert self.page(http, SWANS)["asked"] is None

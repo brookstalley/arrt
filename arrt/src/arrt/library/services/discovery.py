@@ -178,6 +178,14 @@ class ChosenWork:
     artist: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class AskedFor:
+    """The search somebody asked for of one Wikidata item, and the proposed work it is about."""
+
+    run_id: str
+    candidate_work_id: str
+
+
 class DiscoveryService:
     """Read and write the pre-acceptance pipeline."""
 
@@ -549,6 +557,24 @@ class DiscoveryService:
         wanted = list(dict.fromkeys(artwork_ids))
         named = self._store.destinations_of_artworks(wanted)
         return {artwork_id: named.get(artwork_id) for artwork_id in wanted}
+
+    def asked_for(self, qid: str) -> AskedFor | None:
+        """The proposed work this item was asked for as, while it is still looked for or waits for the curator, or None.
+
+        What a page about the item says when somebody comes back to it: a Get
+        goes on after the page that started it is left. The run is the search
+        under way where there is one, a re-search as much as a Get. Named only by
+        its item, never by title and artist: it is said of the very work chosen.
+        """
+        for kind in (RunKind.GET, RunKind.RESOLVE):
+            for run in self._store.list_runs(kind=kind):
+                if run.status.is_terminal:
+                    continue
+                for work in self._works_of(run):
+                    if work.wikidata_qid == qid:
+                        return AskedFor(run_id=run.id, candidate_work_id=work.id)
+        waiting = next((work for work in self.works_awaiting_review() if work.wikidata_qid == qid), None)
+        return None if waiting is None else AskedFor(run_id=waiting.discovery_run_id, candidate_work_id=waiting.id)
 
     def items_being_got(self) -> frozenset[str]:
         """The Wikidata items a Get still under way is looking for."""
