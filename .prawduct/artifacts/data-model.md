@@ -2730,6 +2730,17 @@ page sections are its first users (namespaces `registry.artist`,
 `registry.people` (an unlinked artist's name search, keyed by the name), each
 7 days and 512 answers).
 
+Two namespaces since 2026-12-23 (`build-plan-art-first.md` Chunk 03).
+`registry.work_topics` holds the topics Wikidata gives a work not held, keyed by
+its QID, as the others are kept. **`today.finds` holds one day's finds**, keyed
+by the household's date ("2026-12-23"): up to twenty works not held, the first
+eight that day's and the rest to stand in for one accepted or turned down during
+it, each with its reasons, and `whole`, false when the registry could not answer
+for enough of them, so the next pass gathers the day again. Kept 23 days, so the
+job can tell what was shown lately and offer something else. Losing the file
+costs one pass of the job. What the household has done about a find is never in
+it: held, waiting, wanted and declined are read fresh on every call.
+
 | Field | Type | Constraints | Description |
 |---|---|---|---|
 | `namespace` | string | PK part | The use the answer belongs to. Two uses never read each other's answers, and a name is registered once per open file. |

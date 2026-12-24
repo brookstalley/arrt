@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 
 from arrt.http.models import (
     ArchivedWorksOut,
+    BeyondOut,
     FacetGroupOut,
     FacetOptionOut,
     MatCandidateOut,
@@ -16,6 +17,8 @@ from arrt.http.models import (
     MatColorOut,
     MatPresetOut,
     OriginalOut,
+    RelatedOut,
+    RelatedWorkOut,
     RenditionOut,
     SetCommentary,
     SetIdentity,
@@ -24,16 +27,18 @@ from arrt.http.models import (
     SourceOut,
     TextCreditOut,
     ThemeOptionOut,
+    WallTimesOut,
     WorkDetailOut,
     WorkFacetOut,
     WorkGetOut,
+    WorkLifeOut,
     WorkMatOut,
     WorkPageOut,
     WorkPlacementsOut,
     WorkSelection,
 )
 from arrt.http.routes.common import API_PREFIX, THUMBNAIL_CACHE_CONTROL, selected_ids, services_of
-from arrt.http.routes.shapes import acquisition_out, placement_out, work_out
+from arrt.http.routes.shapes import acquisition_out, beyond_out, instant_out, placement_out, reason_out, work_out
 from arrt.library.acquisition.preparation import MatCandidatesEstimate, MatRequest, OfferedMats
 from arrt.library.services.catalogue import FacetGroup, RenditionView
 from arrt.library.services.survey import WorkDossier
@@ -117,6 +122,7 @@ def list_works(
         sort=sort,
         artist_id=artist_id,
         within=narrowing.within(),
+        last_shown=narrowing.last_shown,
     )
     # The theme options, counted as the facets are, with the theme's own
     # selection ignored: the Library names what the other filters select, and
@@ -509,3 +515,41 @@ def set_work_note(request: Request, artwork_id: str, body: SetNote) -> WorkDetai
 def get_picture(request: Request, artwork_id: str) -> Response:
     """The largest copy the walls are given, the presentation master, streamed from disk."""
     return _revalidated_file(request, services_of(request).thumbnails.picture(artwork_id))
+
+
+@router.get("/works/{artwork_id}/related")
+def get_related_works(request: Request, artwork_id: str) -> RelatedOut:
+    """The held works to go to from this one, each with what they share. The catalogue alone answers it."""
+    services = services_of(request)
+    related = services.related.related(artwork_id)
+    cards = services.survey.survey_works([found.work_id for found in related])
+    return RelatedOut(
+        related=[
+            RelatedWorkOut(work=work_out(card), reasons=[reason_out(reason) for reason in found.reasons])
+            for card, found in zip(cards, related, strict=True)
+        ]
+    )
+
+
+@router.get("/works/{artwork_id}/life")
+def get_work_life(request: Request, artwork_id: str) -> WorkLifeOut:
+    """When the work came, and when and where it has hung."""
+    life = services_of(request).life.life_of(artwork_id)
+    return WorkLifeOut(
+        added_at=life.added_at.isoformat(),
+        first_hung_at=instant_out(life.first_hung_at),
+        last_hung_at=instant_out(life.last_hung_at),
+        times_hung=life.times_hung,
+        walls=[WallTimesOut(wall_id=wall.wall_id, name=wall.name, times=wall.times) for wall in life.walls],
+        counted_since=instant_out(life.counted_since),
+    )
+
+
+@router.get("/works/{artwork_id}/beyond")
+def get_beyond_work(request: Request, artwork_id: str) -> BeyondOut:
+    """The works not held that this one leads to: by its artist, in its movement and of its subjects.
+
+    Asks the registry, so it is asked after the page is drawn; it answers within
+    `beyond.ANSWER_WITHIN_SECONDS` with what came back.
+    """
+    return beyond_out(services_of(request).beyond.from_held(artwork_id))

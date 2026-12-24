@@ -102,6 +102,12 @@ def a_catalogue_work(**overrides) -> WorkOut:
         "fit": None,
         "fit_note": None,
         "image": ImageOut(available=False, note="No image held."),
+        "year": 1942,
+        "height_cm": None,
+        "width_cm": None,
+        "palette": [],
+        "mat": None,
+        "picture": None,
     }
     return WorkOut(**(fields | overrides))
 

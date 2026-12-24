@@ -501,6 +501,13 @@ class TopicSearchOut(BaseModel):
     topics: list[TopicFoundOut]
 
 
+class PictureOut(BaseModel):
+    """A held picture's size in pixels."""
+
+    width: int
+    height: int
+
+
 class WorkOut(BaseModel):
     """One work as a grid card shows it."""
 
@@ -526,6 +533,21 @@ class WorkOut(BaseModel):
     #: with no size must not read like a card whose work is small.
     fit_note: str | None
     image: ImageOut
+    #: The first year `date_created` states ("1921/33" is 1921, "c. 1834" 1834),
+    #: negative before the common era. Null when it states none: a century is not
+    #: a year. For ordering and counting; the words to show are `date_created`.
+    year: int | None
+    #: The work's own height and width in centimetres, read from `dimensions`.
+    #: Each is null when the source does not surely say it: a framed size, a
+    #: mount's and one panel's are not the picture's.
+    height_cm: float | None
+    width_cm: float | None
+    #: The colours it is made of, in words, the most present first; empty until read.
+    palette: list[str]
+    #: The mat in force, as `#rrggbb`; null while none is chosen.
+    mat: str | None
+    #: The held picture's size in pixels, so a page can lay it out before it loads.
+    picture: PictureOut | None
 
 
 class WorkFacetOut(BaseModel):
@@ -3137,3 +3159,151 @@ class SetNote(BaseModel):
     """A work's private note; an empty or blank one clears it."""
 
     note: str
+
+
+class ReasonOut(BaseModel):
+    """Why a work is offered: a kind (`library/reasons.py`) and what it names. The client writes the words.
+
+    `value` is null for a kind that names nothing: `surprise`, `never_hung`, `chosen`.
+    """
+
+    kind: str
+    value: str | None
+
+
+class RelatedWorkOut(BaseModel):
+    """A held work to go to from another, and up to three things they share, the strongest first."""
+
+    work: WorkOut
+    reasons: list[ReasonOut]
+
+
+class RelatedOut(BaseModel):
+    """About a dozen, the closest first; the last one or two share nothing (`surprise`). Empty when nothing else is held."""
+
+    related: list[RelatedWorkOut]
+
+
+class WallTimesOut(BaseModel):
+    wall_id: str
+    #: Null for a wall removed since.
+    name: str | None
+    times: int
+
+
+class WorkLifeOut(BaseModel):
+    """When a work came, and when and where it has hung."""
+
+    added_at: str
+    first_hung_at: str | None
+    last_hung_at: str | None
+    times_hung: int
+    #: The most often first.
+    walls: list[WallTimesOut]
+    #: When the record of what the walls show begins, where that is after the
+    #: work arrived: before it, nobody knows. Null where the record covers it all.
+    counted_since: str | None
+
+
+class RegionOut(BaseModel):
+    """A part of a picture: its left, top, width and height as fractions of the picture's own."""
+
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+class TodayLeadOut(BaseModel):
+    """The day's picture. `wall` is set, and `why` is `on_wall`, only while a wall is showing it."""
+
+    work: WorkOut
+    why: ReasonOut
+    wall: WallRefOut | None
+
+
+class TodayDetailOut(BaseModel):
+    """A part of one work, worth recognising."""
+
+    work: WorkOut
+    region: RegionOut
+
+
+class TodayThreadOut(BaseModel):
+    """Three to six works sharing one thing: `decade`, `palette`, `subject`, `movement` or `medium`, the earliest first."""
+
+    kind: str
+    value: str
+    works: list[WorkOut]
+
+
+class TodayUnseenOut(BaseModel):
+    work: WorkOut
+    #: Null for a work no wall has shown.
+    last_hung_at: str | None
+
+
+class TodayAnniversaryOut(BaseModel):
+    """Works made `years` ago this year: 50, 75, 100, and every fifty after."""
+
+    years: int
+    works: list[WorkOut]
+
+
+class TodayOut(BaseModel):
+    """The first page, the same all day. Each part is null or empty where there is nothing true to put in it."""
+
+    #: The household's date, by its time zone (`TIME_ZONE`), or by UTC while it has none.
+    date: str
+    #: Null only while no work with a picture is held.
+    lead: TodayLeadOut | None
+    detail: TodayDetailOut | None
+    thread: TodayThreadOut | None
+    unseen: list[TodayUnseenOut]
+    anniversary: TodayAnniversaryOut | None
+    #: The works in To review.
+    waiting: int
+
+
+class OfferedWorkOut(BaseModel):
+    """A work the library does not hold, to look at and to get. Its names are registry text: show them as text."""
+
+    qid: str
+    title: str
+    artist: str | None
+    artist_qid: str | None
+    year: int | None
+    #: A Commons file URL, and only ever one.
+    image: str
+    #: `image_found` (nothing done about it yet), `in_review`, `getting`, `wanted` or `declined`. Never held: those are left out.
+    state: str
+    #: The card in To review, with `in_review`.
+    in_review: InReviewOut | None
+    reasons: list[ReasonOut]
+
+
+class BeyondOut(BaseModel):
+    """The works not held that a picture leads to, or why there are none.
+
+    `state` is `ready`, or `unavailable` with a `reason`: `not_configured`,
+    `registry_unavailable` or `nothing_to_go_on`. `complete` is false when part
+    of the answer was late: what it asked goes on being asked, so the same
+    request a little later has it.
+    """
+
+    beyond: list[OfferedWorkOut]
+    state: str
+    reason: str | None
+    complete: bool
+
+
+class TodayFindsOut(BaseModel):
+    """Up to eight works not held, another eight tomorrow; read from what a daily job gathered.
+
+    `state` is `ready`, `gathering` (ask again later), or `unavailable` with a
+    `reason`, as `BeyondOut`'s.
+    """
+
+    finds: list[OfferedWorkOut]
+    state: str
+    reason: str | None

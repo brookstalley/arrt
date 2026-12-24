@@ -12,6 +12,7 @@ from arrt.http.models import (
     ArtistCandidateOut,
     ArtistOut,
     ArtistRegistryOut,
+    BeyondOut,
     CandidateCardOut,
     CandidateWorkOut,
     ClientNameOut,
@@ -25,8 +26,11 @@ from arrt.http.models import (
     InstanceOut,
     ManifestEntryOut,
     ManifestOut,
+    OfferedWorkOut,
     OutputStateOut,
+    PictureOut,
     PlayerStateOut,
+    ReasonOut,
     RegistryHoldingOut,
     RegistryWorkOut,
     ReportedStateOut,
@@ -39,7 +43,10 @@ from arrt.http.models import (
     WorkOut,
 )
 from arrt.library.acquisition.queue import AcquisitionState
+from arrt.library.reasons import Reason
 from arrt.library.services.artists import RegistryView
+from arrt.library.services.beyond import BeyondView
+from arrt.library.services.offers import Offer
 from arrt.library.services.quality import Fit
 from arrt.library.services.review import CandidateView, InstanceView
 from arrt.library.services.survey import WorkSurvey
@@ -75,6 +82,12 @@ def work_out(survey: WorkSurvey) -> WorkOut:
             available=survey.image.available,
             note=survey.image.note,
         ),
+        year=survey.year,
+        height_cm=None if survey.size is None else survey.size.height_cm,
+        width_cm=None if survey.size is None else survey.size.width_cm,
+        palette=list(survey.palette),
+        mat=survey.mat_hex,
+        picture=None if survey.pixels is None else PictureOut(width=survey.pixels[0], height=survey.pixels[1]),
     )
 
 
@@ -379,4 +392,35 @@ def acquisition_out(state: AcquisitionState) -> AcquisitionStateOut:
         outcome=None if state.outcome is None else str(state.outcome),
         plugin=state.plugin,
         failed_at=None if state.failed_at is None else state.failed_at.isoformat(),
+    )
+
+
+def reason_out(reason: Reason) -> ReasonOut:
+    """Why a work is offered, as every page that offers one carries it."""
+    return ReasonOut(kind=str(reason.kind), value=reason.value)
+
+
+def offered_work_out(offer: Offer) -> OfferedWorkOut:
+    """A work not held, as *Beyond* a work and Today's finds both offer one."""
+    work = offer.work
+    return OfferedWorkOut(
+        qid=work.qid,
+        title=work.title,
+        artist=work.artist,
+        artist_qid=work.artist_qid,
+        year=work.year,
+        image=work.image,
+        state=str(offer.state),
+        in_review=in_review_out(offer.in_review),
+        reasons=[reason_out(reason) for reason in work.reasons],
+    )
+
+
+def beyond_out(view: BeyondView) -> BeyondOut:
+    """*Beyond* a work, held or not."""
+    return BeyondOut(
+        beyond=[offered_work_out(offer) for offer in view.offers],
+        state=str(view.state),
+        reason=None if view.reason is None else str(view.reason),
+        complete=view.complete,
     )

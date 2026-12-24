@@ -12,11 +12,11 @@
 
 import { day } from "./dates.js";
 
-export const REASON_WORDS = {
+export const OFFERED_BECAUSE = {
   artist: (name) => `Also by ${name}`,
   movement: (name) => `Also ${name}`,
   subject: (name) => `Same subject: ${name}`,
-  palette: (colour) => `In the same ${colour}`,
+  palette: (colour) => `In the same ${lowered(colour)}`,
   year: (year) => `From the same few years: ${year}`,
   medium: (medium) => `Also ${lowered(medium)}`,
   decade: (decade) => `Also from the ${decade}`,
@@ -46,7 +46,7 @@ const AGAINST_THE_COLLECTION = {
   decade: (decade) => `You have others from the ${decade}`,
 };
 
-/* A medium as it reads inside a sentence: museums begin one with a capital. */
+/* A medium or a colour as it reads inside a sentence: both are sent with a capital. */
 function lowered(text) {
   return text ? text.charAt(0).toLowerCase() + text.slice(1) : text;
 }
@@ -54,7 +54,7 @@ function lowered(text) {
 /* One reason in words, or null for a kind with none. */
 export function reasonWords(reason, { against = "work" } = {}) {
   if (!reason) return null;
-  const words = (against === "collection" && AGAINST_THE_COLLECTION[reason.kind]) || REASON_WORDS[reason.kind];
+  const words = (against === "collection" && AGAINST_THE_COLLECTION[reason.kind]) || OFFERED_BECAUSE[reason.kind];
   return words ? words(reason.value) : null;
 }
 

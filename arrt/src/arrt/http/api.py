@@ -50,6 +50,7 @@ from arrt.http.routes import (
     sources,
     system,
     themes,
+    today,
     topics,
     walls,
     watches,
@@ -79,6 +80,7 @@ _RESOURCES = (
     walls,
     watches,
     works,
+    today,
 )
 
 #: Every route's handler, in the order FastAPI tries them.
@@ -205,6 +207,12 @@ _REGISTRATION_ORDER: tuple[str, ...] = (
     "get_tasks",
     "set_work_note",
     "get_picture",
+    "get_related_works",
+    "get_work_life",
+    "get_today",
+    "get_today_finds",
+    "get_beyond_work",
+    "get_beyond_registry_work",
 )
 
 

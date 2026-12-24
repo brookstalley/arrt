@@ -1,0 +1,392 @@
+"""Today's finds (`library/services/finds.py`): gathered by a job, read by a page, another eight each day."""
+
+import threading
+from datetime import date, timedelta
+from itertools import pairwise
+
+import pytest
+from fakes import FakeRegistry
+from galleries import a_picture
+from registry_scenes import a_proposal, a_topic, an_artist, entries, in_a_topic
+
+from arrt.library.reasons import Reason, ReasonKind
+from arrt.library.registry import ItemId, RegistryPerson, RegistryText, RegistryUnavailable, TopicKind
+from arrt.library.services.finds import FINDS_TASK, SHOWN, Gathering, start_finds
+from arrt.library.services.offers import NoOffers, OffersState
+from arrt.periodic import Outcome
+from arrt.persistence.discovery_records import InitiatedBy, Verdict
+from arrt.persistence.records import FacetDerivation, VocabularyKind
+from arrt.services.tasks import TaskBoard
+
+A_DAY = timedelta(days=1)
+MONET, DEGAS, GOYA, KLEE = "Q296", "Q46373", "Q5432", "Q44007"
+IMPRESSIONISM, SEA = "Q40415", "Q165"
+
+
+@pytest.fixture
+def registry():
+    return FakeRegistry(
+        artists={
+            MONET: an_artist(MONET, "Claude Monet", entries("1", 12)),
+            DEGAS: an_artist(DEGAS, "Edgar Degas", entries("2", 12)),
+            KLEE: an_artist(KLEE, "Paul Klee", entries("4", 12)),
+        },
+        topics={
+            IMPRESSIONISM: a_topic(IMPRESSIONISM, "Impressionism", TopicKind.MOVEMENT),
+            SEA: a_topic(SEA, "sea", TopicKind.SUBJECT),
+        },
+        topic_works={
+            IMPRESSIONISM: [
+                in_a_topic(f"Q3{number}", f"Painting {number}", maker=(f"Q8{number}", f"Painter {number}"))
+                for number in range(12)
+            ],
+            SEA: [in_a_topic(f"Q5{number}", f"Seascape {number}") for number in range(12)],
+        },
+        people={"Paul Klee": [RegistryPerson(qid=ItemId(KLEE), label=RegistryText("Paul Klee"))]},
+        topics_found={"Sea": [a_topic(SEA, "sea", TopicKind.SUBJECT)]},
+    )
+
+
+def held_by(services, artist: str, qid: str) -> None:
+    work = a_picture(services, f"A work of {artist}", artist=artist)
+    services.identity.set_artist_identity(work.artist_id, qid)
+
+
+@pytest.fixture
+def held(services):
+    """One Monet, in Impressionism, and one Degas: both artists matched."""
+    held_by(services, "Claude Monet", MONET)
+    held_by(services, "Edgar Degas", DEGAS)
+    in_topic(services, "Impressionism", IMPRESSIONISM, VocabularyKind.MOVEMENT)
+    return services
+
+
+def in_topic(services, value: str, qid: str, kind: VocabularyKind) -> None:
+    work = services.catalogue.list_artworks().entries[0].artwork
+    services.catalogue.record_facet(
+        artwork_id=work.id, kind=kind, value=value, value_qid=qid, derivation=FacetDerivation.INFERRED
+    )
+
+
+def qids(view) -> list[str]:
+    return [offer.work.qid for offer in view.offers]
+
+
+def reasons(view) -> set[Reason]:
+    return {reason for offer in view.offers for reason in offer.work.reasons}
+
+
+# -- what is offered -----------------------------------------------------------
+
+
+def test_finds_come_from_what_is_held_each_for_a_true_reason(held):
+    held.finds.gather()
+
+    view = held.finds.today()
+
+    assert (view.state, view.reason) == (OffersState.READY, None)
+    assert len(qids(view)) == len(set(qids(view))) == SHOWN
+    assert reasons(view) == {
+        Reason(ReasonKind.ARTIST, "Claude Monet"),
+        Reason(ReasonKind.ARTIST, "Edgar Degas"),
+        Reason(ReasonKind.MOVEMENT, "Impressionism"),
+    }
+    for offer in view.offers:
+        [reason] = offer.work.reasons
+        if reason.kind is ReasonKind.ARTIST:
+            assert offer.work.artist == reason.value
+    artists = [offer.work.artist for offer in view.offers]
+    assert max(artists.count(artist) for artist in set(artists)) == 2
+
+
+def test_what_is_loved_is_followed_though_nothing_of_it_is_held(services):
+    services.taste.set_affinity(kind="artist", value="Paul Klee", sentiment="loves", open_to_more=True)
+    services.taste.set_affinity(kind="subject", value="Sea", sentiment="likes", open_to_more=True)
+
+    services.finds.gather()
+
+    # By the household's own word, which is what a page can say it said.
+    assert reasons(services.finds.today()) == {Reason(ReasonKind.TASTE, "Paul Klee"), Reason(ReasonKind.TASTE, "Sea")}
+
+
+def test_a_loved_subject_is_not_followed_to_a_movement_of_the_same_name(services, registry):
+    registry.topics_found["Sea"] = [a_topic(IMPRESSIONISM, "sea", TopicKind.MOVEMENT)]
+    services.taste.set_affinity(kind="subject", value="Sea", sentiment="loves", open_to_more=True)
+
+    services.finds.gather()
+
+    assert services.finds.today().reason is NoOffers.NOTHING_TO_GO_ON
+
+
+def test_a_loved_name_two_people_share_is_followed_to_neither(services, registry):
+    registry.people["Paul Klee"].append(RegistryPerson(qid=ItemId(GOYA), label=RegistryText("Paul Klee")))
+    services.taste.set_affinity(kind="artist", value="Paul Klee", sentiment="loves", open_to_more=True)
+
+    services.finds.gather()
+
+    assert (services.finds.today().state, services.finds.today().reason) == (
+        OffersState.UNAVAILABLE,
+        NoOffers.NOTHING_TO_GO_ON,
+    )
+    assert registry.asked_about == []
+
+
+@pytest.mark.parametrize("sentiment", ["cool", "loves"])
+def test_what_the_household_wants_no_more_of_is_not_asked_about(held, registry, sentiment):
+    """Someone may love Degas and have enough of him: the two are separate facts."""
+    held.taste.set_affinity(kind="artist", value="edgar degas", sentiment=sentiment, open_to_more=False)
+    held.taste.set_affinity(kind="movement", value="Impressionism", sentiment=sentiment, open_to_more=False)
+
+    held.finds.gather()
+
+    assert {reason.value for reason in reasons(held.finds.today())} == {"Claude Monet"}
+    assert DEGAS not in registry.asked_about
+
+
+def test_what_the_household_has_acted_on_is_left_out_as_soon_as_it_has(held, discovery_store, run, monkeypatch):
+    held.finds.gather()
+    first = held.finds.today().offers
+    waiting, wanted, declined, getting, taken = [offer.work for offer in first[:5]]
+    a_proposal(discovery_store, run, wanted.title, wanted.artist, qid=wanted.qid, verdict=Verdict.WANTED)
+    a_proposal(discovery_store, run, declined.title, declined.artist, qid=None, verdict=Verdict.REJECTED)
+    in_review = a_proposal(discovery_store, run, waiting.title, waiting.artist, qid=waiting.qid, verdict=Verdict.PENDING)
+    monkeypatch.setattr(held.discovery, "works_awaiting_review", lambda: [in_review])
+    monkeypatch.setattr(held.discovery, "items_being_got", lambda: frozenset({getting.qid}))
+    a_picture(held, taken.title, artist=taken.artist, qid=taken.qid)
+
+    now = qids(held.finds.today())
+
+    assert not {work.qid for work in (waiting, wanted, declined, getting, taken)} & set(now)
+    # The ones left stay where they were, and others stand in for the five.
+    assert now[:3] == [offer.work.qid for offer in first[5:]]
+    assert len(now) == SHOWN
+
+
+# -- another eight tomorrow ----------------------------------------------------
+
+
+def test_the_page_is_the_same_all_day_and_none_comes_back_the_next(held, shared_clock):
+    held.finds.gather()
+    today = qids(held.finds.today())
+    shared_clock.advance(timedelta(hours=9))
+    held.finds.gather()
+    assert qids(held.finds.today()) == today
+
+    shared_clock.advance(timedelta(hours=9))
+
+    # Gathered yesterday: the first person up does not wait for the job.
+    tomorrow = held.finds.today()
+    assert tomorrow.state is OffersState.READY
+    assert not set(qids(tomorrow)) & set(today)
+
+
+def test_finds_go_on_being_new_until_there_are_no_others(held, shared_clock):
+    """Thirty-six works lead out of this library, and an artist's no more than two a day: none is seen twice in three days."""
+    seen: list[str] = []
+    for _ in range(3):
+        held.finds.gather()
+        seen.extend(qids(held.finds.today()))
+        shared_clock.advance(A_DAY)
+
+    assert len(seen) == len(set(seen)) == 3 * SHOWN
+
+
+def test_a_painter_of_two_pictures_does_not_bring_them_back_while_others_wait(services, registry, shared_clock):
+    registry.artists[MONET] = an_artist(MONET, "Claude Monet", entries("1", 2))
+    held_by(services, "Claude Monet", MONET)
+    in_topic(services, "Impressionism", IMPRESSIONISM, VocabularyKind.MOVEMENT)
+    services.finds.gather()
+    first = {reason.kind for reason in reasons(services.finds.today())}
+    assert first == {ReasonKind.ARTIST, ReasonKind.MOVEMENT}
+    shared_clock.advance(A_DAY)
+
+    second = qids(services.finds.today())
+
+    # Six of the movement's twelve were not shown: they lead, and what was shown yesterday makes up the eight.
+    assert {qid[:2] for qid in second[:6]} == {"Q3"}
+
+
+@pytest.mark.parametrize("left", [0, 5, 11])
+def test_a_picture_turned_down_does_not_hold_its_painters_place(services, registry, discovery_store, run, left):
+    """Two a day by one artist, and only two of these three can be the first two dealt."""
+    registry.artists[MONET] = an_artist(MONET, "Claude Monet", entries("1", 12))
+    held_by(services, "Claude Monet", MONET)
+    for number in set(range(12)) - {left}:
+        a_proposal(discovery_store, run, f"Work 1-{number}", "Claude Monet", qid=f"Q1{number}", verdict=Verdict.REJECTED)
+
+    services.finds.gather()
+
+    assert qids(services.finds.today()) == [f"Q1{left}"]
+
+
+def test_when_there_are_no_others_the_longest_ago_come_back(services, registry, shared_clock):
+    registry.artists[MONET] = an_artist(MONET, "Claude Monet", entries("1", 3))
+    held_by(services, "Claude Monet", MONET)
+
+    shown = []
+    for _ in range(4):
+        services.finds.gather()
+        shown.append(qids(services.finds.today()))
+        shared_clock.advance(A_DAY)
+
+    # Two a day by one artist, of three: each day leads with the one the day before left out.
+    assert all(len(day) == 2 for day in shown)
+    assert all(after[0] not in before for before, after in pairwise(shown))
+
+
+# -- when there is nothing -----------------------------------------------------
+
+
+def test_before_the_first_pass_it_is_being_gathered(held, registry):
+    view = held.finds.today()
+
+    assert (view.state, view.reason, list(view.offers)) == (OffersState.GATHERING, None, [])
+    assert registry.asked_about == []
+
+
+def test_a_library_with_nothing_matched_says_there_is_nothing_to_go_on(services):
+    a_picture(services, "Unmatched", artist="Somebody")
+
+    assert services.finds.gather() == Gathering(reason=NoOffers.NOTHING_TO_GO_ON)
+
+    view = services.finds.today()
+    assert (view.state, view.reason) == (OffersState.UNAVAILABLE, NoOffers.NOTHING_TO_GO_ON)
+
+
+def test_an_outage_is_said_and_the_next_pass_gathers(held, registry):
+    registry.failing = True
+    held.finds.gather()
+    assert (held.finds.today().state, held.finds.today().reason) == (OffersState.UNAVAILABLE, NoOffers.REGISTRY_UNAVAILABLE)
+
+    registry.failing = False
+    held.finds.gather()
+
+    assert held.finds.today().state is OffersState.READY
+
+
+def test_a_day_an_outage_left_thin_is_shown_and_gathered_again(held, registry, monkeypatch):
+    def refused(topic, *, limit):
+        raise RegistryUnavailable("Wikidata answered HTTP 504.")
+
+    monkeypatch.setattr(registry, "topic_works", refused)
+    held.finds.gather()
+    thin = held.finds.today()
+    assert (thin.state, len(thin.offers)) == (OffersState.READY, 4)
+
+    monkeypatch.undo()
+    done = held.finds.gather()
+
+    assert len(done.gathered) == 2
+    whole = qids(held.finds.today())
+    assert len(whole) == SHOWN
+    assert set(qids(thin)) <= set(whole)
+
+
+def test_a_pass_stopped_half_way_keeps_nothing(held, registry, monkeypatch):
+    """The server is stopping: a few works kept as the day's would be all of it after the restart."""
+    answer = registry.artist
+
+    def stopped_meanwhile(qid, **asked):
+        held.finds.stop()
+        return answer(qid, **asked)
+
+    monkeypatch.setattr(registry, "artist", stopped_meanwhile)
+
+    done = held.finds.gather()
+
+    assert registry.asked_about != []
+    assert done.gathered == ()
+    assert held.finds.today().state is OffersState.GATHERING
+
+
+def test_reading_the_page_never_asks_the_registry(held, registry):
+    held.finds.gather()
+    registry.failing = True
+    asked = (len(registry.asked_about), len(registry.topic_sections_asked))
+
+    assert held.finds.today().state is OffersState.READY
+    assert (len(registry.asked_about), len(registry.topic_sections_asked)) == asked
+
+
+# -- the job -------------------------------------------------------------------
+
+
+def test_a_pass_that_finds_both_days_gathered_asks_nothing(held, registry):
+    held.finds.gather()
+    asked = len(registry.asked_about)
+
+    assert held.finds.gather() == Gathering()
+    assert len(registry.asked_about) == asked
+
+
+def test_the_running_job_gathers_and_says_on_system_tasks_what_it_did(held):
+    board = TaskBoard()
+    gathered = threading.Event()
+    gather = held.finds.gather
+
+    def gather_and_tell():
+        done = gather()
+        gathered.set()
+        return done
+
+    held.finds.gather = gather_and_tell
+
+    stop = start_finds(held.finds, board=board)
+    try:
+        assert gathered.wait(30.0)
+    finally:
+        # Ends the wait for tomorrow, and joins the thread, so the pass has been told of.
+        stop()
+
+    [task] = board.readings()
+    assert (task.task, task.title, task.last_outcome) == (FINDS_TASK, "Today's finds", Outcome.OK)
+    assert task.last_detail == "16 works for 2026-01-01; 16 works for 2026-01-02"
+    assert held.finds.today().state is OffersState.READY
+
+
+def test_a_day_is_the_households_as_the_first_pages_is(held):
+    """Noon in Greenwich on the first is one in the morning of the second in Auckland."""
+    held.settings.set("time_zone", "Pacific/Auckland", surface=InitiatedBy.WEB_UI)
+
+    gathered = held.finds.gather().gathered
+
+    assert [day for day, _ in gathered] == [date(2026, 1, 2), date(2026, 1, 3)]
+    assert held.today.today().date == date(2026, 1, 2)
+
+
+def test_a_day_with_nothing_is_tried_again_when_the_topics_were_swept(services, registry):
+    """A new library has nothing matched until its first sweep, and the finds job starts beside it."""
+    services.finds.gather()
+    assert services.finds.today().reason is NoOffers.NOTHING_TO_GO_ON
+    held_by(services, "Claude Monet", MONET)
+    woken = threading.Event()
+
+    def waiting():
+        services.finds.wait_for_work()
+        woken.set()
+
+    waiter = threading.Thread(target=waiting, daemon=True)
+    waiter.start()
+    # Each pass of the sweep's own loop is these two.
+    services.topic_sweep.run()
+    services.topic_sweep.warm()
+
+    assert woken.wait(30.0)
+    services.finds.gather()
+    assert services.finds.today().state is OffersState.READY
+
+
+class TestWithNoRegistry:
+    @pytest.fixture
+    def registry(self):
+        return None
+
+    def test_it_says_so_and_the_job_does_not_run(self, services, caplog):
+        view = services.finds.today()
+        assert (view.state, view.reason) == (OffersState.UNAVAILABLE, NoOffers.NOT_CONFIGURED)
+
+        before = threading.active_count()
+        with caplog.at_level("INFO"):
+            start_finds(services.finds)()
+        assert threading.active_count() == before
+        assert any("WIKIDATA_USER_AGENT" in record.getMessage() for record in caplog.records)

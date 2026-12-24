@@ -505,6 +505,7 @@ def main(argv: Sequence[str] = ()) -> None:
                 services,
                 sweep_topics=True,
                 fill_facts=True,
+                gather_finds=True,
                 acquire_queue=True,
                 schedule=True,
                 backup=(
