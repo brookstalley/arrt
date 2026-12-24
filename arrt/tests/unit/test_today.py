@@ -317,6 +317,32 @@ def test_the_oldest_is_not_said_where_an_unsure_date_leaves_it_open(services, sh
     assert why_it_leads(services, shared_clock, first).kind is not ReasonKind.OLDEST
 
 
+def test_the_oldest_is_not_said_where_a_work_is_dated_in_other_words(services, shared_clock):
+    """No year is read from "3rd century BCE", and it is older than all of them."""
+    held = a_gallery(services, 19)
+    a_picture(services, "Vessel", artist="Unknown", date="3rd century BCE", dimensions="55 x 65 cm")
+    shared_clock.advance(30 * A_DAY)
+
+    said = {today.lead.work_id: today.lead.why.kind for today in days(services, shared_clock, 60)}
+
+    assert said[held[0]] is ReasonKind.SMALLEST
+    assert said[held[-1]] is ReasonKind.LARGEST
+    assert ReasonKind.OLDEST not in said.values()
+
+
+def test_no_superlative_is_said_where_many_works_have_no_size_or_date(services, shared_clock):
+    """Two of twelve say neither, and either may be the largest thing here, or the oldest."""
+    held = a_gallery(services, ENOUGH)
+    for number in range(2):
+        a_picture(services, f"Unrecorded {number}", artist=f"Unknown {number}")
+    shared_clock.advance(30 * A_DAY)
+
+    said = {today.lead.work_id: today.lead.why.kind for today in days(services, shared_clock, 16)}
+
+    assert set(held) <= set(said)
+    assert not {ReasonKind.OLDEST, ReasonKind.LARGEST, ReasonKind.SMALLEST} & set(said.values())
+
+
 def test_two_works_of_one_size_are_neither_of_them_the_largest(services, shared_clock):
     held = a_gallery(services, ENOUGH)
     twins = [a_picture(services, f"Twin {number}", artist="Unknown", dimensions="90 x 90 cm").id for number in range(2)]

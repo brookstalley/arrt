@@ -75,9 +75,9 @@ _TELLING: Final[Mapping[ReasonKind, float]] = {
 
 #: Below this many works, a superlative or an "only" is no distinction.
 _ENOUGH_TO_COMPARE: Final[int] = 10
-#: The part of the library that must say a thing before "the only one" can be
-#: said of it: where half the works have no medium recorded, one of them may be
-#: the second bronze.
+#: The part of the library that must say a thing before "the only one" or "the
+#: largest" can be said of it: where half the works have no medium or size
+#: recorded, one of them may be the second bronze, or larger.
 _KNOWN_OF: Final[float] = 0.9
 
 #: How long a work is new.
@@ -529,8 +529,11 @@ def _well_known(works: Sequence[HeldTraits]) -> frozenset[ReasonKind]:
 def _superlatives(works: Sequence[HeldTraits]) -> Mapping[str, Sequence[Reason]]:
     """The one oldest, largest and smallest work, by id, each only where it is so beyond doubt."""
     true: dict[str, list[Reason]] = {}
+    enough = max(_ENOUGH_TO_COMPARE, _KNOWN_OF * len(works))
+    # "3rd century BCE" states no year, and may well be the oldest of all.
+    in_other_words = any(work.date is None and work.date_text for work in works)
     dated = sorted(((work.date, work) for work in works if work.date is not None), key=lambda each: each[0].last)
-    if len(dated) >= _ENOUGH_TO_COMPARE:
+    if len(dated) >= enough and not in_other_words:
         (date_, oldest), others = dated[0], dated[1:]
         # Older whatever each date leaves open: "c. 1500" is not surely older
         # than "1510", nor "1840/50" than "1849".
@@ -541,7 +544,7 @@ def _superlatives(works: Sequence[HeldTraits]) -> Mapping[str, Sequence[Reason]]
         ((work.size.area, work.size, work) for work in works if work.size is not None and work.size.area is not None),
         key=lambda each: each[0],
     )
-    if len(sized) >= _ENOUGH_TO_COMPARE:
+    if len(sized) >= enough:
         for (area, size, work), (next_area, _, _), kind in (
             (sized[-1], sized[-2], ReasonKind.LARGEST),
             (sized[0], sized[1], ReasonKind.SMALLEST),
