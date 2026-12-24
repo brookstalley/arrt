@@ -320,6 +320,13 @@ def test_every_facet_kind_has_a_word_the_work_screen_can_label_it_with():
     assert _object_keys("FACET_KIND_WORDS") == {str(kind) for kind in VocabularyKind}
 
 
+def test_what_a_facet_kind_is_called_is_written_once():
+    """A work's page and *Narrow* name the same six kinds, and two tables of them are two answers."""
+    named = re.compile(r'^(?:export )?const \w+ = {\n(?:  \w+: "[^"]*",\n)*  movement: "Movement",$', re.MULTILINE)
+    tables = named.findall(CLIENT)
+    assert len(tables) == 1, tables
+
+
 def test_every_facet_kind_label_actually_has_a_word_in_it():
     """Right keys, empty value: a term with nothing in it, and every keys test green."""
     values = _object_values("FACET_KIND_WORDS")
