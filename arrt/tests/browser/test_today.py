@@ -111,7 +111,7 @@ def test_it_can_be_looked_at_closely_and_read_about(ui):
     open_today(ui, a_day(lead=a_lead()))
     room = ui.page.locator("#view .room-work")
 
-    expect(room.get_by_role("link", name="More about it")).to_have_attribute("href", "#work/lead")
+    expect(room.get_by_role("link", name="More about it")).to_have_attribute("href", "#work/lead?from=today")
     closely = room.get_by_role("button", name="Look closely")
     closely.click()
     expect(ui.page.locator("dialog.looking[open] .label-title")).to_have_text("Nighthawks", use_inner_text=True)
@@ -260,7 +260,7 @@ def test_nothing_gives_the_picture_away_until_it_is_asked_for(ui):
     expect(band.get_by_role("heading", level=3)).to_have_text("Gas Station at Dusk", use_inner_text=True)
     expect(band.locator("[aria-live='polite']")).to_contain_text("Edward Hopper", use_inner_text=True)
     expect(band.locator("img")).to_have_attribute("alt", "Gas Station at Dusk, Edward Hopper")
-    expect(band.get_by_role("link", name="More about it")).to_have_attribute("href", "#work/hidden")
+    expect(band.get_by_role("link", name="More about it")).to_have_attribute("href", "#work/hidden?from=today")
 
 
 def test_the_keyboard_stays_where_it_was_and_can_go_back(ui):
@@ -365,7 +365,7 @@ def test_the_finds_are_hung_with_their_reasons_and_a_keep(ui):
     expect(finds.locator(".hang-why")).to_have_text(
         ["You have work by Vincent van Gogh", "You have some Realism", "You have work by Vincent van Gogh"], use_inner_text=True
     )
-    expect(finds.get_by_role("link", name=re.compile("Irises"))).to_have_attribute("href", "#work/Q1")
+    expect(finds.get_by_role("link", name=re.compile("Irises"))).to_have_attribute("href", "#work/Q1?from=today")
     expect(finds.get_by_role("button", name=re.compile("^Keep"))).to_have_count(2)
 
     ui.serve("**/api/gets", GetOut(run=a_run(), skipped=[]).model_dump(mode="json"))
@@ -441,7 +441,9 @@ def test_finds_still_being_gathered_arrive_by_themselves(ui):
     ui.page.clock.run_for(20_000)
 
     expect(finds.locator(".hang-title")).to_have_text(["Irises"], use_inner_text=True)
-    expect(finds.locator("[aria-live='polite']")).to_have_text("None of these is yours yet. Looking is free.", use_inner_text=True)
+    expect(finds.locator("header [aria-live='polite']")).to_have_text(
+        "None of these is yours yet. Looking is free.", use_inner_text=True
+    )
 
 
 # -- a birthday, what has not been seen, and what is waiting --------------------------------------------

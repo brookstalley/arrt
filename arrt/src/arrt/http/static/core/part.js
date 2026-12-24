@@ -28,10 +28,11 @@ export function part({ work, region }) {
   const copies = copiesOf(work);
   if (!copies || !copies.pixels) return null;
   const { pixels } = copies;
-  // What the large copy has across, against what the band asks of it.
+  // What the large copy has across. The full one is worth fetching where the band asks
+  // for more than that and it has more to give.
   const large = pixels.width * Math.min(1, 1536 / Math.max(pixels.width, pixels.height));
   let whole = false;
-  let sharp = false;
+  let sharp = pixels.width <= large;
 
   const image = el("img", { alt: UNNAMED, loading: "lazy", decoding: "async", src: copies.large });
   const stage = el("div", { class: "part-stage" }, [image]);
@@ -63,7 +64,7 @@ export function part({ work, region }) {
         ? "none"
         : `translate(${-crop.x * scale - rest.x}px, ${-crop.y * scale - rest.y}px) scale(${(pixels.width * scale) / rest.width})`,
     });
-    if (!sharp && image.complete && image.naturalWidth && pixels.width * scale * (window.devicePixelRatio || 1) > large * 1.05) sharpen();
+    if (!sharp && image.complete && image.naturalWidth && pixels.width * scale * (window.devicePixelRatio || 1) > large) sharpen();
   };
 
   /* The full picture, put in the large copy's place once it is ready to be drawn:
