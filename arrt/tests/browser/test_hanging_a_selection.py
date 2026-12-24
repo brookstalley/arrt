@@ -185,7 +185,7 @@ def two_on(request, services, service, hangable):
         return "#search?q=harvest", [hangable("Harvest at Dusk"), hangable("Harvest Moon")]
     works = [hangable("The Hunters in the Snow", qid=HUNTERS), hangable("The Return of the Herd", qid=HERD)]
     services.topic_sweep.run()
-    return f"#topic/{SIXTEENTH}", works
+    return f"#topic/{SIXTEENTH}?as=list", works
 
 
 def selection_posts(ui):

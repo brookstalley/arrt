@@ -213,14 +213,16 @@ function opening(page) {
     ],
     { class: "topic-room" },
   );
-  let standing = false;
+  // The work it opens on, once there is one.
+  let standing = null;
+  const credit = (work, id) => fill(shown, "Shown: ", link({ view: "work", id }, { text: calledOf(work) }));
   const stand = (work) => {
-    standing = true;
+    standing = work;
     fill(place, picture(work, { eager: true }));
     const held = work.artwork_id || (work.held_artwork_ids || [])[0];
     const id = held || work.qid;
     fill(wander, link({ view: "discover", params: { at: id } }, { class: "action", text: "Wander from here" }));
-    fill(shown, "Shown: ", link({ view: "work", id }, { text: calledOf(work) }));
+    credit(work, id);
     if (work.mat) setRoom(node, work.mat);
   };
   const mine = page.works.find(pictured);
@@ -239,7 +241,12 @@ function opening(page) {
       fill(about, known.description ? el("p", { text: sentence(known.description) }) : null);
     },
     show(works) {
-      if (standing) return;
+      if (standing) {
+        // Who made it is known a while after what it is.
+        const again = works.complete && standing !== mine && works.works.find((work) => work.qid === standing.qid);
+        if (again) credit(again, (again.held_artwork_ids || [])[0] || again.qid);
+        return;
+      }
       const theirs = works.works.find((work) => work.image);
       if (theirs) stand(theirs);
       else if (works.complete) place.querySelector(".topic-waiting").textContent = "No picture of it was found.";
@@ -270,7 +277,9 @@ const NONE_HELD = "None of your works in circulation is in this topic.";
 
 /* -- as pictures ------------------------------------------------------------------------ */
 
+/* None is said in the room above, and not again under a heading of its own. */
 function heldHung(works) {
+  if (!works.length) return null;
   const hung = hang(works.slice(0, HUNG), { name: "In your library" });
   const more = el("button", { type: "button", class: "action quiet", text: `Show all ${number(works.length)}` });
   more.addEventListener("click", () => {
@@ -281,7 +290,7 @@ function heldHung(works) {
   });
   return el("section", { class: "passage", "aria-labelledby": "in-your-library" }, [
     passageHead("in-your-library", heldHeading(works)),
-    works.length ? hung : el("p", { class: "muted", text: NONE_HELD }),
+    hung,
     works.length > HUNG ? el("p", { class: "topic-more" }, [more]) : null,
   ]);
 }

@@ -72,13 +72,14 @@ def test_an_empty_library_reaches_the_16th_century_without_typing(ui):
     ui.page.wait_for_selector(f"{PERIODS} h3")
 
     expect(ui.page.locator(f"{PERIODS} h3")).to_have_text("Centuries", use_inner_text=True)
-    expect(ui.page.locator(f"{PERIODS} ul.topic-offered li")).to_have_text(
+    expect(ui.page.locator(f"{PERIODS} ul.topic-offered li .way-name")).to_have_text(
         [f"{n}{'st' if n == 21 else 'th'} century" for n in range(13, 22)], use_inner_text=True
     )
     expect(ui.page.locator(f"{MOVEMENTS} h3")).to_have_text("Major movements", use_inner_text=True)
     # The names as a set: membership and their case, which no assertion on the
     # list asks. Read once the heading above them has painted.
-    movements = ui.page.locator(f"{MOVEMENTS} ul.topic-offered li").all_inner_texts()  # one-shot: a set, read after its heading
+    names = ui.page.locator(f"{MOVEMENTS} ul.topic-offered li .way-name")
+    movements = names.all_inner_texts()  # one-shot: a set, read after its heading
     assert "Impressionism" in movements
     # Wikidata writes "realism" lower-case; a list of names is in one case.
     assert "Realism" in movements
@@ -101,12 +102,15 @@ def test_a_held_century_is_listed_once_with_its_count(ui, service, services):
     ui.page.wait_for_selector(f"{PERIODS} ul.topic-held li")
 
     # Whitespace-normalised, as the join over `split()` was.
-    expect(ui.page.locator(f"{PERIODS} ul.topic-held li")).to_have_text(["16th century · 1 work"], use_inner_text=True)
+    held = ui.page.locator(f"{PERIODS} ul.topic-held li")
+    expect(held.locator(".way-name")).to_have_text(["16th century"], use_inner_text=True)
+    expect(held.locator(".way-count")).to_have_text(["1 work"], use_inner_text=True)
     expect(ui.page.locator(f"{PERIODS} h3")).to_have_text("Other centuries", use_inner_text=True)
     # No offered item is the century itself. A set of the items' words, read
     # once the heading over them has painted: `has_text` would match their raw
     # text content, which is not the words a person reads.
-    offered = ui.page.locator(f"{PERIODS} ul.topic-offered li").all_inner_texts()  # one-shot: a set, read after its heading
+    names = ui.page.locator(f"{PERIODS} ul.topic-offered li .way-name")
+    offered = names.all_inner_texts()  # one-shot: a set, read after its heading
     assert "16th century" not in offered
     expect(ui.page.locator("#view a", has_text="16th century")).to_have_count(1)
 
@@ -114,7 +118,7 @@ def test_a_held_century_is_listed_once_with_its_count(ui, service, services):
 def test_a_topic_page_shows_its_first_works_before_wikidata_has_said_who_made_them(ui, registry):
     registry.makers_gate = threading.Event()
     try:
-        ui.open(f"#topic/{SIXTEENTH}")
+        ui.open(f"#topic/{SIXTEENTH}?as=list")
         ui.page.wait_for_selector(f"{WORKS} tbody tr")
 
         expect(ui.page.locator(f"{WORKS} tbody td.work-title > a")).to_have_text(
@@ -140,7 +144,7 @@ def test_the_get_column_shows_only_while_there_are_ticks_to_show(ui, registry):
     no ticks; a "Get" heading over an empty column there says nothing."""
     registry.makers_gate = threading.Event()
     try:
-        ui.open(f"#topic/{SIXTEENTH}")
+        ui.open(f"#topic/{SIXTEENTH}?as=list")
         ui.page.wait_for_selector(f"{WORKS} tbody tr")
         expect(ui.page.locator(f"{WORKS} th", has_text="Get")).to_be_hidden()
     finally:
