@@ -22,7 +22,7 @@ pytest.importorskip(
 
 from playwright.sync_api import expect
 
-# The first thing on the page, or the first in the room a page opens on.
+#: The first thing on the page, or in the room a page opens on.
 BACK = "#view > p:first-child a, #view > .room:first-child > p:first-child a"
 
 
@@ -186,7 +186,8 @@ def test_a_topic_opened_from_a_work_returns_to_that_work(ui, a_wintry_work):
 
 def test_a_work_opened_from_a_topic_returns_to_that_topic(ui, a_wintry_work):
     ui.open(f"#topic/{WINTER}")
-    ui.page.click(f"#view a:text-is('{a_wintry_work.title}')")
+    # The name of the room's own picture, which this work is; the way back is the same from either.
+    ui.page.locator("#view .hang").get_by_role("link", name=a_wintry_work.title).click()
     ui.page.wait_for_function("() => document.title === 'Celestial Pablum - Arrt'")
 
     expect(ui.page).to_have_url(re.compile(re.escape(f"from=topic%2F{WINTER}")))

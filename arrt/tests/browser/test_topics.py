@@ -1,10 +1,12 @@
-"""Library › Topics and the Topic page, in a real browser against a real server.
+"""Discover › Topics and the Topic page, in a real browser against a real server.
 
-The index lists the topics the
-library's works are in, by kind, with counts; a Topic page draws the topic and
-*In your library* at once and fills *Representative works* and *Artists* after,
-each saying when Wikidata did not answer, as the Artist page's *Their work* does.
-A Get from a topic goes, by default, into a new theme named after it.
+The index shows the topics the library's works are in, by kind, each by a picture with
+its count; a Topic page draws the topic and *In your library* at once and fills
+*Representative works* and *Artists* after, each saying when Wikidata did not answer,
+as the Artist page's *Their work* does. It is shown as pictures, each work not held
+with Keep, or as a list (`?as=list`), every work with its state in a table, where a
+selection is made. A Get from that list goes, by default, into a new theme named after
+the topic.
 
 The registry is a fake installed where the entry point builds Wikidata's, and
 the facet rows are written by the real topic sweep, run here by hand, so the
@@ -15,6 +17,7 @@ not what is under test here.
 
 import json
 import re
+import threading
 
 import pytest
 
@@ -25,6 +28,7 @@ pytest.importorskip(
 
 from fakes import FakeRegistry
 from payloads import a_run
+from pictures import a_pictured_work, serve_pictures
 from playwright.sync_api import expect
 from scripted_model import ScriptedModel
 
@@ -186,9 +190,38 @@ def all_works(services):
     return theme
 
 
+@pytest.fixture
+def held_and_pictured(service, held, work_with_an_image):
+    """A third work in the 16th century, *The Tower of Babel*, whose picture is on disk."""
+    tower = work_with_an_image(title="The Tower of Babel")
+    service.record_facet(artwork_id=tower.id, kind="era", value="16th century", derivation="sourced", value_qid=SIXTEENTH)
+    return tower
+
+
 def open_topic(ui, qid=SIXTEENTH):
-    ui.open(f"#topic/{qid}")
+    """A topic as a list: every work with its state, and *Select*."""
+    ui.open(f"#topic/{qid}?as=list")
     ui.page.wait_for_selector(f"{HELD} h2")
+
+
+def holding(waiting: list):
+    """A route handler that keeps each request in `waiting` for the test to answer."""
+
+    def keep(route) -> None:
+        waiting.append(route)
+
+    return keep
+
+
+def open_pictures(ui, qid=SIXTEENTH):
+    """A topic as it opens."""
+    ui.open(f"#topic/{qid}")
+    ui.page.wait_for_selector("#view .topic-room h1")
+
+
+def ways(ui, section):
+    """The ways in a section of the index: each topic's or artist's name and count."""
+    return ui.page.locator(f"section[aria-labelledby='{section}'] ul.ways li")
 
 
 def works_answered(ui):
@@ -240,14 +273,19 @@ class TestTheIndex:
         ui.page.wait_for_selector("#view h1:text-is('Topics')")
 
         expect(ui.page.locator("#view section h2")).to_have_text(
-            ["Periods", "Movements", "Subjects", "Media"], use_inner_text=True
+            ["Periods", "Movements", "Subjects", "Media", "Artists"], use_inner_text=True
         )
-        expect(ui.page.locator("section[aria-labelledby='topics-period'] ul.topic-held li")).to_have_text(
-            ["16th century · 2 works"], use_inner_text=True
-        )
-        expect(ui.page.locator("section[aria-labelledby='topics-subject'] li")).to_have_text(
-            ["Winter · 1 work"], use_inner_text=True
-        )  # a name on its own starts with a capital (`topicName`)
+        # Each a link whose name is the topic's and its count, whatever its picture came to.
+        periods = ui.page.locator("section[aria-labelledby='topics-period'] ul.topic-held")
+        expect(periods.get_by_role("listitem")).to_have_count(1)
+        expect(periods.get_by_role("link", name="16th century 2 works", exact=True)).to_have_count(1)
+        subjects = ui.page.locator("section[aria-labelledby='topics-subject']")
+        expect(subjects.get_by_role("listitem")).to_have_count(1)
+        # A name on its own starts with a capital (`topicName`).
+        expect(subjects.get_by_role("link", name="Winter 1 work", exact=True)).to_have_count(1)
+        expect(ways(ui, "topics-artist").locator(".way-name")).to_have_text(
+            ["Pieter Bruegel the Elder", "Salvador Dalí", "Charles Demuth"], use_inner_text=True
+        )  # the most of your works first
         expect(ui.page.locator("section[aria-labelledby='topics-movement'] p")).to_have_text(
             "None of your works is in a movement.", use_inner_text=True
         )
@@ -269,42 +307,59 @@ class TestTheIndex:
             },
         )
 
-    def test_a_kind_of_thirty_takes_a_third_of_the_height_it_would_in_one_column(self, ui):
-        """The owner's ruling: columns, by name, so a long kind uses the width."""
+    @pytest.mark.parametrize(("width", "to_a_row"), [(1280, 5), (390, 2)], ids=["desktop", "phone"])
+    def test_a_kind_of_thirty_uses_the_width(self, ui, width, to_a_row):
+        """The owner's ruling: by name, and set across the page, so a long kind uses the width."""
         self.thirty_subjects(ui)
-        ui.page.set_viewport_size({"width": 1280, "height": 900})
+        ui.page.set_viewport_size({"width": width, "height": 900})
         ui.open("#topics")
-        ui.page.wait_for_selector("section[aria-labelledby='topics-subject'] li")
+        expect(ways(ui, "topics-subject")).to_have_count(30)
 
-        heights = ui.page.evaluate("""() => {
-            const list = document.querySelector("section[aria-labelledby='topics-subject'] ul");
-            const columned = list.getBoundingClientRect().height;
-            list.style.columns = "auto";
-            const single = list.getBoundingClientRect().height;
-            list.style.columns = "";
-            return { columned, single };
-        }""")
-        assert heights["columned"] <= heights["single"] / 3
-        # Each count stays beside its name.
-        expect(ui.page.locator("section[aria-labelledby='topics-subject'] li").first).to_have_text(
-            "Subject number 00 · 1 work", use_inner_text=True
-        )
+        lefts = ways(ui, "topics-subject").evaluate_all("(all) => all.map((li) => Math.round(li.getBoundingClientRect().left))")
+        assert len(set(lefts)) == to_a_row
+        assert ui.page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
+        # Each count stays with its name.
+        first = ways(ui, "topics-subject").first
+        expect(first.locator(".way-name")).to_have_text("Subject number 00", use_inner_text=True)
+        expect(first.locator(".way-count")).to_have_text("1 work", use_inner_text=True)
 
-    def test_on_a_phone_a_kind_is_one_column(self, ui):
-        self.thirty_subjects(ui)
-        ui.page.set_viewport_size({"width": 390, "height": 844})
+    def test_each_is_shown_by_a_work_of_yours_or_by_one_wikidata_knows(self, ui, held_and_pictured, pictures_load):
         ui.open("#topics")
-        ui.page.wait_for_selector("section[aria-labelledby='topics-subject'] li")
 
-        lefts = ui.page.evaluate(
-            "() => [...document.querySelectorAll(\"section[aria-labelledby='topics-subject'] li\")]"
-            ".map((li) => Math.round(li.getBoundingClientRect().left))"
+        expect(ways(ui, "topics-period").first.locator("img")).to_have_attribute(
+            "src", re.compile(f"^/api/works/{held_and_pictured.id}/")
         )
-        assert len(set(lefts)) == 1
+        # A century none of yours is in: Wikidata knows none of its works here, and it says so.
+        ui.page.locator("section[aria-labelledby='topics-period'] ul.topic-offered").scroll_into_view_if_needed()
+        none = ui.page.locator("section[aria-labelledby='topics-period'] ul.topic-offered li").first
+        expect(none).to_contain_text("No picture found")
+        # Which is said of the picture, and is no part of what the link is called.
+        expect(none.get_by_role("link")).to_have_accessible_name("13th century")
+
+    def test_the_page_is_whole_while_wikidata_is_slow_and_nothing_moves_when_it_answers(self, ui, held):
+        waiting = []
+        ui.page.route("**/api/topics/*/works", holding(waiting))
+        ui.open("#topics")
+        offered = ui.page.locator("section[aria-labelledby='topics-period'] ul.topic-offered li")
+        expect(offered).to_have_count(8)
+        offered.first.scroll_into_view_if_needed()
+        while len(waiting) < 3:
+            ui.page.wait_for_timeout(50)  # sleep: pumps events until the routes arrive; the loop ends on that
+        tall = ui.page.evaluate("() => document.querySelector('#view').offsetHeight")
+        # Three at a time, however many places are in sight.
+        ui.page.evaluate("() => fetch('/api/health')")
+        assert len(waiting) == 3
+
+        waiting[0].abort()
+
+        expect(offered.filter(has_text="Wikidata did not answer")).to_have_count(1)
+        assert ui.page.evaluate("() => document.querySelector('#view').offsetHeight") == tall
+        for route in waiting[1:]:
+            route.abort()
 
     def test_a_topic_opens_its_page(self, ui, held):
         ui.open("#topics")
-        ui.page.click("section[aria-labelledby='topics-period'] a:text-is('16th century')")
+        ui.page.locator("section[aria-labelledby='topics-period']").get_by_role("link", name="16th century").click()
 
         ui.page.wait_for_function("(qid) => window.location.hash.split('?')[0] === `#topic/${qid}`", arg=SIXTEENTH)
         ui.page.wait_for_selector(f"{HELD} h2")
@@ -367,7 +422,7 @@ class TestTheTopicPage:
         expect(ui.page.locator(f"{ARTISTS} [aria-live]")).to_have_text("Asking Wikidata…", use_inner_text=True)
         # The head is Wikidata's too, and is not held back by the slow sections.
         ui.page.wait_for_selector("#view h1:text-is('16th century')")
-        expect(ui.page.locator("#view dl.facts dd")).to_have_text("period", use_inner_text=True)
+        expect(ui.page.locator("#view .topic-kind")).to_have_text(re.compile("^Period"), use_inner_text=True)
 
         # A poll on the list the handlers fill, which only this loop's pauses let Playwright's events reach.
         while len(waiting) < 2:
@@ -596,14 +651,137 @@ class TestTheTopicPage:
         expect(ui.page.locator(f"{HELD} p")).to_have_text(
             "None of your works in circulation is in this topic.", use_inner_text=True
         )
+        expect(ui.page.locator("#view .topic-count")).to_have_text("You have nothing of it yet.", use_inner_text=True)
         ui.page.wait_for_selector("#view h1:text-is('Impressionism')")
-        expect(ui.page.locator("#view dl.facts dd")).to_have_text("movement", use_inner_text=True)
+        expect(ui.page.locator("#view .topic-kind")).to_have_text("Movement", use_inner_text=True)
 
     def test_an_address_that_is_not_a_qid_says_so(self, ui):
         ui.open("#topic/nonsense")
         ui.page.wait_for_selector('#view h1:text-is("That is not a topic\'s address")')
         ui.page.click("#view .not-found a:text-is('Topics')")
         ui.page.wait_for_selector("#view h1:text-is('Topics')")
+
+
+# -- one topic, as pictures --------------------------------------------------------
+
+
+class TestATopicAsPictures:
+    """How a topic opens: a large picture of it, what is yours, and what is not with Keep."""
+
+    def test_it_opens_on_a_picture_of_yours_its_sentence_and_what_you_have(self, ui, held_and_pictured):
+        open_pictures(ui)
+
+        opening = ui.page.locator("#view .topic-room")
+        expect(opening.get_by_role("heading", level=1)).to_have_text("16th century")
+        expect(opening.locator(".topic-picture img")).to_have_attribute("src", re.compile(f"^/api/works/{held_and_pictured.id}/"))
+        expect(opening.locator(".topic-kind")).to_have_text("Period, 1501–1600")
+        # Wikidata writes a phrase, and it is set as a sentence.
+        expect(opening.locator(".topic-about p")).to_have_text('Century <img src=x onerror="window.pwned=1">.')
+        expect(opening).to_contain_text("You have 3 works of it.")
+        opening.get_by_role("link", name="Wander from here").click()
+        expect(ui.page).to_have_url(re.compile(rf"#discover\?at={held_and_pictured.id}"))
+
+    def test_with_nothing_of_it_yours_the_worlds_picture_opens_it(self, ui, registry, pictures_load):
+        registry.makers_gate = threading.Event()
+        try:
+            open_pictures(ui)
+            shown = ui.page.locator("#view .topic-shown a")
+            expect(shown).to_have_text("The Hunters in the Snow")
+            expect(ui.page.locator("#view .topic-picture img")).to_have_attribute("src", re.compile("^https://commons"))
+        finally:
+            registry.makers_gate.set()
+        # Who made it is said once Wikidata has said it.
+        expect(shown).to_have_text("The Hunters in the Snow, Pieter Bruegel the Elder")
+        # Said in the room, and not again under a heading over nothing.
+        expect(ui.page.locator("#view .topic-count")).to_have_text("You have nothing of it yet.")
+        expect(ui.page.locator(HELD)).to_have_count(0)
+
+    def test_its_place_is_kept_while_the_picture_is_found_and_says_when_there_is_none(self, ui, registry):
+        registry.topic_works_of[SIXTEENTH] = [
+            RegistryTopicWork(qid=ItemId(FLAMMARION), title=RegistryText("Flammarion engraving"), sitelinks=20)
+        ]
+        waiting = []
+        ui.page.route(f"**/api/topics/{SIXTEENTH}/works", holding(waiting))
+        open_pictures(ui)
+        place = ui.page.locator("#view .topic-picture")
+        expect(place).to_have_text("Finding a picture of it…")
+        height = ui.page.locator("#view .topic-room").evaluate("(node) => node.offsetHeight")
+        while not waiting:
+            ui.page.wait_for_timeout(50)  # sleep: pumps events until the route arrives; the loop ends on that
+
+        waiting.pop().continue_()
+
+        expect(place).to_have_text("No picture of it was found.")
+        assert ui.page.locator("#view .topic-room").evaluate("(node) => node.offsetHeight") == height
+
+    def test_what_is_not_yours_is_hung_each_with_keep_and_one_kept_says_so(self, ui, held, want_item):
+        want_item(HARVESTERS, "The Harvesters")
+        bodies = record_gets(ui)
+        open_pictures(ui)
+        works = ui.page.locator(WORKS)
+
+        # The one of the four that is yours is above, and is counted here and not offered.
+        expect(works).to_contain_text("1 more of its best known works is yours already.")
+        expect(works.locator(".hang-title")).to_have_text(["The Harvesters"])
+        expect(works.locator(".hang-why")).to_have_text("On your Wanted list")
+        # Those nobody has a picture of are named, and can be kept all the same.
+        expect(works.get_by_role("heading", name="No picture known")).to_be_visible()
+        expect(works.locator(".topic-unseen li")).to_have_count(2)
+        expect(works.get_by_role("button", name=f"Keep No English title ({NAMELESS})")).to_have_count(1)
+        works.get_by_role("button", name="Keep The Harvesters").click()
+        expect(works.locator(".keep-status").first).to_contain_text("Keeping it.")
+        assert bodies == [{"qids": [HARVESTERS], "keep": True}]
+
+    def test_there_is_no_keep_to_lose_while_the_works_are_still_arriving(self, ui, registry):
+        registry.makers_gate = threading.Event()
+        try:
+            open_pictures(ui)
+            works = ui.page.locator(WORKS)
+            expect(works.locator(".hang-title")).to_have_count(2)
+            expect(works.locator("[aria-live]").first).to_have_text("Still asking Wikidata who made them…")
+            expect(works.get_by_role("button", name=re.compile("^Keep"))).to_have_count(0)
+            # Somebody already reading along them keeps their place when it is drawn again.
+            works.get_by_role("link", name=re.compile("The Harvesters")).focus()
+        finally:
+            registry.makers_gate.set()
+        expect(works.get_by_role("button", name=re.compile("^Keep"))).to_have_count(4)
+        expect(works.get_by_role("link", name=re.compile("The Harvesters"))).to_be_focused()
+
+    def test_a_medium_every_work_is_in_shows_some_and_then_all(self, ui):
+        works = [a_pictured_work(f"w{n}", title=f"Study {n:02d}") for n in range(30)]
+        serve_pictures(ui, works)
+        topic = {"state": "known", "note": None, "qid": WINTER, "label": "winter", "kinds": ["subject"], "works": works}
+        ui.serve(f"**/api/topics/{WINTER}", topic)
+        open_pictures(ui, WINTER)
+        hung = ui.page.locator(f"{HELD} a.hang-link")
+        expect(hung).to_have_count(24)
+
+        ui.page.get_by_role("button", name="Show all 30").click()
+
+        expect(hung).to_have_count(30)
+        # The button is gone from under the keyboard, which goes on to the first that came.
+        expect(hung.nth(24)).to_be_focused()
+
+    def test_the_list_is_one_press_away_and_keeps_the_place(self, ui, held):
+        open_pictures(ui)
+        expect(ui.page.locator("#view button.select-toggle")).to_have_count(0)
+
+        ui.page.get_by_role("link", name="Show as a list").click()
+
+        expect(ui.page.locator(f"{WORKS} tbody tr")).to_have_count(4)
+        expect(ui.page.locator("#view button.select-toggle")).to_be_visible()
+        back = ui.page.get_by_role("link", name="Show as pictures")
+        expect(back).to_be_focused()
+        back.click()
+        expect(ui.page.locator(f"{WORKS} .hang-title")).to_have_count(1)
+
+    def test_on_a_phone_nothing_scrolls_sideways(self, ui, held):
+        ui.page.set_viewport_size({"width": 390, "height": 844})
+        open_pictures(ui)
+        expect(ui.page.locator(f"{WORKS} .hang-title")).to_have_count(1)
+        expect(ui.page.locator(f"{ARTISTS} li")).to_have_count(2)
+
+        assert ui.page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
 
 
 # -- Get, into a theme named after the topic ---------------------------------------
@@ -790,8 +968,8 @@ class TestWithNoRegistryConfigured:
         works_answered(ui)
         ui.page.wait_for_selector(f"{ARTISTS} p.note")
 
-        # The head is the first panel, and says it in its own words, not a section's.
-        head = ui.page.locator("#view .panel").first
+        # The head is the topic's room, and says it in its own words, not a section's.
+        head = ui.page.locator("#view .topic-room")
         # No name to give it, so the route's own word, never the bare item.
         expect(head.locator("h1")).to_have_text("Topic", use_inner_text=True)
         expect(head.locator("p.note")).to_contain_text("not set up", use_inner_text=True)

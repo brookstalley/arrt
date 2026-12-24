@@ -158,6 +158,52 @@
   margin-top: 1.5rem;
 }
 
+/* -- Keep (`core/keeping.js`) ---------------------------------------------------- */
+
+.keep p {
+  margin: 0;
+}
+
+.keep .keep-status,
+.keep .act-failure,
+.keep-already {
+  font-size: var(--text-sm);
+  color: var(--ink-muted, var(--text-muted));
+}
+
+/* Empty until it says something, and on the page all the while, which is what lets a
+   screen reader hear it. */
+.keep .keep-status:not(:empty),
+.keep .act-failure {
+  display: block;
+  margin-top: var(--space-2);
+  max-width: 38ch;
+}
+
+/* What was pressed is done with, and still under the keyboard. */
+.keep .action[aria-disabled="true"],
+.keep .action[aria-disabled="true"]:hover {
+  color: var(--ink, var(--text));
+  background: transparent;
+  border: 1px dashed currentColor;
+  cursor: default;
+}
+
+/* Among a label's acts its sentence goes under all of them, so none of them moves. */
+.label-acts .keep {
+  display: contents;
+}
+
+.label-acts .keep > :is(.keep-status:not(:empty), .act-failure) {
+  order: 1;
+  flex-basis: 100%;
+  margin-top: 0;
+}
+
+.label-acts .keep > .keep-status:empty {
+  position: absolute;
+}
+
 /* -- a picture (`core/picture.js`) --------------------------------------------------
 
    As tall as its place allows (`--picture-tall`), as wide as its shape then makes it,

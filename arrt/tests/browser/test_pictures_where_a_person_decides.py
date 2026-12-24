@@ -46,7 +46,7 @@ def placeholder_for(ui, work):
 
 @pytest.mark.parametrize(
     "where",
-    ["#collection", "#artist/{artist}", f"#topic/{WINTER}"],
+    ["#collection", "#artist/{artist}", f"#topic/{WINTER}?as=list"],
     ids=["artworks", "artist", "topic"],
 )
 def test_a_work_with_no_master_reads_the_same_on_every_screen_and_asks_for_nothing(ui, ekster, masterless, where):

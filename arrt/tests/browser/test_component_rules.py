@@ -57,21 +57,33 @@ def test_the_empty_pages_named_here_are_listed_pages():
     assert PAGES.keys() >= EMPTY_WHEN_NOTHING_IS_HELD
 
 
+#: The pages whose name is a `.page-head`, large and alone at the head of pictures.
+FRONT_NAMES = {"ask", "topics"}
+
+
 @pytest.mark.parametrize("key", sorted(PAGES))
 def test_every_page_heading_has_the_one_h1_treatment(ui, key):
     """Every page names itself at the same size: Walls included, which once had
-    a heading twice the others' as "the product's home"."""
+    a heading twice the others' as "the product's home".
+
+    A page of pictures whose name stands alone at its head (`FRONT_NAMES`) has the
+    larger one, the same on each of them.
+    """
     ui.open(f"#{key}")
     ui.page.wait_for_selector("#view h1")
-    size, expected = ui.page.evaluate("""() => {
+    size, expected = ui.page.evaluate(
+        """(wanted) => {
           const probe = document.createElement('span');
-          probe.style.fontSize = 'var(--text-3xl)';
+          probe.style.fontSize = wanted;
           document.body.append(probe);
           const expected = getComputedStyle(probe).fontSize;
           probe.remove();
           return [getComputedStyle(document.querySelector('#view h1')).fontSize, expected];
-        }""")
+        }""",
+        "clamp(2.6rem, 5vw, 4rem)" if key in FRONT_NAMES else "var(--text-3xl)",
+    )
     assert size == expected
+    expect(ui.page.locator("#view .page-head h1")).to_have_count(1 if key in FRONT_NAMES else 0)
 
 
 #: Headings that are deliberately not a section's: a tile's or card's title
@@ -96,27 +108,33 @@ def test_every_section_heading_has_the_one_h2_treatment(ui, key):
     """A section's heading is the second level everywhere: `--text-xl` in the
     label serif, whichever rank (h2, h3, h4) the document needs there. The
     headings are taken from the page, not from the stylesheet's selectors, so a
-    heading nothing styles is caught rather than skipped."""
+    heading nothing styles is caught rather than skipped. A passage's, over pictures,
+    is the larger one every `.passage-head` has."""
     ui.open(f"#{key}")
     ui.page.wait_for_selector("#view h1")
     ui.page.wait_for_load_state("networkidle")
     found, expected = ui.page.evaluate(
         """(excluded) => {
-          const probe = document.createElement('span');
-          probe.style.fontSize = 'var(--text-xl)';
-          document.body.append(probe);
-          const expected = getComputedStyle(probe).fontSize;
-          probe.remove();
+          const measured = (size) => {
+            const probe = document.createElement('span');
+            probe.style.fontSize = size;
+            document.body.append(probe);
+            const measure = getComputedStyle(probe).fontSize;
+            probe.remove();
+            return measure;
+          };
+          const [section, passage] = [measured('var(--text-xl)'), measured('clamp(1.7rem, 3vw, 2.5rem)')];
           const headings = [...document.querySelectorAll('#view :is(h2, h3, h4)')]
             .filter((h) => !h.matches(excluded) && h.offsetParent !== null);
-          return [headings.map((h) => [h.textContent.trim(), getComputedStyle(h).fontSize]), expected];
+          const wanted = (h) => (h.matches('.passage-head h2') ? passage : section);
+          return [headings.map((h) => [h.textContent.trim(), getComputedStyle(h).fontSize, wanted(h)]), section];
         }""",
         NOT_SECTION_HEADINGS,
     )
     if key in PAGES_WITH_SECTIONS:
         assert found, f"{key} drew no section heading to check"
-    wrong = [(text, size) for text, size in found if size != expected]
-    assert not wrong, f"expected {expected}: {wrong}"
+    wrong = [(text, size, wanted) for text, size, wanted in found if size != wanted]
+    assert not wrong, f"expected {expected}, or a passage's: {wrong}"
 
 
 def test_no_rule_is_drawn_above_a_page_s_name(ui, service):

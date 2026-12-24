@@ -1,0 +1,823 @@
+"""Discover, wandering from a picture to a picture, in a real browser.
+
+One picture in its room and five doors under it. What is held here is what a person does
+with them: goes on, comes back, shares where they are, keeps what is not theirs, and
+makes a theme of where they have been. Which picture stands at which door is
+`tests/unit/test_the_wander.py`'s.
+
+The library's answers and Wikidata's are the test's own, so a door can be held open to
+see the page between the two: `World` answers every route the page reads.
+"""
+
+import json
+import re
+from urllib.parse import unquote
+
+import pytest
+
+pytest.importorskip(
+    "playwright.sync_api",
+    reason="the browser suite needs its own dependency group: uv sync --group browser",
+)
+
+from page_ui import Ui
+from payloads import a_listing, a_theme, an_artist
+from pictures import a_jpeg, a_pictured_work, answering
+from playwright.sync_api import expect
+
+DOORS = "#view .doors a.door"
+WAITING = "#view .doors .door-waiting"
+NAME = "#view .room h1"
+WALK = "#view .walk-steps a"
+COMMONS = "https://commons.wikimedia.org/wiki/Special:FilePath"
+
+#: Two pictures' mats, far enough apart that a room cannot be mistaken for the other's.
+GREEN, WINE = "#3b4a3f", "#5a1f2b"
+
+
+def because(kind: str, value: str | None = None) -> dict:
+    return {"kind": kind, "value": value}
+
+
+def held(key: str, *, mat: str = GREEN, artist: str | None = None, year: int = 1930) -> dict:
+    by = an_artist(name=artist or f"Painter of {key}", artist_id=f"by-{key}")
+    return a_pictured_work(key, mat=mat, title=key.capitalize(), artist=by, year=year, date_created=str(year))
+
+
+def offered(qid: str, title: str, *reasons: dict, artist: str = "Lyonel Feininger", year: int = 1921, **facts) -> dict:
+    return {
+        "qid": qid,
+        "title": title,
+        "artist": artist,
+        "artist_qid": "Q77",
+        "year": year,
+        "image": f"{COMMONS}/{qid}.jpg",
+        "state": "image_found",
+        "in_review": None,
+        "reasons": list(reasons),
+        **facts,
+    }
+
+
+class World:
+    """A household's library and what Wikidata knows beside it, as Discover reads them."""
+
+    def __init__(self, ui: Ui):
+        self.ui = ui
+        self.sunset = held("sunset", mat=WINE, artist="Paul Klee")
+        self.harbour = held("harbour", mat=GREEN, artist="Arthur Dove", year=1929)
+        self.works = [self.sunset, self.harbour, held("window"), held("cat", year=1989), held("wave", year=1834), held("poplars")]
+        #: What each held work leads to: two others are always strangers to it.
+        self.related: dict[str, list[tuple[dict, dict]]] = {
+            "sunset": [
+                (self.harbour, because("year", "1929")),
+                (self.works[5], because("artist", "Paul Klee")),
+                (self.works[4], because("subject", "sea")),
+                (self.works[2], because("palette", "Blue")),
+                (self.works[3], because("surprise")),
+            ],
+            "harbour": [
+                (self.sunset, because("year", "1930")),
+                (self.works[2], because("palette", "Grey")),
+                (self.works[3], because("surprise")),
+            ],
+        }
+        self.gelmeroda = offered("Q11", "Gelmeroda", because("movement", "Bauhaus"))
+        self.fish = offered("Q12", "Fish Magic", because("artist", "Paul Klee"), artist="Paul Klee", year=1925)
+        self.beyond: dict[str, dict] = {"sunset": self.said(self.fish, self.gelmeroda)}
+        self.finds: list[dict] = []
+        self.registry: dict[str, dict] = {}
+        self.ask = True
+        self.themes: tuple[str, ...] = ()
+        #: Kept back until `let_go`, by route: the page is then seen between two answers.
+        self.holding: set[str] = set()
+        self.kept_back: list = []
+        self.broken: set[str] = set()
+        self.asked: list[tuple[str, str]] = []
+        self.posted: list[tuple[str, dict]] = []
+        self.answers: dict[str, tuple[int, dict] | None] = {}
+        ui.page.route(re.compile(r"/api/(works|registry/works|today/finds|ask$|themes|gets)"), self._answer)
+        ui.page.route(re.compile(r"/api/works/[^/]+/(thumbnail|picture)"), self._picture)
+        ui.page.route(f"{COMMONS}/**", lambda route: route.fulfill(content_type="image/jpeg", body=a_jpeg(400, 300)))
+
+    def _picture(self, route) -> None:
+        # Of the works as they are when it is asked for, which a test may have changed.
+        answering(self.works)(route)
+
+    @staticmethod
+    def said(*offers: dict, complete: bool = True, state: str = "ready", reason: str | None = None) -> dict:
+        return {"beyond": list(offers), "state": state, "reason": reason, "complete": complete}
+
+    def hold(self, part: str) -> None:
+        self.holding.add(part)
+
+    def let_go(self, part: str) -> None:
+        self.holding.discard(part)
+        waiting, self.kept_back = self.kept_back, []
+        for each in waiting:
+            self._answer(each)
+
+    def times(self, part: str) -> int:
+        return sum(1 for method, path in self.asked if method == "GET" and path.endswith(part))
+
+    def _answer(self, route) -> None:
+        request = route.request
+        path = unquote(request.url.partition("/api/")[2]).partition("?")[0]
+        part = path.rpartition("/")[2]
+        if part in self.holding:
+            self.kept_back.append(route)
+            return
+        self.asked.append((request.method, path))
+        if request.method == "POST":
+            self._write(route, path, json.loads(request.post_data))
+            return
+        if part in self.broken or path in self.broken:
+            route.fulfill(status=500, content_type="application/json", body='{"error": "Something broke."}')
+            return
+        body = self._read(path, part)
+        if body is None:
+            route.fulfill(status=404, content_type="application/json", body='{"error": "There is no such work."}')
+            return
+        route.fulfill(content_type="application/json", body=json.dumps(body))
+
+    def _read(self, path: str, part: str) -> dict | None:
+        """What the route answers, or None where it has no such work."""
+        listed = {
+            "works": {**a_listing([]), "works": self.works, "total": len(self.works)},
+            "today/finds": {"finds": self.finds, "state": "ready", "reason": None},
+            "ask": {"available": self.ask},
+            "themes": {
+                "themes": [{"theme": a_theme(name=name).model_dump(mode="json"), "works": 1} for name in self.themes],
+                "total": 1,
+            },
+        }
+        if path in listed:
+            return listed[path]
+        about = path.split("/")[-2]
+        if part == "beyond":
+            return self.beyond.get(about) or self.said()
+        if part == "related":
+            return {"related": [{"work": work, "reasons": [reason]} for work, reason in self.related.get(about, [])]}
+        if path.startswith("registry/"):
+            return self.registry.get(part) or {"state": "not_found", "held_artwork_ids": [], "creators": []}
+        return next(({"work": work} for work in self.works if work["artwork_id"] == part), None)
+
+    def _write(self, route, path: str, body: dict) -> None:
+        self.posted.append((path, body))
+        answer = self.answers.get(path, (200, {}))
+        if path == "themes" and answer == (200, {}):
+            answer = (200, a_theme(theme_id="walked", name=body["name"]).model_dump(mode="json"))
+        elif path == "gets" and answer == (200, {}):
+            answer = (200, {"run": None, "skipped": []})
+        status, said = answer
+        route.fulfill(status=status, content_type="application/json", body=json.dumps(said))
+
+
+@pytest.fixture
+def world(ui) -> World:
+    return World(ui)
+
+
+def stand_at(ui, key: str, *, doors: int | None = 5) -> None:
+    """Open Discover on one picture, and wait for what it leads to."""
+    ui.open(f"#discover?at={key}")
+    if doors is not None:
+        expect(ui.page.locator(DOORS)).to_have_count(doors)
+        expect(ui.page.locator(WAITING)).to_have_count(0)
+
+
+def door(ui, title: str):
+    return ui.page.locator(DOORS).filter(has=ui.page.locator(f".door-title:text-is('{title}')"))
+
+
+def here(ui, key: str) -> None:
+    expect(ui.page).to_have_url(re.compile(re.escape(f"#discover?at={key}") + "$"))
+
+
+# -- one picture, and where it leads -----------------------------------------------------
+
+
+def test_a_picture_stands_in_its_room_over_five_doors_each_with_its_reason(ui, world):
+    stand_at(ui, "sunset")
+
+    expect(ui.page.locator(NAME)).to_have_text("Sunset")
+    expect(ui.page.locator("#view .room .label-artist")).to_have_text("Paul Klee")
+    expect(ui.page.locator("#view .doors .door-reason")).to_have_text(
+        ["Also by Paul Klee", "From the same few years: 1929", "Also Bauhaus", "In the same blue", "Something else entirely"]
+    )
+    expect(ui.page.locator("#view .doors .door-title")).to_have_text(["Fish Magic", "Harbour", "Gelmeroda", "Window", "Cat"])
+    # Which are theirs is said on them, and by nothing on the rest.
+    expect(ui.page.locator(f"{DOORS}:has-text('Yours')")).to_have_count(3)
+
+
+def test_looking_spends_nothing_and_changes_nothing(ui, world):
+    """No page spends by being opened, and a step is a page opened."""
+    methods: list[str] = []
+    ui.page.on("request", lambda request: methods.append(request.method) if "/api/" in request.url else None)
+    stand_at(ui, "sunset")
+
+    door(ui, "Harbour").click()
+    expect(ui.page.locator(NAME)).to_have_text("Harbour")
+    expect(ui.page.locator(WAITING)).to_have_count(0)
+
+    assert set(methods) == {"GET"}
+    assert not [url for url in ui.requests if "/api/ask/" in url]
+
+
+def test_a_door_makes_its_picture_the_one_in_the_room(ui, world):
+    stand_at(ui, "sunset")
+    room = ui.page.locator("#view .room")
+    room.evaluate("(node) => { window.room = node; }")
+    wine = room.evaluate("(node) => getComputedStyle(node).getPropertyValue('--ground')")
+    ui.page.evaluate("() => window.scrollTo(0, 200)")
+
+    door(ui, "Harbour").click()
+
+    expect(ui.page.locator(NAME)).to_have_text("Harbour")
+    here(ui, "harbour")
+    expect(ui.page).to_have_title(re.compile("^Harbour"))
+    # The person moved, so their place is the new picture's name, at the top of the page.
+    expect(ui.page.locator(NAME)).to_be_focused()
+    assert ui.page.evaluate("() => window.scrollY") == 0
+    # One room whose colour eases, not another that cuts, and the masthead with it.
+    assert room.evaluate("(node) => node === window.room && 'eases' in node.dataset")
+    green = room.evaluate("(node) => getComputedStyle(node).getPropertyValue('--ground')")
+    assert green != wine
+    masthead = ui.page.locator("header.masthead")
+    assert masthead.evaluate("(node) => getComputedStyle(node).getPropertyValue('--ground')") == green
+    # Its doors are its own.
+    expect(ui.page.locator("#view .doors .door-title")).to_have_text(["Window", "Cat", "Sunset"], ignore_case=True)
+
+
+def test_back_walks_back_to_the_same_doors_and_the_one_that_was_taken(ui, world):
+    ui.page.set_viewport_size({"width": 1280, "height": 500})
+    stand_at(ui, "sunset")
+    before = ui.page.locator(DOORS).evaluate_all("(doors) => doors.map((door) => door.hash)")
+    door(ui, "Harbour").scroll_into_view_if_needed()
+    left_at = ui.page.evaluate("() => window.scrollY")
+    assert left_at > 0
+    door(ui, "Harbour").click()
+    expect(ui.page.locator(NAME)).to_have_text("Harbour")
+
+    ui.page.go_back()
+
+    expect(ui.page.locator(NAME)).to_have_text("Sunset")
+    here(ui, "sunset")
+    expect(door(ui, "Harbour")).to_be_focused()
+    assert ui.page.evaluate("() => window.scrollY") == left_at
+    # Not chosen afresh round a walk that is now longer: these are the doors it had.
+    assert ui.page.locator(DOORS).evaluate_all("(doors) => doors.map((door) => door.hash)") == before
+
+
+def test_a_step_is_an_address_somebody_else_can_open(ui, world, context):
+    stand_at(ui, "sunset")
+    address = "#discover?at=harbour"
+    expect(door(ui, "Harbour")).to_have_attribute("href", address)
+
+    other = Ui(context.new_page(), ui.base_url)
+    World(other)
+    other.open(address)
+
+    expect(other.page.locator(NAME)).to_have_text("Harbour")
+    # They walked nowhere, so there is no walk to show them.
+    expect(other.page.locator("#view .walk")).to_have_count(0)
+
+
+def test_a_work_opened_from_here_comes_back_here(ui, world):
+    stand_at(ui, "sunset")
+    ui.page.get_by_role("link", name="More about Sunset").click()
+    expect(ui.page).to_have_url(re.compile(r"#work/sunset\?from=discover"))
+
+    ui.page.go_back()
+
+    here(ui, "sunset")
+    expect(ui.page.locator(NAME)).to_have_text("Sunset")
+
+
+# -- the library at once, and the world as it answers ------------------------------------
+
+
+def test_the_worlds_doors_take_their_places_and_move_none_that_was_up(ui, world):
+    world.hold("beyond")
+    ui.open("#discover?at=sunset")
+
+    expect(ui.page.locator(DOORS)).to_have_count(3)
+    expect(ui.page.locator(WAITING)).to_have_count(2)
+    status = ui.page.locator("#view .wander-doors [role='status']")
+    expect(status).to_have_text("Looking further, beyond your collection.")
+    up = ui.page.locator(DOORS)
+    # First, since focus scrolls the page to it.
+    up.nth(1).focus()
+    up.evaluate_all("(doors) => { window.up = doors.map((door) => [door, door.offsetLeft, door.getBoundingClientRect().top]); }")
+    height = ui.page.locator("#view .room").evaluate("(node) => node.offsetHeight")
+
+    world.let_go("beyond")
+
+    expect(ui.page.locator(DOORS)).to_have_count(5)
+    expect(ui.page.locator(WAITING)).to_have_count(0)
+    expect(status).to_have_text("5 pictures lead on from here.")
+    still = (
+        "() => window.up.every(([door, left, top]) =>"
+        " door.isConnected && door.offsetLeft === left && door.getBoundingClientRect().top === top)"
+    )
+    assert ui.page.evaluate(still), "a door that was up moved, or was drawn again"
+    expect(door(ui, "Window")).to_be_focused()
+    assert ui.page.locator("#view .room").evaluate("(node) => node.offsetHeight") == height
+
+
+def test_an_answer_that_came_in_part_is_asked_for_the_rest(ui, world):
+    ui.page.clock.install()
+    world.beyond["sunset"] = world.said(world.gelmeroda, complete=False)
+    ui.open("#discover?at=sunset")
+    expect(ui.page.locator(DOORS)).to_have_count(4)
+    expect(ui.page.locator(WAITING)).to_have_count(1)
+
+    world.beyond["sunset"] = world.said(world.gelmeroda, world.fish)
+    ui.page.clock.run_for(3000)
+
+    expect(ui.page.locator("#view .doors .door-title")).to_have_text(["Fish Magic", "Harbour", "Gelmeroda", "Window", "Cat"])
+
+
+def test_it_stops_asking_for_a_rest_that_never_comes(ui, world):
+    ui.page.clock.install()
+    world.beyond["sunset"] = world.said(world.gelmeroda, complete=False)
+    ui.open("#discover?at=sunset")
+    expect(ui.page.locator(DOORS)).to_have_count(4)
+
+    for _ in range(6):
+        ui.page.clock.run_for(3000)
+        ui.page.evaluate("() => fetch('/api/health')")
+
+    # The library's own at the last place, rather than a place that waits for ever.
+    expect(ui.page.locator(DOORS)).to_have_count(5)
+    assert world.times("sunset/beyond") == 4
+
+
+def test_gone_from_a_picture_nobody_asks_for_the_rest_of_its_doors(ui, world):
+    ui.page.clock.install()
+    world.beyond["sunset"] = world.said(world.gelmeroda, complete=False)
+    ui.open("#discover?at=sunset")
+    expect(ui.page.locator(DOORS)).to_have_count(4)
+    door(ui, "Harbour").click()
+    expect(ui.page.locator(NAME)).to_have_text("Harbour")
+
+    ui.page.clock.run_for(9000)
+    ui.page.evaluate("() => fetch('/api/health')")
+
+    assert world.times("sunset/beyond") == 1
+    expect(ui.page.locator(f"{DOORS} .door-title", has_text="Gelmeroda")).to_have_count(0)
+
+
+def test_with_wikidata_silent_their_own_five_stand_and_it_says_so(ui, world):
+    world.broken.add("beyond")
+    stand_at(ui, "sunset")
+
+    expect(ui.page.locator("#view .doors .door-title")).to_have_text(["Poplars", "Harbour", "Wave", "Window", "Cat"])
+    expect(ui.page.locator("#view .wander-note")).to_have_text("Wikidata did not answer, so these are all yours.")
+    expect(ui.page.locator("#error")).to_be_hidden()
+
+
+def test_a_library_that_cannot_say_what_is_like_it_still_leads_somewhere(ui, world):
+    world.broken.add("related")
+    stand_at(ui, "sunset")
+
+    expect(ui.page.locator(NAME)).to_have_text("Sunset")
+    # From what the two works say of themselves, which needs nobody asked.
+    reason = ui.page.locator("#view [data-place='time'] .door-reason")
+    expect(reason).to_have_text(re.compile("^From the same few years: 19(29|30)$"))
+    expect(ui.page.locator("#error")).to_be_hidden()
+
+
+def test_a_picture_nothing_leads_from_says_so_and_offers_another_start(ui, world):
+    world.works = [world.sunset]
+    world.related, world.beyond = {}, {}
+    stand_at(ui, "sunset", doors=0)
+
+    expect(ui.page.locator("#view .wander-note")).to_have_text("Nothing leads on from this picture yet.")
+    expect(ui.page.get_by_role("link", name="Start somewhere else")).to_be_visible()
+
+
+# -- the keyboard, and what is heard -----------------------------------------------------
+
+
+def test_arrows_move_along_the_doors_and_tab_reaches_each_in_order(ui, world):
+    stand_at(ui, "sunset")
+    ui.page.locator(DOORS).first.focus()
+
+    def at() -> str:
+        return ui.page.evaluate("() => document.activeElement.querySelector('.door-title').textContent")
+
+    walked = []
+    for key in ("ArrowRight", "ArrowRight", "ArrowLeft", "End", "ArrowRight", "Home", "ArrowLeft", "Tab", "Tab"):
+        ui.page.keyboard.press(key)
+        walked.append(at())
+
+    assert walked == ["Harbour", "Gelmeroda", "Harbour", "Cat", "Cat", "Fish Magic", "Fish Magic", "Harbour", "Gelmeroda"]
+    ui.page.keyboard.press("Enter")
+    expect(ui.page.locator(NAME)).to_have_text("Gelmeroda")
+    expect(ui.page.locator(NAME)).to_be_focused()
+
+
+def test_what_a_screen_reader_finds(ui, world):
+    world.hold("beyond")
+    ui.open("#discover?at=sunset")
+    expect(ui.page.locator(WAITING)).to_have_count(2)
+
+    doors = ui.page.get_by_role("list", name="Go on from here")
+    # A place still waiting is not a picture to go to, and is not counted as one.
+    expect(doors.get_by_role("listitem")).to_have_count(3)
+    expect(doors.get_by_role("link", name="From the same few years: 1929 Harbour Arthur Dove, 1929 Yours")).to_have_count(1)
+    expect(ui.page.get_by_role("heading", level=1)).to_have_text(["Sunset"])
+    expect(ui.page.get_by_role("heading", level=2, name="Go on from here")).to_have_count(1)
+
+
+# -- theirs, and not yet theirs ----------------------------------------------------------
+
+
+def test_the_act_on_a_picture_of_theirs_is_to_hang_it(ui, world):
+    stand_at(ui, "sunset")
+
+    acts = ui.page.locator("#view .room .label-acts")
+    expect(acts.locator("button.action:not(.quiet)")).to_have_text(["Hang…"])
+    expect(acts.get_by_role("button", name=re.compile("^Keep"))).to_have_count(0)
+    acts.get_by_role("button", name="Hang Sunset…").click()
+    expect(ui.page.get_by_role("dialog")).to_contain_text("Sunset")
+
+
+def test_the_act_on_a_picture_that_is_not_is_to_keep_it(ui, world):
+    stand_at(ui, "sunset")
+    world.hold("Q12")
+    door(ui, "Fish Magic").click()
+    expect(ui.page.locator(NAME)).to_have_text("Fish Magic")
+    here(ui, "Q12")
+
+    acts = ui.page.locator("#view .room .label-acts")
+    expect(acts.locator("button.action:not(.quiet)")).to_have_text(["Keep"])
+    acts.get_by_role("button", name="Keep Fish Magic").click()
+    expect(acts.get_by_role("button", name="Keeping Fish Magic")).to_be_focused()
+    assert world.posted == [("gets", {"qids": ["Q12"], "keep": True})]
+
+    # What Wikidata adds of it arrives under what was already said, and undoes no press.
+    world.registry["Q12"] = {
+        "state": "known", "qid": "Q12", "title": "Fish Magic", "held_artwork_ids": [], "creators": [],
+        "media": ["canvas", "oil paint"], "height_cm": 77.2, "width_cm": 98.4, "image_width": None, "image_height": None,
+    }  # fmt: skip
+    world.let_go("Q12")
+    expect(ui.page.locator("#view .room .label-facts > span")).to_have_text(["1925", "Canvas, oil paint", "77.2 × 98.4 cm"])
+    expect(acts.get_by_role("button", name="Keeping Fish Magic")).to_be_focused()
+
+
+def test_a_picture_not_theirs_stands_in_the_neutral_room_and_leads_on(ui, world):
+    """No mat has been chosen for it, and its colours cannot be read from here."""
+    world.beyond["Q12"] = world.said(offered("Q13", "Senecio", because("artist", "Paul Klee"), artist="Paul Klee", year=1922))
+    stand_at(ui, "sunset")
+    door(ui, "Fish Magic").click()
+    expect(ui.page.locator(NAME)).to_have_text("Fish Magic")
+
+    neutral = ui.page.evaluate("async () => (await import('/static/core/room.js')).roomFor(null).ground")
+    expect(ui.page.locator("#view .room")).to_have_attribute("style", re.compile(re.escape(neutral)))
+    # Its hand from the world, and strangers of theirs, each for a reason both works say.
+    expect(door(ui, "Senecio").locator(".door-reason")).to_have_text("Also by Paul Klee")
+    expect(door(ui, "Harbour").locator(".door-reason")).to_have_text("From the same few years: 1929")
+    expect(door(ui, "Wave").locator(".door-reason")).to_have_text("Something else entirely")
+
+
+def test_a_shared_address_of_a_work_that_is_theirs_by_now_opens_theirs(ui, world):
+    world.registry["Q12"] = {"state": "known", "held_artwork_ids": ["harbour"], "creators": []}
+
+    stand_at(ui, "Q12", doors=None)
+
+    expect(ui.page.locator(NAME)).to_have_text("Harbour")
+    here(ui, "harbour")
+
+
+@pytest.mark.parametrize(
+    ("address", "registry", "said"),
+    [
+        ("gone", {}, "Nothing in your library has this address."),
+        ("Q404", {}, "Wikidata has no work at this address."),
+        (
+            "Q12",
+            {"Q12": {"state": "unavailable", "held_artwork_ids": [], "creators": []}},
+            "Wikidata, which knows it, did not answer.",
+        ),
+    ],
+)
+def test_an_address_with_no_picture_says_why_and_starts_somewhere_else(ui, world, address, registry, said):
+    world.registry = registry
+    ui.open(f"#discover?at={address}")
+
+    expect(ui.view).to_contain_text(said)
+    ui.page.get_by_role("link", name="Start somewhere else").click()
+    expect(ui.page.locator("#view .room h1")).to_be_focused()
+
+
+def test_a_work_with_no_picture_is_told_of_and_not_offered_to_look_at(ui, world):
+    bare = {**held("bare"), "image": {"available": False, "note": "No image held."}, "picture": None}
+    world.works.append(bare)
+    stand_at(ui, "bare", doors=None)
+
+    expect(ui.page.locator(NAME)).to_have_text("Bare")
+    expect(ui.page.locator("#view .wander-centre .picture-absent")).to_be_visible()
+    expect(ui.page.get_by_role("button", name="Look closely")).to_have_count(0)
+
+
+# -- the walk ----------------------------------------------------------------------------
+
+
+def walk_to(ui, *titles: str) -> None:
+    for title in titles:
+        door(ui, title).click()
+        expect(ui.page.locator(NAME)).to_have_text(title)
+        expect(ui.page.locator(WAITING)).to_have_count(0)
+
+
+def test_the_walk_is_kept_across_a_reload_and_each_step_is_a_way_back(ui, world):
+    stand_at(ui, "sunset")
+    expect(ui.page.locator("#view .walk")).to_have_count(0)
+    walk_to(ui, "Harbour", "Cat")
+
+    expect(ui.page.get_by_role("navigation", name="Your walk").get_by_role("listitem")).to_have_count(3)
+    ui.page.reload()
+    expect(ui.page.locator(WALK).locator("img")).to_have_count(3)
+    assert ui.page.locator(f"{WALK} img").evaluate_all("(all) => all.map((each) => each.alt)") == [
+        "Sunset, Paul Klee", "Harbour, Arthur Dove", "Cat, Painter of cat",
+    ]  # fmt: skip
+    expect(ui.page.locator(f"{WALK}[aria-current='step']")).to_have_attribute("href", "#discover?at=cat")
+
+    ui.page.locator(WALK).nth(1).click()
+
+    expect(ui.page.locator(NAME)).to_have_text("Harbour")
+    # Going back to a picture is not another step.
+    expect(ui.page.locator(WALK)).to_have_count(3)
+    expect(ui.page.locator(f"{WALK}[aria-current='step']")).to_have_attribute("href", "#discover?at=harbour")
+
+
+def test_what_was_met_on_this_walk_gives_way_to_what_was_not(ui, world):
+    stand_at(ui, "sunset")
+    walk_to(ui, "Harbour")
+
+    # Sunset is of Harbour's years, and is where they came from: it waits till last.
+    expect(ui.page.locator("#view .doors .door-title").last).to_have_text("Sunset")
+
+
+def test_a_walk_is_cleared_when_they_like(ui, world):
+    stand_at(ui, "sunset")
+    walk_to(ui, "Harbour")
+
+    ui.page.get_by_role("button", name="Clear your walk").click()
+
+    expect(ui.page.locator("#view .walk")).to_have_count(0)
+    expect(ui.page.locator("#view .wander-doors [role='status']")).to_have_text("Your walk is cleared.")
+    # The button is gone from under the keyboard, which stays where it was.
+    expect(ui.page.get_by_role("link", name="Start somewhere else")).to_be_focused()
+    ui.page.reload()
+    expect(ui.page.locator(DOORS).first).to_be_visible()
+    expect(ui.page.locator("#view .walk")).to_have_count(0)
+
+
+# -- a theme of it -----------------------------------------------------------------------
+
+
+def make_theme(ui):
+    ui.page.get_by_role("button", name="Make a theme of it").click()
+    return ui.page.get_by_role("dialog")
+
+
+def test_a_walk_becomes_a_theme_of_what_is_theirs_and_what_is_kept_into_it(ui, world):
+    world.themes = ("from paul klee to paul klee", "Paul Klee")
+    stand_at(ui, "sunset")
+    walk_to(ui, "Fish Magic")
+
+    dialog = make_theme(ui)
+    # Both are by one hand, and a theme of that name is there already.
+    expect(dialog.get_by_label("Name")).to_have_value("Paul Klee 2")
+    expect(dialog.get_by_label("Name")).to_be_focused()
+    expect(dialog).to_contain_text(
+        "1 work of yours joins it at once. 1 work you do not have is kept, and joins it when a good copy is found."
+    )
+    dialog.get_by_label("Name").fill("Klee, for the hall")
+    ui.page.keyboard.press("Enter")
+
+    expect(ui.page.get_by_role("dialog")).to_contain_text("Klee, for the hall is made")
+    expect(ui.page.get_by_role("dialog")).to_contain_text("1 work is in it.")
+    assert world.posted == [
+        ("themes", {"name": "Klee, for the hall"}),
+        ("themes/walked/works/bulk", {"artwork_ids": ["sunset"]}),
+        ("gets", {"qids": ["Q12"], "theme_id": "walked", "keep": True}),
+    ]
+    ui.page.get_by_role("button", name="Open the theme").click()
+    expect(ui.page).to_have_url(re.compile("#theme/walked"))
+
+
+def test_a_theme_that_failed_half_way_is_finished_and_not_made_twice(ui, world):
+    stand_at(ui, "sunset")
+    walk_to(ui, "Fish Magic")
+    world.answers["gets"] = (500, {"error": "Something broke."})
+
+    dialog = make_theme(ui)
+    make = dialog.get_by_role("button", name="Make theme")
+    make.click()
+    assert ui.said_beside(make).startswith("Couldn't make Paul Klee: the server failed while doing it")
+
+    world.answers = {"gets": (200, {"run": None, "skipped": [{"qid": "Q12", "reason": "not_found"}]})}
+    make.click()
+
+    expect(ui.page.get_by_role("dialog")).to_contain_text("Paul Klee is made")
+    # By name, and why: a walk of ten must not lose one in a count.
+    expect(ui.page.get_by_role("dialog").get_by_role("listitem")).to_have_text(
+        ["Fish Magic: Wikidata has no such work, so there is nothing to look for."]
+    )
+    assert [path for path, _ in world.posted] == ["themes", "themes/walked/works/bulk", "gets", "gets"]
+
+
+def test_a_refused_name_is_said_in_the_dialog_and_can_be_changed(ui, world):
+    stand_at(ui, "sunset")
+    walk_to(ui, "Harbour")
+    world.answers["themes"] = (400, {"error": "There is already a theme called that."})
+
+    dialog = make_theme(ui)
+    make = dialog.get_by_role("button", name="Make theme")
+    make.click()
+
+    assert "There is already a theme called that. Nothing was changed." in ui.said_beside(make)
+    expect(dialog.get_by_label("Name")).to_be_editable()
+
+
+# -- where it starts ---------------------------------------------------------------------
+
+
+def test_a_visit_starts_on_a_picture_and_a_reload_keeps_it(ui, world):
+    ui.open("#discover")
+    expect(ui.page).to_have_url(re.compile(r"#discover\?at=\w+$"))
+    name = ui.page.locator(NAME).inner_text()  # one-shot: the name it started on, read once the address says it settled
+
+    ui.page.reload()
+
+    expect(ui.page.locator(NAME)).to_have_text(name)
+
+
+def test_todays_finds_are_somewhere_to_start(ui, world):
+    world.works = []
+    world.finds = [offered("Q12", "Fish Magic", because("artist", "Paul Klee"), artist="Paul Klee")]
+
+    ui.open("#discover")
+
+    expect(ui.page.locator(NAME)).to_have_text("Fish Magic")
+    here(ui, "Q12")
+
+
+def test_finds_that_do_not_come_hold_nothing_up(ui, world):
+    world.hold("finds")
+
+    ui.open("#discover")
+
+    expect(ui.page.locator(NAME)).to_be_visible()
+
+
+def test_starting_somewhere_else_is_somewhere_else_and_back_returns(ui, world):
+    world.works = [world.sunset, world.harbour]
+    world.related = {}
+    stand_at(ui, "sunset", doors=None)
+
+    ui.page.get_by_role("link", name="Start somewhere else").click()
+
+    expect(ui.page.locator(NAME)).to_have_text("Harbour")
+    here(ui, "harbour")
+    expect(ui.page.locator(NAME)).to_be_focused()
+    # Somewhere else to start is not a step of the walk they were on.
+    expect(ui.page.locator("#view .walk")).to_have_count(0)
+    ui.page.go_back()
+    expect(ui.page.locator(NAME)).to_have_text("Sunset")
+
+
+def test_with_no_picture_anywhere_the_page_offers_the_other_ways(ui, world):
+    world.works = []
+
+    ui.open("#discover")
+
+    expect(ui.view).to_contain_text("There is no picture to start from yet.")
+    expect(ui.view.get_by_role("link", name="Look through topics")).to_be_visible()
+    expect(ui.page.locator("#error")).to_be_hidden()
+
+
+# -- under the room ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("typed", "asked"), [("winter light", "winter light"), ("", "More like Paul Klee, but quieter")])
+def test_one_line_opens_ask_with_the_words_in_it_and_sends_nothing(ui, world, typed, asked):
+    stand_at(ui, "sunset")
+    line = ui.page.get_by_label("Or say what you're in the mood for")
+    expect(line).to_have_attribute("placeholder", "More like Paul Klee, but quieter")
+    line.fill(typed)
+    line.press("Enter")
+
+    expect(ui.page.locator("#ask-words")).to_have_value(asked)
+    assert world.posted == []
+
+
+def test_the_line_speaks_of_the_picture_in_the_room(ui, world):
+    stand_at(ui, "sunset")
+    walk_to(ui, "Harbour")
+
+    expect(ui.page.get_by_label("Or say what you're in the mood for")).to_have_attribute(
+        "placeholder", "More like Arthur Dove, but quieter"
+    )
+
+
+def test_ask_is_not_offered_where_it_cannot_answer(ui, world):
+    world.ask = False
+    ui.serve(
+        "**/api/artists",
+        {"artists": [{"artist": an_artist().model_dump(mode="json"), "held": 3, "pictured_artwork_id": "sunset"}]},
+    )
+    stand_at(ui, "sunset")
+
+    expect(ui.page.get_by_role("heading", name="Ways in")).to_be_visible()
+    expect(ui.page.locator("#mood")).to_have_count(0)
+
+
+def test_ways_in_are_pictures_of_topics_and_artists(ui, world):
+    ui.serve(
+        "**/api/topics",
+        {
+            "state": "known",
+            "note": None,
+            "kinds": [
+                {
+                    "kind": "movement",
+                    "topics": [{"qid": "Q80113", "label": "expressionism", "works": 2}],
+                    "offered": [{"qid": "Q37853", "label": "Baroque"}],
+                }
+            ],
+        },
+    )
+    ui.serve(
+        "**/api/topics/Q80113",
+        {
+            "state": "known",
+            "note": None,
+            "qid": "Q80113",
+            "label": "expressionism",
+            "kinds": ["movement"],
+            "works": [world.harbour],
+        },
+    )
+    ui.page.route("**/api/topics/Q37853/works", lambda route: route.abort())
+    ui.serve(
+        "**/api/artists",
+        {"artists": [{"artist": an_artist().model_dump(mode="json"), "held": 3, "pictured_artwork_id": "sunset"}]},
+    )
+    stand_at(ui, "sunset")
+
+    ways = ui.page.get_by_role("region", name="Ways in").locator("li")
+    expect(ways).to_have_count(3)
+    expect(ways.locator(".way-name")).to_have_text(["Expressionism", "Salvador Dalí", "Baroque"])
+    ways.first.scroll_into_view_if_needed()
+    expect(ways.nth(0).locator("img")).to_have_attribute("src", "/api/works/harbour/thumbnail")
+    expect(ways.nth(1).locator("img")).to_have_attribute("src", "/api/works/sunset/thumbnail")
+    # A picture that did not come is said, in a place of the size it would have had.
+    expect(ways.nth(2)).to_contain_text("Wikidata did not answer")
+    heights = ways.locator(".way-picture").evaluate_all("(all) => all.map((each) => each.offsetHeight)")
+    assert len(set(heights)) == 1
+    ways.first.get_by_role("link").click()
+    expect(ui.page).to_have_url(re.compile("#topic/Q80113"))
+
+
+# -- a phone -----------------------------------------------------------------------------
+
+
+def test_on_a_phone_the_doors_run_in_a_row_of_their_own_and_the_page_stays_put(ui, world):
+    ui.page.set_viewport_size({"width": 390, "height": 844})
+    world.sunset["title"] = (
+        "A Sunset over the Harbour at Low Tide, Seen from the Window of a House Since Pulled Down, with Two Boats and a Dog, 1930"
+    )
+    world.works[2].update(picture={"width": 3000, "height": 1000})
+    world.works[3].update(picture={"width": 1000, "height": 2200})
+    stand_at(ui, "sunset")
+    door(ui, "Harbour").click()
+    expect(ui.page.locator(NAME)).to_have_text("Harbour")
+    expect(ui.page.locator(WALK)).to_have_count(2)
+
+    assert ui.page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_every_way_on_is_a_fingers_width(browser, server_url):
+    context = browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 390, "height": 844})
+    try:
+        ui = Ui(context.new_page(), server_url)
+        world = World(ui)
+        # The narrowest a picture on the walk can be.
+        world.sunset["picture"] = {"width": 1000, "height": 2200}
+        stand_at(ui, "sunset")
+        door(ui, "Harbour").click()
+        expect(ui.page.locator(WALK)).to_have_count(2)
+
+        small = ui.page.locator("#view").evaluate(
+            "(view) => [...view.querySelectorAll('button, a.action, a.door, a.link, .walk a, #mood')]"
+            ".map((each) => [each.textContent || each.outerHTML.slice(0, 60), each.getBoundingClientRect()])"
+            ".filter(([, at]) => at.height < 43.5 || at.width < 43.5).map(([name, at]) => `${name}: ${at.width} by ${at.height}`)"
+        )
+        assert small == []
+    finally:
+        context.close()
