@@ -145,7 +145,7 @@ async def test_the_first_finds_say_how_large_each_picture_is_to_both(server_url,
 def test_today_has_the_shape_the_page_is_built_on(http, harbour, wall_id):
     today = http.get("/api/today").raise_for_status().json()
 
-    assert set(today) == {"date", "lead", "detail", "thread", "unseen", "anniversary", "waiting", "scans_to_check"}
+    assert set(today) == {"date", "lead", "detail", "thread", "unseen", "anniversary", "waiting"}
     assert today["date"] == "2026-01-01"
     assert today["lead"]["work"]["artwork_id"] == harbour[23].id
     assert today["lead"]["why"]["kind"] == "on_wall"
