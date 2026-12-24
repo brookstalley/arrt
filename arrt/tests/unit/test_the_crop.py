@@ -41,10 +41,12 @@ def test_the_crop_is_a_part_of_the_picture_in_the_band_s_own_shape():
         right, foot = crop["x"] + crop["width"], crop["y"] + crop["height"]
         assert crop["width"] / crop["height"] == pytest.approx(band["width"] / band["height"])
         # Inside the picture: past its edge is a strip of nothing.
-        assert crop["x"] >= -1e-6 and right <= pixels["width"] + 1e-6, part
-        assert crop["y"] >= -1e-6 and foot <= pixels["height"] + 1e-6, part
+        assert min(crop["x"], crop["y"]) >= -1e-6, part
+        assert right <= pixels["width"] + 1e-6, part
+        assert foot <= pixels["height"] + 1e-6, part
         # Still a part of it, or there is no puzzle.
-        assert crop["width"] <= 0.62 * pixels["width"] + 1e-6 and crop["height"] <= 0.62 * pixels["height"] + 1e-6, part
+        assert crop["width"] <= 0.62 * pixels["width"] + 1e-6, part
+        assert crop["height"] <= 0.62 * pixels["height"] + 1e-6, part
         # And the part the server chose: the middle of it is in the frame.
         assert crop["x"] - 1e-6 <= (region["x"] + region["width"] / 2) * pixels["width"] <= right + 1e-6, part
         assert crop["y"] - 1e-6 <= (region["y"] + region["height"] / 2) * pixels["height"] <= foot + 1e-6, part
@@ -66,9 +68,13 @@ def test_a_large_scan_is_shown_as_close_as_the_server_chose():
 
 def test_the_whole_picture_stands_in_the_middle_of_the_space_it_is_given():
     space = {"x": 410, "y": 30, "width": 990, "height": 550}
-    placed = answer("core/crop.js", "given.pictures.map((pixels) => m.wholeIn(given.space, pixels))", {"pictures": PICTURES, "space": space})
+    placed = answer(
+        "core/crop.js", "given.pictures.map((pixels) => m.wholeIn(given.space, pixels))", {"pictures": PICTURES, "space": space}
+    )
     for pixels, at in zip(PICTURES, placed, strict=True):
         assert at["width"] / at["height"] == pytest.approx(pixels["width"] / pixels["height"])
         assert at["width"] <= pixels["width"] + 1e-6, "drawn larger than its own pixels"
-        assert at["width"] <= 990 + 1e-6 and at["height"] <= 550 + 1e-6, "past the space it was given"
-        assert at["x"] + at["width"] / 2 == pytest.approx(905) and at["y"] + at["height"] / 2 == pytest.approx(305)
+        assert at["width"] <= 990 + 1e-6, "past the space it was given"
+        assert at["height"] <= 550 + 1e-6, "past the space it was given"
+        assert at["x"] + at["width"] / 2 == pytest.approx(905)
+        assert at["y"] + at["height"] / 2 == pytest.approx(305)

@@ -16,11 +16,15 @@ from arrt.services.today import _THREADS
 pytestmark = NEEDS_NODE
 
 
-def headlines(kind: str, values: list[str | None], *, count: int = 4, media: tuple[str | None, ...] = (None,)) -> list[str | None]:
+def headlines(
+    kind: str, values: list[str | None], *, count: int = 4, media: tuple[str | None, ...] = (None,)
+) -> list[str | None]:
     """One line for each value, for `count` works made of `media` in turn."""
     works = [{"medium": media[at % len(media)]} for at in range(count)]
     given = {"kind": kind, "values": values, "works": works}
-    return answer("core/headlines.js", "given.values.map((value) => m.threadHeadline({ kind: given.kind, value }, given.works))", given)
+    return answer(
+        "core/headlines.js", "given.values.map((value) => m.threadHeadline({ kind: given.kind, value }, given.works))", given
+    )
 
 
 def test_every_kind_of_thread_the_server_sends_has_words():
@@ -95,7 +99,7 @@ def test_no_value_the_server_writes_itself_is_printed_as_a_catalogue_writes_it(k
     """Its own lists, whole: each line opens on the count and has no capital inside it, as a catalogue's word has."""
     assert len(values) > 10
     for value, said in zip(values, headlines(kind, values), strict=True):
-        assert said and re.fullmatch(r"Four [^A-Z]+", said), f"{value}: {said}"
+        assert re.fullmatch(r"Four [^A-Z]+", said or ""), f"{value}: {said}"
 
 
 @pytest.mark.parametrize("value", ["", "   ", None])

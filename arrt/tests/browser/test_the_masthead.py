@@ -308,7 +308,7 @@ def test_the_word_changes_with_the_frame_and_not_with_the_next_answer(ui, seeded
     ui.serve("**/api/health", reading)
     ui.open("#walls")
     expect(ui.page.locator("#status")).to_have_attribute("data-state", "well")
-    ui.page.route("**/api/health", lambda route: held.append(route))
+    ui.page.route("**/api/health", held.append)
 
     ui.page.click("#manage")
 

@@ -19,6 +19,8 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+import itertools
+
 from payloads import a_beyond_answer, a_day, a_finds_answer, a_run, a_theme, an_artist, an_offered_work
 from pictures import a_jpeg, a_pictured_work, serve_pictures
 from playwright.sync_api import expect
@@ -84,7 +86,8 @@ def test_a_picture_is_what_the_page_opens_on(ui, size):
     expect(shown).to_have_attribute("alt", "Nighthawks, Edward Hopper")
     # Whole on the first screen, and most of the width the window has to give it.
     box = shown.bounding_box()  # one-shot: laid out from its known shape before it loads
-    assert box["y"] >= 0 and box["y"] + box["height"] <= size["height"]
+    assert box["y"] >= 0
+    assert box["y"] + box["height"] <= size["height"]
     assert box["width"] >= 0.55 * size["width"], box
     expect(first.locator(".label-title")).to_have_text("Nighthawks", use_inner_text=True)
 
@@ -187,9 +190,11 @@ def test_a_thread_is_hung_on_one_line_under_what_it_shares(ui):
     expect(thread.locator("li .hang-title")).to_have_text([f"Study t{at}" for at in range(4)], use_inner_text=True)
     ui.page.wait_for_function("() => document.querySelector('.today-thread li').style.width")
     middles = thread.locator("li .picture").evaluate_all(
-        "(all) => all.map((n) => { const b = n.getBoundingClientRect(); return [Math.round(b.top + b.height / 2), Math.round(b.height)]; })"
+        "(all) => all.map((n) => n.getBoundingClientRect()).map((b) => [Math.round(b.top + b.height / 2), Math.round(b.height)])"
     )
-    assert len({middle for middle, _ in middles}) <= 2 and len({height for _, height in middles}) > 1, middles
+    # Two, for a whole pixel's rounding; and of different heights, or one line of tops would pass.
+    assert len({middle for middle, _ in middles}) <= 2, middles
+    assert len({height for _, height in middles}) > 1, middles
 
 
 def test_a_thread_can_be_walked_through_from_its_first(ui):
@@ -242,7 +247,9 @@ def the_part(ui, work=HIDDEN, **options):
     open_today(ui, a_day(lead=a_lead(), detail={"work": work, "region": REGION}), **options)
     band = section(ui, "Do you know this one?")
     band.scroll_into_view_if_needed()
-    ui.page.wait_for_function("() => document.querySelector('.part img').naturalWidth && document.querySelector('.part img').style.transform")
+    ui.page.wait_for_function(
+        "() => document.querySelector('.part img').naturalWidth && document.querySelector('.part img').style.transform"
+    )
     return band
 
 
@@ -278,7 +285,8 @@ def test_the_keyboard_stays_where_it_was_and_can_go_back(ui):
 
 #: The picture against the band it is seen through.
 WHERE = """() => { const [p, b] = ['.part img', '.part-stage'].map((at) => document.querySelector(at).getBoundingClientRect());
-  return { across: p.width / b.width, covers: p.left <= b.left + 1 && p.top <= b.top + 1 && p.right >= b.right - 1 && p.bottom >= b.bottom - 1,
+  return { across: p.width / b.width,
+           covers: p.left <= b.left + 1 && p.top <= b.top + 1 && p.right >= b.right - 1 && p.bottom >= b.bottom - 1,
            within: p.left >= b.left && p.top >= b.top && p.right <= b.right && p.bottom <= b.bottom }; }"""
 
 
@@ -289,7 +297,8 @@ def test_the_part_fills_the_band_and_then_the_whole_stands_in_it(ui, size, shape
     band = the_part(ui, a_pictured_work("hidden", *shape, title="Gas Station at Dusk"), size=size)
 
     part = ui.page.evaluate(WHERE)
-    assert part["covers"] and part["across"] > 1.5, part
+    assert part["covers"], part
+    assert part["across"] > 1.5, part
 
     band.get_by_role("button", name="Show me the whole").click()
     # No movement was asked for, so there is none to wait for: this is where it is.
@@ -306,7 +315,7 @@ def test_it_draws_back_in_one_movement_or_in_none(ui, motion, moves):
     ui.page.emulate_media(reduced_motion=motion)
     band = the_part(ui)
     ui.page.evaluate("""() => { window.moved = [];
-      document.querySelector('.part img').addEventListener('transitionrun', (event) => window.moved.push(event.propertyName)); }""")
+      document.querySelector('.part img').addEventListener('transitionrun', (e) => window.moved.push(e.propertyName)); }""")
 
     band.get_by_role("button", name="Show me the whole").click()
 
@@ -354,7 +363,9 @@ def test_a_part_of_a_picture_that_will_not_load_is_no_question(ui):
 def test_the_finds_are_hung_with_their_reasons_and_a_keep(ui):
     offers = [
         an_offered_work("Q1", title="Irises"),
-        an_offered_work("Q2", title="The Sower", reasons=[{"kind": "movement", "value": "Realism"}, {"kind": "surprise", "value": None}]),
+        an_offered_work(
+            "Q2", title="The Sower", reasons=[{"kind": "movement", "value": "Realism"}, {"kind": "surprise", "value": None}]
+        ),
         an_offered_work("Q3", title="Sunflowers", state="getting"),
     ]
     open_today(ui, a_day(lead=a_lead()), a_finds_answer(*offers))
@@ -380,7 +391,7 @@ def test_the_page_does_not_wait_for_the_museums(ui):
     ui.serve("**/api/today", a_day(lead=a_lead(), thread=a_thread(), waiting=2))
     serve_pictures(ui, [LEAD, *THREAD])
     ui.page.route("https://commons.wikimedia.org/**", a_commons_picture)
-    ui.page.route("**/api/today/finds", lambda route: held.append(route))
+    ui.page.route("**/api/today/finds", held.append)
     ui.open("#today")
 
     expect(headings(ui)).to_have_text(["Nighthawks", "Four at sunset", "From the museums"], use_inner_text=True)
@@ -388,7 +399,9 @@ def test_the_page_does_not_wait_for_the_museums(ui):
     finds = section(ui, "From the museums")
     assert finds.bounding_box()["height"] > 300  # one-shot: held open, whose size nothing is changing
 
-    held[0].fulfill(status=200, content_type="application/json", body=json.dumps(a_finds_answer(an_offered_work("Q1", title="Irises"))))
+    held[0].fulfill(
+        status=200, content_type="application/json", body=json.dumps(a_finds_answer(an_offered_work("Q1", title="Irises")))
+    )
     expect(finds.locator(".hang-title")).to_have_text(["Irises"], use_inner_text=True)
 
 
@@ -434,7 +447,9 @@ def test_finds_nobody_here_can_do_anything_about_are_left_out(ui, reason):
 
 def test_finds_still_being_gathered_arrive_by_themselves(ui):
     ui.page.clock.install()
-    open_today(ui, a_day(lead=a_lead()), [a_finds_answer(state="gathering"), a_finds_answer(an_offered_work("Q1", title="Irises"))])
+    open_today(
+        ui, a_day(lead=a_lead()), [a_finds_answer(state="gathering"), a_finds_answer(an_offered_work("Q1", title="Irises"))]
+    )
     finds = section(ui, "From the museums")
     expect(finds).to_contain_text("in a little while", use_inner_text=True)
 
@@ -464,7 +479,9 @@ def test_what_has_not_been_seen_says_when_it_last_was_where_that_is_known(ui):
     unseen = section(ui, "Not seen for a while")
     expect(unseen.locator("li")).to_have_count(2)
     expect(unseen.locator("li").nth(0).locator(".hang-why")).to_have_count(0)
-    expect(unseen.locator("li").nth(1).locator(".hang-why")).to_have_text(re.compile(r"^Last on a wall on .*\d"), use_inner_text=True)
+    expect(unseen.locator("li").nth(1).locator(".hang-why")).to_have_text(
+        re.compile(r"^Last on a wall on .*\d"), use_inner_text=True
+    )
 
 
 @pytest.mark.parametrize(
@@ -509,7 +526,10 @@ def test_the_way_to_a_second_gives_way_to_pictures(ui):
 
 
 def test_an_empty_collection_is_told_what_arrt_is_and_shown_pictures(ui):
-    ui.serve("**/api/registry/works/*/beyond", a_beyond_answer(an_offered_work("Q1", title="Irises"), an_offered_work("Q2", title="The Sower")))
+    ui.serve(
+        "**/api/registry/works/*/beyond",
+        a_beyond_answer(an_offered_work("Q1", title="Irises"), an_offered_work("Q2", title="The Sower")),
+    )
     open_today(ui, a_day())
 
     welcome = ui.page.locator("#view > .room")
@@ -530,6 +550,8 @@ def test_the_museums_own_finds_are_an_empty_collection_s_first_choice(ui):
 
 @pytest.mark.parametrize("answer", [a_beyond_answer(state="unavailable", reason="not_configured"), (500, {"error": "no"})])
 def test_an_empty_collection_with_no_pictures_to_show_is_still_a_page(ui, answer):
+    failures = []
+    ui.page.on("pageerror", failures.append)
     ui.serve("**/api/registry/works/*/beyond", answer)
     with ui.page.expect_response("**/api/registry/works/*/beyond"):
         open_today(ui, a_day(waiting=1))
@@ -538,6 +560,7 @@ def test_an_empty_collection_with_no_pictures_to_show_is_still_a_page(ui, answer
     expect(ui.page.locator("#view .today-waiting")).to_be_visible()
     expect(headings(ui)).to_have_count(0)
     expect(ui.page.locator("#error")).to_be_hidden()
+    assert not failures, "a refusal nobody caught"
 
 
 # -- the awkward ones -------------------------------------------------------------------------------------------
@@ -546,7 +569,7 @@ def test_an_empty_collection_with_no_pictures_to_show_is_still_a_page(ui, answer
 @pytest.mark.parametrize("size", [WIDE, PHONE], ids=["wide", "phone"])
 def test_nothing_known_of_a_picture_but_a_long_name(ui, size):
     """No mat, maker, date, medium or size: no trace of any, and nothing past the window's edge."""
-    title = "A View Toward the Harbour in the Winter of the Great Storm, with Fishermen Mending Their Nets, from the East Side at Dawn"
+    title = "A View Toward the Harbour in the Winter of the Great Storm, with Fishermen Mending Nets, from the East Side at Dawn"
     bare = a_pictured_work("lead", 3000, 2000, mat=None, title=title, date_created=None, year=None)
     open_today(ui, a_day(lead=a_lead(bare, "chosen", None), thread=a_thread()), size=size)
 
@@ -563,8 +586,9 @@ def test_the_page_s_headings_nest(ui):
     expect(ui.page.get_by_role("heading", level=3)).to_have_count(1)
 
     levels = ui.page.locator("#view :is(h1, h2, h3, h4)").evaluate_all("(all) => all.map((n) => Number(n.tagName[1]))")
-    assert levels[0] == 1 and levels.count(1) == 1
-    assert all(after <= before + 1 for before, after in zip(levels, levels[1:], strict=False)), levels
+    assert levels[0] == 1
+    assert levels.count(1) == 1
+    assert all(after <= before + 1 for before, after in itertools.pairwise(levels)), levels
 
 
 def test_leaving_while_the_museums_are_asked_leaves_them_behind(ui, seeded_service):
@@ -573,7 +597,7 @@ def test_leaving_while_the_museums_are_asked_leaves_them_behind(ui, seeded_servi
     ui.serve("**/api/today", a_day(lead=a_lead()))
     serve_pictures(ui, [LEAD])
     ui.page.route("https://commons.wikimedia.org/**", a_commons_picture)
-    ui.page.route("**/api/today/finds", lambda route: held.append(route))
+    ui.page.route("**/api/today/finds", held.append)
     ui.open("#today")
     expect(section(ui, "From the museums")).to_have_count(1)
     ui.page.click("#front a[data-view='walls']")
