@@ -2471,6 +2471,9 @@ class SelectImage(BaseModel):
     """Why this scan rather than the one the pipeline picked."""
 
     rationale: str | None = None
+    #: Set where a choice of another scan is being taken back and this is the one that was
+    #: there: it is on offer again as it was, and not as one the person now chose.
+    put_back: bool = False
 
 
 class CreateTheme(BaseModel):

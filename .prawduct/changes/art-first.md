@@ -55,7 +55,7 @@ is the plan. What each screen does is in `information-architecture.md`.
   it already made.
 - **Addresses:** every old page address still opens. `#collection` is Works; `density=table` opens the list.
 - **Catalogue:** new nullable columns for a work's note, the source of its description, a theme's cover and what a Get
-  asked to keep and what a scan shows, and a table recording which works' facts were looked up. Added to an existing file
+  asked to keep, what a scan shows and whether a person chose it, and a table recording which works' facts were looked up. Added to an existing file
   at startup; no migration and no schema generation change; an older release ignores them.
 - **Colours are read again.** By colour now files a picture under the vivid colour the eye goes to before a dull one
   covering more. Each held work is read again by itself, on this machine, in the background after the first start.

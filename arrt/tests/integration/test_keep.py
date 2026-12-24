@@ -24,7 +24,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from arrt.library.forms import WorkForm
 from arrt.library.registry import CommonsFile, ItemId, RegistryCreator, RegistryText, RegistryUnavailable, RegistryWork
-from arrt.persistence.discovery_records import InitiatedBy, NotKept, RunKind, RunStatus, Verdict
+from arrt.persistence.discovery_records import InitiatedBy, NotKept, ResolutionStatus, RunKind, RunStatus, Verdict
 from arrt.persistence.records import EventKind
 from arrt.services.container import Services
 
@@ -395,6 +395,138 @@ class TestAWorkWaitingFromBeforeScansWereCompared:
 
         assert press(http, ELEPHANTS)["skipped"] == [{"qid": ELEPHANTS, "reason": "in_review"}]
         assert works_of(http, waiting)[ELEPHANTS]["not_kept_because"] == "another_picture"
+
+
+class TestAScanAPersonChose:
+    """Choosing a scan and keeping its work are both the person's acts, so nothing swaps the one or holds back the other."""
+
+    SCANS = {  # noqa: RUF012 -- read, never written
+        "whole": (THE_WHOLE, 9000, 7000),
+        "detail": (A_DETAIL, 5000, 4200),
+        "unseen": (None, 5000, 3900),
+        "small": (THE_WHOLE, 400, 311),
+    }
+
+    @pytest.fixture
+    def waiting(self, http, museum):
+        """*The Elephants* in New arrivals on these scans, the first of them on offer."""
+
+        def _waiting(*names: str) -> str:
+            held = [self.scan(name) for name in names]
+            museum.holdings["The Elephants"] = tuple(held)
+            museum.previews |= {str(image.preview_url): self.SCANS[name][0] for name, image in zip(names, held, strict=True)}
+            return works_of(http, press(http, ELEPHANTS, keep=False)["run"])[ELEPHANTS]["work_id"]
+
+        return _waiting
+
+    def scan(self, name: str):
+        _, width, height = self.SCANS[name]
+        url = f"https://museum.test/{name}"
+        return replace(an_image("The Elephants", width=width, height=height, url=url), preview_url=f"{url}/small")
+
+    def scans(self, http, work_id: str) -> dict[str, dict]:
+        listing = http.get(f"/api/candidates/{work_id}/images").raise_for_status().json()
+        return {scan["url"].rsplit("/", 1)[1]: scan for scan in listing["instances"]}
+
+    def on_offer(self, http, work_id: str) -> str:
+        (name,) = [name for name, scan in self.scans(http, work_id).items() if scan["is_selected"]]
+        return name
+
+    def choose(self, http, work_id: str, name: str, **body: object) -> None:
+        image_id = self.scans(http, work_id)[name]["image_id"]
+        http.post(f"/api/candidate-images/{image_id}/select", json=body).raise_for_status()
+
+    def taken(self, services, work_id: str) -> str | None:
+        artwork_id = services.discovery.get_candidate_work(work_id).artwork_id
+        if artwork_id is None:
+            return None
+        (source,) = [source for source in services.catalogue.list_sources(artwork_id) if source.is_primary]
+        return source.url.rsplit("/", 1)[1]
+
+    @pytest.mark.parametrize("chosen", ["detail", "unseen", "small"])
+    def test_keep_takes_the_scan_they_chose_and_no_other(self, http, services, waiting, chosen):
+        work_id = waiting("whole", chosen)
+        assert self.on_offer(http, work_id) == "whole"
+        self.choose(http, work_id, chosen)
+
+        assert press(http, ELEPHANTS)["skipped"] == [{"qid": ELEPHANTS, "reason": "kept"}]
+
+        assert self.taken(services, work_id) == chosen
+
+    async def test_a_scan_chosen_through_an_agent_is_as_much_theirs(self, http, server_url, services, waiting):
+        work_id = waiting("whole", "detail")
+        image_id = self.scans(http, work_id)["detail"]["image_id"]
+
+        async with streamable_http_client(f"{server_url}/mcp") as (read, write, _), ClientSession(read, write) as session:
+            await session.initialize()
+            await session.call_tool("art_review", {"action": "set_canonical", "image_id": image_id})
+            await session.call_tool("art_discovery", {"action": "get", "qids": [ELEPHANTS], "keep": True})
+
+        assert self.taken(services, work_id) == "detail"
+
+    def test_a_second_search_leaves_their_choice_on_offer(self, http, services, museum, waiting):
+        work_id = waiting("detail", "unseen")
+        self.choose(http, work_id, "unseen")
+        museum.holdings["The Elephants"] = (self.scan("whole"),)
+
+        services.runner.resolve_images(candidate_work_ids=[work_id], initiated_by=InitiatedBy.WEB_UI)
+
+        assert set(self.scans(http, work_id)) == {"detail", "unseen", "whole"}, "what it found is there to choose"
+        assert self.on_offer(http, work_id) == "unseen"
+
+    def test_a_search_under_way_when_they_keep_it_ends_on_the_scan_they_chose(self, http, services, museum, waiting):
+        work_id = waiting("detail", "unseen")
+        self.choose(http, work_id, "unseen")
+        museum.holdings["The Elephants"] = (self.scan("whole"),)
+        searches = []
+        services.runner._spawn = searches.append
+        services.runner.resolve_images(candidate_work_ids=[work_id], initiated_by=InitiatedBy.WEB_UI)
+        services.discovery._store.update_candidate_work(
+            replace(services.discovery.get_candidate_work(work_id), keep=True, resolution_status=ResolutionStatus.PENDING)
+        )
+
+        for search in searches:
+            search()
+
+        assert self.taken(services, work_id) == "unseen"
+
+    def test_wanting_a_better_one_gives_the_choice_up(self, http, services, museum, waiting):
+        """`wanted` says that no scan held is one they would accept, so the search asked for next offers the best there is."""
+        work_id = waiting("detail", "unseen")
+        self.choose(http, work_id, "unseen")
+        http.post(f"/api/candidates/{work_id}/want", json={}).raise_for_status()
+        museum.holdings["The Elephants"] = (self.scan("detail"),)
+
+        services.runner.resolve_images(candidate_work_ids=[work_id], initiated_by=InitiatedBy.WEB_UI)
+
+        assert self.on_offer(http, work_id) == "unseen", "not compared goes before one that seems a detail"
+        assert press(http, ELEPHANTS)["skipped"] == [{"qid": ELEPHANTS, "reason": "in_review"}]
+        assert services.discovery.get_candidate_work(work_id).not_kept_because is NotKept.NOT_COMPARED
+
+    def test_what_is_offered_after_theirs_is_turned_down_is_not_theirs(self, http, services, waiting):
+        work_id = waiting("detail", "unseen")
+        self.choose(http, work_id, "unseen")
+        chosen = services.discovery.get_candidate_image(self.scans(http, work_id)["unseen"]["image_id"])
+        assert chosen.selected_by_person
+
+        http.post(f"/api/candidate-images/{chosen.id}/reject").raise_for_status()
+
+        (offered,) = [image for image in services.discovery.list_candidate_images(work_id) if image.is_selected]
+        assert (offered.url, offered.selected_by_person) == ("https://museum.test/detail", False)
+
+    @pytest.mark.parametrize(("chosen_first", "kept"), [(False, None), (True, "detail")])
+    def test_a_scan_put_back_is_theirs_only_if_it_was_before(self, http, services, waiting, chosen_first, kept):
+        """Taking back a Keep of another scan in New arrivals selects the one that was there: that is not choosing it."""
+        work_id = waiting("detail", "unseen")
+        if chosen_first:
+            self.choose(http, work_id, "detail")
+        self.choose(http, work_id, "unseen")
+        self.choose(http, work_id, "detail", put_back=True)
+        assert self.on_offer(http, work_id) == "detail"
+
+        press(http, ELEPHANTS)
+
+        assert self.taken(services, work_id) == kept
 
 
 class TestPressedAgain:

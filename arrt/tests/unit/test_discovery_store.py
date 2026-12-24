@@ -99,6 +99,7 @@ _EXPECTED_SCHEMA = {
         "rejected_at",
         "facts",
         "shows_picture",
+        "selected_by_person",
     },
     "spend_records": {
         "id",

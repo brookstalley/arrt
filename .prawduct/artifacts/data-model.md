@@ -2087,6 +2087,7 @@ selected. Produced by phase 2.
 | `quality_score` | float | nullable | Resolution, fidelity, rights, institutional provenance. |
 | `selection_rationale` | text | nullable | Why this instance was chosen over the others. **Q10.** |
 | `is_selected` | boolean | required | Exactly one per work at a time. |
+| `selected_by_person` | boolean | nullable | Whether a person chose the selected scan, themselves or through an agent (added 2026-12-24). Null, as in every row written before, reads as a search's choice. Read of the selected scan alone: a Keep accepts the work on that scan, whatever it shows, and a later search leaves it on offer. Cleared when the curator wants a better one (`want`), and by any automatic selection. |
 | `rejected_at` | datetime | nullable | Set when the curator rejects this instance; suppresses it from re-selection. **Q11.** |
 | `shows_picture` | boolean | nullable | Whether the scan shows the picture Wikidata names for the work, by comparing the two small copies (`library/services/likeness.py`, added 2026-12-24; the rule and what it was measured on are `wikidata-findings.md` § A scan that is not the picture). False: it seems a detail, or something else. **Null is never a yes**: the two were not compared, as in every row written before, because Wikidata names no picture, a copy could not be read, or the work is a thing in the round seen from another side. Scans are chosen and listed true, then null, then false, then by the order there was; a Keep takes only a true one. |
 

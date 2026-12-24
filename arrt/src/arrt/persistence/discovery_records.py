@@ -593,6 +593,10 @@ class CandidateImage:
     #: where the two were not compared, which every row written before this was kept
     #: is. **Null is never a yes** (`library/services/likeness.py`).
     shows_picture: bool | None = None
+    #: Whether a person chose this scan, themselves or through an agent, where a search
+    #: chose it otherwise. Read of the selected one alone, whose choosing it tells of:
+    #: a Keep takes that scan and a later search leaves it on offer.
+    selected_by_person: bool = False
 
 
 @dataclass(frozen=True, slots=True)

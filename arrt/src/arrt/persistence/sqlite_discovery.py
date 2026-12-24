@@ -255,7 +255,10 @@ CREATE TABLE IF NOT EXISTS candidate_images (
     -- Whether the scan shows the whole of the picture the work's page showed: 1, 0,
     -- or null where the two were not compared. Nullable so widening reaches older
     -- files, whose scans were never compared. A release from before it ignores it.
-    shows_picture        INTEGER
+    shows_picture        INTEGER,
+    -- 1 where a person chose the scan and not a search. Nullable so widening reaches
+    -- older files, where nobody wrote down which it was: null reads as a search's.
+    selected_by_person   INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS candidate_images_by_work ON candidate_images(candidate_work_id);
@@ -840,6 +843,7 @@ def _candidate_image_row(image: CandidateImage) -> dict[str, Any]:
         "rejected_at": to_iso(image.rejected_at),
         "facts": None if image.facts is None else _facts_text(image.facts),
         "shows_picture": None if image.shows_picture is None else int(image.shows_picture),
+        "selected_by_person": int(image.selected_by_person),
     }
 
 
@@ -1017,6 +1021,7 @@ def _candidate_image(row: Mapping[str, Any]) -> CandidateImage:
         rejected_at=from_iso(row["rejected_at"]),
         facts=None if row["facts"] is None else _facts(row["facts"]),
         shows_picture=None if row["shows_picture"] is None else bool(row["shows_picture"]),
+        selected_by_person=bool(row["selected_by_person"]),
     )
 
 

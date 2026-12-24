@@ -1034,7 +1034,9 @@ class DiscoveryService:
         `record_resolution`: the curator is asking now, with the scan on offer in
         front of them. A decided work is returned as it stands.
 
-        **Where the scan on offer is not known to show the picture they pressed and
+        **A scan they chose is the one it is accepted on**, whatever it shows and however
+        large it is: choosing it and keeping the work are both their acts. **Where a search
+        chose the scan on offer, it is not known to show the picture they pressed and
         another is, that one is taken**: the press is on the picture, and says which
         scan was meant more surely than a search that ran before scans were compared.
         """
@@ -1047,13 +1049,14 @@ class DiscoveryService:
             if work.resolution_status is not ResolutionStatus.PENDING:
                 held = self._store.list_candidate_images(work.id)
                 on_offer = next((image for image in held if image.is_selected and image.rejected_at is None), None)
-                if on_offer is None or not on_offer.shows_picture:
+                if on_offer is None or not (on_offer.selected_by_person or on_offer.shows_picture):
                     best = selection.best(held, profile=self._profile, precedence=self.precedence)
                     on_offer = best if best is not None and best.shows_picture else on_offer
                 because = self._not_kept_because(asked, on_offer)
+                self._log_settled(asked, because)
                 if because is None:
                     if on_offer is not None and not on_offer.is_selected:
-                        self._select(on_offer, rationale=None)
+                        self._select(on_offer, by_person=False)
                     return self._accepted(asked, at=at).work
                 asked = replace(asked, not_kept_because=because)
             store_write(self._store.update_candidate_work, asked)
@@ -1194,8 +1197,17 @@ class DiscoveryService:
             store_write(self._store.add_candidate_image, image)
         return image
 
-    def select_image(self, candidate_image_id: str, *, rationale: str | None = None) -> CandidateImage:
-        """Make this instance the one that represents its work, and the only one.
+    def select_image(
+        self, candidate_image_id: str, *, rationale: str | None = None, putting_back: bool = False
+    ) -> CandidateImage:
+        """Make this instance the one that represents its work, and the only one, because a person chose it.
+
+        What a person chooses stays on offer until they choose another, turn it down
+        or say that they want a better one (`CandidateImage.selected_by_person`).
+
+        `putting_back` is for a choice taken back: the instance that was on offer before
+        it is again, as whoever chose it then had left it. It is no choice of its own, and
+        a scan only a search had chosen would otherwise pass for the person's.
 
         A rejected instance is refused: it is excluded from re-selection for this
         work, which is what "the curator turned this scan down" has to mean for
@@ -1205,7 +1217,8 @@ class DiscoveryService:
             image = self.get_candidate_image(candidate_image_id)
             if image.rejected_at is not None:
                 raise ServiceError(f"Image {candidate_image_id!r} was rejected for this work, so it cannot be selected again.")
-            return self._select(image, rationale=rationale)
+            by_person = image.selected_by_person if putting_back else True
+            return self._select(image, by_person=by_person, rationale=rationale)
 
     def record_comparison(self, candidate_image_id: str, *, shows_picture: bool) -> CandidateImage:
         """Record whether a scan on record shows the picture its work's page showed, if nothing has said so before.
@@ -1275,6 +1288,10 @@ class DiscoveryService:
         the curator never turned down must stay offerable to the re-search that
         looks for one. Turning a scan down is still the only way to suppress one.
 
+        **A scan they had chosen is no longer their choice**, since they now say that they
+        would accept none of these: it stays on offer as a search's would, and the
+        re-search may choose another over it.
+
         Allowed on any work not yet decided, pending or already wanted, whatever
         it holds; refused on an accepted or rejected work, whose verdict is final.
         Wanting a work already wanted, naming no scan, changes nothing.
@@ -1291,6 +1308,9 @@ class DiscoveryService:
                         "so it cannot be turned down for this one."
                     )
                 self._turn_down(image, work)
+            for held in self._store.list_candidate_images(work.id):
+                if held.is_selected and held.selected_by_person:
+                    store_write(self._store.update_candidate_image, replace(held, selected_by_person=False))
             wanted = replace(work, verdict=Verdict.WANTED)
             store_write(self._store.update_candidate_work, wanted)
         return wanted
@@ -1343,7 +1363,7 @@ class DiscoveryService:
         if not any(other.is_selected for other in survivors):
             replacement = selection.best(survivors, profile=self._profile, precedence=self.precedence)
             if replacement is not None:
-                self._select(replacement, rationale=None)
+                self._select(replacement, by_person=False)
 
     @staticmethod
     def _require_turnable(image: CandidateImage, work: CandidateWork) -> None:
@@ -1412,18 +1432,23 @@ class DiscoveryService:
         and being kept. Otherwise it waits in New arrivals saying why. It waits too
         where the curator has turned a scan of it down: they are choosing by eye,
         and the next scan is theirs to see.
+
+        **A scan the curator chose stays on offer**, whatever this search found, and is
+        the one a work they asked to keep is accepted on. Wanting the work since then
+        gave the choice up (`want`).
         """
         at = self._now()
         with self._store.transaction():
             work = self.get_candidate_work(candidate_work_id)
             held = self._store.list_candidate_images(work.id)
-            chosen = selection.best(held, profile=self._profile, precedence=self.precedence)
+            theirs = next((image for image in held if image.is_selected and image.selected_by_person), None)
+            chosen = theirs or selection.best(held, profile=self._profile, precedence=self.precedence)
             status = ResolutionStatus.RESOLVED if chosen is not None else ResolutionStatus.UNRESOLVED
             reason = None if chosen is not None else self._unresolved_reason(held, refusals)
             if work.verdict.is_terminal:
                 return ResolutionOutcome(work=work, resolution_status=status, selected=chosen, applied=False)
             if chosen is not None and not chosen.is_selected:
-                self._select(chosen, rationale=None)
+                self._select(chosen, by_person=False)
             settled = replace(
                 work,
                 resolution_status=status,
@@ -1435,12 +1460,9 @@ class DiscoveryService:
                 verdict=Verdict.PENDING if chosen is not None else work.verdict,
             )
             if work.keep:
-                turned_down = any(image.rejected_at is not None for image in held)
+                turned_down = theirs is None and any(image.rejected_at is not None for image in held)
                 because = NotKept.TURNED_DOWN if turned_down else self._not_kept_because(settled, chosen)
-                log.info(
-                    "a work asked to be kept was accepted" if because is None else "a work asked to be kept waits for review",
-                    extra={"event": "keep.settled", "work_title": work.proposed_title, "not_kept_because": because},
-                )
+                self._log_settled(work, because)
                 if because is None:
                     kept = self._accepted(settled, at=at).work
                     return ResolutionOutcome(work=kept, resolution_status=status, selected=chosen, applied=True)
@@ -1472,8 +1494,19 @@ class DiscoveryService:
 
     # -- internals ------------------------------------------------------------
 
+    @staticmethod
+    def _log_settled(work: CandidateWork, because: NotKept | None) -> None:
+        """What became of a work somebody pressed *Keep* on, whichever came last: the press, or the search."""
+        log.info(
+            "a work asked to be kept was accepted" if because is None else "a work asked to be kept waits for review",
+            extra={"event": "keep.settled", "work_title": work.proposed_title, "not_kept_because": because},
+        )
+
     def _not_kept_because(self, work: CandidateWork, chosen: CandidateImage | None) -> NotKept | None:
         """Why a work asked to be kept may not be accepted on this scan without its curator, or None to accept it.
+
+        **Nothing is asked of a scan the curator chose**: they looked, and what follows
+        stands in for looking.
 
         Stricter than a curator's own Accept in the three ways nobody is looking to
         judge: the match must be **confirmed**, title and artist both; the scan's
@@ -1484,14 +1517,15 @@ class DiscoveryService:
         that does not means none large enough does. A scan nobody could compare
         waits too: not knowing is not a match.
 
-        A work the catalogue already holds waits as well, whatever the scan: a
-        curator may accept a second copy knowingly, and nothing else may.
+        A work the catalogue already holds waits as well, whatever the scan and
+        whoever chose it: a curator may accept a second copy knowingly, and nothing
+        else may.
         """
         if self._already_held(work):
             return NotKept.ALREADY_HELD
         if chosen is None:
             return _NOTHING_CHOSEN.get(work.unresolved_reason, NotKept.NOT_FOUND)
-        return self._doubt_about(chosen)
+        return None if chosen.selected_by_person else self._doubt_about(chosen)
 
     def _doubt_about(self, chosen: CandidateImage) -> NotKept | None:
         """Why the scan chosen is not one to take unseen, or None where it is."""
@@ -1500,8 +1534,8 @@ class DiscoveryService:
         if chosen.estimated_width is None or chosen.estimated_height is None:
             return NotKept.SIZE_UNKNOWN
         if self._below_minimum(chosen):
-            # Reachable only on a scan the curator selected by hand, since the
-            # minimum is never waived for them: selecting it was not accepting it.
+            # Reachable only on a scan the curator selected in a release that did not
+            # record that they had (`selected_by_person`): no search waives the minimum.
             return NotKept.BELOW_MINIMUM
         if chosen.shows_picture is None:
             return NotKept.NOT_COMPARED
@@ -1692,12 +1726,20 @@ class DiscoveryService:
         store_write(self._store.update_candidate_image, compared)
         return compared
 
-    def _select(self, image: CandidateImage, *, rationale: str | None) -> CandidateImage:
-        """Make one instance the selected one, standing every other one down."""
+    def _select(self, image: CandidateImage, *, by_person: bool, rationale: str | None = None) -> CandidateImage:
+        """Make one instance the selected one, standing every other one down.
+
+        `by_person` is whose choice it is. One a person stands down for another keeps that
+        it had been theirs, for that other to be taken back (`select_image`); a search's
+        choice ends theirs.
+        """
         for other in self._store.list_candidate_images(image.candidate_work_id):
             if other.is_selected and other.id != image.id:
-                store_write(self._store.update_candidate_image, replace(other, is_selected=False))
-        chosen = replace(image, is_selected=True, selection_rationale=rationale or image.selection_rationale)
+                stood_down = replace(other, is_selected=False, selected_by_person=by_person and other.selected_by_person)
+                store_write(self._store.update_candidate_image, stood_down)
+        chosen = replace(
+            image, is_selected=True, selected_by_person=by_person, selection_rationale=rationale or image.selection_rationale
+        )
         store_write(self._store.update_candidate_image, chosen)
         return chosen
 

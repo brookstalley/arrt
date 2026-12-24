@@ -258,7 +258,9 @@ all a Keep asked.
   large enough.
 - **Where none matches, the work waits in New arrivals**, saying that the copies found may show only part of it.
 - **A person choosing among scans sees the whole pictures first**, and is told which look like a detail or something
-  else; nothing is hidden from them and nothing they choose is refused.
+  else; nothing is hidden from them and nothing they choose is refused. The scan they chose is the one a Keep takes, and
+  no later search replaces it. `[DECISION: wanting a better one gives the choice up | it says that no scan held is one
+  they would accept]`
 - A once-over of works kept before this, asking on Today and on the work's page about any that would fail, was built and
   taken out again before release: `keep` is new in this release, so no library holds a work it could have asked about.
   Works waiting in New arrivals from before are compared when Keep is pressed on them.
