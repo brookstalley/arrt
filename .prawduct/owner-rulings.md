@@ -4,6 +4,15 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-24: suites may run on cloud machines the pool rents
+
+The owner asked for `fly = true` in `.testament.toml`, so that testament may run a suite on a machine it rents at Fly or
+Azure when the queue is long, knowing that the code and test data then run on those providers' machines; and to leave
+out any suite where that is not OK, any marked exclusive, and any that needs Chrome, a Mac or host access. The message
+named no suite (it read `[suites]`), so the builder applied those tests to all six: `governance`, `curation`, `player`
+and `contract` have it; `browser` (Chrome) and `image` (the host) do not. None is left out for its data: everything they
+read is in this public repository.
+
 ## 2026-12-23: the app is for people who love art; the builder may take chances
 
 Asked by the owner to think about IA and UX and answer three questions (are the goals and user needs documented well
