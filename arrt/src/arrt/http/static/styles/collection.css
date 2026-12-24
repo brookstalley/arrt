@@ -54,6 +54,11 @@
   transition: opacity 0s 0.4s;
 }
 
+/* What is under a picture is read across the room its picture is seen across. */
+.collection .hang-byline {
+  font-size: var(--text-sm);
+}
+
 .collection-main :is(.hang ul, .work-table, .scale ul):focus {
   outline: none;
 }
@@ -367,6 +372,12 @@ dialog.narrow-sheet::backdrop {
   margin-top: var(--space-6);
 }
 
+/* Works arrive above it, and a browser holding still what it is on would keep the end of the
+ * page in the window while they did: one press would bring every work there is. */
+.collection .show-more-row {
+  overflow-anchor: none;
+}
+
 .collection .show-more-row:empty {
   display: none;
 }
@@ -519,7 +530,7 @@ dialog.narrow-sheet::backdrop {
 .scale-size {
   display: block;
   margin-top: 0.2rem;
-  font: 0.8125rem / 1.35 var(--font-ui);
+  font: var(--text-sm) / 1.35 var(--font-ui);
   color: var(--text-muted);
 }
 

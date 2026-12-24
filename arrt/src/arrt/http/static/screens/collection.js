@@ -25,10 +25,10 @@
 
 import { attempt } from "../core/acting.js";
 import { api, fetchFilterCounts, fetchWorksFrom, fetchWorksPage, worksFilterBody } from "../core/api.js";
-import { shortfallNote, statusBadge, workName } from "../core/badges.js";
+import { fitBadge, shortfallNote, statusBadge, workName } from "../core/badges.js";
 import { byColour } from "../core/colours.js";
 import { counted, number } from "../core/counting.js";
-import { hang, hangLess, hangMore } from "../core/hang.js";
+import { hang, hangLess, hangMore, hangNow } from "../core/hang.js";
 import { look } from "../core/looking.js";
 import { everythingLink, isNarrowed, moveThemeCount, narrowedBy, narrowedWords, narrowGroups, narrowingIn, narrowPanel } from "../core/narrowing.js";
 import { copiesOf } from "../core/picture.js";
@@ -40,7 +40,7 @@ import { clearSearchLink } from "../core/search.js";
 import { selectionMode } from "../core/selecting.js";
 import { state } from "../core/state.js";
 import { menuButton, toolbar } from "../core/toolbar.js";
-import { nothingBetween, stretchOf } from "../core/years.js";
+import { chronological, nothingBetween, stretchOf } from "../core/years.js";
 
 /* -- the ways of seeing them ---------------------------------------------------- */
 
@@ -268,31 +268,54 @@ function sectioned(node, { act, mark, draw, settled }) {
   };
 }
 
-function yearsView(marks) {
+/* `loose` is the works with no year, which the server puts after all the others and
+ * whose dates may still name a century. A work is hung once the server's own order has
+ * reached the stretch it is in, so no stretch is ever added to above the last. */
+function yearsView(marks, loose) {
   const node = el("div", { class: "years" });
+  const reaches = new Map();
   const view = sectioned(node, {
     ...marks,
     draw: ({ words }, wall) => el("section", { class: "stretch" }, [el("h2", { text: words }), wall]),
     // Between two that are there, never before the first or after the last: nobody is
-    // missing a collection's future.
+    // missing a collection's future. And not of years a work begun before them runs into.
     settled(sections) {
       for (const line of node.querySelectorAll(".years-nothing")) line.remove();
-      sections.forEach((section, at) => {
-        const before = at && nothingBetween(sections[at - 1].group.place, section.group.place);
-        if (before) section.node.before(el("p", { class: "years-nothing", text: before }));
-      });
+      let until = null;
+      for (const { group, wall, node: section } of sections) {
+        const missing = nothingBetween(until, group);
+        if (missing) section.before(el("p", { class: "years-nothing", text: missing }));
+        for (const item of wall.querySelectorAll("[data-artwork]")) until = Math.max(until ?? -Infinity, reaches.get(item.dataset.artwork));
+      }
     },
   });
-  const byStretch = (works) => {
-    const groups = [];
-    for (const work of works) {
-      const stretch = stretchOf(work.year);
-      if (!groups.length || groups.at(-1).words !== stretch.words) groups.push({ ...stretch, works: [] });
-      groups.at(-1).works.push(work);
-    }
-    return groups;
+  let waiting = loose;
+  return {
+    ...view,
+    add(works, { last }) {
+      if (!works.length && !last) return;
+      const year = last ? null : works.at(-1).year;
+      const reached = year === null ? Number.MAX_VALUE : stretchOf({ year }).at;
+      const groups = [];
+      const later = [];
+      for (const work of chronological([...works, ...waiting])) {
+        const stretch = stretchOf(work);
+        if (stretch.at > reached) {
+          later.push(work);
+          continue;
+        }
+        reaches.set(work.artwork_id, stretch.until);
+        if (!groups.length || groups.at(-1).words !== stretch.words) groups.push({ ...stretch, works: [] });
+        groups.at(-1).works.push(work);
+      }
+      waiting = later;
+      view.add(groups);
+    },
+    less(ids) {
+      waiting = waiting.filter((work) => !ids.includes(work.artwork_id));
+      view.less(ids);
+    },
   };
-  return { ...view, add: (works) => view.add(byStretch(works)) };
 }
 
 /* Each colour is a room, and each room's ground begins as the last one's, so the page
@@ -316,6 +339,13 @@ function artistName(work) {
   return link({ view: "artist", id: work.artist.artist_id }, { class: "link", text: work.artist.name });
 }
 
+/* What stands between a work and a wall: kept off them all, or a picture too small, or
+ * of nobody knows what size. Said in the list alone, where works are put in order. */
+function standingOf(work) {
+  const said = [statusBadge(work), fitBadge(work)].filter(Boolean);
+  return said.length ? said : ["—"];
+}
+
 function listView(selection) {
   const row = (work) =>
     el("tr", { "data-artwork": work.artwork_id }, [
@@ -324,7 +354,7 @@ function listView(selection) {
       el("td", {}, [artistName(work)]),
       el("td", { text: work.date_created || "—" }),
       el("td", { text: work.medium || "—" }),
-      el("td", {}, [statusBadge(work) || "—"]),
+      el("td", {}, standingOf(work)),
     ]);
   const body = el("tbody");
   const table = el("table", { class: "work-table" }, [
@@ -348,10 +378,22 @@ function listView(selection) {
 
 const DRAWN = {
   hung: (selection) => hungView(marker(selection)),
-  years: (selection) => yearsView(marker(selection)),
+  years: (selection, loose) => yearsView(marker(selection), loose),
   colours: (selection) => coloursView(marker(selection)),
   list: listView,
 };
+
+/* Where in the window the work being opened is, for Back (`returnTo`). */
+function rememberOpening(node) {
+  node.addEventListener(
+    "click",
+    (event) => {
+      const link = event.target.closest("[data-artwork] a[href]");
+      if (link) remember({ above: link.getBoundingClientRect().top });
+    },
+    { capture: true },
+  );
+}
 
 /* While selecting, a press on a picture ticks it, since the picture is what is being
  * chosen. A link reached and pressed from the keyboard still opens the work, which is
@@ -372,19 +414,11 @@ function pressTicks(node, selection) {
 
 /* -- reading them --------------------------------------------------------------------------- */
 
-/* How many works to ask for at once where every one is wanted. The server refuses more
- * than its own cap, which is its to lower, so a refusal is asked again without this. */
+/* How many works to ask for at once where a great many are wanted. The server refuses
+ * more than its own cap, which is its to lower, so a refusal is asked again without. */
 const MANY_AT_ONCE = 100;
 
-/* Every work a narrowing matches, in the shape of one page. */
-async function gather(narrowing, sort) {
-  const { query, chosen } = narrowing;
-  const read = async (options) => {
-    const first = await fetchWorksPage(query, chosen, sort, options);
-    if (!first.truncated || !first.works.length) return first;
-    const rest = await fetchWorksFrom(query, chosen, sort, options, first.works.length, first.total, first.limit);
-    return { ...first, works: [...first.works, ...rest.works] };
-  };
+async function inBulk(narrowing, read) {
   try {
     return await read({ ...narrowing, limit: MANY_AT_ONCE });
   } catch (failure) {
@@ -392,6 +426,33 @@ async function gather(narrowing, sort) {
     return read(narrowing);
   }
 }
+
+/* Every work a narrowing matches, in the shape of one page. */
+const gather = (narrowing, sort) =>
+  inBulk(narrowing, async (options) => {
+    const { query, chosen } = narrowing;
+    const first = await fetchWorksPage(query, chosen, sort, options);
+    if (!first.truncated || !first.works.length) return first;
+    const rest = await fetchWorksFrom(query, chosen, sort, options, first.works.length, first.total, first.limit);
+    return { ...first, works: [...first.works, ...rest.works] };
+  });
+
+/* The works with no year that come after `page`: the last of all by year, so read from
+ * the end back until one that has a year. */
+const yearless = (narrowing, page) =>
+  inBulk(narrowing, async (options) => {
+    const found = [];
+    let end = page.total;
+    while (end > page.works.length) {
+      const from = Math.max(page.works.length, end - (options.limit || page.limit));
+      const body = await fetchWorksPage(narrowing.query, narrowing.chosen, "year", options, from);
+      const none = body.works.slice(0, end - from).filter((work) => work.year === null);
+      found.unshift(...none);
+      if (none.length < end - from) break;
+      end = from;
+    }
+    return found;
+  });
 
 /* How many works were on the page when this entry in the history was left, for Back.
  * On the entry itself, beside the scroll and the link the router keeps there. */
@@ -455,6 +516,7 @@ async function draw(generation, standing) {
     page.works.push(...rest.works);
     ended = rest.exhausted;
   }
+  const loose = view.key === "years" && !ended ? await yearless(narrowing, page) : [];
   if (generation !== state.nav) return;
 
   const theme = page.themes.find((option) => option.selected) || null;
@@ -507,7 +569,7 @@ async function draw(generation, standing) {
 
   /* -- selecting ------------------------------------------------------------------------- */
 
-  const shownWorks = new Map(works.map((work) => [work.artwork_id, work]));
+  const shownWorks = new Map([...works, ...loose].map((work) => [work.artwork_id, work]));
   const selection = !view.selects
     ? null
     : selectionMode({
@@ -542,14 +604,15 @@ async function draw(generation, standing) {
   // -- the works ----------------------------------------------------------------------------
 
   const wall = view.key === "scale" ? wallAtScale(works, { onAlong: (along) => generation === state.nav && remember({ along }) }) : null;
-  const drawn = wall || DRAWN[view.key](selection);
+  const drawn = wall || DRAWN[view.key](selection, loose);
   // By colour has them all and draws them as they are reached; the rest draw what came.
   const inOrder = view.key === "colours" ? byColour(works).flatMap((group) => group.works) : works;
   const AT_ONCE = 60;
   let up = 0;
   if (view.key === "colours") up = Math.max(AT_ONCE, entry().loaded || 0);
-  if (!wall) drawn.add(up ? inOrder.slice(0, up) : inOrder);
+  if (!wall) drawn.add(up ? inOrder.slice(0, up) : inOrder, { last: ended });
   if (selection) pressTicks(drawn.node, selection);
+  if (!wall) rememberOpening(drawn.node);
 
   /* -- the rest of them -------------------------------------------------------------------- */
 
@@ -580,12 +643,13 @@ async function draw(generation, standing) {
     const body = await fetchWorksPage(query, chosen, sort, narrowing, taken - gone);
     if (generation !== state.nav) return;
     taken += body.works.length;
-    ended = !body.truncated || !body.works.length;
+    // By year has had the ones with no year since the start, and they are all that is left.
+    ended = !body.truncated || !body.works.length || taken >= page.total - loose.length;
     // The server's order can shift under a page's edge when a work joins or leaves it.
     const fresh = body.works.filter((work) => !shownWorks.has(work.artwork_id));
     for (const work of fresh) shownWorks.set(work.artwork_id, work);
     works.push(...fresh);
-    drawn.add(fresh);
+    drawn.add(fresh, { last: ended });
   }
 
   /* One at a time: *Show more* pressed while the scroll has asked waits for that. */
@@ -663,7 +727,7 @@ async function draw(generation, standing) {
     attempt(walk, "open your works one after another", async () => {
       const every = wall ? wall.works : ended ? inOrder : (await gather(narrowing, sort)).works;
       if (generation !== state.nav) return;
-      look(every.filter(copiesOf), 0, { title: narrowed ? narrowedWords(narrowing, theme) : "Your works", trigger: walk });
+      look((view.key === "years" ? chronological(every) : every).filter(copiesOf), 0, { title: narrowed ? narrowedWords(narrowing, theme) : "Your works", trigger: walk });
     }),
   );
 
@@ -678,6 +742,8 @@ async function draw(generation, standing) {
   settleMore();
   show(controls, on, drawn.node, more);
   if (wall) wall.hang(entry().along || 0);
+  else for (const one of main.querySelectorAll(".hang")) hangNow(one);
+  if (!standing) returnTo(drawn.node);
   if (selection && forWall.wall) selection.start();
   if (standing) {
     say(facts);
@@ -702,6 +768,36 @@ async function draw(generation, standing) {
     // A region has to be on the page before its words are for them to be read out.
     setTimeout(() => (said.textContent = words), 100);
   }
+}
+
+/* Back to the work that was opened, where it was in the window. The router scrolls to
+ * where the page was, which is close: a page of hundreds is only as tall as the browser
+ * guesses until the works near the window have been drawn, and drawing them moves it. So
+ * it is held there until it has stopped moving, or the reader has moved. */
+const STILL_FOR = 6;
+const AT_MOST = 90;
+
+function returnTo(node) {
+  const { opened, above } = entry();
+  if (!opened || above === undefined) return;
+  const moved = new AbortController();
+  for (const kind of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+    window.addEventListener(kind, () => moved.abort(), { capture: true, passive: true, signal: moved.signal });
+  }
+  let still = 0;
+  let frames = 0;
+  const hold = () => {
+    const link = document.activeElement;
+    if (moved.signal.aborted || !node.contains(link)) return moved.abort();
+    const off = link.getBoundingClientRect().top - above;
+    still = Math.abs(off) < 1 ? still + 1 : 0;
+    if (!still) window.scrollBy(0, off);
+    frames += 1;
+    if (still >= STILL_FOR || frames >= AT_MOST) return moved.abort();
+    requestAnimationFrame(hold);
+  };
+  // Once the router has done its part.
+  setTimeout(hold);
 }
 
 /* A choice made part-way down is answered from the top of what it chose. */
