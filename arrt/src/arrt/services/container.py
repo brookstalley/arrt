@@ -711,6 +711,10 @@ class Services:
             # write that fails there removes those and rolls the act back, so
             # no wall's feed has changed and the next reconcile (the scheduler's, within half an hour) tries again.
             log.exception("Could not reconcile the walls' manifests against the Library at startup; serving anyway.")
+        # Last, because it starts work behind this call: the searches the last
+        # process died in have ended and the picture store is clean, and a work
+        # asked to be kept is searched for again.
+        self.runner.resume_kept()
 
 
 def _default_acquisition(art_root: Path) -> AcquisitionSettings:

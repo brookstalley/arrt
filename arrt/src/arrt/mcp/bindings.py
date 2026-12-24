@@ -866,7 +866,12 @@ def _start_get(services: Services, arguments: Mapping[str, Any]) -> dict[str, An
     # Library starts the Get.
     theme_id = arguments.get("theme_id")
     destination = None if theme_id is None else services.display.get_listed_theme(theme_id).id
-    outcome = services.get.start(arguments["qids"], initiated_by=InitiatedBy.MCP_CLIENT, destination_theme_id=destination)
+    outcome = services.get.start(
+        arguments["qids"],
+        initiated_by=InitiatedBy.MCP_CLIENT,
+        destination_theme_id=destination,
+        keep=arguments.get("keep", False),
+    )
     skipped = [{"qid": entry.qid, "reason": str(entry.reason)} for entry in outcome.skipped]
     if outcome.run is None:
         return ok(
@@ -2985,6 +2990,11 @@ def _work_summary(work: CandidateWork) -> dict[str, Any]:
         # is a title the model may have invented, which an agent weighs before
         # accepting as a curator does before the card's Accept.
         "confirmation": str(work.confirmation),
+        # Whether it was asked to be kept as it was chosen, and what stopped the
+        # search accepting it: the two together are what an agent that asked for
+        # it has to follow up.
+        "keep": work.keep,
+        "not_kept_because": None if work.not_kept_because is None else str(work.not_kept_because),
     }
 
 

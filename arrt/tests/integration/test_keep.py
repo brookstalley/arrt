@@ -1,0 +1,362 @@
+"""Keeping a work as it is chosen: `POST /api/gets` with `keep`, and `art_discovery` get's twin of it.
+
+A curator who sees a picture and says "I want that one" is done: a Get that asks
+to keep accepts what it finds with no second act. What these tests hold is the
+two halves of that promise. What Arrt is sure of arrives exactly as an Accept
+would have brought it: the same work, history, theme and taste. What it is not
+sure of waits in To review, with a reason a client can word, and nothing is ever
+kept twice.
+
+Driven through the surfaces, because the claim is about what one press does: a
+service-level test would pass with the binding dropping `keep` on the floor.
+"""
+
+import contextlib
+import json
+import threading
+
+import httpx
+import pytest
+from fakes import FakeFinder, FakeRegistry, a_roster, an_image
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+from arrt.library.registry import CommonsFile, ItemId, RegistryCreator, RegistryText, RegistryWork
+from arrt.persistence.discovery_records import InitiatedBy, NotKept, RunKind, RunStatus, Verdict
+from arrt.persistence.records import EventKind
+from arrt.services.container import Services
+
+DALI = RegistryCreator(qid=ItemId("Q5577"), name=RegistryText("Salvador Dalí"))
+ELEPHANTS = ItemId("Q1003")
+SWANS = ItemId("Q1004")
+SLEEP = ItemId("Q1005")
+NOWHERE = ItemId("Q1006")
+
+
+def a_registry_work(qid: str, title: str) -> RegistryWork:
+    return RegistryWork(
+        qid=ItemId(qid),
+        title=RegistryText(title),
+        sitelinks=10,
+        image=CommonsFile(f"https://commons.wikimedia.org/wiki/Special:FilePath/{qid}.jpg"),
+        creators=(DALI,),
+    )
+
+
+@pytest.fixture
+def registry() -> FakeRegistry:
+    return FakeRegistry(
+        works={
+            ELEPHANTS: a_registry_work(ELEPHANTS, "The Elephants"),
+            SWANS: a_registry_work(SWANS, "Swans Reflecting Elephants"),
+            SLEEP: a_registry_work(SLEEP, "Sleep"),
+            NOWHERE: a_registry_work(NOWHERE, "A Painting Nobody Has"),
+        }
+    )
+
+
+@pytest.fixture
+def museum() -> FakeFinder:
+    """Holds *The Elephants* surely, *Swans* under nobody's name, and *Sleep* small."""
+    return FakeFinder(
+        holdings={
+            "The Elephants": (an_image("The Elephants"),),
+            "Swans Reflecting Elephants": (an_image("Swans Reflecting Elephants", artist=None),),
+            "Sleep": (an_image("Sleep", width=300, height=240),),
+        }
+    )
+
+
+@pytest.fixture
+def bind(store, discovery_store, wall_settings, thumbnail_settings, settings, engine, registry, museum, shared_clock, shared_ids):
+    """Build the server over this test's catalogue, again if asked: a second is the process after a restart."""
+
+    def _bind() -> Services:
+        bound = Services.bind(
+            catalogue=store,
+            discovery=discovery_store,
+            display_settings=wall_settings,
+            thumbnails=thumbnail_settings,
+            quality_profile=settings.quality_profile,
+            engine=engine,
+            discovery_settings=settings.discovery_settings,
+            sources=a_roster(museum),
+            registry=registry,
+            now=shared_clock,
+            mint_id=shared_ids,
+        )
+        # Phase 2 on the request's own thread, so a Get has settled by the time
+        # the response arrives and each test reads as the curator's one press.
+        bound.runner._spawn = lambda work: work()
+        return bound
+
+    return _bind
+
+
+@pytest.fixture
+def services(bind) -> Services:
+    return bind()
+
+
+@pytest.fixture
+def http(server_url):
+    with httpx.Client(base_url=server_url, timeout=30.0) as client:
+        yield client
+
+
+def press(http, *qids: str, keep: bool = True, theme_id: str | None = None) -> dict:
+    return http.post("/api/gets", json={"qids": list(qids), "keep": keep, "theme_id": theme_id}).raise_for_status().json()
+
+
+def works_of(http, run: dict) -> dict[str, dict]:
+    page = http.get(f"/api/runs/{run['run_id']}/candidates").raise_for_status().json()
+    return {card["work"]["wikidata_qid"]: card["work"] for card in page["works"]}
+
+
+def holding(services: Services, qid: str) -> list[str]:
+    """Every work in circulation carrying this item."""
+    return [
+        entry.artwork.id for entry in services.catalogue.list_artworks(limit=100).entries if entry.artwork.wikidata_qid == qid
+    ]
+
+
+class TestAConfirmedFindIsKept:
+    def test_one_press_ends_with_the_work_accepted_in_the_theme_its_get_named(self, http, services):
+        display = services.display
+        display.make_default(display.add_theme(name="All works").id)
+        winter = display.add_theme(name="Winter")
+
+        body = press(http, ELEPHANTS, theme_id=winter.id)
+
+        work = works_of(http, body["run"])[ELEPHANTS]
+        assert (work["verdict"], work["keep"], work["not_kept_because"]) == ("accepted", True, None)
+        assert holding(services, ELEPHANTS) == [work["artwork_id"]]
+        assert list(display.theme_work_ids(winter.id)) == [work["artwork_id"]]
+
+    def test_it_leaves_what_an_accept_leaves(self, http, services):
+        """The history line, the source to acquire from and the announcement: one acceptance, not a second kind."""
+        body = press(http, ELEPHANTS)
+
+        artwork_id = works_of(http, body["run"])[ELEPHANTS]["artwork_id"]
+        (event,) = [e for e in services.catalogue.list_events(kinds=[EventKind.ACCEPTED]).events if e.work_id == artwork_id]
+        assert (event.run_id, event.detail["kept"]) == (body["run"]["run_id"], True)
+        (source,) = services.catalogue.list_sources(artwork_id)
+        assert source.is_primary
+
+    def test_a_get_that_does_not_ask_to_keep_waits_for_its_verdict(self, http, services):
+        body = press(http, ELEPHANTS, keep=False)
+
+        work = works_of(http, body["run"])[ELEPHANTS]
+        assert (work["verdict"], work["keep"], work["not_kept_because"]) == ("pending", False, None)
+        assert holding(services, ELEPHANTS) == []
+
+
+class TestWhatItIsNotSureOfWaitsWithAReason:
+    @pytest.mark.parametrize(
+        ("qid", "because"),
+        [
+            pytest.param(SWANS, "doubtful_match", id="the record names no artist"),
+            pytest.param(SLEEP, "below_minimum", id="the only scan is small"),
+            pytest.param(NOWHERE, "not_found", id="nobody holds it"),
+        ],
+    )
+    def test_it_is_left_in_to_review(self, http, services, qid, because):
+        body = press(http, qid)
+
+        work = works_of(http, body["run"])[qid]
+        assert (work["verdict"], work["not_kept_because"]) == ("pending", because)
+        assert holding(services, qid) == []
+        waiting = http.get("/api/runs", params={"awaiting": True}).json()
+        assert waiting["awaiting"] == {body["run"]["run_id"]: 1}, "a work promised and not kept is one to tell of"
+
+    def test_a_museum_that_cannot_be_reached_is_said_and_asked_again_at_the_next_start(self, http, services, bind, museum):
+        museum.unreachable = True
+        body = press(http, ELEPHANTS)
+        assert works_of(http, body["run"])[ELEPHANTS]["not_kept_because"] == "not_asked"
+
+        museum.unreachable = False
+        bind().reconcile()
+
+        assert works_of(http, body["run"])[ELEPHANTS]["verdict"] == "accepted"
+
+    def test_a_scan_the_curator_turned_down_makes_the_next_one_theirs_to_see(self, http, services, museum):
+        body = press(http, SWANS)
+        work_id = works_of(http, body["run"])[SWANS]["work_id"]
+        (image,) = services.discovery.list_candidate_images(work_id)
+        services.discovery.reject_image(image.id)
+        museum.holdings["Swans Reflecting Elephants"] = (an_image("Swans Reflecting Elephants", width=6000, height=5000),)
+
+        services.runner.resolve_images(candidate_work_ids=[work_id], initiated_by=InitiatedBy.WEB_UI)
+
+        work = works_of(http, body["run"])[SWANS]
+        assert (work["verdict"], work["not_kept_because"]) == ("pending", "turned_down")
+
+    def test_a_curator_accepting_it_by_hand_leaves_no_reason_behind(self, http, services):
+        body = press(http, SWANS)
+        work_id = works_of(http, body["run"])[SWANS]["work_id"]
+
+        http.post(f"/api/candidates/{work_id}/verdict", json={"verdict": "accepted"}).raise_for_status()
+
+        work = works_of(http, body["run"])[SWANS]
+        assert (work["verdict"], work["not_kept_because"]) == ("accepted", None)
+
+
+class TestPressedAgain:
+    def test_a_held_work_is_skipped(self, http, services):
+        press(http, ELEPHANTS)
+
+        assert press(http, ELEPHANTS) == {"run": None, "skipped": [{"qid": ELEPHANTS, "reason": "held"}]}
+        assert len(holding(services, ELEPHANTS)) == 1
+
+    def test_a_work_on_its_way_is_kept_when_it_is_found(self, http, services):
+        """Pressed first without `keep` and then with it, while the search is still running."""
+        searches = []
+        services.runner._spawn = searches.append
+        first = press(http, ELEPHANTS, SWANS, keep=False)
+
+        again = press(http, ELEPHANTS)
+        for search in searches:
+            search()
+
+        assert again == {"run": None, "skipped": [{"qid": ELEPHANTS, "reason": "being_got"}]}
+        works = works_of(http, first["run"])
+        assert {qid: (work["verdict"], work["keep"]) for qid, work in works.items()} == {
+            ELEPHANTS: ("accepted", True),
+            SWANS: ("pending", False),
+        }, "only the work the press was on"
+        assert len(holding(services, ELEPHANTS)) == 1
+
+    def test_a_work_waiting_on_a_sure_scan_is_accepted_there(self, http, services):
+        first = press(http, ELEPHANTS, keep=False)
+
+        assert press(http, ELEPHANTS) == {"run": None, "skipped": [{"qid": ELEPHANTS, "reason": "kept"}]}
+        assert works_of(http, first["run"])[ELEPHANTS]["verdict"] == "accepted"
+        assert len(holding(services, ELEPHANTS)) == 1
+
+    def test_a_work_waiting_on_a_doubtful_scan_goes_on_waiting(self, http, services):
+        first = press(http, SWANS, keep=False)
+
+        assert press(http, SWANS) == {"run": None, "skipped": [{"qid": SWANS, "reason": "in_review"}]}
+        work = works_of(http, first["run"])[SWANS]
+        assert (work["verdict"], work["not_kept_because"]) == ("pending", "doubtful_match")
+
+    def test_a_work_waiting_by_name_only_is_left_for_the_curator(self, http, services, propose, add_image):
+        """Its title and artist read the same, which is not the curator choosing it: *Untitled* reads the same as *Untitled*."""
+        named = propose("The Elephants", proposed_artist="Salvador Dalí")
+        add_image(named, confidence=0.95, estimated_width=6000, estimated_height=5000)
+        services.discovery.record_resolution(named.id)
+
+        assert press(http, ELEPHANTS)["skipped"] == [{"qid": ELEPHANTS, "reason": "in_review"}]
+        assert services.discovery.get_candidate_work(named.id).verdict is Verdict.PENDING
+
+    def test_a_work_the_library_came_to_hold_meanwhile_is_not_held_twice(self, http, services):
+        searches = []
+        services.runner._spawn = searches.append
+        body = press(http, ELEPHANTS)
+        services.catalogue.add_artwork(title="The Elephants", wikidata_qid=ELEPHANTS)
+
+        for search in searches:
+            search()
+
+        assert works_of(http, body["run"])[ELEPHANTS]["not_kept_because"] == "already_held"
+        assert len(holding(services, ELEPHANTS)) == 1
+
+
+class TestARestartInBetween:
+    @pytest.fixture
+    def pressed(self, services) -> str:
+        """A press whose process died before its search began."""
+        services.runner._spawn = lambda _work: None
+        return services.get.start([ELEPHANTS, SWANS], initiated_by=InitiatedBy.WEB_UI, keep=True).run.id
+
+    def test_the_next_start_finishes_what_was_asked(self, services, bind, pressed):
+        after = bind()
+
+        after.reconcile()
+
+        assert after.discovery.get_run(pressed).status is RunStatus.INTERRUPTED
+        works = {work.wikidata_qid: work for work in after.discovery.list_candidate_works(pressed)}
+        assert works[ELEPHANTS].verdict is Verdict.ACCEPTED
+        assert works[SWANS].not_kept_because is NotKept.DOUBTFUL_MATCH
+        (again,) = after.discovery.list_runs(kind=RunKind.RESOLVE)
+        assert (again.parent_run_id, again.status) == (pressed, RunStatus.COMPLETED)
+
+    def test_a_press_during_that_second_search_starts_no_third(self, services, bind, pressed):
+        after = bind()
+        after.runner._spawn = lambda _work: None
+        after.reconcile()
+
+        outcome = after.get.start([ELEPHANTS], initiated_by=InitiatedBy.WEB_UI, keep=True)
+
+        assert (outcome.run, [str(skipped.reason) for skipped in outcome.skipped]) == (None, ["being_got"])
+
+    def test_what_was_not_asked_to_be_kept_is_not_searched_again(self, services, bind, museum):
+        services.runner._spawn = lambda _work: None
+        services.get.start([ELEPHANTS], initiated_by=InitiatedBy.WEB_UI)
+
+        bind().reconcile()
+
+        assert museum.asked == []
+
+    def test_a_get_the_curator_cancelled_is_not_searched_again(self, services, bind, museum, pressed):
+        services.runner.cancel(pressed)
+
+        bind().reconcile()
+
+        assert museum.asked == []
+
+
+def test_taste_counts_a_kept_work_as_one_the_curator_accepted_and_says_how(services, registry, museum):
+    """Five paintings chosen by name are five the curator wants; the account of it does not say they reviewed them."""
+    titles = {ItemId(f"Q20{n}"): f"Study {n}" for n in range(5)}
+    registry.works.update({qid: a_registry_work(qid, title) for qid, title in titles.items()})
+    museum.holdings.update({title: (an_image(title),) for title in titles.values()})
+
+    services.get.start(list(titles), initiated_by=InitiatedBy.WEB_UI, keep=True)
+
+    (judgment,) = services.taste.list_affinities()
+    assert (judgment.value, str(judgment.sentiment)) == ("Salvador Dalí", "likes")
+    assert judgment.rationale == "Accepted 5 of the 5 works by Salvador Dalí decided in review or chosen to keep."
+
+
+async def test_an_agent_keeps_a_work_as_it_gets_it(server_url, services):
+    async with streamable_http_client(f"{server_url}/mcp") as (read, write, _), ClientSession(read, write) as session:
+        await session.initialize()
+        started = await session.call_tool("art_discovery", {"action": "get", "qids": [ELEPHANTS, SWANS], "keep": True})
+        run_id = json.loads(started.content[0].text)["run_id"]
+        status = await session.call_tool("art_discovery", {"action": "status", "run_id": run_id})
+
+    rows = json.loads(status.content[0].text)["works"]["each"]
+    assert {row["wikidata_qid"]: (row["verdict"], row["not_kept_because"]) for row in rows} == {
+        ELEPHANTS: ("accepted", None),
+        SWANS: ("pending", "doubtful_match"),
+    }
+
+
+def test_two_presses_at_once_look_for_the_work_once(services, registry):
+    """The second press waits for the first to have started its Get, so it finds the item being got."""
+    asked = registry.work
+    both = threading.Barrier(2)
+
+    def slow(qid):
+        # Lets the two presses meet here if nothing keeps them apart; alone, the first gives up waiting.
+        with contextlib.suppress(threading.BrokenBarrierError):
+            both.wait(timeout=0.5)
+        return asked(qid)
+
+    registry.work = slow
+    services.runner._spawn = lambda _work: None
+    outcomes = []
+    presses = [
+        threading.Thread(
+            target=lambda: outcomes.append(services.get.start([ELEPHANTS], initiated_by=InitiatedBy.WEB_UI, keep=True))
+        )
+        for _ in range(2)
+    ]
+    for thread in presses:
+        thread.start()
+    for thread in presses:
+        thread.join()
+
+    assert len(services.discovery.list_runs(kind=RunKind.GET)) == 1
+    assert sorted(len(outcome.skipped) for outcome in outcomes) == [0, 1]

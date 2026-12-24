@@ -8,6 +8,10 @@ mat all write to. The catalogue and discovery are reached the same way — a sur
 calls one method here, and formats the result — so the rules live in exactly one
 place regardless of which concern they belong to.
 
+**A work is accepted one way** (`_accepted`), whether a curator accepts it in
+review or asked to keep it as they chose it. The second is accepted by the search
+that finds it, and only where there is nothing left to judge (`_not_kept_because`).
+
 **This is where the pipeline's rules are enforced, at write time.** Two state
 machines are closed here rather than described: a run cannot leave a terminal
 state, a resolve run cannot reach the phase-1 states it skipped, and the verdict
@@ -33,8 +37,10 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
+from typing import Final
 
 from arrt.library.discovery.dedup import clean_name, work_dedup_key
+from arrt.library.discovery.phase_two import CONFIDENT
 from arrt.library.services import attribution, selection
 from arrt.library.services.catalogue import CatalogueService, machine_now, new_id
 from arrt.library.services.quality import Fit, QualityProfile
@@ -46,6 +52,7 @@ from arrt.persistence.discovery_records import (
     CandidateWork,
     DiscoveryRun,
     InitiatedBy,
+    NotKept,
     ResolutionStatus,
     ResolveRunWork,
     RunKind,
@@ -60,6 +67,15 @@ from arrt.services.fields import relative_path, require_member, require_text
 from arrt.services.store import store_write
 
 log = logging.getLogger(__name__)
+
+#: What a work asked to be kept is left waiting for when no scan of it was
+#: chosen, by which kind of nothing the search came back with. A result refused
+#: because its record names another work is this work not being found.
+_NOTHING_CHOSEN: Final[Mapping[UnresolvedReason | None, NotKept]] = {
+    UnresolvedReason.BELOW_FLOOR: NotKept.BELOW_MINIMUM,
+    UnresolvedReason.SIZE_UNKNOWN: NotKept.SIZE_UNKNOWN,
+    UnresolvedReason.ALL_REJECTED: NotKept.TURNED_DOWN,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -446,6 +462,7 @@ class DiscoveryService:
         works: Sequence[ChosenWork],
         initiated_by: InitiatedBy,
         destination_theme_id: str | None = None,
+        keep: bool = False,
     ) -> DiscoveryRun:
         """Begin a Get: phase 2 over works the curator chose from the registry.
 
@@ -465,6 +482,10 @@ class DiscoveryService:
         opaque reference and does not check it. The binding asked Programming
         whether the theme exists before calling this, and `destinations` is how
         Programming learns it back.
+
+        **`keep` is the curator saying "I want this one" as they choose it**, and
+        is recorded on each work: `record_resolution` then accepts what it is sure
+        of, and says why it left the rest for review.
         """
         if not works:
             raise ServiceError("A Get needs at least one work.")
@@ -494,6 +515,7 @@ class DiscoveryService:
                         work_dedup_key=work_dedup_key(title=title, artist=work.artist),
                         provenance=WorkProvenance.CHOSEN,
                         wikidata_qid=work.qid,
+                        keep=keep,
                     ),
                 )
             self._record_started(run, works=len(chosen))
@@ -530,13 +552,39 @@ class DiscoveryService:
 
     def items_being_got(self) -> frozenset[str]:
         """The Wikidata items a Get still under way is looking for."""
-        return frozenset(
-            work.wikidata_qid
-            for run in self._store.list_runs(kind=RunKind.GET)
+        return frozenset(self.works_being_got())
+
+    def works_being_got(self) -> Mapping[str, str]:
+        """The proposed work each search still under way is looking for an item as, by that item.
+
+        A re-search counts as a Get does: a work whose first search a restart cut
+        short is looked for again by one, and choosing it meanwhile must not start
+        a second.
+        """
+        return {
+            work.wikidata_qid: work.id
+            for kind in (RunKind.GET, RunKind.RESOLVE)
+            for run in self._store.list_runs(kind=kind)
             if not run.status.is_terminal
-            for work in self._store.list_candidate_works(run.id)
+            for work in self._works_of(run)
             if work.wikidata_qid is not None
-        )
+        }
+
+    def kept_works_unsettled(self) -> Mapping[str, Sequence[str]]:
+        """The works asked to be kept whose search ended without an answer, by the Get that asked for them.
+
+        A process that died, or a museum that could not be reached, ends a run
+        with its works as they were, and a work asked to be kept is still owed
+        its search. **Not one whose Get, or whose last re-search, the curator
+        cancelled**: that is them taking it back.
+        """
+        owed: dict[str, list[str]] = {}
+        for work in self._store.list_kept_works_pending():
+            searches = [self.get_run(work.discovery_run_id)]
+            searches.extend(self.get_run(coverage.resolve_run_id) for coverage in self._store.list_coverage_by_work(work.id))
+            if all(run.status.is_terminal and run.status is not RunStatus.CANCELLED for run in searches):
+                owed.setdefault(work.discovery_run_id, []).append(work.id)
+        return owed
 
     def covered_works(self, resolve_run_id: str) -> Sequence[CandidateWork]:
         """Which works a resolve run is re-searching — its scope, not its provenance."""
@@ -927,18 +975,7 @@ class DiscoveryService:
             if work.verdict.is_terminal:
                 raise ServiceError(f"Candidate work {candidate_work_id!r} was already {work.verdict}, and that is final.")
             if target is Verdict.ACCEPTED:
-                outcome = self._accept(work, at=at)
-                self._catalogue.record_event(
-                    EventKind.ACCEPTED,
-                    work_id=outcome.work.artwork_id,
-                    run_id=work.discovery_run_id,
-                    detail={"title": work.proposed_title, "candidate_work_id": work.id},
-                    at=at,
-                )
-                # In the verdict's transaction, so a verdict and the taste it
-                # implies commit together or not at all.
-                observe_artist(self._store, work.proposed_artist, at=at, mint_id=self._mint_id)
-                return outcome
+                return self._accepted(work, at=at)
             rejected = replace(work, verdict=target, rejected_reason=reason, decided_at=at)
             store_write(self._store.update_candidate_work, rejected)
             # A turned-down candidate never became a work, so the event names it
@@ -951,6 +988,46 @@ class DiscoveryService:
             )
             observe_artist(self._store, work.proposed_artist, at=at, mint_id=self._mint_id)
         return VerdictOutcome(work=rejected)
+
+    def keep(self, candidate_work_id: str) -> CandidateWork:
+        """Record that the curator wants this work on sight, and accept it now if a search has already settled it.
+
+        Pressing *keep* on a work a Get is still looking for, or one waiting in To
+        review, is one more thing said about that work rather than a second work:
+        the first is accepted when its search settles, and the second at once
+        where the scan on offer is one a search would have kept. **A scan turned
+        down earlier does not hold it back here**, as it does in
+        `record_resolution`: the curator is asking now, with the scan on offer in
+        front of them. A decided work is returned as it stands.
+        """
+        at = self._now()
+        with self._store.transaction():
+            work = self.get_candidate_work(candidate_work_id)
+            if work.verdict.is_terminal:
+                return work
+            asked = replace(work, keep=True)
+            if work.resolution_status is not ResolutionStatus.PENDING:
+                held = self._store.list_candidate_images(work.id)
+                on_offer = next((image for image in held if image.is_selected and image.rejected_at is None), None)
+                because = self._not_kept_because(asked, on_offer)
+                if because is None:
+                    return self._accepted(asked, at=at).work
+                asked = replace(asked, not_kept_because=because)
+            store_write(self._store.update_candidate_work, asked)
+        return asked
+
+    def keep_not_asked(self, candidate_work_id: str) -> None:
+        """Record that no source could be asked about a work the curator asked to keep.
+
+        Nothing else is written, and nothing at all for any other work: being
+        unable to ask says nothing about a work, so it stays unsettled and is
+        asked again. A work that was promised is the exception, because its
+        curator was told it would be there.
+        """
+        with self._store.transaction():
+            work = self.get_candidate_work(candidate_work_id)
+            if work.keep and not work.verdict.is_terminal and work.resolution_status is ResolutionStatus.PENDING:
+                store_write(self._store.update_candidate_work, replace(work, not_kept_because=NotKept.NOT_ASKED))
 
     # -- reads and writes: image instances ------------------------------------
 
@@ -1270,7 +1347,15 @@ class DiscoveryService:
         A terminal verdict is never overwritten. The curator may have accepted or
         rejected the work while the attempt was running, and only their verdict
         is authoritative; the result is then reported and not applied.
+
+        **A work the curator asked to keep is accepted here, in the same
+        transaction**, when the scan chosen is one to be sure of
+        (`_not_kept_because`), so no crash can fall between a work being found
+        and being kept. Otherwise it waits in To review saying why. It waits too
+        where the curator has turned a scan of it down: they are choosing by eye,
+        and the next scan is theirs to see.
         """
+        at = self._now()
         with self._store.transaction():
             work = self.get_candidate_work(candidate_work_id)
             held = self._store.list_candidate_images(work.id)
@@ -1291,6 +1376,17 @@ class DiscoveryService:
                 # silent no-op.
                 verdict=Verdict.PENDING if chosen is not None else work.verdict,
             )
+            if work.keep:
+                turned_down = any(image.rejected_at is not None for image in held)
+                because = NotKept.TURNED_DOWN if turned_down else self._not_kept_because(settled, chosen)
+                log.info(
+                    "a work asked to be kept was accepted" if because is None else "a work asked to be kept waits for review",
+                    extra={"event": "keep.settled", "work_title": work.proposed_title, "not_kept_because": because},
+                )
+                if because is None:
+                    kept = self._accepted(settled, at=at).work
+                    return ResolutionOutcome(work=kept, resolution_status=status, selected=chosen, applied=True)
+                settled = replace(settled, not_kept_because=because)
             store_write(self._store.update_candidate_work, settled)
         return ResolutionOutcome(work=settled, resolution_status=status, selected=chosen, applied=True)
 
@@ -1317,6 +1413,67 @@ class DiscoveryService:
         return max(refusals, key=lambda reason: reason.depth, default=UnresolvedReason.NOT_HELD)
 
     # -- internals ------------------------------------------------------------
+
+    def _not_kept_because(self, work: CandidateWork, chosen: CandidateImage | None) -> NotKept | None:
+        """Why a work asked to be kept may not be accepted on this scan without its curator, or None to accept it.
+
+        Stricter than a curator's own Accept in the two ways nobody is looking to
+        judge: the match must be **confirmed**, title and artist both, and the
+        scan's size known and at the minimum. `chosen` is the best the minimum
+        allows, and confidence leads that ranking, so a doubtful one means no
+        confirmed scan was large enough either.
+
+        A work the catalogue already holds waits as well, whatever the scan: a
+        curator may accept a second copy knowingly, and nothing else may.
+        """
+        if self._already_held(work):
+            return NotKept.ALREADY_HELD
+        if chosen is None:
+            return _NOTHING_CHOSEN.get(work.unresolved_reason, NotKept.NOT_FOUND)
+        if chosen.confidence < CONFIDENT:
+            return NotKept.DOUBTFUL_MATCH
+        if chosen.estimated_width is None or chosen.estimated_height is None:
+            return NotKept.SIZE_UNKNOWN
+        if self._below_minimum(chosen):
+            # Reachable only on a scan the curator selected by hand, since the
+            # minimum is never waived for them: selecting it was not accepting it.
+            return NotKept.BELOW_MINIMUM
+        return None
+
+    def _already_held(self, work: CandidateWork) -> bool:
+        """Whether the catalogue holds this work: by its item, else by title and artist where no other item says otherwise."""
+        if work.wikidata_qid is not None and self._catalogue.holds_item(work.wikidata_qid):
+            return True
+        held_id = self.held_artwork_id(work)
+        if held_id is None:
+            return False
+        held = self._catalogue.get_artwork(held_id).artwork
+        # Two works by one artist can share a title; two items never are one work.
+        return held.wikidata_qid is None or work.wikidata_qid is None or held.wikidata_qid == work.wikidata_qid
+
+    def _accepted(self, work: CandidateWork, *, at: datetime) -> VerdictOutcome:
+        """Accept a work inside the caller's transaction, with the history line and the taste an acceptance carries.
+
+        The one acceptance: a curator's Accept and a work they asked to keep both
+        come through here, so the two cannot differ in what they leave behind.
+
+        **Taste learns from a kept work as from an accepted one.** What
+        `observe_artist` counts is the curator's verdict on a painting, and
+        choosing this painting to keep is that verdict, given earlier. What Arrt
+        decided for them is only which scan of it is good enough, and taste says
+        nothing of scans.
+        """
+        outcome = self._accept(work, at=at)
+        detail: dict[str, object] = {"title": work.proposed_title, "candidate_work_id": work.id}
+        if work.keep:
+            detail["kept"] = True
+        self._catalogue.record_event(
+            EventKind.ACCEPTED, work_id=outcome.work.artwork_id, run_id=work.discovery_run_id, detail=detail, at=at
+        )
+        # In the verdict's transaction, so a verdict and the taste it
+        # implies commit together or not at all.
+        observe_artist(self._store, work.proposed_artist, at=at, mint_id=self._mint_id)
+        return outcome
 
     def _accept(self, work: CandidateWork, *, at: datetime) -> VerdictOutcome:
         """Mint the artwork this candidate becomes, and promote its instances.
@@ -1417,7 +1574,7 @@ class DiscoveryService:
                 confidence=image.confidence,
                 selection_rationale=image.selection_rationale,
             )
-        accepted = replace(work, verdict=Verdict.ACCEPTED, artwork_id=artwork.id, decided_at=at)
+        accepted = replace(work, verdict=Verdict.ACCEPTED, artwork_id=artwork.id, decided_at=at, not_kept_because=None)
         store_write(self._store.update_candidate_work, accepted)
         return VerdictOutcome(
             work=accepted,

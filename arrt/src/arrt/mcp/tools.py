@@ -896,6 +896,14 @@ ART_DISCOVERY: Final = ToolRecord(
                         "the default, which is the everyday rotation."
                     ),
                 ),
+                Param(
+                    name="keep",
+                    type="boolean",
+                    description=(
+                        "True to accept each work as it is found, when its match is confirmed and its scan meets "
+                        "the quality minimum. Omit to leave every work for a verdict."
+                    ),
+                ),
             ),
             tips=(
                 "This spends nothing: a Get has no phase 1, and the image sources it asks are free.",
@@ -912,6 +920,13 @@ ART_DISCOVERY: Final = ToolRecord(
                     "To send the works to a new theme, create it first with art_theme(action='create') and pass its "
                     "theme_id. An unknown theme_id refuses the Get and starts nothing. A theme deleted before a work "
                     "is accepted leaves that work in no theme, not in the default."
+                ),
+                (
+                    "Use keep when the curator has said they want these works: it is their decision, given early. A work "
+                    "it could not be sure of waits in To review, and action='status' says why in its "
+                    "`not_kept_because`: doubtful_match, below_minimum, size_unknown, not_found, not_asked (no source "
+                    "could be reached), turned_down or already_held. With keep, a skip reason of `kept` means the work "
+                    "was waiting in To review and is accepted now."
                 ),
             ),
         ),

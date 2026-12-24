@@ -105,8 +105,14 @@ class DiscoveryStore(Protocol):
 
         The read behind *To review*: what a curator has still to judge, wherever
         it came from. A work with no image has nothing to accept, so it is not
-        waiting on a verdict in the same sense and is left out.
+        waiting on a verdict in the same sense and is left out, unless the
+        curator asked to keep it: that one was promised, so a search that could
+        not keep it (`not_kept_because`) is something they are owed word of.
         """
+        ...
+
+    def list_kept_works_pending(self) -> Sequence[CandidateWork]:
+        """Every undecided work asked to be kept that no search has settled yet, whatever its run is doing."""
         ...
 
     def list_wanted_works(self) -> Sequence[CandidateWork]:

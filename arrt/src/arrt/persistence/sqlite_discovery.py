@@ -49,6 +49,7 @@ from arrt.persistence.discovery_records import (
     CostStatus,
     DiscoveryRun,
     InitiatedBy,
+    NotKept,
     ResolutionStatus,
     ResolveRunWork,
     RunKind,
@@ -215,7 +216,14 @@ CREATE TABLE IF NOT EXISTS candidate_works (
     unresolved_reason  TEXT,
     verdict            TEXT NOT NULL,
     rejected_reason    TEXT,
-    decided_at         TEXT
+    decided_at         TEXT,
+    -- 1 where the curator asked to keep the work on sight, so a confirmed find is
+    -- accepted without a second act; and why the last search left it for review
+    -- instead (`NotKept`). Nullable so widening reaches older files, whose works
+    -- were all left for review. A release from before these columns ignores them
+    -- and leaves such a work in review, which is where it would have gone.
+    keep               INTEGER,
+    not_kept_because   TEXT
 );
 
 -- Work-scoped suppression is a lookup by this key on every proposal, and it
@@ -494,9 +502,17 @@ class SqliteDiscovery(TableAdapter):
         return self._list("candidate_works", {"discovery_run_id": run_id}, _BY_TITLE, _candidate_work)
 
     def list_works_awaiting_verdict(self) -> Sequence[CandidateWork]:
+        rows = self._store.select_rows(
+            'SELECT * FROM candidate_works WHERE "verdict" = ? AND ("resolution_status" = ? OR "not_kept_because" IS NOT NULL) '
+            'ORDER BY "proposed_title" COLLATE NOCASE, "id"',
+            [str(Verdict.PENDING), str(ResolutionStatus.RESOLVED)],
+        )
+        return tuple(_candidate_work(row) for row in rows)
+
+    def list_kept_works_pending(self) -> Sequence[CandidateWork]:
         return self._list(
             "candidate_works",
-            {"verdict": str(Verdict.PENDING), "resolution_status": str(ResolutionStatus.RESOLVED)},
+            {"keep": 1, "verdict": str(Verdict.PENDING), "resolution_status": str(ResolutionStatus.PENDING)},
             _BY_TITLE,
             _candidate_work,
         )
@@ -788,6 +804,8 @@ def _candidate_work_row(work: CandidateWork) -> dict[str, Any]:
         "verdict": str(work.verdict),
         "rejected_reason": work.rejected_reason,
         "decided_at": to_iso(work.decided_at),
+        "keep": int(work.keep),
+        "not_kept_because": None if work.not_kept_because is None else str(work.not_kept_because),
     }
 
 
@@ -949,6 +967,8 @@ def _candidate_work(row: Mapping[str, Any]) -> CandidateWork:
         proposed_artist=row["proposed_artist"],
         rejected_reason=row["rejected_reason"],
         decided_at=from_iso(row["decided_at"]),
+        keep=bool(row["keep"]),
+        not_kept_because=NotKept(row["not_kept_because"]) if row["not_kept_because"] else None,
     )
 
 

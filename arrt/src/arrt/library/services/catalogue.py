@@ -574,6 +574,10 @@ class CatalogueService:
         artwork = self._require_artwork(artwork_id)
         return ArtworkDetail(artwork=artwork, artist=self._resolve_artist(artwork.artist_id, {}))
 
+    def holds_item(self, qid: str) -> bool:
+        """Whether a work in circulation carries this Wikidata item."""
+        return qid in self._store.circulating_ids_by_qid()
+
     def accepted_work_ids(self) -> Sequence[str]:
         """Every work in circulation, by id, oldest first: what Programming reconciles against."""
         return self._store.accepted_artwork_ids()

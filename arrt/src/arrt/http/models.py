@@ -1849,6 +1849,14 @@ class CandidateWorkOut(BaseModel):
     #: confirmed. The card marks anything not confirmed *Not confirmed*, and the
     #: review listing sorts unconfirmed works after confirmed ones.
     confirmation: str
+    #: Whether the curator asked to keep the work as they chose it.
+    keep: bool = False
+    #: Why the search left such a work for review: `doubtful_match`,
+    #: `below_minimum`, `size_unknown`, `not_found`, `not_asked` (no source could
+    #: be reached), `turned_down` (the curator has turned down a scan of it) or
+    #: `already_held`. Null until a search has settled it, once it is accepted,
+    #: and on a work never asked to be kept.
+    not_kept_because: str | None = None
 
 
 class RunTallyOut(BaseModel):
@@ -2231,10 +2239,20 @@ class StartGet(BaseModel):
     #: default. An unknown theme refuses the Get and starts nothing. Creating a
     #: new theme is an earlier `POST /api/themes`, never something this does.
     theme_id: str | None = None
+    #: True to keep these works as they are chosen: each one found by a confirmed
+    #: scan at or above the quality minimum is accepted with no second act, and
+    #: the rest wait in To review with `not_kept_because`.
+    keep: bool = False
 
 
 class SkippedOut(BaseModel):
-    """An item a Get left out, and why: `held`, `being_got`, `in_review` or `not_found`."""
+    """An item a Get left out, and why: `held`, `being_got`, `in_review`, `not_found` or `kept`.
+
+    `kept` is given only to a Get with `keep`: the work was waiting in To review
+    on a scan to be sure of, and is accepted now. With `keep`, a `being_got`
+    work is now to be kept when it is found, and an `in_review` one is not
+    certain enough to accept unseen.
+    """
 
     qid: str
     reason: str
