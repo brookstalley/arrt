@@ -70,7 +70,7 @@ def test_the_same_title_by_another_artist_or_by_nobody_known_is_another_work():
 
 
 def grouped(*works: tuple[str, str | None, str]) -> list[list[tuple[str, str | None, str]]]:
-    return one_entry_each(works, name=lambda work: work_name(work[0], work[1]), image=lambda work: work[2])
+    return one_entry_each(works, title=lambda work: work[0], maker=lambda work: work[1], image=lambda work: work[2])
 
 
 def test_casts_of_one_design_are_one_entry_where_its_first_stood():
@@ -89,10 +89,18 @@ def test_three_untitled_works_by_one_artist_are_three():
     assert grouped(*works) == [[work] for work in works]
 
 
-def test_two_items_showing_the_same_photograph_are_one_entry_whatever_they_are_called():
-    first, second = ("Untitled", "Mark Rothko", "a"), ("No. 5", "Mark Rothko", "a")
+@pytest.mark.parametrize("maker", ["Mark Rothko", None], ids=["a title that names nothing", "nobody known to have made it"])
+def test_two_items_by_one_title_showing_one_photograph_are_one_entry(maker):
+    first, second = ("Untitled" if maker else "The Farm", maker, "a"), ("untitled" if maker else "The farm", maker, "a")
 
     assert grouped(first, second) == [[first, second]]
+
+
+def test_two_titles_on_one_photograph_are_two_works():
+    """The panels of an altarpiece, each its own item, shown by the one photograph of the whole."""
+    works = [("The Annunciation", "Fra Angelico", "a"), ("The Visitation", "Fra Angelico", "a"), ("Predella", None, "a")]
+
+    assert grouped(*works) == [[work] for work in works]
 
 
 def test_works_with_no_picture_and_no_name_are_never_taken_for_each_other():

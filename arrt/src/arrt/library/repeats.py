@@ -15,8 +15,9 @@ or anything beyond the words of a kind makes it a name again: *Composition VIII*
 
 What that costs is said plainly: an artist who gave two different pictures one
 real name (Monet's *Water Lilies*) has one of them in an answer, and the rest on
-their own page. Two items showing the same photograph are one entry whatever they
-are called.
+their own page. Two items by one title showing one photograph are one entry even
+where the title names nothing or nobody says who made them. By two titles they are
+two works on one photograph, as the panels of an altarpiece are.
 """
 
 import re
@@ -80,15 +81,21 @@ def work_name(title: str, maker: str | None) -> str | None:
     return f"{made_by}|{' '.join(_words(title)) if names_nothing(named) else named}"
 
 
-def one_entry_each[T](works: Iterable[T], *, name: Callable[[T], str | None], image: Callable[[T], str | None]) -> list[list[T]]:
+def one_entry_each[T](
+    works: Iterable[T], *, title: Callable[[T], str], maker: Callable[[T], str | None], image: Callable[[T], str | None]
+) -> list[list[T]]:
     """These works gathered into one list for each work, in the order its first entry stood.
 
-    `name` is `work_name` of an entry, and `image` the picture it is shown by.
+    `image` is the picture an entry is shown by, None where it has none.
     """
     entries: list[list[T]] = []
     seen: dict[tuple[str, str], list[T]] = {}
     for work in works:
-        marks = [(kind, mark) for kind, mark in (("name", name(work)), ("image", image(work))) if mark is not None]
+        called, shown_by = title(work), image(work)
+        named = work_name(called, maker(work))
+        marks = [("work", named)] if named else []
+        if shown_by:
+            marks.append((shown_by, " ".join(_words(called))))
         entry = next((seen[mark] for mark in marks if mark in seen), None)
         if entry is None:
             entry = []

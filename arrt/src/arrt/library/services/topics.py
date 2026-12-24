@@ -44,7 +44,7 @@ from arrt.library.registry import (
     RegistryUnavailable,
     TopicKind,
 )
-from arrt.library.repeats import one_entry_each, work_name
+from arrt.library.repeats import one_entry_each
 from arrt.library.services.artists import REGISTRY_KEPT_FOR, WantedItems, artist_ids_by_qid
 from arrt.library.services.remembered import REMEMBERED, checked_qid
 from arrt.persistence.catalogue import CatalogueStore, TopicTally
@@ -539,7 +539,8 @@ def _once_each(works: Sequence[RegistryTopicWork], *, held: Mapping[str, Sequenc
 
     entries = one_entry_each(
         works,
-        name=lambda work: work_name(work.title, work.creators[0].name if work.creators else None),
+        title=lambda work: work.title,
+        maker=lambda work: work.creators[0].name if work.creators else None,
         image=lambda work: work.image,
     )
     return [min(entry, key=worse) for entry in entries]

@@ -22,7 +22,7 @@ from arrt.library.discovery.dedup import work_dedup_key
 from arrt.library.forms import WorkForm, made_to_hang_first, standing
 from arrt.library.reasons import Reason, ReasonKind, shuffled
 from arrt.library.registry import CommonsFile, ItemId, RegistryText
-from arrt.library.repeats import one_entry_each, work_name
+from arrt.library.repeats import one_entry_each
 from arrt.library.services.artists import RegistryView
 from arrt.library.services.topics import TopicWorksView
 from arrt.library.services.twins import AwaitingReview, InReview, Twins
@@ -214,7 +214,7 @@ def one_of_each(works: Iterable[OfferedWork], *, wanted: WorkForm = WorkForm.PIC
     The entry kept is the one of the wanted form, then the first, which is the
     best known: whose file is the largest is a question to Commons for each.
     """
-    entries = one_entry_each(works, name=lambda work: work_name(work.title, work.artist), image=lambda work: work.image)
+    entries = one_entry_each(works, title=lambda work: work.title, maker=lambda work: work.artist, image=lambda work: work.image)
     return [
         replace(
             min(entry, key=lambda work: standing(work.form, wanted)),
