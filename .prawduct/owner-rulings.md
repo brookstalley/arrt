@@ -4,6 +4,26 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-23: the app is for people who love art; the builder may take chances
+
+Asked by the owner to think about IA and UX and answer three questions (are the goals and user needs documented well
+enough, coherent and inspiring; does the app live up to them; how to get there), with this mandate: "Do not block on me.
+Be opinionated and just run, and make this app awesome for people who love art. Discovery, collection, presentation. Take
+chances! I'll be away a bit so don't wait for my approval, just go. Use 3tears when possible, build when not. Impress
+me!"
+
+Read by the builder as permission to depart from earlier rulings on the browser's layout where they stand in the way,
+each departure recorded and open to the owner's veto. It is not read as permission to spend on model calls, to deploy,
+to release, or to change the Player contract. What it departs from:
+
+1. **The browser laid out like the *arr apps** (2026-09-30, "more important to be familiar than to have our own thing").
+   The machinery keeps the *arr sections and names, behind one door called *Manage*. The rest of the app is laid out for
+   someone looking at art.
+2. **No new top-level sections** (2026-10-01, ruling 9 of `ia-proposal.md`) and **home is the library** (ruling 1, where
+   the builder had recommended Now Showing). Home is *Today*, and the top level is Today, Discover, Collection and Walls.
+
+Where it landed: `.prawduct/artifacts/experience-vision.md` and `.prawduct/artifacts/build-plan-art-first.md`.
+
 ## 2026-12-22: the backlog program's seven asks, "Yes to all"
 
 Asked to "address all backlog items that are worth fixing, and close the rest", the builder ended its turns with seven
