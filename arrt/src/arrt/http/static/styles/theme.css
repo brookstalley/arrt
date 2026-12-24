@@ -1,153 +1,958 @@
-/* Collection › Themes: `screens/theme.js`. The index's cards, and one theme's works in
-   order. */
+/* Collection › Themes: `screens/theme.js`, and the two modules only it uses,
+ * `core/arranging.js` and `core/choosing.js`. The index's posters, one show and its
+ * title card, the table its works are arranged on, and the pictures it is made from. */
 
-/* -- Themes: the index's cards ---------------------------------------------
-   One card per theme, small enough that ten fit on a desktop screen: a strip of
-   four square slots for its first pictures, then its name, count and badges.
-   The strip keeps four slots whatever it holds, so every card in a row is one
-   height, and each picture is letterboxed in its slot rather than cropped. */
-.grid.theme-cards {
-  grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr));
-  gap: var(--space-4);
-  margin-top: var(--space-4);
+/* -- a title set as large as it can bear ----------------------------------------------
+
+   Three things decide it: how long the title is (`data-length`), how wide its place is
+   (`cqi`, so the same rule serves a poster, a card and the entrance), and its longest
+   word (`--longest`, in letters), which is never broken. A letter of the label's serif
+   is a little over half as wide as it is tall. */
+
+:is(.show-title, .poster-title a) {
+  --title: clamp(2.9rem, 15.5cqi, 6.2rem);
+  font: 400 min(var(--title), 100cqi / (var(--longest) * 0.56)) / 0.98 var(--font-label);
+  letter-spacing: -0.025em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
 }
 
-.theme-card-pictures {
+:is(.show-title, .poster-title a)[data-length="medium"] {
+  --title: clamp(2.6rem, 12cqi, 4.9rem);
+}
+
+:is(.show-title, .poster-title a)[data-length="long"] {
+  --title: clamp(2.1rem, 9.2cqi, 3.7rem);
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+}
+
+:is(.show-title, .poster-title a)[data-length="longest"] {
+  --title: clamp(1.8rem, 7cqi, 2.8rem);
+  line-height: 1.08;
+  letter-spacing: -0.012em;
+}
+
+/* -- the way in to a show -------------------------------------------------------------- */
+
+.show-entrance {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  grid-template-rows: 1fr auto auto 1fr;
+  grid-template-areas:
+    ". cover"
+    "name cover"
+    "said cover"
+    ". cover";
+  column-gap: clamp(2rem, 5vw, 5rem);
+  min-height: min(86vh - var(--masthead), 50rem);
+}
+
+.show-name {
+  grid-area: name;
+}
+
+.show-said {
+  grid-area: said;
+}
+
+.show-name,
+.show-said {
+  container-type: inline-size;
+}
+
+.show-title {
+  margin: 0;
+  color: var(--ink, var(--text-strong));
+}
+
+.show-cover {
+  --picture-tall: min(68vh, 44rem);
+  grid-area: cover;
+  display: grid;
+  place-items: center;
+}
+
+.show-cover .picture {
+  box-shadow: var(--shadow-hung);
+}
+
+/* No picture to stand beside: the title has the room to itself. */
+.show-bare {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "." "name" "said" ".";
+  min-height: min(60vh, 30rem);
+}
+
+/* Read standing up. */
+#view .show-words,
+.show-words {
+  margin: 1.6rem 0 0;
+  max-width: 40ch;
+  font: 400 clamp(1.1875rem, 1.6vw, 1.3125rem) / 1.55 var(--font-label);
+  color: var(--ink, var(--text));
+  white-space: pre-line;
+  overflow-wrap: break-word;
+}
+
+.show-invitation {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-top: 0.8rem;
+  font: italic 400 1.1875rem / 1.4 var(--font-label);
+  color: var(--ink-muted, var(--text-muted));
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+
+.room .show-invitation:not(.action) {
+  color: var(--ink-muted);
+}
+
+.show-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 1.9rem;
+}
+
+.show-acts :is(button, a).action {
+  min-height: 2.75rem;
+}
+
+.show-acts .toolbar-menu {
+  right: auto;
+  left: 0;
+}
+
+#view .show-facts,
+.show-facts {
+  margin: 1.2rem 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.show-works {
+  padding-top: clamp(2.6rem, 5vw, 4.5rem);
+}
+
+/* The title card and the last: the entrance's words, over the whole screen. */
+.show-card {
+  container-type: inline-size;
+  width: min(100%, 60rem);
+  padding-block: 0;
+}
+
+/* -- the collection itself, which is nobody's show: a page's own head, on paper --------- */
+
+.whole-head {
+  container-type: inline-size;
+}
+
+.whole-head .show-title {
+  font-size: var(--text-3xl);
+  letter-spacing: -0.015em;
+}
+
+#view .whole-head .show-words {
+  margin-top: 0.6rem;
+  font-size: 1.125rem;
+}
+
+#view .whole-head .show-facts {
+  margin-top: 0.6rem;
+}
+
+.whole-head .show-acts {
+  margin-top: 1.2rem;
+}
+
+.show-whole {
+  padding-top: clamp(1.8rem, 3vw, 2.6rem);
+}
+
+/* -- every theme: posters ---------------------------------------------------------------- */
+
+.themes-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  margin-bottom: var(--space-5);
+}
+
+#view .themes-line p {
+  margin: 0;
+}
+
+.posters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: clamp(1.25rem, 2.4vw, 2.2rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.poster {
+  --focus: var(--ink);
+  container-type: inline-size;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  aspect-ratio: 3 / 4;
+  padding: 1.6rem 1.5rem 1.2rem;
+  background: var(--ground);
+  color: var(--ink);
+  box-shadow: var(--shadow-art);
+}
+
+.poster-title {
+  margin: 0;
+}
+
+.poster-title a {
+  --title: clamp(2.2rem, 15cqi, 3.6rem);
+  display: block;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.poster-title a[data-length="medium"] {
+  --title: clamp(1.9rem, 12cqi, 2.8rem);
+}
+
+.poster-title a[data-length="long"] {
+  --title: clamp(1.6rem, 9cqi, 2.1rem);
+}
+
+.poster-title a[data-length="longest"] {
+  --title: clamp(1.3rem, 7cqi, 1.6rem);
+}
+
+/* The whole poster is its link, to a pointer. */
+.poster-title a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.poster:hover .poster-title a {
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.12em;
+}
+
+.poster-title a:focus-visible {
+  outline: none;
+}
+
+.poster-title a:focus-visible::after {
+  outline: 3px solid var(--ink);
+  outline-offset: -9px;
+}
+
+/* What the title leaves is the picture's, whatever shape it is: nothing on the poster
+   moves when it arrives. */
+.poster-picture {
+  container-type: size;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  margin-block: 1.4rem 1.2rem;
+}
+
+.poster-picture .picture {
+  --picture-tall: 100cqh;
+  background: none;
+}
+
+.poster-picture .picture img {
+  box-shadow: var(--shadow-hung);
+}
+
+#view .poster-line {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+
+.poster-line a {
+  position: relative;
+  z-index: 1;
+  color: inherit;
+}
+
+/* The collection, under the shows: a line and a few of its works. */
+.whole-collection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2rem 2.5rem;
+  margin-top: clamp(2.6rem, 5vw, 4.5rem);
+  padding-block: 1.4rem;
+  border-block: 1px solid var(--border);
+}
+
+.whole-collection h2 {
+  margin: 0;
+  font: 500 var(--text-xl) / 1.25 var(--font-label);
+}
+
+.whole-collection h2 a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--text-strong);
+  text-decoration: none;
+}
+
+.whole-collection h2 a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+#view .whole-collection p {
+  margin: 0;
+}
+
+/* Four places of one width, each picture whole in its own, so none moves another as
+   it arrives. */
+.whole-pictures {
+  --picture-tall: 5rem;
+  flex: 0 1 30rem;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1px;
-  aspect-ratio: 4 / 1;
-  background: var(--border);
+  gap: 0.9rem;
+  place-items: center;
+  height: 5rem;
 }
 
-.theme-card-slot {
-  position: relative;
-  background: var(--surface-2);
+.whole-pictures .picture {
+  background: none;
+}
+
+#view .no-default {
+  margin-top: var(--space-6);
+}
+
+/* -- arranging a show (`core/arranging.js`) ------------------------------------------------- */
+
+/* As tall as the window at least, so the tray stands at its foot under a show of three. */
+.arrange {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--masthead) - 4.1rem);
+  margin-bottom: calc(-1 * clamp(3rem, 6vw, 5.5rem));
+}
+
+.arrange-wording {
+  max-width: 52rem;
+  margin-top: 0.6rem;
+}
+
+.arrange-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-bottom: 1rem;
+}
+
+.arrange-field label {
+  color: var(--text-muted);
+}
+
+/* The words as they will be read, with a rule under them that says they can be written. */
+.arrange-field textarea {
+  width: 100%;
+  min-height: 0;
+  padding: 0.2rem 0 0.35rem;
+  border: 0;
+  border-bottom: 1px solid var(--border-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-strong);
+  resize: none;
   overflow: hidden;
 }
 
-.theme-card-slot img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+.arrange-field .arrange-title {
+  font: 400 clamp(2rem, 4.4vw, 3.4rem) / 1.08 var(--font-label);
+  letter-spacing: -0.02em;
 }
 
-.theme-card .card-body {
-  padding: var(--space-2) var(--space-3) var(--space-3);
+.arrange-field .arrange-words {
+  max-width: 44rem;
+  font: 400 1.1875rem / 1.55 var(--font-label);
+  color: var(--text);
 }
 
-/* -- one theme's members --------------------------------------------------
-   Each row leads with its drag handle, then the work on its mat, small enough
-   that a theme of sixty is still a list, large enough to tell one work from the
-   next. */
-.member-picture {
-  width: 4rem;
-  height: 4rem;
-  aspect-ratio: auto;
+#view .arrange-saved {
+  min-height: 1.4em;
+  margin: 0;
+  font-size: var(--text-sm);
 }
 
-.member-picture img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+.arrange-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  margin-block: 1.4rem 0.6rem;
 }
 
-/* The placeholder's words fit the small square whole: its padding is the
-   square's, and a stacked table's `overflow-wrap: anywhere` broke "picture"
-   mid-word on a phone. */
-.member-picture .card-image-absent {
-  font-size: var(--text-xs);
-  padding: var(--space-1);
-  overflow-wrap: normal;
+.arrange-line p {
+  margin: 0;
 }
 
-/* On a phone a member is one compact card, not a column of labelled cells: the
-   handle and its tick, the picture, and beside it the title, artist and size,
-   which say what they are without a heading over each. A theme of sixty stays a
-   list a thumb can drag through. */
-@media (max-width: 40rem) {
-  .theme-members-table.stacked tr {
-    display: grid;
-    grid-template-columns: auto 4rem minmax(0, 1fr);
-    column-gap: var(--space-3);
-    align-items: start;
-  }
-
-  .theme-members-table.stacked td.member-handle {
-    grid-column: 1;
-    grid-row: 1 / span 3;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-  }
-
-  .theme-members-table.stacked td[data-label="Picture"] {
-    grid-column: 2;
-    grid-row: 1 / span 3;
-  }
-
-  .theme-members-table.stacked td:is([data-label="Title"], [data-label="Artist"], [data-label="Size"]) {
-    grid-column: 3;
-    padding: 0;
-  }
-
-  table.theme-members-table.stacked td[data-label]::before {
-    content: none;
-  }
-
-  .member-handle .select-box {
-    margin-left: 0;
-  }
-}
-
-/* The handle: a target a finger can hold (44 px, WCAG 2.5.5's size), and
-   `touch-action: none`, so dragging it on a phone moves the work rather than
-   scrolling the page. The tick beside it while *Select* is on. */
-.member-handle {
-  white-space: nowrap;
-}
-
-.drag-handle {
-  min-width: 2.75rem;
+.arrange-line .action {
   min-height: 2.75rem;
+}
+
+/* The gaps are inside the tiles, so there is no place on the table that is no tile's and
+   a dragged picture always has somewhere to land. */
+.light-table {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  margin: 0 -0.6rem var(--space-5);
   padding: 0;
-  font-size: var(--text-lg);
-  line-height: 1;
-  color: var(--text-muted);
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  list-style: none;
+}
+
+.table-tile {
+  position: relative;
+  content-visibility: auto;
+  contain-intrinsic-height: auto 12.5rem;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.table-tile label {
+  display: block;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 0.6rem;
   cursor: grab;
+}
+
+/* A finger on a picture it has chosen carries it; on any other it scrolls the page. */
+.table-tile[data-chosen] label {
   touch-action: none;
 }
 
-.drag-handle:hover {
+.table-tile[data-dragging] {
+  opacity: 0.35;
+}
+
+.table-frame {
+  --picture-tall: 7.8rem;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  height: 9rem;
+  padding: 0.6rem;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
+
+.table-frame .picture {
+  background: none;
+}
+
+.table-frame .picture img {
+  box-shadow: var(--shadow-art);
+}
+
+.table-frame .picture-absent {
+  height: 100%;
+  background: var(--surface-2);
+}
+
+.table-tile:hover .table-frame {
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+}
+
+/* Chosen, said by a ring and by its tick. */
+.table-tile[data-chosen] .table-frame {
+  outline-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.table-box {
+  position: absolute;
+  top: 0.95rem;
+  left: 0.95rem;
+  z-index: 1;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--accent);
+  opacity: 0;
+}
+
+:is(.table-tile:hover, .table-tile[data-chosen]) .table-box,
+.table-box:focus-visible {
+  opacity: 1;
+}
+
+.table-box:focus-visible {
+  outline: none;
+}
+
+.table-tile:has(.table-box:focus-visible) .table-frame {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.table-caption {
+  display: flex;
+  gap: 0.45em;
+  margin-top: 0.35rem;
+  font: italic 400 0.9375rem / 1.3 var(--font-label);
+  color: var(--text-strong);
+}
+
+.table-place {
+  flex: none;
+  font: 500 0.8125rem / 1.5 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.table-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.3rem;
+}
+
+.table-marks:empty {
+  display: none;
+}
+
+.table-marks .badge {
+  white-space: normal;
+}
+
+/* Where letting go would put it. Inside the tile, which draws nothing past its edge. */
+.table-tile[data-drop]::after {
+  content: "";
+  position: absolute;
+  top: 0.4rem;
+  bottom: 0.4rem;
+  width: 4px;
+  background: var(--focus);
+}
+
+.table-tile[data-drop="before"]::after {
+  left: 0;
+}
+
+.table-tile[data-drop="after"]::after {
+  right: 0;
+}
+
+.table-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.table-ghost > * {
+  display: block;
+  max-width: 11rem;
+  max-height: 9rem;
+  margin: 0.8rem 0 0 0.8rem;
+  box-shadow: var(--shadow-hung);
+}
+
+.table-ghost > span {
+  padding: var(--space-3);
+  background: var(--surface-1);
   color: var(--text);
-  border-color: var(--border-strong);
 }
 
-.member-handle .select-box {
-  margin-left: var(--space-2);
+/* Held to the foot of the window while the table goes by above it, over a phone's bar
+   of rooms. */
+.tray {
+  position: sticky;
+  bottom: 0;
+  z-index: 15;
+  margin: auto calc(-1 * var(--gutter)) 0;
+  padding: 0.7rem var(--gutter);
+  background: var(--surface-1);
+  border-top: 1px solid var(--border-strong);
+  /* Its own ground to the foot of the window, where a short table stops a little above it. */
+  box-shadow: 0 2rem 0 var(--surface-1);
 }
 
-/* While a work is dragged, its row is quieter and the row it would land on
-   carries a rule on the side it lands at: a mark of position, with no
-   colour carrying it alone (the rule is the shape). */
-.theme-members-table tr.dragging {
-  opacity: 0.5;
+.tray p {
+  margin: 0;
 }
 
-.theme-members-table tr.drop-target td {
-  box-shadow: inset 0 3px 0 var(--accent);
+.tray .tray-said {
+  font-size: var(--text-sm);
+  color: var(--text);
 }
 
-.theme-members-table tr.drop-target.drop-below td {
-  box-shadow: inset 0 -3px 0 var(--accent);
+.tray .tray-said:not(:empty) {
+  margin-bottom: 0.5rem;
 }
 
-.theme-description {
-  margin: var(--space-4) 0 0;
-  max-width: 65ch;
+/* What was just done to the one chosen is on its line below already. Still read out. */
+.tray:has(.tray-one:not([hidden])) .tray-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.tray .action {
+  min-height: 2.75rem;
+}
+
+.tray-one {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.6rem;
+  margin-bottom: 0.6rem;
+}
+
+.tray-one[hidden] {
+  display: none;
+}
+
+.tray-one .action[aria-disabled="true"] {
+  color: var(--text-muted);
+  border-color: var(--border);
+  background: transparent;
+  box-shadow: none;
+  cursor: default;
+}
+
+#view .tray-name {
+  flex: 0 1 auto;
+  max-width: 24rem;
+  margin-right: auto;
+  font: italic 400 1.0625rem / 1.3 var(--font-label);
+  color: var(--text-strong);
+}
+
+.tray-place {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tray-place input {
+  width: 5.5rem;
+  min-height: 2.75rem;
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  font: var(--text-md) / 1.4 var(--font-ui);
+  color: var(--text);
+  background: var(--surface-0);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.tray-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+}
+
+.tray-line > a.action {
+  margin-left: auto;
+}
+
+.tray-hint {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.tray .selection-status {
+  min-width: 0;
+}
+
+.tray .tray-more {
+  display: none;
+}
+
+/* Nothing chosen: a line saying how to, and the one act that chooses. The rest have
+   nothing to act on. */
+.tray:not([data-chosen]) .selection-group + .selection-group {
+  display: none;
+}
+
+.tray:not([data-chosen]) .selection-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.tray[data-chosen] .tray-hint {
+  display: none;
+}
+
+/* -- choosing works by their pictures (`core/choosing.js`) ------------------------------------- */
+
+dialog.panel-dialog.choosing-dialog {
+  max-width: 64rem;
+}
+
+/* Room inside its edge for the ring of whatever has the focus. */
+.choosing-dialog .panel-dialog-body {
+  height: 60vh;
+  margin-inline: -0.4rem;
+  padding-inline: 0.4rem;
+}
+
+.choosing-dialog .field {
+  max-width: none;
+}
+
+.choosing input[type="search"] {
+  min-height: 2.75rem;
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  font: var(--text-md) / 1.4 var(--font-ui);
+  color: var(--text);
+  background: var(--surface-0);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.choosing-said {
+  margin: 0;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 0.4rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choice {
+  position: relative;
+  content-visibility: auto;
+  contain-intrinsic-height: auto 12rem;
+}
+
+.choice label {
+  display: block;
+  padding: 0.4rem;
+  cursor: pointer;
+}
+
+.choice:has(:disabled) label {
+  cursor: default;
+}
+
+.choice input {
+  position: absolute;
+  top: 0.8rem;
+  left: 0.8rem;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+
+.choice-frame {
+  --picture-tall: 7.2rem;
+  box-sizing: border-box;
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 8.2rem;
+  padding: 0.5rem;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
+
+.choice-frame .picture {
+  background: none;
+}
+
+.choice-frame .picture-absent {
+  height: 100%;
+  background: var(--surface-2);
+}
+
+.choice:hover .choice-frame {
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+}
+
+.choice[data-chosen] .choice-frame {
+  outline-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.choice:has(:disabled) .choice-frame .picture {
+  opacity: 0.45;
+}
+
+.choice:has(:focus-visible) .choice-frame {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+/* Its place among the chosen, which is the order they will hang in. */
+.choice-place {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.4rem;
+  min-width: 1.7em;
+  padding: 0.15em 0.3em;
+  box-sizing: border-box;
+  font: 600 0.8125rem / 1.3 var(--font-ui);
+  text-align: center;
+  color: var(--accent-text);
+  background: var(--accent);
+}
+
+.choice-place:empty {
+  display: none;
+}
+
+.choice-title,
+.choice-by {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.choice-title {
+  margin-top: 0.3rem;
+  font: italic 400 0.9375rem / 1.3 var(--font-label);
+  color: var(--text-strong);
+}
+
+.choice-by {
+  font: 0.8125rem / 1.4 var(--font-ui);
+  color: var(--text-muted);
+}
+
+/* -- narrow windows and phones -------------------------------------------------------------------- */
+
+@media (max-width: 52rem) {
+  .show-entrance {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas:
+      "name"
+      "cover"
+      "said";
+    min-height: 0;
+  }
+
+  .show-bare {
+    grid-template-areas:
+      "name"
+      "said";
+  }
+
+  .show-cover {
+    --picture-tall: 46vh;
+    justify-items: start;
+    margin-top: 1.5rem;
+  }
+
+  .show-words {
+    margin-top: 1.3rem;
+  }
+
+  .light-table {
+    grid-template-columns: repeat(auto-fill, minmax(6.6rem, 1fr));
+    margin-inline: -0.4rem;
+  }
+
+  .table-tile {
+    contain-intrinsic-height: auto 9.5rem;
+  }
+
+  .table-tile label {
+    padding: 0.4rem;
+  }
+
+  .table-frame {
+    --picture-tall: 5.9rem;
+    height: 6.6rem;
+    padding: 0.35rem;
+  }
+
+  .arrange {
+    min-height: calc(100dvh - var(--masthead) - var(--front-bar) - 4.5rem);
+  }
+
+  .tray {
+    bottom: calc(var(--front-bar) + env(safe-area-inset-bottom));
+    padding-block: 0.5rem;
+  }
+
+  #view .tray-name {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .tray-one,
+  .tray-line,
+  .tray-place {
+    gap: 0.4rem;
+  }
+
+  .tray .action {
+    padding-inline: 0.7rem;
+  }
+
+  .tray-place input {
+    width: 3.9rem;
+    padding-inline: 0.5rem;
+  }
+
+  .tray[data-chosen] .tray-more {
+    display: inline-flex;
+  }
+
+  .tray[data-chosen]:not([data-more]) .selection {
+    display: none;
+  }
+
+  .choices {
+    grid-template-columns: repeat(auto-fill, minmax(5.3rem, 1fr));
+    gap: 0.2rem;
+  }
+
+  .choice-frame {
+    --picture-tall: 5.6rem;
+    height: 6.4rem;
+    padding: 0.4rem;
+  }
 }

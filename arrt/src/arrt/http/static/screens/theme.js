@@ -1,644 +1,552 @@
-/* Theme — a saved selection over the collection, and the acts that are its own.
+/* Themes — a few pictures made into a show, with a name and a reason.
  *
- * **Themes, under Works**, as Radarr keeps its Collections under Movies
- * (`information-architecture.md` § The *arr layout): a theme is a saved
- * selection over the library, not a parallel noun. What belongs here is what is
- * genuinely about the theme rather than about a work — its name, the order its
- * works reach the wall in, where it hangs, and whether it exists.
+ * `#theme` is every theme, each a poster: its cover on its own mat, its title set
+ * large. `#theme/<id>` is one, and opens as the way in to an exhibition does: the
+ * cover's room, the title, the words on the wall, and then the works in the order they
+ * hang. *Walk through* goes round it full screen, *Hang on…* puts it on a wall, and
+ * *Arrange* (`#theme/<id>?arrange=…`, `core/arranging.js`) is where it is made.
  *
- * **An index of cards, and a page per theme, from one module.** `#theme` is
- * every theme as a card — its name, how many works, a few of their pictures and
- * the walls it hangs on — each a link to `#theme/<id>`, as Radarr's Collections
- * index is posters that open a collection. Every act on a theme lives on its
- * own page: renaming, deleting, ordering and hanging are each about one
- * theme, and an index that expanded every theme with all of its acts and its
- * whole membership grew by a table row per work in every theme. The index
- * creates a theme, because a theme not yet made has no page to be created on.
+ * **The collection itself is not a show anybody made.** *All works*, the theme an
+ * install begins with, is presented as what it is: plainly, on the page's own paper,
+ * its works unnumbered, and with no invitation to write about it. It is known by that
+ * name, which is all that marks it, so giving it another makes a show of it.
  *
- * **Works are added where the works are, and taken out here.** Putting works
- * into a theme is organising against the works being organised, so it is
- * Works' *Add to theme…* on a selection; a theme's page links there (the
- * owner's ruling of 2026-10-29, `ia-proposal.md`). Taking one out is this
- * page's: a curator looking at this theme's order, deciding some do not belong,
- * selects them and removes them here.
- *
- * **Every write repaints from the answer it was given.** `POST`/`DELETE` on a
- * theme's works return the resulting order, so nothing here guesses where a
- * work landed and then asks. A delete leaves the page pointing at nothing, so it
- * goes to the index, which reads the themes that remain.
- */
+ * **The theme's own answer is all the show waits for.** Where it hangs and which theme
+ * is the default come from the listing, filled in when they arrive, and the walls are
+ * asked for when somebody hangs it; neither being slow or refused holds up a picture.
+ * *Arrange* does wait for the listing, whose themes its works can be added to, and goes
+ * on without them when it fails. */
 
-import { attempt } from "../core/acting.js";
+import { attempt, reportElsewhere } from "../core/acting.js";
 import { api } from "../core/api.js";
-import { fitBadge, noPicture } from "../core/badges.js";
+import { allKept, arrange, coverOf, hasPicture } from "../core/arranging.js";
+import { chooser } from "../core/choosing.js";
 import { confirmAct } from "../core/confirm.js";
 import { counted, listed, number } from "../core/counting.js";
-import { GLYPHS } from "../core/glyphs.js";
 import { openPanel } from "../core/editing.js";
+import { hang, hangMore } from "../core/hang.js";
 import { hangOnWalls } from "../core/hanging.js";
-import { el, emptyState, fill, render } from "../core/render.js";
+import { look } from "../core/looking.js";
+import { picture } from "../core/picture.js";
 import { wallLinks } from "../core/places.js";
-import { backLink, backRow, go, link, notFound, refresh, setTitle } from "../core/router.js";
-import { selectionMode } from "../core/selecting.js";
-import { toolbar } from "../core/toolbar.js";
+import { el, emptyState, fill, render } from "../core/render.js";
+import { room, setRoom } from "../core/room.js";
+import { backRow, go, link, notFound, refresh, setTitle } from "../core/router.js";
+import { state } from "../core/state.js";
+import { actionMenu } from "../core/toolbar.js";
 
-/* How many pictures a card's strip holds: the server's `THEME_CARD_PICTURES`,
- * which is how many it sends. Every card keeps this many slots, filled or not,
- * so the cards in a row are one height. */
-const CARD_PICTURES = 4;
+/* What an install calls the theme every kept work joins (`persistence/migrations.py`,
+ * `DEFAULT_THEME_NAME`): `tests/unit/test_the_whole_collection.py` holds the two alike. */
+const WHOLE_COLLECTION = "All works";
+const isWhole = (theme) => theme.name.toLowerCase() === WHOLE_COLLECTION.toLowerCase();
+
+/* How many of a long show's works are hung at a time, and how near their end comes, in
+ * pixels, before the next are. */
+const AT_ONCE = 60;
+const NEAR_PX = 1200;
+
+/* How tall the rows of a show stand, in rem: larger than a list's, since these were
+ * chosen to be looked at. */
+const TALL = 22;
+
+/* What a theme is called until its maker calls it something. */
+const UNNAMED = "Untitled";
+
+const pathOf = (themeId) => `/api/themes/${encodeURIComponent(themeId)}`;
 
 export async function viewTheme(themeId, generation) {
-  if (themeId) {
-    await oneTheme(themeId, generation);
-    return;
-  }
-  await themeIndex(generation);
+  if (themeId) await oneTheme(themeId, generation);
+  else await themeIndex(generation);
 }
 
-/* Said on both pages, because it is about where acceptances go rather than
- * about either: a curator on one theme's page who could make it the default
- * should know that nothing is the default now, and so should one looking at
- * the set of them. */
-function noDefaultNote(placements, { quiet = false } = {}) {
+/* A title at the size it can bear: a short one very large, a long one smaller, and none
+ * so large that its longest word is broken (`styles/theme.css`). */
+function sized(node, title) {
+  const longest = Math.max(...title.split(/\s+/).map((word) => [...word].length), 1);
+  node.style.setProperty("--longest", String(longest));
+  node.dataset.length = title.length <= 16 ? "short" : title.length <= 34 ? "medium" : title.length <= 70 ? "long" : "longest";
+  return node;
+}
+
+/* Said on both pages, because it is about where kept works go rather than about either. */
+function noDefaultNote(placements) {
   if (!placements.length || placements.some((entry) => entry.theme.is_default)) return null;
   return el("p", {
-    class: quiet ? "muted no-default" : "note no-default",
-    text: "No theme is the default, so works you accept join no theme. Make one the default to have them land there.",
+    class: "muted no-default",
+    text: "No theme is the default, so works you keep join no theme. Make one the default to have them land there.",
   });
 }
 
-/* -- the index -------------------------------------------------------------- */
+/* -- every theme ---------------------------------------------------------------- */
 
-/* The index opens as every page does (`design-direction.md` § Component
- * Patterns, "How a page reads"; ruling 9 of 2026-10-27): its name, one line of
- * facts, and a toolbar whose act is *New theme…*, the one act the index has,
- * since a theme not yet made has no page to be made on. Every other act on a
- * theme is on that theme's page. */
 async function themeIndex(generation) {
-  // The listing alone: each entry carries its count, its first pictures and its
-  // walls, so ten themes are one read rather than ten reads of their works.
-  const themes = await api("/api/themes");
+  const { themes: placements } = await api("/api/themes");
+  const shows = placements.filter(({ theme }) => !isWhole(theme));
+  const whole = placements.filter(({ theme }) => isWhole(theme));
+  const opener = el("button", { class: "action quiet", type: "button", text: "New theme…", "aria-haspopup": "dialog", onclick: () => newTheme(placements) });
 
   render(
     generation,
-    backRow(),
     el("h1", { text: "Themes" }),
-    indexFacts(themes.themes),
-    toolbar({ actions: [newThemeOpener()] }),
-    themes.themes.length
-      ? el("ul", { class: "grid theme-cards" }, themes.themes.map(themeCard))
-      : emptyState("No themes yet.", "Make one with New theme…, then add to it from Works."),
-    // About where acceptances go rather than about any card, and it does not
-    // stop the index's job, so it is a quiet line after what it qualifies.
-    noDefaultNote(themes.themes, { quiet: true }),
+    el("div", { class: "themes-line" }, [indexFacts(placements), opener]),
+    shows.length
+      ? el("ul", { class: "posters" }, shows.map((placement) => poster(placement, generation)))
+      : emptyState(
+          "No themes yet.",
+          "A theme is a few pictures and a reason to see them together. Begin with the pictures, or with a name.",
+        ),
+    ...whole.map(wholeCollection),
+    noDefaultNote(placements),
   );
 }
 
-/* How many themes, and which is the default: the one fact about the set that
- * no card says alone. That none is says the quiet line after the cards, which
- * says what follows from it, so it is not said twice. */
+/* How many there are and which is the default. That none is, the note under them says. */
 function indexFacts(placements) {
-  const chosen = placements.find((entry) => entry.theme.is_default);
-  const count = counted(placements.length, "theme");
-  const parts = chosen ? [count, `${chosen.theme.name} is the default`] : [count];
-  return el("p", { class: "muted page-facts", text: parts.join(" · ") });
+  const chosen = placements.find(({ theme }) => theme.is_default);
+  const facts = [counted(placements.length, "theme"), chosen ? `${chosen.theme.name} is the default` : null];
+  return el("p", { class: "muted page-facts", text: facts.filter(Boolean).join(" · ") });
 }
 
-/* *New theme…*: its name and description, then *Create*, which goes to the
- * new theme's page, where its works are added and it is hung. */
-function newThemeOpener() {
-  return el("button", {
-    class: "action quiet",
-    type: "button",
-    text: "New theme…",
-    "aria-haspopup": "dialog",
-    onclick: () => {
-      const name = el("input", { type: "text", id: "new-theme-name", autocomplete: "off" });
-      const description = el("textarea", { id: "new-theme-description", rows: "3" });
-      let panel = null;
-      const create = el("button", {
-        class: "action",
-        type: "button",
-        text: "Create",
-        onclick: (event) =>
-          attempt(
-            event.currentTarget,
-            name.value.trim() ? `create ${name.value.trim()}` : "create the theme",
-            () =>
-              api("/api/themes", {
-                method: "POST",
-                // An empty description is no description, not one of nothing.
-                body: JSON.stringify({ name: name.value, description: description.value.trim() || null }),
-              }),
-            {
-              then: (made) => {
-                panel.close();
-                go("theme", made.theme_id);
-              },
-            },
-          ),
-      });
-      panel = openPanel({
-        title: "New theme",
-        closeLabel: "Cancel",
-        body: [
-          el("div", { class: "field" }, [el("label", { for: "new-theme-name", text: "Name" }), name]),
-          el("div", { class: "field" }, [el("label", { for: "new-theme-description", text: "Description" }), description]),
-        ],
-        actions: [create],
-      });
-      name.focus();
-    },
-  });
+/* What a poster and the collection's own line both say under a title: how many works,
+ * whether kept works join it, and where it hangs, each wall a link. */
+function lineOf({ theme, hanging_on: walls, work_count: count, picture_ids: pictured }) {
+  return [
+    count ? counted(count, "work") : "Nothing in it yet",
+    count && !pictured.length ? " · no pictures yet" : null,
+    theme.is_default ? " · Works you keep join it" : null,
+    ...(walls.length ? [" · Hanging on ", ...wallLinks(walls)] : []),
+  ];
 }
 
-/* One theme's card: a link to its page, and what a curator choosing between
- * themes reads first — the name, how many works, what they look like, and
- * whether it is the default or hanging anywhere.
+/* One theme as its poster. The title is its link and its one Tab stop, and the whole
+ * poster is under it for a pointer.
  *
- * **Built as Artists' poster cards are**: the title is the link and the one Tab
- * stop, and the pictures open the same page to a pointer without a second stop
- * that would announce the name again. The pictures are the theme's first four
- * that have one, in its order, uncropped. */
-function themeCard({ theme, hanging_on: hangingOn, work_count: count, picture_ids: pictured }) {
-  const target = { view: "theme", id: theme.theme_id };
-  const slots = [];
-  for (let index = 0; index < CARD_PICTURES; index += 1) {
-    const workId = pictured[index];
-    const slot = el("span", { class: "theme-card-slot" });
-    if (workId) {
-      const img = el("img", { src: `/api/works/${encodeURIComponent(workId)}/thumbnail`, alt: "", loading: "lazy" });
-      // A picture that fails to load leaves its slot empty rather than drawing
-      // a broken image; the card's words still say what the theme is.
-      img.addEventListener("error", () => img.remove());
-      slot.append(img);
-    }
-    slots.push(slot);
+ * The listing names the cover and not its colour, so the poster stands on a plain ground
+ * until the work itself has been read, and keeps it if that never comes. */
+function poster(placement, generation) {
+  const { theme, picture_ids: pictured } = placement;
+  const coverId = theme.cover_work_id || pictured[0] || null;
+  const face = el("div", { class: "poster-picture", "aria-hidden": true }, [
+    coverId ? picture({ artwork_id: coverId, title: theme.name, image: { available: true } }, { alt: "", sizes: "(max-width: 52rem) 90vw, 24rem" }) : null,
+  ]);
+  const node = el("li", { class: "poster", "data-theme": theme.theme_id }, [
+    el("h2", { class: "poster-title" }, [sized(link({ view: "theme", id: theme.theme_id }, { text: theme.name }), theme.name)]),
+    face,
+    el("p", { class: "poster-line" }, lineOf(placement)),
+  ]);
+  setRoom(node, null);
+  if (coverId) {
+    api(`/api/works/${encodeURIComponent(coverId)}`).then(
+      ({ work }) => generation === state.nav && setRoom(node, work.mat),
+      // Its colour is all that is lost, and the poster already stands without it.
+      () => {},
+    );
   }
-  const badges = [theme.is_default ? defaultBadge() : null, hangingOn.length ? hangingBadge(hangingOn) : null].filter(Boolean);
-  return el("li", { class: "card theme-card", "data-theme": theme.theme_id }, [
-    link(target, { class: "theme-card-pictures", tabindex: "-1", "aria-hidden": true }, slots),
-    el("div", { class: "card-body" }, [
-      el("h2", { class: "card-title" }, [link(target, { text: theme.name })]),
-      // Said when the theme holds works and none has a picture yet, so an empty
-      // strip is not read as an empty theme.
-      el("p", { class: "card-meta", text: `${counted(count, "work")}${count && !pictured.length ? " · no pictures yet" : ""}` }),
-      badges.length ? el("p", { class: "card-badges" }, badges) : null,
+  return node;
+}
+
+/* The whole collection, under the shows and unlike them: a line, and a few of its works. */
+function wholeCollection(placement) {
+  const { theme, picture_ids: pictured } = placement;
+  return el("section", { class: "whole-collection", "data-theme": theme.theme_id }, [
+    el("div", {}, [
+      el("h2", {}, [link({ view: "theme", id: theme.theme_id }, { text: theme.name })]),
+      el("p", { class: "muted" }, lineOf(placement)),
     ]),
+    pictured.length
+      ? el("div", { class: "whole-pictures", "aria-hidden": true }, pictured.map((id) => picture({ artwork_id: id, title: "", image: { available: true } }, { alt: "", sizes: "8rem" })))
+      : null,
   ]);
 }
 
-// Glyph, word and the accent colour, in that order of importance: the colour is
-// the third signal, as on every badge here.
-const defaultBadge = () =>
-  el("span", { class: "badge badge-default" }, [
-    el("span", { class: "glyph", text: GLYPHS.picked, "aria-hidden": true }),
-    el("span", { text: "default" }),
-  ]);
+/* *New theme…*: a name and some pictures, either first and either alone. Pictures with no
+ * name are kept under one that can be written over, and the new theme opens on it. */
+function newTheme(placements) {
+  const taken = new Set(placements.map(({ theme }) => theme.name));
+  const name = el("input", { type: "text", id: "new-theme-name", autocomplete: "off" });
+  const create = el("button", { class: "action", type: "button", text: "Create", onclick: () => make() });
+  const choosing = chooser({
+    onChange: (chosen) => (create.textContent = chosen.length ? `Create with ${counted(chosen.length, "work")}` : "Create"),
+  });
+  const panel = openPanel({
+    title: "New theme",
+    closeLabel: "Cancel",
+    body: [el("div", { class: "field" }, [el("label", { for: "new-theme-name", text: "Name" }), name]), choosing.node],
+    actions: [create],
+  });
+  panel.dialog.classList.add("choosing-dialog");
+  name.focus();
 
-// Hanging carries a glyph and the words beside any colour — and the words name
-// the walls, because "on the wall" reads correctly today only while there is
-// one of them.
-const hangingBadge = (walls) =>
-  el("span", { class: "badge" }, [
-    el("span", { class: "glyph", text: GLYPHS.good, "aria-hidden": true }),
-    el("span", {}, ["on ", ...wallLinks(walls)]),
-  ]);
+  function unnamed() {
+    for (let at = 1; ; at += 1) {
+      const next = at === 1 ? UNNAMED : `${UNNAMED} ${at}`;
+      if (!taken.has(next)) return next;
+    }
+  }
 
-/* -- one theme -------------------------------------------------------------- */
+  async function make() {
+    const chosen = choosing.chosen();
+    const given = name.value.trim();
+    const wanted = given || (chosen.length ? unnamed() : "");
+    let made = null;
+    const done = await attempt(create, wanted ? `create ${wanted}` : "create the theme", async () => {
+      made = await api("/api/themes", { method: "POST", body: JSON.stringify({ name: wanted }) });
+    });
+    if (!done) return;
+    // The theme is there whatever becomes of this, so it is opened, and a failure said
+    // where the page it opens on will not clear it.
+    if (chosen.length) {
+      await attempt(null, `add ${counted(chosen.length, "work")} to ${wanted}`, () => api(`${pathOf(made.theme_id)}/works/bulk`, { method: "POST", body: JSON.stringify({ artwork_ids: chosen }) }), {
+        elsewhere: reportElsewhere,
+      });
+    }
+    panel.close();
+    go("theme", made.theme_id, given ? {} : { arrange: "title" });
+  }
+}
 
-/* One theme, addressed by `#theme/<id>`, built to the page rules (ruling 9 of
- * 2026-10-27): the way back, its name, one line of facts, and a toolbar whose
- * acts are *Hang…* (the filled one), *Edit…* and *Add works*, with the acts on a
- * selection after them and *Select* last on the right. Then its description,
- * and its works in order.
- *
- * **A theme that is not in the listing is an ordinary state, not an error.** The
- * address outlives the theme — a bookmark, a link in a note, an agent's message
- * — and a curator who deleted it a week ago is owed a sentence rather than the
- * product's home with no explanation of why they are there. */
+/* -- one theme ---------------------------------------------------------------------- */
+
 async function oneTheme(themeId, generation) {
-  // The walls come along because hanging is an act against named walls: the
-  // dialog cannot offer "put this up" without saying where.
-  const [themes, walls] = await Promise.all([api("/api/themes"), api("/api/walls")]);
-  const placement = themes.themes.find((entry) => entry.theme.theme_id === themeId);
-  if (!placement) {
+  await allKept();
+  const listing = api("/api/themes").then(
+    ({ themes }) => themes,
+    () => null,
+  );
+  let detail;
+  try {
+    detail = await api(pathOf(themeId));
+  } catch (failure) {
+    if (failure.status !== 404 && failure.status !== 400) throw failure;
+    detail = null;
+  }
+  // The address outlives the theme, and a selection hanging on a wall is not one
+  // anybody can open.
+  if (!detail || detail.theme.hidden) {
     render(generation, ...notFound(null, "Nothing in the Library has this address. It was most likely deleted."));
     return;
   }
-  const theme = placement.theme;
-  const detail = await api(`/api/themes/${encodeURIComponent(themeId)}`);
+  setTitle(generation, detail.theme.name);
+  if (state.params.arrange) {
+    const placements = (await listing) || [];
+    const arranging = arrange({
+      theme: detail.theme,
+      detail,
+      themes: placements.map(({ theme }) => ({ theme_id: theme.theme_id, name: theme.name })),
+      generation,
+      leave: addressed(themeId, null),
+    });
+    render(generation, backRow(), arranging.node);
+    if (generation === state.nav) arranging.start();
+    return;
+  }
+  showTheme(detail, listing, generation);
+  // Back returns to a height on the page, which has it once the works are hung.
+  if (window.history.state && window.history.state.scrollY) await laidOut();
+}
 
-  setTitle(generation, theme.name);
-  const count = el("span");
-  const facts = el("p", { class: "muted page-facts theme-facts" }, [
-    count,
-    ...(theme.is_default ? [" · ", el("span", { text: "Default: works you accept join it" })] : []),
-    ...(placement.hanging_on.length ? [" · Hanging on ", ...wallLinks(placement.hanging_on)] : []),
-  ]);
-  const list = el("div", { class: "theme-members" });
-  // What a move or a removal leaves said, for a listener: the table repaints
-  // under the keyboard, and the change would otherwise pass in silence.
-  const said = el("p", { class: "visually-hidden", "aria-live": "polite" });
-
-  const selection = selectionMode({
-    held: {
-      themes: themes.themes.map((entry) => entry.theme),
-      shownTheme: { theme_id: theme.theme_id, name: theme.name },
-      filter: null,
-      total: detail.works.length,
-      onAdded: () => {},
-      onArchived: () => refresh(),
-      onRemoved: () => {},
-      // Repainted from the server's order once the works have gone, so the count
-      // and the positions are what the catalogue now holds.
-      afterRemoval: async () => paint(await api(`/api/themes/${encodeURIComponent(themeId)}`)),
-    },
+/* Once the hang on the page has been laid out: it is watched by the same means that
+ * lays it out, and after it. Not waited on for long, since a page nobody is looking at
+ * is laid out only when they do. */
+function laidOut() {
+  const node = document.querySelector("#view .show-works .hang");
+  if (!node) return null;
+  return new Promise((done) => {
+    const once = new ResizeObserver(() => {
+      once.disconnect();
+      done();
+    });
+    once.observe(node);
+    setTimeout(done, 500);
   });
+}
 
-  const paint = (members) => {
-    count.textContent = counted(members.works.length, "work");
-    selection.setTotal(members.works.length);
-    fill(list, memberList(theme, members, { paint, selection, said }));
-  };
-  paint(detail);
+/* This theme's address with the arranging on (what to begin with: `order`, `title` or
+ * `words`) or off, and whatever page it was opened from kept. */
+function addressed(themeId, arranging) {
+  const { arrange: _, ...rest } = state.params;
+  return { view: "theme", id: themeId, params: arranging === null ? rest : { ...rest, arrange: arranging } };
+}
 
+function showTheme(detail, listing, generation) {
+  const { theme, works } = detail;
+  const whole = isWhole(theme);
+  const cover = coverOf(theme, works);
+  const pictured = works.filter(hasPicture);
+  const where = el("span");
+  const note = el("div");
+  const facts = el("p", { class: "show-facts page-facts theme-facts" }, [
+    works.length ? counted(works.length, "work") : "Nothing in it yet",
+    theme.is_default ? " · Works you keep join it" : null,
+    where,
+  ]);
+
+  const hanging = el("button", { class: "action quiet", type: "button", text: "Hang on…", "aria-describedby": "show-title", "aria-haspopup": "dialog", onclick: () => hangSomewhere(hanging, theme) });
+  const walk = el("button", { class: "action", type: "button", text: "Walk through", "aria-describedby": "show-title", onclick: () => through() });
+  const add = link({ view: "collection" }, { class: "action", text: "Add works", "aria-describedby": "show-title" });
+  const through = (index = null) => walkThrough({ theme, works, pictured, cover: cover || {}, whole, trigger: walk, hanging, index });
+  const menu = el("span", { class: "show-more-acts" }, [moreActs(theme, [])]);
+  const acts = el("div", { class: "show-acts" }, [
+    pictured.length ? walk : works.length ? null : add,
+    hanging,
+    link(addressed(theme.theme_id, "order"), { class: "action quiet", text: "Arrange", "aria-describedby": "show-title", "data-focus-key": "arrange" }),
+    menu,
+  ]);
+  const title = sized(el("h1", { id: "show-title", class: "show-title", text: theme.name }), theme.name);
+  const words = theme.description
+    ? el("p", { class: "theme-description show-words", text: theme.description })
+    : whole
+      ? null
+      : link(addressed(theme.theme_id, "words"), { class: "show-invitation", text: "Write a few words for the wall", "data-focus-key": "arrange-words" });
+
+  let entrance;
+  if (whole) {
+    entrance = [backRow(), el("header", { class: "whole-head" }, [title, words, facts, acts])];
+  } else {
+    const hung = cover && picture(cover, { eager: true, sizes: "(max-width: 52rem) 90vw, 45vw" });
+    if (hung) {
+      // The picture is the way in too, to a pointer; the button beside it says so.
+      hung.classList.add("picture-opens");
+      hung.addEventListener("click", () => through());
+    }
+    entrance = [
+      room(
+        cover && cover.mat,
+        [
+          backRow(),
+          el("div", { class: hung ? "show-entrance" : "show-entrance show-bare" }, [
+            el("div", { class: "show-name" }, [title]),
+            hung ? el("div", { class: "show-cover" }, [hung]) : null,
+            el("div", { class: "show-said" }, [words, acts, facts]),
+          ]),
+        ],
+        { class: "show" },
+      ),
+    ];
+  }
   render(
     generation,
-    el("p", {}, [backLink()]),
-    el("h1", { text: theme.name }),
-    facts,
-    toolbar({
-      actions: [
-        hangOpener(placement, walls.walls),
-        editOpener(theme),
-        // Adding is done where the works are, with their pictures and filters
-        // beside them (the owner's ruling of 2026-10-29, `ia-proposal.md`).
-        link({ view: "collection" }, { class: "action quiet", text: "Add works" }),
-      ],
-      // *Select* last on the right and the acts on what is selected after the
-      // page's own, where every list puts them (`core/toolbar.js`); it also
-      // marks the page's own acts `page-act`, which a phone steps aside while
-      // selecting.
-      selection,
-    }),
-    theme.description ? el("p", { class: "theme-description", text: theme.description }) : null,
-    list,
-    said,
-    noDefaultNote(themes.themes, { quiet: true }),
+    ...entrance,
+    works.length
+      ? el("section", { class: whole ? "show-works show-whole" : "show-works" }, [
+          el("h2", { class: "visually-hidden", text: whole ? "Works" : "Works, in order" }),
+          ...inPages(works, generation, { height: TALL, numbered: !whole, name: whole ? "Works" : "Works in order", why: (work) => remark(work, detail.too_small_for || {}) }),
+        ])
+      : null,
+    note,
   );
-}
 
-/* *Hang…*: every wall, ticked where the theme hangs now. *Hang* asks once,
- * through `core/hanging.js`, for the walls whose tick changed, and sends
- * nothing when none did. With no wall at all, the dialog says so. */
-function hangOpener(placement, walls) {
-  const theme = placement.theme;
-  const opener = el("button", {
-    class: "action page-act",
-    type: "button",
-    text: "Hang…",
-    "aria-haspopup": "dialog",
-    "aria-label": `Hang ${theme.name}…`,
-    onclick: () => {
-      const hanging = new Set(placement.hanging_on.map((wall) => wall.wall_id));
-      const boxes = walls.map((wall) => {
-        const id = `hang-on-${wall.wall_id}`;
-        const box = el("input", { type: "checkbox", id, checked: hanging.has(wall.wall_id) });
-        return { wall, box, row: el("div", { class: "check-row" }, [box, el("label", { for: id, text: wall.name })]) };
-      });
-      let panel = null;
-      const act = el("button", {
-        class: "action",
-        type: "button",
-        text: "Hang",
-        onclick: async () => {
-          const hangOn = boxes.filter(({ wall, box }) => box.checked && !hanging.has(wall.wall_id)).map(({ wall }) => wall);
-          const takeDownFrom = boxes.filter(({ wall, box }) => !box.checked && hanging.has(wall.wall_id)).map(({ wall }) => wall);
-          panel.close();
-          if (!hangOn.length && !takeDownFrom.length) return;
-          await hangOnWalls({ control: opener, themeId: theme.theme_id, themeName: theme.name, hangOn, takeDownFrom, then: () => refresh() });
-        },
-      });
-      panel = openPanel({
-        title: `Hang ${theme.name}`,
-        lead: walls.length ? "Tick the walls it should hang on. A wall left unticked has it taken down." : null,
-        closeLabel: "Cancel",
-        body: walls.length
-          ? [el("fieldset", { class: "hang-walls" }, [el("legend", { class: "visually-hidden", text: "Walls" }), ...boxes.map(({ row }) => row)])]
-          : [el("p", { class: "muted", text: "There are no walls, so nothing can be hung. A wall is added on Walls." })],
-        actions: walls.length ? [act] : [],
-      });
-    },
+  listing.then((placements) => {
+    if (!placements || generation !== state.nav) return;
+    const here = placements.find((entry) => entry.theme.theme_id === theme.theme_id);
+    const walls = here ? here.hanging_on : [];
+    if (walls.length) {
+      fill(where, " · Hanging on ", ...wallLinks(walls));
+      // Not from under somebody who has opened it already.
+      if (!menu.contains(document.activeElement)) fill(menu, moreActs(theme, walls));
+    }
+    fill(note, noDefaultNote(placements));
   });
-  return opener;
 }
 
-/* *Edit…*: its name and description, saved together; making it the default
- * (absent on the default, whose mark moves only by making another one the
- * default); and deleting it, last. */
-function editOpener(theme) {
-  const opener = el("button", {
-    class: "action quiet page-act",
-    type: "button",
-    text: "Edit…",
-    "aria-haspopup": "dialog",
-    "aria-label": `Edit ${theme.name}…`,
-    onclick: () => {
-      const nameId = `theme-name-${theme.theme_id}`;
-      const descriptionId = `theme-description-${theme.theme_id}`;
-      const name = el("input", { type: "text", id: nameId, value: theme.name, autocomplete: "off" });
-      const description = el("textarea", { id: descriptionId, rows: "3" });
-      description.value = theme.description || "";
-      let panel = null;
-      let wrote = false;
-      const save = el("button", {
-        class: "action",
-        type: "button",
-        text: "Save",
-        "aria-label": `Save ${theme.name}`,
-        onclick: (event) =>
-          attempt(
-            event.currentTarget,
-            `save ${theme.name}`,
-            () =>
-              api(`/api/themes/${encodeURIComponent(theme.theme_id)}`, {
-                method: "POST",
-                // An empty description is no description, not one of nothing.
-                body: JSON.stringify({ name: name.value, description: description.value.trim() || null }),
-              }),
-            {
-              then: () => {
-                wrote = true;
-                panel.close();
+/* What is worth knowing about a work before it hangs, where there is something. */
+function remark(work, tooSmall) {
+  if (work.status === "archived") return "Archived, so no wall shows it";
+  const small = tooSmall[work.artwork_id] || [];
+  return small.length ? `Too small for ${listed(small)}` : null;
+}
+
+/* A show's works as a hang, a page at a time: the rest as its end nears, or by *Show
+ * more*, which a keyboard and a screen reader can reach. As many as were up when the
+ * page was left are up when Back returns to it, so it can be returned to the same place. */
+function inPages(works, generation, options) {
+  const remembered = Number((window.history.state && window.history.state.loaded) || 0);
+  let up = Math.min(works.length, Math.max(AT_ONCE, remembered));
+  const wall = hang(works.slice(0, up), options);
+  if (up === works.length) return [wall];
+
+  const count = el("p", { class: "muted", "aria-live": "polite" });
+  const foot = el("div", { class: "show-more-row" }, [count, el("button", { class: "action quiet", type: "button", text: "Show more", onclick: () => more() })]);
+  const say = () => (count.textContent = `${number(up)} of ${number(works.length)} shown`);
+  const watcher = new IntersectionObserver(
+    (entries) => {
+      if (generation !== state.nav) watcher.disconnect();
+      else if (entries.some((entry) => entry.isIntersecting)) more();
+    },
+    { rootMargin: `0px 0px ${NEAR_PX}px 0px` },
+  );
+  const more = () => {
+    const from = up;
+    up = Math.min(works.length, up + AT_ONCE);
+    hangMore(wall, works.slice(from, up));
+    window.history.replaceState({ ...(window.history.state || {}), loaded: up }, "");
+    say();
+    // Watched afresh, since a foot that stays in sight has nothing more to report.
+    watcher.disconnect();
+    if (up < works.length) watcher.observe(foot);
+    else foot.remove();
+  };
+  say();
+  watcher.observe(foot);
+  return [wall, foot];
+}
+
+/* -- walking through ------------------------------------------------------------------ */
+
+/* The show, full screen: its title card, each work with its label, and a card to end on.
+ * The collection has neither card, being nobody's show. */
+function walkThrough({ theme, works, pictured, cover, whole, trigger, hanging, index }) {
+  if (whole) return look(pictured, index ?? 0, { title: theme.name, trigger });
+  const left = works.length - pictured.length;
+  const act = (text, onclick, quiet = true) => el("button", { type: "button", class: quiet ? "action quiet" : "action", text, onclick });
+  const card = (children) => el("div", { class: "room show-card" }, children);
+  const title = () => sized(el("h2", { class: "show-title", text: theme.name }), theme.name);
+  return look(pictured, index, {
+    title: theme.name,
+    trigger,
+    opening: {
+      mat: cover.mat,
+      name: theme.name,
+      draw: ({ next }) =>
+        card([title(), theme.description ? el("p", { class: "show-words", text: theme.description }) : null, el("div", { class: "show-acts" }, [act("Begin", next, false)]), el("p", { class: "show-facts", text: counted(pictured.length, "work") })]),
+    },
+    closing: {
+      mat: cover.mat,
+      name: `That was ${theme.name}`,
+      draw: ({ close }) =>
+        card([
+          title(),
+          el("p", { class: "show-words", text: seen(pictured.length, left) }),
+          el("div", { class: "show-acts" }, [
+            act(
+              "Hang on…",
+              () => {
+                close();
+                hangSomewhere(hanging, theme);
               },
-            },
-          ),
-      });
-      /* **Unconfirmed**: it moves a mark, changes no wall and touches no work
-       * already in any theme, and its undo is the same act on the theme that
-       * had it. */
-      const makeDefault = theme.is_default
-        ? null
-        : el("button", {
-            class: "action quiet",
-            type: "button",
-            text: "Make this the default",
-            "aria-label": `Make ${theme.name} the default`,
-            onclick: (event) =>
-              attempt(event.currentTarget, `make ${theme.name} the default`, () => api(`/api/themes/${encodeURIComponent(theme.theme_id)}/default`, { method: "POST" }), {
-                then: () => {
-                  wrote = true;
-                  panel.close();
-                },
-              }),
-          });
-      const remover = el("button", {
-        class: "action quiet",
-        type: "button",
-        text: "Delete…",
-        "aria-label": `Delete ${theme.name}…`,
-        // Asked with this dialog closed, so the question is the only one on the
-        // page; a refusal is said beside the page's own *Edit…*.
-        onclick: () => {
-          panel.close();
-          remove(opener, theme.theme_id, theme.name);
-        },
-      });
-      panel = openPanel({
-        title: `Edit ${theme.name}`,
-        body: [
-          el("div", { class: "panel" }, [
-            el("div", { class: "field" }, [el("label", { for: nameId, text: "Name" }), name]),
-            el("div", { class: "field" }, [el("label", { for: descriptionId, text: "Description" }), description]),
-            el("div", { class: "row" }, [save]),
+              false,
+            ),
+            act("Walk through again", () => walkThrough({ theme, works, pictured, cover, whole, trigger, hanging, index: null })),
+            act("Back to the theme", close),
           ]),
-          el("div", { class: "panel" }, [
-            el("h3", { text: "Default" }),
-            el("p", {
-              class: "muted",
-              text: theme.is_default ? "Works you accept join this theme, at the end." : "Works you accept join the default theme. Making this one the default moves the mark here.",
-            }),
-            makeDefault ? el("div", { class: "row" }, [makeDefault]) : null,
-          ]),
-          el("div", { class: "panel" }, [el("h3", { text: "Delete" }), el("div", { class: "row" }, [remover])]),
-        ],
-        onClose: () => {
-          if (wrote) refresh();
-        },
-      });
+        ]),
     },
   });
-  return opener;
 }
 
-/* Deleting a theme — the one act on this screen that destroys something.
- *
- * **Confirmed, unlike taking a theme down, because there is no undo.** A theme
- * is a grouping and its works survive it, which is what the question says: a
- * curator who believes they are about to lose the pictures will hesitate over an
- * act that is cheap, and one who does not know the grouping is gone for good
- * will perform it without reading.
- *
- * **The count is read at the moment the question is asked** rather than taken
- * from whatever this panel last painted, for the same reason the hang preview is
- * fetched: the sentence is a statement about the catalogue now.
- *
- * **The refusal is the server's and is shown as it was written.** A theme
- * hanging anywhere cannot be deleted, and the message names the rooms and both
- * ways out of it, said beside Delete as it was written (`core/acting.js`).
- * Nothing here predicts the refusal from `hanging_on` — a second copy of the
- * rule would be a second thing to keep true, and it would be wrong about a theme
- * somebody hung from another tab a moment ago.
- *
- * Once it is gone the page is an address naming nothing, so it goes to the
- * index, where the themes that remain are. */
-async function remove(control, themeId, themeName) {
-  const act = `delete ${themeName}`;
-  let detail = null;
-  const read = await attempt(control, act, async () => {
-    detail = await api(`/api/themes/${encodeURIComponent(themeId)}`);
+function seen(many, left) {
+  if (!left) return many === 1 ? "You have seen the one work in it." : `You have seen all ${number(many)} works.`;
+  return `You have seen ${number(many)} of its ${counted(many + left, "work")}. ${left === 1 ? "The other has" : `The other ${number(left)} have`} no picture to show.`;
+}
+
+/* -- hanging, and the acts behind ⋯ ------------------------------------------------------- */
+
+/* *Hang on…*: with one wall, and the theme not on it, the question is asked at once;
+ * otherwise the walls are offered, ticked where it hangs. Both read as it is pressed, so
+ * the answer is the house as it is now and not as it was when the page was drawn. */
+async function hangSomewhere(control, theme) {
+  let walls = [];
+  let hung = new Set();
+  const read = await attempt(control, `hang ${theme.name}`, async () => {
+    const [every, listing] = await Promise.all([api("/api/walls"), api("/api/themes")]);
+    const here = listing.themes.find((entry) => entry.theme.theme_id === theme.theme_id);
+    walls = every.walls;
+    hung = new Set((here ? here.hanging_on : []).map((wall) => wall.wall_id));
   });
   if (!read) return;
-  const held = detail.works.length;
+  const change = (hangOn, takeDownFrom) => hangOnWalls({ control, themeId: theme.theme_id, themeName: theme.name, hangOn, takeDownFrom, then: () => refresh() });
+  if (walls.length === 1 && !hung.size) {
+    await change(walls, []);
+    return;
+  }
+  const boxes = walls.map((wall) => {
+    const id = `hang-on-${wall.wall_id}`;
+    const box = el("input", { type: "checkbox", id, checked: hung.has(wall.wall_id) });
+    return { wall, box, row: el("div", { class: "check-row" }, [box, el("label", { for: id, text: wall.name })]) };
+  });
+  const panel = openPanel({
+    title: `Hang ${theme.name}`,
+    lead: walls.length ? "Tick the walls it should hang on. A wall left unticked has it taken down." : null,
+    closeLabel: "Cancel",
+    body: walls.length
+      ? [el("fieldset", { class: "hang-walls" }, [el("legend", { class: "visually-hidden", text: "Walls" }), ...boxes.map(({ row }) => row)])]
+      : [el("p", { class: "muted", text: "There are no walls, so nothing can be hung. A wall is added on Walls." })],
+    actions: walls.length
+      ? [
+          el("button", {
+            class: "action",
+            type: "button",
+            text: "Hang",
+            onclick: async () => {
+              const changed = boxes.filter(({ wall, box }) => box.checked !== hung.has(wall.wall_id));
+              panel.close();
+              if (!changed.length) return;
+              await change(
+                changed.filter(({ box }) => box.checked).map(({ wall }) => wall),
+                changed.filter(({ box }) => !box.checked).map(({ wall }) => wall),
+              );
+            },
+          }),
+        ]
+      : [],
+  });
+}
+
+/* The rarer acts. *Make this the default* is not offered on the default, whose mark
+ * moves only by making another one it. */
+function moreActs(theme, walls) {
+  return actionMenu({
+    label: `More acts on ${theme.name}`,
+    items: [
+      theme.is_default
+        ? null
+        : {
+            label: "Make this the default",
+            act: (control) => attempt(control, `make ${theme.name} the default`, () => api(`${pathOf(theme.theme_id)}/default`, { method: "POST" }), { then: () => refresh() }),
+          },
+      walls.length
+        ? {
+            label: `Take down from ${listed(walls.map((wall) => wall.name))}…`,
+            act: (control) => takeDown(control, theme, walls),
+          }
+        : null,
+      { label: "Delete…", act: (control) => remove(control, theme) },
+    ].filter(Boolean),
+  });
+}
+
+/* The walls as they are now, since who sees a wall change is said of them. */
+async function takeDown(control, theme, from) {
+  let walls = [];
+  const read = await attempt(control, `take ${theme.name} down`, async () => {
+    const hung = new Set(from.map((wall) => wall.wall_id));
+    walls = (await api("/api/walls")).walls.filter((wall) => hung.has(wall.wall_id));
+  });
+  if (!read) return;
+  await hangOnWalls({ control, themeId: theme.theme_id, themeName: theme.name, hangOn: [], takeDownFrom: walls, then: () => refresh() });
+}
+
+/* Deleting a theme, the one act here with no way back, so it is asked. A theme is a
+ * grouping and its works outlive it, which the question says: somebody who believes the
+ * pictures go too would hesitate over nothing, and one who does not know the grouping is
+ * gone for good would not hesitate at all. How many it holds is read as it is asked.
+ *
+ * A theme hanging anywhere is refused, in the server's words and beside ⋯; nothing here
+ * guesses at the refusal, which another tab could have made wrong a moment ago. */
+async function remove(control, theme) {
+  const act = `delete ${theme.name}`;
+  let held = 0;
+  const read = await attempt(control, act, async () => {
+    held = (await api(pathOf(theme.theme_id))).works.length;
+  });
+  if (!read) return;
   const confirmed = await confirmAct({
-    title: `Delete ${themeName}?`,
+    title: `Delete ${theme.name}?`,
     consequence: held
-      ? `The ${held} ${held === 1 ? "work it holds stays" : "works it holds stay"} in the Library. Only the grouping goes, and it cannot be brought back.`
+      ? `The ${number(held)} ${held === 1 ? "work it holds stays" : "works it holds stay"} in the Library. Only the grouping goes, and it cannot be brought back.`
       : "It holds no works. The grouping cannot be brought back.",
     confirmLabel: "Delete",
   });
   if (!confirmed) return;
-  await attempt(control, act, () => api(`/api/themes/${encodeURIComponent(themeId)}`, { method: "DELETE" }), {
-    then: () => go("theme"),
-  });
-}
-
-/* The Size column: the Library's verdict against its quality minimum, then
- * Programming's for each wall hanging the theme whose screen the work is too
- * small for (`programming/adequacy.py`). Two different questions, so two marks:
- * a scan can meet the minimum and still be a postage stamp on a 4K wall. */
-function sizeCell(work, walls) {
-  const fit = fitBadge(work);
-  // `problem`, the glyph for falling short, beside the words: the meaning has
-  // three signals, as every badge here does, so neither colour nor the glyph
-  // carries it alone.
-  const small =
-    walls && walls.length
-      ? el("span", { class: "badge badge-below_minimum" }, [
-          el("span", { class: "glyph", text: GLYPHS.problem, "aria-hidden": true }),
-          el("span", { text: `too small for ${listed(walls)}` }),
-        ])
-      : null;
-  if (!fit && !small) return "";
-  return el("span", { class: "size-marks" }, [fit, small]);
-}
-
-/* A theme has an order and is never shuffled (ruling 2 of 2026-10-11), so the
- * caption says only that. Whether a wall plays it in this order is the wall's
- * setting, said on Walls; claiming here that position decides what a wall
- * shows first would be false of a wall that shuffles. */
-const ORDER_CAPTION = "In curated order.";
-
-/* The theme's works in order: a row each, its drag handle, its tick while
- * *Select* is on, its picture, title and artist (links) and its size. No act per
- * row (the page rules: a list acts on a selection, and order is a drag handle).
- *
- * **The handle moves a work by pointer and by keyboard.** A drag alone has no
- * keyboard path, which is why the order was a number field per row until ruling
- * 9 of 2026-10-27 asked for a handle: so the handle is a `button` named *Move
- * {title}*, whose arrow keys move the work one place, Home and End to either end,
- * and whose drag (pointer events, so a finger on a phone too) drops it where the
- * pointer leaves it. Every move repaints from the server's answer, which is the
- * order the catalogue now holds, says where the work landed, and puts the
- * keyboard back on its handle. */
-function memberList(theme, { works, too_small_for: tooSmallFor = {} }, { paint, selection, said }) {
-  if (!works.length) {
-    return el("p", { class: "muted", text: "This theme holds no works yet. Add some from Works." });
-  }
-  // The Size column only where some work has something to say in it: a column
-  // empty on every row was a heading over nothing.
-  const sized = works.map((work) => sizeCell(work, tooSmallFor[work.artwork_id]));
-  const anySized = sized.some((cell) => cell !== "");
-
-  const move = (work, position) => {
-    const handle = handles.get(work.artwork_id);
-    return attempt(
-      handle,
-      `move ${work.title} to position ${position + 1}`,
-      () =>
-        api(`/api/themes/${encodeURIComponent(theme.theme_id)}/works/${encodeURIComponent(work.artwork_id)}/position`, {
-          method: "POST",
-          body: JSON.stringify({ position }),
-        }),
-      {
-        then: (detail) => {
-          paint(detail);
-          const at = detail.works.findIndex((each) => each.artwork_id === work.artwork_id);
-          said.textContent = `${work.title} moved to ${number(at + 1)} of ${number(detail.works.length)}.`;
-          const moved = document.querySelector(`button.drag-handle[data-work="${CSS.escape(work.artwork_id)}"]`);
-          if (moved) moved.focus();
-        },
-      },
-    );
-  };
-
-  const handles = new Map();
-  const rows = works.map((work, index) => {
-    const handle = el("button", {
-      class: "drag-handle",
-      type: "button",
-      "data-work": work.artwork_id,
-      "aria-label": `Move ${work.title}`,
-      "aria-describedby": "drag-handle-help",
-      text: "⠿",
-    });
-    handles.set(work.artwork_id, handle);
-    handle.addEventListener("keydown", (event) => {
-      const to = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: works.length - 1 }[event.key];
-      if (to === undefined) return;
-      event.preventDefault();
-      if (to < 0 || to >= works.length || to === index) return;
-      move(work, to);
-    });
-    handle.addEventListener("pointerdown", (event) => drag(event, work, index));
-    const cells = [
-      el("td", { class: "member-handle" }, [handle, selection.heldBox(work)]),
-      el("td", { "data-label": "Picture" }, [memberPicture(work)]),
-      el("td", { "data-label": "Title" }, [link({ view: "work", id: work.artwork_id }, { class: "row-title", text: work.title })]),
-      el("td", { "data-label": "Artist" }, [work.artist ? link({ view: "artist", id: work.artist.artist_id }, { class: "link", text: work.artist.name }) : "—"]),
-      ...(anySized ? [el("td", { "data-label": "Size" }, sized[index] ? [sized[index]] : [])] : []),
-    ];
-    return el("tr", { "data-work": work.artwork_id }, cells);
-  });
-
-  /* A drag: the row follows nothing (the page does not move under a finger);
-   * the row the pointer is over is marked as where the work will land, and
-   * letting go there moves it. Captured on the handle, so the drag keeps going
-   * when the pointer leaves it, and `touch-action: none` on the handle keeps a
-   * phone from scrolling instead (`styles/theme.css`). */
-  const drag = (event, work, from) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    const handle = event.currentTarget;
-    handle.setPointerCapture(event.pointerId);
-    let to = from;
-    // Marked on the side it lands: above the row when it moves up, below when
-    // down, since the rows between close up behind it.
-    const mark = (index) =>
-      rows.forEach((row, at) => {
-        row.classList.toggle("drop-target", at === index && index !== from);
-        row.classList.toggle("drop-below", at === index && index > from);
-      });
-    const over = (moved) => {
-      const y = moved.clientY;
-      const found = rows.findIndex((row) => {
-        const box = row.getBoundingClientRect();
-        return y >= box.top && y < box.bottom;
-      });
-      if (found >= 0) to = found;
-      else if (rows.length && y < rows[0].getBoundingClientRect().top) to = 0;
-      else if (rows.length && y >= rows[rows.length - 1].getBoundingClientRect().bottom) to = rows.length - 1;
-      mark(to);
-    };
-    const end = () => {
-      handle.removeEventListener("pointermove", over);
-      handle.removeEventListener("pointerup", end);
-      handle.removeEventListener("pointercancel", cancel);
-      mark(-1);
-      if (to !== from) move(work, to);
-    };
-    const cancel = () => {
-      to = from;
-      end();
-    };
-    handle.addEventListener("pointermove", over);
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", cancel);
-    rows[from].classList.add("dragging");
-    handle.addEventListener("lostpointercapture", () => rows[from].classList.remove("dragging"), { once: true });
-  };
-
-  return el("div", { class: "table-scroll" }, [
-    el("p", { id: "drag-handle-help", class: "visually-hidden", text: "Drag to move it, or use the arrow keys, Home and End." }),
-    el("table", { class: "stacked theme-members-table" }, [
-      el("caption", { text: ORDER_CAPTION }),
-      el("thead", {}, [
-        el("tr", {}, [
-          el("th", { scope: "col" }, [el("span", { class: "visually-hidden", text: "Order" })]),
-          ...["Picture", "Title", "Artist", ...(anySized ? ["Size"] : [])].map((header) => el("th", { scope: "col", text: header })),
-        ]),
-      ]),
-      el("tbody", {}, rows),
-    ]),
-  ]);
-}
-
-/* A member's picture: its thumbnail when it holds a master, else the shared
- * placeholder, which asks for nothing (`noPicture`, `core/badges.js`). */
-function memberPicture(work) {
-  if (!work.image || !work.image.available) return el("div", { class: "card-image member-picture" }, [noPicture(work.image && work.image.note)]);
-  return el("div", { class: "card-image member-picture" }, [
-    el("img", { src: `/api/works/${encodeURIComponent(work.artwork_id)}/thumbnail`, alt: "", loading: "lazy" }),
-  ]);
+  await attempt(control, act, () => api(pathOf(theme.theme_id), { method: "DELETE" }), { then: () => go("theme") });
 }

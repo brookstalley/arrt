@@ -22,8 +22,8 @@ pytest.importorskip(
 
 from playwright.sync_api import expect
 
-#: The first thing on the page, or in the room a page opens on.
-BACK = "#view > p:first-child a, #view > .room:first-child > p:first-child a"
+#: First on the page, or in the room that opens it (a theme's cover, `core/room.js`).
+BACK = ":is(#view, #view > .room:first-child) > p:first-child a"
 
 
 def back_link(ui):

@@ -354,7 +354,7 @@ FIT_BADGE = ".badge-below_minimum"
 def test_no_screen_that_draws_a_fit_badge_says_inches(ui, services, work_with_an_image, screen):
     """Everywhere `fitBadge` draws, the verdict word stays and the inches go."""
     work, theme = _held_work_with_a_fit(work_with_an_image, services)
-    fragment = {"work": f"#work/{work.id}", "theme": f"#theme/{theme.id}", "collection": "#collection"}[screen]
+    fragment = {"work": f"#work/{work.id}", "theme": f"#theme/{theme.id}?arrange=order", "collection": "#collection"}[screen]
     ui.open(fragment)
     if screen == "work":
         ui.page.click(".work-record > summary")

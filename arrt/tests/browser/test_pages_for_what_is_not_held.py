@@ -113,7 +113,7 @@ class TestAWorkNotHeld:
         line = ui.page.locator(".work-room .wall-label")
         expect(line).to_contain_text("Pieter Brueghel the Elder", use_inner_text=True)
         expect(line).to_contain_text("1565", use_inner_text=True)
-        expect(line).to_contain_text("oil paint, panel", use_inner_text=True)
+        expect(line).to_contain_text("Oil paint, panel", use_inner_text=True)
         expect(_fact(ui, "Held by")).to_have_text("Kunsthistorisches Museum (GG_1838)", use_inner_text=True)
         expect(ui.page.locator(".work-room .label-kicker")).to_have_text("Not in your collection", use_inner_text=True)
         image = ui.page.locator(".work-room > .picture img")

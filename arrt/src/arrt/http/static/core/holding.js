@@ -20,6 +20,10 @@
  * so the request outlives the page that made it. A send whose controls are no
  * longer on the page has nowhere beside them to fail, so its failure is said at
  * page level (`reportElsewhere`), naming the act and the work.
+ *
+ * **A page may hold one with no controls of its own to stand in for**, and says in
+ * its own place what waits and how to take it back (`release`). New arrivals does:
+ * its buttons are already the next picture's (`screens/arrivals.js`).
  */
 
 import { attempt, failedSentence, reportElsewhere } from "./acting.js";
@@ -48,16 +52,27 @@ export function heldFor(key) {
 /* Hold a verdict.
  *
  * `act` is the verb as a failure names it ("accept"), `title` the work's.
- * `controls` is the element the hold stands in for and `pressed` the button
- * pressed in it, which takes the keyboard back on Undo and has a failure said
- * beside it. `write({ keepalive })` sends the verdict; `then(answer)` follows a
- * sent one; `restored()` is called when the controls come back. */
-export function hold({ key, act, title, controls, pressed, write, then = null }) {
-  if (HELD.has(key)) return;
-  const record = { key, act, title, write, then, deadline: Date.now() + VERDICT_HOLD_MS, timer: null, view: null };
+ * `controls` is the element the hold stands in for, or null when the page shows the
+ * hold itself, and `pressed` the button pressed in it, which takes the keyboard back
+ * on Undo and has a failure said beside it. `write({ keepalive })` sends the verdict;
+ * `then(answer)` follows a sent one. `lasts` is how long it waits, in milliseconds.
+ * Answers the hold, which `release` takes back, or null when this work has one. */
+export function hold({ key, act, title, controls = null, pressed = null, write, then = null, lasts = VERDICT_HOLD_MS }) {
+  if (HELD.has(key)) return null;
+  const record = { key, act, title, write, then, deadline: Date.now() + lasts, timer: null, view: null };
   HELD.set(key, record);
-  record.timer = setTimeout(() => send(record), VERDICT_HOLD_MS);
-  showHold(record, controls, pressed, { focus: true });
+  record.timer = setTimeout(() => send(record), lasts);
+  if (controls) showHold(record, controls, pressed, { focus: true });
+  return record;
+}
+
+/* Take a held verdict back, so it is never sent. Answers whether it still could be:
+ * once it is on its way nothing here can stop it. */
+export function release(record) {
+  if (HELD.get(record.key) !== record) return false;
+  clearTimeout(record.timer);
+  HELD.delete(record.key);
+  return true;
 }
 
 function restore(view) {
@@ -99,9 +114,8 @@ export function showHold(record, controls, pressed, { focus = false } = {}) {
   const ticking = setInterval(tick, 250);
 
   undo.addEventListener("click", () => {
-    clearTimeout(record.timer);
+    release(record);
     clearInterval(ticking);
-    HELD.delete(record.key);
     restore(view);
     if (pressed && pressed.isConnected) pressed.focus();
   });
