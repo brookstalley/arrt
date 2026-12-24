@@ -265,6 +265,22 @@ def test_a_picture_comes_with_its_label_why_and_what_is_in_doubt(ui):
     expect(ui.page.get_by_role("button", name="Next")).to_have_count(0)
 
 
+def test_a_picture_s_label_says_when_it_was_made_and_of_what_and_that_it_is_held_already(ui, services, seeded_service):
+    held = next(e.artwork for e in seeded_service.list_artworks().entries if e.artwork.title == "The Persistence of Memory")
+    card, scans = an_arrival("one", title="Untitled (Desert Landscape)")
+    card = card.model_copy(update={"date_created": "1934", "medium": "Oil on panel", "held_artwork_id": held.id})
+    at_the_door(ui, a_get((card, scans)))
+
+    showing(ui, "Untitled (Desert Landscape)")
+    side = ui.page.locator(".arrival-side")
+    expect(side.locator(".label-facts span")).to_have_text(["1934", "Oil on panel"])
+    expect(side.locator(".arrival-doubts [data-doubt=already_held]")).to_have_text(
+        "You may already have this one. See the one you have"
+    )
+    side.get_by_role("link", name="See the one you have").click()
+    ui.page.wait_for_function("(id) => window.location.hash.startsWith(`#work/${id}`)", arg=held.id)
+
+
 def test_what_is_not_known_leaves_no_trace(ui):
     """No artist, no scan and no picture: a title, what is so, and no empty places."""
     at_the_door(

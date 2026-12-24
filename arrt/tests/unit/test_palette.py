@@ -81,6 +81,21 @@ class TestPalette:
         path = _bands(tmp_path / "w.jpg", ((30, 60, 200), 0.5), ((200, 30, 30), 0.3), ((240, 210, 40), 0.2))
         assert palette_of(path)[:3] == ("Blue", "Red", "Yellow")
 
+    def test_a_vivid_colour_over_a_modest_part_is_named_before_a_dull_one_covering_more(self, tmp_path: Path) -> None:
+        """A red sky over dark trees, in the proportions of the picture that asked for the rule."""
+        path = _bands(tmp_path / "sky.jpg", ((235, 80, 60), 0.22), ((74, 82, 80), 0.78))
+        assert palette_of(path)[:2] == ("Red", "Grey")
+        path = _bands(tmp_path / "field.jpg", ((170, 25, 35), 0.23), ((150, 135, 105), 0.4), ((60, 40, 60), 0.37))
+        assert palette_of(path)[0] == "Red"
+
+    def test_a_spot_of_vivid_colour_does_not_name_the_picture(self, tmp_path: Path) -> None:
+        path = _bands(tmp_path / "bag.jpg", ((200, 30, 30), 0.12), ((240, 240, 238), 0.88))
+        assert palette_of(path)[:2] == ("White", "Red")
+
+    def test_a_vivid_colour_does_not_go_before_a_colour_that_covers_more_and_is_not_dull(self, tmp_path: Path) -> None:
+        path = _bands(tmp_path / "panels.jpg", ((60, 110, 160), 0.6), ((220, 20, 20), 0.4))
+        assert palette_of(path)[:2] == ("Blue", "Red")
+
     def test_a_colour_covering_under_a_tenth_is_not_the_works(self, tmp_path: Path) -> None:
         path = _bands(tmp_path / "w.jpg", ((30, 60, 200), 0.93), ((200, 30, 30), 0.07))
         assert "Red" not in palette_of(path)

@@ -718,7 +718,8 @@ _WORKS_ORDERS: Final[dict[WorkOrder, str]] = {
 #: artist's name. **Facet values are deliberately not among them**: a facet is
 #: chosen from a control that shows its count, and folding it into the text box
 #: would give the same word two meanings — one exact and counted, one fuzzy and
-#: not — with nothing on screen to say which had been used.
+#: not — with nothing on screen to say which had been used. The search results
+#: page, which does say what matched, reads them (`library/services/held_search.py`).
 _SEARCHED: Final[tuple[str, ...]] = (
     "a.title",
     "a.description",

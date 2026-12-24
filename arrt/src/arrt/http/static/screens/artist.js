@@ -28,7 +28,7 @@ import { offeredThemes } from "../core/membership.js";
 import { asShown, recall, remember } from "../core/met.js";
 import { passage } from "../core/passage.js";
 import { copiesOf, picture } from "../core/picture.js";
-import { isQid, lifeDates, named, personLink, wikidataLink } from "../core/registry.js";
+import { isQid, lifeDates, namedOne, personLink, wikidataLink } from "../core/registry.js";
 import { el, fill, meanwhile, render, whileAsking } from "../core/render.js";
 import { room } from "../core/room.js";
 import { backRow, link, redirect, refresh, setTitle } from "../core/router.js";
@@ -232,7 +232,7 @@ async function registryArtist(qid, generation) {
     return;
   }
   const known = view.state === "known";
-  const name = view.name ? named(view.name, qid) : `Wikidata ${qid}`;
+  const name = view.name ? namedOne(view.name, qid) : `Wikidata ${qid}`;
   setTitle(generation, name);
   if (view.name) remember(qid, { name, life: lifeDates(view) });
   const selection = selectionMode({ notHeld: {} });
@@ -350,7 +350,7 @@ function candidateList(candidates, artistId) {
     el("ul", { class: "results-list", "aria-labelledby": "candidates" }, candidates.map((person) => {
       const life = lifeDates(person);
       return el("li", {}, [
-        el("span", { text: named(person.name, person.qid) }),
+        el("span", { text: namedOne(person.name, person.qid) }),
         life ? el("span", { class: "muted", text: ` ${life}` }) : null,
         // The item is the link's target, not words on the page: a person reads who they
         // are, and opens Wikidata to check.
@@ -361,9 +361,9 @@ function candidateList(candidates, artistId) {
           class: "action quiet",
           type: "button",
           text: "This is them",
-          "aria-label": `${named(person.name, person.qid)}${life ? `, ${life}` : ""}, ${person.qid}: this is them`,
+          "aria-label": `${namedOne(person.name, person.qid)}${life ? `, ${life}` : ""}, ${person.qid}: this is them`,
           onclick: (event) =>
-            attempt(event.currentTarget, `say ${named(person.name, person.qid)} is them`, () => storeIdentity("artist", artistId, person.qid), {
+            attempt(event.currentTarget, `say ${namedOne(person.name, person.qid)} is them`, () => storeIdentity("artist", artistId, person.qid), {
               then: () => refresh(),
             }),
         }),
@@ -379,7 +379,7 @@ function paintHoldings(place, view) {
     place,
     el("h2", { id: "holdings", text: "Where their work is" }),
     view.holdings.length
-      ? el("ul", { "aria-labelledby": "holdings" }, view.holdings.map((holding) => el("li", { text: `${named(holding.name, holding.qid)}: ${number(holding.works)}` })))
+      ? el("ul", { "aria-labelledby": "holdings" }, view.holdings.map((holding) => el("li", { text: `${namedOne(holding.name, holding.qid)}: ${number(holding.works)}` })))
       : el("p", { class: "muted", text: "Wikidata names no collection holding their work." }),
   );
 }
@@ -422,7 +422,7 @@ async function paintSimilar(part, qid) {
           // A tile is a work's picture under its maker's name, and opens the maker.
           shown.map((person) => ({
             artwork_id: pictures.get(person.artist_id),
-            title: named(person.name, person.qid),
+            title: namedOne(person.name, person.qid),
             date_created: lifeDates(person),
             image: { available: true, note: null },
             artist_id: person.artist_id,

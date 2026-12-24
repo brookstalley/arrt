@@ -13,7 +13,7 @@
  */
 
 import { api } from "./api.js";
-import { heldPicture, named, reviewMark, statePicture, topicKinds, topicName, workState } from "./registry.js";
+import { heldPicture, named, namedOne, reviewMark, statePicture, topicKinds, topicName, workState } from "./registry.js";
 import { el, fill } from "./render.js";
 import { go, goWithParams, openedFrom } from "./router.js";
 import { state } from "./state.js";
@@ -506,7 +506,7 @@ function registryPersonRow(person) {
   // Waiting for review is said, as the group cannot say it: a run proposed a
   // work of theirs and nobody has judged it.
   const waiting = !person.artist_id && person.in_review ? reviewMark(person.in_review, { inOption: true }) : null;
-  return [`${named(person.name, person.qid)}${years} — artist`, waiting];
+  return [`${namedOne(person.name, person.qid)}${years} — artist`, waiting];
 }
 
 /* A registry topic as a row: its name, its kinds, and Wikidata's description,
@@ -521,6 +521,6 @@ function registryTopicRow(topic) {
 /* A registry work as a row: title, maker, and its state as every badge here
  * carries one, glyph and word and colour (`accessibility-spec.md`). */
 function registryWorkRow(work) {
-  const maker = work.creator ? ` — ${named(work.creator.name, work.creator.qid)}` : "";
+  const maker = work.creator ? ` — ${namedOne(work.creator.name, work.creator.qid)}` : "";
   return [statePicture(work), `${named(work.title, work.qid)}${maker}`, workState(work, { opens: false, grouped: true, inOption: true, picture: false })];
 }

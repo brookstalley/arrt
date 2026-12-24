@@ -110,7 +110,8 @@ sitelink count, image (`P18`) and collection (`P195`):
 - **Registry titles can differ from the museum's.** The Art Institute's
   *Untitled (Desert Landscape)* (Dalí, 1934) is labelled "Atmospheric Chair" on
   the item carrying its identifier, and about a fifth of Rothko's top fifty
-  have no English or `mul` label at all.
+  have no English or `mul` label at all. *(Since 2026-12-24 such a work is titled in
+  its own language: § A title in its own language.)*
 
 ## Searching for works, and similar artists (one-world search)
 
@@ -226,8 +227,8 @@ label (Q16682090, from a query). One query each, 0.24–0.49 s:
   together and not as two lists.
 - **Collections repeat**, as Q16682090's does, when a work has two `P195`
   statements naming one collection. The page de-duplicates by QID.
-- **A work with no readable title** shows its QID as the label, as on the Artist
-  page, and is shown there as *No English title (Q…)*.
+- **A work with no English title** came back as its QID, and was shown as *No English
+  title (Q…)* until 2026-12-24 (§ A title in its own language).
 
 **Similar artists with the occupation filter (Chunk 05's verify-api, 2026-10-01).**
 People sharing a movement, whose occupation is under *visual artist* (Q3391743, as
@@ -520,8 +521,8 @@ etching and lithograph are that first rule's and were not re-run.
 - **An unknown maker is a blank node**, `http://www.wikidata.org/.well-known/genid/…`:
   the *Flammarion engraving*, *Landscape with the Fall of Icarus* and the *Lion
   Capital of Asoka* each have one and no named maker. **Two works by Picasso
-  among pastels have no English or `mul` label** (Q8355010, Q8773719) and come
-  back titled by their QID.
+  among pastels have no English or `mul` label** (Q8355010, Q8773719), so the
+  label service answers with their QID (§ A title in its own language).
 - **A maker's fame is not the topic's**: Benjamin Franklin leads woodcut (*Join,
   or Die*) and Adolf Hitler leads watercolour, among the makers of the most
   renowned works.
@@ -933,6 +934,63 @@ Measured for `build-plan-art-first.md` Chunk 14, one query at a time.
   | Mondrian, *Broadway Boogie Woogie* | 12 + 0 | 12 + 0 |
   | O'Keeffe, *Blue and Green Music* | 5 + 0 | 11 + 0 |
   | Bourgeois, *Maman* (a sculpture) | 3 + 9, two of them repeats | 0 + 12, no repeats |
+
+## What makes a reason (2026-12-24)
+
+Measured for `build-plan-art-first.md` Chunk 15, on QLever's copy of Wikidata where a
+count ranges over everything and on the query service otherwise. The rules are in
+`arrt/src/arrt/library/subjects.py` and `movements.py`.
+
+**How many works carry a subject** (`P180`, over instances of painting, drawing,
+print, watercolour painting and work of art): man 36,667, woman 31,261, portrait
+14,627, Mary 10,971, Christ Child 10,428, tree 9,271, Jesus Christ 9,232, horse 4,931,
+house 4,918, landscape 4,860, child 4,189, flower 3,787, dog 3,493, mountain 3,163,
+sky 3,033, river 2,421; then John the Baptist 1,878, bridge 1,432, sea 1,282, snow
+1,047, Venus 996, cat 498, bark 439, Venice 422, winter 370, sunset 339, earring 324.
+727 subjects are carried by a hundred or more. **A count alone does not tell a reason
+from none**: *earring* and *sunset* are carried by as many. So the line at 1,500 rules
+out the words that are true of everything, and the things under it that are in a
+picture and not what it is of were taken out by hand, over all 727.
+
+**How many carry a genre** (`P136`): portrait 156,797, religious art 80,313, landscape
+painting 55,018, still life 25,155, genre art 18,248. 206 are carried by ten or more,
+and none is a subject.
+
+**What an artist's movements are worth.** `P135` on an artist lists every movement
+they touched. Counting their own works said to be in each tells which they are known
+for: Waterhouse 115 Pre-Raphaelite and 0 Impressionist; Matisse 34 Fauvist; Van Gogh
+24 Post-Impressionist; Gauguin 16 Post-Impressionist and 3 Impressionist; Seurat 12
+pointillist; Mondrian 7 De Stijl; Kandinsky 6 Expressionist, 2 Bauhaus and 0
+Symbolist; Newman 3 abstract expressionist and 2 Color Field; Klee 1 surrealist, 1
+Expressionist and 0 Color Field; Magritte 102 in Belgian surrealism, the only one he
+has. For 20 to 48 artists at once it takes 1.5 to 2.5 s by `VALUES`; tallying a whole
+movement in one query times out at a minute. A movement's works with the works said
+to be in it themselves, a hundred of them ranked: 16 s for Impressionism, 18 s for
+Baroque, 2 s for abstract expressionism. The two questions after it take 0.4 to 3 s.
+
+**Movements' own years are too patchy to use** (`P571`, `P580`, `P582`):
+Impressionism has a start and no end, the Pre-Raphaelites a start. The table in
+`movements.py` is written by hand.
+
+## A picture that is not the work (2026-12-24)
+
+Over the same classes, the works whose picture (`P18`) is no photograph or scan by its
+type, or holds one of nineteen words such as *diagram*, *reconstruction* or *stamp*
+(812 rows, 774 files): 78 `.pdf`, 76 `.gif`, 12 `.svg` and one `.xcf`. The GIFs are
+scans of paintings. Of the SVGs eight are signs, emblems and maps, Johns's *Three
+Flags* among them, and four wrap a painting's photograph. **Nearly every word is the
+work's**: *stamp* is the Querini Stampalia, *render* is Prendergast and *surrender*,
+*reconstruction* is a polyptych put together again, and *diagram* is a print of one or
+a sheet that has one on it. The one mock-up is Newman's *Black Fire I*.
+
+## A title in its own language (2026-12-24)
+
+A work with no `en` or `mul` label comes back from the label service as its QID. One
+more question, by `VALUES` over those works alone, has everything else it is called:
+its labels in every language, the title recorded on it (`P1476`), and the language of
+the work (`P407`) or its maker (`P103`) by its two-letter code (`P218`). It is not
+asked where every work has a title. People and museums come from the label service with
+a longer list of languages, which costs nothing.
 
 ## Reproducing
 

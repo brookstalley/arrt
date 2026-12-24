@@ -10,6 +10,7 @@ Deliberately independent of any surface. These are service-layer calls, because
 that is where the answer has to exist for an agent and a click to agree on it.
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -93,6 +94,63 @@ def test_a_different_work_is_not_held(discovery, resolved_work):
     other = resolved_work("Automat")
 
     assert discovery.held_artwork_id(other) is None
+
+
+def test_a_work_that_came_without_being_proposed_is_held_too(discovery, services, resolved_work):
+    """A library is mostly works nobody proposed here: brought in with it, or by hand."""
+    dali = services.catalogue.add_artist(name="Salvador Dalí")
+    held = services.catalogue.add_artwork(title="Untitled (Desert Landscape)", artist_id=dali.id, wikidata_qid="Q20267855")
+
+    assert discovery.held_artwork_id(resolved_work("Untitled (Desert Landscape)", proposed_artist="Salvador Dali")) == held.id
+    # Another picture of his, one by somebody else, and one whose maker nobody says.
+    assert discovery.held_artwork_id(resolved_work("City of Drawers", proposed_artist="Salvador Dalí")) is None
+    assert discovery.held_artwork_id(resolved_work("Untitled (Desert Landscape)", proposed_artist="Max Ernst")) is None
+    assert discovery.held_artwork_id(resolved_work("Untitled (Desert Landscape)")) is None
+
+
+def test_a_title_that_names_nothing_is_not_said_to_be_held(discovery, services, resolved_work):
+    kandinsky = services.catalogue.add_artist(name="Wassily Kandinsky")
+    services.catalogue.add_artwork(title="Composition", artist_id=kandinsky.id)
+
+    assert discovery.held_artwork_id(resolved_work("Composition", proposed_artist="Wassily Kandinsky")) is None
+
+
+def test_two_items_are_two_works_whatever_they_are_called(discovery, services, resolved_work):
+    monet = services.catalogue.add_artist(name="Claude Monet")
+    archived = services.catalogue.add_artwork(title="Water Lilies", artist_id=monet.id, wikidata_qid="Q1")
+    services.catalogue.archive_artwork(archived.id)
+    held = services.catalogue.add_artwork(title="Water Lilies", artist_id=monet.id, wikidata_qid="Q2")
+
+    def said(title: str, qid: str | None) -> str | None:
+        return discovery.held_artwork_id(replace(resolved_work(title, proposed_artist="Claude Monet"), wikidata_qid=qid))
+
+    assert said("Water Lilies", "Q3") is None
+    assert said("Nymphéas", "Q2") == held.id
+    assert said("Water Lilies", "Q1") == archived.id
+    # With no item to tell them apart, the one that can be hung.
+    assert said("Water Lilies", None) == held.id
+
+
+def test_a_work_kept_before_is_not_another_item_of_the_same_name(discovery, services, resolved_work):
+    first = resolved_work("Water Lilies", proposed_artist="Claude Monet")
+    discovery.set_verdict(first.id, Verdict.ACCEPTED)
+    kept = discovery.get_candidate_work(first.id).artwork_id
+    services.identity.set_work_identity(kept, "Q1")
+    again = resolved_work("Water Lilies", proposed_artist="Claude Monet")
+
+    assert discovery.held_artwork_id(again) == kept
+    assert discovery.held_artwork_id(replace(again, wikidata_qid="Q1")) == kept
+    assert discovery.held_artwork_id(replace(again, wikidata_qid="Q2")) is None
+
+
+def test_a_work_added_since_the_last_question_is_held(discovery, services, resolved_work):
+    waiting = resolved_work("Lobster Telephone", proposed_artist="Salvador Dalí")
+    assert discovery.held_artwork_id(waiting) is None
+
+    dali = services.catalogue.add_artist(name="Salvador Dalí")
+    held = services.catalogue.add_artwork(title="Lobster Telephone", artist_id=dali.id)
+
+    assert discovery.held_artwork_id(waiting) == held.id
 
 
 # -- Q4: what has been spent this month, and what did this run cost? ----------

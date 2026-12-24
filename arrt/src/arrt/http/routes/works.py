@@ -11,9 +11,12 @@ from arrt.http.models import (
     BeyondOut,
     FacetGroupOut,
     FacetOptionOut,
+    FoundWorkOut,
+    HeldSearchOut,
     MatCandidateOut,
     MatCandidatesEstimateOut,
     MatCandidatesOut,
+    MatchOut,
     MatColorOut,
     MatPresetOut,
     NoteChangedOut,
@@ -139,6 +142,27 @@ def list_works(
         fits=[_option(option) for option in narrowing.fit_options()],
         not_on_wall=_option(narrowing.off_wall_option()),
         shown=[_option(option) for option in narrowing.shown_options()],
+    )
+
+
+@router.get("/search")
+def search_held(request: Request, q: Annotated[str, Query()], limit: Annotated[int | None, Query()] = None) -> HeldSearchOut:
+    """What is held that a few half-remembered words fit, each work with what answered.
+
+    `q` here is wider than the listing's: a work also answers by where its artist
+    is from, its movements, subjects and colours, and the decade or century it was
+    made in. The catalogue alone answers it: no network, and no model.
+    """
+    services = services_of(request)
+    found = services.held_search.find(q, limit=limit)
+    cards = services.survey.survey_works([work.work_id for work in found.works])
+    return HeldSearchOut(
+        works=[
+            FoundWorkOut(work=work_out(card), matched=[MatchOut(kind=str(each.kind), value=each.value) for each in work.matched])
+            for card, work in zip(cards, found.works, strict=True)
+        ],
+        total=found.total,
+        by_words=found.by_words,
     )
 
 

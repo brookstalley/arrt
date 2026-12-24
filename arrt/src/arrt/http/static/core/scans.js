@@ -20,7 +20,7 @@ import { counted } from "./counting.js";
 import { enlarge } from "./enlarge.js";
 import { GLYPHS } from "./glyphs.js";
 import { museumName } from "./providers.js";
-import { named } from "./registry.js";
+import { namedOne } from "./registry.js";
 import { el, fill } from "./render.js";
 import { redirect } from "./router.js";
 
@@ -209,7 +209,7 @@ function lookPicture(picture, qid) {
  * the picture, how big it is and whose, and the act of enlarging it. Kept there, however
  * many better ones come after it. */
 export function scanAsPicture(picture, qid, { title, maker }) {
-  const name = maker ? `${title}, by ${named(maker.name, maker.qid)}` : title;
+  const name = maker ? `${title}, by ${namedOne(maker.name, maker.qid)}` : title;
   const alt = `${name}, as ${museumName(picture.provider)} holds it`;
   const src = lookPictureSrc(qid, picture.key, true);
   const image = el("img", { src, alt });

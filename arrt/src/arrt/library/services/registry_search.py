@@ -129,8 +129,9 @@ class RegistrySearchService:
         self._registry = registry
         self._wanted = wanted
         self._awaiting = awaiting
+        # Named for the rule its titles and pictures follow, as `ArtistService` does.
         self._kept: Kept[tuple[str, bool, bool], _Found] = kept.namespace(
-            "registry.search", codec=JsonCodec(_Found), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
+            "registry.search.titled", codec=JsonCodec(_Found), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
         )
 
     def search(self, query: str, *, prefix: bool, wide: bool = False) -> RegistrySearch:

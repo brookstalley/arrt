@@ -208,6 +208,23 @@ What was broken is fixed here, in two halves that share no file.
 - **New arrivals says what each picture is**: its date and medium beside the scan's size, and that the work is already
   held.
 
+Decided in the building, each with what it was measured on (`wikidata-findings.md` § What makes a reason, § A picture
+that is not the work, § A title in its own language):
+
+- `[DECISION: a subject is a reason unless it is a genre, over 1,500 works depict it, or it is a thing in a picture and
+  not what it is of | how many carry a word does not tell alone: *earring* and *sunset* are carried by as many]`
+- `[DECISION: a movement is said where the work itself is in it, or its artist is known for it (half as many of their
+  works as in their first) and it was going when the work was made | an artist's item lists every movement they touched:
+  Waterhouse 115 Pre-Raphaelite works and no Impressionist one]`
+- `[DECISION: a file is left out by its type, or where "mock-up", "diagram" or "schematic" begins or ends its name and the
+  work's title does not hold it; *map* and the rest are not on the list | of 812 odd names one was a mock-up, and nearly
+  every other word belonged to the work]`
+- `[DECISION: a vivid colour over 15% of the picture stands first where the commonest is a neutral, brown or greyish]`
+- `[DECISION: the results page asks a search of its own and the listing's q stays as it was | a grid's numbers must mean
+  one thing, and the page can say what matched]`
+- `[DECISION: an agent's listing of what waits leaves out date and medium | they put a page past the size its client warns
+  at; get_work has them]`
+
 **15b, the pages: Keep ends on the wall.**
 
 - **Keep finishes.** The page follows a Keep to its end and says it: it is yours, or it waits for a word from you and

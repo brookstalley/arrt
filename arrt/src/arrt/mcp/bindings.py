@@ -2457,6 +2457,20 @@ def _finds(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
+def _search_held(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`GET /api/search`."""
+    found = services.held_search.find(arguments["q"], limit=arguments.get("limit"))
+    cards = services.survey.survey_works([work.work_id for work in found.works])
+    return ok(
+        works=[
+            {"work": _card_fields(card), "matched": [{"kind": str(each.kind), "value": each.value} for each in work.matched]}
+            for card, work in zip(cards, found.works, strict=True)
+        ],
+        total=found.total,
+        by_words=found.by_words,
+    )
+
+
 def _related(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
     """`GET /api/works/{id}/related`."""
     related = services.related.related(arguments["artwork_id"])
@@ -2614,6 +2628,7 @@ BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
     ("art_spend", "history"): _spend_history,
     ("art_wander", "today"): _today,
     ("art_wander", "finds"): _finds,
+    ("art_wander", "search"): _search_held,
     ("art_wander", "related"): _related,
     ("art_wander", "beyond"): _beyond,
     ("art_wander", "life"): _life,
@@ -3372,6 +3387,10 @@ def _candidate_detail(view: CandidateView, pictures: _Pictures) -> dict[str, Any
         # The same answer the review card gives: this work is already an artwork
         # in the catalogue, so accepting it again would acquire a duplicate.
         "held_artwork_id": view.held_artwork_id,
+        # Here and not in the listing: on every row they put a page past the size
+        # at which a client warns.
+        "date_created": view.date_created,
+        "medium": view.medium,
         "shown_image": None if view.shown is None else _instance_fields(view.shown, pictures),
         # The engine's account of why this work answers the intent. A curator
         # judges a work against the reading of their request rather than against

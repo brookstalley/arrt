@@ -17,7 +17,7 @@ from typing import Final
 from arrt.library.dates import StatedDate, stated_date
 from arrt.library.dimensions import PictureSize, picture_size
 from arrt.library.media import makings
-from arrt.library.reasons import ReasonKind
+from arrt.library.reasons import ReasonKind, worth_saying
 from arrt.persistence.catalogue import CatalogueStore, WorkQuery
 from arrt.persistence.folding import search_fold
 from arrt.persistence.records import Artist, Artwork, ArtworkStatus, VocabularyKind
@@ -65,10 +65,12 @@ class Collection:
 
     works: Mapping[str, HeldTraits]
     #: The ids carrying each thing, by kind and by its name folded, in `works`' order.
+    #: Only what two works can be said to share (`reasons.worth_saying`): a genre or
+    #: a word like *tree* is in a work's own `says`, and nothing is said to share it.
     carrying: Mapping[tuple[ReasonKind, str], Sequence[str]] = field(default_factory=dict)
 
     def carriers(self, kind: ReasonKind, value: str) -> Sequence[str]:
-        """The held works that are `value` in `kind`, whatever case or accent each record writes it in."""
+        """The held works that share `value` in `kind`, however each record writes it; none where sharing it says nothing."""
         return self.carrying.get((kind, search_fold(value)), ())
 
 
@@ -162,6 +164,6 @@ def _carrying(works: Iterable[HeldTraits]) -> Mapping[tuple[ReasonKind, str], Se
     found: dict[tuple[ReasonKind, str], list[str]] = {}
     for work in works:
         for kind, values in work.says.items():
-            for value in {search_fold(value): None for value in values}:
+            for value in {search_fold(value): None for value in values if worth_saying(kind, value)}:
                 found.setdefault((kind, value), []).append(work.id)
     return found

@@ -2,7 +2,9 @@
 
 A work's topics come from the registry only (`build-plan-topics-and-destinations.md`
 § Requirements Confidence): its own QID gives its century, what it depicts or its
-genre, and the kind of work it is; its artist's QID gives the artist's movements. They are written as `work_facets` rows,
+genre, the kind of work it is and any movement said of it; its artist's QID gives
+the artist's movements, of which the work carries the ones that may be said of it
+(`library/movements.py`). They are written as `work_facets` rows,
 `sourced`, with `source_note` "Wikidata" and the topic's QID beside the label, so
 the Artworks rail and Library › Topics read them without asking anything.
 
@@ -55,7 +57,9 @@ from typing import Final
 
 from arrt import periodic
 from arrt.counting import counted
-from arrt.library.registry import ItemId, Registry, RegistryTopicRef, RegistryTopicsOf, RegistryUnavailable
+from arrt.library.dates import stated_date
+from arrt.library.movements import topics_of_a_work
+from arrt.library.registry import ItemId, Registry, RegistryTopicsOf, RegistryUnavailable
 from arrt.library.services.catalogue import CatalogueService, FacetClaim
 from arrt.library.services.identity import IdentityReport, IdentityService, MatchMemory
 from arrt.library.services.topics import FACET_KINDS, TopicWarming
@@ -227,7 +231,7 @@ class TopicSweep:
             withdrawn = written = 0
             for work, artist_qid in due:
                 replaced = self._catalogue.replace_sourced_facets(
-                    work.id, source_note=SOURCE_NOTE, claims=claims_for(answer, work.wikidata_qid, artist_qid)
+                    work.id, source_note=SOURCE_NOTE, claims=claims_for(answer, work, artist_qid)
                 )
                 withdrawn += replaced.withdrawn
                 written += replaced.written
@@ -307,18 +311,22 @@ class TopicSweep:
                 return works
 
 
-def claims_for(answer: RegistryTopicsOf, work_qid: str | None, artist_qid: str | None) -> Sequence[FacetClaim]:
-    """A work's topics as facet claims: its own, then its artist's movements, in the registry's order.
+def claims_for(answer: RegistryTopicsOf, work: Artwork, artist_qid: str | None) -> Sequence[FacetClaim]:
+    """A work's topics as facet claims: its own, then the movements that may be said of it, in the registry's order.
+
+    Its movements are its own, or else its artist's that they are known for and
+    that were going when it was made (`library/movements.py`).
 
     Two items of one kind with one name (two "landscape"s) are one facet value,
     which a work carries once; `record_facet` keeps the first it is given, so
     the QID beside the value is the same on every pass.
     """
-    refs: list[RegistryTopicRef] = []
-    if work_qid is not None:
-        refs.extend(answer.works.get(ItemId(work_qid), ()))
-    if artist_qid is not None:
-        refs.extend(answer.artists.get(ItemId(artist_qid), ()))
+    date = stated_date(work.date_created)
+    refs = topics_of_a_work(
+        () if work.wikidata_qid is None else answer.works.get(ItemId(work.wikidata_qid), ()),
+        () if artist_qid is None else answer.artists.get(ItemId(artist_qid), ()),
+        made=None if date is None else (date.first, date.last),
+    )
     return tuple(FacetClaim(kind=FACET_KINDS[ref.kind], value=ref.label, value_qid=ref.qid) for ref in refs)
 
 

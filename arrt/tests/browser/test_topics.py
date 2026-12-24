@@ -34,6 +34,7 @@ from scripted_model import ScriptedModel
 
 from arrt.library.acquisition.mat import derived_from
 from arrt.library.registry import (
+    UNTITLED,
     CommonsFile,
     ItemId,
     RegistryCreator,
@@ -132,8 +133,8 @@ def registry():
                 RegistryTopicWork(
                     qid=ItemId(FLAMMARION), title=RegistryText("Flammarion engraving"), sitelinks=20, creator_unknown=True
                 ),
-                # The label service's answer for an item with no English label.
-                RegistryTopicWork(qid=ItemId(NAMELESS), title=RegistryText(NAMELESS), sitelinks=2, year=1520),
+                # One nobody has written a title for in any language.
+                RegistryTopicWork(qid=ItemId(NAMELESS), title=UNTITLED, sitelinks=2, year=1520),
             ],
             WINTER: [
                 RegistryTopicWork(
@@ -483,7 +484,7 @@ class TestTheTopicPage:
             "The Hunters in the Snow": "● Held",
             "The Harvesters": "◐ Not held · Image found",
             "Flammarion engraving": "○ No image known",
-            f"No English title ({NAMELESS})": "○ No image known",
+            "Untitled": "○ No image known",
         }.items():
             expect(mark(ui, title)).to_have_text(state, use_inner_text=True)
         # No glyph is read out: none lacks the attribute. The states above are the badges having painted.
@@ -536,7 +537,7 @@ class TestTheTopicPage:
         expect(harvesters.locator(".work-pic-not-held img")).to_have_attribute(
             "src", re.compile(r"^https://commons\.wikimedia\.org/")
         )
-        nameless = mark(ui, f"No English title ({NAMELESS})")
+        nameless = mark(ui, "Untitled")
         expect(nameless).to_have_text("◑ Wanted", use_inner_text=True)
         expect(nameless.locator(".work-pic")).to_have_count(0)
         expect(mark(ui, "Flammarion engraving").locator(".work-pic")).to_have_count(0)
@@ -606,7 +607,7 @@ class TestTheTopicPage:
             "The Hunters in the Snow": "● Held",
             "The Harvesters": "◐ Not held · Image found",
             "Flammarion engraving": "○ No image known",
-            f"No English title ({NAMELESS})": "◑ Wanted",
+            "Untitled": "◑ Wanted",
         }.items():
             expect(mark(ui, title)).to_have_text(state, use_inner_text=True)
 
@@ -615,7 +616,7 @@ class TestTheTopicPage:
         works_answered(ui)
 
         expect(work_row(ui, "Flammarion engraving").locator("td").nth(2)).to_have_text("Unknown maker", use_inner_text=True)
-        expect(work_row(ui, f"No English title ({NAMELESS})").locator("td").nth(2)).to_have_text("—", use_inner_text=True)
+        expect(work_row(ui, "Untitled").locator("td").nth(2)).to_have_text("—", use_inner_text=True)
         # The By column's own link: the row also carries a copy under the title, shown only on a phone.
         ui.page.click(f"{WORKS} tr:has-text('The Harvesters') td.by-col a:text-is('Pieter Bruegel the Elder')")
         ui.page.wait_for_selector("#view h1:has-text('Pieter Bruegel the Elder')")
@@ -625,7 +626,7 @@ class TestTheTopicPage:
         works_answered(ui)
 
         expect(ui.page.locator(f"{WORKS} tbody tr")).to_have_count(4)
-        for title in ("The Harvesters", "Flammarion engraving", f"No English title ({NAMELESS})"):
+        for title in ("The Harvesters", "Flammarion engraving", "Untitled"):
             expect(work_row(ui, title).locator("input[type='checkbox']")).to_have_count(1)
         # The held one, once the others show the boxes have been drawn, and its row is there.
         expect(work_row(ui, "The Hunters in the Snow")).to_have_count(1)
@@ -766,7 +767,7 @@ class TestATopicAsPictures:
         # Those nobody has a picture of are named, and can be kept all the same.
         expect(works.get_by_role("heading", name="No picture known")).to_be_visible()
         expect(works.locator(".topic-unseen li")).to_have_count(2)
-        expect(works.get_by_role("button", name=f"Keep No English title ({NAMELESS})")).to_have_count(1)
+        expect(works.get_by_role("button", name="Keep Untitled")).to_have_count(1)
         works.get_by_role("button", name="Keep The Harvesters").click()
         expect(works.locator(".keep-status").first).to_contain_text("Keeping it.")
         assert bodies == [{"qids": [HARVESTERS], "keep": True}]

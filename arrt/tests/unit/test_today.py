@@ -266,12 +266,12 @@ def test_no_artist_is_more_than_two_of_a_thread_others_can_fill(services, shared
 
 def test_a_thread_is_named_as_most_of_its_works_name_it(services):
     # The one that writes it another way stands first, by title and by when it came.
-    for title, subject in (("A", "Still Life"), *((title, "still life") for title in "BCDE")):
+    for title, subject in (("A", "Winter Sea"), *((title, "winter sea") for title in "BCDE")):
         a_picture(services, title, artist=title, facets={VocabularyKind.SUBJECT: [subject]})
 
     named = {services.today.today().thread.shared}
 
-    assert named == {Reason(ReasonKind.SUBJECT, "still life")}
+    assert named == {Reason(ReasonKind.SUBJECT, "winter sea")}
 
 
 def test_a_detail_is_a_part_of_its_own_work_with_something_in_it(forty):

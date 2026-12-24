@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Final
 
 from arrt.library.services import selection
+from arrt.library.services.catalogue import CatalogueService
 from arrt.library.services.discovery import DiscoveryService, WantedWork
 from arrt.library.services.pictures import PictureStore
 from arrt.library.services.previews import (
@@ -41,6 +42,7 @@ from arrt.library.services.previews import (
     kept_preview,
 )
 from arrt.library.services.quality import Fit, QualityProfile
+from arrt.library.services.registry_works import RegistryWorkService
 from arrt.persistence.discovery_records import CandidateImage, CandidateWork, DiscoveryRun
 from arrt.services.errors import ServiceError
 
@@ -231,11 +233,15 @@ class CandidateView:
     shown: InstanceView | None
     instances_held: int
     instances_surviving: int
-    #: The catalogue artwork this work already became through an earlier
-    #: proposal, when it did (`DiscoveryService.held_artwork_id`). A card showing
+    #: The catalogue artwork this work already is, when it is one
+    #: (`DiscoveryService.held_artwork_id`). A card showing
     #: one says *Already in your collection* and leads with opening it; acquiring it
     #: again is still possible, quietly, since title and artist can collide.
     held_artwork_id: str | None = None
+    #: When it was made and what it is made of, as a label says them, from
+    #: whichever knows (`ReviewService._made`); None where nothing here does.
+    date_created: str | None = None
+    medium: str | None = None
 
     @property
     def shown_is_on_offer(self) -> bool:
@@ -324,11 +330,27 @@ class InstanceListing:
         return sum(1 for instance in self.instances if not instance.rejected) == self.surviving_held
 
 
+def _year(year: int | None) -> str | None:
+    return None if year is None else str(year) if year > 0 else f"{-year} BCE"
+
+
 class ReviewService:
     """Read proposed works the way a surface that shows them to a human needs them."""
 
-    def __init__(self, discovery: DiscoveryService, *, profile: QualityProfile, pictures: PictureStore) -> None:
+    def __init__(
+        self,
+        discovery: DiscoveryService,
+        *,
+        catalogue: CatalogueService,
+        registry_works: RegistryWorkService,
+        profile: QualityProfile,
+        pictures: PictureStore,
+    ) -> None:
         self._discovery = discovery
+        #: Who else may know when a proposed work was made: the library, where it
+        #: holds the same work, and what the registry last said of its item.
+        self._catalogue = catalogue
+        self._registry_works = registry_works
         #: The quality profile every instance is judged against. Required rather
         #: than optional: a review surface whose whole justification is showing
         #: whether a scan is big enough cannot be assembled without it, and a
@@ -503,13 +525,37 @@ class ReviewService:
     def _view(self, work: CandidateWork, *, pictures: bool) -> CandidateView:
         images = self._discovery.list_candidate_images(work.id)
         chosen = self._shown(images)
+        held_id = self._discovery.held_artwork_id(work)
+        date, medium = self._made(work, chosen, held_id)
         return CandidateView(
             work=work,
             shown=None if chosen is None else self._instance(chosen, work, pictures=pictures),
             instances_held=len(images),
             instances_surviving=sum(1 for image in images if image.rejected_at is None),
-            held_artwork_id=self._discovery.held_artwork_id(work),
+            held_artwork_id=held_id,
+            date_created=date,
+            medium=medium,
         )
+
+    def _made(self, work: CandidateWork, shown: CandidateImage | None, held_id: str | None) -> tuple[str | None, str | None]:
+        """When the work was made and of what: the pictured scan's own record first, then the registry, then the held one.
+
+        Read from what is here already: the record a search read with the scan,
+        the registry's answer about the item while it is kept, and the library's
+        own work where this is the same one. Nothing is asked, so a page of these
+        waits on nobody, and a work nobody has described says nothing.
+        """
+        facts = None if shown is None else shown.facts
+        date, medium = (None, None) if facts is None else (facts.date, facts.medium)
+        known = None if work.wikidata_qid is None else self._registry_works.kept(work.wikidata_qid)
+        if known is not None:
+            words = ", ".join(known.media)
+            date = date or _year(known.year)
+            medium = medium or (words[:1].upper() + words[1:]) or None
+        if held_id is not None and not (date and medium):
+            held = self._catalogue.get_artwork(held_id).artwork
+            date, medium = date or held.date_created, medium or held.medium
+        return date, medium
 
     def _shown(self, images: Sequence[CandidateImage]) -> CandidateImage | None:
         """The instance whose picture stands for a work: the selected one, else the best surviving one."""

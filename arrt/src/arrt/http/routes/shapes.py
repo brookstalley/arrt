@@ -321,6 +321,8 @@ def candidate_card_out(view: CandidateView) -> CandidateCardOut:
         instances_held=view.instances_held,
         instances_surviving=view.instances_surviving,
         held_artwork_id=view.held_artwork_id,
+        date_created=view.date_created,
+        medium=view.medium,
     )
 
 

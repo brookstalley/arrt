@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
 
+from arrt.library import movements, subjects
+
 
 class ReasonKind(StrEnum):
     """What a reason is about. The value beside each is what it names, as text."""
@@ -71,6 +73,19 @@ class Reason:
 
     kind: ReasonKind
     value: str | None = None
+
+
+def worth_saying(kind: ReasonKind, value: str, qid: str | None = None) -> bool:
+    """Whether two works sharing this have something in common a person would say they have.
+
+    A subject by `library/subjects.py` and a movement by `library/movements.py`;
+    everything else is weighed where it is given, by how much of the library has it.
+    """
+    if kind is ReasonKind.SUBJECT:
+        return subjects.is_what_a_picture_is_of(value, qid)
+    if kind is ReasonKind.MOVEMENT:
+        return movements.is_a_reason(value, qid)
+    return True
 
 
 def shuffled[T](items: Iterable[T], *, seed: str) -> list[T]:

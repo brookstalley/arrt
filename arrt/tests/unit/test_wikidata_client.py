@@ -292,7 +292,9 @@ def test_names_are_asked_for_in_the_language_neutral_label_too():
     # Every query that reads a name, which is every one but the artist's count.
     named = [query for query in asked if "Label" in query]
     assert len(named) == len(asked) - 1
-    assert all('wikibase:language "en,mul"' in query for query in named)
+    # First in every question, whatever other languages a person's name goes on to.
+    assert all(asked_in.startswith("en,mul") for query in named for asked_in in re.findall(r'wikibase:language "([^"]+)"', query))
+    assert all("wikibase:language" in query for query in named)
     # No name is taken from a label filtered by language: that is what kept
     # `mul` names out (a description has no `mul` form, so its filter stays).
     assert not [query for query in named if re.search(r"LANG\(\?\w*Label\)", query)]
@@ -933,6 +935,9 @@ def _listing(renowned, pictures, *, asked=None):
         query = _sent_query(request)
         if asked is not None:
             asked.append(query)
+        if "?own" in query:
+            # Each work of the list is itself said to be in the movement asked for.
+            return _results(*({"work": _uri(qid), "own": _uri("Q177725")} for qid in re.findall(r"wd:(Q\d+)", query)))
         if "?workLabel" not in query:
             return _results()
         return _results(*(pictures if "wdt:P18 ?pictured" in query else renowned))
@@ -1005,7 +1010,9 @@ def test_a_list_is_brought_up_to_twenty_four_pictures_and_no_maker_has_more_than
     gorky = [_a_work(f"Q1{number:02}", is_a=PAINTING, maker="Q7") for number in range(40)]
     others = [_a_work(f"Q2{number:02}", is_a=PAINTING, maker=f"Q8{number % 6}") for number in range(30)]
 
-    works = _listing([_a_work("Q1", is_a=SCULPTURE)], [*gorky, *others]).topic_works(movement, limit=1)
+    # Two, because a movement's works are read twice over (`_READ_FOR_A_MOVEMENT`): one would be all there are.
+    renowned = [_a_work("Q1", is_a=SCULPTURE), _a_work("Q3", is_a=SCULPTURE)]
+    works = _listing(renowned, [*gorky, *others]).topic_works(movement, limit=1)
 
     chosen = [work.qid for work in works[1:]]
     assert len(chosen) == PICTURES_WANTED
@@ -1030,9 +1037,39 @@ def test_a_movements_and_a_subjects_lists_are_brought_up_and_no_others(kind, bro
     from arrt.library.registry import ItemId, RegistryText, RegistryTopic, TopicKind
 
     topic = RegistryTopic(qid=ItemId("Q1"), label=RegistryText("One"), kinds=(TopicKind[kind],), start=1900, end=1999)
-    renowned = {**_a_work("Q5", is_a=SCULPTURE), "year": {"value": "1950"}}
+    # Two, because a movement's works are read twice over: one would be all there are.
+    renowned = [{**_a_work(qid, is_a=SCULPTURE), "year": {"value": "1950"}} for qid in ("Q5", "Q6")]
     asked = []
 
-    _listing([renowned], [], asked=asked).topic_works(topic, limit=1)
+    _listing(renowned, [], asked=asked).topic_works(topic, limit=1)
 
     assert any("wdt:P18 ?pictured" in query for query in asked) is brought_up
+
+
+def test_a_work_with_no_english_title_is_named_wherever_it_is_listed():
+    """On its own page, in its artist's works and in a search: an item number is an address and no title."""
+    nameless = {**_a_work("Q15973382"), "workLabel": {"value": "Q15973382"}}
+    found = {"item": _uri("Q15973382"), "itemLabel": {"value": "Q15973382"}, "links": {"value": "1"}}
+
+    def handler(request):
+        query = _sent_query(request)
+        if "wdt:P1476" in query:
+            return _results({"work": _uri("Q15973382"), "label": {"value": "Baigneurs", "xml:lang": "fr"}})
+        if "?itemLabel ?links" in query:
+            return _results(found)
+        return _results(nameless) if "?workLabel" in query else _results()
+
+    registry = _registry(handler)
+
+    assert registry.work("Q15973382").title == "Baigneurs"
+    assert [work.title for work in registry.artist("Q296", works=5, holdings=1).works] == ["Baigneurs"]
+    assert [work.title for work in registry.works_matching(["baigneurs"], prefix=False, limit=5)] == ["Baigneurs"]
+
+
+def test_a_works_own_page_has_no_diagram_for_its_picture():
+    row = {
+        **_row(workLabel="Three Flags", links="0"),
+        "img": {"value": "http://commons.wikimedia.org/wiki/Special:FilePath/Three%20Flags.svg"},
+    }
+
+    assert _registry(lambda request: _results(row)).work("Q42").image is None

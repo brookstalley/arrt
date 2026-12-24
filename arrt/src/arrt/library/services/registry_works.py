@@ -114,8 +114,9 @@ class RegistryWorkService:
         self._registry = registry
         self._wanted = wanted
         self._profile = profile
+        # Named for the rule its titles and picture follow, as `ArtistService` does.
         self._kept: Kept[str, RegistryWork] = kept.namespace(
-            "registry.work", codec=JsonCodec(RegistryWork), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
+            "registry.work.titled", codec=JsonCodec(RegistryWork), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
         )
         self._sizes: Kept[str, RegistryImageSize] = kept.namespace(
             "registry.image_size", codec=JsonCodec(RegistryImageSize), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
@@ -147,6 +148,10 @@ class RegistryWorkService:
             image_size=size,
             fit=None if size is None else self._profile.judge(width=size.width, height=size.height),
         )
+
+    def kept(self, qid: str) -> RegistryWork | None:
+        """What the registry said of a work the last time it was asked, if that is still kept. Asks nothing."""
+        return self._kept.get(qid)
 
     def known(self, qid: str) -> RegistryWorkView:
         """The work as the registry knows it, or why there is none, and what the library holds of it.

@@ -782,7 +782,7 @@ class DiscoveryService:
         )
 
     def held_artwork_id(self, work: CandidateWork) -> str | None:
-        """The catalogue artwork this work already became, through an earlier proposal.
+        """The catalogue artwork this work already is: by its item, through an earlier proposal, or by its title and maker.
 
         **A run can propose a work the library already holds**: `propose_work`
         refuses only a suppressed work, one the curator rejected, and nothing
@@ -792,12 +792,15 @@ class DiscoveryService:
         result is the model; Arrt keeps a quieter *Accept anyway* beside it,
         for the key collisions described below.
 
-        Found by the same identity `is_work_suppressed` uses, `work_dedup_key`,
-        normalised title and artist, and it inherits that key's limits: two works
-        sharing a title and an artist ("Composition", "Untitled") read as one.
-        `re-architecture.md` § Open questions records external identity as the
-        way past that. An archived artwork still counts, since archiving is
-        reversible and the painting is still catalogued.
+        An earlier proposal is found by the same identity `is_work_suppressed`
+        uses, `work_dedup_key`, normalised title and artist, and it inherits that
+        key's limits: two works sharing a title and an artist ("Composition",
+        "Untitled") read as one. **A work that came any other way was never
+        proposed**, so the catalogue itself is asked too
+        (`CatalogueService.held_as`), which says nothing of a title that names
+        nothing. Two different items are two works, whatever they are called. An
+        archived artwork still counts, since archiving is reversible and the
+        painting is still catalogued.
         """
         # `artwork_id` alone, not also the verdict: only acceptance writes one, and
         # a work holding one under any other verdict is a state this model cannot
@@ -807,9 +810,14 @@ class DiscoveryService:
         if work.artwork_id is not None:
             return None
         for other in self._store.list_candidate_works_by_dedup_key(work.work_dedup_key):
-            if other.id != work.id and other.artwork_id is not None:
+            if other.id != work.id and other.artwork_id is not None and self._may_be(work, other.artwork_id):
                 return other.artwork_id
-        return None
+        return self._catalogue.held_as(title=work.proposed_title, artist=work.proposed_artist, qid=work.wikidata_qid)
+
+    def _may_be(self, work: CandidateWork, artwork_id: str) -> bool:
+        """Whether nothing says these are two works: two works by one artist can share a title, and two items never are one."""
+        held = self._catalogue.get_artwork(artwork_id).artwork.wikidata_qid
+        return None in (held, work.wikidata_qid) or held == work.wikidata_qid
 
     # -- writes: proposed works -----------------------------------------------
 
@@ -1443,15 +1451,8 @@ class DiscoveryService:
         return None
 
     def _already_held(self, work: CandidateWork) -> bool:
-        """Whether the catalogue holds this work: by its item, else by title and artist where no other item says otherwise."""
-        if work.wikidata_qid is not None and self._catalogue.holds_item(work.wikidata_qid):
-            return True
-        held_id = self.held_artwork_id(work)
-        if held_id is None:
-            return False
-        held = self._catalogue.get_artwork(held_id).artwork
-        # Two works by one artist can share a title; two items never are one work.
-        return held.wikidata_qid is None or work.wikidata_qid is None or held.wikidata_qid == work.wikidata_qid
+        """Whether the catalogue holds this work, as its review card would say."""
+        return self.held_artwork_id(work) is not None
 
     def _accepted(self, work: CandidateWork, *, at: datetime) -> VerdictOutcome:
         """Accept a work inside the caller's transaction, with the history line and the taste an acceptance carries.

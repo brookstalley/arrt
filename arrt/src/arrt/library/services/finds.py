@@ -20,10 +20,13 @@ and each time it is read, so a work accepted at noon is not still offered at one
 is among them where the household has or loves its artist, and otherwise only on a
 day that would show fewer than `SHOWN`.
 
-**A library with nothing in it is offered somewhere to begin**: well known pictures
-of a few movements, others each day (`_BEGINNINGS`). They were chosen by the date
-and by nothing the household did, and that is the reason each gives. Such an
-edition gives way as soon as there is something to go on.
+**A library with nothing in it is offered somewhere to begin.** The first three days
+are pictures this server carries the names of (`first_edition.py`), so the first
+page a person opens has art on it, before a pass has run and with Wikidata silent.
+After them come well known pictures of a few movements, others each day
+(`_BEGINNINGS`), and the carried ones again whenever a day has nothing else. They
+were chosen by the date and by nothing the household did, and that is the reason
+each gives. Such an edition gives way as soon as there is something to go on.
 
 **What it costs the registry.** At most a dozen artists and topics a day, one at
 a time, and one asked about within the week answers from what was kept.
@@ -39,9 +42,10 @@ from typing import Final
 
 from arrt import periodic
 from arrt.counting import counted
-from arrt.library.reasons import Reason, ReasonKind, shuffled
+from arrt.library.reasons import Reason, ReasonKind, shuffled, worth_saying
 from arrt.library.registry import Registry, RegistryUnavailable, TopicKind
 from arrt.library.services.artists import ArtistService, RegistryState
+from arrt.library.services.first_edition import dealt_on
 from arrt.library.services.offers import (
     NoOffers,
     Offer,
@@ -203,7 +207,11 @@ class FindsService:
         """Today's finds as they stand now. The catalogue and the kept edition alone: the registry is never asked."""
         if self._registry is None:
             return FindsView(state=OffersState.UNAVAILABLE, reason=NoOffers.NOT_CONFIGURED)
-        edition = self._editions.get(self._day().isoformat())
+        today = self._day()
+        edition = self._editions.get(today.isoformat())
+        if edition is None and not self._store.accepted_artwork_ids():
+            # Nothing gathered, or nothing to be had: an empty library's page is never bare.
+            edition = _first_edition(today)
         if edition is None:
             state = OffersState.GATHERING if self._why is None else OffersState.UNAVAILABLE
             return FindsView(state=state, reason=self._why)
@@ -254,6 +262,9 @@ class FindsService:
         found = self._edition(self._questions(day), day)
         if found is not NoOffers.NOTHING_TO_GO_ON or self._store.accepted_artwork_ids():
             return found
+        shipped = _first_edition(day)
+        if not self._shown_before(day).keys() & {work.qid for work in shipped.works[:SHOWN]}:
+            return shipped
         begun = self._edition(self._beginnings(day), day)
         return begun if isinstance(begun, NoOffers) else replace(begun, beginning=True)
 
@@ -316,7 +327,9 @@ class FindsService:
             topics = {
                 tally.qid: tally
                 for tally in self._store.topic_tallies(status=ArtworkStatus.ACCEPTED)
-                if tally.kind in _FOLLOWED and (tally.kind, search_fold(tally.label)) not in closed
+                if tally.kind in _FOLLOWED
+                and worth_saying(_FOLLOWED[tally.kind], tally.label, tally.qid)
+                and (tally.kind, search_fold(tally.label)) not in closed
             }
         return [
             *(partial(self._loved, loved[key]) for key in shuffled(loved, seed=f"{day} loved")[:_LOVED_A_DAY]),
@@ -389,6 +402,11 @@ _FOLLOWED: Final[dict[VocabularyKind, ReasonKind]] = {
     FACET_KINDS[TopicKind.MOVEMENT]: ReasonKind.MOVEMENT,
     FACET_KINDS[TopicKind.SUBJECT]: ReasonKind.SUBJECT,
 }
+
+
+def _first_edition(day: date) -> Edition:
+    """The day's share of the works this server carries the names of, the same whenever it is asked for."""
+    return Edition(works=dealt_on(day, SHOWN)[: SHOWN + _SPARE], beginning=True)
 
 
 def _untouched(standing: Standing, works: Sequence[OfferedWork]) -> list[OfferedWork]:

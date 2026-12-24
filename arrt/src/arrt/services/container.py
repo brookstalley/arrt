@@ -74,6 +74,7 @@ from arrt.library.services.discovery import DiscoveryService
 from arrt.library.services.fact_sweep import FactSweep
 from arrt.library.services.finds import FindsService
 from arrt.library.services.get import GetService
+from arrt.library.services.held_search import HeldSearchService
 from arrt.library.services.identity import IdentityService
 from arrt.library.services.look import LookService
 from arrt.library.services.picture_mats import PictureMatService
@@ -353,6 +354,8 @@ class Services:
     tasks: TaskBoard
     #: About, Logs and Tasks, as System's pages and `art_display` read them.
     system: SystemService
+    #: What is held that a few half-remembered words fit, and what they found in it.
+    held_search: HeldSearchService
     #: The held works to go to from one of them, each with what it shares.
     related: RelatedService
     #: When a work came, and when and where it has hung: the Library's half and
@@ -693,7 +696,13 @@ class Services:
             display=display_service,
             thumbnails=thumbnail_service,
             survey=survey,
-            review=ReviewService(discovery_service, profile=quality_profile, pictures=pictures),
+            review=ReviewService(
+                discovery_service,
+                catalogue=catalogue_service,
+                registry_works=registry_works,
+                profile=quality_profile,
+                pictures=pictures,
+            ),
             pictures=pictures,
             health=health,
             runner=runner_service,
@@ -740,6 +749,7 @@ class Services:
             ),
             tasks=tasks,
             system=SystemService(tasks=tasks, ring=log_ring, art_root=thumbnails.art_root, commit=build_commit, now=now),
+            held_search=HeldSearchService(catalogue),
             related=RelatedService(collection),
             life=LifeService(catalogue_service, display_service),
             today=TodayService(
