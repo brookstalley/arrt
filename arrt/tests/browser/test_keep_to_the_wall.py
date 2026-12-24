@@ -19,8 +19,8 @@ pytest.importorskip(
 
 from fakes import FakeRegistry
 from hang_sheet import hung_words, the_walls, wall_to_press
-from payloads import a_candidate, a_run, a_run_view
-from pictures import on_a_page
+from payloads import a_candidate, a_finds_answer, a_run, a_run_view, an_offered_work
+from pictures import a_jpeg, on_a_page
 from playwright.sync_api import expect
 from wall_page import LANDSCAPE, PORTRAIT, report
 
@@ -584,3 +584,77 @@ def test_a_picture_already_on_its_way_is_followed_from_where_it_is_shown(ui, sho
     expect(status(ui)).to_contain_text("It's yours.", timeout=ASKED)
     expect(the_offer(ui)).to_be_visible()
     assert finding.kept == []
+
+
+# -- the pages behind them ------------------------------------------------------------------
+
+FINDS = "#view .today-finds"
+
+
+@pytest.fixture
+def todays_finds(ui, winter):
+    """Today, offering two pictures with a Keep on each, and the search behind the first."""
+    finding = Finding(ui)
+    ui.page.route("https://commons.wikimedia.org/**", lambda route: route.fulfill(content_type="image/jpeg", body=a_jpeg(400, 300)))
+    ui.serve("**/api/today/finds", a_finds_answer(an_offered_work(QID, title="Sunset"), an_offered_work("Q2", title="Irises")))
+    ui.open("#today")
+    expect(ui.page.locator(f"{FINDS} .keep")).to_have_count(2)
+    return finding
+
+
+def mark_the_page(ui):
+    """Remember this page's Keeps, without being what keeps them."""
+    ui.page.evaluate(
+        "(at) => { window.drawnBefore = [...document.querySelectorAll(at)].map((node) => new WeakRef(node)); }", f"{FINDS} .keep"
+    )
+
+
+def still_held(ui) -> int:
+    """How many of those this tab still holds, once everything nobody holds has been thrown away."""
+    ui.page.context.new_cdp_session(ui.page).send("HeapProfiler.collectGarbage")
+    return ui.page.evaluate("window.drawnBefore.filter((each) => each.deref()).length")
+
+
+def test_a_page_left_is_let_go_of_with_every_keep_on_it(ui, todays_finds):
+    """None was pressed, which is the ordinary case, and a tab is left open for weeks."""
+    mark_the_page(ui)
+    assert still_held(ui) == 2, "the page being looked at was thrown away, so this measures nothing"
+
+    ui.navigate("#settings")
+    expect(ui.page.locator("ul.settings-index")).to_be_visible()
+
+    assert still_held(ui) == 0
+
+
+def test_a_page_drawn_again_under_somebody_goes_on_following_its_keep(ui, todays_finds):
+    """Drawn again where it stands, which is no navigation: the control in the pressed one's place is told how it ends."""
+    ui.page.get_by_role("button", name="Keep Sunset", exact=True).click()
+    expect(ui.page.locator(f"{FINDS} .keep-status").first).to_contain_text("Keeping it.")
+    mark_the_page(ui)
+    ui.page.evaluate("async () => (await import('/static/core/router.js')).refresh()")
+    ui.page.wait_for_function("window.drawnBefore.every((each) => !each.deref() || !each.deref().isConnected)")
+    expect(ui.page.locator(f"{FINDS} .keep-status").first).to_contain_text("Keeping it.")
+
+    todays_finds.is_now(over=True, resolution_status="resolved", not_kept_because="not_found")
+
+    expect(ui.page.locator(f"{FINDS} .keep-status").first).to_have_text("No copy of it could be found.", timeout=ASKED)
+    assert len(todays_finds.kept) == 1
+
+
+def test_coming_back_to_a_page_let_go_of_finds_its_keep_as_it_stands(ui, todays_finds):
+    ui.page.get_by_role("button", name="Keep Sunset", exact=True).click()
+    expect(ui.page.locator(f"{FINDS} .keep-status").first).to_contain_text("Keeping it.")
+    ui.navigate("#settings")
+    expect(ui.page.locator("ul.settings-index")).to_be_visible()
+    asked = todays_finds.asked
+    todays_finds.is_now(over=True, resolution_status="resolved", not_kept_because="not_found")
+    with ui.page.expect_response(re.compile(r"/api/runs/run-1$"), timeout=ASKED):
+        pass
+    assert todays_finds.asked > asked, "nobody is drawing it, and it is still followed"
+
+    ui.page.go_back()
+
+    first = ui.page.locator(f"{FINDS} .keep").first
+    expect(first.locator(".keep-status")).to_have_text("No copy of it could be found.")
+    expect(first.get_by_role("button", name="Try again to keep Sunset")).to_be_enabled()
+    expect(ui.page.locator(f"{FINDS} .keep").last.get_by_role("button", name="Keep Irises")).to_be_enabled()

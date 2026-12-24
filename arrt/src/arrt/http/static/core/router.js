@@ -42,6 +42,7 @@
  * section's line of pages.
  */
 
+import { letGoOfGone } from "./following.js";
 import { state } from "./state.js";
 import { lightMasthead, paintMasthead } from "./masthead.js";
 import { remember } from "./met.js";
@@ -499,6 +500,8 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
     }
   });
   state.painting = done;
+  // The page before this one is off the screen by now, and what was drawing a Keep on it.
+  done.then(letGoOfGone);
   if (moveFocus) {
     // Navigating replaces the whole view, which destroys the control that was
     // focused — leaving focus on <body>, so the next Tab starts from the top of

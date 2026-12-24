@@ -22,6 +22,7 @@
  * - `declined`, `wanted`: somebody has answered it in New arrivals meanwhile. */
 
 import { api } from "./api.js";
+import { state } from "./state.js";
 
 /* How long after each asking the next one is, in milliseconds; the last goes on. */
 const ASK_AFTER = [700, 1000, 1000, 1500, 1500, 2000, 2000, 3000, 3000, 5000, 5000, 5000, 10_000];
@@ -65,7 +66,6 @@ export function follow(qid, asked) {
     // Whether the offer to hang it has been made: it is made once.
     offered: false,
     asking: null,
-    watchers: before ? before.watchers : new Set(),
   };
   if (before) before.asking = null;
   keeps.set(qid, keep);
@@ -84,29 +84,39 @@ export async function resume(qid, asked = undefined) {
 }
 
 /* Tell `told(keep)` how the Keep of an item stands, now if there is one and whenever that
- * changes, for as long as `node` is on the page. A Keep nobody is drawing is still followed:
- * the person may come back to it. */
+ * changes, until `node` has left the page or the page it was drawn for has been left
+ * (`letGoOfGone`). A Keep nobody is drawing is still followed: the person may come back
+ * to it. */
 const watched = new Map();
 
 export function watch(qid, node, told) {
-  const watcher = { node, told, seen: false };
   if (!watched.has(qid)) watched.set(qid, new Set());
-  watched.get(qid).add(watcher);
+  watched.get(qid).add({ node, told, nav: state.nav, seen: false });
   const keep = keeps.get(qid);
   if (keep) told(keep);
 }
 
-function tell(keep) {
-  for (const watcher of watched.get(keep.qid) || []) {
-    // One drawn and since taken off the page is gone; one not yet put on it is told, so
-    // it is right when it is.
-    if (watcher.node.isConnected) watcher.seen = true;
-    else if (watcher.seen) {
-      watched.get(keep.qid).delete(watcher);
-      continue;
-    }
-    watcher.told(keep);
+/* Whether nobody will see a watcher's node again: it was on the page and is not now, or
+ * another page has been gone to and it is not on that. One drawn for this page and not yet
+ * put on it is told, so it is right when it is. */
+function gone(watcher) {
+  if (watcher.node.isConnected) watcher.seen = true;
+  return !watcher.node.isConnected && (watcher.seen || watcher.nav !== state.nav);
+}
+
+/* Let go of every watcher that is gone. Most works offered are never kept, so nothing is
+ * ever told of them, and each would hold the whole page it was drawn on for as long as the
+ * app is open. Called by the router as each page is drawn. */
+export function letGoOfGone() {
+  for (const [qid, watchers] of watched) {
+    for (const watcher of watchers) if (gone(watcher)) watchers.delete(watcher);
+    if (!watchers.size) watched.delete(qid);
   }
+}
+
+function tell(keep) {
+  letGoOfGone();
+  for (const watcher of watched.get(keep.qid) || []) watcher.told(keep);
 }
 
 /* Ask until it has ended. Never throws: a server that does not answer is asked again. */
