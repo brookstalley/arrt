@@ -171,8 +171,7 @@ def test_it_asks_again_while_the_answer_is_unfinished_and_adds_what_came(ui):
     expect(keep).to_be_focused()
     with ui.page.expect_request("**/beyond"):
         pass
-    # Longer than the wait between two asks, past the answer that was complete.
-    ui.page.wait_for_timeout(4_000)
+    ui.page.wait_for_timeout(4_000)  # sleep: no fourth ask comes, and the wait between two is three seconds
     assert len(ui.requests_matching("/beyond")) == 3
     expect(titles).to_have_text(["Automat", "Chop Suey"])
 
