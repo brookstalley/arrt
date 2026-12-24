@@ -18,6 +18,7 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from page_ui import Ui
 from payloads import a_candidate, a_candidate_page, a_card, a_run, a_verdict, an_instance, an_instance_listing
 from PIL import Image
 from playwright.sync_api import expect
@@ -572,8 +573,8 @@ def test_how_it_was_found_says_all_a_card_does_with_the_ways_to_its_get(ui):
 BROWN, WARM, GREY = (120, 98, 74), (190, 120, 40), (105, 105, 105)
 
 
-def several_scans(ui, *others, **options) -> Door:
-    """A work of three scans: the one Arrt would take, a warmer one, and a small one in black and white."""
+def several_scans(ui, *others, more=None, **options) -> Door:
+    """A work of three scans: the one Arrt would take, a warmer one, and a small one, tall and in black and white."""
     scans = [
         a_scan("one", "taken", confidence=0.7),
         a_scan("one", "warm", provider="commons", is_selected=False, width=3000, height=2250, confidence=0.7),
@@ -582,12 +583,13 @@ def several_scans(ui, *others, **options) -> Door:
             "grey",
             provider="cleveland",
             is_selected=False,
-            width=900,
-            height=600,
+            width=600,
+            height=1200,
             fit=FitOut(verdict=Fit.BELOW_MINIMUM.value),
         ),
     ]
-    pictures = {"one-taken": a_picture(BROWN), "one-warm": a_picture(WARM), "one-grey": a_picture(GREY, (480, 320))}
+    pictures = {"one-taken": a_picture(BROWN), "one-warm": a_picture(WARM), "one-grey": a_picture(GREY, (200, 400))}
+    pictures |= more or {}
     door = at_the_door(
         ui, a_get(an_arrival("one", scans=scans, not_kept_because="doubtful_match"), *others), pictures=pictures, **options
     )
@@ -605,7 +607,7 @@ def test_scans_stand_side_by_side_each_with_what_is_different_about_it(ui):
     expect(taken).to_contain_text("Arrt would take this one")
     expect(warm).to_contain_text("Wikimedia Commons")
     expect(warm.locator(".scan-colour")).to_have_text(re.compile("warmer", re.IGNORECASE))
-    expect(grey).to_contain_text("900 × 600 px, smaller than your walls like")
+    expect(grey).to_contain_text("600 × 1,200 px, smaller than your walls like")
     expect(grey.locator(".scan-colour")).to_have_text("Black and white, cropped differently")
     expect(ui.page.locator(".scan-taken")).to_have_count(1)
     heights = ui.page.evaluate(
@@ -929,24 +931,49 @@ def test_the_keyboard_is_not_dropped_when_the_last_button_goes(ui):
 
 def test_on_a_phone_the_acts_are_in_reach_and_nothing_runs_off_the_side(ui):
     ui.page.set_viewport_size(PHONE)
-    several_scans(
-        ui,
-        an_arrival(
-            "two",
-            title="The Red Tower, or an Account of the Building of It as Seen from the Window of a Room on the Champ de Mars",
-        ),
-    )
-    for title in ("Study one", "The Red Tower"):
+    long = "The Red Tower, or an Account of the Building of It as Seen from the Window of a Room on the Champ de Mars"
+    # Tall, under a title of four lines: more than a phone shows at once, so the acts
+    # would be below the screen if they did not keep to the foot of it.
+    tall = a_scan("two", width=3000, height=4000)
+    several_scans(ui, an_arrival("two", title=long, scans=[tall]), more={"two-a": a_picture(size=(360, 480))})
+    drawn = """(name) => {
+          const image = document.querySelector('.arrival > .picture img');
+          return image && image.naturalWidth && image.src.includes(name);
+        }"""
+    for title, scan in (("Study one", "one-taken"), ("The Red Tower", "two-a")):
         expect(ui.page.locator(TITLE)).to_contain_text(title)
+        ui.page.wait_for_function(drawn, arg=scan)
         found = ui.page.evaluate("""() => {
               const acts = [...document.querySelectorAll('.arrival-acts button')].filter((n) => n.offsetParent);
               const bar = document.querySelector('.front').getBoundingClientRect().top;
               const foot = Math.max(...acts.map((n) => n.getBoundingClientRect().bottom));
-              return { wide: document.documentElement.scrollWidth, foot, bar };
+              return { wide: document.documentElement.scrollWidth, foot, bar, long: document.documentElement.scrollHeight };
             }""")
         assert found["wide"] <= PHONE["width"], "the page scrolls sideways"
         assert found["foot"] <= found["bar"], "the acts are under the bar of rooms"
+        if title != "Study one":
+            assert found["long"] > PHONE["height"], "it all fits, so nothing here had to keep the acts in reach"
         ui.page.keyboard.press("ArrowRight")
     ui.page.get_by_role("link", name="All together").click()
     ui.page.locator(".arrivals-wall li").first.wait_for()
-    assert ui.page.evaluate("() => document.documentElement.scrollWidth") <= PHONE["width"]
+    # Once it has hung itself, which is after its list is there.
+    ui.page.wait_for_function(f"() => document.documentElement.scrollWidth <= {PHONE['width']}")
+
+
+def test_on_a_touch_screen_every_control_is_large_enough_for_a_finger(browser, server_url):
+    context = browser.new_context(viewport=PHONE, has_touch=True, is_mobile=True)
+    try:
+        page = context.new_page()
+        page.route(lambda url: not url.startswith(f"{server_url}/"), lambda route: route.abort())
+        ui = Ui(page, server_url)
+        several_scans(ui, an_arrival("two"))
+        small = """(within) => [...document.querySelectorAll(within)]
+          .filter((n) => n.checkVisibility() && Math.min(n.offsetWidth, n.offsetHeight) < 44)
+          .map((n) => `${n.textContent} ${n.offsetWidth}x${n.offsetHeight}`)"""
+        assert ui.page.evaluate(small, ".arrival button, .arrivals-way") == []
+        # The keys are a keyboard's, and a phone is not told of them.
+        expect(ui.page.locator(".arrival-keys")).to_be_hidden()
+        comparing(ui)
+        assert ui.page.evaluate(small, ".comparing button") == []
+    finally:
+        context.close()
