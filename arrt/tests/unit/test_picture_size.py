@@ -18,6 +18,8 @@ property_test = pytest.mark.uncacheable(
 
 SIZES = [
     ("74.8 × 59.7 cm (29 1/2 × 23 1/2 in.)", 74.8, 59.7),
+    ("73.7 × 92.1 cm", 73.7, 92.1),
+    ("44.5 × 39 cm", 44.5, 39.0),
     ("40 x 30,2 cm", 40.0, 30.2),
     # Inches first: the centimetres are what was measured.
     ("28 7/8 x 36 1/4 in. (73.3 x 92.1 cm)", 73.3, 92.1),

@@ -14,6 +14,7 @@ a word nobody taught this ("begun", "vers") makes the date inexact, never exact.
 "Made a hundred years ago this year" is said only of an exact date.
 """
 
+import functools
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -105,6 +106,11 @@ class StatedDate:
         return start if self.exact and self.first >= _DECADES_FROM and self.last <= start + 9 else None
 
 
+#: Above the works of any library this serves, so a read of the whole of it reads each date once.
+_REMEMBERED: Final[int] = 32_768
+
+
+@functools.lru_cache(maxsize=_REMEMBERED)
 def stated_date(text: str | None) -> StatedDate | None:
     """The years `text` states, or None when it states none.
 

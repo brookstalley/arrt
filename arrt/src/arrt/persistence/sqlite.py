@@ -993,9 +993,10 @@ class SqliteCatalogue(TableAdapter):
             f'WHERE "artwork_id" IN {_AMONG} AND "kind" IN {_AMONG} ORDER BY rowid',
             (json.dumps(sorted(set(artwork_ids))), json.dumps(sorted(str(kind) for kind in kinds))),
         )
+        named = {str(kind): kind for kind in kinds}
         found: dict[str, list[tuple[VocabularyKind, str]]] = {}
         for row in rows:
-            found.setdefault(row["artwork_id"], []).append((VocabularyKind(row["kind"]), row["value"]))
+            found.setdefault(row["artwork_id"], []).append((named[row["kind"]], row["value"]))
         return found
 
     def facet_vocabulary(self, *, status: ArtworkStatus | None) -> Mapping[VocabularyKind, Sequence[str]]:

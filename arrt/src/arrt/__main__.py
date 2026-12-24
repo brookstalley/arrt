@@ -500,6 +500,7 @@ def main(argv: Sequence[str] = ()) -> None:
             create_app(
                 services,
                 sweep_topics=True,
+                gather_finds=True,
                 acquire_queue=True,
                 schedule=True,
                 backup=(

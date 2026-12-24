@@ -2,11 +2,14 @@
 
 `a_picture` puts one work in the catalogue the way acquisition leaves it: its
 record, a master on disk, a mat, its colours in the order they were read, and
-whatever facets the test names. `statements` counts what a read costs.
+whatever facets the test names. `statements` counts what a read costs, and
+`seconds_here` times one.
 """
 
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 from PIL import Image
@@ -19,9 +22,12 @@ from arrt.persistence.records import (
     FacetDerivation,
     FetchStatus,
     MatMethod,
+    Original,
     RightsStatus,
+    Source,
     SourceClass,
     VocabularyKind,
+    WorkFacet,
 )
 from arrt.services.container import Services
 
@@ -108,3 +114,82 @@ def statements(catalogue_file, monkeypatch) -> Iterator[list[str]]:
 
             patched.setattr(catalogue_file, name, recording)
         yield seen
+
+
+#: What `_a_yard` takes on the machine the pages' times were promised on, a developer's, with nothing else running.
+_A_YARD_THERE = 0.010
+
+
+def seconds_here(work: Callable[[], object]) -> float:
+    """The CPU's time for `work`, as it would be on the machine the pages' times were promised on.
+
+    Measured against a fixed piece of work done just before it: a test runner of
+    half the speed, or one with every core busy, takes longer over both.
+    """
+    yard = _cpu_seconds(_a_yard)
+    return _cpu_seconds(work) / yard * _A_YARD_THERE
+
+
+def _cpu_seconds(work: Callable[[], object]) -> float:
+    began = time.process_time()
+    work()
+    return time.process_time() - began
+
+
+def _a_yard() -> None:
+    """Text, dictionaries and a sort by a key: what a page over a whole library is made of."""
+    for turn in range(4):
+        placed = {str(number): (number * 7919 + turn) % 10_007 for number in range(10_000)}
+        sorted(placed.items(), key=lambda each: each[1])
+
+
+def picture_every(store, works: Sequence[Artwork], master: str) -> None:
+    """Give each of these works a master and a palette, straight into the store: a large library in a second.
+
+    Every work names the one file, `master`, and its colours are dealt by its
+    place in the list, so the same works always get the same.
+    """
+    words = ("Grey", "Brown", "Blue", "Green", "Red", "Yellow", "White", "Black", "Orange", "Purple", "Pink")
+    characters = ("Dark", "Light", "Muted", "Vivid", None)
+    at = datetime(2026, 1, 1, tzinfo=UTC)
+    with store.transaction():
+        for index, work in enumerate(works):
+            source = Source(
+                id=f"source-{index}",
+                artwork_id=work.id,
+                url=f"https://museum.example/{index}",
+                provider="artic",
+                source_class=SourceClass.INSTITUTIONAL,
+                acquisition_method=AcquisitionMethod.DEZOOMIFY,
+                rights_status=RightsStatus.PUBLIC_DOMAIN,
+                is_primary=True,
+            )
+            store.add_source(source)
+            store.add_original(
+                Original(
+                    id=f"original-{index}",
+                    artwork_id=work.id,
+                    source_id=source.id,
+                    relative_path=master,
+                    width=3000 + index % 700,
+                    height=2400,
+                    byte_size=1000,
+                    content_hash=f"hash-{index}",
+                    fetch_status=FetchStatus.OK,
+                )
+            )
+            # Few colours are common and few are rare, as in a real library.
+            palette = [words[(index * index) % 5], words[index % len(words)], characters[index % len(characters)]]
+            for word in dict.fromkeys(each for each in palette if each is not None):
+                store.add_facet(
+                    WorkFacet(
+                        id=f"palette-{index}-{word}",
+                        artwork_id=work.id,
+                        kind=VocabularyKind.PALETTE,
+                        value=word,
+                        derivation=FacetDerivation.INFERRED,
+                        created_at=at,
+                        source_note=PALETTE_RULE,
+                        value_qid=None,
+                    )
+                )

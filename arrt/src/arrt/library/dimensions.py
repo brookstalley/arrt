@@ -18,6 +18,7 @@ better label than nothing, and a better one than a guess. Only the first part
 comes back, read or not, so no dimensions a label is sent carry a line break.
 """
 
+import functools
 import math
 import re
 from dataclasses import dataclass
@@ -229,6 +230,11 @@ _CM_PER: Final[dict[str, Fraction]] = {
 }
 
 
+#: Above the works of any library this serves, so a read of the whole of it reads each size once.
+_REMEMBERED: Final[int] = 32_768
+
+
+@functools.lru_cache(maxsize=_REMEMBERED)
 def picture_size(dimensions: str | None, *, pixels: tuple[int, int] | None = None) -> PictureSize | None:
     """The height and width of the work itself, or None when `dimensions` does not say them for certain.
 

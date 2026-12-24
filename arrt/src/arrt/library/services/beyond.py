@@ -1,0 +1,209 @@
+"""The works not held that a picture leads to: by its artist, in its movement, of its subject.
+
+The other half of *related*: that one stays in the library, and this one goes
+out of it. It asks nothing new of the registry. An artist's works and a topic's
+are what the Artist and Topic pages ask and keep for a week, so a picture whose
+artist's page was opened is answered at once, and one nobody asked about waits
+for at most `ANSWER_WITHIN_SECONDS` and shows what arrived.
+
+**A slow part never costs the rest.** `complete` is false when something was
+still being asked or could not be: the answer is what there was, and asking
+again a little later has the remainder.
+"""
+
+import logging
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from functools import partial
+from typing import Final
+
+from arrt.library.reasons import Reason, ReasonKind
+from arrt.library.registry import ItemId, Registry, RegistryText, RegistryTopicRef, RegistryUnavailable, TopicKind
+from arrt.library.services.artists import REGISTRY_KEPT_FOR, ArtistService, RegistryState
+from arrt.library.services.asking import Asker
+from arrt.library.services.offers import (
+    NoOffers,
+    Offer,
+    OfferedWork,
+    OffersState,
+    OfferState,
+    Standing,
+    Undertakings,
+    by_artist,
+    dealt,
+    gathered,
+    in_topic,
+)
+from arrt.library.services.registry_works import RegistryWorkService, RegistryWorkState
+from arrt.library.services.remembered import REMEMBERED, checked_qid
+from arrt.library.services.topics import FACET_KINDS, TopicService, TopicState
+from arrt.persistence.catalogue import CatalogueStore
+from arrt.persistence.kept import JsonCodec, Kept, KeptAnswers
+from arrt.persistence.records import ArtworkStatus
+from arrt.services.errors import NotFound
+
+log = logging.getLogger(__name__)
+
+#: How long an answer waits for the registry. A query it has not kept takes one
+#: to seven seconds, and a rare one twenty (`wikidata-findings.md`).
+ANSWER_WITHIN_SECONDS: Final[float] = 6.0
+
+#: Questions asked of the registry side by side, and how many more may wait.
+#: Wikidata asks a client to keep to five.
+_AT_ONCE: Final[int] = 4
+_WAITING: Final[int] = 12
+
+#: How many works are offered, and how many by one artist.
+OFFERED: Final[int] = 12
+_EACH_ARTIST: Final[int] = 4
+
+#: How many movements and subjects are followed out of one work, the rarest in
+#: the library first: "portrait" leads everywhere, and "pear" leads somewhere.
+_MOVEMENTS: Final[int] = 1
+_SUBJECTS: Final[int] = 2
+
+
+@dataclass(frozen=True, slots=True)
+class BeyondView:
+    """The works a picture leads to outside the library, or why there are none."""
+
+    state: OffersState
+    reason: NoOffers | None = None
+    offers: Sequence[Offer] = ()
+    #: False while part of the answer was late or could not be had.
+    complete: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class _LeadsOut:
+    """What leads out of one work: its artist, and the topics it is in."""
+
+    #: What decides which of many it leads to, so one picture always leads to the same.
+    seed: str
+    itself: str | None
+    artist_qid: str | None
+    topics: Sequence[RegistryTopicRef]
+
+
+class BeyondService:
+    """Say which works not held a work leads to."""
+
+    def __init__(
+        self,
+        store: CatalogueStore,
+        registry: Registry | None,
+        *,
+        artists: ArtistService,
+        topics: TopicService,
+        works: RegistryWorkService,
+        undertakings: Undertakings,
+        kept: KeptAnswers,
+        within_seconds: float = ANSWER_WITHIN_SECONDS,
+    ) -> None:
+        self._store = store
+        self._registry = registry
+        self._artists = artists
+        self._topics = topics
+        self._works = works
+        self._undertakings = undertakings
+        self._within = within_seconds
+        self._work_topics: Kept[str, tuple[RegistryTopicRef, ...]] = kept.namespace(
+            "registry.work_topics", codec=JsonCodec(tuple[RegistryTopicRef, ...]), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
+        )
+        self._asker: Asker[str, list[OfferedWork]] = Asker(name="beyond", at_once=_AT_ONCE, waiting=_WAITING)
+        self._facts: Asker[str, _LeadsOut] = Asker(name="beyond-facts", at_once=_AT_ONCE, waiting=_WAITING)
+
+    def from_held(self, artwork_id: str) -> BeyondView:
+        """Beyond a held work; an unknown id is refused."""
+        with self._store.reading():
+            work = self._store.get_artwork(artwork_id)
+            if work is None:
+                raise NotFound(f"No artwork with id {artwork_id!r} is in the Library.")
+            artist = None if work.artist_id is None else self._store.get_artist(work.artist_id)
+            facets = self._store.list_facets(artwork_id)
+        kinds = {kind: topic for topic, kind in FACET_KINDS.items()}
+        topics = [
+            RegistryTopicRef(qid=ItemId(facet.value_qid), label=RegistryText(facet.value), kind=kinds[facet.kind])
+            for facet in facets
+            if facet.kind in kinds and facet.value_qid is not None
+        ]
+        return self._beyond(
+            _LeadsOut(
+                seed=artwork_id,
+                itself=work.wikidata_qid,
+                artist_qid=None if artist is None else artist.wikidata_qid,
+                topics=topics,
+            ),
+            until=time.monotonic() + self._within,
+        )
+
+    def from_registry(self, qid: str) -> BeyondView:
+        """Beyond a work by its Wikidata item: the library's own work where it holds one, else what the registry says of it."""
+        checked_qid(qid)
+        held = self._store.circulating_ids_by_qid().get(qid, ())
+        if held:
+            return self.from_held(held[0])
+        if self._registry is None:
+            return BeyondView(state=OffersState.UNAVAILABLE, reason=NoOffers.NOT_CONFIGURED)
+        registry, until = self._registry, time.monotonic() + self._within
+        facts = self._facts.ask({qid: partial(self._leads_out_of, qid, registry)}, until=until)
+        leads = facts.found.get(qid)
+        if leads is None:
+            return BeyondView(state=OffersState.UNAVAILABLE, reason=NoOffers.REGISTRY_UNAVAILABLE, complete=False)
+        return self._beyond(leads, until=until)
+
+    def _leads_out_of(self, qid: str, registry: Registry) -> _LeadsOut:
+        view = self._works.known(qid)
+        if view.state is RegistryWorkState.UNAVAILABLE:
+            raise RegistryUnavailable(view.note)
+        makers = () if view.known is None else view.known.creators
+        artist_qid = makers[0].qid if makers else None
+        topics = self._work_topics.get(qid)
+        if topics is None:
+            answer = registry.topics_of([qid], [] if artist_qid is None else [artist_qid])
+            topics = (*answer.works.get(ItemId(qid), ()), *(answer.artists.get(artist_qid, ()) if artist_qid else ()))
+            self._work_topics.put(qid, topics)
+        return _LeadsOut(seed=qid, itself=qid, artist_qid=artist_qid, topics=topics)
+
+    def _beyond(self, leads: _LeadsOut, *, until: float) -> BeyondView:
+        if self._registry is None:
+            return BeyondView(state=OffersState.UNAVAILABLE, reason=NoOffers.NOT_CONFIGURED)
+        questions: dict[str, Callable[[], list[OfferedWork]]] = {}
+        if leads.artist_qid is not None:
+            questions[leads.artist_qid] = partial(self._by, leads.artist_qid)
+        for topic in self._followed(leads.topics):
+            questions[topic.qid] = partial(self._in, topic)
+        if not questions:
+            return BeyondView(state=OffersState.UNAVAILABLE, reason=NoOffers.NOTHING_TO_GO_ON)
+        answers = self._asker.ask(questions, until=until)
+        if not answers.found:
+            return BeyondView(state=OffersState.UNAVAILABLE, reason=NoOffers.REGISTRY_UNAVAILABLE, complete=False)
+        lists = [dealt(answers.found[key], seed=leads.seed) for key in questions if key in answers.found]
+        works = [work for work in gathered(lists, each_artist=_EACH_ARTIST) if work.qid != leads.itself]
+        offers = Standing(self._store, self._undertakings).placed(works)
+        # What was turned down stays reachable, and stands last.
+        ordered = sorted(offers, key=lambda offer: offer.state is OfferState.DECLINED)
+        return BeyondView(state=OffersState.READY, offers=ordered[:OFFERED], complete=answers.complete)
+
+    def _followed(self, topics: Sequence[RegistryTopicRef]) -> list[RegistryTopicRef]:
+        """The topics worth following out: a movement and two subjects, the rarest in the library of each."""
+        tallies = {tally.qid: tally.works for tally in self._store.topic_tallies(status=ArtworkStatus.ACCEPTED)}
+        followed: list[RegistryTopicRef] = []
+        for kind, most in ((TopicKind.MOVEMENT, _MOVEMENTS), (TopicKind.SUBJECT, _SUBJECTS)):
+            of_kind = {topic.qid: topic for topic in topics if topic.kind is kind}
+            followed.extend(sorted(of_kind.values(), key=lambda topic: (tallies.get(topic.qid, 0), topic.qid))[:most])
+        return followed
+
+    def _by(self, artist_qid: str) -> list[OfferedWork]:
+        _, view = self._artists.works_by_qid(artist_qid)
+        if view.state is RegistryState.UNAVAILABLE:
+            raise RegistryUnavailable(view.note)
+        return by_artist(view)
+
+    def _in(self, topic: RegistryTopicRef) -> list[OfferedWork]:
+        view = self._topics.works(topic.qid)
+        if view.state is TopicState.UNAVAILABLE:
+            raise RegistryUnavailable(view.note)
+        kind = ReasonKind.MOVEMENT if topic.kind is TopicKind.MOVEMENT else ReasonKind.SUBJECT
+        return in_topic(view, Reason(kind, topic.label))

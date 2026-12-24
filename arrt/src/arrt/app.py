@@ -39,6 +39,7 @@ from arrt.http import api, ask, pages, player
 from arrt.http.hosts import HostGuard
 from arrt.library.acquisition.queue import start_acquisition_queue
 from arrt.library.heresay.sender import Sender
+from arrt.library.services.finds import start_finds
 from arrt.library.services.scheduler import start_scheduler
 from arrt.library.services.topic_sweep import start_topic_sweep
 from arrt.mcp.server import build_server, dispatch
@@ -83,6 +84,7 @@ def _start_jobs(
     services: Services,
     *,
     sweep_topics: bool,
+    gather_finds: bool,
     acquire_queue: bool,
     schedule: bool,
     backup: CatalogueBackup | None,
@@ -96,6 +98,8 @@ def _start_jobs(
     halts: list[Callable[[], None]] = []
     if sweep_topics:
         halts.append(start_topic_sweep(services.topic_sweep, board=board))
+    if gather_finds:
+        halts.append(start_finds(services.finds, board=board))
     if acquire_queue:
         halts.append(start_acquisition_queue(services.acquisition_queue, board=board))
     if schedule:
@@ -109,6 +113,7 @@ def create_app(
     services: Services,
     *,
     sweep_topics: bool = False,
+    gather_finds: bool = False,
     acquire_queue: bool = False,
     schedule: bool = False,
     backup: CatalogueBackup | None = None,
@@ -132,6 +137,9 @@ def create_app(
     **The topic sweep is off unless asked for**: a suite reading facet rows must
     not race a thread writing them. Asked for with no registry configured, it
     starts nothing and says so once.
+
+    **So are Today's finds (`gather_finds`)**, which ask the registry: without
+    them the page says they are being gathered, or that no registry is configured.
 
     **The acquisition queue is off unless asked for, for the same reason and a
     stronger one**: it writes originals, renditions and spend rows behind a test
@@ -169,6 +177,7 @@ def create_app(
         halts = _start_jobs(
             services,
             sweep_topics=sweep_topics,
+            gather_finds=gather_finds,
             acquire_queue=acquire_queue,
             schedule=schedule,
             backup=backup,

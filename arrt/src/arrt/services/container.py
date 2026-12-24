@@ -19,7 +19,7 @@ they are settled in one place instead of per constructor.
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, tzinfo
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
@@ -64,8 +64,12 @@ from arrt.library.heresay.sender import OFF as HERESAY_OFF
 from arrt.library.heresay.sender import SenderStatus
 from arrt.library.registry import Registry
 from arrt.library.services.artists import ArtistService
+from arrt.library.services.beyond import BeyondService
 from arrt.library.services.catalogue import CatalogueService, machine_now, new_id
+from arrt.library.services.collection import CollectionService
+from arrt.library.services.detail import DetailService
 from arrt.library.services.discovery import DiscoveryService
+from arrt.library.services.finds import FindsService
 from arrt.library.services.get import GetService
 from arrt.library.services.identity import IdentityService
 from arrt.library.services.look import LookService
@@ -74,6 +78,7 @@ from arrt.library.services.previews import PreviewCache
 from arrt.library.services.quality import QualityProfile
 from arrt.library.services.registry_search import RegistrySearchService
 from arrt.library.services.registry_works import RegistryWorkService
+from arrt.library.services.related import RelatedService
 from arrt.library.services.review import ReviewService
 from arrt.library.services.runner import DiscoveryRunner, DiscoverySettings
 from arrt.library.services.scheduler import PassResult, Scheduler, WatchJob
@@ -85,7 +90,7 @@ from arrt.library.services.survey import SurveyService
 from arrt.library.services.taste import TasteService
 from arrt.library.services.thumbnails import ThumbnailService, ThumbnailSettings
 from arrt.library.services.topic_sweep import TopicSweep
-from arrt.library.services.topics import TopicService
+from arrt.library.services.topics import TopicService, TopicWarming
 from arrt.library.services.unattended import UnattendedAllowance
 from arrt.library.services.watches import WatchService
 from arrt.library.services.wikidata_match import WikidataMatchService
@@ -102,8 +107,10 @@ from arrt.programming.display import DisplayService, DisplaySettings
 from arrt.programming.feeds import SCHEDULED
 from arrt.programming.store import ProgrammingStore
 from arrt.services.health import HealthService
+from arrt.services.life import LifeService
 from arrt.services.system import SystemService
 from arrt.services.tasks import TaskBoard
+from arrt.services.today import TodayService
 
 log = logging.getLogger(__name__)
 
@@ -319,6 +326,18 @@ class Services:
     tasks: TaskBoard
     #: About, Logs and Tasks, as System's pages and `art_display` read them.
     system: SystemService
+    #: The held works to go to from one of them, each with what it shares.
+    related: RelatedService
+    #: When a work came, and when and where it has hung: the Library's half and
+    #: Programming's together.
+    life: LifeService
+    #: What the first page shows today.
+    today: TodayService
+    #: The works not held that a picture leads to. Over the same registry, and
+    #: the same kept answers, as `artists` and `topics`.
+    beyond: BeyondService
+    #: Works not held that today offers: a daily job gathers them, a page reads them.
+    finds: FindsService
     #: The clock every service here was built over (`bind`'s `now`), for a
     #: composition across them that needs an instant of its own: the Library's
     #: *Last shown* narrowing (`works_filter.narrowing`).
@@ -466,13 +485,17 @@ class Services:
             topic_sweep.nudge()
             acquisition_queue.nudge()
 
+        def topics_swept() -> TopicWarming:
+            # Each pass of the sweep ends here, its topics written: finds that had
+            # nothing to go on in a library just begun look again now.
+            finds_service.topics_swept()
+            return topic_service.warm_offered()
+
         identity_service = IdentityService(catalogue, registry, on_changed=identity_changed)
         # The sweep's thread is the one Wikidata thread the server runs; it
         # matches the library's works and artists before each pass and warms
         # what Library › Topics offers after it, rather than starting more.
-        topic_sweep = TopicSweep(
-            catalogue, catalogue_service, registry, warm=topic_service.warm_offered, identity=identity_service
-        )
+        topic_sweep = TopicSweep(catalogue, catalogue_service, registry, warm=topics_swept, identity=identity_service)
         # The Library's own announcement, heard by the Library's own sweep: an
         # accepted or restored work is asked about now rather than at the
         # interval. Identity changes reach it through `identity_changed` above.
@@ -589,6 +612,33 @@ class Services:
             heresay_sending=heresay_sending,
             now=now,
         )
+        artists = ArtistService(catalogue, registry, kept=kept, wanted=discovery_service, awaiting=discovery_service)
+        beyond = BeyondService(
+            catalogue,
+            registry,
+            artists=artists,
+            topics=topic_service,
+            works=registry_works,
+            undertakings=discovery_service,
+            kept=kept,
+        )
+
+        def zone() -> tzinfo:
+            # Read at each asking, so a zone set in Settings moves the day at once.
+            return _zone_named(settings.value(TIME_ZONE)) or UTC
+
+        finds_service = FindsService(
+            catalogue,
+            registry,
+            artists=artists,
+            topics=topic_service,
+            taste=taste_service,
+            undertakings=discovery_service,
+            kept=kept,
+            day=lambda: now().astimezone(zone()).date(),
+        )
+        survey = SurveyService(catalogue_service, thumbnail_service, quality_profile, acquisition=acquisition_queue)
+        collection = CollectionService(catalogue)
         return cls(
             catalogue=catalogue_service,
             library=library,
@@ -600,7 +650,7 @@ class Services:
             spend=spend_service,
             display=display_service,
             thumbnails=thumbnail_service,
-            survey=SurveyService(catalogue_service, thumbnail_service, quality_profile, acquisition=acquisition_queue),
+            survey=survey,
             review=ReviewService(discovery_service, profile=quality_profile, pictures=pictures),
             pictures=pictures,
             health=health,
@@ -610,7 +660,7 @@ class Services:
             acquisition_queue=acquisition_queue,
             taste=taste_service,
             identity=identity_service,
-            artists=ArtistService(catalogue, registry, kept=kept, wanted=discovery_service, awaiting=discovery_service),
+            artists=artists,
             registry_works=registry_works,
             registry_search=RegistrySearchService(
                 catalogue, registry, kept=kept, wanted=discovery_service, awaiting=discovery_service, pictures=catalogue_service
@@ -646,6 +696,20 @@ class Services:
             ),
             tasks=tasks,
             system=SystemService(tasks=tasks, ring=log_ring, art_root=thumbnails.art_root, commit=build_commit, now=now),
+            related=RelatedService(collection),
+            life=LifeService(catalogue_service, display_service),
+            today=TodayService(
+                collection=collection,
+                display=display_service,
+                discovery=discovery_service,
+                taste=taste_service,
+                details=DetailService(thumbnail_service),
+                survey=survey,
+                now=now,
+                time_zone=zone,
+            ),
+            beyond=beyond,
+            finds=finds_service,
             now=now,
         )
 

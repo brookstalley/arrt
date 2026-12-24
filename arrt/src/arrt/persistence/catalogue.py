@@ -197,6 +197,14 @@ class CatalogueStore(Protocol):
         """
         ...
 
+    def written_mark(self) -> tuple[int, int] | None:
+        """A value that changes with every write to the file; None inside a transaction.
+
+        What a service keeping something read from the whole catalogue compares,
+        to know whether to read it again (`library/services/collection.py`).
+        """
+        ...
+
     def after_commit(self, callback: Callable[[], None]) -> None:
         """Run `callback` once the writes made so far are committed, and not before.
 
