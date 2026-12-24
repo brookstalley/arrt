@@ -4,6 +4,10 @@
  * source's state and keeps asking behind it; the page polls every two seconds
  * while any source is still being asked, and repaints only this section.
  *
+ * **How it stands is one sentence**, "Found at 3 of 11 museums. Still asking 4.", and the
+ * rows behind it, one for each source with what it said, open for whoever wants them. A
+ * column of museums that hold nothing is no answer to somebody looking for a picture.
+ *
  * **Nothing a curator is standing on is replaced.** The status line is one node
  * whose text changes only when the summary does, so a screen reader hears each
  * change once and never the same sentence twice; a picture, once drawn, is never
@@ -68,6 +72,7 @@ export async function watchLook(section, qid, { lead = [], first = null } = {}) 
   const shown = { pictures: new Map(), limit: LOOK_SHOWN, first };
   const status = el("p", { class: "look-summary", role: "status" });
   const rows = el("ul", { class: "look-sources" });
+  const each = el("details", { class: "look-each", hidden: true }, [el("summary", { text: "See what each one said" }), rows]);
   const grid = el("ul", { class: "grid look-pictures" });
   const more = el("button", { class: "action quiet", type: "button", hidden: true });
   more.addEventListener("click", () => {
@@ -79,8 +84,8 @@ export async function watchLook(section, qid, { lead = [], first = null } = {}) 
     const target = next && next.querySelector("button, [tabindex]");
     if (target) target.focus();
   });
-  fill(section, el("h2", { id: "look-heading", text: "What the image sources hold" }), ...lead, status, rows, grid, more);
-  say(status, "Asking the image sources…");
+  fill(section, el("h2", { id: "look-heading", text: "Where a copy might be found" }), status, each, ...lead, grid, more);
+  say(status, "Asking the museums…");
   for (;;) {
     let look;
     try {
@@ -90,13 +95,14 @@ export async function watchLook(section, qid, { lead = [], first = null } = {}) 
     }
     if (!section.isConnected) return;
     if (look === null) {
-      say(status, "The image sources could not be asked just now. Reload the page to ask again.");
+      say(status, "The museums could not be asked just now. Reload the page to ask again.");
       return;
     }
     if (look.state === "held" && look.held_artwork_ids.length) {
       redirect("work", look.held_artwork_ids[0]);
       return;
     }
+    each.hidden = !look.sources.length;
     paintLook({ look, qid, status, rows, grid, more, shown });
     if (look.state !== "asking") return;
     await new Promise((resolve) => window.setTimeout(resolve, LOOK_POLL_MS));
@@ -111,15 +117,13 @@ function say(status, text) {
 
 function lookSummary(look) {
   if (look.state !== "asking" && look.state !== "answered") return look.note || "Nothing is being asked.";
-  const total = look.sources.length;
-  const answered = look.sources.filter((source) => source.state !== "asking").length;
-  if (look.state === "asking") {
-    const found = look.pictures.length ? `; ${counted(look.pictures.length, "picture")} so far` : "";
-    return `Asking the image sources: ${answered} of ${total} answered${found}.`;
-  }
-  if (!look.pictures.length) return look.note || "No image source holds a picture of this work now.";
+  const all = counted(look.sources.length, "museum");
+  const asking = look.sources.filter((source) => source.state === "asking").length;
   const holding = look.sources.filter((source) => source.state === "found").length;
-  return `${counted(look.pictures.length, "picture")} found, from ${counted(holding, "source")}.`;
+  if (look.state === "asking" && !holding) return asking === look.sources.length ? `Asking ${all}.` : `Not found yet. Still asking ${asking} of ${all}.`;
+  if (look.state === "asking") return `Found at ${holding} of ${all}. Still asking ${asking}.`;
+  if (!look.pictures.length) return look.note || `None of ${all} has a picture of it now.`;
+  return `Found at ${holding} of ${all}.`;
 }
 
 function paintLook({ look, qid, status, rows, grid, more, shown }) {
