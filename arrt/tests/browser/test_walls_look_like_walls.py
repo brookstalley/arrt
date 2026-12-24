@@ -150,7 +150,8 @@ def test_a_work_is_laid_out_by_its_picture_where_the_record_cannot_be_right(ui, 
 
     lead = section(ui, the_wall.name).locator(".wall-now")
     picture = lead.locator(".wall-now-picture img")
-    ui.page.wait_for_function("(image) => image.complete && image.naturalHeight > image.naturalWidth", arg=picture.element_handle())
+    upright = "(image) => image.complete && image.naturalHeight > image.naturalWidth"
+    ui.page.wait_for_function(upright, arg=picture.element_handle())
     left, top, width, height = box(picture)
     assert width / height == pytest.approx(240 / 360, rel=0.02), "the picture is drawn out of its own shape"
     mat_left, mat_top, mat_width, mat_height = box(lead.locator(".wall-now-picture .wall-mat"))

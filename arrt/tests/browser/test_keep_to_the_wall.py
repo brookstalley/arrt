@@ -595,7 +595,8 @@ FINDS = "#view .today-finds"
 def todays_finds(ui, winter):
     """Today, offering two pictures with a Keep on each, and the search behind the first."""
     finding = Finding(ui)
-    ui.page.route("https://commons.wikimedia.org/**", lambda route: route.fulfill(content_type="image/jpeg", body=a_jpeg(400, 300)))
+    scan = a_jpeg(400, 300)
+    ui.page.route("https://commons.wikimedia.org/**", lambda route: route.fulfill(content_type="image/jpeg", body=scan))
     ui.serve("**/api/today/finds", a_finds_answer(an_offered_work(QID, title="Sunset"), an_offered_work("Q2", title="Irises")))
     ui.open("#today")
     expect(ui.page.locator(f"{FINDS} .keep")).to_have_count(2)
