@@ -2199,7 +2199,7 @@ function panelName(output, client, clientName = null) {
 }
 
 /* *Add wall…*: its name. Its Player is chosen with the new wall's *Edit…*, and a
- * theme hung from its Hanging picker, which asks first as every hang does. */
+ * theme hung from its own *Hang something…*. */
 function addWallOpener(weight = "action quiet") {
   return el("button", {
     class: weight,

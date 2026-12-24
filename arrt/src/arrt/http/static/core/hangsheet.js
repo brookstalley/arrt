@@ -16,6 +16,7 @@ import { api } from "./api.js";
 import { noPicture } from "./badges.js";
 import { counted } from "./counting.js";
 import { openPanel } from "./editing.js";
+import { putUp } from "./hanging.js";
 import { factsOf } from "./label.js";
 import { picture } from "./picture.js";
 import { el, fill } from "./render.js";
@@ -62,7 +63,7 @@ export function hang({ control, wall, choice, then }) {
       const was = await hungNow(wall);
       const again = was && was.theme_id && was.theme_id === choice.theme_id;
       const build = choice.theme_id
-        ? await api(`/api/themes/${encodeURIComponent(choice.theme_id)}/activate`, { method: "POST", body: JSON.stringify({ wall_id: wall.wall_id }) })
+        ? await putUp(choice.theme_id, wall)
         : await api(`/api/walls/${encodeURIComponent(wall.wall_id)}/selection`, { method: "POST", body: JSON.stringify({ artwork_ids: choice.artwork_ids }) });
       before = again ? null : was;
       return build;
