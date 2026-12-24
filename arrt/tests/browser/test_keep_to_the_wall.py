@@ -494,6 +494,8 @@ def test_the_page_becomes_the_work_s_own_and_the_picture_stays_where_it_is(ui, s
     finding.found(work)
 
     expect(ui.page).to_have_url(re.compile(f"#work/{work.id}"), timeout=ASKED)
+    # It was in no collection a moment ago, and the bar said so.
+    expect(ui.page.locator("#front a[aria-current]")).to_have_text(["Collection"], use_inner_text=True)
     expect(ui.page.locator(".strip-said")).to_have_text(f"It's yours. It can be hung on {the_wall.name}.")
     expect(ui.page.locator(".label-kicker")).to_have_count(0)
     assert ui.page.evaluate(PICTURE_AT) == before

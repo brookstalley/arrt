@@ -447,6 +447,12 @@ always at the front.** A Work opened from Queue is still a picture, so it has th
 and the way back to Queue. A Get and a Review have no half of their own, so they take their
 opener's, and Manage's when they are opened from a bookmark (`core/router.js`, `placed`).
 
+**The bar marks a place only for what is in it** *(2026-12-24)*. A search is of everything there
+is, so it is in none of the four and marks none, wherever it was made. A work or an artist the
+household does not have, addressed by its Wikidata item, marks none either, unless it was met in
+Today or in Discover; it said *Collection* until then. A work kept from its own page is in the
+collection from that moment, and the bar turns to say so.
+
 - **Sub-pages show only under the current section**, as in Sonarr and Radarr.
   Other sections show just their names.
 - **Under the sections, what is left of this month's budget** (#290, the owner's

@@ -75,7 +75,8 @@ import { api } from "./core/api.js";
 const SECTIONS = [
   { key: "today", label: "Today", front: true },
   { key: "discover", label: "Discover", front: true },
-  { key: "collection", label: "Collection", front: true },
+  // `theirs`: its pages are of what the household has, so nothing else is in it.
+  { key: "collection", label: "Collection", front: true, theirs: true },
   { key: "walls", label: "Walls", front: true },
   { key: "activity", label: "Activity", glyph: "↻" },
   // `badge` names the count `core/awaiting.js` writes beside the label.
@@ -188,7 +189,7 @@ const ROUTES = {
   // Sonarr's search results are a page of their own. Reached by Enter in the
   // search box (the owner, 2026-10-06) and from the dropdown's last row; it
   // returns to Works by default.
-  search: { render: viewSearch, opensFrom: "collection", title: "Search results", returnLabel: "Search results", returnParam: "q", returnFor: ["work", "artist", "topic", "theme"] },
+  search: { render: viewSearch, opensFrom: "collection", everywhere: true, title: "Search results", returnLabel: "Search results", returnParam: "q", returnFor: ["work", "artist", "topic", "theme"] },
   // One topic, browsed like a genre, reached from Discover › Topics, the
   // search's dropdown, or a search on the Topics page, and returned to Topics by a
   // bookmark. Its own route rather than an id on `topics`: it is a
