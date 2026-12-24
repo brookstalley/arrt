@@ -283,16 +283,23 @@ def test_a_facet_click_keeps_the_keyboard_on_the_facet(ui):
     )
 
 
-def test_the_status_indicator_is_written_only_when_it_changes(ui, seeded_service):
-    """A live region rewritten with its own words re-announces them on every page."""
-    ui.open("#collection")
+@pytest.mark.parametrize(
+    "views", [("collection", "walls", "artists", "collection"), ("history", "queue", "wanted", "history")], ids=["front", "manage"]
+)
+def test_the_status_indicator_is_written_only_when_it_changes(ui, seeded_service, views):
+    """A live region rewritten with its own words re-announces them on every page.
+
+    Within the front and within Manage: the two say different things of one reading
+    (`core/status.js`, `AT_THE_FRONT`), so going between them may change the words.
+    """
+    ui.open(f"#{views[0]}")
     ui.page.wait_for_selector("#status[data-state]")
     ui.page.evaluate(
         "() => { window.__writes = 0;"
         " new MutationObserver((m) => { window.__writes += m.length; })"
         ".observe(document.getElementById('status'), { childList: true, subtree: true, characterData: true }); }"
     )
-    for view in ("walls", "history", "collection"):
+    for view in views[1:]:
         # Through the router, as a click on the sidebar is, so the page is not reloaded.
         ui.page.evaluate("(view) => { location.hash = '#' + view; }", view)
         ui.page.wait_for_function("(view) => document.title !== '' && location.hash === '#' + view", arg=view)

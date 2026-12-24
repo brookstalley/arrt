@@ -268,6 +268,54 @@ def test_the_front_says_in_a_word_when_something_wants_doing(
     on(ui, "Status")
 
 
+def test_the_front_does_not_speak_of_what_waits_behind_manage(ui, seeded_service, a_health_reading, a_backup_reading):
+    """No backup keeps no picture from anybody, so it is not said beside one; behind Manage it is, and is counted."""
+    ui.serve("**/api/health", a_health_reading(backup=a_backup_reading(absent=True)))
+    ui.open("#walls")
+    indicator = ui.page.locator("#status")
+    expect(indicator).to_have_attribute("data-state", "well")
+    expect(indicator).to_be_hidden()
+
+    ui.page.click("#manage")
+
+    expect(indicator).to_be_visible()
+    expect(indicator).to_contain_text("The Library has never been backed up", use_inner_text=True)
+    expect(ui.page.locator("nav.sidebar a[data-view='health'] .status-count")).to_have_text("1", use_inner_text=True)
+
+    ui.page.click("#front a[data-view='walls']")
+    expect(indicator).to_have_attribute("data-state", "well")
+    expect(indicator).to_be_hidden()
+
+
+def test_a_wall_s_trouble_is_said_at_the_front_without_the_rest(
+    ui, seeded_service, a_health_reading, a_wall_reading, a_backup_reading
+):
+    """The word is there for the wall, and the sentence behind it names the wall alone."""
+    reading = a_health_reading(walls=[a_wall_reading(name="The study", absent=True)], backup=a_backup_reading(absent=True))
+    assert len(reading["troubles"]) == 2
+    ui.serve("**/api/health", reading)
+    ui.open("#walls")
+
+    indicator = ui.page.locator("#status[data-state='unwell']")
+    expect(indicator.locator(".status-short")).to_be_visible()
+    expect(indicator).to_have_attribute("title", re.compile("The study has not reported"))
+    expect(indicator).not_to_contain_text("backed up")
+
+
+def test_the_word_changes_with_the_frame_and_not_with_the_next_answer(ui, seeded_service, a_health_reading, a_backup_reading):
+    """Behind Manage at once, from what was last read: "Well" there while the server is asked again would be untrue."""
+    reading, held = a_health_reading(backup=a_backup_reading(absent=True)), []
+    ui.serve("**/api/health", reading)
+    ui.open("#walls")
+    expect(ui.page.locator("#status")).to_have_attribute("data-state", "well")
+    ui.page.route("**/api/health", lambda route: held.append(route))
+
+    ui.page.click("#manage")
+
+    expect(ui.page.locator("#status .status-words")).to_have_text("The Library has never been backed up", use_inner_text=True)
+    assert held, "the server was not asked again"
+
+
 def test_behind_manage_the_whole_sentence_is_shown(ui, seeded_service, a_health_reading, a_wall_reading):
     ui.serve("**/api/health", a_health_reading(walls=[a_wall_reading(name="The study", absent=True)]))
     ui.open("#logs")
