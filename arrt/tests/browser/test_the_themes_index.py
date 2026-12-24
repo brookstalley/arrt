@@ -1,15 +1,12 @@
-"""The Themes index as cards, and the theme page's ordering, in a real browser.
+"""The Themes index, each theme as its poster, and *New theme…*, in a real browser.
 
-`#theme` is a grid of cards, one per theme, each a link to the theme's own page,
-where every act on it lives. Ten themes fit on one desktop screen, which is the
-measure the index was rebuilt to: the old index expanded every theme with its
-whole membership and grew by a table row per work.
-
-The theme page orders its works with Move to top and Move to bottom beside ↑
-and ↓, all of them buttons a keyboard reaches. A theme has an order and is never
-shuffled, so its page says nothing of shuffle; that is the wall's setting.
+`#theme` hangs every theme as a poster: its cover on its own mat, its title set large, a
+line for how many works and where it hangs. The whole collection, *All works*, is not a
+show anybody made and stands apart from them. *New theme…* begins with a name or with
+pictures, whichever there is first.
 """
 
+import json
 import re
 
 import pytest
@@ -19,38 +16,23 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from pictures import a_pictured_work, serve_pictures
 from playwright.sync_api import expect
+from theme_page import choice, expect_shown
 
-#: A desktop screen: the size the sidebar's own desktop checks use.
-DESKTOP = {"width": 1280, "height": 800}
+PHONE = {"width": 390, "height": 844}
 
 TITLES = ("Autumn Rhythm", "Blue Poles", "Convergence", "Number 1")
 
-
-def _expect_titles(ui, titles):
-    """The member table's Title column reads `titles`, in the order it is painted."""
-    expect(ui.page.locator("tbody tr td[data-label='Title']")).to_have_text(list(titles), use_inner_text=True)
-
-
-def _first_row_becomes(ui, title):
-    ui.page.wait_for_function(
-        "(title) => { const cell = document.querySelector(\"tbody tr td[data-label='Title']\");"
-        " return cell && cell.textContent === title; }",
-        arg=title,
-    )
-
-
-def _last_row_becomes(ui, title):
-    ui.page.wait_for_function(
-        "(title) => { const cells = document.querySelectorAll(\"tbody tr td[data-label='Title']\");"
-        " return cells.length && cells[cells.length - 1].textContent === title; }",
-        arg=title,
-    )
+#: As long as a title is likely to get, with a word as long as one line of a phone.
+LONG = (
+    "What the light was doing on the afternoons nobody wrote down, and Donaudampfschifffahrtsgesellschaft posters besides, 1890"
+)
 
 
 @pytest.fixture
 def winter(services, service):
-    """A theme of four works in a known order, hanging nowhere."""
+    """A theme of four works in a known order, none with a picture, hanging nowhere."""
     theme = services.display.add_theme(name="Winter")
     for position, title in enumerate(TITLES):
         work = service.add_artwork(title=title)
@@ -58,338 +40,307 @@ def winter(services, service):
     return theme
 
 
-# -- the index -----------------------------------------------------------------
-
-
 @pytest.fixture
-def ten_themes(services, work_with_an_image):
-    """Ten themes as tall as a card gets: four pictures, a long name, and a badge each.
-
-    Each hangs on a wall of its own, so every card carries its badge line; a
-    grid row is as tall as its tallest card, and a fixture where only one card
-    had one would measure a shorter page than ten real themes can make.
-    """
-    pictures = [work_with_an_image(f"Picture {number}") for number in range(4)]
-    themes = []
-    for number in range(10):
-        theme = services.display.add_theme(name=f"Evenings in the long room {number + 1}")
-        for position, picture in enumerate(pictures):
-            services.display.add_to_theme(theme_id=theme.id, artwork_id=picture.id, position=position)
-        wall = services.display.add_wall(name=f"Room {number + 1}")
-        services.display.activate_theme(theme.id, wall_id=wall.id)
-        themes.append(theme)
-    services.display.make_default(themes[0].id)
-    return themes
+def evenings(services, work_with_an_image):
+    """Two works with pictures, hanging on one wall."""
+    works = [work_with_an_image(title) for title in ("Gas", "Automat")]
+    theme = services.display.add_theme(name="Evenings")
+    for position, work in enumerate(works):
+        services.display.add_to_theme(theme_id=theme.id, artwork_id=work.id, position=position)
+    services.display.activate_theme(theme.id, wall_id=services.display.survey_walls()[0].wall.id)
+    return theme, works
 
 
-def _every_card_is_on_screen(ui):
-    return ui.page.evaluate("""() => {
-          window.scrollTo(0, 0);
-          const cards = [...document.querySelectorAll('#view li.theme-card')];
-          return [cards.length, Math.max(...cards.map((card) => card.getBoundingClientRect().bottom)), window.innerHeight];
-        }""")
+def _poster(ui, theme):
+    return ui.page.locator(f"li.poster[data-theme='{theme.id}']")
 
 
-@pytest.mark.parametrize("wider_type", [False, True], ids=["this-machine's-fonts", "wider-fonts"])
-def test_ten_themes_fit_on_one_desktop_screen(ui, ten_themes, wider_type):
-    """The measure the index was rebuilt to, taken with every card at its tallest.
+# -- the posters ---------------------------------------------------------------
 
-    Again with every letter spaced a tenth of an em wider, because CI's fonts set
-    wider than this Mac's: a fit that holds only for the fonts it was measured
-    with is a fit by luck.
-    """
-    ui.page.set_viewport_size(DESKTOP)
+
+def test_a_poster_says_what_the_theme_is_and_links_to_it(ui, evenings, winter):
+    """Title, how many works and where it hangs; the title is the link."""
+    theme, _works = evenings
     ui.open("#theme")
-    ui.page.wait_for_selector("li.theme-card")
-    if wider_type:
-        ui.page.add_style_tag(content="* { letter-spacing: 0.1em !important; }")
-    ui.page.wait_for_function("() => document.querySelectorAll('li.theme-card img').length === 40")
+    poster = _poster(ui, theme)
 
-    count, lowest, height = _every_card_is_on_screen(ui)
-
-    assert count == 10
-    assert lowest <= height, f"the last card ends at {lowest}px on a {height}px screen"
+    expect(poster.locator("h2 a")).to_have_text("Evenings", use_inner_text=True)
+    expect(poster.locator("h2 a")).to_have_attribute("href", f"#theme/{theme.id}")
+    expect(poster.locator(".poster-line")).to_have_text("2 works · Hanging on The wall", use_inner_text=True)
+    expect(ui.page.locator("li.poster", has_text="Hanging on")).to_have_count(1)
 
 
-def test_a_card_says_what_the_theme_is_and_links_to_it(ui, services, ten_themes):
-    """Name, count, pictures and where it hangs, and the name is the link."""
-    first = ten_themes[0]
+def test_a_poster_shows_the_work_chosen_as_the_cover(ui, evenings, services):
+    """The second of two, so the first with a picture is not what makes this pass; then that one, with none chosen."""
+    theme, (first, second) = evenings
+    image = _poster(ui, theme).locator(".poster-picture img")
+    services.display.update_theme(theme.id, cover_work_id=second.id)
     ui.open("#theme")
-    card = ui.page.locator(f"li.theme-card[data-theme='{first.id}']")
-    card.wait_for()
+    expect(image).to_have_count(1)
+    expect(image).to_have_attribute("src", re.compile(re.escape(f"/api/works/{second.id}/thumbnail")))
 
-    expect(card.locator("h2 a")).to_have_text(first.name, use_inner_text=True)
-    expect(card.locator("h2 a")).to_have_attribute("href", f"#theme/{first.id}")
-    expect(card.locator(".card-meta")).to_have_text("4 works", use_inner_text=True)
-    expect(card.locator(".theme-card-pictures img")).to_have_count(4)
-    expect(card.locator(".badge", has_text="on Room 1")).to_have_count(1)
-    expect(card.locator(".badge-default")).to_have_count(1)
-    # The default mark is on the default's card and no other.
-    expect(ui.page.locator("li.theme-card .badge-default")).to_have_count(1)
-
-
-def test_the_pictures_are_one_tab_stop_with_the_name_not_a_second(ui, ten_themes):
-    """As on Artists' cards: the picture strip opens the page to a pointer only."""
+    services.display.update_theme(theme.id, cover_work_id=None)
     ui.open("#theme")
-    strip = ui.page.locator("li.theme-card .theme-card-pictures").first
-    strip.wait_for()
-
-    expect(strip).to_have_attribute("tabindex", "-1")
-    expect(strip).to_have_attribute("aria-hidden", "true")
-    name = ui.page.locator("li.theme-card h2 a").first
-    expect(name).to_have_attribute("href", re.compile(r"^#theme/"))
-    # The strip's address is asserted against the name's: the one is compared to the other, so the other is read.
-    expect(strip).to_have_attribute(
-        "href", name.get_attribute("href")
-    )  # one-shot: the name link's address, the value the strip's must equal
+    expect(image).to_have_attribute("src", re.compile(re.escape(f"/api/works/{first.id}/thumbnail")))
 
 
-def test_following_a_card_opens_that_theme(ui, winter, services):
-    """Two themes, so arriving at the one clicked is not arriving at the only one."""
+@pytest.mark.parametrize("known", [True, False])
+def test_a_poster_stands_on_its_cover_s_mat_and_stands_without_it(ui, evenings, known):
+    """The colour is read from the work, one read a poster, and only the colour is lost when that fails."""
+    theme, (first, _second) = evenings
+    work = a_pictured_work(first.id, mat="#7a2f2a")
+    ui.serve(re.compile(rf"/api/works/{first.id}$"), {"work": work} if known else (500, {"error": "It could not be read."}))
+    ui.open("#theme")
+    poster = _poster(ui, theme)
+
+    expect(poster.locator("h2")).to_be_visible()
+    expect(poster.locator(".poster-picture img")).to_be_visible()
+    if known:
+        expect(poster).to_have_css("background-color", "rgb(122, 47, 42)")
+    else:
+        ui.page.wait_for_load_state("networkidle")
+        expect(poster).not_to_have_css("background-color", "rgb(122, 47, 42)")
+        expect(ui.page.locator("#error")).to_be_hidden()
+
+
+def test_a_poster_is_one_tab_stop_and_pressed_anywhere(ui, winter, services):
+    """Two themes, so arriving at the one pressed is not arriving at the only one."""
     services.display.add_theme(name="Late night")
     ui.open("#theme")
-    ui.page.click("li.theme-card h2 a:text-is('Winter')")
+    poster = _poster(ui, winter)
+
+    expect(poster.locator("a, button, [tabindex]")).to_have_count(1)
+    expect(poster.locator(".poster-picture")).to_have_attribute("aria-hidden", "true")
+    # Not on the title: on the ground of the poster, below it.
+    poster.locator(".poster-picture").click(force=True)
     ui.page.wait_for_selector("#view h1:has-text('Winter')")
 
     assert ui.page.evaluate("() => window.location.hash") == f"#theme/{winter.id}"
-    _expect_titles(ui, TITLES)
+    expect_shown(ui, TITLES)
+
+
+def test_a_poster_s_wall_opens_the_wall_and_not_the_theme(ui, evenings):
+    theme, _works = evenings
+    ui.open("#theme")
+
+    _poster(ui, theme).get_by_role("link", name="The wall").click()
+
+    ui.page.wait_for_selector("#view h1:has-text('Walls')")
 
 
 def test_the_index_offers_no_act_on_a_theme(ui, winter):
-    """Rename, delete, hanging and membership are the theme page's, and only creating is here,
-    behind *New theme…* since ruling 9 of 2026-10-27 (it was a field and *Create* above the cards)."""
+    """Naming, deleting, hanging and what is in it are the theme page's, and only creating is here."""
     ui.open("#theme")
-    ui.page.wait_for_selector("li.theme-card")
+    ui.page.wait_for_selector("li.poster")
 
     expect(ui.page.locator("#view button")).to_have_text(["New theme…"], use_inner_text=True)
-    expect(ui.page.locator("#view input")).to_have_count(0)
-    expect(ui.page.locator("#view select")).to_have_count(0)
-    expect(ui.page.locator("#view table")).to_have_count(0)
+    expect(ui.page.locator("#view :is(input, select, table)")).to_have_count(0)
 
 
 def test_a_theme_with_works_and_no_pictures_says_so(ui, winter):
-    """An empty strip on a theme of four works must not read as an empty theme."""
+    """An empty poster on a theme of four works must not read as an empty theme."""
     ui.open("#theme")
-    card = ui.page.locator(f"li.theme-card[data-theme='{winter.id}']")
-    card.wait_for()
 
-    expect(card.locator(".card-meta")).to_have_text("4 works · no pictures yet", use_inner_text=True)
-    expect(card.locator("img")).to_have_count(0)
+    expect(_poster(ui, winter).locator(".poster-line")).to_have_text("4 works · no pictures yet", use_inner_text=True)
+    expect(_poster(ui, winter).locator("img")).to_have_count(0)
 
 
 def test_an_empty_theme_does_not_claim_its_pictures_are_missing(ui, services):
     """The paired negative: no works is no pictures, and saying both is saying it twice."""
     quiet = services.display.add_theme(name="Quiet")
     ui.open("#theme")
-    card = ui.page.locator(f"li.theme-card[data-theme='{quiet.id}']")
-    card.wait_for()
 
-    expect(card.locator(".card-meta")).to_have_text("0 works", use_inner_text=True)
+    expect(_poster(ui, quiet).locator(".poster-line")).to_have_text("Nothing in it yet", use_inner_text=True)
 
 
-# -- ordering on the theme page ------------------------------------------------
-#
-# A drag handle per row since ruling 9 of 2026-10-27 (not a Position field per row,
-# nor four buttons). The handle is a button,
-# so the keyboard moves a work too: the arrows one place, Home and End to the
-# ends.
+@pytest.mark.parametrize("wider_type", [False, True], ids=["this-machine's-fonts", "wider-fonts"])
+def test_a_long_title_stays_inside_its_poster_on_a_phone(ui, services, wider_type):
+    """Again with every letter spaced a tenth of an em wider, because CI's fonts set wider
+    than this Mac's: a fit that holds only for the fonts it was measured with is luck."""
+    theme = services.display.add_theme(name=LONG)
+    ui.page.set_viewport_size(PHONE)
+    ui.open("#theme")
+    title = _poster(ui, theme).locator("h2 a")
+    expect(title).to_have_text(LONG, use_inner_text=True)
+    if wider_type:
+        ui.page.add_style_tag(content="* { letter-spacing: 0.1em !important; }")
+
+    assert title.evaluate("""(node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const poster = node.closest('.poster').getBoundingClientRect();
+          return [...range.getClientRects()].every((line) => line.left >= poster.left && line.right <= poster.right + 1)
+            && document.documentElement.scrollWidth <= window.innerWidth;
+        }""")
 
 
-def _handle(ui, title):
-    return ui.page.locator(f"button.drag-handle[aria-label='Move {title}']")
+# -- the page's head, and the collection itself --------------------------------------
 
 
-def test_home_and_end_take_a_work_to_either_end(ui, winter):
-    """From the middle, so neither end is where the work already was."""
-    ui.open(f"#theme/{winter.id}")
-    ui.page.wait_for_selector("tbody tr")
-
-    _handle(ui, "Convergence").press("Home")
-    _first_row_becomes(ui, "Convergence")
-    _expect_titles(ui, ["Convergence", "Autumn Rhythm", "Blue Poles", "Number 1"])
-
-    _handle(ui, "Autumn Rhythm").press("End")
-    _last_row_becomes(ui, "Autumn Rhythm")
-    _expect_titles(ui, ["Convergence", "Blue Poles", "Number 1", "Autumn Rhythm"])
-
-    # And the catalogue holds it, not just the table.
-    ui.open(f"#theme/{winter.id}")
-    ui.page.wait_for_selector("tbody tr")
-    _expect_titles(ui, ["Convergence", "Blue Poles", "Number 1", "Autumn Rhythm"])
-
-
-def test_the_keyboard_stays_on_the_work_it_moves_and_hears_where_it_landed(ui, winter):
-    """Each press is one move, repainted from the answer; the keyboard is put back
-    on the moved work's handle, so the next press moves the same work, and the
-    live region says where it landed."""
-    ui.open(f"#theme/{winter.id}")
-    ui.page.wait_for_selector("tbody tr")
-
-    _handle(ui, "Number 1").focus()
-    ui.page.keyboard.press("Home")
-    _first_row_becomes(ui, "Number 1")
-    ui.page.wait_for_function("() => document.activeElement.getAttribute('aria-label') === 'Move Number 1'")
-    expect(ui.page.locator("#view [aria-live='polite']", has_text="Number 1 moved to 1 of 4.")).to_have_count(1)
-
-    ui.page.keyboard.press("ArrowDown")
-    ui.page.wait_for_function(
-        "() => document.querySelectorAll(\"tbody tr td[data-label='Title']\")[1].textContent === 'Number 1'"
-    )
-    ui.page.wait_for_function("() => document.activeElement.getAttribute('aria-label') === 'Move Number 1'")
-    assert len(ui.requests_matching("/position")) == 2
-    _expect_titles(ui, ["Autumn Rhythm", "Number 1", "Blue Poles", "Convergence"])
-
-
-def test_dragging_a_handle_drops_the_work_where_the_pointer_leaves_it(ui, winter):
-    """By pointer, onto the first row: the work lands there, read back from the server."""
-    ui.open(f"#theme/{winter.id}")
-    ui.page.wait_for_selector("tbody tr")
-
-    expect(_handle(ui, "Convergence")).to_be_visible()
-    start = _handle(ui, "Convergence").bounding_box()  # one-shot: geometry, measured once the handle is visible
-    target = ui.page.locator("tbody tr").first.bounding_box()  # one-shot: geometry, measured with the table painted
-    ui.page.mouse.move(start["x"] + start["width"] / 2, start["y"] + start["height"] / 2)
-    ui.page.mouse.down()
-    ui.page.mouse.move(start["x"] + start["width"] / 2, target["y"] + 4, steps=8)
-    # Marked where it will land before it is let go, on the side it lands.
-    expect(ui.page.locator("tbody tr.drop-target")).to_have_count(1)
-    expect(ui.page.locator("tbody tr.drop-target.drop-below")).to_have_count(0)
-    ui.page.mouse.up()
-    _first_row_becomes(ui, "Convergence")
-
-    ui.open(f"#theme/{winter.id}")
-    ui.page.wait_for_selector("tbody tr")
-    _expect_titles(ui, ["Convergence", "Autumn Rhythm", "Blue Poles", "Number 1"])
-    # A finger drags the handle rather than scrolling the page.
-    assert _handle(ui, "Convergence").evaluate("(node) => getComputedStyle(node).touchAction") == "none"
-
-
-def test_a_drag_let_go_where_it_started_sends_nothing(ui, winter):
-    ui.open(f"#theme/{winter.id}")
-    ui.page.wait_for_selector("tbody tr")
-
-    expect(_handle(ui, "Blue Poles")).to_be_visible()
-    start = _handle(ui, "Blue Poles").bounding_box()  # one-shot: geometry, measured once the handle is visible
-    ui.page.mouse.move(start["x"] + 5, start["y"] + 5)
-    ui.page.mouse.down()
-    ui.page.mouse.move(start["x"] + 6, start["y"] + 6, steps=3)
-    ui.page.mouse.up()
-    ui.page.wait_for_timeout(300)  # sleep: nothing is sent, so only waiting shows it
-
-    assert ui.requests_matching("/position") == []
-    expect(ui.page.locator("tbody tr.drop-target")).to_have_count(0)
-
-
-def test_the_ends_offer_no_move_to_where_a_work_already_is(ui, winter):
-    """Home on the first work and End on the last send nothing."""
-    ui.open(f"#theme/{winter.id}")
-    ui.page.wait_for_selector("tbody tr")
-
-    _handle(ui, "Autumn Rhythm").press("Home")
-    _handle(ui, "Number 1").press("End")
-    ui.page.wait_for_timeout(300)  # sleep: nothing is sent, so only waiting shows it
-    assert ui.requests_matching("/position") == []
-
-
-def test_the_order_copy_says_only_that_the_theme_is_in_order(ui, services, winter):
-    """A theme is never shuffled, so its page does not speak of shuffle — even when the wall hanging it shuffles.
-
-    The wall shuffles here so the case where a stale caption would say
-    "shuffled" is the one exercised; and position deciding what "the wall"
-    shows first would be false of that wall.
-    """
-    wall = services.display.survey_walls()[0].wall
-    services.display.set_playback(wall.id, shuffle=True)
-    services.display.activate_theme(winter.id, wall_id=wall.id)
-    ui.open(f"#theme/{winter.id}")
-    ui.page.wait_for_selector("tbody tr")
-
-    expect(ui.page.locator("table caption").first).to_have_text("In curated order.", use_inner_text=True)
-    expect(ui.page.locator("main").first).not_to_contain_text("shuffle", use_inner_text=True, ignore_case=True)
-
-
-# -- the title follows a rename -----------------------------------------
-
-
-def test_renaming_a_theme_renames_the_tab(ui, winter):
-    """The tab, the history and a bookmark name the theme as its heading does."""
-    ui.open(f"#theme/{winter.id}")
-    ui.page.wait_for_selector("tbody tr")
-    expect(ui.page).to_have_title(re.compile(r"^Winter\b"))
-
-    # In the theme's *Edit…* since ruling 9 of 2026-10-27.
-    ui.page.click("#view .page-toolbar button[aria-label='Edit Winter…']")
-    dialog = ui.page.locator("dialog.panel-dialog[open]")
-    dialog.get_by_label("Name", exact=True).fill("Late night")
-    dialog.get_by_role("button", name="Save Winter").click()
-    ui.page.wait_for_selector("#view h1:has-text('Late night')")
-
-    expect(ui.page).to_have_title(re.compile(r"^Late night\b"))
-    expect(ui.page).not_to_have_title(re.compile("Winter"))
-
-
-def test_a_refused_move_is_said_beside_its_handle_and_moves_nothing(ui, winter):
-    """The server refused it: the order stays, one request was sent, and the reason
-    is said beside the handle that asked (`core/acting.js`)."""
-    ui.open(f"#theme/{winter.id}")
-    ui.page.wait_for_selector("tbody tr")
-    ui.serve("**/api/themes/*/works/*/position", [(400, {"error": "That move was refused."})])
-
-    handle = _handle(ui, "Number 1")
-    handle.press("Home")
-
-    assert ui.said_beside(handle).startswith("Couldn't move Number 1 to position 1: That move was refused.")
-    assert len(ui.requests_matching("/position")) == 1
-    _expect_titles(ui, TITLES)
-
-
-# -- the page's head and New theme… (ruling 9 of 2026-10-27) -------------------------
-
-
-def test_the_index_opens_with_its_name_its_facts_and_its_toolbar(ui, services, winter):
-    """The page rules: the name, one line of facts, then the toolbar, and no form above the cards."""
+def test_the_index_opens_with_its_name_its_facts_and_its_one_act(ui, services, winter):
+    """The page rules: the name, one line of facts with the act beside them, then the posters."""
     all_works = services.display.add_theme(name="All works")
     services.display.make_default(all_works.id)
     ui.open("#theme")
-    ui.page.wait_for_selector("li.theme-card")
+    ui.page.wait_for_selector("li.poster")
 
-    order = ui.page.locator("#view").evaluate(
-        "node => [...node.children].filter((child) => child.tagName !== 'P' || child.classList.contains('page-facts'))"
-        ".slice(0, 4).map((child) => child.tagName + '.' + child.className)"
+    order = ui.page.locator("#view").evaluate("(node) => [...node.children].map((child) => child.className || child.tagName)")
+    assert order == ["H1", "themes-line", "posters", "whole-collection"]
+    expect(ui.page.locator("#view .themes-line .page-facts")).to_have_text(
+        "2 themes · All works is the default", use_inner_text=True
     )
-    assert order[0].startswith("H1")
-    assert "page-facts" in order[1]
-    assert "page-toolbar" in order[2]
-    assert "theme-cards" in order[3]
-    expect(ui.page.locator("#view .page-facts")).to_have_text("2 themes · All works is the default", use_inner_text=True)
+    expect(ui.page.locator("#view .themes-line").get_by_role("button", name="New theme…")).to_be_visible()
 
 
-@pytest.mark.parametrize("described", [True, False])
-def test_new_theme_creates_it_with_its_description_and_opens_it(ui, services, described):
+@pytest.mark.parametrize("name", ["All works", "all works"])
+def test_the_whole_collection_is_not_offered_as_a_show(ui, services, winter, name):
+    """Nobody chose it: it has a line under the posters and no poster of its own."""
+    whole = services.display.add_theme(name=name)
+    ui.open("#theme")
+
+    expect(ui.page.locator("li.poster h2")).to_have_text(["Winter"], use_inner_text=True)
+    line = ui.page.locator(f"section.whole-collection[data-theme='{whole.id}']")
+    expect(line.locator("h2 a")).to_have_attribute("href", f"#theme/{whole.id}")
+    expect(line).to_contain_text("Nothing in it yet", use_inner_text=True)
+
+
+# -- New theme… -------------------------------------------------------------------------
+
+
+def _new_theme(ui):
     ui.open("#theme")
     ui.page.get_by_role("button", name="New theme…").click()
     dialog = ui.page.locator("dialog.panel-dialog[open]")
+    dialog.wait_for()
+    return dialog
+
+
+def _made(services, name):
+    [theme] = [theme for theme in services.display.list_themes() if theme.name == name]
+    return theme
+
+
+def test_new_theme_from_a_name_creates_it_and_opens_it(ui, services):
+    dialog = _new_theme(ui)
     dialog.get_by_label("Name", exact=True).fill("  Late night  ")
-    if described:
-        dialog.get_by_label("Description", exact=True).fill("After hours, low light")
-    else:
-        # Spaces alone are no description, not one of nothing.
-        dialog.get_by_label("Description", exact=True).fill("   ")
-    dialog.get_by_role("button", name="Create").click()
+    dialog.get_by_role("button", name="Create", exact=True).click()
     dialog.wait_for(state="detached")
 
     ui.page.wait_for_selector("#view h1:has-text('Late night')")
-    [made] = [theme for theme in services.display.list_themes() if theme.name == "Late night"]
-    assert made.description == ("After hours, low light" if described else None)
+    made = _made(services, "Late night")
+    assert made.description is None
     assert ui.page.evaluate("() => window.location.hash") == f"#theme/{made.id}"
+
+
+def test_new_theme_from_pictures_hangs_them_in_the_order_they_were_chosen(ui, services, work_with_an_image):
+    """Newest first is how they are offered and not how they are chosen, so the two orders differ."""
+    works = {title: work_with_an_image(title) for title in ("Automat", "Gas")}
+    dialog = _new_theme(ui)
+    expect(dialog.locator(".choice-title").first).to_have_text("Gas", use_inner_text=True)
+    for title in ("Automat", "Gas"):
+        choice(dialog, title).click()
+    expect(dialog.locator(".choice[data-chosen] .choice-place")).to_have_text(["2", "1"], use_inner_text=True)
+    dialog.get_by_label("Name", exact=True).fill("Evenings")
+    dialog.get_by_role("button", name="Create with 2 works").click()
+    dialog.wait_for(state="detached")
+
+    expect_shown(ui, ["Automat", "Gas"])
+    assert list(services.display.theme_work_ids(_made(services, "Evenings").id)) == [works["Automat"].id, works["Gas"].id]
+
+
+@pytest.mark.parametrize(("taken", "given"), [((), "Untitled"), (("Untitled", "Untitled 2"), "Untitled 3")])
+def test_pictures_with_no_name_yet_are_kept_and_the_title_is_next(ui, services, work_with_an_image, taken, given):
+    for name in taken:
+        services.display.add_theme(name=name)
+    work_with_an_image("Automat")
+    dialog = _new_theme(ui)
+    choice(dialog, "Automat").click()
+    dialog.get_by_role("button", name="Create with 1 work").click()
+    dialog.wait_for(state="detached")
+
+    title = ui.page.get_by_label("Title", exact=True)
+    expect(title).to_have_value(given)
+    expect(title).to_be_focused()
+    assert len(services.display.theme_work_ids(_made(services, given).id)) == 1
+
+
+def test_what_was_chosen_stays_chosen_while_the_search_changes(ui, services, work_with_an_image):
+    for title in ("Office at Night", "Automat"):
+        work_with_an_image(title)
+    dialog = _new_theme(ui)
+    choice(dialog, "Automat").click()
+
+    search = dialog.get_by_label("Search your collection", exact=True)
+    search.fill("Office")
+    expect(dialog.locator(".choice-title")).to_have_text(["Office at Night"], use_inner_text=True)
+    expect(dialog.get_by_role("button", name="Create with 1 work")).to_be_visible()
+    choice(dialog, "Office at Night").click()
+    search.fill("")
+    expect(choice(dialog, "Automat").get_by_role("checkbox")).to_be_checked()
+    expect(dialog.get_by_role("button", name="Create with 2 works")).to_be_visible()
+
+    search.fill("nothing is called this")
+    expect(dialog.locator(".choosing-said")).to_have_text("Nothing in your collection matches “nothing is called this”.")
+
+
+def test_a_long_collection_is_offered_a_page_at_a_time(ui):
+    """The second page as the end of the first comes near, asked for from where that one stopped."""
+    works = [a_pictured_work(f"work-{at}") for at in range(150)]
+    serve_pictures(ui, works)
+
+    def a_page(route):
+        offset = int(re.search(r"offset=(\d+)", route.request.url).group(1))
+        part = works[offset : offset + 100]
+        body = {
+            "works": part,
+            "total": 150,
+            "limit": 100,
+            "offset": offset,
+            "truncated": offset + len(part) < 150,
+            "facets": [],
+        }
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    ui.page.route(re.compile(r"/api/works\?"), a_page)
+    dialog = _new_theme(ui)
+    expect(dialog.locator(".choice")).to_have_count(100)
+    assert not [url for url in ui.requests_matching("/api/works?") if "offset=100" in url]
+
+    dialog.locator(".choice").last.scroll_into_view_if_needed()
+
+    expect(dialog.locator(".choice")).to_have_count(150)
+    expect(dialog.get_by_role("button", name="Show more")).to_be_hidden()
+
+
+def test_a_collection_that_cannot_be_read_does_not_stop_a_name(ui, services):
+    ui.serve(re.compile(r"/api/works\?"), [(503, {"error": "The Library is being mended."})])
+    dialog = _new_theme(ui)
+    expect(dialog.locator(".choosing-said")).to_contain_text("Your collection could not be read", use_inner_text=True)
+    expect(dialog.get_by_role("button", name="Try again")).to_be_visible()
+
+    dialog.get_by_label("Name", exact=True).fill("Late night")
+    dialog.get_by_role("button", name="Create", exact=True).click()
+
+    ui.page.wait_for_selector("#view h1:has-text('Late night')")
+
+
+def test_works_that_could_not_be_added_to_a_new_theme_are_said_on_its_page(ui, services, work_with_an_image):
+    """The theme was made, so it is opened, and what went wrong is said where opening it does not clear it."""
+    work_with_an_image("Automat")
+    ui.serve("**/api/themes/*/works/bulk", (503, {"error": "The Library is being mended."}))
+    dialog = _new_theme(ui)
+    dialog.get_by_label("Name", exact=True).fill("Late night")
+    choice(dialog, "Automat").click()
+    dialog.get_by_role("button", name="Create with 1 work").click()
+
+    ui.page.wait_for_selector("#view h1:has-text('Late night')")
+    expect(ui.page.locator("#failures-elsewhere p")).to_contain_text("Couldn't add 1 work to Late night: ", use_inner_text=True)
 
 
 @pytest.mark.parametrize("leave", ["Cancel", "Escape"])
 def test_leaving_new_theme_creates_nothing(ui, services, winter, leave):
     before = {theme.id for theme in services.display.list_themes()}
-    ui.open("#theme")
-    ui.page.get_by_role("button", name="New theme…").click()
-    dialog = ui.page.locator("dialog.panel-dialog[open]")
+    dialog = _new_theme(ui)
     dialog.get_by_label("Name", exact=True).fill("Late night")
     if leave == "Escape":
         ui.page.keyboard.press("Escape")
@@ -403,11 +354,9 @@ def test_leaving_new_theme_creates_nothing(ui, services, winter, leave):
 
 def test_a_refused_name_is_said_in_the_dialog_and_nothing_is_made(ui, services, winter):
     before = {theme.id for theme in services.display.list_themes()}
-    ui.open("#theme")
-    ui.page.get_by_role("button", name="New theme…").click()
-    dialog = ui.page.locator("dialog.panel-dialog[open]")
+    dialog = _new_theme(ui)
     dialog.get_by_label("Name", exact=True).fill("   ")
-    create = dialog.get_by_role("button", name="Create")
+    create = dialog.get_by_role("button", name="Create", exact=True)
     create.click()
 
     assert "Couldn't create the theme" in ui.said_beside(create)

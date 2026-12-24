@@ -449,15 +449,16 @@ def test_a_held_work_wikidata_finds_hangs_only_when_it_has_a_picture(ui, api, se
 
 
 def test_a_theme_s_page_keeps_one_hang_and_it_hangs_the_theme(ui, services, hangable):
-    """A theme's page asks for a selection too, and its own *Hang…* hangs the theme: a second *Hang…* in
-    the selection's acts would name two acts alike. The selection offers it only where the page asks."""
+    """A theme's *Arrange* asks for a selection too, and the theme is hung from its own page, by *Hang on…*: a
+    *Hang…* in the selection's acts would name two acts alike. The selection offers it only where the page asks."""
     work = hangable("Study A")
     theme = services.display.add_theme(name="Studies")
     services.display.add_to_theme(theme_id=theme.id, artwork_id=work.id)
     ui.open(f"#theme/{theme.id}")
-    ui.page.locator("#view button.select-toggle:visible").wait_for()
-    ui.page.click("#view button.select-toggle")
+    expect(ui.page.locator("#view button:has-text('Hang')")).to_have_text(["Hang on…"], use_inner_text=True)
 
+    ui.open(f"#theme/{theme.id}?arrange=order")
+    ui.page.locator("#view input.table-box").check()
     expect(ui.page.locator("#view .selection button.selection-remove")).to_be_visible()
     expect(ui.page.locator("#view .selection button.selection-hang")).to_have_count(0)
-    expect(ui.page.locator("#view button:text-is('Hang…')")).to_have_count(1)
+    expect(ui.page.locator("#view button:has-text('Hang')")).to_have_count(0)

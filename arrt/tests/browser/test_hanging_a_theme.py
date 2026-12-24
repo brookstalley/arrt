@@ -2,9 +2,10 @@
 
 The theme panel is where the single-wall assumption was most visible in the
 client: one "Put on the wall" button, and a badge that said "on the wall" with no
-room to say which. A theme's page now hangs it through *Hang…*, a dialog of
-every wall by name (ruling 9 of 2026-10-27). Neither is expressible as JSON, so neither Python suite runs a
-line of it — this does.
+room to say which. A theme's page hangs it through *Hang on…*: with one wall and the
+theme not on it, the question naming that wall; otherwise a dialog of every wall by
+name, ticked where it hangs. Neither is expressible as JSON, so neither Python suite
+runs a line of it — this does.
 """
 
 import json
@@ -21,22 +22,13 @@ pytest.importorskip(
 )
 
 from playwright.sync_api import expect
+from theme_page import choose_act, confirm, hang_control, open_show, open_walls
 
 
 @pytest.fixture
 def a_theme(services):
     """One theme, hanging nowhere. What a curator has just after creating one."""
     return services.display.add_theme(name="Late night")
-
-
-def _open_hang(ui, theme):
-    """A theme's *Hang…*: since ruling 9 of 2026-10-27 one dialog of every wall,
-    ticked where the theme hangs, in place of a button per wall and *Take down*."""
-    ui.open(f"#theme/{theme.id}")
-    ui.page.locator("#view .page-toolbar button", has_text="Hang…").click()
-    dialog = ui.page.locator("dialog.panel-dialog[open]")
-    dialog.wait_for()
-    return dialog
 
 
 def expect_walls_offered(dialog, offered):
@@ -50,27 +42,37 @@ def expect_walls_offered(dialog, offered):
         expect(dialog.get_by_label(name, exact=True)).to_be_checked(checked=ticked)
 
 
-def test_the_control_names_the_wall_it_would_hang_on(ui, a_theme):
-    """A wall by its name, never "the wall".
+def test_with_one_wall_the_question_names_it_and_there_is_nothing_to_choose(ui, a_theme):
+    """A wall by its name, never "the wall it would go on".
 
     A label that reads correctly today only because there is one possible target
-    is a sentence that silently becomes wrong, and the label is the last place a
+    is a sentence that silently becomes wrong, and the question is the last place a
     curator can catch a mistake before the room changes.
     """
-    dialog = _open_hang(ui, a_theme)
+    open_show(ui, a_theme.id)
+    hang_control(ui).click()
 
-    expect_walls_offered(dialog, {"The wall": False})
+    expect(ui.page.locator("dialog.confirm[open] .confirm-title")).to_have_text(
+        "Hang Late night on The wall?", use_inner_text=True
+    )
+    expect(ui.page.locator("dialog.panel-dialog")).to_have_count(0)
 
 
-def test_a_second_wall_becomes_a_second_choice_rather_than_a_different_screen(ui, a_theme, services):
-    """One wall is the degenerate case of many, and the layout does not switch.
+def test_with_a_second_wall_the_walls_are_offered_by_name(ui, a_theme, services):
+    services.display.add_wall(name="Study")
+    open_show(ui, a_theme.id)
 
-    The single-wall rendering is the many-wall rendering with one entry in it, so
-    a second display adds a tick rather than replacing a control.
-    """
+    dialog = open_walls(ui)
+
+    expect_walls_offered(dialog, {"Study": False, "The wall": False})
+
+
+def test_the_walls_are_the_house_s_as_it_is_when_asked(ui, a_theme, services):
+    """Read as it is pressed: a wall added since the page was drawn is offered, not hung past."""
+    open_show(ui, a_theme.id)
     services.display.add_wall(name="Study")
 
-    dialog = _open_hang(ui, a_theme)
+    dialog = open_walls(ui)
 
     expect_walls_offered(dialog, {"Study": False, "The wall": False})
 
@@ -80,42 +82,47 @@ def test_hanging_reports_back_by_naming_the_wall_rather_than_a_colour(ui, a_them
 
     Two claims in one, and both matter: colour is never the sole carrier of
     state, and "on the wall" is not a thing that can be said once there is more
-    than one. Since ruling 9 of 2026-10-27 it is said in the page's facts, and
-    *Hang…* shows the wall it hangs on ticked and the other free to tick.
+    than one. It is said in the page's facts, and *Hang on…* shows the wall it
+    hangs on ticked and the other free to tick.
     """
     services.display.add_wall(name="Study")
-    dialog = _open_hang(ui, a_theme)
+    open_show(ui, a_theme.id)
+    dialog = open_walls(ui)
     dialog.locator("label:text-is('Study')").click()
     dialog.get_by_role("button", name="Hang", exact=True).click()
     # Through the confirmation: activation is the one act that changes what
     # other people in the house see, and flow 6 requires it be asked about. What
     # the question says is asserted in `test_the_theme_screen.py`; here it is the
     # gate between the click and the write.
-    ui.page.wait_for_selector("dialog.confirm[open]")
-    ui.page.click("dialog.confirm .confirm-actions button:has-text('Hang')")
+    confirm(ui, "Hang")
     facts = ui.page.locator("#view .theme-facts")
     ui.page.wait_for_selector("#view .theme-facts a:text-is('Study')")
 
     expect(facts).to_contain_text("Hanging on Study", use_inner_text=True)
     expect(facts.get_by_role("link", name="Study")).to_have_count(1)
     expect(facts).not_to_contain_text("The wall", use_inner_text=True)
-    dialog = _open_hang(ui, a_theme)
-    expect_walls_offered(dialog, {"Study": True, "The wall": False})
+    expect_walls_offered(open_walls(ui), {"Study": True, "The wall": False})
 
 
-def test_a_hung_theme_can_be_taken_down_from_the_wall_it_is_on(ui, a_theme, services):
+@pytest.mark.parametrize("by", ["the walls", "the menu"])
+def test_a_hung_theme_can_be_taken_down_from_the_wall_it_is_on(ui, a_theme, services, by):
     """The route out of the delete refusal, exercised where a curator meets it.
 
     A theme hanging anywhere is undeletable, and this is what makes that absolute
-    rule survivable rather than a dead end: unticking the wall in *Hang…*, asked
-    once, since ruling 9 of 2026-10-27 (*Take down from …* until then, unasked).
+    rule survivable rather than a dead end: unticking the wall in *Hang on…*, or *Take
+    down from …* in the menu that has *Delete…*. Each asks the one question.
     """
     wall = services.display.survey_walls()[0].wall
     services.display.activate_theme(a_theme.id, wall_id=wall.id)
+    open_show(ui, a_theme.id)
+    expect(ui.page.locator("#view .theme-facts")).to_contain_text(f"Hanging on {wall.name}", use_inner_text=True)
 
-    dialog = _open_hang(ui, a_theme)
-    dialog.locator(f"label:text-is('{wall.name}')").click()
-    dialog.get_by_role("button", name="Hang", exact=True).click()
+    if by == "the walls":
+        dialog = open_walls(ui)
+        dialog.locator(f"label:text-is('{wall.name}')").click()
+        dialog.get_by_role("button", name="Hang", exact=True).click()
+    else:
+        choose_act(ui, f"Take down from {wall.name}…")
     ui.page.wait_for_selector("dialog.confirm[open]")
     expect(ui.page.locator("dialog.confirm .confirm-title").first).to_have_text(
         f"Take Late night down from {wall.name}?", use_inner_text=True
@@ -123,7 +130,7 @@ def test_a_hung_theme_can_be_taken_down_from_the_wall_it_is_on(ui, a_theme, serv
     expect(ui.page.locator("dialog.confirm .confirm-consequence").first).to_contain_text(
         "goes on showing what it shows until something else is hung there", use_inner_text=True
     )
-    ui.page.click("dialog.confirm .confirm-actions button:has-text('Take down')")
+    confirm(ui, "Take down")
     ui.page.wait_for_function("() => !document.querySelector('#view .theme-facts').textContent.includes('Hanging on')")
 
     assert services.display.hanging_on(wall.id) is None
@@ -143,7 +150,8 @@ def test_one_hang_puts_it_up_on_one_wall_and_takes_it_down_from_another(ui, a_th
     services.display.activate_theme(a_theme.id, wall_id=the_wall.id)
     services.display.activate_theme(a_theme.id, wall_id=landing.id)
 
-    dialog = _open_hang(ui, a_theme)
+    open_show(ui, a_theme.id)
+    dialog = open_walls(ui)
     sent = []
 
     def note(request):
@@ -182,7 +190,10 @@ def test_one_hang_puts_it_up_on_one_wall_and_takes_it_down_from_another(ui, a_th
 @pytest.mark.parametrize("leave", ["unchanged", "Cancel", "Escape"])
 def test_leaving_hang_as_it_was_or_closing_it_sends_nothing(ui, a_theme, services, leave):
     wall = services.display.survey_walls()[0].wall
-    dialog = _open_hang(ui, a_theme)
+    # A second wall, since with one there is a question and nothing to tick.
+    services.display.add_wall(name="Study")
+    open_show(ui, a_theme.id)
+    dialog = open_walls(ui)
     if leave == "unchanged":
         dialog.get_by_role("button", name="Hang", exact=True).click()
     elif leave == "Escape":
