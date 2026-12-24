@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from arrt.http.models import (
     ArtistRegistryOut,
+    BeyondOut,
     LookOut,
     LookPictureOut,
     LookSourceOut,
@@ -20,7 +21,7 @@ from arrt.http.models import (
     SimilarArtistsOut,
 )
 from arrt.http.routes.common import API_PREFIX, PREVIEW_CACHE_CONTROL, services_of
-from arrt.http.routes.shapes import artist_registry_out, fit_out, in_review_out
+from arrt.http.routes.shapes import artist_registry_out, beyond_out, fit_out, in_review_out
 from arrt.library.services.look import LookPicture, LookView, SourceLook
 
 router = APIRouter(prefix=API_PREFIX)
@@ -219,3 +220,9 @@ def _look_picture(picture: LookPicture) -> LookPictureOut:
         rights_status=None if found.rights_status is None else str(found.rights_status),
         selection_rationale=judged.rationale,
     )
+
+
+@router.get("/registry/works/{qid}/beyond")
+def get_beyond_registry_work(request: Request, qid: str) -> BeyondOut:
+    """The works not held that a work Wikidata knows leads to, as a held work's `/beyond`. A malformed QID is a 400."""
+    return beyond_out(services_of(request).beyond.from_registry(qid))

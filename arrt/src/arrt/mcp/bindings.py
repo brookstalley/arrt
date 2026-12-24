@@ -28,12 +28,14 @@ from arrt.library.acquisition.preparation import (
     PreparationResult,
 )
 from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState, FailureCause, QueueEntry
+from arrt.library.reasons import Reason
 from arrt.library.registry import RegistryCreator
 from arrt.library.services import spend_history
 from arrt.library.services.artists import HeldArtist
 from arrt.library.services.catalogue import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, ArtworkDetail, ArtworkListing, FacetGroup
 from arrt.library.services.discovery import VerdictOutcome
 from arrt.library.services.look import INLINED, Inlined, LookPicture, LookView, SourceLook
+from arrt.library.services.offers import Offer
 from arrt.library.services.previews import InlinePreview
 from arrt.library.services.quality import Fit
 from arrt.library.services.review import (
@@ -48,6 +50,7 @@ from arrt.library.services.runner import RunListing, RunView
 from arrt.library.services.settings import SettingState
 from arrt.library.services.spend import SpendService, SpendTotal
 from arrt.library.services.spending import CENTS_BELOW, DIMES_BELOW
+from arrt.library.services.survey import WorkSurvey
 from arrt.library.services.twins import InReview
 from arrt.library.services.unattended import Standing
 from arrt.library.services.watches import WatchService
@@ -2354,6 +2357,138 @@ def _budget(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]
     )
 
 
+def _card_fields(survey: WorkSurvey) -> dict[str, Any]:
+    """A held work as its card tells it: enough to say what the picture is without asking for it."""
+    return {
+        **_summary(survey.detail),
+        "medium": survey.detail.artwork.medium,
+        "year": survey.year,
+        "height_cm": None if survey.size is None else survey.size.height_cm,
+        "width_cm": None if survey.size is None else survey.size.width_cm,
+        "palette": list(survey.palette),
+        "mat": survey.mat_hex,
+    }
+
+
+def _reason_fields(reason: Reason) -> dict[str, Any]:
+    return {"kind": str(reason.kind), "value": reason.value}
+
+
+def _today(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`GET /api/today`."""
+    today = services.today.today()
+
+    def card(work_id: str) -> dict[str, Any]:
+        return _card_fields(today.cards[work_id])
+
+    lead, detail, thread, anniversary = today.lead, today.detail, today.thread, today.anniversary
+    return ok(
+        date=today.date.isoformat(),
+        lead=(
+            None
+            if lead is None
+            else {
+                "work": card(lead.work_id),
+                "why": _reason_fields(lead.why),
+                "wall": None if lead.wall is None else {"wall_id": lead.wall.wall_id, "name": lead.wall.name},
+            }
+        ),
+        detail=(
+            None
+            if detail is None
+            else {
+                "work": card(detail.work_id),
+                "region": {
+                    "x": detail.region.x,
+                    "y": detail.region.y,
+                    "width": detail.region.width,
+                    "height": detail.region.height,
+                },
+            }
+        ),
+        thread=(
+            None
+            if thread is None
+            else {
+                "kind": str(thread.shared.kind),
+                "value": thread.shared.value or "",
+                "works": [card(work_id) for work_id in thread.work_ids],
+            }
+        ),
+        unseen=[{"work": card(each.work_id), "last_hung_at": _moment(each.last_hung_at)} for each in today.unseen],
+        anniversary=(
+            None
+            if anniversary is None
+            else {"years": anniversary.years, "works": [card(work_id) for work_id in anniversary.work_ids]}
+        ),
+        waiting=today.waiting,
+    )
+
+
+def _offer_fields(offer: Offer) -> dict[str, Any]:
+    work = offer.work
+    return {
+        "qid": work.qid,
+        "title": work.title,
+        "artist": work.artist,
+        "artist_qid": work.artist_qid,
+        "year": work.year,
+        "image": work.image,
+        "state": str(offer.state),
+        "in_review": _in_review_fields(offer.in_review),
+        "reasons": [_reason_fields(reason) for reason in work.reasons],
+    }
+
+
+def _finds(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`GET /api/today/finds`."""
+    view = services.finds.today()
+    return ok(
+        finds=[_offer_fields(offer) for offer in view.offers],
+        state=str(view.state),
+        reason=None if view.reason is None else str(view.reason),
+    )
+
+
+def _related(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`GET /api/works/{id}/related`."""
+    related = services.related.related(arguments["artwork_id"])
+    cards = services.survey.survey_works([found.work_id for found in related])
+    return ok(
+        related=[
+            {"work": _card_fields(card), "reasons": [_reason_fields(reason) for reason in found.reasons]}
+            for card, found in zip(cards, related, strict=True)
+        ]
+    )
+
+
+def _beyond(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`GET /api/works/{id}/beyond`, or `GET /api/registry/works/{qid}/beyond` when given a qid."""
+    artwork_id, qid = arguments.get("artwork_id"), arguments.get("qid")
+    if (artwork_id is None) == (qid is None):
+        raise ServiceError("Give artwork_id, for a work the Library holds, or qid, for any work Wikidata knows; not both.")
+    view = services.beyond.from_registry(str(qid)) if artwork_id is None else services.beyond.from_held(artwork_id)
+    return ok(
+        beyond=[_offer_fields(offer) for offer in view.offers],
+        state=str(view.state),
+        reason=None if view.reason is None else str(view.reason),
+        complete=view.complete,
+    )
+
+
+def _life(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`GET /api/works/{id}/life`."""
+    life = services.life.life_of(arguments["artwork_id"])
+    return ok(
+        added_at=_moment(life.added_at),
+        first_hung_at=_moment(life.first_hung_at),
+        last_hung_at=_moment(life.last_hung_at),
+        times_hung=life.times_hung,
+        walls=[{"wall_id": wall.wall_id, "name": wall.name, "times": wall.times} for wall in life.walls],
+        counted_since=_moment(life.counted_since),
+    )
+
+
 #: Every built action, keyed by tool and action name. A tool absent from here
 #: answers `help` and nothing else, which is what its registry record says.
 BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
@@ -2470,6 +2605,11 @@ BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
     ("art_watches", "update"): _update_watch,
     ("art_watches", "delete"): _delete_watch,
     ("art_spend", "history"): _spend_history,
+    ("art_wander", "today"): _today,
+    ("art_wander", "finds"): _finds,
+    ("art_wander", "related"): _related,
+    ("art_wander", "beyond"): _beyond,
+    ("art_wander", "life"): _life,
 }
 
 
