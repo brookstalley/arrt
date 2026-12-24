@@ -7,8 +7,9 @@ from itertools import pairwise
 import pytest
 from fakes import FakeRegistry
 from galleries import a_picture
-from registry_scenes import a_proposal, a_topic, an_artist, entries, in_a_topic
+from registry_scenes import a_proposal, a_topic, an_artist, an_entry, entries, in_a_topic
 
+from arrt.library.forms import WorkForm
 from arrt.library.reasons import Reason, ReasonKind
 from arrt.library.registry import ItemId, RegistryPerson, RegistryText, RegistryUnavailable, TopicKind
 from arrt.library.services.finds import FINDS_TASK, SHOWN, Gathering, start_finds
@@ -97,6 +98,51 @@ def test_finds_come_from_what_is_held_each_for_a_true_reason(held):
             assert offer.work.artist == reason.value
     artists = [offer.work.artist for offer in view.offers]
     assert max(artists.count(artist) for artist in set(artists)) == 2
+
+
+def test_the_days_finds_are_pictures_where_there_are_eight(held, registry):
+    """Forty statues better known than any painting, and enough paintings behind them."""
+    statues = [
+        in_a_topic(f"Q9{number}", f"Statue {number}", maker=(f"Q7{number}", f"Sculptor {number}"), form=WorkForm.OBJECT)
+        for number in range(40)
+    ]
+    registry.topic_works_of[IMPRESSIONISM] = [*statues, *registry.topic_works_of[IMPRESSIONISM]]
+
+    held.finds.gather()
+
+    assert {offer.work.form for offer in held.finds.today().offers} == {WorkForm.PICTURE}
+    assert len(held.finds.today().offers) == SHOWN
+
+
+def test_a_day_with_few_pictures_is_filled_up_with_sculpture_to_eight(held, registry):
+    registry.artists[MONET] = an_artist(MONET, "Claude Monet", entries("1", 1))
+    registry.artists[DEGAS] = an_artist(DEGAS, "Edgar Degas", [an_entry("Q20", "Little Dancer", form=WorkForm.OBJECT)])
+    registry.topic_works_of[IMPRESSIONISM] = [
+        in_a_topic(f"Q9{number}", f"Statue {number}", maker=(f"Q7{number}", f"Sculptor {number}"), form=WorkForm.OBJECT)
+        for number in range(20)
+    ]
+
+    held.finds.gather()
+
+    offers = held.finds.today().offers
+    # The artist held is reason enough for a sculpture; the movement is not, and only fills the day.
+    assert [offer.work.artist for offer in offers[:2]] == ["Claude Monet", "Edgar Degas"]
+    assert [offer.work.form for offer in offers] == [WorkForm.PICTURE] + [WorkForm.OBJECT] * (SHOWN - 1)
+
+
+def test_a_loved_artists_sculpture_is_reason_enough_and_a_loved_subjects_is_not(services, registry):
+    registry.artists[KLEE] = an_artist(KLEE, "Paul Klee", [an_entry("Q40", "A puppet", form=WorkForm.OBJECT)])
+    registry.topic_works_of[SEA] = [
+        in_a_topic("Q90", "Neptune", maker=("Q70", "A Sculptor"), form=WorkForm.OBJECT),
+        *(in_a_topic(f"Q5{number}", f"Seascape {number}", maker=(f"Q6{number}", f"Painter {number}")) for number in range(12)),
+    ]
+    services.taste.set_affinity(kind="artist", value="Paul Klee", sentiment="loves", open_to_more=True)
+    services.taste.set_affinity(kind="subject", value="Sea", sentiment="loves", open_to_more=True)
+
+    services.finds.gather()
+
+    kept = services.finds._editions.get(services.finds._day().isoformat())
+    assert [work.title for work in kept.works if work.form is WorkForm.OBJECT] == ["A puppet"]
 
 
 def test_what_is_loved_is_followed_though_nothing_of_it_is_held(services):

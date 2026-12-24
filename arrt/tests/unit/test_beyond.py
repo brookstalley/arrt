@@ -7,6 +7,7 @@ from fakes import FakeRegistry
 from galleries import a_picture
 from registry_scenes import a_proposal, a_ref, a_topic, an_artist, an_entry, entries, in_a_topic
 
+from arrt.library.forms import WorkForm
 from arrt.library.reasons import Reason, ReasonKind
 from arrt.library.registry import ItemId, RegistryCreator, RegistryText, RegistryUnavailable, RegistryWork, TopicKind
 from arrt.library.services.beyond import OFFERED, BeyondService
@@ -259,6 +260,92 @@ def test_a_work_is_followed_out_by_the_subject_fewest_held_works_share(services,
 
     asked = {qid for section, qid in registry.topic_sections_asked if section == "works"}
     assert asked == {IMPRESSIONISM, SEA, "Q902"}
+
+
+class TestWhatIsMadeToHang:
+    """A picture leads to pictures: a statue is offered for its own artist, or where there is little else."""
+
+    BOURGEOIS = "Q159409"
+
+    @pytest.fixture
+    def registry(self, registry):
+        """A movement as Commons shows a modern one: of its works that can be seen, five are sculpture and four painting."""
+        registry.topic_works_of[IMPRESSIONISM] = [
+            *(
+                in_a_topic(
+                    f"Q70{number}", f"Monument {number}", maker=(f"Q80{number}", f"Sculptor {number}"), form=WorkForm.OBJECT
+                )
+                for number in range(5)
+            ),
+            in_a_topic("Q710", "Called a work of art", maker=("Q810", "Somebody"), form=WorkForm.UNSAID),
+            *(in_a_topic(f"Q72{number}", f"Canvas {number}", maker=(f"Q82{number}", f"Painter {number}")) for number in range(4)),
+        ]
+        return registry
+
+    def test_pictures_come_first_then_the_artists_own_sculpture_and_no_other(self, services, registry, sunrise):
+        registry.artists[MONET] = an_artist(
+            MONET,
+            "Claude Monet",
+            [an_entry("Q90", "A bust he made", form=WorkForm.OBJECT), an_entry("Q91", "The Magpie"), an_entry("Q92", "Regattas")],
+        )
+
+        offers = services.beyond.from_held(sunrise.id).offers
+
+        forms = [offer.work.form for offer in offers]
+        assert [offer.work.qid for offer in offers if offer.work.form is WorkForm.OBJECT] == ["Q90"]
+        assert forms == sorted(forms, key=[WorkForm.PICTURE, WorkForm.OBJECT].index)
+        assert len(forms) == 9
+
+    def test_others_bring_a_thin_answer_up_to_six_and_no_further_the_unsaid_before_the_sculpture(
+        self, services, registry, sunrise
+    ):
+        registry.artists[MONET] = an_artist(MONET, "Claude Monet", [])
+        registry.topic_works_of[SEA] = []
+        registry.topic_works_of[IMPRESSIONISM] = registry.topic_works_of[IMPRESSIONISM][:-1]
+
+        offers = services.beyond.from_held(sunrise.id).offers
+
+        assert [offer.work.form for offer in offers] == [WorkForm.PICTURE] * 3 + [WorkForm.UNSAID] + [WorkForm.OBJECT] * 2
+
+    def test_an_answer_with_only_sculpture_in_it_is_not_emptied(self, services, registry, sunrise):
+        registry.artists[MONET] = an_artist(MONET, "Claude Monet", [])
+        registry.topic_works_of[SEA] = []
+        registry.topic_works_of[IMPRESSIONISM] = registry.topic_works_of[IMPRESSIONISM][:5]
+
+        offers = services.beyond.from_held(sunrise.id).offers
+
+        assert len(offers) == 5
+
+    def test_from_a_sculpture_the_preference_turns_round(self, services, registry):
+        spider = a_picture(services, "Spider", artist="Louise Bourgeois", medium="Bronze and steel", qid="Q7577002")
+        in_topic(services, spider.id, VocabularyKind.MOVEMENT, "Impressionism", IMPRESSIONISM)
+
+        offers = services.beyond.from_held(spider.id).offers
+
+        # The five sculptures, and the one that may be, to bring it to six.
+        assert [offer.work.form for offer in offers] == [WorkForm.OBJECT] * 5 + [WorkForm.UNSAID]
+
+    def test_a_sculpture_not_held_leads_to_sculpture_as_a_held_one_does(self, services, registry):
+        registry.works["Q7577002"] = RegistryWork(
+            qid=ItemId("Q7577002"), title=RegistryText("Spider"), sitelinks=4, form=WorkForm.OBJECT
+        )
+        registry.work_topics["Q7577002"] = [a_ref(IMPRESSIONISM, "Impressionism", TopicKind.MOVEMENT)]
+
+        offers = services.beyond.from_registry("Q7577002").offers
+
+        assert offers[0].work.form is WorkForm.OBJECT
+
+    def test_an_artists_paintings_take_turns_though_all_their_bronzes_are_better_known(self, services, registry, sunrise):
+        """Four of an artist's are offered. Paintings left in the order of their renown would be the same four from every work."""
+        bronzes = [an_entry(f"Q60{number}", f"Bronze {number}", form=WorkForm.OBJECT) for number in range(24)]
+        registry.artists[MONET] = an_artist(MONET, "Claude Monet", [*bronzes, *entries("5", 12)])
+        registry.topic_works_of[SEA] = registry.topic_works_of[IMPRESSIONISM] = []
+
+        offered = {offer.work.qid for offer in services.beyond.from_held(sunrise.id).offers}
+
+        assert len(offered) == 4
+        assert offered < {f"Q5{number}" for number in range(12)}
+        assert offered != {f"Q5{number}" for number in range(4)}
 
 
 class TestFromTheRegistry:

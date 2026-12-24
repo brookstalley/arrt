@@ -907,3 +907,132 @@ def test_every_question_that_reads_a_works_year_asks_for_its_makers_lives_known_
         for prop in ("P569", "P570"):
             assert f"wdt:P170/p:{prop}/psv:{prop}" in query
         assert query.count("Precision >= 9") == 2
+
+
+# -- pictures made to hang -----------------------------------------------------------
+
+PAINTING, SCULPTURE = "Q3305213", "Q860861"
+
+
+def _a_work(qid, *, is_a=None, pictured=True, maker=None, links="1"):
+    row = {"work": _uri(qid), "workLabel": {"value": f"Work {qid}"}, "links": {"value": links}}
+    if is_a is not None:
+        # The instance of, and what stands above it that tells: joined into one value.
+        row["said"] = {"value": f"http://www.wikidata.org/entity/{is_a} http://www.wikidata.org/entity/Q296955"}
+    if pictured:
+        row["img"] = {"value": f"http://commons.wikimedia.org/wiki/Special:FilePath/{qid}.jpg"}
+    if maker is not None:
+        row["maker"] = _uri(maker)
+    return row
+
+
+def _listing(renowned, pictures, *, asked=None):
+    """A service whose best known works are `renowned`, and whose best known pictures that can be seen are `pictures`."""
+
+    def handler(request):
+        query = _sent_query(request)
+        if asked is not None:
+            asked.append(query)
+        if "?workLabel" not in query:
+            return _results()
+        return _results(*(pictures if "wdt:P18 ?pictured" in query else renowned))
+
+    return _registry(handler)
+
+
+def test_each_listed_work_says_whether_it_was_made_to_hang():
+    from arrt.library.forms import WorkForm
+
+    renowned = [_a_work("Q1", is_a=PAINTING), _a_work("Q2", is_a=SCULPTURE), _a_work("Q3")]
+
+    known = _listing(renowned, []).artist("Q160149", works=50, holdings=1)
+
+    assert [work.form for work in known.works] == [WorkForm.PICTURE, WorkForm.OBJECT, WorkForm.UNSAID]
+
+
+def test_one_work_says_whether_it_was_made_to_hang():
+    from arrt.library.forms import WorkForm
+
+    row = {**_row(workLabel="W", links="0"), "said": {"value": f"http://www.wikidata.org/entity/{SCULPTURE}"}}
+    asked = []
+
+    work = _registry(lambda request: asked.append(_sent_query(request)) or _results(row)).work("Q42")
+
+    assert work.form is WorkForm.OBJECT
+    assert "wd:Q42 wdt:P31/wdt:P279* ?told" in asked[0]
+    assert "wd:Q42 wdt:P186 ?told" in asked[0]
+
+
+def test_an_artist_whose_best_known_works_cannot_be_seen_has_their_best_known_pictures_that_can():
+    """Rothko's fifty best known works have one image between them, and it is of a chapel."""
+    renowned = [_a_work("Q1", is_a=PAINTING, pictured=False, links="9"), _a_work("Q2", is_a=SCULPTURE, links="8")]
+    asked = []
+
+    known = _listing(renowned, [_a_work("Q2", is_a=PAINTING), _a_work("Q3", is_a=PAINTING)], asked=asked).artist(
+        "Q160149", works=2, holdings=1
+    )
+
+    # After the best known, and nothing listed twice.
+    assert [work.qid for work in known.works] == ["Q1", "Q2", "Q3"]
+    question = next(query for query in asked if "wdt:P18 ?pictured" in query)
+    assert "?work wdt:P170 wd:Q160149 ." in question
+    assert f"wd:{PAINTING}" in question
+    assert f"wd:{SCULPTURE} " not in question.split("OPTIONAL")[0]
+
+
+@pytest.mark.parametrize(
+    ("renowned", "works"),
+    [
+        pytest.param([_a_work(f"Q{number}", is_a=PAINTING) for number in range(1, 25)], 24, id="enough pictures"),
+        pytest.param([_a_work("Q1", is_a=SCULPTURE)], 50, id="everything they made is listed"),
+    ],
+)
+def test_no_more_pictures_are_asked_for_where_there_are_enough_or_no_others(renowned, works):
+    asked = []
+
+    known = _listing(renowned, [_a_work("Q99", is_a=PAINTING)], asked=asked).artist("Q160149", works=works, holdings=1)
+
+    assert len(known.works) == len(renowned)
+    assert not any("wdt:P18 ?pictured" in query for query in asked)
+
+
+def test_a_list_is_brought_up_to_twenty_four_pictures_and_no_maker_has_more_than_four_while_others_have_any():
+    from collections import Counter
+
+    from arrt.library.registry import PICTURES_WANTED, ItemId, RegistryText, RegistryTopic, TopicKind
+
+    movement = RegistryTopic(qid=ItemId("Q177725"), label=RegistryText("abstract expressionism"), kinds=(TopicKind.MOVEMENT,))
+    gorky = [_a_work(f"Q1{number:02}", is_a=PAINTING, maker="Q7") for number in range(40)]
+    others = [_a_work(f"Q2{number:02}", is_a=PAINTING, maker=f"Q8{number % 6}") for number in range(30)]
+
+    works = _listing([_a_work("Q1", is_a=SCULPTURE)], [*gorky, *others]).topic_works(movement, limit=1)
+
+    chosen = [work.qid for work in works[1:]]
+    assert len(chosen) == PICTURES_WANTED
+    assert sum(qid.startswith("Q1") for qid in chosen) == 4
+    assert max(Counter(number % 6 for number in range(30) if f"Q2{number:02}" in chosen).values()) <= 4
+    # And by renown among themselves, as they came.
+    assert chosen == sorted(chosen)
+
+
+def test_one_makers_pictures_fill_the_list_where_there_is_no_other():
+    renowned = [_a_work("Q1", is_a=SCULPTURE)]
+    pictures = [_a_work(f"Q1{number:02}", is_a=PAINTING, maker="Q160149") for number in range(40)]
+
+    known = _listing(renowned, pictures).artist("Q160149", works=1, holdings=1)
+
+    assert len(known.works) == 25
+
+
+@pytest.mark.parametrize(("kind", "brought_up"), [("MOVEMENT", True), ("SUBJECT", True), ("MEDIUM", False), ("PERIOD", False)])
+def test_a_movements_and_a_subjects_lists_are_brought_up_and_no_others(kind, brought_up):
+    """A medium's works are all of its kind, and a period's scan is too slow to make twice."""
+    from arrt.library.registry import ItemId, RegistryText, RegistryTopic, TopicKind
+
+    topic = RegistryTopic(qid=ItemId("Q1"), label=RegistryText("One"), kinds=(TopicKind[kind],), start=1900, end=1999)
+    renowned = {**_a_work("Q5", is_a=SCULPTURE), "year": {"value": "1950"}}
+    asked = []
+
+    _listing([renowned], [], asked=asked).topic_works(topic, limit=1)
+
+    assert any("wdt:P18 ?pictured" in query for query in asked) is brought_up

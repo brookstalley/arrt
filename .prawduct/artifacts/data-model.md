@@ -2735,7 +2735,8 @@ Two namespaces since 2026-12-23 (`build-plan-art-first.md` Chunk 03).
 its QID, as the others are kept. **`today.finds` holds one day's finds**, keyed
 by the household's date ("2026-12-23"): up to twenty works not held, the first
 eight that day's and the rest to stand in for one accepted or turned down during
-it, each with its reasons, and `whole`, false when the registry could not answer
+it, each with its reasons and its `form` (`picture`, `object` or `unsaid`: whether it was made to
+hang, which the artist's, topic's and work's kept answers carry too), and `whole`, false when the registry could not answer
 for enough of them, so the next pass gathers the day again. Kept 23 days, so the
 job can tell what was shown lately and offer something else. Losing the file
 costs one pass of the job. What the household has done about a find is never in

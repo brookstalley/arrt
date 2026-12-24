@@ -16,6 +16,10 @@ it said it wants no more of is not asked about. A work the library holds,
 has waiting, wants or was refused is left out, both when an edition is gathered
 and each time it is read, so a work accepted at noon is not still offered at one.
 
+**Pictures made to hang** (`offers.py` § the module). A sculpture
+is among them where the household has or loves its artist, and otherwise only on a
+day that would show fewer than `SHOWN`.
+
 **What it costs the registry.** At most a dozen artists and topics a day, one at
 a time, and one asked about within the week answers from what was kept.
 """
@@ -45,6 +49,7 @@ from arrt.library.services.offers import (
     dealt,
     gathered,
     in_topic,
+    worth_offering,
 )
 from arrt.library.services.taste import TasteService
 from arrt.library.services.topics import FACET_KINDS, TopicService, TopicState
@@ -224,7 +229,8 @@ class FindsService:
                 # The untouched ones, those never shown first, before `gathered` takes
                 # so many of each artist: else two shown yesterday would hold the
                 # places of the forty that never were.
-                lists.append(sorted(_untouched(standing, dealt(question(), seed=f"finds {day}")), key=last_shown))
+                offered = dealt(question(), seed=f"finds {day}")
+                lists.append(sorted(_untouched(standing, offered), key=last_shown))
             except RegistryUnavailable as exc:
                 # The rest are still asked: most answer from what is kept.
                 failed = exc
@@ -233,7 +239,7 @@ class FindsService:
             if not any(lists):
                 return NoOffers.REGISTRY_UNAVAILABLE
         # Never shown first, then the longest ago; a stable sort keeps the turns `gathered` took.
-        fresh = sorted(gathered(lists, each_artist=_EACH_ARTIST), key=last_shown)
+        fresh = worth_offering(sorted(gathered(lists, each_artist=_EACH_ARTIST), key=last_shown), enough=SHOWN)
         if not fresh:
             return NoOffers.NOTHING_TO_GO_ON
         return Edition(works=tuple(fresh[: SHOWN + _SPARE]), whole=failed is None or len(fresh) >= SHOWN)

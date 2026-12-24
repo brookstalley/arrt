@@ -7,6 +7,7 @@ what the household has done about one of them.
 from collections.abc import Sequence
 
 from arrt.library.discovery.dedup import work_dedup_key
+from arrt.library.forms import WorkForm
 from arrt.library.registry import (
     CommonsFile,
     ItemId,
@@ -30,10 +31,12 @@ def an_artist(qid: str, name: str, works: Sequence[RegistryWorkEntry]) -> Regist
     return RegistryArtist(qid=ItemId(qid), name=RegistryText(name), works=tuple(works), works_total=len(works))
 
 
-def an_entry(qid: str, title: str, *, year: int | None = None, picture: bool = True) -> RegistryWorkEntry:
-    """A work an artist's page lists."""
+def an_entry(
+    qid: str, title: str, *, year: int | None = None, picture: bool = True, form: WorkForm = WorkForm.PICTURE
+) -> RegistryWorkEntry:
+    """A work an artist's page lists: a painting, unless `form` says it is something else."""
     return RegistryWorkEntry(
-        qid=ItemId(qid), title=RegistryText(title), sitelinks=10, year=year, image=commons(qid) if picture else None
+        qid=ItemId(qid), title=RegistryText(title), sitelinks=10, year=year, image=commons(qid) if picture else None, form=form
     )
 
 
@@ -43,9 +46,15 @@ def entries(prefix: str, count: int) -> list[RegistryWorkEntry]:
 
 
 def in_a_topic(
-    qid: str, title: str, *, maker: tuple[str, str] | None = None, year: int | None = None, picture: bool = True
+    qid: str,
+    title: str,
+    *,
+    maker: tuple[str, str] | None = None,
+    year: int | None = None,
+    picture: bool = True,
+    form: WorkForm = WorkForm.PICTURE,
 ) -> RegistryTopicWork:
-    """A work a topic's page lists."""
+    """A work a topic's page lists: a painting, unless `form` says it is something else."""
     return RegistryTopicWork(
         qid=ItemId(qid),
         title=RegistryText(title),
@@ -53,6 +62,7 @@ def in_a_topic(
         year=year,
         image=commons(qid) if picture else None,
         creators=() if maker is None else (RegistryCreator(qid=ItemId(maker[0]), name=RegistryText(maker[1])),),
+        form=form,
     )
 
 

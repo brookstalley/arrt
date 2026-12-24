@@ -11,9 +11,11 @@ from types import SimpleNamespace
 import pytest
 from fakes import NothingWanted
 
+from arrt.library.forms import WorkForm
 from arrt.library.registry import (
     CommonsFile,
     ItemId,
+    RegistryCreator,
     RegistrySimilar,
     RegistryText,
     RegistryTopic,
@@ -327,3 +329,40 @@ def test_wanted_is_read_fresh_while_the_registrys_answer_is_remembered():
 
     assert service.works("Q1311").works[0].wanted is True
     assert registry.asked.count(("topic_works", "Q1311")) == 1
+
+
+# -- pictures first ----------------------------------------------
+
+
+def _work(qid: str, title: str, *, form: WorkForm = WorkForm.PICTURE, maker: str | None = None, image: str | None = "own"):
+    return RegistryTopicWork(
+        qid=ItemId(qid),
+        title=RegistryText(title),
+        sitelinks=1,
+        image=None if image is None else CommonsFile(f"https://commons.wikimedia.org/wiki/Special:FilePath/{qid}.jpg"),
+        creators=() if maker is None else (RegistryCreator(qid=ItemId("Q7"), name=RegistryText(maker)),),
+        form=form,
+    )
+
+
+def _listed(topic: RegistryTopic, *works: RegistryTopicWork, held=None) -> list[str]:
+    registry = TopicRegistry(topics=[topic], works={topic.qid: list(works)})
+    return [entry.work.qid for entry in _service(registry, Store(held=held)).works(topic.qid).works]
+
+
+def test_a_topic_opens_on_a_picture_made_to_hang_and_its_statues_come_after():
+    """Abstract expressionism opened on a spider, a fountain and an obelisk."""
+    spider, canvas, fountain = (
+        _work("Q1", "Spider", form=WorkForm.OBJECT),
+        _work("Q2", "Black Fire I"),
+        _work("Q3", "The fountain", form=WorkForm.OBJECT),
+    )
+
+    assert _listed(WINTER, spider, canvas, fountain) == ["Q2", "Q1", "Q3"]
+
+
+def test_a_mediums_works_stand_by_renown_whatever_each_is_called():
+    """*Sculpture* is what somebody asked for: one that is also called a painting does not lead it."""
+    sculpture = RegistryTopic(qid=ItemId("Q860861"), label=RegistryText("sculpture"), kinds=(TopicKind.MEDIUM,))
+
+    assert _listed(sculpture, _work("Q1", "David", form=WorkForm.OBJECT), _work("Q2", "A painted one")) == ["Q1", "Q2"]

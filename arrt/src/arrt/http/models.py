@@ -174,7 +174,8 @@ class ArtistRegistryOut(BaseModel):
     description: str | None
     movements: list[str]
     works: list[RegistryWorkOut]
-    #: How many works the registry lists in all; `works` is the most renowned of them.
+    #: How many works the registry lists in all; `works` is the most renowned of them,
+    #: and where few of those are pictures that can be seen, the most renowned that are.
     works_total: int
     holdings: list[RegistryHoldingOut]
     #: State `no_identity` only: who Wikidata's name search says the library's
@@ -459,7 +460,7 @@ class TopicWorkOut(BaseModel):
 
 
 class TopicWorksOut(BaseModel):
-    """*Representative works*: up to 50, the most renowned first, or why there are none.
+    """*Representative works*: pictures made to hang and then the rest, each by renown, or why there are none.
 
     `state` is `known`, `not_found`, `not_configured` or `unavailable`, with a
     `note` for every state but `known`.
