@@ -27,14 +27,16 @@ import { state } from "./state.js";
 /* The sentence beside each control that has one, so the next press removes it. */
 const said = new WeakMap();
 
+/* Whether the server declined, in its own words and before it changed anything. */
+export const refused = (failure) => Boolean(failure) && failure.status >= 400 && failure.status < 500;
+
 /* What became of the request, for the sentence after "Couldn't …: ". */
 export function outcome(failure) {
   if (failure && failure.unanswered) return "the server didn't answer.";
   const reason = String((failure && failure.message) || "something went wrong").trim();
   const ended = /[.!?]$/.test(reason) ? reason : `${reason}.`;
-  const status = failure && failure.status;
-  if (status >= 400 && status < 500) return `${ended} Nothing was changed.`;
-  if (status >= 500) return `the server failed while doing it: ${ended}`;
+  if (refused(failure)) return `${ended} Nothing was changed.`;
+  if (failure && failure.status >= 500) return `the server failed while doing it: ${ended}`;
   return ended;
 }
 

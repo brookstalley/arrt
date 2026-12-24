@@ -15,8 +15,9 @@
  * to its own once the picture is there to be read (`core/unheld.js`). `core/wander.js` decides what stands at each door. */
 
 import { api } from "../core/api.js";
-import { attempt } from "../core/acting.js";
+import { attempt, refused } from "../core/acting.js";
 import { openPanel } from "../core/editing.js";
+import { askFor, unaskedWords } from "../core/gets.js";
 import { keepControl, NOT_STARTED_WORDS } from "../core/keeping.js";
 import { calledOf, factsOf, label } from "../core/label.js";
 import { look } from "../core/looking.js";
@@ -461,12 +462,13 @@ async function makeATheme(button) {
   // What has been done stays done, so a second press takes up where the first failed.
   let made = null;
   let joined = false;
+  let asking = others.map((step) => step.qid);
+  const skipped = [];
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const called = name.value.trim();
     if (!called || act.getAttribute("aria-busy") === "true") return;
     act.setAttribute("aria-busy", "true");
-    let kept = { skipped: [] };
     const done = await attempt(act, made ? `finish ${made.name}` : `make ${called}`, async () => {
       if (!made) {
         made = await api("/api/themes", { method: "POST", body: JSON.stringify({ name: called }) });
@@ -479,14 +481,19 @@ async function makeATheme(button) {
         });
       }
       joined = true;
-      if (others.length) {
-        kept = await api("/api/gets", { method: "POST", body: JSON.stringify({ qids: others.map((step) => step.qid), theme_id: made.theme_id, keep: true }) });
-      }
+      const answer = await askFor(asking, { themeId: made.theme_id, keep: true }).catch((failure) => {
+        // The theme is made by now, so a refusal is not to say that nothing was changed.
+        if (!refused(failure)) throw failure;
+        return { skipped: [], unasked: asking, failure };
+      });
+      skipped.push(...answer.skipped);
+      asking = answer.unasked;
+      if (asking.length) throw new Error(`the theme is there, but ${unaskedWords(answer)}`);
     });
     act.removeAttribute("aria-busy");
     if (!done) return;
     panel.close();
-    madeOf(made, { mine, others, skipped: kept.skipped || [] });
+    madeOf(made, { mine, others, skipped });
   });
 }
 

@@ -18,6 +18,7 @@ import { api } from "./api.js";
 import { NOT_KEPT_WORDS } from "./arriving.js";
 import { paintWanted } from "./awaiting.js";
 import { follow, keepOf, resume, watch } from "./following.js";
+import { askFor } from "./gets.js";
 import { offerBeside } from "./offer.js";
 import { el, fill } from "./render.js";
 import { link } from "./router.js";
@@ -116,13 +117,14 @@ function control(offered, { kept, className, ended, focusKey }) {
   };
 
   const keep = () =>
-    attempt(button, `keep ${title}`, () => api("/api/gets", { method: "POST", body: JSON.stringify({ qids: [qid], keep: true }) }), {
+    attempt(button, `keep ${title}`, () => askFor([qid], { keep: true }), {
       then: (answer) => {
-        const skipped = (answer.skipped || [])[0];
+        const [skipped] = answer.skipped;
+        const [run] = answer.runs;
         reads(skipped ? NOW[skipped.reason] || "Keep" : "Keeping");
         fill(status, skipped ? NOT_STARTED_WORDS[skipped.reason] : KEEPING);
         kept(answer);
-        if (answer.run) follow(qid, { run_id: answer.run.run_id, work_id: null });
+        if (run) follow(qid, { run_id: run.run_id, work_id: null });
         // Nothing new was started, and something may be under way for it already.
         else if (skipped && (skipped.reason === "being_got" || skipped.reason === "in_review")) {
           resume(qid).catch((failure) => console.warn(`How a Keep is going could not be read: ${failure.message}`));

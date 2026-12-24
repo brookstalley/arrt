@@ -1047,7 +1047,11 @@ end of its order, once: taken out by hand, it stays out through a restart and a
 restore. A Get may name another theme as its destination: the Get control's *Add to*
 select (in the dialog *Get N works…* opens, on a selection, since 2026-10-29), the API and MCP (`build-plan-topics-and-destinations.md` Chunks 01-02,
 2026-10-02). Its accepted works join that theme instead, and none if it was
-deleted meanwhile; Queue, the run page and Review say which. The Themes screens say of the default that works you keep join it, offer
+deleted meanwhile; Queue, the run page and Review say which. One Get takes at most 50
+works (`MAX_ITEMS_PER_GET`), so a longer selection, or a longer walk made into a theme,
+becomes several, each with its own link *(2026-12-24)*: a part the server refuses keeps
+none of the others from being asked for, and is said, left ticked and asked for again by
+itself. The Themes screens say of the default that works you keep join it, offer
 *Make this the default* on every other theme, and say so when
 no theme is the default. The default cannot be deleted until another theme is
 made the default. *(The 2026-08-12 "whether it is the active theme" status this
