@@ -239,6 +239,20 @@ def test_a_work_wikidata_names_no_picture_of_is_not_compared(said, stored, regis
     assert said(stored) == (None, Why.NO_PICTURE)
 
 
+def test_a_scan_is_not_vouched_for_by_a_picture_that_may_not_be_of_the_work(said, stored, registry, commons):
+    """Wikidata's picture is of a mural made after it: a photograph of that mural would lie over it perfectly."""
+    registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], image_doubted=True)
+
+    assert said(stored) == (None, Why.PICTURE_DOUBTED)
+    assert not commons.asked
+
+
+def test_the_works_own_size_still_doubts_a_scan_where_its_picture_is_doubted(said, stored, registry):
+    registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], image_doubted=True, height_cm=50.0, width_cm=200.0)
+
+    assert said(stored) == (False, Why.OUT_OF_SHAPE)
+
+
 @pytest.mark.parametrize("stored", [None, "pictures/00/nothing.480.jpg"], ids=["none kept", "gone from disk"])
 def test_a_scan_with_no_preview_is_not_compared(said, stored):
     assert said(stored) == (None, Why.NO_PREVIEW)

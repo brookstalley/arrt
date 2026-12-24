@@ -398,7 +398,7 @@ between planes.
 > names for its work before a Keep takes it. The failure mode is Keeps
 > that all wait in New arrivals as `not_compared`, which says only that nothing could be
 > said of any scan. **Which of its causes it was is `reason` in `likeness.compared`**: one
-> work's own (`no_picture`, `size_at_odds`, `another_side`), or something failing for every
+> work's own (`no_picture`, `picture_doubted`, `size_at_odds`, `another_side`), or something failing for every
 > work (`commons_silent`, `wikidata_silent`, or `no_preview` throughout).
 >
 > | Event | Level | Says |

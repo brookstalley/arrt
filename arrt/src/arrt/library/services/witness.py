@@ -79,7 +79,13 @@ class PictureWitness:
         if work is None:
             silent = view.state is RegistryWorkState.UNAVAILABLE
             return Pressed(qid, _nothing(Why.WIKIDATA_SILENT if silent else Why.NO_PICTURE))
-        seen = Why.NO_PICTURE if work.image is None else self._glance(work.image, self._small, qid=qid)
+        seen: Glance | Why
+        if work.image is None:
+            seen = Why.NO_PICTURE
+        elif work.image_doubted:
+            seen = Why.PICTURE_DOUBTED
+        else:
+            seen = self._glance(work.image, self._small, qid=qid)
         return Pressed(
             qid,
             pictured(

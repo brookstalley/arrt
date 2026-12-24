@@ -44,6 +44,11 @@ to release, or to change the Player contract. What it departs from:
 5. **The work's page shows the work as a wall does, mat and bars** (ruling 7 in `ia-proposal.md`, 2026-10-07). It now
    stands at its own shape in a room of its mat's colour, and is drawn as a wall hangs it where a wall is the subject:
    on Walls, when choosing a wall, and in what a Keep offers.
+6. **Search results grouped *Held* and *Not held*, a mark on each** (2026-10-06, `build-plan-search-held-not-held.md`).
+   Since 2026-12-24 the results page is one wall of pictures: the work the words name first and large, then the
+   household's own, then the world's best known, each saying in words whether it is in your collection. The builder's
+   reason: somebody who half remembers a picture was shown a list to read. The dropdown under the search box keeps the
+   two groups, headed *In your collection* and *Everywhere else*. A veto puts the headings back on the page.
 
 Where it landed: `.prawduct/artifacts/experience-vision.md` and `.prawduct/artifacts/build-plan-art-first.md`.
 

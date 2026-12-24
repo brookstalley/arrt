@@ -164,6 +164,8 @@ class Why(StrEnum):
     SIZE_AT_ODDS = "size_at_odds"
     #: Not known: there is no picture to compare with. Wikidata names none, or no item is known.
     NO_PICTURE = "no_picture"
+    #: Not known: the picture there is may be of something else (`library/reproductions.py`).
+    PICTURE_DOUBTED = "picture_doubted"
     #: Not known: what Commons has is no picture that can be opened here, or is one too large to.
     PICTURE_UNREADABLE = "picture_unreadable"
     #: Not known: Commons did not give the picture this time.
