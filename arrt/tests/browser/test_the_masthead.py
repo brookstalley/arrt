@@ -50,6 +50,11 @@ def on(ui, heading: str) -> None:
     ui.page.locator("#view h1", has_text=re.compile(rf"^\s*{re.escape(heading)}\s*$")).first.wait_for()
 
 
+def boxes(ui, selector: str) -> list[dict]:
+    """Where each of them is on the screen, in the order of the page."""
+    return [one.bounding_box() for one in ui.page.locator(selector).all()]  # one-shot: geometry, once the page has painted
+
+
 def frame(ui) -> str:
     return ui.page.evaluate("() => document.body.dataset.frame")
 
@@ -299,7 +304,7 @@ def test_a_press_on_the_magnifier_opens_the_field(ui, seeded_service):
     ui.page.set_viewport_size({"width": 1280, "height": 800})
     ui.open("#walls")
     on(ui, "Walls")
-    box = ui.page.locator(".search-submit svg").bounding_box()
+    box = boxes(ui, ".search-submit svg")[0]
     ui.page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
 
     ui.page.wait_for_function("() => document.activeElement.id === 'search'")
@@ -330,19 +335,19 @@ def test_on_a_phone_the_four_places_are_a_bar_at_the_foot(phone, seeded_service,
     phone.open(address)
     phone.page.wait_for_selector("#view h1")
 
-    boxes = [link.bounding_box() for link in phone.page.locator("#front a").all()]
-    assert len(boxes) == len(PLACES)
-    for name, box in zip(PLACES, boxes, strict=True):
+    bar = boxes(phone, "#front a")
+    assert len(bar) == len(PLACES)
+    for name, box in zip(PLACES, bar, strict=True):
         assert box["height"] >= 44, f"{name} is {box['height']}px tall"
         assert box["width"] >= 44, f"{name} is {box['width']}px wide"
         assert box["y"] > PHONE["height"] / 2, f"{name} is not at the foot"
     # Fixed there, and not merely last on a short page.
     phone.page.evaluate("() => window.scrollTo(0, 99999)")
-    assert [link.bounding_box()["y"] for link in phone.page.locator("#front a").all()] == [box["y"] for box in boxes]
+    assert [box["y"] for box in boxes(phone, "#front a")] == [box["y"] for box in bar]
     # The name, the search and Manage (or what stands in its place) stay at the top.
     top = "#manage" if address == "#walls" else "button.menu-button"
     for control in (".brand a", "#search", top):
-        assert phone.page.locator(control).bounding_box()["y"] < 80, control
+        assert boxes(phone, control)[0]["y"] < 80, control
 
 
 @pytest.mark.parametrize("address", ["#to_review", "#logs", "#collection"])
@@ -364,8 +369,7 @@ def test_the_search_opens_over_the_phone_s_masthead_and_gives_it_back(phone, see
     which is what brings up a phone's keyboard."""
     phone.open("#walls")
     on(phone, "Walls")
-    field = phone.page.locator("#search")
-    rest = field.bounding_box()
+    rest = boxes(phone, "#search")[0]
     assert (rest["width"], rest["height"]) >= (44, 44)
     hit = phone.page.evaluate(
         "([x, y]) => document.elementFromPoint(x, y).id", [rest["x"] + rest["width"] / 2, rest["y"] + rest["height"] / 2]
@@ -373,12 +377,12 @@ def test_the_search_opens_over_the_phone_s_masthead_and_gives_it_back(phone, see
     assert hit == "search"
 
     phone.page.mouse.click(rest["x"] + rest["width"] / 2, rest["y"] + rest["height"] / 2)
-    assert field.bounding_box()["width"] > PHONE["width"] * 0.8
+    assert boxes(phone, "#search")[0]["width"] > PHONE["width"] * 0.8
 
     phone.page.fill("#search", "Hopper")
     phone.page.press("#search", "Escape")
     phone.page.evaluate("() => document.activeElement.blur()")
-    assert field.bounding_box()["width"] == rest["width"]
+    assert boxes(phone, "#search")[0]["width"] == rest["width"]
     expect(phone.page.locator("#manage")).to_be_visible()
 
 

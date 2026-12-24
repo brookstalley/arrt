@@ -80,7 +80,8 @@ def test_it_opens_on_the_work_asked_for_whole_and_in_its_own_room(ui):
     assert at["x"] >= 0
     assert at["y"] >= 0
     assert at["x"] + at["width"] <= window["width"]
-    assert at["y"] + at["height"] <= ui.page.locator(".looking-bar").bounding_box()["y"] + 1
+    bar = ui.page.locator(".looking-bar").evaluate("(n) => n.getBoundingClientRect().top")
+    assert at["y"] + at["height"] <= bar + 1
     assert at["width"] / at["height"] == pytest.approx(3, rel=0.01)
 
 
@@ -332,9 +333,12 @@ def test_on_a_phone_every_control_is_on_the_screen(ui):
     ui.page.set_viewport_size({"width": 390, "height": 844})
     looking(ui)
 
-    for button in ui.page.locator(f"{VIEWER} button").all():
-        at = button.bounding_box()
-        assert at["x"] >= 0, button
-        assert at["x"] + at["width"] <= 390, button
-        assert at["y"] + at["height"] <= 844, button
+    buttons = ui.page.locator(f"{VIEWER} button").evaluate_all(
+        "(all) => all.map((n) => { const b = n.getBoundingClientRect(); return [n.textContent, b.left, b.right, b.bottom]; })"
+    )
+    assert len(buttons) >= 8
+    for name, left, right, bottom in buttons:
+        assert left >= 0, name
+        assert right <= 390, name
+        assert bottom <= 844, name
     assert ui.page.evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth")
