@@ -1197,10 +1197,12 @@ convenient".
   carries `data-focus-key` and the router focuses its successor in the new
   paint, rather than the view's top (`core/router.js`, `focusKey`). *(2026-10-07,
   #280.)*
-- **A card is one Tab stop to its work.** On Overview the title is the link and
-  the picture, which opens the same page, is out of the Tab order and hidden
-  from assistive technology; on Posters the picture is the tile's only way in
-  and keeps its stop. **A card's picture draws its focus ring inside itself**,
+- **A picture is one Tab stop to its work, whatever way of seeing it is hung in**
+  *(2026-12-24)*. Hung, True scale, By year and By colour make the picture and its
+  caption one link; List's is the title. On a card (an artist's poster, a topic's list,
+  an Ask reply's) the title is the link and the picture, which opens the same page, is
+  out of the Tab order and hidden from assistive technology. **A card's picture draws
+  its focus ring inside itself**,
   because the card clips anything drawn outside it: a ring in `--focus` with a
   band of the card's ground within it, painted above the picture. *(2026-10-07,
   #280.)*
@@ -1368,10 +1370,10 @@ descriptions of it.
 | Requirement | Why it is not automatic |
 |---|---|
 | Every new live region announces without moving focus, and is not rewritten unchanged | The client has exactly one `role="status"` region today and no `aria-live` anywhere. The IA adds at least three |
-| Contact-sheet metadata is available on **focus**, not only on hover | The IA's default density above a few hundred works puts metadata on hover. Hover-only metadata does not exist for a keyboard. *(2026-11-19: Posters now print each tile's title and artist beneath it, so no metadata is hover-only there, or on a phone, which has no hover; the requirement stays for any metadata that is revealed.)* |
+| Contact-sheet metadata is available on **focus**, not only on hover | The IA's default density above a few hundred works puts metadata on hover. Hover-only metadata does not exist for a keyboard. *(2026-12-24: none of the five ways of seeing Works, Hung, True scale, By year, By colour and List, puts anything on hover: each prints title and artist, under the picture or in the row. The requirement stays for any metadata that is revealed.)* |
 | A zero-count facet option is **disabled and still perceivable**, with its count in the accessible name | Disabled controls are skipped by the tab sequence, so a count that lives only in adjacent text is a count a screen-reader user never hears. The IA's rule is disabled-not-hidden precisely so the vocabulary does not appear to shrink |
 | The masthead compresses without overflowing, and no element loses its word | Five non-wrapping tabs already overflow a 375px viewport, and the prototype reproduced the same failure at tablet width the moment the status label grew |
-| Skeletons occupy the final geometry | A grid that reflows as images arrive is a vestibular and cognitive cost as well as an aesthetic one, and the built client has already shipped that bug |
+| What stands in while a page waits occupies the final geometry | A grid that reflows as images arrive is a vestibular and cognitive cost as well as an aesthetic one, and the built client has already shipped that bug |
 | Every screen and consequential state is addressable | Back and escape are then the browser's, natively, rather than reimplemented — which is the accessible behaviour by default |
 
 ### Touch targets
@@ -1392,10 +1394,10 @@ small window on a desktop still has a mouse, so viewport width is the wrong sign
 ### Reduced motion
 
 **Practised.** `@media (prefers-reduced-motion: reduce)` sets every transition and
-animation to none. It covers the skeleton pulse, which is the product's only
-ambient animation — there is deliberately almost no motion here: opacity on
-hover-revealed metadata, width on a progress bar, and nothing else. No screen
-transitions and no entrance animation on a grid of paintings.
+animation to none. There is deliberately almost no motion here, and nothing moves
+by itself while a page waits: what may move is listed in `design-direction.md`
+§ Motion & Transitions. No screen transitions and no entrance animation on a wall
+of paintings.
 
 ### Two platform conventions are deliberately refused
 

@@ -399,19 +399,20 @@ classes the client never had.*
   thing: a theme on the Themes index, a work under review. Paper, not UI: 1px
   border, `--shadow-1`, 4px radius, elevation barely there on purpose. A work's
   tile and an artist's poster are the thing itself and are not cards (Tiles).
-- **Tiles** — two densities (Posters, Overview; a Table view beside them) per `information-architecture.md`
-  § Information Hierarchy. **Uniform row height in both**, which is a layout
+- **Tiles** — an artist's poster on the Artists index, a work in a topic's list and an
+  Ask reply's card. *(Works had two densities of them, Posters and Overview, until
+  2026-12-24; it is now seen in the five ways of `information-architecture.md`: Hung,
+  True scale, By year, By colour and List. Its pictures are the hang's, above.)*
+  **Uniform row height**, which is a layout
   decision made for a behavioural reason: a grid of art that reflows as images
   arrive is the opposite of the identity, and the built client has already shipped
-  that bug. *(Wall label, 2026-10-08.)* A work's tile and an artist's poster are
-  not cards: the picture sits on a `--surface-2` mat with `--shadow-art` under
+  that bug. *(Wall label, 2026-10-08.)* A tile is not a card: the picture sits on a `--surface-2` mat with `--shadow-art` under
   it, and the label sits beneath on the page's ground. The label is at least
   the height of its longest shape: its clamped lines (two of title, one of
   artist, two of date and medium) and one badge row. That minimum is what makes
-  rows uniform; only a tile whose badges wrap is taller. Sizing rows to the tallest tile instead (`grid-auto-rows: 1fr`)
-  was tried and broke scroll restoration, because the page's length changed as
-  later pages arrived.
-- **Skeletons** occupy the final geometry rather than approximating it.
+  rows uniform; only a tile whose badges wrap is taller.
+- **What stands in for a page while it waits** occupies the final geometry rather than
+  approximating it, and does not move: no pulse and no shimmer.
 
 ## Motion & Transitions
 
@@ -423,8 +424,8 @@ fade while a mouse rests. Beyond those, opacity on hover-revealed metadata (120m
 a progress bar. No screen transitions, no scroll-triggered reveals, no entrance animation on a
 wall of paintings, and a hang never slides into place.
 
-`prefers-reduced-motion: reduce` collapses every duration to ~0, and the viewer's controls then stay. Note that this
-covers the skeleton pulse, which is the only ambient animation in the product.
+`prefers-reduced-motion: reduce` collapses every duration to ~0, and the viewer's controls then stay. No animation in
+the product runs by itself for as long as a page is open.
 
 **The one motion rule that is about correctness rather than taste: a poll must
 never move focus.** The built surface shipped a two-second poll that stole focus on

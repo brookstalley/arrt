@@ -345,7 +345,6 @@ a {
   border-radius: var(--radius-md);
 }
 
-.collection-main ul.grid:focus,
 .collection-main table:focus,
 .collection-main:focus {
   outline: none;
@@ -415,14 +414,9 @@ h1 {
   margin: 0 0 var(--space-4);
 }
 
-/* -- the work grid --------------------------------------------------------- */
+/* -- a grid of cards --------------------------------------------------------- */
 
-/* The skeleton lays out with the grid rather than beside it — "skeletons occupy
-   the final geometry" is only true if one selector decides that geometry. It
-   answers a name of its own so a reader, and a test, can tell a placeholder from
-   a painted grid. */
-.grid,
-.grid-skeleton {
+.grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
   gap: var(--space-5);
@@ -552,17 +546,15 @@ h1 {
 }
 
 /* -- a tile: the work on its mat, and its label beneath -------------------
-   A work's tile (Works, an artist's works, a topic's), an artist's poster
-   and an Ask reply's card are the thing itself, so they are not boxed: no border, no paper, no shadow
+   A work's tile in a topic's list, an artist's poster and an Ask reply's card
+   are the thing itself, so they are not boxed: no border, no paper, no shadow
    around the tile. The picture sits on a `--surface-2` mat with room round it,
    and the label sits on the page's ground underneath, as a wall label sits
    under a hung work. A theme's card and a work under review keep their card,
    because each is a block of facts and acts about a thing, not the thing.
    Matched by the data attribute each tile already carries, so no screen's
-   markup had to change to opt in. The Works skeleton's placeholder carries
-   `.tile-skeleton` instead, so it occupies the tile's final geometry rather
-   than a card's. */
-.card:is([data-artwork], [data-artist], [data-ask-card], .tile-skeleton) {
+   markup had to change to opt in. */
+.card:is([data-artwork], [data-artist], [data-ask-card]) {
   background: none;
   border: none;
   border-radius: 0;
@@ -570,12 +562,12 @@ h1 {
   overflow: visible;
 }
 
-.card:is([data-artwork], [data-artist], [data-ask-card], .tile-skeleton) .card-image,
-.card:is([data-artwork], [data-artist], [data-ask-card], .tile-skeleton) .card-image:has(img) {
+.card:is([data-artwork], [data-artist], [data-ask-card]) .card-image,
+.card:is([data-artwork], [data-artist], [data-ask-card]) .card-image:has(img) {
   background: var(--surface-2);
 }
 
-.card:is([data-artwork], [data-artist], [data-ask-card], .tile-skeleton) .card-image img {
+.card:is([data-artwork], [data-artist], [data-ask-card]) .card-image img {
   inset: var(--space-4);
   width: calc(100% - 2 * var(--space-4));
   height: calc(100% - 2 * var(--space-4));
@@ -590,10 +582,8 @@ h1 {
    shows only when its value is unusual. The words are clamped to that, so a
    tile's height does not depend on its words, and rows are uniform without
    any row's height depending on another's (§ Component Patterns, Tiles). Only
-   a tile whose badges wrap to a second row is taller. Sizing rows to the tallest tile instead made the page's length
-   change as later pages arrived, and the scroll restored on the way back to
-   Works landed short. */
-.card:is([data-artwork], [data-artist], .tile-skeleton) .card-body {
+   a tile whose badges wrap to a second row is taller. */
+.card:is([data-artwork], [data-artist]) .card-body {
   --tile-line: 1.45;
   padding: var(--space-3) 0 0;
   gap: 2px;
@@ -613,11 +603,11 @@ h1 {
   );
 }
 
-.card:is([data-artwork], [data-artist], .tile-skeleton) :is(.card-artist, .card-meta) {
+.card:is([data-artwork], [data-artist]) :is(.card-artist, .card-meta) {
   line-height: var(--tile-line);
 }
 
-.card:is([data-artwork], [data-artist], .tile-skeleton) .card-footer {
+.card:is([data-artwork], [data-artist]) .card-footer {
   min-height: 1.75rem;
   /* Under the label's last line, not at the floor of the block reserved for
      the longest label: pinned there, a badge sat against the next row's
@@ -628,7 +618,7 @@ h1 {
 /* Clamped, so one long title cannot make its row taller than the rest: two
    lines of title, one of artist, two of date and medium. The full text is the
    link's accessible name and is on the work's own page. */
-.card:is([data-artwork], [data-artist], .tile-skeleton) .card-title {
+.card:is([data-artwork], [data-artist]) .card-title {
   /* A panel's headings take a margin and a weight that a tile's title, which
      is one, must not: the tile is laid out the same on every page. */
   margin: 0;
@@ -641,14 +631,14 @@ h1 {
   overflow: hidden;
 }
 
-.card:is([data-artwork], [data-artist], .tile-skeleton) .card-artist {
+.card:is([data-artwork], [data-artist]) .card-artist {
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.card:is([data-artwork], [data-artist], .tile-skeleton) .card-meta {
+.card:is([data-artwork], [data-artist]) .card-meta {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -657,8 +647,7 @@ h1 {
 
 /* The row gap is small because each label already reserves its longest
    shape (above), and the space it leaves usually separates the rows. */
-.grid:has(> .card:is([data-artwork], [data-artist])),
-.grid-skeleton:has(> .card.tile-skeleton) {
+.grid:has(> .card:is([data-artwork], [data-artist])) {
   gap: var(--space-3) var(--space-5);
 }
 
@@ -925,38 +914,6 @@ p.breadcrumb {
      ticked, and a toolbar that grew and shrank would move the grid under the
      pointer doing the ticking. */
   min-width: 9rem;
-}
-
-/* The loading state's job is to not move: the placeholders are the real tiles
-   with nothing in them. The pulse is the only ambient animation in the product,
-   and the `prefers-reduced-motion` rule at the end of this file collapses it
-   with everything else. */
-
-.skeleton .card-image {
-  background: var(--surface-2);
-  animation: skeleton-pulse 1.4s ease-in-out infinite;
-}
-
-.skeleton.tile .card-image {
-  aspect-ratio: 1 / 1;
-}
-
-.skeleton-line {
-  height: var(--text-md);
-  margin: 0;
-  background: var(--surface-2);
-  border-radius: var(--radius-sm);
-}
-
-@keyframes skeleton-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.55;
-  }
 }
 
 /* A page with nothing in it (`core/render.js`, `emptyState`): the lead in the
