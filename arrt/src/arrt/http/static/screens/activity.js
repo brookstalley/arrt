@@ -84,8 +84,7 @@ function truncation(runs, which) {
  * all, and the works still in line, in the order the queue will try them. The
  * server groups and pages both, so the page never holds more than a page of
  * either. The pause comes first when there is one, since it holds every work
- * in line. Not counted on Activity's link: that count is New arrivals', the one
- * queue that needs the curator, and a fetch needs only time. */
+ * in line. Not counted on Activity's link: a fetch needs only time. */
 function acquisitionPanel(listing, causes, opened, generation) {
   const owed = listing.total + listing.failing;
   return el("div", { class: "panel acquisitions" }, [

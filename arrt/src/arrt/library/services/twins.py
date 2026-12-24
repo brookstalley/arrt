@@ -14,7 +14,7 @@ sharing a title ("Untitled") read as one, so a held *Untitled* folds every
 registry *Untitled* by the same artist until it carries its ID.
 
 **A work waits for review** when a run found an image for it and it has no
-verdict yet, the works *New arrivals* counts. A registry work matches one by the
+verdict yet, the works *New arrivals* shows. A registry work matches one by the
 item the work was chosen by, or, for a work proposed by name, by the same title
 and artist key. Such a work is not offered for a Get: a run has already found
 it, and a second would pay for it twice.

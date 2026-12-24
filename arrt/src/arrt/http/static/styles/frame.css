@@ -128,12 +128,6 @@ body[data-frame="manage"] .masthead {
   text-underline-offset: 0.35em;
 }
 
-/* How many are waiting: a figure in the line's own muted ink and no badge, since
-   they are something to look at and can wait for ever. */
-.arrivals-count {
-  font-variant-numeric: tabular-nums;
-}
-
 .manage-link {
   flex: none;
   padding: var(--space-2) 0;

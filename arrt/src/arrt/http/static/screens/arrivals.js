@@ -20,7 +20,7 @@
 import { attempt } from "../core/acting.js";
 import { decide, doubtsOf, joinsWords, keptLately, readAgain, readArrivals, takeBack, whyHere } from "../core/arriving.js";
 import { facts, pixelSize, REASON_SENTENCES } from "../core/badges.js";
-import { paintAwaiting, paintWanted } from "../core/awaiting.js";
+import { paintWanted } from "../core/awaiting.js";
 import { api } from "../core/api.js";
 import { compare } from "../core/comparing.js";
 import { confirmAct } from "../core/confirm.js";
@@ -519,7 +519,6 @@ function drawOne(generation, reading, first) {
     if (!sure) return;
     await attempt(trigger, `turn down this scan of ${titleOf(arrival)}`, () => api(`/api/candidate-images/${encodeURIComponent(turned.image_id)}/reject`, { method: "POST", body: "{}" }), {
       then: async () => {
-        paintAwaiting();
         paintWanted();
         arrival.showing = null;
         const waits = await readAgain(arrival);
