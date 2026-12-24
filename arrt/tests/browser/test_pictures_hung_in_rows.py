@@ -167,6 +167,56 @@ def test_more_works_are_hung_after_the_ones_already_there(ui):
     assert abs(after[len(before) - 1]["right"]) <= 1.5, "the row that was waiting was not filled"
 
 
+def test_works_taken_down_close_the_rows_up_from_the_first_of_them(ui):
+    """The rows before it do not move, every row is full again, and a wall that numbers its works counts on."""
+    ui.page.set_viewport_size({"width": 1440, "height": 900})
+    serve_pictures(ui, WORKS)
+    on_a_page(
+        ui,
+        """
+        const { hang, hangLess } = await import("/static/core/hang.js");
+        const node = hang(given, { numbered: true });
+        window.less = () => hangLess(node, ["w9", "w12", "w20", "not here"]);
+        return [node];
+        """,
+        WORKS,
+    )
+    ui.page.wait_for_function("() => document.querySelector('.hang li').style.width")
+    before = ui.page.evaluate(ROWS)
+    ui.page.evaluate("() => window.less()")
+
+    left = [work["artwork_id"] for work in WORKS if work["artwork_id"] not in ("w9", "w12", "w20")]
+    expect(ui.page.locator(".hang li")).to_have_count(len(left))
+    assert ui.page.locator(".hang li").evaluate_all("(items) => items.map((item) => item.dataset.artwork)") == left
+    expect(ui.page.locator(".hang-place")).to_have_text([str(at + 1) for at in range(len(left))], use_inner_text=True)
+    after = ui.page.evaluate(ROWS)
+    whole = 0
+    while sum(row["many"] for row in before[: whole + 1]) <= 9:
+        whole += 1
+    assert whole, "the first row lost one, so nothing shows that the rows before it stay"
+    assert after[:whole] == before[:whole]
+    assert all(abs(row["right"]) <= 1.5 for row in after[:-1]), f"a row was left with a gap: {after}"
+
+
+def test_a_wall_put_up_can_be_hung_at_once(ui):
+    """It has its height before anything is told it is on the page, for a scroll to go back to."""
+    serve_pictures(ui, WORKS)
+    on_a_page(ui, "return [document.createElement('p')];", WORKS)
+    asked, now = ui.page.evaluate(
+        """async (given) => {
+          const { hang, hangNow } = await import("/static/core/hang.js");
+          const node = hang(given);
+          document.querySelector("#view").replaceChildren(node);
+          const asked = document.querySelectorAll(".hang li[style*='width']").length;
+          hangNow(node);
+          return [asked, document.querySelectorAll(".hang li[style*='width']").length];
+        }""",
+        WORKS,
+    )
+    assert asked == 0, "it was hung already, so nothing is proved"
+    assert now == len(WORKS)
+
+
 def test_a_caption_says_what_it_is_why_it_is_here_and_what_can_be_done(ui):
     """The act is beside the link and not in it: a button inside a link is neither."""
     serve_pictures(ui, WORKS)
