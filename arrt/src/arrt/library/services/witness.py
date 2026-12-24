@@ -1,8 +1,7 @@
 """Whether the scans a search finds show the picture the work's page showed.
 
-A Get, a look and the pass over works already kept all ask here, so none of them can
-judge a scan apart from the others. What is compared, and how, is `likeness.py`; this
-finds the two pictures.
+A Get and a look both ask here, so neither can judge a scan apart from the other. What
+is compared, and how, is `likeness.py`; this finds the two pictures.
 
 **The picture the page showed is the one Wikidata names for the work**, read as the
 small copy a page's wall is coloured from, so it is fetched once for both

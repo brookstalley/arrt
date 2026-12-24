@@ -14,25 +14,19 @@ service-level test would pass with the binding dropping `keep` on the floor.
 import contextlib
 import json
 import threading
-import time
 from dataclasses import replace
 
 import httpx
 import pytest
-from fakes import FakeFinder, FakePictures, FakeRegistry, a_detail, a_painting, a_roster, an_image, as_jpeg, take_the_picture_away
+from fakes import FakeFinder, FakePictures, FakeRegistry, a_detail, a_painting, a_roster, an_image, as_jpeg
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from arrt.library.forms import WorkForm
 from arrt.library.registry import CommonsFile, ItemId, RegistryCreator, RegistryText, RegistryUnavailable, RegistryWork
-from arrt.library.registry.pictures import SMALL_WIDTH, small_copy_address
-from arrt.library.services.kept_scans import KEPT_SCANS_TASK, KEPT_SCANS_THREAD_NAME, LookedOver, start_kept_scans
-from arrt.library.services.witness import PictureWitness
 from arrt.persistence.discovery_records import InitiatedBy, NotKept, RunKind, RunStatus, Verdict
 from arrt.persistence.records import EventKind
 from arrt.services.container import Services
-from arrt.services.errors import ServiceError
-from arrt.services.tasks import TaskBoard
 
 DALI = RegistryCreator(qid=ItemId("Q5577"), name=RegistryText("Salvador Dalí"))
 ELEPHANTS = ItemId("Q1003")
@@ -401,231 +395,6 @@ class TestAWorkWaitingFromBeforeScansWereCompared:
 
         assert press(http, ELEPHANTS)["skipped"] == [{"qid": ELEPHANTS, "reason": "in_review"}]
         assert works_of(http, waiting)[ELEPHANTS]["not_kept_because"] == "another_picture"
-
-
-class TestAWorkKeptBeforeScansWereCompared:
-    """Looked over once in the background, and asked about where its scan seems another picture (`kept_scans.py`)."""
-
-    DETAIL, WHOLE = "https://museum.test/detail", "https://museum.test/whole"
-
-    @pytest.fixture(autouse=True)
-    def no_pause(self, services):
-        services.kept_scans._pause = 0
-
-    @pytest.fixture
-    def kept(self, http, services, museum, commons, monkeypatch):
-        """Keep *The Elephants* as an older release did, from the first of these scans, and forget what was compared."""
-
-        def _kept(*pictures: tuple[str, bytes]) -> str:
-            scans = [
-                replace(an_image("The Elephants", width=9000 - 1000 * n, height=7000, url=url), preview_url=f"{url}/small")
-                for n, (url, _) in enumerate(pictures)
-            ]
-            museum.holdings["The Elephants"] = tuple(scans)
-            museum.previews = {f"{url}/small": picture for url, picture in pictures}
-            with monkeypatch.context() as before:
-                before.setattr(PictureWitness, "shows", lambda *_args, **_kwargs: True)
-                work = works_of(http, press(http, ELEPHANTS)["run"])[ELEPHANTS]
-            for image in services.discovery.list_candidate_images(work["work_id"]):
-                services.kept_scans._store.update_candidate_image(replace(image, shows_picture=None))
-            commons.asked.clear()
-            return work["artwork_id"]
-
-        return _kept
-
-    def look_over(self, services) -> LookedOver:
-        return services.kept_scans.look_over(threading.Event())
-
-    def asked(self, http) -> list[dict]:
-        return http.get("/api/today").raise_for_status().json()["scans_to_check"]
-
-    def scans(self, http, artwork_id: str) -> dict[str, dict]:
-        question = http.get(f"/api/works/{artwork_id}").raise_for_status().json()["scan_question"]
-        listing = http.get(f"/api/candidates/{question['work_id']}/images").raise_for_status().json()
-        return {scan["url"]: scan for scan in listing["instances"]}
-
-    def answer(self, http, artwork_id: str, scan: dict) -> dict:
-        return http.post(f"/api/works/{artwork_id}/scan", json={"image_id": scan["image_id"]}).raise_for_status().json()
-
-    def test_a_detail_is_asked_about_beside_the_other_scans(self, http, services, kept):
-        artwork_id = kept((self.DETAIL, A_DETAIL), (self.WHOLE, THE_WHOLE))
-        assert self.asked(http) == []
-
-        assert self.look_over(services) == LookedOver(compared=1, asked=1)
-
-        assert self.asked(http) == [{"artwork_id": artwork_id, "title": "The Elephants"}]
-        scans = self.scans(http, artwork_id)
-        assert {url: (scan["is_selected"], scan["shows_picture"]) for url, scan in scans.items()} == {
-            self.DETAIL: (True, False),
-            self.WHOLE: (False, True),
-        }
-        (primary,) = [source.url for source in services.catalogue.list_sources(artwork_id) if source.is_primary]
-        assert primary == self.DETAIL, "asking changes nothing"
-
-    def test_the_whole_picture_is_not_asked_about(self, http, services, kept):
-        artwork_id = kept((self.WHOLE, THE_WHOLE))
-
-        assert self.look_over(services) == LookedOver(compared=1)
-
-        assert self.asked(http) == []
-        assert http.get(f"/api/works/{artwork_id}").json()["scan_question"] is None
-
-    def test_a_second_pass_asks_commons_nothing_and_the_person_nothing_new(self, http, services, commons, kept):
-        kept((self.DETAIL, A_DETAIL))
-        self.look_over(services)
-        commons.asked.clear()
-
-        assert self.look_over(services) == LookedOver()
-        assert commons.asked == []
-        assert len(self.asked(http)) == 1
-
-    def test_one_that_could_not_be_compared_is_tried_again_and_not_asked_about(self, http, services, commons, kept):
-        kept((self.DETAIL, A_DETAIL))
-        # Kept before there was anything to compare with, so its picture was never fetched.
-        services.runner._witness._read.clear()
-        fetched = services.pictures.find_for("commons", small_copy_address(the_file(ELEPHANTS)), max_edge=SMALL_WIDTH)
-        take_the_picture_away(services.pictures.art_root, services.pictures.relative(fetched))
-        commons.copies[the_file(ELEPHANTS)] = RegistryUnavailable("down")
-
-        assert self.look_over(services) == LookedOver(waiting=1)
-        assert self.asked(http) == []
-        commons.copies[the_file(ELEPHANTS)] = THE_WHOLE
-        services.runner._witness._refused.clear()
-        assert self.look_over(services) == LookedOver(compared=1, asked=1)
-
-    def test_saying_it_is_the_right_one_ends_it(self, http, services, kept):
-        artwork_id = kept((self.DETAIL, A_DETAIL), (self.WHOLE, THE_WHOLE))
-        self.look_over(services)
-
-        after = self.answer(http, artwork_id, self.scans(http, artwork_id)[self.DETAIL])
-
-        assert after["scan_question"] is None
-        assert self.asked(http) == []
-        assert self.look_over(services) == LookedOver(), "nor is it asked again"
-        assert services.kept_scans._store.list_kept_works_with_a_doubtful_scan() == ()
-
-    def test_another_scan_is_fetched_in_its_place_and_the_question_is_over(self, http, services, kept, monkeypatch):
-        asked_for = []
-        artwork_id = kept((self.DETAIL, A_DETAIL), (self.WHOLE, THE_WHOLE))
-        self.look_over(services)
-        monkeypatch.setattr(
-            services.acquisition_queue, "retry", lambda artwork_id, *, source_id: asked_for.append((artwork_id, source_id))
-        )
-
-        after = self.answer(http, artwork_id, self.scans(http, artwork_id)[self.WHOLE])
-
-        (whole,) = [source.id for source in services.catalogue.list_sources(artwork_id) if source.url == self.WHOLE]
-        assert asked_for == [(artwork_id, whole)]
-        assert after["scan_question"] is None
-
-    def test_an_answer_that_cannot_be_acted_on_leaves_the_question(self, http, services, kept, monkeypatch):
-        artwork_id = kept((self.DETAIL, A_DETAIL), (self.WHOLE, THE_WHOLE))
-        self.look_over(services)
-
-        def being_fetched(*_args, **_kwargs):
-            raise ServiceError("It is being fetched now.")
-
-        monkeypatch.setattr(services.acquisition_queue, "retry", being_fetched)
-        whole = self.scans(http, artwork_id)[self.WHOLE]
-
-        assert http.post(f"/api/works/{artwork_id}/scan", json={"image_id": whole["image_id"]}).status_code == 400
-        assert len(self.asked(http)) == 1
-
-    def test_a_scan_of_another_work_and_a_work_nobody_asks_about_are_refused(self, http, services, kept):
-        artwork_id = kept((self.DETAIL, A_DETAIL))
-        early = http.post(f"/api/works/{artwork_id}/scan", json={"image_id": "x"})
-        self.look_over(services)
-        press(http, SWANS)
-        strange = http.post(f"/api/works/{artwork_id}/scan", json={"image_id": "x"})
-
-        assert (early.status_code, strange.status_code) == (400, 404)
-        assert len(self.asked(http)) == 1
-
-    def test_a_work_a_person_accepted_after_seeing_it_is_never_asked_about(self, http, services, commons, museum):
-        """It waited because nothing could be compared, and they chose the scan by eye."""
-        museum.previews = {str(an_image("The Elephants").preview_url): A_DETAIL}
-        commons.copies[the_file(ELEPHANTS)] = RegistryUnavailable("down")
-        work = works_of(http, press(http, ELEPHANTS)["run"])[ELEPHANTS]
-        assert work["not_kept_because"] == "not_compared"
-        http.post(f"/api/candidates/{work['work_id']}/verdict", json={"verdict": "accepted"}).raise_for_status()
-        commons.copies[the_file(ELEPHANTS)] = THE_WHOLE
-        services.runner._witness._refused.clear()
-
-        assert self.look_over(services) == LookedOver()
-        assert self.asked(http) == []
-
-    def test_a_pass_cut_short_before_it_asked_is_finished_by_the_next(self, http, services, commons, kept):
-        """What a scan shows is written before the question is, so the next pass asks from the record."""
-        artwork_id = kept((self.DETAIL, A_DETAIL))
-        store = services.kept_scans._store
-        (work,) = store.list_kept_works_with_a_doubtful_scan()
-        (image,) = store.list_candidate_images(work.id)
-        store.update_candidate_image(replace(image, shows_picture=False))
-
-        assert self.look_over(services) == LookedOver(compared=0, asked=1)
-        assert [question["artwork_id"] for question in self.asked(http)] == [artwork_id]
-        assert commons.asked == []
-
-    def test_a_work_nobody_pressed_keep_on_is_never_looked_over(self, services, kept):
-        """It was accepted in New arrivals by a person who saw its scan, before that was written down."""
-        kept((self.DETAIL, A_DETAIL))
-        store = services.kept_scans._store
-        (work,) = store.list_kept_works_with_a_doubtful_scan()
-        store.update_candidate_work(replace(work, keep=False))
-
-        assert self.look_over(services) == LookedOver()
-
-    def test_a_scan_that_was_turned_down_cannot_be_chosen(self, http, services, kept):
-        artwork_id = kept((self.DETAIL, A_DETAIL), (self.WHOLE, THE_WHOLE))
-        self.look_over(services)
-        whole = self.scans(http, artwork_id)[self.WHOLE]
-        store = services.kept_scans._store
-        (image,) = [one for one in store.list_candidate_images(whole["work_id"]) if one.id == whole["image_id"]]
-        store.update_candidate_image(replace(image, rejected_at=services.now()))
-
-        assert http.post(f"/api/works/{artwork_id}/scan", json={"image_id": whole["image_id"]}).status_code == 404
-        assert len(self.asked(http)) == 1
-
-    def test_an_archived_work_is_not_asked_about(self, http, services, kept):
-        artwork_id = kept((self.DETAIL, A_DETAIL))
-        self.look_over(services)
-
-        services.catalogue.archive_artwork(artwork_id)
-
-        assert self.asked(http) == []
-
-    def test_a_work_whose_picture_now_comes_from_elsewhere_is_not_asked_about(self, http, services, kept):
-        artwork_id = kept((self.DETAIL, A_DETAIL), (self.WHOLE, THE_WHOLE))
-        self.look_over(services)
-        (whole,) = [source.id for source in services.catalogue.list_sources(artwork_id) if source.url == self.WHOLE]
-
-        services.catalogue.set_primary_source(whole)
-
-        assert self.asked(http) == []
-
-    def test_a_shutdown_stops_the_pass_between_works(self, services, kept):
-        kept((self.DETAIL, A_DETAIL))
-        stopping = threading.Event()
-        stopping.set()
-
-        assert services.kept_scans.look_over(stopping) == LookedOver()
-
-    def test_the_job_runs_reports_to_the_board_and_stops(self, services, kept):
-        kept((self.DETAIL, A_DETAIL))
-        board = TaskBoard()
-
-        halt = start_kept_scans(services.kept_scans, board=board)
-        try:
-            deadline = time.monotonic() + 10
-            while not services.kept_scans.questions():
-                assert time.monotonic() < deadline, "the pass never ran"
-                time.sleep(0.01)
-        finally:
-            halt()
-
-        (reading,) = [reading for reading in board.readings() if reading.task == KEPT_SCANS_TASK]
-        assert (reading.title, reading.schedule) == ("Scans already kept", "Every day")
-        assert KEPT_SCANS_THREAD_NAME not in {thread.name for thread in threading.enumerate()}
 
 
 class TestPressedAgain:

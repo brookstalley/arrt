@@ -883,14 +883,6 @@ class TextCreditOut(BaseModel):
     licence: str
 
 
-class ScanQuestionOut(BaseModel):
-    """That a held work's scan is in question."""
-
-    #: The candidate work whose scans to choose among: `GET /api/candidates/{id}/images`,
-    #: where the one it hangs from is `is_selected`.
-    work_id: str
-
-
 class WorkDetailOut(BaseModel):
     """One work in full."""
 
@@ -919,9 +911,6 @@ class WorkDetailOut(BaseModel):
     #: Whose words `work.description` is, for the page to credit beside it; null
     #: when there is no description, or one a person or an older release wrote.
     description_credit: TextCreditOut | None = None
-    #: Set while the scan it hangs from seems to show only part of the picture, or
-    #: another one, and nobody has said; answered with `POST /api/works/{id}/scan`.
-    scan_question: ScanQuestionOut | None = None
 
 
 class ThemeOut(BaseModel):
@@ -2780,16 +2769,6 @@ class SetIdentity(BaseModel):
     qid: str | None
 
 
-class ChooseScan(BaseModel):
-    """The person's answer about a scan in question.
-
-    The one the work hangs from says it is the right one. Any other is fetched in its
-    place, and the picture stays as it is until that has come.
-    """
-
-    image_id: str
-
-
 class AddWork(BaseModel):
     """A work to place in a theme, at a chosen index or at the end of the order."""
 
@@ -3347,13 +3326,6 @@ class TodayAnniversaryOut(BaseModel):
     works: list[WorkOut]
 
 
-class ScanToCheckOut(BaseModel):
-    """A held work whose scan a person is asked about."""
-
-    artwork_id: str
-    title: str
-
-
 class TodayOut(BaseModel):
     """The first page, the same all day. Each part is null or empty where there is nothing true to put in it."""
 
@@ -3367,10 +3339,6 @@ class TodayOut(BaseModel):
     anniversary: TodayAnniversaryOut | None
     #: The works in New arrivals.
     waiting: int
-    #: Held works whose scan may show only part of the picture, or another one, by
-    #: title: found by looking over what a Keep took before scans were compared. The
-    #: work's own page has its other scans (`WorkDetailOut.scan_question`).
-    scans_to_check: list[ScanToCheckOut] = []
 
 
 class OfferedWorkOut(BaseModel):

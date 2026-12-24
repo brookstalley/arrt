@@ -92,8 +92,7 @@ class Logged(Exception):
 class Job:
     """One background job: what a pass does, how it waits, and the words of its lines."""
 
-    #: The board's key for it, fixed: `backup`, `scheduler`, `topic_sweep`, `fact_sweep`, `kept_scans`, `todays_finds`,
-    #: `acquisition_queue`.
+    #: The board's key for it, fixed: `backup`, `scheduler`, `topic_sweep`, `fact_sweep`, `todays_finds`, `acquisition_queue`.
     task: str
     #: What System › Tasks calls it.
     title: str

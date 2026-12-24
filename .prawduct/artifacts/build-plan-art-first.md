@@ -259,8 +259,9 @@ all a Keep asked.
 - **Where none matches, the work waits in New arrivals**, saying that the copies found may show only part of it.
 - **A person choosing among scans sees the whole pictures first**, and is told which look like a detail or something
   else; nothing is hidden from them and nothing they choose is refused.
-- Works kept before this are looked over once, and any that would fail are put in front of the person, never changed for
-  them.
+- A once-over of works kept before this, asking on Today and on the work's page about any that would fail, was built and
+  taken out again before release: `keep` is new in this release, so no library holds a work it could have asked about.
+  Works waiting in New arrivals from before are compared when Keep is pressed on them.
 - `[DECISION: the picture pressed is the file Wikidata names for the work, and is compared from two small copies, by
   whether one can be laid over the other and whether the paint is the same | set on 509 labelled pairs, wikidata-findings.md
   § A scan that is not the picture; a model would cost money at every Keep and answer differently twice]`
@@ -270,8 +271,6 @@ all a Keep asked.
   one, the canvases are two]`
 - `[DECISION: a sculpture from another side is not compared, rather than something else | the angle is honest, and nothing
   here can tell it from a different cast]`
-- `[DECISION: the question about a work kept before is one line at the foot of Today and a part of the work's own page |
-  it is about a picture they already have, so New arrivals would be the wrong name for it]`
 
 ### Chunk 13: integration
 

@@ -283,15 +283,6 @@ class NotKept(StrEnum):
     NOT_COMPARED = "not_compared"
 
 
-class ScanQuestion(StrEnum):
-    """Whether a person has been asked if a kept work's scan is the right picture."""
-
-    #: The scan seems to show something else, and nobody has said since.
-    ASKED = "asked"
-    #: Somebody chose the scan with their own eyes, so it is not asked about, or not again.
-    ANSWERED = "answered"
-
-
 class Verdict(StrEnum):
     """What the curator decided about a proposed work.
 
@@ -509,9 +500,6 @@ class CandidateWork:
     #: Why the last search left a work asked to be kept for review; `None` until
     #: one has, on a work never asked to be kept, and once it is accepted.
     not_kept_because: NotKept | None = None
-    #: Whether the scan a Keep took is in question (`kept_scans.py`); `None` where nothing
-    #: has asked and nobody has looked.
-    scan_question: ScanQuestion | None = None
 
     @property
     def confirmation(self) -> Confirmation:
