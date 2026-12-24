@@ -103,6 +103,7 @@ export function look(works, index = null, { title = null, trigger = document.act
   const further = button("−", "Further away", () => step(1 / STEP));
   const whole = button("Whole", "Whole picture", () => rest());
   const labelled = button("Label", "Label", () => setLabelled(words.hidden));
+  labelled.classList.add("looking-into");
   const alone = button("Slideshow", "Slideshow", () => setAlone(!running()));
   const wide = button("Full screen", "Full screen", () => fullScreen());
   const back = button("←", "Previous", () => turn(-1));
@@ -114,7 +115,7 @@ export function look(works, index = null, { title = null, trigger = document.act
     words,
     el("div", { class: "looking-acts" }, [
       several ? el("div", { class: "looking-group" }, [back, count, forward]) : null,
-      el("div", { class: "looking-group" }, [further, whole, closer]),
+      el("div", { class: "looking-group looking-into" }, [further, whole, closer]),
       el("div", { class: "looking-group" }, [labelled, several ? alone : null, document.fullscreenEnabled ? wide : null]),
       close,
     ]),
@@ -218,23 +219,23 @@ export function look(works, index = null, { title = null, trigger = document.act
       able([back], at > first);
       able([forward], at < last);
     }
-    // A press on a card's own control is about to take that control away, and with it
-    // the focus, and every key.
-    const leaving = stage.contains(document.activeElement);
+    const card = at < 0 ? opening : at === works.length ? closing : null;
+    // What has the focus may be about to go, and with it every key: a card's own
+    // control, or one for a picture as a card comes.
+    const held = document.activeElement;
+    const leaving = stage.contains(held) || Boolean(card && held.closest(".looking-into"));
     if (full) full.src = "";
     full = null;
     size = null;
     place.zoom = 1;
-    const card = at < 0 ? opening : at === works.length ? closing : null;
     dialog.toggleAttribute("data-card", Boolean(card));
-    able([labelled], !card);
     if (card) showCard(card);
     else showWork(works[at]);
     if (leaving) forward.focus();
   }
 
-  /* A card in the picture's place. Nothing to go into, and no number: it is not one
-   * of the works. */
+  /* A card in the picture's place. It is not one of the works, so it has no number, no
+   * label and nothing to go into, and the controls for those are put away. */
   function showCard(card) {
     setRoom(dialog, card.mat);
     count.textContent = "";
@@ -244,7 +245,6 @@ export function look(works, index = null, { title = null, trigger = document.act
     copies = null;
     dialog.removeAttribute("data-close");
     fill(stage, el("div", { class: "looking-card" }, [card.draw({ next: () => turn(1), close: () => dialog.close() })]));
-    able([closer, further, whole], false);
     able([alone], card !== closing);
     if (card === closing) setAlone(false);
     else ahead(0);
@@ -480,7 +480,7 @@ export function look(works, index = null, { title = null, trigger = document.act
     "=": () => step(STEP),
     "-": () => step(1 / STEP),
     0: rest,
-    l: () => setLabelled(words.hidden),
+    l: () => dialog.hasAttribute("data-card") || setLabelled(words.hidden),
     f: fullScreen,
   };
   dialog.addEventListener(

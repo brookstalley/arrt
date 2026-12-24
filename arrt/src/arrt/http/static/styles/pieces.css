@@ -448,6 +448,11 @@ dialog.looking {
   touch-action: pan-y;
 }
 
+/* Their places are kept, so the arrows stay under the finger that is pressing them. */
+.looking[data-card] .looking-into {
+  visibility: hidden;
+}
+
 .looking-card {
   box-sizing: border-box;
   display: grid;

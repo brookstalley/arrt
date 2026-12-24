@@ -390,7 +390,11 @@ def test_a_run_with_cards_opens_on_one_and_ends_on_the_other(ui):
     expect(ui.page.locator(CARD)).to_contain_text("The way in", use_inner_text=True)
     expect(viewer).to_have_css("background-color", "rgb(122, 47, 42)")
     expect(count).to_have_text("", use_inner_text=True)
+    # Nothing on a card to go into, and no label to put away.
+    for name in ("Label", "Closer", "Further away", "Whole picture"):
+        expect(viewer.get_by_role("button", name=name, include_hidden=True)).to_be_hidden()
     expect(previous).to_have_attribute("aria-disabled", "true")
+    ui.page.keyboard.press("l")
     ui.page.keyboard.press("ArrowLeft")
     expect(ui.page.locator(CARD)).to_contain_text("The way in", use_inner_text=True)
 
@@ -398,6 +402,8 @@ def test_a_run_with_cards_opens_on_one_and_ends_on_the_other(ui):
     named(ui, "Nighthawks")
     expect(count).to_have_text("1 of 3", use_inner_text=True)
     expect(ui.page.locator(CARD)).to_have_count(0)
+    expect(viewer.get_by_role("button", name="Label")).to_have_attribute("aria-pressed", "true")
+    expect(viewer.get_by_role("button", name="Closer")).to_be_visible()
     expect(previous).to_have_attribute("aria-disabled", "false")
     ui.page.keyboard.press("ArrowRight")
     ui.page.keyboard.press("ArrowRight")
@@ -425,7 +431,10 @@ def test_a_card_s_own_controls_are_pressed_and_the_keyboard_is_not_lost_with_the
 
     ui.page.keyboard.press("ArrowRight")
     named(ui, "Scroll")
+    # From a control the card puts away, whose going would take the keys with it.
+    ui.page.locator(VIEWER).get_by_role("button", name="Label").focus()
     ui.page.keyboard.press("ArrowRight")
+    expect(ui.page.locator(VIEWER).get_by_role("button", name="Next")).to_be_focused()
     ui.page.locator(CARD).get_by_role("button", name="Leave").click()
     expect(ui.page.locator("dialog.looking")).to_have_count(0)
     expect(ui.page.get_by_role("button", name="Walk", exact=True)).to_be_focused()
