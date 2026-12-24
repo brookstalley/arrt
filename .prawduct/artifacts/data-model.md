@@ -18,8 +18,8 @@ last_validated: null
 >   StoredSetting.
 > - **Programming:** Theme (a theme is what *playlist* named in the re-architecture,
 >   and the contract's one `playlist` field keeps that name), ThemeMembership,
->   ThemeAssignment, DefaultThemeOffer, WorkExclusion, Wall, Client, Display,
->   LabelOutput, Reported screen, Showing and Scene (`scenes`, `scene_pins`).
+>   ThemeAssignment, DefaultThemeOffer, WorkExclusion, AskedWork, Wall, Client,
+>   Display, LabelOutput, Reported screen, Showing and Scene (`scenes`, `scene_pins`).
 > - **Player:** TvBinding, which is Arrt Player's and not in this repository's code
 >   (its section below stays as the record of what the per-device norm keeps out).
 >
@@ -32,8 +32,8 @@ last_validated: null
 > `theme_memberships.artwork_id`. The split into two files and that key's removal
 > (`architecture.md` § Direction, rule 3; #216) are not a requirement now (the
 > owner, ruling 9 of 2026-11-19), so Programming's tables stay in the file and
-> hold the Library's ids as opaque text, as `showings`, `work_exclusions` and
-> `scene_pins` do.
+> hold the Library's ids as opaque text, as `showings`, `work_exclusions`,
+> `asked_works` and `scene_pins` do.
 
 ## Direction
 
@@ -978,6 +978,28 @@ takes additions as they happen, `build-plan-feed-follows-theme.md`.)*
 > here: it removes the work's `ThemeMembership` in the theme hanging on that
 > wall, and patches it off the walls hanging that theme.
 
+### AskedWork
+
+> **Programming-owned.** Neither id is a foreign key: `work_id` is an opaque work
+> id (seam rule 3), and a release that does not know this table must still be able
+> to delete a wall. Table `asked_works`. *Built 2026-12-24, #425.*
+
+The work last asked for by name (*Show now*) on a wall, one row a wall. A dark wall
+opens on a member of its theme or on a work asked for by name, and its feed says
+which work it opens on but not why: a work taken out of the theme while the theme
+hung nowhere is in the feed in the same way, and must not open the wall.
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `wall_id` | UUID | PK; not a foreign key | The wall. |
+| `work_id` | UUID | required; not a foreign key | The work asked for. |
+
+**The row says nothing alone.** It is read against the wall's feed, and counts only
+while the feed carries the work, the theme does not hold it, and its slot is still to
+come (`FeedPublisher._asked_for`, `schedule.build`'s `asked_for`), so a row left
+after the work was shown changes nothing. Another *Show now* replaces it, and taking
+the work out of the theme the feed is of removes it, as deleting the wall does.
+
 ### Showing
 
 > **Programming-owned.** Neither id is a foreign key: `work_id` is an opaque
@@ -1056,7 +1078,7 @@ theme). A file whose `walls` table is empty opens with none, and Walls offers
 *Add wall…*: almost always a curator who deleted them all, and otherwise a new
 file whose first open was interrupted, which lands in the same designed state. `DisplayService.delete_wall` forgets a wall
 for good, deciding each row that names it: its `ThemeAssignment` goes (a
-selection nothing else hangs is retired), its label outputs caption nothing, its
+selection nothing else hangs is retired), its `AskedWork` goes, its label outputs caption nothing, its
 display is freed with the row, its pin in a draft scene goes, and its feed and
 heartbeat files are removed after the commit. Its Showings, its History and an
 applied scene's pins stay, as their own sections say a removed wall leaves them.
@@ -3486,13 +3508,27 @@ span is eleven hours the night the clocks go back and nine the night they go
 forward. An edge at a time the clocks skip falls when they go forward; one at a
 time they repeat falls the first time it is reached. The slot on the wall when
 the hours are set is cut at the next dark start, and the cycle carries on after
-the gap with the next work. A scene is cut to its stretch outside them when the
-wall's feed is built, by the one function every publish path's control layer
-calls (`FeedPublisher.scene_stretch`), and stays live in Arrt; a heartbeat
-carries its next stretch once the published one has ended. Setting them is refused, naming `TIME_ZONE`, until a zone is set;
-hours set before the zone was removed are kept but not applied, so the wall is
-lit all day, and the wall's reading says why. No per-weekday hours and no
-"skip tonight".
+the gap with the next work. **A dark wall keeps its place**
+(`arrt/src/arrt/programming/schedule.py`, A wall's place in its cycle): a feed
+rebuilt in the night opens on the work the wall was going to open on, a work
+asked for with *Show now* opens it whatever another wall shows then, and *Next*
+opens it on the work after the one it was going to. It opens only on a member of its
+theme or on a work asked for by name (§ AskedWork). A work that has left the
+theme gives way to the next one, where on a lit wall it finishes the slot it is in.
+
+A scene is cut to its stretch outside the dark hours when the wall's feed is
+built, by the one function every publish path's control layer calls
+(`FeedPublisher.scene_stretch`), and stays live in Arrt; a heartbeat carries its
+next stretch once the published one has ended.
+
+Setting the hours is refused, naming `TIME_ZONE`, until a zone is set; hours set
+before the zone was removed are kept but not applied, so the wall is lit all
+day, and the wall's reading says why. A zone changed or removed republishes at
+once each wall whose published nights it moves, those cut from its scene included
+(a wall may show a scene and have no slot), and a start or a scheduled
+reconcile does the same for one changed in the environment
+(`FeedPublisher.follow_time_zone`), so the reading and the feed name one zone.
+No per-weekday hours and no "skip tonight".
 
 ### Schedule entry *(Programming)*
 

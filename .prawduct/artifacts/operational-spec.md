@@ -548,18 +548,47 @@ Heresay is told it. It loads the plugins as the server loads them, with the tap 
 deployment's queue, walks every source row's address once (archived works included, a page
 two works hold read once, Wikidata's entities left to the registry's own tells), and
 prints, per plugin, how many pages it read, told, did not tell (no label, or a plugin not
-loaded here), found gone, could not ask, and left because an earlier run read them. It
+loaded here), found gone, failed, and left because an earlier run read them. It
 paces each plugin's museum at two seconds a read unless told otherwise, since no museum's
-published limit is recorded; a page that could not be asked is not marked and is asked
-again by the next run, and a page whose record the museum says is gone is told as a failed
-fetch once. It sends nothing: the queue it fills is sent when `HERESAY_SEND` is on, as any
-other. It marks each page it read in the queue's file (table `backfilled`) and finds a page
-whose own address is already a queued fetch through an index made on first use, so a rerun
-reads only what is new and an interrupted run resumes; the first real run builds that
-index on the queue once, under the write lock, and makes the table; both are made in a
-queue that already exists. A dry run writes nothing to the file: a missing table reads as
-nothing marked, and the address is looked for without the index, slowly. It runs beside the server (`docker exec`), the queue being WAL: a queue
-write the server holds for now counts that page failed and the walk goes on. **The
+published limit is recorded. **Each page has one record in the queue's file saying whether it
+is done** (table `backfilled`): written as `asked` before the museum is, then as `read`,
+`gone`, `failed` or `set aside`. A rerun passes over the pages read, gone and set aside and
+asks the others again, a page the run was killed part way through among them. **A page is
+done when its record was told and the queue kept all of it.** What fails after that, such as
+the record's image service, leaves it done; a page whose record the museum says is gone is
+told as a failed fetch once, and is done. **A failed page is asked again by the next run**: one that could not
+be asked, one whose reader stopped at the answer it was given (an outage page under a 200),
+and one with a document the queue did not keep, because it was full or could not be
+written. Each is a log line naming the page and why (`heresay.backfill_page_failed`). So a
+run that filled the queue is run again once the sender has emptied it. **A page whose record
+is told and never finished is set aside at the third such run.** A reader also stops at a
+sound record that names an image it will not take (one kept on another host), and every run
+would tell Heresay that document again and spend `--limit` on it. So the runs in which the
+reader stopped at a told record are counted (column `tries`), and the third sets the page
+aside: the summary counts it as "set aside after 3 tries" and not as failed, one log line
+names it and what the reader refused (`heresay.backfill_page_set_aside`), and later runs
+count it and ask nothing. **An outage page under a 200 counts as a try**, since it cannot be
+told from a refused image; a run in which the museum did not answer with the record, or the
+queue did not keep what it said, does not, however many there are. **To have a page asked
+again**, with three tries more, say so in the queue's file and run the backfill again:
+
+    sqlite3 <art root>/heresay/outbox.sqlite "SELECT url, at FROM backfilled WHERE outcome = 'set aside';"
+    sqlite3 <art root>/heresay/outbox.sqlite "UPDATE backfilled SET outcome = 'failed', tries = 0 WHERE url = '<address>';"
+
+The first lists the pages set aside; the second puts one back. Ended
+`WHERE outcome = 'set aside'` instead, it puts back all of them, as after a museum that
+answered with an outage page for three runs. Deleting the row does not do it: a page with no
+record passes for one the server read when its address is among the queued fetches.
+
+The backfill sends nothing: the queue it fills is sent when `HERESAY_SEND` is on, as any
+other. A page with no record of its own is looked for among the queued fetches, where the
+running server puts the pages it reads, through an index made on first use. The first real run
+builds that index on the queue once, under the write lock, and makes the table; both are made
+in a queue that already exists. A dry run writes nothing to the file: a missing table reads as
+no page recorded, and the address is looked for without the index, slowly. It runs beside the
+server (`docker exec`), the queue being WAL: when the server holds the file as a page's record
+is due, the page is counted failed, not asked if it was the first of its two records, and the
+walk goes on. **The
 operator's run is theirs, and a dry run comes first**: `--dry-run` asks no museum, writes
 nothing to the queue, so its counts say what the real run will read and how long it takes at the
 pace; a real run reaches the museums, and the Art Institute's request carries the

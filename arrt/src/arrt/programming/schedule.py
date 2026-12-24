@@ -19,6 +19,30 @@ may run it on a little; below). The acts that *mean* "change what is on the
 wall" — showing a work now, skipping on, hanging a theme — start fresh at *now*
 instead (`StartFresh`).
 
+**A wall's place in its cycle** (`standing`) is its published slot covering
+*now* or, when none does because the wall is dark, the next one to start: the
+work it opens on. Every rebuild and every act reads the place from there, so a
+wall rebuilt in the night loses nothing by it:
+
+- **A republish carries on from the place.** On a dark wall the work it was
+  going to open on opens it, and the cycle goes on from there. It is not on a
+  screen yet, so it gives way to the household rule as any work to come does,
+  and then comes up at the next slot it fits. With no slot to come, the cycle
+  goes on after the last one shown. (The slot to come is read first because a
+  feed rebuilt in the night starts at *now* and holds nothing already shown.)
+- **A dark wall opens only on a member of its theme, or on a work asked for by
+  name** (`build`'s `asked_for`). A slot of any other work is passed over for the
+  one after it, a work taken out of the theme included. On a lit wall such a
+  work, still showable, finishes the slot it is in (`also_showable`): somebody
+  is looking at it.
+- **A work asked for by name opens a dark wall** whatever another wall shows
+  then, through every build of that act (`again`), as it starts a lit one at
+  once. A later republish that night carries on from it, as above, and where it
+  then gives way to another wall it is the next work up that fits. The caller
+  remembers that it was asked for, which the slots do not say.
+- **Skipping on moves one past the place**: a dark wall opens on the work after
+  the one it would have opened on.
+
 **The household rule: no work on two walls at the same moment** (the owner,
 2026-10-08, `re-architecture.md` § Order of work). One wall is built at a time,
 against the slots every other wall has published: never choose a work whose span
@@ -37,7 +61,7 @@ aside within a slower one's slot and not the other way round; then, at one
 pace, the walls with fewest works to go to, since one with a work to spare can
 leave a shared work to one without. `run_household_pass` makes those builds,
 for the service and the suite alike. Each is built against the walls already
-rebuilt whole, and against only the slot covering now on each wall still to
+rebuilt whole, and against only the place (`standing`) of each wall still to
 come that has room to step aside (`movable`, chosen by `movable_walls`); the
 wall republished, when it is still to come, counts by its first slot. Each
 neighbour keeps its slot now, run on until the slots after it are in step with
@@ -64,9 +88,9 @@ keeps: each night's span is placed at its local times in the household's zone on
 that night, so the night the clocks go back it is an hour longer and the night
 they go forward an hour shorter, and a Player, which keeps no zone, is given
 instants. A slot that would run into a span ends at its start, and the cycle
-carries on after it with the next work, never the one cut short. `Keep` keeps
-nothing while the wall is dark, and a kept slot runs no further than the next
-dark start. A scene is cut by the same spans (`DarkHours.lit`).
+carries on after it with the next work, never the one cut short. While the wall
+is dark no slot is kept, only its place, and a kept slot runs no further than
+the next dark start. A scene is cut by the same spans (`DarkHours.lit`).
 """
 
 from bisect import bisect_left, bisect_right
@@ -99,6 +123,14 @@ class Slot:
 
     def overlaps(self, start: datetime, until: datetime) -> bool:
         return self.start < until and start < self.until
+
+
+def standing(slots: Sequence[Slot], now: datetime) -> Slot | None:
+    """A wall's place in its published schedule: the slot covering `now` or, while it is dark, the one it opens on.
+
+    None when no slot is still to end (an empty schedule, or a horizon run out).
+    """
+    return next((slot for slot in slots if slot.until > now), None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,7 +228,7 @@ def _first_instant_at(local: datetime, zone: ZoneInfo) -> datetime:
 
 @dataclass(frozen=True, slots=True)
 class Keep:
-    """Carry the slot on the wall now over, and schedule from its end."""
+    """Carry the slot on the wall now over, and schedule from its end; on a dark wall, carry on from its place."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,6 +265,24 @@ class Schedule:
     clashes: tuple[Clash, ...]
 
 
+def again(start: Start, first: Schedule, mine: Sequence[Slot]) -> tuple[Start, Sequence[Slot]]:
+    """How one act builds a wall a second time, after its `first` build: the start, and the wall's slots.
+
+    `mine` is the wall's published slots, which the first build read. A work
+    asked for by name is asked for again, so it still comes first. Otherwise a lit
+    wall keeps the slot its first build put on it now, whether that was the
+    published one or, its work having left the wall, the next: only a kept slot
+    runs on into step with another wall (`build`'s `align_to`). A start naming no
+    work keeps the one its first build chose, on a dark wall too, and a dark wall
+    otherwise carries on from the same place in what was published.
+    """
+    if isinstance(start, StartFresh):
+        return (start, mine) if start.first_work_id is not None else (Keep(), first.slots[:1])
+    # A first slot after the horizon's start is a dark wall's: nothing is on it now.
+    lit = bool(first.slots) and first.slots[0].start <= first.horizon_from
+    return start, first.slots[:1] if lit else mine
+
+
 def build(
     *,
     wall_id: str,
@@ -244,6 +294,7 @@ def build(
     published: Mapping[str, Sequence[Slot]],
     seed: str,
     also_showable: Collection[str] = (),
+    asked_for: str | None = None,
     movable: Collection[str] = (),
     align_to: Sequence[datetime] = (),
     dark: DarkHours | None = None,
@@ -252,19 +303,22 @@ def build(
 
     `work_ids` is the wall's works in the theme's order, each once. `published`
     is every wall's published slots by wall id, this wall's included: this wall's
-    are what `Keep` keeps, and every other wall's are what the household rule is
-    checked against. One map rather than two, so a caller cannot hand a wall its
-    own slots as another wall's and have it clash with itself. `also_showable`
-    names works a kept slot may hold although the cycle does not (a work shown
-    now from outside the theme), so a theme edit does not cut it short. `seed`
-    makes the shuffle reproducible, so a test and a rebuild from the same inputs
-    agree.
+    are what `Keep` carries on from, and every other wall's are what the household
+    rule is checked against. One map rather than two, so a caller cannot hand a
+    wall its own slots as another wall's and have it clash with itself.
+    `also_showable` names works that may finish the slot they are in now although
+    the cycle does not hold them (a work shown now from outside the theme, or one
+    just taken out of it), so a theme edit does not cut one short. `asked_for` is
+    the one work outside the cycle that a dark wall may open on, while it is
+    still to come: one somebody asked for by name. `seed` makes the shuffle
+    reproducible, so a test and a rebuild from the same inputs agree.
 
     `movable` names other walls about to be rebuilt after this one, so only the
-    slot covering now on each counts against this wall. `align_to` is the slot
-    starts of the wall this one lines up with (`household_pass`): a kept slot
-    runs on, by under one slot, until the slots after it are in step with that
-    wall's (`_lengthened` says when it does not).
+    place of each (`standing`) counts against this wall. `align_to` is the slot
+    starts of the wall this one lines up with (`household_pass`): a kept slot,
+    or the slot of a work asked for by name, runs on, by under one slot, until
+    the slots after it are in step with that wall's (`_lengthened` says when it
+    does not).
 
     The last slot ends at the horizon even when that cuts it short: every slot
     must lie inside the horizon (`player-contract.md` § Rules a schema cannot
@@ -273,9 +327,9 @@ def build(
     **`dark` is the wall's dark hours**, and each night's span is left with no
     slot: a slot that would run into one ends at its start, and the cycle
     carries on at its end, from the work after the last one shown, so a
-    morning does not always open on the same work. `Keep` keeps nothing while
-    the wall is dark, and a kept slot is cut at the next dark start. A work a
-    `StartFresh` names while the wall is dark goes up when it is lit again.
+    morning does not always open on the same work. A kept slot is cut at the
+    next dark start. While the wall is dark, the work `Keep` carries on with
+    and the one a `StartFresh` names both go up when it is lit again.
     """
     _refuse_a_callers_bug(work_ids, slot_seconds, now)
     # Whole seconds: the document is compared by its bytes, and microseconds would
@@ -284,7 +338,7 @@ def build(
     length = timedelta(seconds=slot_seconds)
     busy = _Busy(
         {
-            other: [slot for slot in slots if slot.covers(now)] if other in movable else slots
+            other: slots if other not in movable else [place] if (place := standing(slots, now)) is not None else []
             for other, slots in published.items()
             if other != wall_id
         }
@@ -292,38 +346,30 @@ def build(
 
     slots: list[Slot] = []
     clashes: list[Clash] = []
-    kept = None
-    if isinstance(start, Keep):
-        kept = _kept_now(published.get(wall_id, ()), now, {*work_ids, *also_showable}, dark)
-    if kept is not None:
-        kept = _cut_at_dark(_lengthened(kept, align_to, length, busy), dark)
-        horizon_from = kept.start
-        slots.append(kept)
-        # Checked again, not trusted: the other walls may have been rebuilt since
-        # this slot was published, and a clash the last build named is still one.
-        clashes.extend(busy.clashes(kept.work_id, kept.start, kept.until))
-    else:
-        horizon_from = now
+    mine = published.get(wall_id, ())
+    first = _kept_now(mine, now, {*work_ids, *also_showable}, dark) if isinstance(start, Keep) else None
+    horizon_from = now if first is None else first.start
     horizon_until = horizon_from + HORIZON
     lit = _Lit(() if dark is None else dark.spans(horizon_from, horizon_until))
-
-    order = _Order(work_ids, shuffle=shuffle, seed=seed)
-    if kept is not None:
-        order.after(kept.work_id)
-    elif isinstance(start, StartFresh) and start.first_work_id is not None:
-        first = start.first_work_id
+    if isinstance(start, StartFresh) and start.first_work_id is not None:
         # Nights run together only where the clocks skip the lit stretch between
         # them, so the wall is lit again inside the horizon.
         begins = lit.from_(now)
-        until = min(begins + length, horizon_until, lit.next_dark(begins))
-        slots.append(Slot(first, begins, until))
-        clashes.extend(busy.clashes(first, begins, until))
-        order.after(first)
+        first = Slot(start.first_work_id, begins, min(begins + length, horizon_until))
+
+    order = _Order(work_ids, shuffle=shuffle, seed=seed)
+    if first is not None:
+        first = _cut_at_dark(_lengthened(first, align_to, length, busy), dark)
+        slots.append(first)
+        # Checked again, not trusted: the other walls may have been rebuilt since
+        # a kept slot was published, and a clash the last build named is still one.
+        clashes.extend(busy.clashes(first.work_id, first.start, first.until))
+        order.after(first.work_id)
+    elif isinstance(start, Keep):
+        _carry_on(order, mine, now, work_ids, asked_for)
 
     cursor = slots[-1].until if slots else horizon_from
-    if not work_ids:
-        return Schedule(horizon_from, horizon_until, tuple(slots), tuple(clashes))
-    while (cursor := lit.from_(cursor)) < horizon_until:
+    while order.has_more and (cursor := lit.from_(cursor)) < horizon_until:
         until = min(cursor + length, horizon_until, lit.next_dark(cursor))
 
         # The slot's bounds are bound as defaults, now: the loop moves both on. A `def`
@@ -349,6 +395,27 @@ def _refuse_a_callers_bug(work_ids: Sequence[str], slot_seconds: int, now: datet
         # A theme holds a work once (its memberships' key), so a repeat here is a
         # caller's bug, and a cycle built from it would show that work twice a turn.
         raise ValueError("A wall's works are each named once.")
+
+
+def leaves_dark(slots: Sequence[Slot], now: datetime, dark: DarkHours | None) -> bool:
+    """Whether a published schedule, from `now` to its last slot's end, has no slot in exactly these dark hours.
+
+    False when its nights were placed by other hours, or read in another time
+    zone: a slot to come reaches into the dark, or a gap is not a night's. What
+    follows the last slot is not read, since a schedule may end with nothing
+    more to show.
+    """
+    coming = [slot for slot in slots if slot.until > now]
+    if not coming:
+        return True
+    lit = _Lit(() if dark is None else dark.spans(now, coming[-1].until))
+    at = now
+    for slot in coming:
+        begins = max(slot.start, now)
+        if lit.from_(at) != begins or lit.next_dark(begins) < slot.until:
+            return False
+        at = slot.until
+    return True
 
 
 def movable_walls(wall_id: str, neighbours: Collection[str], works: Mapping[str, Collection[str]]) -> frozenset[str]:
@@ -486,24 +553,24 @@ def run_household_pass(
     slot_seconds: Mapping[str, int],
     works: Mapping[str, Collection[str]],
     published: Mapping[str, Sequence[Slot]],
-    build_republished: Callable[[PassView, Start, frozenset[str]], Schedule],
+    build_republished: Callable[[PassView, Start], Schedule],
     build_neighbour: Callable[[str, PassView], Schedule | None],
 ) -> dict[str, Schedule]:
     """Build a household pass in `household_pass`'s order, and return each wall's schedule in the order to write them.
 
     The one sequence of builds a pass makes, so the service and the suite run
     the same steps: the caller says only how one wall is built.
-    `build_republished(view, start, also_showable)` builds the wall republished;
+    `build_republished(view, start)` builds the wall republished;
     `build_neighbour(wall, view)` builds a neighbour keeping its slot now, or
     returns None when it cannot be rebuilt, and that wall then counts by its
     published slots. Which neighbours are movable is chosen here, once, from
     `works` (`movable_walls`), and every step is counted by that one answer.
 
-    The wall republished is built first against only the slot now on each
-    movable neighbour, which fixes its first slot. When `household_pass` puts
-    walls before it, each is built against that first slot alone, and the wall
-    republished is built again with `Keep`, the first slot standing as its
-    published one, so it keeps it, lined up with the wall built just before
+    The wall republished is built first against only the place of each movable
+    neighbour, which fixes its first slot: the one on it now, or the one a dark
+    wall opens on. When `household_pass` puts walls before it, each is built
+    against that first slot alone, and the wall republished is built again,
+    keeping that first slot (`again`), lined up with the wall built just before
     it: a no-op where that wall was rebuilt in step with it, and otherwise
     the first slot runs on to that wall's next boundary, as a neighbour's
     slot now does (`_lengthened`). Nothing is written here: the wall republished
@@ -513,7 +580,7 @@ def run_household_pass(
     movable = movable_walls(wall_id, neighbours, works)
     steps = household_pass(wall_id, neighbours, movable=movable, slot_seconds=slot_seconds, works=works)
     current = dict(published)
-    first_build = build_republished(PassView(dict(current), frozenset(movable), ()), start, frozenset())
+    first_build = build_republished(PassView(dict(current), frozenset(movable), ()), start)
     shown: dict[str, Sequence[Slot]] = {wall_id: first_build.slots}
     built: dict[str, Schedule] = {}
 
@@ -541,7 +608,8 @@ def run_household_pass(
         # published slots, which start wherever its last publish fell, and a
         # slot here out of step with them meets both of two shared works.
         before = tuple(slot.start for slot in shown[steps[mine - 1].wall_id])
-        republished = build_republished(PassView(dict(current), steps[mine].movable, before), Keep(), frozenset({first.work_id}))
+        start, own = again(start, first_build, published.get(wall_id, ()))
+        republished = build_republished(PassView({**current, wall_id: own}, steps[mine].movable, before), start)
     current[wall_id] = shown[wall_id] = republished.slots
     for step in steps[mine + 1 :]:
         neighbour(step)
@@ -575,18 +643,42 @@ class _Lit:
 
 
 def _kept_now(previous: Sequence[Slot], now: datetime, held: Collection[str], dark: DarkHours | None) -> Slot | None:
-    """The slot `Keep` keeps (`_kept`), or None while the wall is dark now or the slot spans a night already past.
+    """The slot on the wall now, if `Keep` keeps it there, or None.
 
-    A slot published before these dark hours were set can run across a night:
-    one begun inside tonight's span is no slot to keep, and one begun before
-    last night's, cut at its dark start, ends before now.
+    Not one whose work has left the wall's works (taken out of the theme,
+    refused by the Library): keeping it would publish a schedule naming a work
+    the rebuild no longer carries. Nor any while the wall is dark now, or one
+    that spans a night already past: a slot published before these dark hours
+    were set can run across a night, and one begun before last night's, cut at
+    its dark start, ends before now.
     """
-    kept = _kept(previous, now, held)
-    if kept is None or dark is None:
-        return kept
-    if dark.dark_at(now) is not None or _cut_at_dark(kept, dark).until <= now:
+    kept = standing(previous, now)
+    if kept is None or not kept.covers(now) or kept.work_id not in held:
+        return None
+    if dark is not None and (dark.dark_at(now) is not None or _cut_at_dark(kept, dark).until <= now):
         return None
     return kept
+
+
+def _carry_on(order: _Order, previous: Sequence[Slot], now: datetime, works: Collection[str], asked_for: str | None) -> None:
+    """Put the cycle at the wall's place when no slot is kept: at the next slot to start, else after the last to begin.
+
+    A work asked for by name comes before any other still to come, one the
+    household rule put ahead of it included. Of the rest only the slots of the
+    wall's `works` are read, so one withdrawn from the wall or taken out of its
+    theme gives its place to the one after it.
+    """
+    coming = [slot.work_id for slot in previous if slot.start > now]
+    if asked_for is not None and asked_for in coming:
+        order.opening_on(asked_for)
+        return
+    due = next((work_id for work_id in coming if work_id in works), None)
+    if due is not None:
+        order.opening_on(due)
+        return
+    shown = [slot.work_id for slot in previous if slot.work_id in works]
+    if shown:
+        order.after(shown[-1])
 
 
 def _cut_at_dark(kept: Slot, dark: DarkHours | None) -> Slot:
@@ -595,19 +687,6 @@ def _cut_at_dark(kept: Slot, dark: DarkHours | None) -> Slot:
         return kept
     starts = [begins for begins, _ in dark.spans(kept.start, kept.until) if kept.start < begins < kept.until]
     return kept if not starts else Slot(kept.work_id, kept.start, starts[0])
-
-
-def _kept(previous: Sequence[Slot], now: datetime, held: Collection[str]) -> Slot | None:
-    """The published slot on the wall now, if its work may still be shown there.
-
-    A work that has left the wall's works (taken out of the theme, refused by the
-    Library) is not kept: keeping it would publish a schedule naming a work the
-    rebuild no longer carries.
-    """
-    for slot in previous:
-        if slot.covers(now) and slot.work_id in held:
-            return slot
-    return None
 
 
 def _lengthened(kept: Slot, align_to: Sequence[datetime], length: timedelta, busy: _Busy) -> Slot:
@@ -701,6 +780,17 @@ class _Order:
             self._remaining = self._works[at + 1 :]
         else:
             self._remaining = [w for w in self._cycle() if w != work_id] if self._shuffle else []
+
+    def opening_on(self, work_id: str) -> None:
+        """Begin the cycle with `work_id` the next to come up, whether or not the cycle holds it."""
+        self.after(work_id)
+        self._last = None
+        self._remaining.insert(0, work_id)
+
+    @property
+    def has_more(self) -> bool:
+        """Whether there is any work to take."""
+        return bool(self._remaining or self._works)
 
     def take(self, fits: Callable[[str], bool]) -> str:
         """The next work, giving way to the household rule first and to this order's own preferences after.

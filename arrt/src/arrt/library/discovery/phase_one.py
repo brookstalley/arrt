@@ -217,9 +217,9 @@ class OpenRouterEngine:
         # spend — including the parsing failures below. A run that paid for an
         # answer it could not read still paid.
         spend = _spend_of(completion)
-        if (ran_away := _runaway(completion)) is not None:
-            raise EngineFailure(_runaway_message(completion, ran_away), spend=spend)
         if not completion.content.strip():
+            if (ran_away := _runaway(completion)) is not None:
+                raise EngineFailure(_runaway_message(completion, ran_away), spend=spend)
             # Usually the output reservation being reached before anything was
             # emitted. Named rather than reported as a bare parse failure,
             # because `DISCOVERY_MAX_OUTPUT_TOKENS` is the setting that fixes it.
@@ -228,6 +228,9 @@ class OpenRouterEngine:
                 "the output reservation is too small for a work list of this size.",
                 spend=spend,
             )
+        # Parsed before it is judged: a whole list with blank space run on after it
+        # is a readable answer that was paid for, so only one that does not parse
+        # is asked whether it ran away.
         try:
             parsed = json.loads(completion.content)
         except json.JSONDecodeError as exc:
@@ -397,7 +400,10 @@ RUNAWAY_STRING_CHARS: Final[int] = 1_000
 
 
 def _runaway(completion: Completion, error: json.JSONDecodeError | None = None) -> str | None:
-    """How an answer cut off on `length` ran away, in words; `None` when it did not, or was not cut off.
+    """How an unreadable answer cut off on `length` ran away, in words; `None` when it did not, or was not cut off.
+
+    Asked only of an answer that is empty or does not parse: one that parses is
+    a list, whatever blank space follows it.
 
     Read off the answer's own shape, never off its token count: an answer that
     finished can use nearly the whole reservation, because the count includes

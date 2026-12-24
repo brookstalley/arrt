@@ -365,7 +365,8 @@ every changed screen.
      service act beside `set_playback`, with `PUT`-style HTTP and `art_display(action='set_dark_hours')` bindings.
      `schedule()` ends a slot at a dark start and resumes the cycle at the dark end, each night's span computed in
      local time across the horizon, so a DST night is a nine- or eleven-hour gap with its local edges right; `Keep`
-     keeps nothing inside a gap. Scenes are clipped in one function the scene layer and staging share. Walls shows
+     puts no slot inside a gap, and carries on from the work the wall was going to open on if that is a member of the
+     theme or was asked for by name. Scenes are clipped in one function the scene layer and staging share. Walls shows
      "Dark by schedule until 07:00", read from the published feed at now; the wall's settings form shows the hours,
      the zone they are read in, and for a Frame wall that it keeps its last picture through them. The contract's
      § Time stops saying the server computes local time (it does not today) and says a Player that can darken its
@@ -476,10 +477,9 @@ every changed screen.
   for #237's coverage question; header versus query-parameter key). Plus at most **one Wikidata SPARQL count** of
   items carrying Europeana's item property and no P18, to settle the by-item finder. Recorded as in Chunk 05.
   Private-address and redirect-to-private members are synthesised from recorded answers.
-- **Deliverables:** new `arrt/src/arrt/library/sources/smithsonian.py`, new `arrt/src/arrt/library/sources/europeana.py`,
-  new `arrt/tests/fixtures/smithsonian/`, new `arrt/tests/fixtures/europeana/`,
-  new `arrt/tests/unit/test_smithsonian_source.py`, new `arrt/tests/unit/test_europeana_source.py`,
-  new `arrt/tests/live/test_smithsonian_shapes_are_still_real.py`, new `arrt/tests/live/test_europeana_shapes_are_still_real.py`,
+- **Deliverables** (Europeana was measured and not built, § Decisions made mid-build, so its findings are its only file):
+  new `arrt/src/arrt/library/sources/smithsonian.py`, new `arrt/tests/fixtures/smithsonian/`,
+  new `arrt/tests/unit/test_smithsonian_source.py`, new `arrt/tests/live/test_smithsonian_shapes_are_still_real.py`,
   new `.prawduct/artifacts/smithsonian-api-findings.md`, new `.prawduct/artifacts/europeana-api-findings.md`,
   `.env.example` (the two keys, commented), and the same enumerations as Chunk 05: `arrt/pyproject.toml`,
   `arrt/tests/unit/test_source_plugins.py`, `arrt/tests/integration/test_startup.py`,
@@ -794,7 +794,7 @@ every changed screen.
      invalid fixture, and must survive an empty title and a newline in commentary or medium); all five suites. Then
      **ask the owner for the go-ahead to tag**, and only on their word: an annotated `contract-v1.4.0` on the commit
      that carries the release, pushed; `git fetch origin --tags`; `python3 contract/tools/freeze_release.py 1.4.0`;
-     commit `contract/released/1.4.0/`; `cd contract && uv run pytest -m release_tags` by hand. The wave may merge
+     commit the frozen copy it writes; `cd contract && uv run pytest -m release_tags` by hand. The wave may merge
      before the tag, as 1.3.0 did.
   6. **Filed in Arrt Player's repository:** (a) send `problem` for a panel that would not open or has no usable area
      (#315); (b) take the corpus: the new and changed records into its `corpus.py`, a newline as a row break in its
@@ -809,8 +809,9 @@ every changed screen.
   8. **Records:** the change record, the plan's mid-build decisions, issue closes with comments (#237 on Europeana's
      coverage count), and the boundary review.
 - **Deliverables:** `contract/pyproject.toml`, `contract/uv.lock` (if the version is recorded there),
-  `.prawduct/artifacts/player-contract.md` (§ Releases and § What a Player does at 1.4.0), new `contract/released/1.4.0/`
-  (after the tag), `.prawduct/operator-verification.md`, `.prawduct/project-state.yaml`,
+  `.prawduct/artifacts/player-contract.md` (§ Releases and § What a Player does at 1.4.0), the frozen
+  copy of 1.4.0 (written by `contract/tools/freeze_release.py` after the owner's tag, so not part of this wave's merge),
+  `.prawduct/operator-verification.md`, `.prawduct/project-state.yaml`,
   `arrt/tests/unit/test_acquisition_dezoomify.py` (the one pin), `docs/source-plugins.md` (the one sentence),
   new `.prawduct/changes/backlog-wave-2.md`, `.github/known-blocked.json` (only if a new probe is red for an
   unestablished cause)
@@ -849,24 +850,32 @@ every changed screen.
 - **The source plugins (#235, #228, #231):** a search with no maker is refused; the V&A's type filter applies to
   search only and it ships at its server's 2,500-pixel cap; Cleveland reports the size its record states; the
   Smithsonian's High-resolution JPEG, reached through a redirect that is asked for and not followed, is the original.
-- **The Hearsay backfill (#454)** marks the pages it has read in a table of its own in the queue file, because a
-  told fetch is filed under the museum's record address and not the page's; it paces per plugin, two seconds by
-  default; a dry run writes nothing to the queue.
+- **The Hearsay backfill (#454)** keeps one record a page in a table of its own in the queue file, written as asked
+  before the museum is and as read, gone or failed after, because what the queue holds cannot say a page is done: a
+  told fetch is filed under the museum's record address, which is not always the page's, and may be the first of
+  several. A page whose record was told is done whatever its image service did; one whose reader stopped at the
+  record is asked again, since that is also what an outage page looks like
+  (`arrt/src/arrt/library/heresay/reads.py`), and is set aside at the third such run (2026-12-24: every page the
+  museum answers ends; a run with no answer, or none kept, is not counted). It paces per plugin, two seconds by default; a dry run writes nothing
+  to the queue.
 - **Sightings (#214)** keep a page an installed plugin claims, and count it apart; two assertions that said such a
   page is not stored now say it is stored and never counted as unread.
 - **The heartbeat (#97, #475, #315, #458):** a client's receipt is taken inside the store's transaction; a clock
   skew is said once per episode and the episode is kept in memory; the two observed answers list their timestamp
   last, their keys and values unchanged; tests that aged a report through `reported_at` age it through its receipt.
-- **Dark hours (#425):** `TIME_ZONE` has no default and hours are refused while it is unset; a changed zone takes
-  effect at a wall's next republish; an edge at a time the clocks skip or repeat falls at the first moment the
-  clock reads that time or later; a scene is cut where every publish path meets. The MCP surface guard now allows
-  an argument's choices to gain a member and still refuses one taken away (`time_zone` joined `art_settings`).
+- **Dark hours (#425):** `TIME_ZONE` has no default and hours are refused while it is unset; a changed zone
+  republishes each wall whose nights, or whose scene's, it moves; a wall rebuilt in the dark carries on from the
+  work it was going to open on (`arrt/src/arrt/programming/schedule.py`, A wall's place in its cycle), and opens only
+  on a member of its theme or on a work asked for by name, which a table of its own remembers (`asked_works`),
+  since the feed does not say why it names a work; an edge at a time the clocks skip
+  or repeat falls at the first moment the clock reads that time or later; a scene is cut where every publish path
+  meets. The MCP surface guard now allows an argument's choices to gain a member and still refuses one taken away (`time_zone` joined `art_settings`).
 - **Commentary and the mat offer (#126, #379):** offers are held in memory for thirty minutes, sixty-four at most,
   and may be picked more than once; asking again is a new paid call whose colours replace the last; the Work page's
   toolbar gains *Edit…*, which one test that said there is none now expects.
-- **Discovery (#150, #210):** a runaway is named from the answer's own shape (200 blank characters at the end of a
-  cut answer, or a string left open for 1,000); the citation filter runs in the runner; listed works are proposed
-  after the model's. The evaluation plan's worst-case bound is $9.26 at the measured search fee, where $3.18 was
+- **Discovery (#150, #210):** a runaway is named from the shape of an answer that does not parse (200 blank characters
+  at the end of a cut answer, or a string left open for 1,000), and a list that parses is read whatever follows it;
+  the citation filter runs in the runner; listed works are proposed after the model's. The evaluation plan's worst-case bound is $9.26 at the measured search fee, where $3.18 was
   quoted at the old one; the run of 2026-12-22 cost $1.24.
 - **The image (#186, #433):** four test modules run node, not five; the image ignores `tests/live`; the backup
   schedule's settings are proven by a system test that starts the server.

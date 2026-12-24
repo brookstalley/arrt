@@ -42,6 +42,7 @@ from arrt.persistence.records import (
     Artwork,
     ArtworkPage,
     ArtworkStatus,
+    AskedWork,
     Client,
     Display,
     EventKind,
@@ -294,6 +295,16 @@ CREATE TABLE IF NOT EXISTS theme_assignments (
 );
 
 CREATE INDEX IF NOT EXISTS theme_assignments_by_theme ON theme_assignments(theme_id);
+
+-- The work last asked for by name on each wall (`AskedWork`). Programming's own.
+-- `work_id` is its opaque reference to a Library work. `wall_id` is not a foreign
+-- key either: a release that does not know this table would be refused the delete
+-- of a wall it names.
+-- A new table, so `CREATE TABLE IF NOT EXISTS` reaches an older file unaided.
+CREATE TABLE IF NOT EXISTS asked_works (
+    wall_id  TEXT PRIMARY KEY,
+    work_id  TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS sources (
     id                   TEXT PRIMARY KEY,
@@ -1454,6 +1465,18 @@ class SqliteCatalogue(TableAdapter):
     def list_assignments(self) -> Sequence[ThemeAssignment]:
         return self._list("theme_assignments", None, _BY_WALL_ID, _assignment)
 
+    # -- the work last asked for by name on a wall ----------------------------
+
+    def get_asked_work(self, wall_id: str) -> AskedWork | None:
+        return self._get("asked_works", {"wall_id": wall_id}, _asked_work)
+
+    def set_asked_work(self, asked: AskedWork) -> None:
+        row = {"wall_id": asked.wall_id, "work_id": asked.work_id}
+        self._store.upsert("asked_works", row, pk=_BY_WALL, on_conflict="update")
+
+    def remove_asked_work(self, wall_id: str) -> None:
+        self._store.delete("asked_works", {"wall_id": wall_id})
+
     # -- works kept off every wall --------------------------------------------
 
     def add_exclusion(self, exclusion: WorkExclusion) -> None:
@@ -1932,6 +1955,10 @@ def _wall(row: Mapping[str, Any]) -> Wall:
         dark_from=row["dark_from"],
         dark_until=row["dark_until"],
     )
+
+
+def _asked_work(row: Mapping[str, Any]) -> AskedWork:
+    return AskedWork(wall_id=row["wall_id"], work_id=row["work_id"])
 
 
 def _display(row: Mapping[str, Any]) -> Display:

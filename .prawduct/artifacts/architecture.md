@@ -323,7 +323,8 @@ convenience would otherwise make that split a migration.
 > Programming's own change commits, and the facade refuses any other kind;
 > `work_exclusions` holds its work ids with no foreign key, as rule 3 asks.
 > 2026-10-15: so does `showings`, what each wall has shown, written from the
-> Players' heartbeats.)* **Still in the
+> Players' heartbeats. 2026-12-24: and `asked_works`, the work last asked for by
+> name on each wall.)* **Still in the
 > inventory:** the two foreign keys (rule 3), and one migration:
 > `mark_the_default_theme` (`persistence/migrations.py`) reads the Library's
 > `artworks` to back-fill Programming's `default_theme_offers` on a file that

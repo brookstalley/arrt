@@ -374,6 +374,8 @@ class Walls:
         - **What it hangs comes down**, and a selection nothing else hangs is
           retired as `clear_wall` retires one. The theme stays: it is not the
           wall's, and a theme hung here is no reason to refuse.
+        - **The work last asked for on it is forgotten**: nothing else reads that
+          row.
         - **Its label panels stay recorded and caption nothing**, offered to
           other walls as any free panel is. Its screen is freed with the row.
         - **Its pick in a scene being assembled goes**, or the draft could never
@@ -398,6 +400,7 @@ class Walls:
             if assignment is not None:
                 store_write(self._store.remove_assignment, wall_id)
                 self._themes.retire_selection(assignment)
+            store_write(self._store.remove_asked_work, wall_id)
             for label in self._store.list_label_outputs():
                 if label.wall_id == wall_id:
                     store_write(self._store.update_label_output, replace(label, wall_id=None))
@@ -456,9 +459,10 @@ class Walls:
         UTC, so a zone nobody chose would darken the wall at the wrong hours.
         Clearing them needs none.
 
-        The wall's feed is republished at once, keeping the work on the wall
-        now unless the wall is dark now, as `set_playback` does: the hours are
-        what the curator asked for tonight, not at the next day's roll.
+        The wall's feed is republished at once, as `set_playback` does: the
+        hours are what the curator asked for tonight, not at the next day's roll.
+        The work on the wall now is kept unless the wall is dark now, and then
+        the wall opens on the work after it.
         """
         if (dark_from is None) != (dark_until is None):
             raise ServiceError("Dark hours need both a start and an end, or neither to light the wall all day.")
@@ -488,6 +492,7 @@ class Walls:
             "Wall %r: %s.",
             wall.name,
             "lit all day" if zone is None or dark_from is None else f"dark from {dark_from} until {dark_until}, {zone.key} time",
+            extra={"event": "wall.dark_hours_set", "wall_id": wall_id, "dark_from": dark_from, "dark_until": dark_until},
         )
         if build is not None:
             log_published(build)
@@ -562,6 +567,7 @@ class Walls:
     def step_display(self, wall_id: str) -> str:
         """Move one wall on to the work after the one on it now, and return that work's id.
 
+        A dark wall opens on the work after the one it would have opened on.
         A republish of the wall's feed starting now (`player-contract.md` § What
         happens to `show_now` and `next`). One wall's step leaves every other
         wall's picture alone, so a `next` aimed at the living room never moves
@@ -573,7 +579,7 @@ class Walls:
             return self._feeds.restart(wall_id, pinned=None)
 
     def show_work_now(self, wall_id: str, artwork_id: str) -> str:
-        """Put this work on the wall now and carry on from there; return its id.
+        """Put this work on the wall now and carry on from there; return its id. On a dark wall it goes up when it is lit again.
 
         **Refused if the work is not displayable**, with the same reason the
         feed's build would have given, and refused if the curator kept it off
@@ -581,7 +587,9 @@ class Walls:
 
         **It checks readiness, not theme membership.** A displayable work that
         is not in the theme hanging there is shown for one slot, as a guest,
-        and the schedule then carries on through the theme.
+        and the schedule then carries on through the theme. It is
+        remembered as asked for by name (`AskedWork`), so a dark wall rebuilt
+        later that night still opens on it.
         """
         # Checked inside the act, so a work kept off every wall meanwhile is
         # refused rather than put up.

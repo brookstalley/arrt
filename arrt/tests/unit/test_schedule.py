@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from arrt_contract import root
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from arrt import clock as ambient
@@ -25,8 +25,10 @@ from arrt.programming.schedule import (
     StartFresh,
     build,
     household_pass,
+    leaves_dark,
     movable_walls,
     run_household_pass,
+    standing,
 )
 
 NOW = datetime(2026, 10, 9, 18, 30, 15, 123456, tzinfo=UTC)
@@ -429,18 +431,19 @@ def test_a_wall_never_clashes_with_its_own_published_slots():
 HOUR = 3600
 
 
-def _household_pass(walls, *, target, now, published, start=None, refused=()):
+def _household_pass(walls, *, target, now, published, start=None, refused=(), dark=None):
     """Rebuild `target` and every other wall in `walls` as one pass, through the pass the service runs.
 
     `run_household_pass` makes the builds; this says only how one wall is built,
     in the theme's order from its id as seed. A wall in `refused` cannot be
     rebuilt, as when its theme cannot be read, and keeps its published slots.
+    `dark` is the dark hours of the walls that have any.
     Returns every wall's schedule that was rebuilt.
     """
     neighbours = sorted(wall for wall in walls if wall != target)
     works = {wall_id: work_ids for wall_id, (work_ids, _) in walls.items()}
 
-    def _build(wall_id, view, *, start, also=()):
+    def _build(wall_id, view, *, start):
         work_ids, slot_seconds = walls[wall_id]
         return build(
             wall_id=wall_id,
@@ -451,9 +454,9 @@ def _household_pass(walls, *, target, now, published, start=None, refused=()):
             start=start,
             published=view.published,
             seed=wall_id,
-            also_showable=also,
             movable=view.movable,
             align_to=view.align_to,
+            dark=(dark or {}).get(wall_id),
         )
 
     return run_household_pass(
@@ -463,7 +466,7 @@ def _household_pass(walls, *, target, now, published, start=None, refused=()):
         slot_seconds={wall_id: seconds for wall_id, (_, seconds) in walls.items()},
         works=works,
         published=published,
-        build_republished=lambda view, start, also: _build(target, view, start=start, also=also),
+        build_republished=lambda view, start: _build(target, view, start=start),
         build_neighbour=lambda wall_id, view: None if wall_id in refused else _build(wall_id, view, start=Keep()),
     )
 
@@ -1143,6 +1146,11 @@ def _night_of(span_start, dark):
 @property_test
 @settings(max_examples=300, deadline=None)
 @given(dark=_dark_hours(), now=_nows())
+@example(
+    # Lit from midnight to 00:15, which Havana's clocks skip that night.
+    dark=DarkHours(starts=time(0, 15), ends=time(0, 0), zone=ZoneInfo("America/Havana")),
+    now=datetime(2026, 3, 8, 0, 0, tzinfo=UTC),
+)
 def test_every_dark_span_starts_and_ends_at_its_local_times_on_every_night(dark, now):
     """Each span's edges are the dark hours read in the household's zone, clock changes or none; one span a night."""
     spans = dark.spans(now, now + HORIZON)
@@ -1157,7 +1165,9 @@ def test_every_dark_span_starts_and_ends_at_its_local_times_on_every_night(dark,
     nights = [_night_of(begins, dark) for begins, _ in spans]
     assert len(set(nights)) == len(nights)
     for (_, ended), (began, _) in pairwise(spans):
-        assert ended < began
+        # Two nights meet only where the clocks go forward over all the lit time between them.
+        before, after = ((ended - timedelta(seconds=back)).astimezone(dark.zone).utcoffset() for back in (1, 0))
+        assert ended < began or (ended == began and before < after)
     assert spans[0][0] < now + HORIZON
     assert spans[-1][1] > now
 
@@ -1199,33 +1209,69 @@ def _dark_wall(work_ids, dark, *, now, slot_seconds=HOUR, start=None, previous=(
     )
 
 
-def _lit_and_dark_tile_the_horizon(schedule, spans):
-    """No slot reaches into a dark span, and every instant of the horizon after the first slot is in one or the other."""
+def _nights(dark, start, until):
+    """The dark hours as the stretches of [start, until) they cover, two that meet as one."""
+    found = []
+    for span in () if dark is None else dark.spans(start, until):
+        begins, ends = max(span[0], start), min(span[1], until)
+        meets_the_last = bool(found) and found[-1][1] == begins
+        found.append((found.pop()[0] if meets_the_last else begins, ends))
+    return found
+
+
+def _lit_and_dark_tile_the_horizon(schedule, nights):
+    """No slot reaches into a night, and every instant of the horizon after the first slot is in one or the other."""
     for slot in schedule.slots:
-        assert not any(slot.overlaps(begins, ends) for begins, ends in spans), (slot, spans)
+        assert not any(slot.overlaps(begins, ends) for begins, ends in nights), (slot, nights)
     for earlier, later in pairwise(schedule.slots):
         assert earlier.until <= later.start
         if earlier.until != later.start:
-            assert (earlier.until, later.start) in spans, ("a lit gap", earlier, later)
+            assert (earlier.until, later.start) in nights, ("a lit gap", earlier, later)
 
 
 @property_test
 @settings(max_examples=200, deadline=None)
 @given(dark=_dark_hours(), now=_nows(), work_ids=works, slot_seconds=seconds, shuffle=st.booleans())
+@example(
+    # Two nights with nothing lit between them, as below.
+    dark=DarkHours(starts=time(2, 15), ends=time(2, 0), zone=ZoneInfo("America/New_York")),
+    now=datetime(2026, 3, 8, 0, 0, tzinfo=UTC),
+    work_ids=["w0"],
+    slot_seconds=900,
+    shuffle=False,
+)
 def test_a_wall_with_dark_hours_has_no_slot_in_them_and_is_lit_the_rest_of_the_horizon(
     dark, now, work_ids, slot_seconds, shuffle
 ):
     schedule = _dark_wall(work_ids, dark, now=now, slot_seconds=slot_seconds, shuffle=shuffle)
-    spans = dark.spans(schedule.horizon_from, schedule.horizon_until)
+    nights = _nights(dark, schedule.horizon_from, schedule.horizon_until)
 
     assert schedule.horizon_until - schedule.horizon_from == HORIZON
     for slot in schedule.slots:
         assert schedule.horizon_from <= slot.start < slot.until <= schedule.horizon_until
-    _lit_and_dark_tile_the_horizon(schedule, spans)
+    _lit_and_dark_tile_the_horizon(schedule, nights)
     first = schedule.slots[0]
-    assert first.start == schedule.horizon_from or (schedule.horizon_from, first.start) in [
-        (max(begins, schedule.horizon_from), ends) for begins, ends in spans
-    ]
+    assert first.start == schedule.horizon_from or (schedule.horizon_from, first.start) in nights
+
+
+@property_test
+@settings(max_examples=300, deadline=None)
+@given(
+    dark=st.none() | _dark_hours(),
+    other=st.none() | _dark_hours(),
+    now=_nows(),
+    slot_seconds=seconds,
+    read_after=st.integers(min_value=0, max_value=70 * HOUR),
+)
+def test_a_schedule_is_seen_to_leave_the_dark_hours_it_was_built_with_and_no_others(dark, other, now, slot_seconds, read_after):
+    """Read at any instant after it was published, as a reconcile reads it."""
+    slots = _dark_wall(["a", "b"], dark, now=now, slot_seconds=slot_seconds).slots
+    at = now.replace(microsecond=0) + timedelta(seconds=read_after)
+
+    assert leaves_dark(slots, at, dark)
+    last = slots[-1].until
+    if at < last:
+        assert leaves_dark(slots, at, other) is (_nights(dark, at, last) == _nights(other, at, last))
 
 
 def test_a_lit_stretch_the_clocks_skip_leaves_no_slot_between_the_two_nights():
@@ -1305,6 +1351,264 @@ def test_a_work_shown_now_while_the_wall_is_dark_goes_up_when_it_is_lit_again():
 
     assert (schedule.slots[0].work_id, schedule.slots[0].start) == ("b", datetime(2026, 3, 8, 7, 0, tzinfo=UTC))
     assert schedule.slots[1].work_id == "a"
+
+
+#: Dark 21:00 to 07:00 in UTC, and an instant inside it with the instant it is lit again.
+NIGHTLY = DarkHours(starts=time(21, 0), ends=time(7, 0), zone=ZoneInfo("UTC"))
+IN_THE_NIGHT = datetime(2026, 3, 7, 23, 0, tzinfo=UTC)
+MORNING = datetime(2026, 3, 8, 7, 0, tzinfo=UTC)
+
+
+def _an_evening(*works):
+    """What a wall dark each night published in the afternoon: an hour each of these works, the rest after the night."""
+    evening = datetime(2026, 3, 7, 18, 0, tzinfo=UTC)
+    return _dark_wall(works, NIGHTLY, now=evening).slots
+
+
+def test_a_walls_place_is_the_slot_on_it_now_or_in_the_dark_the_one_it_opens_on():
+    slots = _an_evening("a", "b", "c", "d", "e")
+
+    assert standing(slots, datetime(2026, 3, 7, 19, 30, tzinfo=UTC)) == slots[1]
+    # Three hours before the dark, so the wall opens on the fourth work.
+    assert (standing(slots, IN_THE_NIGHT), slots[3].work_id, slots[3].start) == (slots[3], "d", MORNING)
+    assert standing(slots, slots[-1].until) is None
+    assert standing((), IN_THE_NIGHT) is None
+
+
+@pytest.mark.parametrize("shuffle", [False, True])
+def test_a_republish_in_the_dark_opens_on_the_work_the_wall_was_going_to(shuffle):
+    published = _an_evening("a", "b", "c", "d", "e")
+
+    rebuilt = _dark_wall(["a", "b", "c", "d", "e"], NIGHTLY, now=IN_THE_NIGHT, start=Keep(), previous=published, shuffle=shuffle)
+
+    assert rebuilt.horizon_from == IN_THE_NIGHT
+    assert rebuilt.slots[0] == Slot("d", MORNING, MORNING + timedelta(hours=1))
+    if shuffle:
+        assert sorted(slot.work_id for slot in rebuilt.slots[1:5]) == ["a", "b", "c", "e"]
+    else:
+        assert [slot.work_id for slot in rebuilt.slots[1:5]] == ["e", "a", "b", "c"]
+
+
+def test_the_work_a_dark_wall_opens_on_gives_way_to_another_wall_and_comes_up_next():
+    """It is on no screen yet, so the household rule holds against it as against any work to come."""
+    study = [Slot("d", MORNING - timedelta(minutes=30), MORNING + timedelta(minutes=30))]
+
+    rebuilt = build(
+        wall_id="here",
+        work_ids=["a", "b", "c", "d", "e"],
+        slot_seconds=HOUR,
+        shuffle=False,
+        now=IN_THE_NIGHT,
+        start=Keep(),
+        published={"here": _an_evening("a", "b", "c", "d", "e"), "study": study},
+        seed="w",
+        dark=NIGHTLY,
+    )
+
+    assert [slot.work_id for slot in rebuilt.slots[:3]] == ["e", "d", "a"]
+    assert rebuilt.clashes == ()
+
+
+@pytest.mark.parametrize(
+    ("work_ids", "shown"),
+    [
+        # The study opens on `d` at 07:00, so this wall shows `y` then and `d` after it.
+        (["x", "d", "y"], ["x", "y", "d"]),
+        # It publishes `e` from 08:00, which it can still move aside from.
+        (["x", "y", "e"], ["x", "y", "e"]),
+    ],
+)
+def test_a_dark_wall_still_to_be_rebuilt_counts_by_the_work_it_opens_on_alone(work_ids, shown):
+    study = _an_evening("a", "b", "c", "d", "e")
+    assert [(slot.work_id, slot.start) for slot in study[3:5]] == [("d", MORNING), ("e", MORNING + timedelta(hours=1))]
+
+    built = build(
+        wall_id="here",
+        work_ids=work_ids,
+        slot_seconds=HOUR,
+        shuffle=False,
+        now=MORNING - timedelta(hours=1),
+        start=StartFresh(),
+        published={"study": study},
+        seed="w",
+        movable={"study"},
+    )
+
+    assert [slot.work_id for slot in built.slots[:3]] == shown
+
+
+def test_a_republish_in_the_dark_passes_over_a_work_that_left_the_wall():
+    rebuilt = _dark_wall(
+        ["a", "b", "c", "e"], NIGHTLY, now=IN_THE_NIGHT, start=Keep(), previous=_an_evening("a", "b", "c", "d", "e")
+    )
+
+    assert [slot.work_id for slot in rebuilt.slots[:3]] == ["e", "a", "b"]
+
+
+def test_a_republish_with_no_slot_to_come_goes_on_after_the_last_one_shown():
+    """The server was away past the horizon it published, or the horizon ended in the night."""
+    evening = [slot for slot in _an_evening("a", "b", "c", "d", "e") if slot.start < IN_THE_NIGHT]
+    assert evening[-1].work_id == "c"
+
+    rebuilt = _dark_wall(["a", "b", "c", "d", "e"], NIGHTLY, now=IN_THE_NIGHT, start=Keep(), previous=evening)
+
+    assert [slot.work_id for slot in rebuilt.slots[:3]] == ["d", "e", "a"]
+
+
+@pytest.mark.parametrize("work_ids", [["a", "b"], []])
+def test_a_work_from_outside_the_theme_asked_for_in_the_dark_survives_a_republish_that_night(work_ids):
+    asked = _dark_wall(work_ids, NIGHTLY, now=IN_THE_NIGHT, start=StartFresh("guest"))
+
+    rebuilt = build(
+        wall_id="here",
+        work_ids=work_ids,
+        slot_seconds=HOUR,
+        shuffle=False,
+        now=IN_THE_NIGHT + timedelta(minutes=10),
+        start=Keep(),
+        published={"here": asked.slots},
+        seed="w",
+        also_showable={"guest"},
+        asked_for="guest",
+        dark=NIGHTLY,
+    )
+
+    assert rebuilt.slots[:3] == asked.slots[:3]
+    assert rebuilt.slots[0] == Slot("guest", MORNING, MORNING + timedelta(hours=1))
+    assert len(rebuilt.slots) == 1 if not work_ids else len(rebuilt.slots) > 1
+
+
+def _rebuilt_in_the_dark(slots, *, now, also_showable=()):
+    return build(
+        wall_id="here",
+        work_ids=["a", "b", "c", "d"],
+        slot_seconds=HOUR,
+        shuffle=False,
+        now=now,
+        start=Keep(),
+        published={"here": slots},
+        seed="w",
+        also_showable=also_showable,
+        dark=NIGHTLY,
+    ).slots
+
+
+def test_with_no_slot_to_come_a_dark_wall_goes_on_after_the_last_member_it_showed():
+    """The last work it showed has left the theme, so the cycle is where the one before it left off."""
+    hours = [IN_THE_NIGHT - timedelta(hours=back) for back in (12, 11, 10, 9)]
+    slots = [Slot(work, *span) for work, span in zip(("a", "b", "left"), pairwise(hours), strict=True)]
+
+    assert _rebuilt_in_the_dark(slots, now=IN_THE_NIGHT, also_showable={"left"})[0].work_id == "c"
+
+
+def test_a_wall_that_goes_dark_in_the_middle_of_a_slot_opens_on_the_work_after_it():
+    """Dark hours set over a slot on the wall now: its work was shown, if not for as long as it was to be."""
+    begun = IN_THE_NIGHT - timedelta(minutes=20)
+    slots = [Slot(work, begun + n * timedelta(hours=1), begun + (n + 1) * timedelta(hours=1)) for n, work in enumerate("abcd")]
+
+    assert _rebuilt_in_the_dark(slots, now=IN_THE_NIGHT)[0] == Slot("b", MORNING, MORNING + timedelta(hours=1))
+
+
+def test_a_work_asked_for_in_the_dark_that_gives_way_to_another_wall_is_first_again_once_it_fits():
+    """Pushed to its second slot by a wall showing it at the opening, through every rebuild while that wall does."""
+
+    def rebuilt(slots, elsewhere):
+        return build(
+            wall_id="here",
+            work_ids=["a", "b", "c"],
+            slot_seconds=HOUR,
+            shuffle=False,
+            now=IN_THE_NIGHT,
+            start=Keep(),
+            published={"here": slots, "there": elsewhere},
+            seed="w",
+            also_showable={"guest"},
+            asked_for="guest",
+            dark=NIGHTLY,
+        ).slots
+
+    opening = Slot("guest", MORNING, MORNING + timedelta(hours=1))
+    slots = [opening, *(slot for slot in _an_evening("a", "b", "c") if slot.start > MORNING)]
+    for _time in range(3):
+        slots = rebuilt(slots, [opening])
+        assert (slots[0].work_id, slots[1]) == ("a", Slot("guest", opening.until, opening.until + timedelta(hours=1)))
+
+    assert rebuilt(slots, [])[0] == opening
+
+
+def test_a_work_that_may_only_finish_its_slot_opens_no_dark_wall_and_finishes_it_on_a_lit_one():
+    """What `also_showable` allows and no more: a work taken out of the theme is in the published slots as a guest is."""
+    published = _an_evening("a", "left", "b", "c")
+    evening = next(slot for slot in published if slot.work_id == "left")
+    morning = [slot for slot in published if slot.start >= MORNING]
+    in_the_night = [Slot("left", MORNING, MORNING + timedelta(hours=1)), *morning[1:]]
+
+    def rebuilt(slots, now):
+        return build(
+            wall_id="here",
+            work_ids=["a", "b", "c"],
+            slot_seconds=HOUR,
+            shuffle=False,
+            now=now,
+            start=Keep(),
+            published={"here": slots},
+            seed="w",
+            also_showable={"left"},
+            dark=NIGHTLY,
+        ).slots
+
+    assert rebuilt(published, evening.start + timedelta(minutes=5))[0] == evening
+    dark = rebuilt(in_the_night, IN_THE_NIGHT)
+    assert dark[0] == Slot(next(slot.work_id for slot in morning[1:] if slot.work_id != "left"), MORNING, dark[0].until)
+    assert "left" not in {slot.work_id for slot in dark}
+
+
+@property_test
+@settings(max_examples=200, deadline=None)
+@given(
+    hall_pace=st.sampled_from([1800, HOUR, 2 * HOUR]),
+    study_pace=st.sampled_from([1800, HOUR, 2 * HOUR, 3 * HOUR]),
+    study_offset=st.integers(min_value=0, max_value=2 * HOUR),
+    asked=st.sampled_from(["a", "b", "c", "d"]),
+    study_refused=st.booleans(),
+    study_dark=st.booleans(),
+)
+def test_a_pass_opens_a_dark_wall_on_the_work_asked_for_whatever_the_wall_beside_it(
+    hall_pace, study_pace, study_offset, asked, study_refused, study_dark
+):
+    """And where the study was rebuilt, every overlap left between the two is a clash one of them names.
+
+    Refused after the hall was built, the study is the service's to run the pass
+    again without (`FeedPublisher._write_v2`), so nothing here could name it.
+    """
+    walls = {"hall": (["a", "b", "c", "d"], hall_pace), "study": (["b", "c", "d"], study_pace)}
+    dark = {"hall": NIGHTLY, **({"study": NIGHTLY} if study_dark else {})}
+    evening = datetime(2026, 3, 7, 18, 0, tzinfo=UTC)
+    published = {
+        "hall": _dark_wall(walls["hall"][0], NIGHTLY, now=evening, slot_seconds=hall_pace).slots,
+        "study": _dark_wall(
+            walls["study"][0], dark.get("study"), now=evening - timedelta(seconds=study_offset), slot_seconds=study_pace
+        ).slots,
+    }
+
+    built = _household_pass(
+        walls,
+        target="hall",
+        now=IN_THE_NIGHT,
+        published=published,
+        start=StartFresh(asked),
+        refused={"study"} if study_refused else (),
+        dark=dark,
+    )
+
+    hall = built["hall"]
+    assert (hall.slots[0].work_id, hall.slots[0].start) == (asked, MORNING)
+    assert hall.horizon_from == IN_THE_NIGHT
+    named = {(clash.work_id, clash.start) for schedule in built.values() for clash in schedule.clashes}
+    for one in hall.slots:
+        for other in built["study"].slots if "study" in built else ():
+            if one.work_id == other.work_id and one.overlaps(other.start, other.until):
+                assert (one.work_id, one.start) in named or (other.work_id, other.start) in named, (one, other)
 
 
 def _at(day, hour, minute=0):

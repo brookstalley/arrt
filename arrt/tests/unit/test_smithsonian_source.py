@@ -415,7 +415,7 @@ def test_another_units_rows_are_left_out_and_a_sitter_is_not_the_artist():
     assert found[2].artist == "Harroun & Bierstadt and Gilbert K. Harroun and Edward Bierstadt"
 
 
-def test_another_units_row_is_left_out_even_with_an_image():
+def test_another_units_row_is_left_out_even_with_an_image_and_nothing_is_said(caplog):
     """NMAH's proof of *The Rocky Mountains*, edited by hand to carry SAAM's image: its unit, not its media, leaves it out."""
     answer = fixture("search_any_unit_bierstadt.json")
     history = answer["response"]["rows"][0]
@@ -426,7 +426,9 @@ def test_another_units_row_is_left_out_even_with_an_image():
     answer["response"]["rows"] = [history]
     q = search_query(title="The Rocky Mountains", artist="Albert Bierstadt")
 
-    assert search("The Rocky Mountains", "Albert Bierstadt", searches={q: httpx.Response(200, json=answer)}) == []
+    with caplog.at_level(logging.WARNING, logger="arrt.library.sources.smithsonian"):
+        assert search("The Rocky Mountains", "Albert Bierstadt", searches={q: httpx.Response(200, json=answer)}) == []
+    assert caplog.records == []
 
 
 def _sierra_row_edited(edit) -> dict:
@@ -460,15 +462,31 @@ def _set(path: tuple[str, ...], value):
     ],
     ids=["no-record-id", "a-number", "not-an-id", "another-units-id", "not-a-mapping"],
 )
-def test_a_row_whose_record_id_is_not_its_units_is_passed_over(edit):
+def test_a_row_whose_record_id_is_not_its_units_is_passed_over_and_said(edit, caplog):
     """Constructed from the recorded Sierra row: an edited copy before it, which no page is made for."""
     answer = _sierra_row_edited(edit)
     q = search_query(title="Among the Sierra Nevada, California", artist="Albert Bierstadt")
 
-    found = search("Among the Sierra Nevada, California", "Albert Bierstadt", searches={q: httpx.Response(200, json=answer)})
+    with caplog.at_level(logging.WARNING, logger="arrt.library.sources.smithsonian"):
+        found = search("Among the Sierra Nevada, California", "Albert Bierstadt", searches={q: httpx.Response(200, json=answer)})
 
     assert [image.url for image in found] == [page_url(SIERRA)]
     assert searched_hits(answer)[0] is None
+    assert [(r.event, r.unit) for r in caplog.records] == [("smithsonian.unexpected_record", "SAAM")]
+
+
+def test_an_art_unit_whose_ids_are_not_spelled_as_expected_is_said_with_the_id(caplog):
+    """Constructed: the Sierra row as the Freer and Sackler's, under a prefix other than the one inferred for them."""
+
+    def freer(row: dict) -> None:
+        row["unitCode"] = "FSG"
+        row["content"]["descriptiveNonRepeating"]["record_ID"] = "fsga_F1903.301"
+
+    with caplog.at_level(logging.WARNING, logger="arrt.library.sources.smithsonian"):
+        assert _sierra_searched(freer) == []
+
+    (said,) = caplog.records
+    assert (said.event, said.unit, said.record) == ("smithsonian.unexpected_record", "FSG", "fsga_F1903.301")
 
 
 def _sierra_answer_with(edit) -> dict:

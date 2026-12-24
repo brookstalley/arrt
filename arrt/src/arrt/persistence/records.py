@@ -895,6 +895,24 @@ class ThemeAssignment:
 
 
 @dataclass(frozen=True, slots=True)
+class AskedWork:
+    """The work a curator last asked for by name on a wall (*Show now*).
+
+    A dark wall opens on it though the theme does not hold it, and the wall's
+    feed cannot say so: it names a work taken out of the theme while the theme
+    hung nowhere in the same way, and that one must not open the wall. So the
+    asking is a record of its own, one a wall. By itself it says nothing about
+    what the wall shows: it is read against the feed, and counts only for a work
+    the feed still has to come (`FeedPublisher._asked_for`), so it needs no
+    clearing once shown. `work_id` is an opaque reference, as everywhere
+    Programming names a work.
+    """
+
+    wall_id: str
+    work_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class Showing:
     """One stretch of a wall showing one work, as its Player reported it.
 

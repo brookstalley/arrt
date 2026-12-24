@@ -13,6 +13,7 @@ import re
 import sqlite3
 from dataclasses import replace
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -51,6 +52,12 @@ def mastered(services, ready_work, wall_settings, decodable_jpeg):
         return work
 
     return _work
+
+
+@pytest.fixture
+def small(mastered):
+    """A work whose master is quick to write, for the tests that need many."""
+    return lambda title: mastered(title, width=40, height=30)
 
 
 @pytest.fixture
@@ -233,7 +240,8 @@ def test_showing_a_work_with_no_master_is_refused_and_leaves_the_feed_alone(
 def test_next_starts_the_feed_with_the_work_that_was_coming_up(display, mastered, theme_of, wall_id, feed):
     a, b, c = mastered("A"), mastered("B"), mastered("C")
     display.activate_theme(theme_of(a, b, c).id, wall_id=wall_id)
-    coming = feed(wall_id).after(_now())
+    published = feed(wall_id)
+    coming = published.after(_now(), published.works)
 
     display.step_display(wall_id)
 
@@ -1279,7 +1287,7 @@ def test_dark_hours_that_say_no_span_are_refused_and_nothing_changes(
 
 
 def test_dark_hours_leave_each_night_with_no_slot_and_the_work_up_now_finishes_before_them(
-    display, services, mastered, theme_of, wall_id, feed
+    display, services, mastered, theme_of, wall_id, feed, caplog
 ):
     """Dark from half an hour from now for two hours: the slot up now ends at the dark start; the cycle carries on after."""
     _in_london(services)
@@ -1289,8 +1297,11 @@ def test_dark_hours_leave_each_night_with_no_slot_and_the_work_up_now_finishes_b
     begins = (_now() + timedelta(minutes=30)).replace(second=0, microsecond=0)
     ends = begins + timedelta(hours=2)
 
-    display.set_dark_hours(wall_id, dark_from=_local(begins), dark_until=_local(ends))
+    with caplog.at_level(logging.INFO, logger="arrt.programming.display"):
+        display.set_dark_hours(wall_id, dark_from=_local(begins), dark_until=_local(ends))
 
+    (said,) = [record for record in caplog.records if getattr(record, "event", None) == "wall.dark_hours_set"]
+    assert (said.wall_id, said.dark_from, said.dark_until) == (wall_id, _local(begins), _local(ends))
     published = feed(wall_id)
     assert published.slots[0] == replace(up, until=begins)
     gaps = _dark_spans(published, wall_id)
@@ -1322,14 +1333,86 @@ def test_dark_hours_whose_time_zone_was_removed_are_not_applied_and_walls_says_w
     display.activate_theme(theme_of(mastered("A"), mastered("B")).id, wall_id=wall_id)
     display.set_dark_hours(wall_id, dark_from=_local(_now() + timedelta(hours=1)), dark_until=_local(_now() + timedelta(hours=3)))
     assert _dark_spans(feed(wall_id), wall_id) != []
-    services.settings.set("time_zone", "", surface=InitiatedBy.WEB_UI)
 
-    display.set_playback(wall_id, rotation_interval_seconds=HOUR)
+    services.settings.set("time_zone", "", surface=InitiatedBy.WEB_UI)
 
     assert _dark_spans(feed(wall_id), wall_id) == []
     reading = display.dark_hours_of(display.get_wall(wall_id))
     assert reading is not None
     assert (reading.time_zone, reading.not_applied) == (None, NO_TIME_ZONE)
+
+
+def test_a_changed_time_zone_moves_each_walls_nights_and_its_scene_at_once(
+    display, services, small, theme_of, wall_id, wall_settings, feed, dark_at_night
+):
+    """No act comes between the setting and the readings: what Walls says is in force is what the feed holds."""
+    works = [small(title) for title in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
+    display.activate_theme(theme_of(*works).id, wall_id=wall_id)
+    dark_at_night(wall_id)
+    lit = display.add_wall(name="Lit all night").id
+    display.activate_theme(theme_of(small("Its own"), name="Lit").id, wall_id=lit)
+    draft = display.draft_scene()
+    display.pin_scene(draft.scene.id, wall_id, works[0].id)
+    display.apply_scene(draft.scene.id, lifetime="hold")
+    up = feed(wall_id).on_the_wall(_now())
+    lits = wall_settings.manifest_v2_path(lit).read_bytes()
+    assert (_dark_spans(feed(wall_id), wall_id)[0][0].hour, feed(wall_id).scene.until.hour) == (22, 22)
+
+    services.settings.set("time_zone", "America/New_York", surface=InitiatedBy.WEB_UI)
+
+    # 22:00 to 07:00 in New York is 03:00 to 12:00 in London in January; it is 07:00 there now, just lit.
+    begins, ends = _dark_spans(feed(wall_id), wall_id)[0]
+    assert (begins.hour, ends.hour) == (3, 12)
+    assert feed(wall_id).scene.until == begins
+    assert feed(wall_id).slots[0] == up
+    assert display.dark_hours_of(display.get_wall(wall_id)).time_zone == "America/New_York"
+    assert wall_settings.manifest_v2_path(lit).read_bytes() == lits, "a wall with no dark hours was rewritten"
+
+    before = wall_settings.manifest_v2_path(wall_id).read_bytes()
+    services.settings.set("time_zone", "America/New_York", surface=InitiatedBy.WEB_UI)
+    services.settings.set("label_units", "metric", surface=InitiatedBy.WEB_UI)
+    assert wall_settings.manifest_v2_path(wall_id).read_bytes() == before, "nothing about its nights changed"
+
+
+def test_a_time_zone_changed_while_the_server_was_down_reaches_the_walls_at_its_next_start(
+    display, services, mastered, theme_of, wall_id, wall_settings, feed, dark_at_night, monkeypatch
+):
+    """As one set in the environment is: no setting is changed through the service, so only the start can notice."""
+    display.activate_theme(theme_of(mastered("A"), mastered("B")).id, wall_id=wall_id)
+    dark_at_night(wall_id)
+    monkeypatch.setattr(display._feeds, "_time_zone", lambda: ZoneInfo("America/New_York"))
+
+    assert display.reconcile().republished == (wall_id,)
+    begins, ends = _dark_spans(feed(wall_id), wall_id)[0]
+    assert (begins.hour, ends.hour) == (3, 12)
+
+    before = wall_settings.manifest_v2_path(wall_id).read_bytes()
+    assert display.reconcile().republished == ()
+    assert wall_settings.manifest_v2_path(wall_id).read_bytes() == before
+
+
+def test_a_time_zone_whose_walls_cannot_be_republished_is_still_set_and_the_failure_said(
+    display, services, mastered, theme_of, wall_id, feed, dark_at_night, monkeypatch, caplog
+):
+    display.activate_theme(theme_of(mastered("A"), mastered("B")).id, wall_id=wall_id)
+    dark_at_night(wall_id)
+    before = feed(wall_id).slots
+
+    def refusing(*_, **__):
+        raise ServiceError("the theme cannot be read")
+
+    with monkeypatch.context() as patched, caplog.at_level(logging.ERROR):
+        patched.setattr(display._feeds, "build_manifest", refusing)
+        state = services.settings.set("time_zone", "America/New_York", surface=InitiatedBy.WEB_UI)
+        # Another setting's change says nothing of the time zone, though the wall still waits.
+        services.settings.set("label_units", "metric", surface=InitiatedBy.WEB_UI)
+
+    assert state.value == "America/New_York"
+    assert feed(wall_id).slots == before
+    (said,) = [record for record in caplog.records if getattr(record, "event", None) == "setting.not_followed"]
+    assert said.setting == "time_zone"
+    # The next scheduled reconcile puts it right.
+    assert display.reconcile().republished == (wall_id,)
 
 
 def test_walls_says_a_wall_is_dark_by_schedule_until_its_next_slot(display, services, mastered, theme_of, wall_id, shared_clock):
@@ -1363,6 +1446,621 @@ def test_a_neighbour_with_dark_hours_keeps_them_when_rebuilt_beside_another_wall
     assert again != written, "the study was not rebuilt beside the hall"
     assert _dark_spans(rebuilt, study)[0] == (begins, begins + timedelta(hours=4))
     assert _dark_spans(feed(wall_id), wall_id) == []
+
+
+# What a wall opens on in the morning, when its feed was rebuilt in the night. Its
+# hours are 22:00 to 07:00, so a day shows fifteen works of an hour each.
+
+
+@pytest.fixture
+def dark_at_night(display, services):
+    def _set(wall):
+        _in_london(services)
+        display.set_dark_hours(wall, dark_from="22:00", dark_until="07:00")
+
+    return _set
+
+
+@pytest.fixture
+def at(shared_clock):
+    """Move the services' clock on to the next time London reads `HH:MM`, and answer that instant."""
+
+    def _until(local):
+        now = shared_clock().astimezone(LONDON)
+        hour, minute = map(int, local.split(":"))
+        then = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if then <= now:
+            then += timedelta(days=1)
+        shared_clock.advance(then - now)
+        return then
+
+    return _until
+
+
+def test_a_wall_rolled_every_night_passes_through_a_theme_longer_than_a_day(
+    display, small, theme_of, wall_id, feed, dark_at_night, at, shown_by_a_client
+):
+    """A hundred works, each once: ten the first afternoon, then fifteen a day for six days.
+
+    A live wall's horizon is rolled about a day after the last roll, so a wall
+    first rolled at night (here the second one) is rolled every night after it,
+    while it is dark.
+    """
+    works = [small(f"Work {number}") for number in range(100)]
+    display.activate_theme(theme_of(*works).id, wall_id=wall_id)
+    dark_at_night(wall_id)
+    shown = []
+    since = _now()
+    for number in range(6):
+        night = at("23:00")
+        shown += [slot.work_id for slot in feed(wall_id).slots if slot.until > since and slot.start < night]
+        since = night
+        display.record_heartbeat(wall_id, _heartbeat())
+        assert (feed(wall_id).horizon_from >= night) is (number > 0), "the heartbeat rolled a night it should not, or did not"
+    last = at("23:00")
+    shown += [slot.work_id for slot in feed(wall_id).slots if slot.start < last]
+
+    titles = {work.id: work.title for work in works}
+    assert [titles[work_id] for work_id in shown] == [work.title for work in works]
+
+
+@pytest.mark.parametrize("act", ["a new pace", "the same theme hung again", "a neighbour's act", "a roll"])
+def test_a_wall_rebuilt_in_the_night_opens_on_the_work_it_was_going_to(
+    display, small, theme_of, wall_id, feed, dark_at_night, at, shared_clock, shown_by_a_client, act
+):
+    """Rebuilt twice in one night, so the second rebuild reads a feed that holds nothing already shown."""
+    works = [small(title) for title in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
+    theme = theme_of(*works)
+    display.activate_theme(theme.id, wall_id=wall_id)
+    study = display.add_wall(name="Study").id
+    display.set_playback(study, rotation_interval_seconds=HOUR, shuffle=False)
+    beside = display.add_theme(name="Study's")
+    display.add_to_theme(theme_id=beside.id, artwork_id=works[0].id)
+    display.add_to_theme(theme_id=beside.id, artwork_id=small("Its own").id)
+    display.add_to_theme(theme_id=beside.id, artwork_id=small("Its other").id)
+    display.activate_theme(beside.id, wall_id=study)
+    dark_at_night(wall_id)
+    at("23:00")
+    morning = next(slot for slot in feed(wall_id).slots if slot.start > _now())
+    assert morning.work_id == works[10].id
+
+    for _time in range(2):
+        horizon = feed(wall_id).horizon_from
+        shared_clock.advance(timedelta(minutes=5))
+        if act == "a new pace":
+            display.set_playback(wall_id, rotation_interval_seconds=HOUR)
+        elif act == "the same theme hung again":
+            display.activate_theme(theme.id, wall_id=wall_id)
+        elif act == "a neighbour's act":
+            display.step_display(study)
+        else:
+            at("23:00")
+            morning = next(slot for slot in feed(wall_id).slots if slot.start > _now())
+            horizon = feed(wall_id).horizon_from
+            display.record_heartbeat(wall_id, _heartbeat())
+        assert feed(wall_id).horizon_from > horizon, "nothing rebuilt the wall"
+        assert feed(wall_id).slots[0].start == morning.start
+        assert feed(wall_id).slots[0].work_id == morning.work_id
+
+
+@pytest.mark.parametrize("whose", ["a work of the theme", "a work from outside it"])
+@pytest.mark.parametrize("pace", [HOUR // 2, HOUR, 2 * HOUR])
+def test_a_work_shown_now_in_the_night_opens_the_wall_whatever_the_pace_of_a_wall_sharing_it(
+    display, mastered, theme_of, wall_id, feed, dark_at_night, at, whose, pace
+):
+    """The study shares every work with the hall and is lit all night, so the pass builds each around the other."""
+    works = [mastered(title) for title in "ABCDE"]
+    guest = mastered("Guest")
+    study = display.add_wall(name="Study").id
+    display.set_playback(study, rotation_interval_seconds=pace, shuffle=False)
+    display.activate_theme(theme_of(*works, guest, name="Study's").id, wall_id=study)
+    display.activate_theme(theme_of(*works, name="Hall's").id, wall_id=wall_id)
+    dark_at_night(wall_id)
+    at("23:00")
+    asked = works[3] if whose == "a work of the theme" else guest
+    lit = at("23:10").replace(hour=7, minute=0) + timedelta(days=1)
+
+    assert display.show_work_now(wall_id, asked.id) == asked.id
+
+    def opens_on_it():
+        first = feed(wall_id).slots[0]
+        return (first.work_id, first.start) == (asked.id, lit) and _overlaps(feed(wall_id), feed(study))[:1] != [first]
+
+    assert opens_on_it()
+    display.set_playback(wall_id, rotation_interval_seconds=HOUR)
+    assert opens_on_it(), "a second act that night lost the work asked for"
+    display.set_playback(study, rotation_interval_seconds=pace)
+    assert opens_on_it(), "an act on the wall beside it lost the work asked for"
+
+
+@pytest.mark.parametrize("pace", [HOUR // 2, HOUR, 2 * HOUR])
+def test_a_work_shown_now_in_the_night_opens_the_wall_when_the_wall_beside_it_cannot_be_rebuilt(
+    display, mastered, theme_of, wall_id, wall_settings, feed, dark_at_night, at, monkeypatch, pace
+):
+    """The study keeps its schedule, which shows the work asked for as the hall is lit; the hall opens on it all the same.
+
+    Refused before the hall is built or after, by its pace, so both of the
+    pass's second builds of the hall are here. The study's slots start off the
+    hall's morning, and the hall's first slot runs on into step with them, so
+    the clash asked for is the only one that day.
+    """
+    a, b, c = mastered("A"), mastered("B"), mastered("C")
+    study = display.add_wall(name="Study").id
+    display.set_playback(study, rotation_interval_seconds=pace, shuffle=False)
+    display.activate_theme(theme_of(a, b, c, name="Study's").id, wall_id=study)
+    display.activate_theme(theme_of(a, b, c, name="Hall's").id, wall_id=wall_id)
+    dark_at_night(wall_id)
+    at("23:00")
+    lit = at("23:10").replace(hour=7, minute=0) + timedelta(days=1)
+    _age(wall_settings, study, by=timedelta(seconds=97))
+    before = feed(study).slots
+    asked = next(slot.work_id for slot in before if slot.covers(lit))
+    built = display._feeds.build_manifest
+
+    def refusing(wall, theme_id=None):
+        if wall == study:
+            raise ServiceError("the study's theme cannot be read")
+        return built(wall, theme_id)
+
+    monkeypatch.setattr(display._feeds, "build_manifest", refusing)
+
+    assert display.show_work_now(wall_id, asked) == asked
+
+    assert feed(study).slots == before
+    assert (feed(wall_id).slots[0].work_id, feed(wall_id).slots[0].start) == (asked, lit)
+    that_day = [slot for slot in _overlaps(feed(wall_id), feed(study)) if slot.start < lit + timedelta(hours=15)]
+    assert that_day == [feed(wall_id).slots[0]]
+
+
+def test_next_in_the_night_opens_the_wall_on_the_work_after_the_one_it_was_going_to(
+    display, small, theme_of, wall_id, feed, dark_at_night, at
+):
+    works = [small(title) for title in "ABCDEFGHIJKLMNOP"]
+    display.activate_theme(theme_of(*works).id, wall_id=wall_id)
+    dark_at_night(wall_id)
+    at("23:00")
+    assert next(slot for slot in feed(wall_id).slots if slot.start > _now()).work_id == works[10].id
+
+    assert display.step_display(wall_id) == works[11].id
+    assert [slot.work_id for slot in feed(wall_id).slots[:2]] == [works[11].id, works[12].id]
+    assert display.step_display(wall_id) == works[12].id
+    assert feed(wall_id).slots[0].work_id == works[12].id
+
+
+def test_a_work_taken_out_in_the_night_does_not_open_the_wall_and_the_next_one_does(
+    display, small, theme_of, wall_id, feed, dark_at_night, at
+):
+    works = [small(title) for title in "ABCDEFGHIJKLMNOP"]
+    theme = theme_of(*works)
+    display.activate_theme(theme.id, wall_id=wall_id)
+    dark_at_night(wall_id)
+    at("23:00")
+
+    display.remove_from_theme(theme_id=theme.id, artwork_id=works[10].id)
+
+    assert feed(wall_id).slots[0].work_id == works[11].id
+    assert works[10].id not in feed(wall_id).works
+
+
+def test_a_wall_lit_in_the_night_by_clearing_its_dark_hours_goes_on_from_its_place(
+    display, small, theme_of, wall_id, feed, dark_at_night, at
+):
+    works = [small(title) for title in "ABCDEFGHIJKLMNOP"]
+    display.activate_theme(theme_of(*works).id, wall_id=wall_id)
+    dark_at_night(wall_id)
+    night = at("23:00")
+
+    display.set_dark_hours(wall_id, dark_from=None, dark_until=None)
+
+    assert [slot.work_id for slot in feed(wall_id).slots[:2]] == [works[10].id, works[11].id]
+    assert feed(wall_id).slots[0].start == night
+
+
+# Which works may open a wall in the morning, or finish a slot, by what became of them
+# and by what rebuilt the wall. The hall plays six works an hour each from noon, so
+# the fifth is due at 07:00 and the fourth is up at 15:30.
+
+
+@pytest.fixture
+def hall(display, small, theme_of, wall_id, feed, dark_at_night, services):
+    """The hall and a study beside it sharing the first work, and the acts that rebuild the hall's feed."""
+    works = [small(title) for title in "ABCDEF"]
+    theme = theme_of(*works)
+    display.activate_theme(theme.id, wall_id=wall_id)
+    study = display.add_wall(name="Study").id
+    display.set_playback(study, rotation_interval_seconds=HOUR, shuffle=False)
+    beside = display.add_theme(name="Study's")
+    for work in (works[0], small("Its own"), small("Its other")):
+        display.add_to_theme(theme_id=beside.id, artwork_id=work.id)
+    display.activate_theme(beside.id, wall_id=study)
+    dark_at_night(wall_id)
+
+    def hang():
+        display.activate_theme(theme.id, wall_id=wall_id)
+
+    def clear():
+        if display.get_wall_view(wall_id).hanging is not None:
+            display.clear_wall(wall_id)
+
+    def take_out(work_id):
+        display.remove_from_theme(theme_id=theme.id, artwork_id=work_id)
+
+    return SimpleNamespace(
+        theme=theme,
+        works=[work.id for work in works],
+        study=study,
+        hang=hang,
+        clear=clear,
+        take_out=take_out,
+        acts={
+            "a republish": lambda: display.set_playback(wall_id, rotation_interval_seconds=HOUR),
+            "the same theme hung again": hang,
+            "cleared, then hung again": lambda: (clear(), hang()),
+            "a neighbour's act": lambda: display.step_display(study),
+        },
+    )
+
+
+@pytest.mark.parametrize("act", ["a republish", "the same theme hung again", "cleared, then hung again", "a neighbour's act"])
+@pytest.mark.parametrize("became", ["a member", "a guest asked for by name", "a former member", "withdrawn from the Library"])
+@pytest.mark.parametrize("wall", ["dark", "lit"])
+def test_what_a_rebuilt_wall_opens_on_or_finishes(
+    display, services, small, wall_id, wall_settings, feed, at, shared_clock, hall, wall, became, act
+):
+    """Dark, a wall opens on a member or on a work asked for by name; lit, the work up now finishes its slot unless withdrawn."""
+    at("23:00" if wall == "dark" else "15:30")
+    here, following = [slot for slot in feed(wall_id).slots if slot.until > _now()][:2]
+    work = here.work_id
+    if became == "a guest asked for by name":
+        work = small("Guest").id
+        display.show_work_now(wall_id, work)
+        here = feed(wall_id).slots[0]
+    elif became == "a former member":
+        hall.clear()
+        hall.take_out(work)
+    elif became == "withdrawn from the Library":
+        services.catalogue.archive_artwork(work)
+        assert feed(wall_id).slots[0].work_id == following.work_id
+    stays = became in ("a member", "a guest asked for by name") or (became == "a former member" and wall == "lit")
+    starts = here.start if stays or wall == "dark" else feed(wall_id).slots[0].start
+
+    for _time in range(2):
+        written = json.loads(wall_settings.manifest_v2_path(wall_id).read_text(encoding="utf-8"))["generated_at"]
+        shared_clock.advance(timedelta(minutes=5))
+        hall.acts[act]()
+
+        rebuilt = json.loads(wall_settings.manifest_v2_path(wall_id).read_text(encoding="utf-8"))["generated_at"]
+        assert rebuilt != written, "nothing rebuilt the wall"
+        first, *later = feed(wall_id).slots
+        assert (first.work_id, first.start) == (work if stays else following.work_id, starts)
+        assert (work in {slot.work_id for slot in later}) is (became == "a member")
+
+
+def test_a_guest_asked_for_in_the_night_that_joined_the_theme_and_was_taken_out_does_not_open_the_wall(
+    display, small, wall_id, feed, at, hall
+):
+    """Taken out of the theme it was a member of, whoever asked for it before: as it would be from a wall still hanging it."""
+    at("23:00")
+    guest = small("Guest").id
+    display.show_work_now(wall_id, guest)
+    display.add_to_theme(theme_id=hall.theme.id, artwork_id=guest)
+    assert feed(wall_id).slots[0].work_id == guest
+
+    hall.clear()
+    hall.take_out(guest)
+    hall.hang()
+
+    assert guest not in feed(wall_id).works
+
+
+def test_a_work_asked_for_in_the_night_opens_the_wall_when_its_dark_hours_are_moved_and_after(
+    display, small, wall_id, feed, at, hall
+):
+    """Its slot moves with the morning, and a republish between the old morning and the new still opens on it."""
+    at("23:00")
+    guest = small("Guest").id
+    display.show_work_now(wall_id, guest)
+
+    display.set_dark_hours(wall_id, dark_from="22:00", dark_until="09:00")
+
+    first = feed(wall_id).slots[0]
+    assert (first.work_id, _local(first.start)) == (guest, "09:00")
+    at("08:00")
+    hall.acts["a republish"]()
+    assert feed(wall_id).slots[0] == first
+
+
+def test_a_work_asked_for_in_the_night_opens_a_wall_rebuilt_beside_another_when_the_time_zone_moves_its_morning(
+    display, services, small, wall_id, feed, at, hall, dark_at_night
+):
+    """The wall republished first, rebuilding the study beside it, moves the study's morning too."""
+    dark_at_night(hall.study)
+    at("23:00")
+    guest = small("Guest").id
+    display.show_work_now(hall.study, guest)
+
+    services.settings.set("time_zone", "Atlantic/Azores", surface=InitiatedBy.WEB_UI)  # an hour behind London
+
+    first = feed(hall.study).slots[0]
+    assert (first.work_id, _local(first.start)) == (guest, "08:00")
+    at("07:30")
+    display.set_playback(hall.study, rotation_interval_seconds=HOUR)
+    assert feed(hall.study).slots[0] == first
+
+
+@pytest.fixture
+def asked_for_guest(display, small, wall_id, at, hall):
+    """The hall dark at 23:00, asked by name to open on a work its theme does not hold; the work's id."""
+    at("23:00")
+    guest = small("Guest").id
+    display.show_work_now(wall_id, guest)
+    return guest
+
+
+@pytest.mark.parametrize("refused_by", ["the Library", "the curator, from every wall"])
+def test_a_work_asked_for_in_the_night_and_then_refused_does_not_open_the_wall(
+    display, services, wall_id, feed, asked_for_guest, refused_by
+):
+    after = feed(wall_id).slots[1].work_id
+    if refused_by == "the Library":
+        services.catalogue.archive_artwork(asked_for_guest)
+    else:
+        display.exclude_work(asked_for_guest)
+
+    first = feed(wall_id).slots[0]
+    assert (first.work_id, _local(first.start)) == (after, "07:00")
+    assert asked_for_guest not in feed(wall_id).works
+
+
+@pytest.mark.parametrize("hung", [True, False], ids=["its theme hung", "nothing hung"])
+def test_a_work_asked_for_in_the_night_still_opens_the_wall_once_another_is_withdrawn(
+    services, wall_id, feed, hall, asked_for_guest, hung
+):
+    if not hung:
+        hall.clear()
+
+    services.catalogue.archive_artwork(hall.works[2])
+
+    assert feed(wall_id).slots[0].work_id == asked_for_guest
+    assert hall.works[2] not in feed(wall_id).works
+
+
+def test_next_on_a_wall_asked_to_open_on_a_work_goes_on_to_the_one_after_it(display, wall_id, feed, asked_for_guest):
+    after = feed(wall_id).slots[1].work_id
+
+    assert display.step_display(wall_id) == after
+    assert asked_for_guest not in feed(wall_id).works
+
+
+@pytest.mark.parametrize("leaves", ["the work asked for, another theme", "another work, this theme"])
+def test_a_work_asked_for_in_the_night_still_opens_the_wall_when_something_else_leaves_a_theme(
+    display, small, wall_id, feed, hall, asked_for_guest, leaves
+):
+    hall.clear()
+    if leaves == "another work, this theme":
+        hall.take_out(hall.works[2])
+    else:
+        other = display.add_theme(name="Hung nowhere")
+        display.add_to_theme(theme_id=other.id, artwork_id=asked_for_guest)
+        display.remove_from_theme(theme_id=other.id, artwork_id=asked_for_guest)
+
+    hall.hang()
+
+    assert feed(wall_id).slots[0].work_id == asked_for_guest
+
+
+@pytest.mark.parametrize("asked_for", ["a member", "a guest"])
+@pytest.mark.parametrize("act", ["a republish", "a neighbour's act", "cleared, then a neighbour's act"])
+def test_a_work_asked_for_one_night_opens_the_wall_that_morning_and_not_the_next(
+    display, small, wall_id, feed, at, hall, asked_for, act
+):
+    """Its opening is past, though the feed published that night still names it."""
+    at("23:00")
+    asked = hall.works[2] if asked_for == "a member" else small("Guest").id
+    display.show_work_now(wall_id, asked)
+    assert feed(wall_id).slots[0].work_id == asked
+    night = at("23:00")
+    to_come = [slot for slot in feed(wall_id).slots if slot.start > night]
+    assert to_come[0].work_id != asked
+    assert (asked in {slot.work_id for slot in to_come}) is (asked_for == "a member")
+
+    if act.startswith("cleared"):
+        hall.clear()
+    hall.acts[act.removeprefix("cleared, then ")]()
+
+    assert feed(wall_id).slots[0] == to_come[0]
+
+
+def test_a_work_asked_for_that_gives_way_to_the_wall_beside_it_is_still_shown_after_every_republish(
+    display, small, wall_id, feed, at, hall, monkeypatch
+):
+    """The study shows it at 07:00 and cannot be rebuilt, so once the hall is republished the hall shows it from 08:00."""
+    at("23:00")
+    shared = small("Shared").id
+    display.set_dark_hours(hall.study, dark_from="22:00", dark_until="07:00")
+    display.show_work_now(hall.study, shared)
+    kept = feed(hall.study).slots
+    built = display._feeds.build_manifest
+
+    def refusing(wall, theme_id=None):
+        if wall == hall.study:
+            raise ServiceError("the study's theme cannot be read")
+        return built(wall, theme_id)
+
+    monkeypatch.setattr(display._feeds, "build_manifest", refusing)
+    display.show_work_now(wall_id, shared)
+    assert feed(wall_id).slots[0].work_id == shared, "the act itself puts it up whatever another wall shows"
+
+    for _time in range(3):
+        hall.acts["a republish"]()
+        first, second = feed(wall_id).slots[:2]
+        assert first.work_id in hall.works
+        assert (second.work_id, _local(second.start)) == (shared, "08:00")
+    assert feed(hall.study).slots == kept
+
+
+@pytest.mark.parametrize(("time", "goes_on_to"), [("23:00", 2), ("15:30", 1)], ids=["dark", "lit"])
+def test_next_passes_over_a_work_taken_out_of_a_theme_that_hangs_nowhere(display, wall_id, feed, at, hall, time, goes_on_to):
+    """Dark, the wall would have opened on the member after it, so Next opens on the one after that; lit, on the member."""
+    now = at(time)
+    coming = [slot.work_id for slot in feed(wall_id).slots if slot.start > now]
+    hall.clear()
+    hall.take_out(coming[0])
+
+    assert display.step_display(wall_id) == coming[goes_on_to]
+
+
+def test_a_lit_wall_whose_work_is_withdrawn_goes_on_to_a_member_not_to_a_former_one(display, services, wall_id, feed, at, hall):
+    now = at("15:30")
+    up = feed(wall_id).on_the_wall(now)
+    former, member = [slot.work_id for slot in feed(wall_id).slots if slot.start > now][:2]
+    hall.clear()
+    hall.take_out(former)
+
+    services.catalogue.archive_artwork(up.work_id)
+
+    assert (feed(wall_id).slots[0].work_id, feed(wall_id).slots[0].start) == (member, now)
+
+
+@pytest.mark.parametrize("pace", [HOUR // 2, HOUR, 2 * HOUR])
+def test_a_lit_wall_whose_work_is_withdrawn_stays_in_step_with_the_wall_beside_it_that_cannot_be_rebuilt(
+    display, services, small, theme_of, wall_id, wall_settings, feed, monkeypatch, pace
+):
+    """The study keeps its slots, which start off the hall's; the work the hall goes on to runs on into step with them."""
+    a, b, c, d = (small(title) for title in "ABCD")
+    study = display.add_wall(name="Study").id
+    display.set_playback(study, rotation_interval_seconds=pace, shuffle=False)
+    display.activate_theme(theme_of(a, b, c, name="Study's").id, wall_id=study)
+    display.activate_theme(theme_of(d, a, b, c, name="Hall's").id, wall_id=wall_id)
+    _age(wall_settings, study, by=timedelta(seconds=97))
+    kept = feed(study).slots
+    built = display._feeds.build_manifest
+
+    def refusing(wall, theme_id=None):
+        if wall == study:
+            raise ServiceError("the study's theme cannot be read")
+        return built(wall, theme_id)
+
+    monkeypatch.setattr(display._feeds, "build_manifest", refusing)
+    assert feed(wall_id).on_the_wall(_now()).work_id == d.id
+
+    services.catalogue.archive_artwork(d.id)
+
+    assert feed(study).slots == kept
+    first, second = feed(wall_id).slots[:2]
+    assert first.start == _now().replace(microsecond=0)
+    assert second.start in {slot.start for slot in kept}, "the hall's slots start between the study's"
+
+
+# What the time zone changing moves, by what a wall's feed holds.
+
+
+@pytest.fixture
+def scene_on(display, small, wall_id):
+    """A scene on the wall, held or previewed for `minutes`, of a work of its own; the work's id."""
+
+    def _apply(minutes=None):
+        work = small("Pinned")
+        draft = display.draft_scene()
+        display.pin_scene(draft.scene.id, wall_id, work.id)
+        display.apply_scene(draft.scene.id, lifetime="hold" if minutes is None else "preview", minutes=minutes)
+        return work.id
+
+    return _apply
+
+
+@pytest.mark.parametrize("noticed", ["the setting changing", "a reconcile"])
+@pytest.mark.parametrize("holds", ["slots only", "a scene only", "both"])
+def test_a_changed_time_zone_moves_the_nights_of_whatever_a_feed_holds_once(
+    display, services, small, theme_of, wall_id, wall_settings, feed, dark_at_night, scene_on, monkeypatch, holds, noticed
+):
+    """22:00 to 07:00 in New York is 03:00 to 12:00 in London in January. At noon it has just been lit there."""
+    works = [] if holds == "a scene only" else [small("A"), small("B")]
+    display.activate_theme(theme_of(*works).id, wall_id=wall_id)
+    dark_at_night(wall_id)
+    if holds != "slots only":
+        scene_on()
+
+    if noticed == "a reconcile":
+        monkeypatch.setattr(display._feeds, "_time_zone", lambda: ZoneInfo("America/New_York"))
+        assert display.reconcile().republished == (wall_id,)
+    else:
+        services.settings.set("time_zone", "America/New_York", surface=InitiatedBy.WEB_UI)
+
+    published = feed(wall_id)
+    assert [(begins.hour, ends.hour) for begins, ends in _dark_spans(published, wall_id)[:1]] == ([(3, 12)] if works else [])
+    assert (published.scene is None) if holds == "slots only" else (published.scene.until.hour == 3)
+    before = wall_settings.manifest_v2_path(wall_id).read_bytes()
+    assert display.reconcile().republished == ()
+    assert wall_settings.manifest_v2_path(wall_id).read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("time", "zone", "shown_before"),
+    [("23:00", "America/New_York", False), ("18:00", "Asia/Karachi", True)],
+    ids=["dark all through it, then lit", "lit, then dark all through it"],
+)
+def test_a_preview_the_time_zone_moves_into_or_out_of_the_night_joins_or_leaves_the_feed(
+    display, services, theme_of, wall_id, feed, dark_at_night, at, scene_on, time, zone, shown_before
+):
+    display.activate_theme(theme_of().id, wall_id=wall_id)
+    dark_at_night(wall_id)
+    at(time)
+    work = scene_on(minutes=60)
+    assert (feed(wall_id).scene is not None) is shown_before
+
+    services.settings.set("time_zone", zone, surface=InitiatedBy.WEB_UI)
+
+    assert (feed(wall_id).scene is not None) is not shown_before
+    assert (work in feed(wall_id).carried) is not shown_before
+
+
+def test_a_scene_whose_work_was_withdrawn_is_not_published_again_at_every_reconcile(
+    display, services, theme_of, wall_id, wall_settings, feed, dark_at_night, scene_on, caplog
+):
+    display.activate_theme(theme_of().id, wall_id=wall_id)
+    dark_at_night(wall_id)
+    services.catalogue.archive_artwork(scene_on())
+    assert feed(wall_id).scene is None
+    before = wall_settings.manifest_v2_path(wall_id).read_bytes()
+    caplog.clear()
+
+    assert display.reconcile().republished == ()
+
+    assert wall_settings.manifest_v2_path(wall_id).read_bytes() == before
+    assert [record for record in caplog.records if getattr(record, "event", None) == "scene.work_dropped"] == []
+
+
+def test_a_preview_that_has_ended_is_not_a_reason_to_publish_the_wall_again(
+    display, small, theme_of, wall_id, wall_settings, feed, dark_at_night, at, scene_on
+):
+    """Its Player stopped showing it at the instant the feed gave, so taking it off changes nothing."""
+    display.activate_theme(theme_of(small("A"), small("B")).id, wall_id=wall_id)
+    dark_at_night(wall_id)
+    scene_on(minutes=60)
+    ended = feed(wall_id).scene.until
+    assert at("15:00") > ended
+    before = wall_settings.manifest_v2_path(wall_id).read_bytes()
+
+    assert display.reconcile().republished == ()
+
+    assert wall_settings.manifest_v2_path(wall_id).read_bytes() == before
+
+
+def test_a_scene_cut_at_a_night_is_carried_into_the_next_day_by_a_reconcile_and_no_slot_moves(
+    display, small, theme_of, wall_id, feed, dark_at_night, at, scene_on
+):
+    """The nights are where they should be, so only the scene is published afresh."""
+    display.activate_theme(theme_of(small("A"), small("B")).id, wall_id=wall_id)
+    dark_at_night(wall_id)
+    scene_on()
+    slots = feed(wall_id).slots
+    night = at("23:00")
+
+    assert display.reconcile().republished == (wall_id,)
+
+    assert feed(wall_id).scene.starts_at == night + timedelta(hours=8)
+    assert feed(wall_id).slots == slots
 
 
 # -- a wall's mat mode -------------------------------------------------------------------

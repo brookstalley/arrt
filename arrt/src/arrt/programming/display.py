@@ -510,6 +510,10 @@ class DisplayService:
         """Make every published feed agree with what the Library will show (`FeedPublisher.reconcile`)."""
         return self._feeds.reconcile(work_ids, cause=cause)
 
+    def follow_time_zone(self) -> None:
+        """Move each wall's published nights to the household's time zone now (`FeedPublisher.follow_time_zone`)."""
+        self._feeds.follow_time_zone()
+
     def feeds_over_bound(self) -> Mapping[str, int]:
         """Each wall held back because its next feed was over the bound, with its size (`FeedPublisher.feeds_over_bound`)."""
         return self._feeds.feeds_over_bound()
