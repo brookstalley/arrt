@@ -9,6 +9,7 @@ not know.
 
 import functools
 import re
+from collections.abc import Mapping
 from typing import Final
 
 #: Each making, and the words that state it. A name is given only for what the
@@ -59,3 +60,38 @@ def makings(medium: str | None) -> tuple[str, ...]:
         return ()
     stated = _ASIDES.sub(" ", medium)
     return tuple(name for name, words in _MAKINGS if words.search(stated))
+
+
+#: What a person calls a work made each way. An ink, a textile and glass are called by what they are.
+_CALLED: Final[Mapping[str, str]] = {
+    "Oil on canvas": "Painting",
+    "Oil on panel": "Painting",
+    "Tempera": "Painting",
+    "Fresco": "Painting",
+    "Encaustic": "Painting",
+    "Acrylic": "Painting",
+    "Watercolor": "Painting",
+    "Gouache": "Painting",
+    "Pastel": "Drawing",
+    "Charcoal": "Drawing",
+    "Graphite": "Drawing",
+    "Ink": "Drawing",
+    "Woodcut": "Print",
+    "Etching": "Print",
+    "Engraving": "Print",
+    "Lithograph": "Print",
+    "Screenprint": "Print",
+    "Photograph": "Photograph",
+    "Bronze": "Sculpture",
+    "Marble": "Sculpture",
+}
+#: Oil on hardboard, on copper or on paper is a painting too, and no making of its own.
+_OILS: Final[re.Pattern[str]] = re.compile(r"\boils?\b", re.IGNORECASE)
+
+
+def called(medium: str | None) -> tuple[str, ...]:
+    """What a person would call a work of this medium: a painting, a drawing, a print. More than one where it is, or none."""
+    names = [_CALLED[making] for making in makings(medium) if making in _CALLED]
+    if medium is not None and _OILS.search(medium):
+        names.append("Painting")
+    return tuple(dict.fromkeys(names))

@@ -5,7 +5,10 @@
  * artists, works and topics (the owner, 2026-10-06, after a search found
  * nothing held and the page, then narrowed to the library, offered no way on).
  * Held is the library's matches, and any of Wikidata's the library holds but
- * its own rows do not show; Not held is the rest of Wikidata's. A group with
+ * its own rows do not show; Not held is the rest of Wikidata's. The library is
+ * searched by what a work *is* as well as by name (`/api/search`): "Japanese",
+ * "orange", "1950s". A work found that way comes after every one found by name,
+ * and says what matched, since its title does not. A group with
  * nothing in it is one line, never a "No artists." for each kind. If the words
  * name exactly one artist, that artist leads the page, one step from their hub.
  *
@@ -72,7 +75,7 @@ export async function viewSearch(generation) {
       }))
     : Promise.resolve({ state: "known", note: null, topics: [] });
   const [page, people, ours, themes] = await Promise.all([
-    api(`/api/works?q=${encodeURIComponent(query)}&limit=${WORKS_SHOWN}`),
+    api(`/api/search?q=${encodeURIComponent(query)}&limit=${WORKS_SHOWN}`),
     api(`/api/artists?q=${encodeURIComponent(query)}`),
     // The library's topics fail on their own: the artists and works above them
     // still stand, and the Held group says the topics could not be listed.
@@ -87,8 +90,10 @@ export async function viewSearch(generation) {
   const wanted = fold(query);
   const library = {
     artists: people.artists.map((entry) => entry.artist),
-    works: page.works,
+    works: page.works.map((found) => ({ ...found.work, matched: found.matched })),
     total: page.total,
+    // What the same words find in Collection, which reads names and text alone.
+    byWords: page.by_words,
     topics: everyTopic.filter((topic) => fold(topic.label).includes(wanted)),
     // Every topic the library's works are in, matched by name or not: one of
     // Wikidata's that is among them is held, not *Not held*.
@@ -322,6 +327,7 @@ function workRows(library, found, selection) {
   const held = library.works.map((work) => ({
     title: work.title,
     by: work.artist ? work.artist.name : null,
+    why: work.matched.map(matchWords).join(", "),
     picture: heldPicture(work) || absentPicture(),
     mark: null,
     open: { view: "work", id: work.artwork_id },
@@ -373,20 +379,42 @@ function workRow(row) {
     row.box || null,
     row.picture,
     link(row.open, { class: "row-title", text: row.title }),
-    row.by ? el("span", { class: "muted", text: ` — ${row.by}` }) : null,
+    row.by || row.why ? el("span", { class: "muted", text: ` — ${[row.by, row.why].filter(Boolean).join(" · ")}` }) : null,
     row.mark,
   ]);
 }
 
-/* The way to the library's matches in Works, whose grid has the tools to act
- * on them. Offered whenever the library has a match: Works has no words
- * filter of its own to reach them by. */
+/* What of a held work the words found, where it was not its name: the thing
+ * itself, as its record says it, and where the words were only written about it,
+ * that they were. */
+function matchWords({ kind, value }) {
+  return kind === "description" ? `“${value}” in its description` : value;
+}
+
+/* The way to the library's matches in Collection, whose grid has the tools to act
+ * on them. It finds by name and text alone, so the link says how many it will
+ * show; and where more were found than are listed, each thing they were found by
+ * that Collection can be narrowed to is a way to the rest. */
+const NARROWS = ["movement", "subject", "palette"];
+
 function artworksLink(query, library) {
   if (!library.works.length) return null;
   const more = library.total > library.works.length;
+  const ways = [];
+  if (library.byWords) {
+    const all = library.byWords === library.total;
+    const text = !all ? `${number(library.byWords)} by their words in Collection` : library.total > 1 ? `All ${number(library.total)} in Collection` : "Open in Collection";
+    ways.push(link({ view: "collection", params: { q: query } }, { class: "link", text }));
+  }
+  if (more) {
+    const by = new Map(library.works.flatMap((work) => work.matched).filter((match) => NARROWS.includes(match.kind)).map((match) => [`${match.kind} ${match.value}`, match]));
+    // Escaped once here and once by the link, as `core/narrowing.js` keeps a value in the address.
+    for (const { kind, value } of by.values()) ways.push(link({ view: "collection", params: { [kind]: encodeURIComponent(value) } }, { class: "link", text: `${value} in Collection` }));
+  }
+  if (!more && !ways.length) return null;
   return el("p", { class: "muted" }, [
     more ? `Your library has ${number(library.total)} matching works; the first ${number(library.works.length)} are here. ` : "",
-    link({ view: "collection", params: { q: query } }, { class: "link", text: library.total > 1 ? `All ${number(library.total)} in Collection` : "Open in Collection" }),
+    ...ways.flatMap((way, index) => (index ? [" · ", way] : [way])),
   ]);
 }
 

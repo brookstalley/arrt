@@ -1376,6 +1376,7 @@ READ_ROUTE_TWINS: dict[str, tuple[str, str]] = {
     "/api/budget": ("art_discovery", "budget"),
     "/api/today": ("art_wander", "today"),
     "/api/today/finds": ("art_wander", "finds"),
+    "/api/search": ("art_wander", "search"),
     "/api/works/{artwork_id}/related": ("art_wander", "related"),
     "/api/works/{artwork_id}/beyond": ("art_wander", "beyond"),
     "/api/registry/works/{qid}/beyond": ("art_wander", "beyond"),

@@ -2,7 +2,7 @@
 
 import pytest
 
-from arrt.library.media import makings
+from arrt.library.media import called, makings
 
 
 @pytest.mark.parametrize(
@@ -35,3 +35,23 @@ from arrt.library.media import makings
 )
 def test_a_medium_is_read_for_what_it_says_and_no_more(medium, made_with):
     assert makings(medium) == made_with
+
+
+@pytest.mark.parametrize(
+    ("medium", "names"),
+    [
+        ("Oil on canvas", ("Painting",)),
+        ("Oil on hardboard", ("Painting",)),
+        ("Watercolor with graphite on ivory wove paper", ("Painting", "Drawing")),
+        ("Etching and aquatint", ("Print",)),
+        ("serigraphy", ("Print",)),
+        ("Gelatin silver print", ("Photograph",)),
+        ("Bronze, stone, and wood", ("Sculpture",)),
+        # Painted plaster is no painting, and neither is a foil.
+        ("Plaster, ink, and latex paint", ()),
+        ("Gold foil", ()),
+        (None, ()),
+    ],
+)
+def test_a_work_is_called_what_a_person_calls_it(medium, names):
+    assert called(medium) == names

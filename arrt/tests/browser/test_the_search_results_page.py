@@ -20,7 +20,10 @@ pytest.importorskip(
 from fakes import FakeRegistry
 from playwright.sync_api import expect
 
+from arrt.library.acquisition.palette import PALETTE_RULE
 from arrt.library.registry import RegistryCreator, RegistryPerson, RegistryWorkMatch
+from arrt.library.services.catalogue import FacetClaim
+from arrt.persistence.records import VocabularyKind
 
 DALI = "Q5577"
 PERSISTENCE = "Q25729"
@@ -247,8 +250,8 @@ def test_a_held_match_the_librarys_rows_do_not_show_is_under_held(ui, matched):
     """Wikidata can find a held work the library's own search did not: it is held, so it is not under Not held."""
     _dali, work = matched
     ui.page.route(
-        "**/api/works?q=*",
-        lambda route: route.fulfill(status=200, content_type="application/json", body='{"works": [], "total": 0}'),
+        "**/api/search?q=*",
+        lambda route: route.fulfill(status=200, content_type="application/json", body='{"works": [], "total": 0, "by_words": 0}'),
     )
     _results(ui, "dali")
     _answered(ui)
@@ -337,10 +340,10 @@ def test_more_library_matches_than_listed_are_all_one_click_away_in_artworks(ui,
     def more_than_listed(route):
         answer = route.fetch()
         body = answer.json()
-        body["total"] = 120
+        body["total"] = body["by_words"] = 120
         route.fulfill(response=answer, body=json.dumps(body))
 
-    ui.page.route("**/api/works?q=*", more_than_listed)
+    ui.page.route("**/api/search?q=*", more_than_listed)
     _results(ui, "dali")
 
     works = ui.page.locator("section[aria-labelledby='results-held-works']")
@@ -348,6 +351,64 @@ def test_more_library_matches_than_listed_are_all_one_click_away_in_artworks(ui,
     expect(works).to_contain_text("Your library has 120 matching works; the first 1 are here.", use_inner_text=True)
     works.locator("a:text-is('All 120 in Collection')").click()
     ui.page.wait_for_function("() => window.location.hash === '#collection?q=dali'")
+
+
+@pytest.fixture
+def remembered(services, seeded_service):
+    """A Japanese print, all orange, beside the seeded works, and a work called *Orange*."""
+    hokusai = services.catalogue.add_artist(name="Katsushika Hokusai", nationality="Japanese")
+    cranes = services.catalogue.add_artwork(title="Cranes", artist_id=hokusai.id, date_created="c. 1834")
+    services.catalogue.add_artwork(title="Orange")
+    services.catalogue.add_artwork(title="Told Of", description="An orange seller.")
+    services.catalogue.replace_inferred_facets(
+        cranes.id, source_note=PALETTE_RULE, claims=[FacetClaim(kind=VocabularyKind.PALETTE, value="Orange")]
+    )
+    return cranes
+
+
+def test_a_nationality_finds_the_work_and_says_what_matched(ui, remembered):
+    _results(ui, "japanese%201830s")
+    _answered(ui)
+
+    expect(_rows(ui, "held", "works")).to_have_text(
+        ["No picture Cranes — Katsushika Hokusai · Japanese, 1830s"], use_inner_text=True
+    )
+    expect(ui.page.locator("#view .page-facts")).to_have_text("1 held: 1 work", use_inner_text=True)
+    # Collection reads names and text alone, and would show nothing for these words.
+    expect(ui.page.locator("section[aria-labelledby='results-held-works'] a:has-text('Collection')")).to_have_count(0)
+
+
+def test_a_colour_comes_after_a_title_and_a_description_says_it_is_one(ui, remembered):
+    _results(ui, "orange")
+    _answered(ui)
+
+    expect(_rows(ui, "held", "works")).to_have_text(
+        [
+            "No picture Orange",
+            "No picture Cranes — Katsushika Hokusai · Orange",
+            "No picture Told Of — “orange” in its description",
+        ],
+        use_inner_text=True,
+    )
+    ui.page.click("section[aria-labelledby='results-held-works'] a:text-is('2 by their words in Collection')")
+    ui.page.wait_for_function("() => window.location.hash === '#collection?q=orange'")
+
+
+def test_more_of_a_colour_than_is_listed_is_one_click_away_by_the_colour(ui, remembered):
+    def more_than_listed(route):
+        answer = route.fetch()
+        body = answer.json()
+        body["total"] = 120
+        route.fulfill(response=answer, body=json.dumps(body))
+
+    ui.page.route("**/api/search?q=*", more_than_listed)
+    _results(ui, "orange")
+
+    ui.page.click("section[aria-labelledby='results-held-works'] a:text-is('Orange in Collection')")
+    ui.page.wait_for_function("() => window.location.hash.startsWith('#collection?')")
+    ui.page.wait_for_selector("#view a:has-text('Cranes')")
+    # Anchored by the one orange work: a colour narrows to what is that colour, whatever is called it.
+    expect(ui.page.locator("#view a:has-text('Told Of')")).to_have_count(0)
 
 
 class TestWithNoRegistryConfigured:
@@ -365,7 +426,7 @@ class TestWithNoRegistryConfigured:
 
 def test_a_failed_library_search_is_an_error_not_an_empty_page(ui, seeded_service):
     ui.page.route(
-        "**/api/works?q=*", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error": "boom"}')
+        "**/api/search?q=*", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error": "boom"}')
     )
     ui.open("#search?q=dali")
 

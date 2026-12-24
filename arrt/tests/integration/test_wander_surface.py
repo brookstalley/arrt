@@ -76,6 +76,10 @@ def harbour(services, store, wall_id, shared_clock, a_player_shows_the_wall):
 ASKED = {
     "today": lambda works: ("/api/today", {"action": "today"}),
     "finds": lambda works: ("/api/today/finds", {"action": "finds"}),
+    "search": lambda _works: (
+        "/api/search?q=blue%2018th%20century&limit=2",
+        {"action": "search", "q": "blue 18th century", "limit": 2},
+    ),
     "related": lambda works: (f"/api/works/{works[0].id}/related", {"action": "related", "artwork_id": works[0].id}),
     "beyond a held work": lambda works: (
         f"/api/works/{works[0].id}/beyond",
@@ -152,6 +156,21 @@ def test_an_anniversary_reaches_the_page_within_the_week(http, harbour, shared_c
 
     said = {each["years"]: [work["artwork_id"] for work in each["works"]] for each in told if each is not None}
     assert said == {100: [harbour[5].id], 200: [harbour[14].id]}
+
+
+def test_a_search_of_what_is_held_says_what_matched(http, harbour):
+    answer = http.get("/api/search", params={"q": "blue 18th century", "limit": 2}).raise_for_status().json()
+
+    assert set(answer) == {"works", "total", "by_words"}
+    # Of the blue ones, those made by 1800; the listing's own words find none of them.
+    assert (len(answer["works"]), answer["total"], answer["by_words"]) == (2, 2, 0)
+    assert [found["work"]["artwork_id"] for found in answer["works"]] == [harbour[0].id, harbour[10].id]
+    assert answer["works"][0]["matched"] == [{"kind": "palette", "value": "Blue"}, {"kind": "era", "value": "18th century"}]
+
+
+@pytest.mark.parametrize("limit", [0, 201])
+def test_a_search_for_more_than_may_be_given_is_a_400(http, limit):
+    assert http.get("/api/search", params={"q": "blue", "limit": limit}).status_code == 400
 
 
 def test_related_and_beyond_have_their_shapes(http, harbour, discovery_store, run):

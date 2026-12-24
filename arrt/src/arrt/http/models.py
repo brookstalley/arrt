@@ -3192,6 +3192,32 @@ class ReasonOut(BaseModel):
     value: str | None
 
 
+class MatchOut(BaseModel):
+    """What of a held work the words of a search found, as its own record says it."""
+
+    #: `nationality`, `movement`, `subject`, `palette`, `medium`, `era` (the decade or
+    #: century asked for, or the date as written) or `description` (the word itself).
+    kind: str
+    value: str
+
+
+class FoundWorkOut(BaseModel):
+    """A held work a search found, and what answered. `matched` is empty where its title or its artist's name did."""
+
+    work: WorkOut
+    matched: list[MatchOut]
+
+
+class HeldSearchOut(BaseModel):
+    """What is held that a few words fit, the most directly named first."""
+
+    works: list[FoundWorkOut]
+    #: Every work found, given here or not.
+    total: int
+    #: How many `GET /api/works` finds with the same words as its `q`: what Collection shows for them.
+    by_words: int
+
+
 class RelatedWorkOut(BaseModel):
     """A held work to go to from another, and up to three things they share, the strongest first."""
 

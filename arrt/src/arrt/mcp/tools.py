@@ -31,6 +31,7 @@ from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR, MAT_PRESETS
 from arrt.library.acquisition.preparation import MAT_OFFER_KEPT_FOR
 from arrt.library.ordering import WorkSort
 from arrt.library.services.catalogue import MAX_COMMENTARY_CHARS, MAX_LIST_LIMIT
+from arrt.library.services.held_search import DEFAULT_FOUND, MOST_FOUND
 from arrt.library.services.look import ANSWER_KEPT_FOR, LOOK_HOLD_SECONDS, UNREACHABLE_KEPT_FOR
 from arrt.library.services.review import MAX_REVIEW_LIMIT
 from arrt.library.services.settings import SETTINGS
@@ -2911,6 +2912,36 @@ ART_WANDER: Final = ToolRecord(
             description="Return up to eight works the Library does not hold, chosen for this household, each with why.",
             example="art_wander(action='finds')",
             tips=("To add one, art_discovery(action='get') with its qid.",),
+        ),
+        Action(
+            name="search",
+            description=(
+                "Find held works from half-remembered words, each with what matched: a nationality, movement, subject, "
+                "colour, medium, decade or century, as well as title and artist."
+            ),
+            example="art_wander(action='search', q='japanese 19th century')",
+            params=(
+                Param(
+                    name="q",
+                    type="string",
+                    description="What is remembered. Every word must match something about the work.",
+                    required=True,
+                ),
+                Param(
+                    name="limit",
+                    type="integer",
+                    description=f"How many works to return, from 1 to {MOST_FOUND}. Defaults to {DEFAULT_FOUND}.",
+                    minimum=1,
+                    maximum=MOST_FOUND,
+                ),
+            ),
+            tips=(
+                "matched is empty when the title or the artist's name matched.",
+                (
+                    "by_words counts what art_catalogue(action='list', q=…) finds with the same words: use that one to "
+                    "filter, page or count facets."
+                ),
+            ),
         ),
         Action(
             name="related",
