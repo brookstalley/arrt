@@ -19,6 +19,7 @@ from arrt.http.models import (
     RenditionOut,
     SetCommentary,
     SetIdentity,
+    SetNote,
     SetWorkMat,
     SourceOut,
     ThemeOptionOut,
@@ -392,7 +393,12 @@ def _theme_option(option: ThemeCount) -> ThemeOptionOut:
 
 def _work_detail(services: Services, artwork_id: str) -> WorkDetailOut:
     """The work in full, as every route answering with one answers: its dossier and the Get it came from."""
-    return _dossier(services.survey.get_work(artwork_id), services.catalogue.get_that_brought(artwork_id))
+    dossier = services.survey.get_work(artwork_id)
+    answer = _dossier(dossier, services.catalogue.get_that_brought(artwork_id))
+    note = services.catalogue.work_note(artwork_id)
+    if note is None:
+        return answer
+    return answer.model_copy(update={"note": note.text, "note_updated_at": note.updated_at.isoformat()})
 
 
 def _dossier(dossier: WorkDossier, brought: HistoryEvent | None) -> WorkDetailOut:
@@ -483,3 +489,17 @@ def _mat_color(mat: MatColor) -> MatColorOut:
         reason=mat.reason,
         chosen_at=mat.chosen_at.isoformat(),
     )
+
+
+@router.put("/works/{artwork_id}/note")
+def set_work_note(request: Request, artwork_id: str, body: SetNote) -> WorkDetailOut:
+    """Write or clear the person's private note on a work."""
+    services = services_of(request)
+    services.catalogue.set_note(artwork_id, body.note)
+    return _work_detail(services, artwork_id)
+
+
+@router.get("/works/{artwork_id}/picture", response_class=FileResponse)
+def get_picture(request: Request, artwork_id: str) -> Response:
+    """The largest copy the walls are given, the presentation master, streamed from disk."""
+    return _revalidated_file(request, services_of(request).thumbnails.picture(artwork_id))

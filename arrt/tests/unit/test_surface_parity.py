@@ -1376,6 +1376,7 @@ READS_NOT_FOR_AN_AGENT: dict[str, str] = {
     "/redoc": "the framework's page over that schema, for a developer",
     "/api/works/{artwork_id}/thumbnail": "image bytes for an <img>; art_catalogue answers ids, not pictures",
     "/api/works/{artwork_id}/wall-preview": "image bytes for an <img>; art_display(action='preview') says what a wall would show",
+    "/api/works/{artwork_id}/picture": "image bytes for an <img>; art_catalogue answers ids, not pictures",
     "/api/candidate-images/{image_id}/preview": "image bytes for an <img>; art_review inlines the picture as an image block",
     "/api/registry/works/{qid}/look/pictures/{key}": "image bytes for an <img>; art_discovery(action='look') inlines them",
     "/api/ask": "Ask is the browser's agent over this same surface; an agent asking it would ask itself",
@@ -1557,8 +1558,17 @@ WRITE_ROUTE_TWINS: dict[str, tuple[str, str]] = {
     "DELETE /api/watches/{watch_id}": ("art_watches", "delete"),
 }
 
+#: Why the private note has no twin, and why `art_catalogue(action='get')`
+#: carries neither of its fields: an assistant the person connected is a model,
+#: and the note is never sent to one.
+PRIVATE_NOTE = (
+    "the person's private diary line, never sent to a model, and an assistant connected over MCP is one: "
+    "no read twin, and no write that would invite it to replace words it cannot see"
+)
+
 #: Write routes no agent makes, by design, each with why.
 WRITES_NOT_FOR_AN_AGENT: dict[str, str] = {
+    "PUT /api/works/{artwork_id}/note": PRIVATE_NOTE,
     "POST /api/ask/threads": "Ask is the browser's agent over this same surface; an agent asking it would ask itself",
     "POST /api/ask/threads/{thread_id}/replies": "a reply in an Ask thread, the browser's conversation with that agent",
 }
@@ -1790,3 +1800,21 @@ def test_the_sighting_readings_agree_value_for_value(services, discovery_store, 
     assert tool["hosts"] == route["hosts"] == [{"host": "www.moma.org", "works": 1}]
     assert tool["claimed"] == route["claimed"] == [{"host": "www.artic.edu", "plugin": "artic", "works": 1}]
     check_parity("SightingClaimed", set(tool["claimed"][0]), _fields(http_models.SightingClaimedOut))
+
+
+def test_the_work_detail_s_private_note_is_on_no_assistant_answer(services, seeded_service):
+    """The detail route is twinned by `art_catalogue(action='get')`, less the note, for `PRIVATE_NOTE`."""
+    private = {"note", "note_updated_at"}
+    work = seeded_service.add_artwork(title="Noted")
+    services.catalogue.set_note(work.id, "mine")
+
+    answered = dispatch_get(services, work.id)
+
+    assert private <= _fields(http_models.WorkDetailOut)
+    assert not private & (set(answered) | set(answered["artwork"])), PRIVATE_NOTE
+
+
+def dispatch_get(services, artwork_id: str) -> dict:
+    from arrt.mcp.server import dispatch
+
+    return dispatch(services, "art_catalogue", {"action": "get", "artwork_id": artwork_id})

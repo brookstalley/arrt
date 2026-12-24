@@ -447,6 +447,8 @@ only entity the curator thinks of as "a piece of art".
 | `status` | enum | required | `accepted` \| `archived`. See State Machines. |
 | `accepted_at` | datetime | nullable | Set on creation from an accepted CandidateWork. |
 | `created_at` | datetime | auto | |
+| `note` | text | nullable, at most 4,000 characters | The person's private note on the work. Trimmed at its ends, line breaks kept; blank clears it. **No field of the `Artwork` record**: it is read and written on its own (`WorkNote`), so nothing built from a work carries it (`security-model.md` § The private note). |
+| `note_updated_at` | datetime | nullable | When the note was last written; null with no note. |
 
 > **`commentary` is a separate field from `description` on purpose, added
 > 2026-08-11.** Rendering the institution's paragraph where a label line belongs
@@ -842,6 +844,7 @@ naming and grouping concept, not an accounts concept.
 | `created_at` | datetime | auto | |
 | `is_default` | boolean | not null, default false; at most one true (partial unique index `themes_one_default`) | Whether new works join this theme (Q16). Written only by *make default*, which moves the mark in one transaction, so a rename or any other update cannot clear it. A theme carrying it cannot be deleted; renaming it keeps it. *Built 2026-10-01.* |
 | `is_hidden` | boolean | not null, default false; set at creation, never changed | A **selection**: works the curator hung on one wall by choosing them (`DisplayService.hang_selection`). Left off the Themes index and every theme picker (`survey_themes`, `theme_counts`); a wall hanging one reads as *a selection*. Its name is made up (`Selection for <wall> (<id head>)`) because names are unique. *Built 2026-10-07, `build-plan-walls-work-and-trust.md` Chunk 04.* |
+| `cover_work_id` | UUID | nullable | The work that stands for the theme. Must be in the theme and not archived when set; cleared when that work leaves the theme or is archived (restoring it does not bring the cover back). |
 
 > **A selection is a theme with a flag, not a new kind of source** *(the owner
 > confirmed the decision, 2026-10-07)*. The manifest, the readiness facade, the

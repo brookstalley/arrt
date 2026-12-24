@@ -63,6 +63,7 @@ from arrt.persistence.records import (
     SourceClass,
     VocabularyKind,
     WorkFacet,
+    WorkNote,
     WorkOrder,
     is_current,
 )
@@ -103,6 +104,9 @@ MAX_SEARCH_TERMS: Final[int] = 8
 #: distance it does not fit at all. A hard cap, so a paragraph pasted into the
 #: field is refused by name rather than sent to every wall to be cut off there.
 MAX_COMMENTARY_CHARS: Final[int] = 280
+
+#: The longest private note on a work, in characters.
+MAX_NOTE_CHARS: Final[int] = 4000
 
 
 def machine_now() -> datetime:
@@ -919,6 +923,31 @@ class CatalogueService:
         )
         self._announce(WorkChange.LABEL_CHANGED, artwork_id)
         return updated
+
+    def work_note(self, artwork_id: str) -> WorkNote | None:
+        """The person's private note on this work, or None.
+
+        **For the person's own screen only.** It is never put on a wall, a
+        label, a feed, a model's prompt, an assistant's answer or anything told
+        to Heresay (`security-model.md` § The private note).
+        """
+        self._require_artwork(artwork_id)
+        return self._store.get_work_note(artwork_id)
+
+    def set_note(self, artwork_id: str, text: str) -> None:
+        """Write the person's private note, or clear it with blank text.
+
+        Trimmed at its ends, line breaks kept and spelled `\n`, and refused
+        past `MAX_NOTE_CHARS` counted after that. Announces and records nothing:
+        no wall, history line or listener may learn of it.
+        """
+        self._require_artwork(artwork_id)
+        note = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+        if len(note) > MAX_NOTE_CHARS:
+            raise ServiceError(f"The note is {len(note)} characters, longer than the {MAX_NOTE_CHARS} a note may be.")
+        store_write(self._store.set_work_note, artwork_id, WorkNote(text=note, updated_at=self._now()) if note else None)
+        # Never the words: a log is read by others than the note's writer.
+        log.info("the note on %s was %s", artwork_id, "set" if note else "cleared", extra={"event": "catalogue.note_set"})
 
     # -- the history ----------------------------------------------------------
 

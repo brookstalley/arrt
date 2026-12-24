@@ -107,6 +107,7 @@ def theme_out(theme: Theme) -> ThemeOut:
         created_at=theme.created_at.isoformat(),
         is_default=theme.is_default,
         hidden=theme.hidden,
+        cover_work_id=theme.cover_work_id,
     )
 
 

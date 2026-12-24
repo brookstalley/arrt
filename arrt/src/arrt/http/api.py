@@ -203,6 +203,8 @@ _REGISTRATION_ORDER: tuple[str, ...] = (
     "get_about",
     "get_logs",
     "get_tasks",
+    "set_work_note",
+    "get_picture",
 )
 
 

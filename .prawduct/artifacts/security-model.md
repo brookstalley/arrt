@@ -726,8 +726,8 @@ Two things follow that must not be traded away later:
 Almost nothing to say, which is itself worth recording so a future reader does not
 assume it was overlooked.
 
-- **No PII.** No accounts, no user records, no analytics, no telemetry leaving the
-  device. One operator, no personal data about anyone.
+- **No accounts, user records, analytics or telemetry** leaving the device. The
+  one personal text held is the private note below.
 - **No third-party data sharing.** Data flows outward only to OpenRouter (prompts
   and, for mat colour, artwork thumbnails), to museum APIs (ordinary requests) and,
   once the owner turns sending on, to Heresay, the operator's own service (since
@@ -743,10 +743,20 @@ assume it was overlooked.
   teeth because the repo is public and log excerpts get pasted into issues. Owned
   by `observability-strategy.md`.
 
+### The private note
+
+The one free text the product stores about a person: their note on a work
+(`data-model.md` § Artwork, `note`). It goes to their own browser, and into
+backups with the rest of the catalogue. **It is never sent to a wall, a Player
+or its manifest, a label, a model (Ask, discovery, the mat, or an assistant over
+MCP, so MCP has no twin of it) or Heresay, and its words are never logged.** It
+is held apart from the `Artwork` record that all of those are built from, and
+`tests/integration/test_work_note.py` reads each payload for it.
+
 ### The curator's own words
 
-**Nothing the product stores is a free-text record of a person since
-2026-10-09.** From 2026-08-10 `ConversationTurn.text` was: Ask's threads were
+**Apart from that note, nothing the product stores is a free-text record of a
+person since 2026-10-09.** From 2026-08-10 `ConversationTurn.text` was: Ask's threads were
 kept so affinities could be re-derived from them, and deleting a conversation
 (ruled by the operator 2026-08-12, closing issue #118) removed one this way: the
 turns went, and the judgments and spend rows citing them kept their

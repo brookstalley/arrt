@@ -614,6 +614,7 @@ def _update_theme(services: Services, arguments: Mapping[str, Any]) -> dict[str,
         arguments["theme_id"],
         name=arguments.get("name"),
         description=arguments.get("description", UNSET),
+        cover_work_id=arguments.get("cover_work_id", UNSET),
     )
     return ok(theme=_theme_fields(theme))
 
@@ -2626,6 +2627,7 @@ def _theme_fields(theme: Theme) -> dict[str, Any]:
         "created_at": _moment(theme.created_at),
         "is_default": theme.is_default,
         "hidden": theme.hidden,
+        "cover_work_id": theme.cover_work_id,
     }
 
 

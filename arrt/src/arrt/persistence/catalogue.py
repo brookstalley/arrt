@@ -39,6 +39,7 @@ from arrt.persistence.records import (
     Source,
     VocabularyKind,
     WorkFacet,
+    WorkNote,
     WorkOrder,
 )
 
@@ -260,6 +261,14 @@ class CatalogueStore(Protocol):
 
     def update_artwork(self, artwork: Artwork) -> None:
         """Overwrite a stored work with this one. Raises if the id is absent."""
+        ...
+
+    def get_work_note(self, artwork_id: str) -> WorkNote | None:
+        """The person's private note on a work, or None where there is none."""
+        ...
+
+    def set_work_note(self, artwork_id: str, note: WorkNote | None) -> None:
+        """Write a work's private note, or clear it with None. Raises if the work is absent."""
         ...
 
     def list_artworks(self, query: WorkQuery, *, limit: int, offset: int, order: WorkOrder = WorkOrder.TITLE) -> ArtworkPage:
