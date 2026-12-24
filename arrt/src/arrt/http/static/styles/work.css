@@ -75,8 +75,24 @@
   margin-top: var(--space-2);
 }
 
-:is(.strip-said, .picture-whose):empty {
+.picture-whose:empty {
   display: none;
+}
+
+/* Out of the way and still there: it is heard when it is filled. */
+.work-room .strip-said:empty {
+  position: absolute;
+  margin: 0;
+}
+
+/* Where a work has just become theirs: that it has, then the wall, then its acts, and the
+   words about it below them. */
+.work-room .strip-said:has(+ .offer) {
+  margin-top: var(--space-5);
+}
+
+.work-room .label-acts + .label-words {
+  margin-top: var(--space-5);
 }
 
 /* What is being waited for, under everything else on the label. Its line is kept when it
@@ -572,8 +588,8 @@
 }
 
 /* -- the scans the sources hold of a work not here ------------------------------------------
-   The slower way: a line per source, its name then its state's glyph and word; then the
-   finds as cards. */
+   How it stands in a sentence, and behind it a line per source, its name then its state's
+   glyph and word; then the slower way, and the finds as cards. */
 
 .look > h2 {
   margin: 0 0 var(--space-3);
@@ -587,10 +603,27 @@
   line-height: var(--control-h);
 }
 
+.look-summary {
+  margin: 0;
+  color: var(--text-strong);
+}
+
+.look-each {
+  margin-bottom: var(--space-4);
+}
+
+.look-each > summary {
+  width: fit-content;
+  padding-block: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
 .look-sources {
   list-style: none;
   padding: 0;
-  margin: 0 0 var(--space-4);
+  margin: var(--space-2) 0 var(--space-4);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);

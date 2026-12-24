@@ -134,12 +134,12 @@ export function whyHere({ card, run }) {
 /* What Arrt is unsure of, by the server's reason for not keeping a work it was asked to
  * (`NotKept`). A work nobody asked to keep has no such reason, and the same doubts are
  * read off its scan instead (`doubtsOf`). Held to the enum by the vocabulary test. */
-const NOT_KEPT_WORDS = {
+export const NOT_KEPT_WORDS = {
   doubtful_match: "The scan that was found may not be of this work.",
   below_minimum: "The best scan is smaller than your walls like.",
   size_unknown: "Nothing says how large the scan is, so it may be too small for a wall.",
   not_found: "No scan of it was found.",
-  not_asked: "No museum could be reached when it was looked for.",
+  not_asked: "No copy was found, and not every museum could be reached.",
   turned_down: "You turned down another scan of it.",
   already_held: "You may already have this one.",
 };
