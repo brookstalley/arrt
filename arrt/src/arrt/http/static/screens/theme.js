@@ -241,24 +241,6 @@ async function oneTheme(themeId, generation) {
     return;
   }
   showTheme(detail, listing, generation);
-  // Back returns to a height on the page, which has it once the works are hung.
-  if (window.history.state && window.history.state.scrollY) await laidOut();
-}
-
-/* Once the hang on the page has been laid out: it is watched by the same means that
- * lays it out, and after it. Not waited on for long, since a page nobody is looking at
- * is laid out only when they do. */
-function laidOut() {
-  const node = document.querySelector("#view .show-works .hang");
-  if (!node) return null;
-  return new Promise((done) => {
-    const once = new ResizeObserver(() => {
-      once.disconnect();
-      done();
-    });
-    once.observe(node);
-    setTimeout(done, 500);
-  });
 }
 
 /* This theme's address with the arranging on (what to begin with: `order`, `title` or

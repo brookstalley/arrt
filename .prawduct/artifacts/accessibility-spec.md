@@ -1171,9 +1171,13 @@ convenient".
 - **A navigation lands at the top of the screen it opens, with focus on the
   view and the page not scrolled by the focus** (`preventScroll`). **Back returns
   to where the page it went back to was scrolled, with focus on the link that was
-  followed** — card 20 of Works, not the top of the grid. A screen's own *← …*
+  followed** — card 20 of Works, not the top of the grid. The link is where in the
+  window it was, and is kept there while what is over it is still arriving, which
+  stops at the first thing a person does; the focus is never taken from somebody who
+  has moved it since the page began to be drawn *(2026-12-24)*. A screen's own *← …*
   link is Back when the entry behind is the screen it names. Pinned by
-  `arrt/tests/browser/test_navigation.py` (`core/router.js`, `rememberPlace`).
+  `arrt/tests/browser/test_navigation.py` and `test_going_back.py`
+  (`core/returning.js`).
   **The view draws no focus ring of its own** *(2026-11-08)*: it is where the
   keyboard starts, not a control, and its ring boxed the whole page whenever a
   browser counted the script's focus as visible (Safari on an iPad did). The

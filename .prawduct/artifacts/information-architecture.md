@@ -111,8 +111,10 @@ A control is never both.
 > **How a link is built:** `link()` in `core/router.js` — an `href` from the
 > same `formatRoute` the router writes, and a plain click still routed through
 > `go`, which remembers where the page it leaves was scrolled and which link left
-> it, so Back returns there with that link focused. A click with a modifier is
-> the browser's (a new tab). Arriving at a screen scrolls to its top and focuses
+> it, so Back returns there with that link focused, where in the window it was,
+> and keeps it there while the rest of the page comes in, until the person does
+> anything (`core/returning.js`, for every page, since 2026-12-24). A click with a
+> modifier is the browser's (a new tab). Arriving at a screen scrolls to its top and focuses
 > the view without scrolling it; a change of state on the same screen (a sort, a
 > filter) keeps the place.
 >

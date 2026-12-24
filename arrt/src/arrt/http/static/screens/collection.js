@@ -398,18 +398,6 @@ const DRAWN = {
   list: listView,
 };
 
-/* Where in the window the work being opened is, for Back (`returnTo`). */
-function rememberOpening(node) {
-  node.addEventListener(
-    "click",
-    (event) => {
-      const link = event.target.closest("[data-artwork] a[href]");
-      if (link) remember({ above: link.getBoundingClientRect().top });
-    },
-    { capture: true },
-  );
-}
-
 /* While selecting, a press on a picture ticks it, since the picture is what is being
  * chosen. A link reached and pressed from the keyboard still opens the work, which is
  * what a screen reader has said it does; the tick is the next stop. */
@@ -629,7 +617,6 @@ async function draw(generation, standing) {
   if (view.key === "colours") up = Math.max(AT_ONCE, entry().loaded || 0);
   if (!wall) drawn.add(up ? inOrder.slice(0, up) : inOrder, { last: ended });
   if (selection) pressTicks(drawn.node, selection);
-  if (!wall) rememberOpening(drawn.node);
 
   /* -- the rest of them -------------------------------------------------------------------- */
 
@@ -760,7 +747,6 @@ async function draw(generation, standing) {
   show(controls, on, drawn.node, more);
   if (wall) wall.hang(entry().along || 0);
   else for (const one of main.querySelectorAll(".hang")) hangNow(one);
-  if (!standing) returnTo(drawn.node);
   if (selection && (forWall.wall || forTheme)) selection.start();
   if (standing) {
     say(facts);
@@ -785,36 +771,6 @@ async function draw(generation, standing) {
     // A region has to be on the page before its words are for them to be read out.
     setTimeout(() => (said.textContent = words), 100);
   }
-}
-
-/* Back to the work that was opened, where it was in the window. The router scrolls to
- * where the page was, which is close: a page of hundreds is only as tall as the browser
- * guesses until the works near the window have been drawn, and drawing them moves it. So
- * it is held there until it has stopped moving, or the reader has moved. */
-const STILL_FOR = 6;
-const AT_MOST = 90;
-
-function returnTo(node) {
-  const { opened, above } = entry();
-  if (!opened || above === undefined) return;
-  const moved = new AbortController();
-  for (const kind of ["wheel", "touchstart", "pointerdown", "keydown"]) {
-    window.addEventListener(kind, () => moved.abort(), { capture: true, passive: true, signal: moved.signal });
-  }
-  let still = 0;
-  let frames = 0;
-  const hold = () => {
-    const link = document.activeElement;
-    if (moved.signal.aborted || !node.contains(link)) return moved.abort();
-    const off = link.getBoundingClientRect().top - above;
-    still = Math.abs(off) < 1 ? still + 1 : 0;
-    if (!still) window.scrollBy(0, off);
-    frames += 1;
-    if (still >= STILL_FOR || frames >= AT_MOST) return moved.abort();
-    requestAnimationFrame(hold);
-  };
-  // Once the router has done its part.
-  setTimeout(hold);
 }
 
 /* A choice made part-way down is answered from the top of what it chose. */

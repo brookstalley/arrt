@@ -87,6 +87,17 @@ export function captioned(act, words) {
   return el("div", { class: "captioned" }, [act, el("span", { class: "act-caption", id, text: words })]);
 }
 
+/* What is done once, as the next page is drawn and before anybody has seen it: the
+ * router's, which puts the page at its top or where it was left. Answers whether what was
+ * asked for last is still to be done. */
+let first = null;
+
+export function whenDrawn(does) {
+  const pending = first !== null;
+  first = does;
+  return pending;
+}
+
 /* Write a view's nodes to the page, unless the curator has moved on.
  *
  * `generation` is `state.nav` as it stood when this paint began, and passing it
@@ -113,6 +124,34 @@ export function render(generation, ...nodes) {
   if (generation !== state.nav) return;
   const view = document.getElementById("view");
   fill(view, ...nodes);
+  const does = first;
+  first = null;
+  if (does) does();
+}
+
+/* How long a page that is about to come is left to come, in milliseconds, before anything
+ * is drawn to wait on: less than this and the page would be seen to flicker. */
+const SOON = 250;
+
+/* What `asked` answers, with `waiting()` drawn in the page's place if it is long about it. */
+export async function whileAsking(generation, asked, waiting) {
+  const late = setTimeout(() => render(generation, waiting()), SOON);
+  try {
+    return await asked;
+  } finally {
+    clearTimeout(late);
+  }
+}
+
+/* What a page goes on doing once it is drawn, never waited for: the page has been
+ * arrived at when it can be seen, and what it asks for after that takes as long as it
+ * takes. A fault in it is said as any other is, while its page is still the one showing. */
+export async function meanwhile(generation, work) {
+  try {
+    await work();
+  } catch (failure) {
+    if (generation === state.nav) showError(failure.message);
+  }
 }
 
 /* Run something that talks to the server, and say so when it refuses.

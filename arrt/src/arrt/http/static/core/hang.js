@@ -25,6 +25,7 @@ import { number } from "./counting.js";
 import { factsOf } from "./label.js";
 import { copiesOf, picture, shapeOf } from "./picture.js";
 import { el } from "./render.js";
+import { laysOut } from "./returning.js";
 import { link } from "./router.js";
 import { lineOf, rowsOf } from "./rows.js";
 
@@ -104,6 +105,8 @@ export function hangLess(node, ids) {
 export function hangNow(node) {
   lay(node);
 }
+
+laysOut(() => document.querySelectorAll("#view .hang").forEach((node) => hangs.has(node) && lay(node)));
 
 /* The works of the hang on the page that holds one, in their order: the list a person
  * was in when they opened it. The hang the focus is in, where several hold it; empty
