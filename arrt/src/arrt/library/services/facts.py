@@ -16,10 +16,10 @@ rules are the same whoever answered:
   is at odds with a source already believed, and says nothing safe about the rest.
 """
 
-from collections.abc import Sequence
 from dataclasses import replace
 from typing import Final
 
+from arrt.counting import listed
 from arrt.library.registry import RegistryWorkFacts
 from arrt.persistence.records import Artist, Artwork, FactLookup, RecordFacts
 from arrt.services.fields import description_markup
@@ -92,9 +92,9 @@ def _made_of(said: RegistryWorkFacts) -> str | None:
     """ "Oil paint on canvas"; several materials in name order, since the registry gives them in none."""
     if not said.materials:
         return None
-    words = _listed(said.materials)
+    words = listed(said.materials)
     if said.supports:
-        words = f"{words} on {_listed(said.supports)}"
+        words = f"{words} on {listed(said.supports)}"
     return words[:1].upper() + words[1:]
 
 
@@ -102,7 +102,3 @@ def _sized(said: RegistryWorkFacts) -> str | None:
     if said.height_cm is None or said.width_cm is None:
         return None
     return f"{said.height_cm:g} × {said.width_cm:g} cm"
-
-
-def _listed(names: Sequence[str]) -> str:
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"

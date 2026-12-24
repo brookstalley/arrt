@@ -2997,9 +2997,14 @@ def _work_summary(work: CandidateWork) -> dict[str, Any]:
         "confirmation": str(work.confirmation),
         # Whether it was asked to be kept as it was chosen, and what stopped the
         # search accepting it: the two together are what an agent that asked for
-        # it has to follow up.
-        "keep": work.keep,
-        "not_kept_because": None if work.not_kept_because is None else str(work.not_kept_because),
+        # it has to follow up. Both omitted for a work nobody asked to keep:
+        # two empty keys on every row of a full review page are what took one
+        # past the client's warning.
+        **(
+            {"keep": True, "not_kept_because": None if work.not_kept_because is None else str(work.not_kept_because)}
+            if work.keep
+            else {}
+        ),
     }
 
 

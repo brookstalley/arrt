@@ -1040,11 +1040,13 @@ class CatalogueService:
         qid: str | None,
         at: datetime | None,
     ) -> None:
-        known = lookup if lookup is not None else FactLookup(subject_id=subject.id, looked_at=self._now() if at is None else at)
+        # Read once: the record made here and the question settled on it are one moment.
+        moment = self._now() if at is None else at
+        known = lookup if lookup is not None else FactLookup(subject_id=subject.id, looked_at=moment)
         asked = source_url is not None or qid is not None
         now = replace(
             known,
-            looked_at=(self._now() if at is None else at) if asked else known.looked_at,
+            looked_at=moment if asked else known.looked_at,
             source_url=known.source_url if source_url is None else source_url,
             wikidata_qid=known.wikidata_qid if qid is None else qid,
             had=known.had | held_facts(subject),
