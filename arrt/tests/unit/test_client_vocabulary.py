@@ -20,6 +20,7 @@ import subprocess
 import pytest
 
 from arrt.http.pages import STATIC_DIR
+from arrt.library.discovery.phase_two import CONFIDENT
 from arrt.library.reasons import ReasonKind
 from arrt.library.services.get import SkipReason
 from arrt.library.services.look import SourceState
@@ -30,6 +31,7 @@ from arrt.persistence.discovery_records import (
     AffinityDerivation,
     AffinitySentiment,
     Confirmation,
+    NotKept,
     ResolutionStatus,
     RunKind,
     RunStatus,
@@ -186,6 +188,18 @@ def test_every_unresolved_reason_has_words_for_a_curator(name):
     A raw `identity_refused` on the page communicates none of that.
     """
     assert _object_keys(name) == {str(reason) for reason in UnresolvedReason}
+
+
+def test_every_reason_a_work_was_not_kept_has_words_for_a_curator():
+    """New arrivals says what Arrt is unsure of, and a reason with no words would be said as nothing much."""
+    assert _object_keys("NOT_KEPT_WORDS") == {str(reason) for reason in NotKept}
+
+
+def test_the_client_doubts_a_match_where_the_server_does():
+    """The server keeps a work unasked only at `CONFIDENT` or above. A client drawing its own
+    line would call a scan doubtful that the server took, or say nothing of one it would not."""
+    [stated] = re.findall(r"^const CONFIDENT = ([0-9.]+);$", CLIENT, re.MULTILINE)
+    assert float(stated) == CONFIDENT
 
 
 def test_every_resolution_status_has_words_for_a_curator():
