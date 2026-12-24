@@ -78,20 +78,22 @@ const FACET_KIND_WORDS = {
   palette: "Palette",
 };
 
-/* Stated once, below the facts it qualifies.
+/* How each value it is filed under is known, which a person must be able to tell: read
+ * in a museum's record or Wikidata's, or worked out here, by a model or by a rule.
  *
- * **Inferred is the rule, so the exception is what gets marked.** The wired
- * collection publishes no style field and its classification and period are
- * missing on ordinary spellings, so nearly every facet here was read off the
- * work by a model. A badge on each of those is a label on almost everything,
- * which is a label nobody reads — and it buries the rare value that carries a
- * museum's own authority.
- *
- * Below rather than above, because a rule that holds for every work must not
- * outrank the facts particular to this one; a museum label puts its
- * qualifications at the foot for the same reason. */
-const DERIVATION_FOOTNOTE =
-  `Every value above is inferred unless it carries ${GLYPHS.yes}, which marks the few a source recorded.`;
+ * **What is recorded is what gets marked**, with a tick that says what it is when it is
+ * pointed at. A finger cannot point, so a line under the values says it once, and says
+ * only what is so of the values over it: no word of a tick where nothing has one, nor of
+ * the rest where there is none. Under rather than over them, because what holds for every
+ * work must not outrank the facts of this one. */
+const RECORDED = "Recorded by a museum or Wikidata";
+
+const recorded = (facet) => facet.derivation === "sourced";
+
+function howKnown(facets) {
+  if (!facets.some(recorded)) return "Arrt's own reading of the work.";
+  return `${GLYPHS.yes} ${RECORDED}.${facets.every(recorded) ? "" : " The rest is Arrt's own reading."}`;
+}
 
 /* What a restore does at the wall.
  *
@@ -605,27 +607,25 @@ function filedUnder(facets, artist) {
     if (!held.length) continue;
     list.append(el("dt", { text: FACET_KIND_WORDS[kind] || kind }), el("dd", {}, facetValues(held, artist)));
   }
-  return el("div", { class: "filed-under" }, [list, el("p", { class: "footnote", text: DERIVATION_FOOTNOTE })]);
+  return el("div", { class: "filed-under" }, [list, el("p", { class: "footnote", text: howKnown(facets) })]);
 }
 
-/* One kind's values, each with the mark that only the rare sourced one carries.
+/* One kind's values, each recorded one with its mark.
  *
- * A tick rather than the bordered word this was first drawn as: an annotation is
- * read after the value it qualifies and must be quieter than it, and a boxed
- * "sourced" beside a one-word value outranked its own subject. The word survives
- * for assistive technology, so neither colour nor shape is the sole carrier of a
- * distinction that decides how much authority a value has. */
+ * A tick and not a word: an annotation is read after the value it qualifies and must be
+ * quieter than it. The word is there for assistive technology, so neither colour nor
+ * shape is the sole carrier of a distinction that decides how much authority a value has. */
 function facetValues(held, artist) {
   const nodes = [];
   for (const facet of held) {
     if (nodes.length) nodes.push(", ");
     nodes.push(facetValue(facet, artist));
-    if (facet.derivation === "sourced") {
+    if (recorded(facet)) {
       nodes.push(
-        el("span", { class: "sourced" }, [
-          // Hidden from a screen reader, which hears "sourced" instead.
+        el("span", { class: "sourced", title: RECORDED }, [
+          // Hidden from a screen reader, which hears "recorded" instead.
           el("span", { class: "tick", text: GLYPHS.yes, "aria-hidden": true }),
-          el("span", { class: "visually-hidden", text: "sourced" }),
+          el("span", { class: "visually-hidden", text: "recorded" }),
         ]),
       );
     }

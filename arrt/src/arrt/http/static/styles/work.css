@@ -245,8 +245,7 @@
   margin-top: var(--space-6);
 }
 
-/* What an unmarked value means, which is nearly all of them: read after the facts it
-   qualifies, and quieter. */
+/* How the values over it are known: read after them, and quieter. */
 .filed-under .footnote {
   max-width: 62ch;
   margin: var(--space-3) 0 0;
@@ -254,11 +253,11 @@
   color: var(--text-muted);
 }
 
-/* The mark on the rare value a source published: after the value and quieter, because an
+/* The mark on a value somebody recorded: after the value and quieter, because an
    annotation that outranks its subject makes the reader look for the mark and not read
    the fact. The word is there for a screen reader. */
 .sourced .tick {
-  margin-left: var(--space-2);
+  margin-left: var(--space-1);
   color: var(--text-muted);
 }
 
