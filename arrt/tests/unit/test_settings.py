@@ -5,6 +5,7 @@ import logging
 import pytest
 
 from arrt import clock as ambient
+from arrt.library import setting_declarations
 from arrt.library.dimensions import Units
 from arrt.library.services.settings import (
     LABEL_UNITS,
@@ -356,5 +357,15 @@ def test_a_time_zone_is_one_the_zone_database_names(discovery, typed, stored):
 # "utc" opens on a filesystem that ignores case and is no zone's name; "America" is a directory of them.
 @pytest.mark.parametrize("typed", ["Mars/Olympus", "utc", "America", "../../etc/passwd", "EST5EDT,M3.2.0,M11.1.0"])
 def test_a_time_zone_the_zone_database_does_not_name_is_refused(discovery, typed):
+    with pytest.raises(ServiceError, match="TIME_ZONE must be a time zone such as Europe/London"):
+        SettingsService(discovery).set("time_zone", typed, surface=InitiatedBy.WEB_UI)
+
+
+# Each fails to open in its own way: a name with no file (`ZoneInfoNotFoundError`), and a path (`ValueError`).
+@pytest.mark.parametrize("typed", ["Mars/Olympus", "../../etc/passwd"])
+def test_a_name_the_zone_list_holds_but_the_database_cannot_open_is_refused(discovery, monkeypatch, typed):
+    """Constructed: the zone list made to hold `typed`, so only opening it can refuse it, as when list and database disagree."""
+    monkeypatch.setattr(setting_declarations, "_known_zones", lambda: {typed})
+
     with pytest.raises(ServiceError, match="TIME_ZONE must be a time zone such as Europe/London"):
         SettingsService(discovery).set("time_zone", typed, surface=InitiatedBy.WEB_UI)

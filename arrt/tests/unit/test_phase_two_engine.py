@@ -284,6 +284,8 @@ def test_confidence_reflects_how_much_of_the_identity_was_confirmable(asked_arti
         pytest.param("moche", "Moche", CONFIDENT, id="the culture asked, in another case"),
         pytest.param("Inca culture", "Moche", UNATTRIBUTED_RECORD, id="another culture"),
         pytest.param("Japanese", "Japan", UNATTRIBUTED_RECORD, id="a people's adjective is not its place"),
+        pytest.param("Moche people", "Moche", UNATTRIBUTED_RECORD, id="only the word culture is dropped"),
+        pytest.param("culture", "Culture", CONFIDENT, id="the word alone is a name, not dropped to nothing"),
         pytest.param("Grant Wood", "Moche", UNATTRIBUTED_RECORD, id="a person asked"),
         pytest.param(None, "Moche", TITLE_ONLY, id="no artist asked"),
     ],
@@ -345,6 +347,15 @@ def test_the_card_says_which_culture_the_record_names_rather_than_that_it_names_
     assert unsaid not in entry.rationale
 
 
+def test_a_request_whose_artist_keys_to_nothing_is_of_no_culture():
+    """Constructed: asked by "?" for a record printing "—", two names that key to nothing, which are not one culture."""
+    (entry,) = resolve(an_instance("Stirrup Spout Vessel", culture="—"), title="Stirrup Spout Vessel", artist="?")
+
+    assert entry.confidence == TITLE_ONLY
+    assert "the request named no artist" in entry.rationale
+    assert "and culture" not in entry.rationale
+
+
 def test_a_culture_on_the_works_own_page_is_confident_and_says_so():
     """The title differs, the item records the page, and the record's culture is the one asked."""
     found = a_moma_page(artist=None, culture="Moche")
@@ -398,6 +409,17 @@ def test_an_image_named_by_the_registry_says_wikidata_was_compared_and_no_museum
 
     assert said in entry.rationale
     assert "holds this as" not in entry.rationale
+
+
+def test_an_image_whose_item_credits_two_makers_says_the_item_credits_the_one_asked():
+    """Constructed: an item whose creator is written as two makers, one of them asked; it is the item's credit, not a museum's."""
+    found = a_registry_file(artist="Willem de Passe and Magdalena de Passe")
+    engine = PhaseTwoEngine(ImageSourcePool([CommonsStub(found)]), profile=PROFILE)
+
+    (entry,) = engine.resolve(ImageQuery(title="Still Life with a Parrot", artist="Magdalena de Passe")).instances
+
+    assert "by the requested artist among the makers the item credits" in entry.rationale
+    assert "the museum credits" not in entry.rationale
 
 
 def test_an_image_named_by_the_registry_with_no_creator_says_the_item_names_none():

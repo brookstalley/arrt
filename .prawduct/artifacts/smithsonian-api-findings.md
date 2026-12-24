@@ -47,8 +47,8 @@ tool and this repository, at least two seconds apart per host. Everything below 
   `unit_code:` and `online_media_type:` fields, with units grouped as
   `unit_code:(HMSG OR FSG)` (requests 1, 2). The plugin's query,
   `"<title>" AND <the artist's last word> AND unit_code:(SAAM OR NPG OR HMSG OR FSG OR CHNDM) AND online_media_type:Images`,
-  combines those pieces; that combination as a whole is **inferred** and is the
-  live test's first question.
+  combines those pieces; that combination as a whole was inferred, and the live
+  check below measured it, by finding one named SAAM work.
 - Answer: `{"status": 200, "responseCode": 1, "response": {"rows": [...], "rowCount": n, "message": "content found"}}`.
   None: `rowCount: 0`, `rows: []`, `"no results found"` (request 10). *Cape Cod
   Morning*, in copyright at SAAM, is not in the open-access answer at all; that
@@ -126,8 +126,11 @@ A search row and a `content/<url>` record share one shape (requests 1, 11):
   `NPG` (`npg_`), `HMSG` (`hmsg_`), `CHNDM` (`chndm_`), all measured; `FSG`
   (`fsg_`) is **inferred** (no Freer row was answered).
 
-**Live check, by hand on 2026-12-23** (`arrt/tests/live/test_smithsonian_shapes_are_still_real.py`): the search
-and the reader passed, 2 of 3. The third, the page Wikidata gives, failed because the plugin claimed only
-`www.si.edu`; that is corrected above. Its re-run was refused with HTTP 429, the demonstration key's hourly
-limit, so the corrected claim is proven by the unit test and by the claim reaching the record read, and the live
-re-run is owed.
+**Live check, 3/3, by hand on 2026-12-24 at 05:55 UTC**
+(`arrt/tests/live/test_smithsonian_shapes_are_still_real.py`, `DEMO_KEY`): the
+search finds a named work sized from its original, the reader reads a page to the
+download that redirects to the bucket and a 404 for a record not held, and the
+page Wikidata gives for one SAAM item is claimed and its record read. The first
+run, on 2026-12-23, passed 2 of 3: the plugin claimed only `www.si.edu`, which is
+corrected above, and its re-runs that day were refused with HTTP 429, the
+demonstration key's hourly limit.

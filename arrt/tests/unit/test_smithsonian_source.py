@@ -205,6 +205,11 @@ def pages(*urls: str, qid: ItemId = SIERRA_ITEM) -> FakeRegistry:
         "https://www.si.edu/object/chndm_1912-12-204-b",
         # As Wikidata's formatter spells it: the bare host.
         "https://si.edu/object/saam_1999.27.81",
+        f"https://www.si.edu/object/{WRESTLERS}",
+        # Constructed: no Freer or Sackler row was answered, so its prefix is the inferred one.
+        "https://www.si.edu/object/fsg_F1904.61",
+        # Constructed: the longest record id the pattern takes, 100 characters after the prefix.
+        f"https://www.si.edu/object/saam_{'1' * 100}",
     ],
 )
 def test_the_plugin_claims_an_art_units_object_page(url):
@@ -228,6 +233,12 @@ def test_the_plugin_claims_an_art_units_object_page(url):
         f"{API}/content/edanmdm:saam_1977.107.1",
         SIERRA_ORIGINAL,
         "not a url at all",
+        "https://user@www.si.edu/object/saam_1977.107.1",
+        "https://:pw@www.si.edu/object/saam_1977.107.1",
+        "https://www.si.edu:https/object/saam_1977.107.1",
+        "https://[www.si.edu/object/saam_1977.107.1",
+        f"https://www.si.edu/object/saam_{'1' * 101}",
+        "https://www.si.edu/object/saam_.1977",
     ],
     ids=[
         "http",
@@ -244,9 +255,16 @@ def test_the_plugin_claims_an_art_units_object_page(url):
         "api-record",
         "image",
         "not-a-url",
+        "user-without-password",
+        "password-without-user",
+        "unreadable-port",
+        "unreadable-host",
+        "record-id-too-long",
+        "record-id-begins-with-punctuation",
     ],
 )
 def test_the_plugin_claims_nothing_else(url):
+    """Constructed addresses, each one way off an object page; an address `urlsplit` cannot read is not one either."""
     assert not claims(url)
 
 
@@ -260,8 +278,12 @@ def test_without_a_key_the_plugin_declines_naming_its_variable():
         assert "SMITHSONIAN_API_KEY is unset" in answer.reason
 
 
-def test_a_key_that_cannot_travel_in_a_header_is_declined_too():
-    answer = PLUGIN.create(SourceContext(environ={KEY_VARIABLE: "two words"}, user_agent="t", preview_max_bytes=1))
+@pytest.mark.parametrize(
+    "key", ["two words", "kéy-5b1e9c", "key\x7f5b1e9c", "key\t5b1e9c"], ids=["a-space", "not-ascii", "a-control", "a-tab"]
+)
+def test_a_key_that_cannot_travel_in_a_header_is_declined_too(key):
+    """Constructed keys, each one way off one word of printable ASCII."""
+    answer = PLUGIN.create(SourceContext(environ={KEY_VARIABLE: key}, user_agent="t", preview_max_bytes=1))
 
     assert isinstance(answer, Declined)
     assert "SMITHSONIAN_API_KEY" in answer.reason
@@ -365,6 +387,13 @@ def test_the_search_names_the_title_the_makers_last_word_the_art_units_and_an_im
     assert sent.url.params["rows"] == "10"
 
 
+def test_a_backslash_in_the_title_or_maker_cannot_escape_the_phrase():
+    """Constructed: a backslash would escape the closing quote, so it is a space."""
+    assert search_query(title="Lake \\ Shore", artist="Smith\\") == (
+        '"Lake Shore" AND "Smith" AND unit_code:(SAAM OR NPG OR HMSG OR FSG OR CHNDM) AND online_media_type:Images'
+    )
+
+
 def test_the_original_is_the_records_and_not_the_size_it_states():
     """*Wrestlers* states 8000 x 4842; its original measured 8232 x 4982."""
     (wrestlers,) = [i for i in search("Wrestlers", "Thomas Eakins") if i.url == page_url(WRESTLERS)]
@@ -400,6 +429,114 @@ def test_another_units_row_is_left_out_even_with_an_image():
     assert search("The Rocky Mountains", "Albert Bierstadt", searches={q: httpx.Response(200, json=answer)}) == []
 
 
+def _sierra_row_edited(edit) -> dict:
+    """The recorded Sierra search answer, its one row edited by `edit` and followed by the row unedited."""
+    answer = fixture("search_saam_among_the_sierra_nevada.json")
+    (row,) = answer["response"]["rows"]
+    edited = json.loads(json.dumps(row))
+    edit(edited)
+    answer["response"]["rows"] = [edited, row]
+    return answer
+
+
+def _set(path: tuple[str, ...], value):
+    def edit(row: dict) -> None:
+        *within, last = path
+        for key in within:
+            row = row[key]
+        row[last] = value
+
+    return edit
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        _set(("content", "descriptiveNonRepeating", "record_ID"), None),
+        _set(("content", "descriptiveNonRepeating", "record_ID"), 1977),
+        _set(("content", "descriptiveNonRepeating", "record_ID"), "saam_../1977"),
+        _set(("content", "descriptiveNonRepeating", "record_ID"), "npg_NPG.76.106"),
+        _set(("content", "descriptiveNonRepeating"), ["not", "a", "mapping"]),
+    ],
+    ids=["no-record-id", "a-number", "not-an-id", "another-units-id", "not-a-mapping"],
+)
+def test_a_row_whose_record_id_is_not_its_units_is_passed_over(edit):
+    """Constructed from the recorded Sierra row: an edited copy before it, which no page is made for."""
+    answer = _sierra_row_edited(edit)
+    q = search_query(title="Among the Sierra Nevada, California", artist="Albert Bierstadt")
+
+    found = search("Among the Sierra Nevada, California", "Albert Bierstadt", searches={q: httpx.Response(200, json=answer)})
+
+    assert [image.url for image in found] == [page_url(SIERRA)]
+    assert searched_hits(answer)[0] is None
+
+
+def _sierra_answer_with(edit) -> dict:
+    """The recorded Sierra search answer with its one row edited by `edit`."""
+    answer = fixture("search_saam_among_the_sierra_nevada.json")
+    edit(answer["response"]["rows"][0])
+    return answer
+
+
+def _sierra_searched(edit):
+    answer = _sierra_answer_with(edit)
+    q = search_query(title="Among the Sierra Nevada, California", artist="Albert Bierstadt")
+    return search("Among the Sierra Nevada, California", "Albert Bierstadt", searches={q: httpx.Response(200, json=answer)})
+
+
+def _credited(*names):
+    return _set(("content", "freetext", "name"), [{"label": label, "content": content} for label, content in names])
+
+
+@pytest.mark.parametrize("role", ["Designer", "Maker", "Photographer", "Printmaker", "Lithographer", "Engraver", "artist"])
+def test_every_role_that_names_a_maker_credits_them(role):
+    """Constructed: the recorded Sierra row's one credit relabelled by hand; no recorded art-unit row carries most of these."""
+    (image,) = _sierra_searched(_credited((role, "Albert Bierstadt, born Solingen")))
+
+    assert image.artist == "Albert Bierstadt"
+
+
+@pytest.mark.parametrize(
+    ("names", "artist"),
+    [
+        ([("Sitter", "Albert Bierstadt"), ("Publisher", "Harper's Weekly")], None),
+        ([("Artist", ", American, b. 1830"), ("Artist", "Albert Bierstadt, American")], "Albert Bierstadt"),
+        ([("Artist", "Albert Bierstadt, b. 1830"), ("Artist", "Albert Bierstadt, d. 1902")], "Albert Bierstadt"),
+        (
+            [("Engraver", "Edward Lagarde"), ("After", "Winslow Homer"), ("After", "Winslow Homer, American")],
+            "Edward Lagarde after Winslow Homer",
+        ),
+        ([("Artist", None), ("Artist", "Albert Bierstadt")], "Albert Bierstadt"),
+    ],
+    ids=["no-maker", "a-blank-name", "a-maker-twice", "after-twice", "a-credit-with-no-name"],
+)
+def test_the_artist_is_each_named_maker_once_or_none(names, artist):
+    """Constructed: the recorded Sierra row's credits replaced by hand."""
+    (image,) = _sierra_searched(_credited(*names))
+
+    assert image.artist == artist
+
+
+@pytest.mark.parametrize(
+    ("title", "kept"),
+    [
+        ("  Among the Sierra Nevada, California ", "Among the Sierra Nevada, California"),
+        ("   ", None),
+        (1977, None),
+        (None, None),
+    ],
+    ids=["padded", "blank", "a-number", "absent"],
+)
+def test_a_row_is_reported_under_its_title_trimmed_and_one_with_no_title_is_skipped_and_said(title, kept, caplog):
+    """Constructed: the recorded Sierra row's title edited by hand."""
+    with caplog.at_level(logging.WARNING, logger="arrt.library.sources.smithsonian"):
+        found = _sierra_searched(_set(("title",), title))
+
+    assert [image.title for image in found] == ([] if kept is None else [kept])
+    events = [getattr(r, "event", None) for r in caplog.records]
+    assert events == ([] if kept is not None else ["smithsonian.unexpected_record"])
+
+
 def test_a_formerly_attributed_maker_is_not_credited():
     (reynolds,) = [i for i in search("Wrestlers", "Thomas Eakins") if i.title == "John Reynolds"]
 
@@ -413,6 +550,24 @@ def test_cooper_hewitt_offers_its_prints_and_drawings_and_not_its_other_kinds():
     assert "The Yankees Are Coming" in titles
     assert "Waiting for a Bite, from Harper's Weekly, August 22, 1874, p. 693" in titles
     assert "Chestnutting" not in titles, "a row of Cooper Hewitt's that is neither a print, a drawing nor a poster"
+
+
+@pytest.mark.parametrize(
+    ("kinds", "offered"),
+    [(["Posters"], True), ({"Prints": 1}, False), ([{"kind": "Prints"}, "Prints"], True)],
+    ids=["a-poster", "kinds-not-a-list", "a-kind-not-a-string-beside-prints"],
+)
+def test_cooper_hewitt_offers_a_poster_and_not_a_row_whose_kinds_are_not_a_list(kinds, offered):
+    """Constructed: a recorded Cooper Hewitt print with its kinds edited by hand. No poster row was answered."""
+    answer = fixture("search_chndm_winslow_homer.json")
+    (row,) = [row for row in answer["response"]["rows"] if row["title"] == "The Yankees Are Coming"]
+    row["content"]["indexedStructured"]["object_type"] = kinds
+    answer["response"]["rows"] = [row]
+    q = search_query(title="The Yankees Are Coming", artist="Winslow Homer")
+
+    found = search("The Yankees Are Coming", "Winslow Homer", searches={q: httpx.Response(200, json=answer)})
+
+    assert [image.title for image in found] == (["The Yankees Are Coming"] if offered else [])
 
 
 def test_a_print_after_a_painter_credits_its_engraver_after_him():
@@ -445,8 +600,11 @@ def test_no_maker_or_no_title_is_a_work_this_plugin_cannot_search_for():
         httpx.Response(403, json={"error": {"code": "API_KEY_INVALID"}}),
         httpx.Response(302, headers={"Location": "http://10.0.0.1/"}),
         httpx.Response(503),
+        # Constructed: the API's own shape under a status that is not 200, and an answer that is not a mapping.
+        httpx.Response(500, json={"status": 500, "response": {"rows": [], "rowCount": 0}}),
+        httpx.Response(200, json={"status": 200, "response": "content found"}),
     ],
-    ids=["challenge-page", "no-rows", "a-list", "key-refused", "redirect", "unavailable"],
+    ids=["challenge-page", "no-rows", "a-list", "key-refused", "redirect", "unavailable", "api-shape-not-200", "a-string"],
 )
 def test_a_search_answer_that_is_not_the_apis_could_not_be_asked(answer):
     q = search_query(title="Among the Sierra Nevada, California", artist="Albert Bierstadt")
@@ -455,15 +613,82 @@ def test_a_search_answer_that_is_not_the_apis_could_not_be_asked(answer):
         search("Among the Sierra Nevada, California", "Albert Bierstadt", searches={q: answer})
 
 
+def test_a_redirecting_api_answer_is_not_followed():
+    """Constructed: a search and a record read each answered with a redirect elsewhere, and nothing asks there."""
+    asked: list[httpx.Request] = []
+    elsewhere = httpx.Response(302, headers={"Location": "https://example.com/openaccess/api/v1.0/search"})
+    q = search_query(title="Among the Sierra Nevada, California", artist="Albert Bierstadt")
+
+    with pytest.raises(ImageSearchFailure, match="HTTP 302"):
+        search("Among the Sierra Nevada, California", "Albert Bierstadt", asked, searches={q: elsewhere})
+    with pytest.raises(ImageSearchFailure, match="HTTP 302"):
+        a_reader(asked, records={SIERRA: elsewhere}).read(page_url(SIERRA))
+    assert {r.url.host for r in asked} == {"api.si.edu"}
+
+
+@pytest.mark.parametrize("rows", [{}, "rows", 3], ids=["a-mapping", "a-string", "a-number"])
+def test_a_search_whose_rows_are_not_a_list_could_not_be_asked(rows):
+    """The recorded Sierra answer with its rows edited by hand into another shape: not "found nothing"."""
+    answer = fixture("search_saam_among_the_sierra_nevada.json")
+    answer["response"]["rows"] = rows
+    q = search_query(title="Among the Sierra Nevada, California", artist="Albert Bierstadt")
+
+    with pytest.raises(ImageSearchFailure, match="without its rows"):
+        search("Among the Sierra Nevada, California", "Albert Bierstadt", searches={q: httpx.Response(200, json=answer)})
+
+
+def test_a_row_that_is_not_a_record_is_passed_over_and_the_rest_stand():
+    """The recorded Sierra answer with a string and a null edited in by hand before its one row."""
+    answer = fixture("search_saam_among_the_sierra_nevada.json")
+    answer["response"]["rows"] = ["not a row", None, *answer["response"]["rows"]]
+    q = search_query(title="Among the Sierra Nevada, California", artist="Albert Bierstadt")
+
+    found = search("Among the Sierra Nevada, California", "Albert Bierstadt", searches={q: httpx.Response(200, json=answer)})
+
+    assert [image.url for image in found] == [page_url(SIERRA)]
+
+
+def test_a_search_answering_more_rows_than_asked_is_read_only_to_the_limit():
+    """The recorded Sierra row repeated twelve times by hand: the search asked for ten, and ten are read."""
+    answer = fixture("search_saam_among_the_sierra_nevada.json")
+    answer["response"]["rows"] = answer["response"]["rows"] * 12
+    q = search_query(title="Among the Sierra Nevada, California", artist="Albert Bierstadt")
+    asked: list[httpx.Request] = []
+
+    found = search(
+        "Among the Sierra Nevada, California", "Albert Bierstadt", asked, searches={q: httpx.Response(200, json=answer)}
+    )
+
+    assert len(found) == 10
+    assert len([r for r in asked if r.url.host == "ids.si.edu"]) == 10
+
+
 # -- the images --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     "location",
-    ["http://10.0.0.1/media/saam/x.jpg", "https://example.com/media/saam/x.jpg", "/media/saam/x.jpg", None],
-    ids=["private-address", "another-host", "relative", "no-location"],
+    [
+        "http://10.0.0.1/media/saam/x.jpg",
+        "https://example.com/media/saam/x.jpg",
+        "/media/saam/x.jpg",
+        None,
+        f"{BUCKET}/private/saam/x.jpg",
+        f"{BUCKET}/media/saam/x.jpg?X-Amz-Signature=1",
+        f"{BUCKET}/media/saam/x.jpg#x",
+    ],
+    ids=[
+        "private-address",
+        "another-host",
+        "relative",
+        "no-location",
+        "bucket-outside-media",
+        "bucket-with-query",
+        "bucket-with-fragment",
+    ],
 )
 def test_a_download_redirecting_anywhere_but_the_bucket_is_not_followed(location):
+    """Constructed redirects; the bucket's own host with another path, a query or a fragment is not the original."""
     asked: list[httpx.Request] = []
     headers = {"Location": location} if location else {}
     downloads = {SIERRA_ORIGINAL: httpx.Response(307, headers=headers)}
@@ -471,6 +696,41 @@ def test_a_download_redirecting_anywhere_but_the_bucket_is_not_followed(location
     with pytest.raises(ImageSearchFailure, match="open-access bucket"):
         search("Among the Sierra Nevada, California", "Albert Bierstadt", asked, downloads=downloads)
     assert [r.url.host for r in asked if r.url.host not in ("api.si.edu", "ids.si.edu")] == []
+    assert [str(r.url) for r in asked if r.url.host == "ids.si.edu"] == [SIERRA_ORIGINAL]
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 308])
+def test_a_download_redirecting_to_the_bucket_by_any_redirect_is_read_there(status):
+    """Constructed: the recorded download's 307 answered as each other redirect, to the same `Location`."""
+    answer = REDIRECTS[SIERRA_ORIGINAL]
+    downloads = {SIERRA_ORIGINAL: httpx.Response(status, headers={"Location": answer["location"]})}
+
+    (image,) = search("Among the Sierra Nevada, California", "Albert Bierstadt", downloads=downloads)
+
+    assert (image.estimated_width, image.estimated_height) == (2999, 1799)
+
+
+def test_a_download_answering_200_with_a_location_is_not_a_redirect():
+    """Constructed: a 200 naming the bucket in `Location` is not the redirect measured, whatever it names."""
+    downloads = {SIERRA_ORIGINAL: httpx.Response(200, headers={"Location": REDIRECTS[SIERRA_ORIGINAL]["location"]})}
+
+    with pytest.raises(ImageSearchFailure, match="HTTP 200"):
+        search("Among the Sierra Nevada, California", "Albert Bierstadt", downloads=downloads)
+
+
+@pytest.mark.parametrize("host", ["api.si.edu", "ids.si.edu"])
+def test_a_transport_failure_could_not_be_asked(host):
+    """Constructed: the connection to the API, or to the download route, fails."""
+
+    def failing(request: httpx.Request) -> httpx.Response:
+        if request.url.host == host:
+            raise httpx.ConnectError("connection refused", request=request)
+        return recorded(request)
+
+    finder = SmithsonianFinder(key=KEY, user_agent="t", transport=httpx.MockTransport(failing))
+
+    with pytest.raises(ImageSearchFailure, match="Could not"):
+        finder.find_images(ImageQuery(title="Among the Sierra Nevada, California", artist="Albert Bierstadt"))
 
 
 def test_a_download_answering_in_place_is_not_the_redirect_measured_and_could_not_be_asked():
@@ -513,6 +773,94 @@ def test_a_record_with_no_original_is_read_from_its_delivery_copy():
     assert [str(r.url) for r in asked if r.url.host != "api.si.edu"] == [SIERRA_DELIVERY]
 
 
+def test_an_original_named_with_a_fragment_is_not_the_download_route_and_the_delivery_copy_is_read():
+    """The recorded Sierra record with `#x` edited by hand onto its High-resolution JPEG's address."""
+    record = sierra_record()
+    (medium,) = record["response"]["content"]["descriptiveNonRepeating"]["online_media"]["media"]
+    for resource in medium["resources"]:
+        resource["url"] += "#x"
+    asked: list[httpx.Request] = []
+
+    (image,) = a_finder(pages(page_url(SIERRA)), asked, records={SIERRA: httpx.Response(200, json=record)}).find_images(
+        ImageQuery(title="x", qid=SIERRA_ITEM)
+    )
+
+    assert image.preview_url == SIERRA_DELIVERY
+    assert [str(r.url) for r in asked if r.url.host != "api.si.edu"] == [SIERRA_DELIVERY]
+
+
+def _sierra_media(edit) -> dict:
+    """The Sierra record as the content route answers, its media list edited by `edit`."""
+    record = sierra_record()
+    online = record["response"]["content"]["descriptiveNonRepeating"]["online_media"]
+    online["media"] = edit(online["media"])
+    return record
+
+
+def _sierra_read(record, asked=None):
+    return a_finder(pages(page_url(SIERRA)), asked, records={SIERRA: httpx.Response(200, json=record)}).find_images(
+        ImageQuery(title="x", qid=SIERRA_ITEM)
+    )
+
+
+def test_an_image_whose_usage_is_not_cc0_is_of_unknown_rights():
+    """Constructed: the Sierra record's medium given another access by hand."""
+
+    def restricted(media):
+        media[0]["usage"] = {"access": "Usage conditions apply"}
+        return media
+
+    (image,) = _sierra_read(_sierra_media(restricted))
+
+    assert image.rights_status is RightsStatus.UNKNOWN
+
+
+def test_a_medium_that_is_not_an_image_is_passed_over_for_the_next():
+    """Constructed: a copy of the Sierra medium marked as a video, before the medium as recorded."""
+
+    def video_first(media):
+        video = json.loads(json.dumps(media[0]))
+        video["type"] = "Videos"
+        video["content"] = "https://ids.si.edu/ids/deliveryService?id=SAAM-VIDEO"
+        for resource in video["resources"]:
+            resource["url"] = resource["url"].replace("SAAM-1977.107.1_2", "SAAM-VIDEO")
+        return [video, *media]
+
+    asked: list[httpx.Request] = []
+    (image,) = _sierra_read(_sierra_media(video_first), asked)
+
+    assert image.preview_url == SIERRA_DELIVERY
+    assert "SAAM-VIDEO" not in " ".join(str(r.url) for r in asked)
+
+
+def test_an_image_medium_naming_nothing_readable_is_passed_over_for_the_next():
+    """Constructed: an Images medium off the image host, before the Sierra medium as recorded."""
+
+    def unreadable_first(media):
+        return [{"type": "Images", "content": "https://example.com/x.jpg", "resources": []}, *media]
+
+    (image,) = _sierra_read(_sierra_media(unreadable_first))
+
+    assert image.preview_url == SIERRA_DELIVERY
+
+
+@pytest.mark.parametrize("media", [5, "media", None], ids=["a-number", "a-string", "absent"])
+def test_media_that_are_not_a_list_show_nothing(media):
+    """Constructed: the Sierra record's media replaced by hand."""
+    assert a_reader(records={SIERRA: httpx.Response(200, json=_sierra_media(lambda _: media))}).read(page_url(SIERRA)).kind is (
+        LocatorKind.NONE
+    )
+
+
+def test_an_original_whose_head_holds_no_frame_is_reported_with_no_size():
+    """Constructed: the bucket answering bytes that are not a JPEG."""
+    originals = {f"{BUCKET}/media/saam/SAAM-1977.107.1_2.jpg": httpx.Response(206, content=b"not a jpeg at all")}
+
+    (image,) = search("Among the Sierra Nevada, California", "Albert Bierstadt", originals=originals)
+
+    assert (image.estimated_width, image.estimated_height) == (None, None)
+
+
 def test_an_image_named_off_the_image_host_is_not_read_or_offered():
     record = sierra_record()
     (medium,) = record["response"]["content"]["descriptiveNonRepeating"]["online_media"]["media"]
@@ -536,7 +884,12 @@ def test_a_preview_is_read_from_the_delivery_service_only_and_under_the_ceiling(
 
     assert finder.fetch_preview(SIERRA_DELIVERY) is None
     assert roomy.fetch_preview(SIERRA_DELIVERY) == b"x" * 100
-    for elsewhere in (SIERRA_ORIGINAL, "https://example.com/deliveryService?id=x", f"{BUCKET}/media/saam/x.jpg"):
+    for elsewhere in (
+        SIERRA_ORIGINAL,
+        "https://example.com/deliveryService?id=x",
+        f"{BUCKET}/media/saam/x.jpg",
+        f"{SIERRA_DELIVERY}#x",
+    ):
         assert roomy.fetch_preview(elsewhere) is None, elsewhere
 
 
@@ -553,6 +906,31 @@ def test_a_work_whose_item_names_its_page_is_read_from_that_record_and_reported_
     assert image.url == spelled
     assert image.title == "Among the Sierra Nevada, California"
     assert [r.url.path for r in asked if r.url.host == "api.si.edu"] == ["/openaccess/api/v1.0/content/edanmdm:saam_1977.107.1"]
+
+
+def test_a_finder_with_no_registry_finds_a_work_with_an_item_by_search():
+    asked: list[httpx.Request] = []
+
+    found = a_finder(None, asked).find_images(
+        ImageQuery(title="Among the Sierra Nevada, California", artist="Albert Bierstadt", qid=SIERRA_ITEM)
+    )
+
+    assert [image.url for image in found] == [page_url(SIERRA)]
+    assert [r for r in asked if r.url.path.endswith("/search")]
+
+
+def test_an_item_naming_a_held_record_with_no_image_finds_nothing_and_is_not_searched():
+    """Constructed: the Sierra record with its media removed by hand; the record the item names is the answer."""
+    imageless = sierra_record()
+    del imageless["response"]["content"]["descriptiveNonRepeating"]["online_media"]
+    asked: list[httpx.Request] = []
+
+    found = a_finder(pages(page_url(SIERRA)), asked, records={SIERRA: httpx.Response(200, json=imageless)}).find_images(
+        ImageQuery(title="Among the Sierra Nevada, California", artist="Albert Bierstadt", qid=SIERRA_ITEM)
+    )
+
+    assert found == []
+    assert not [r for r in asked if r.url.path.endswith("/search")]
 
 
 def test_an_item_naming_a_record_the_smithsonian_does_not_hold_falls_back_to_search():
