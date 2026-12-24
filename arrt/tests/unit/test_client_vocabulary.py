@@ -20,6 +20,7 @@ import subprocess
 import pytest
 
 from arrt.http.pages import STATIC_DIR
+from arrt.library.reasons import ReasonKind
 from arrt.library.services.get import SkipReason
 from arrt.library.services.look import SourceState
 from arrt.library.services.spending import CostTier
@@ -145,7 +146,8 @@ def _object_keys(name: str) -> set[str]:
                 # sentences in these maps are prose, and prose acquires a colon
                 # eventually — at which point a scan of the raw body would report
                 # a key that does not exist and fail against a correct client.
-                body = re.sub(r'"(?:[^"\\]|\\.)*"', '""', CLIENT[start + 1 : index])
+                # A template literal is a string value too.
+                body = re.sub(r'"(?:[^"\\]|\\.)*"|`[^`]*`', '""', CLIENT[start + 1 : index])
                 return set(re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*:", body))
     raise AssertionError(f"`{name}` is never closed")
 
@@ -436,6 +438,11 @@ def test_every_reason_a_get_skips_an_item_has_words():
 def test_every_reason_a_keep_starts_nothing_has_words():
     """A Keep of one work that started nothing says why in its own sentence; one missing here would print nothing."""
     assert _object_keys("NOT_STARTED_WORDS") == {str(reason) for reason in SkipReason}
+
+
+def test_every_reason_a_picture_is_offered_has_words():
+    """A kind with no words is passed over, so a picture would be offered with nothing said of why."""
+    assert _object_keys("OFFERED_BECAUSE") == {str(kind) for kind in ReasonKind}
 
 
 def test_no_screen_replaces_children_except_through_fill():

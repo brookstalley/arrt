@@ -29,6 +29,7 @@ from typing import Final
 
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR, MAT_PRESETS
 from arrt.library.acquisition.preparation import MAT_OFFER_KEPT_FOR
+from arrt.library.ordering import WorkSort
 from arrt.library.services.catalogue import MAX_COMMENTARY_CHARS, MAX_LIST_LIMIT
 from arrt.library.services.look import ANSWER_KEPT_FOR, LOOK_HOLD_SECONDS, UNREACHABLE_KEPT_FOR
 from arrt.library.services.review import MAX_REVIEW_LIMIT
@@ -36,7 +37,7 @@ from arrt.library.services.settings import SETTINGS
 from arrt.library.services.survey import FIT_BANDS
 from arrt.mcp.registry import Action, Param, RegistryError, ToolRecord
 from arrt.persistence.discovery_records import AffinityDerivation, AffinitySentiment, RunKind, RunStatus
-from arrt.persistence.records import ArtworkStatus, EventKind, VocabularyKind, WorkOrder
+from arrt.persistence.records import ArtworkStatus, EventKind, VocabularyKind
 from arrt.programming.display import (
     DEFAULT_SHUFFLE,
     IN_ORDER,
@@ -109,10 +110,11 @@ _SORT = Param(
     name="sort",
     type="string",
     description=(
-        "The order the works come back in: title (the default), artist (by surname, unattributed works last) or newest (most "
-        "recently added first). Orders the page only; the total and the facet counts are the same whatever it is."
+        "The order the works come back in: title (the default), artist (by surname, unattributed works last), newest (most "
+        "recently added first), year (oldest first), unseen (never on a wall first, then longest off one) or size (largest "
+        "first). Orders the page only; the total and the facet counts are the same whatever it is."
     ),
-    choices=tuple(member.value for member in WorkOrder),
+    choices=tuple(member.value for member in WorkSort),
 )
 
 _QUERY = Param(
@@ -2873,10 +2875,85 @@ ART_SPEND: Final = ToolRecord(
     ),
 )
 
+#: Today's twin, and the ways on from a picture: what to look at, and why.
+#:
+#: **A tool of its own.** It answers what no other does, "what should I look at?"
+#: rather than "find me this"; `art_catalogue` and `art_discovery`, its nearest
+#: neighbours, are at their description budgets, and it stands across both: some
+#: of what it answers is held and some is not.
+#:
+#: Open-world for `beyond`, which asks Wikidata; the rest read this machine.
+ART_WANDER: Final = ToolRecord(
+    name="art_wander",
+    title="Wander the art",
+    summary=(
+        "What to look at, and why: today's picture, and the ways on from any picture to others, each with a true "
+        "reason. Looking is free and changes nothing."
+    ),
+    read_only=True,
+    destructive=False,
+    open_world=True,
+    actions=(
+        Action(
+            name="today",
+            description=(
+                "Return today's picture with why it was chosen, a detail of another, works that share one thing, works "
+                "long off the walls, and an anniversary. The same all day, and others tomorrow."
+            ),
+            example="art_wander(action='today')",
+            tips=(
+                "Say why with the reason given and no other. kind 'chosen' means only that it is today's.",
+                "Null or empty means there was nothing true to put there, not that something failed.",
+            ),
+        ),
+        Action(
+            name="finds",
+            description="Return up to eight works the Library does not hold, chosen for this household, each with why.",
+            example="art_wander(action='finds')",
+            tips=("To add one, art_discovery(action='get') with its qid.",),
+        ),
+        Action(
+            name="related",
+            description="Return the held works to go to from one, each with what they share.",
+            example="art_wander(action='related', artwork_id='…')",
+            params=(_ARTWORK_ID,),
+            tips=("kind 'surprise' shares nothing listed, on purpose: say so rather than invent a link.",),
+        ),
+        Action(
+            name="beyond",
+            description=(
+                "Return works not held that a work leads to, by its artist, movement and subjects, each with state "
+                "(image_found, in_review, getting, wanted, declined). Asks Wikidata, for a few seconds at most."
+            ),
+            example="art_wander(action='beyond', artwork_id='…')",
+            params=(
+                Param(
+                    name="artwork_id",
+                    type="string",
+                    description="The held work to go on from. Give this or qid.",
+                ),
+                Param(
+                    name="qid",
+                    type="string",
+                    description="The Wikidata item of the work to go on from, held or not. Give this or artwork_id.",
+                ),
+            ),
+            tips=("complete=false means part of the answer was late; ask again shortly for the rest.",),
+        ),
+        Action(
+            name="life",
+            description="Return when a held work came, when it first and last hung, how many times, and on which walls.",
+            example="art_wander(action='life', artwork_id='…')",
+            params=(_ARTWORK_ID,),
+            tips=("counted_since, when set, is when the record began: before it nobody knows where the work hung.",),
+        ),
+    ),
+)
+
 #: Registration order, which is the order a client sees. Money first, then the
 #: gate that money runs through, then the Library it lands in, and last what
 #: the product has come to know about the person it is all for; then what it all
-#: cost, which joined later.
+#: cost and what to look at, which joined later.
 TOOLS: Final[tuple[ToolRecord, ...]] = (
     ART_DISCOVERY,
     ART_REVIEW,
@@ -2888,6 +2965,7 @@ TOOLS: Final[tuple[ToolRecord, ...]] = (
     ART_SETTINGS,
     ART_WATCHES,
     ART_SPEND,
+    ART_WANDER,
 )
 
 TOOLS_BY_NAME: Final[dict[str, ToolRecord]] = {tool.name: tool for tool in TOOLS}
