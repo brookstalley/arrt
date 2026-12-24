@@ -904,6 +904,15 @@ section.scene {
     gap: var(--space-3);
   }
 
+  /* The picture and what it is first, where the words are of a Player to come. */
+  .wall-hung:has(> .wall-says > :is(.wall-setup, .wall-waits)) {
+    grid-template-areas: "frame" "label" "says";
+  }
+
+  .wall-says > :is(.wall-setup, .wall-waits) {
+    margin-top: var(--space-2);
+  }
+
   /* As tall as its words need, which on a narrow page is more than a screen's
      shape allows. */
   .wall-pencilled {

@@ -54,7 +54,7 @@ def _http_walls(server_url):
 
 #: Which of `test_surface_parity.WALL_RENAMES`' records each field is: MCP's wall
 #: answers say `artwork_id` where `/api/walls` says `work_id` (ruling 3 of 2026-11-19).
-_RECORDS = {"last_shown": "LastShown", "upcoming": "Upcoming"}
+_RECORDS = {"last_shown": "LastShown", "scheduled": "Slot", "upcoming": "Slot"}
 
 
 async def _both(server_url, wall_id, field):
@@ -135,6 +135,20 @@ async def test_a_wall_showing_a_work_now_says_it_until_its_last_report(
 
 async def test_a_wall_that_has_shown_nothing_says_so(server_url, hung, wall_id):
     assert await _both(server_url, wall_id, "last_shown") is None
+
+
+async def test_a_wall_nobody_shows_says_the_work_its_schedule_has_up_now(server_url, hung, wall_settings, wall_id, shared_clock):
+    """What the wall holds this minute, with no Player to put it up; the second work once the first's slot is over."""
+    slots = read_published(wall_settings.manifest_v2_path(wall_id)).slots
+    for at in (0, 1):
+        [slot] = [slot for slot in slots if slot.covers(_now())]
+        assert slot == slots[at]
+        assert await _both(server_url, wall_id, "scheduled") == {"work_id": slot.work_id, "starts_at": slot.start.isoformat()}
+        shared_clock.advance(timedelta(seconds=SLOT))
+
+
+async def test_a_wall_with_no_feed_published_has_nothing_up(server_url, wall_id):
+    assert await _both(server_url, wall_id, "scheduled") is None
 
 
 async def test_the_next_three_are_the_schedules_slots_after_the_one_on_the_wall(server_url, hung, wall_settings, wall_id):

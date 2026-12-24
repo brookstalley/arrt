@@ -30,6 +30,7 @@ from playwright.sync_api import expect
 
 from arrt import clock as ambient
 from arrt.http.routes.health import _pictures
+from arrt.persistence.records import MatMethod, RenditionKind
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
 from arrt.services.health import PicturesReading
 
@@ -55,6 +56,20 @@ def report(settings, client, document=TWO_SCREENS):
 @pytest.fixture
 def the_wall(services):
     return services.display.survey_walls()[0].wall
+
+
+@pytest.fixture
+def hung_alone(services, the_wall, work_with_an_image, service, settings, decodable_jpeg):
+    """One work, hung by itself, before there is a Player to show it."""
+    work = work_with_an_image(title="Nighthawks")
+    service.record_mat_color(artwork_id=work.id, hex_rgb="#27285b", method=MatMethod.VISION_MODEL)
+    presented = f"presentation/{work.id}.jpg"
+    decodable_jpeg(settings.art_root / presented, width=400, height=300)
+    service.record_rendition(
+        artwork_id=work.id, kind=RenditionKind.PRESENTATION_MASTER, target_width=7680, target_height=7680, path=presented
+    )
+    services.display.hang_selection([work.id], wall_id=the_wall.id)
+    return work
 
 
 def card(ui, wall):
@@ -86,6 +101,51 @@ def add_player(ui, name):
 
 
 # -- the sequence, end to end ----------------------------------------------------
+
+
+def test_a_picture_hung_before_there_is_a_player_is_on_its_wall(ui, services, the_wall, hung_alone):
+    """The picture, framed, and beside it what a Player is and the page one is added on; no list with nothing in it."""
+    # After it on the page, which lists walls by name.
+    upstairs = services.display.add_wall(name="Upstairs")
+    ui.open("#walls")
+
+    expect(card(ui, the_wall).locator(".wall-frame img")).to_be_visible()
+    expect(card(ui, the_wall).locator("figure").get_by_role("link", name=hung_alone.title)).to_be_visible()
+    expect(card(ui, the_wall).locator(".wall-pencilled")).to_have_count(0)
+    beside = card(ui, the_wall).locator(".wall-says")
+    expect(beside).to_contain_text("No Player shows this wall yet.")
+    # What a Player is is said once on the page, at the first wall that lacks one.
+    expect(ui.page.get_by_text("the small computer behind a screen in your home")).to_have_count(1)
+    expect(beside).to_contain_text("the small computer behind a screen in your home")
+    expect(ui.page.get_by_role("button", name=re.compile("^Choose the Player for"))).to_have_count(0)
+    expect(card(ui, upstairs).get_by_role("link", name=f"Add a Player for {upstairs.name} in Settings › Players")).to_have_count(
+        1
+    )
+
+    beside.get_by_role("link", name=f"Add a Player for {the_wall.name} in Settings › Players").click()
+    expect(ui.page.get_by_role("button", name="Add Player…")).to_be_visible()
+
+    services.clients.add_client(name="Hall Pi")
+    ui.open("#walls")
+    expect(card(ui, the_wall).get_by_role("button", name=f"Choose the Player for {the_wall.name}…")).to_be_visible()
+    expect(ui.page.get_by_role("link", name=re.compile("^Add a Player for"))).to_have_count(0)
+
+
+def test_in_its_dark_hours_a_wall_nobody_shows_draws_the_work_it_opens_on(ui, the_wall, hung_alone):
+    """The answer is the server's, the slot up now taken out of it, as in a wall's dark hours."""
+    walls = ui.page.request.get(f"{ui.base_url}/api/walls").json()  # one-shot: the answer the page is served, changed below
+    [wall] = walls["walls"]
+    assert wall["scheduled"]["work_id"] == hung_alone.id
+    lights = "2030-01-01T07:00:00+00:00"
+    wall |= {"scheduled": None, "upcoming": [{"work_id": hung_alone.id, "starts_at": lights}], "dark_by_schedule_until": lights}
+    ui.serve("**/api/walls", (200, walls))
+    ui.open("#walls")
+
+    lead = card(ui, the_wall).locator(".wall-now")
+    expect(lead.locator("figure").get_by_role("link", name=hung_alone.title)).to_be_visible()
+    expect(lead.locator(".wall-now-when")).to_contain_text("Next, from ")
+    # Drawn on its wall, so not listed again as what is next.
+    expect(card(ui, the_wall).locator(".wall-next-work")).to_have_count(0)
 
 
 def test_a_wall_is_set_up_in_the_order_the_screens_give_it(ui, services, settings, server_url, the_wall):

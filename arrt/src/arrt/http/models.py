@@ -1161,9 +1161,13 @@ class WallOut(BaseModel):
     #: The work the wall showed last, whatever its screen does now, or null while
     #: it has shown nothing. What Walls draws for a dark screen.
     last_shown: LastShownOut | None = None
+    #: The work the wall's published schedule has up now, whether or not a Player
+    #: shows it: what Walls draws for a wall none does. Null in the wall's dark
+    #: hours and with no feed published.
+    scheduled: SlotOut | None = None
     #: Up to three works the wall's published schedule puts up next, in order,
     #: not counting the one on it now. Empty with no feed published.
-    upcoming: list[UpcomingOut] = []
+    upcoming: list[SlotOut] = []
     #: The Player the wall waits for while that Player is still being set up,
     #: as `GET /api/health` says it (`services.health.walls_waiting`), or null:
     #: `display_state` still reads `silent`, and this says nothing shows the
@@ -1206,8 +1210,8 @@ class LastShownOut(BaseModel):
     ended: bool
 
 
-class UpcomingOut(BaseModel):
-    """One slot of a wall's published schedule still to come."""
+class SlotOut(BaseModel):
+    """One slot of a wall's published schedule: the one up now, or one still to come."""
 
     work_id: str
     starts_at: str
