@@ -171,10 +171,10 @@ class ArtistService:
         self._registry = registry
         self._wanted = wanted
         self._awaiting = awaiting
-        # Named for the rule: an answer kept before titles came in every language,
-        # and before a diagram stopped being a picture, is never read as one after.
+        # Named for the rule: an answer kept before its pictures were looked into
+        # (`library/reproductions.py`) is never read as one after.
         self._known_artists: Kept[tuple[str, tuple[str, ...]], RegistryArtist] = kept.namespace(
-            "registry.artist.titled", codec=JsonCodec(RegistryArtist), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
+            "registry.artist.looked_into", codec=JsonCodec(RegistryArtist), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
         )
         self._similar: Kept[str, tuple[RegistrySimilar, ...]] = kept.namespace(
             "registry.similar", codec=JsonCodec(tuple[RegistrySimilar, ...]), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED

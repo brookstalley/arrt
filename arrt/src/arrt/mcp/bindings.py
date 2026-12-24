@@ -1043,8 +1043,11 @@ def _registry_search(services: Services, arguments: Mapping[str, Any]) -> dict[s
             {
                 "qid": work.qid,
                 "title": work.title,
+                "year": work.year,
+                "named": work.named,
                 "sitelinks": work.sitelinks,
                 "image": work.image,
+                "image_doubted": work.image_doubted,
                 "creator": None if work.creator is None else _creator_fields(work.creator, found.held_artists),
                 "held_artwork_ids": list(found.held_works.get(work.qid, ())),
                 "pictured_artwork_id": found.pictured_works.get(work.qid),
@@ -1097,6 +1100,7 @@ def _registry_artist(services: Services, arguments: Mapping[str, Any]) -> dict[s
                 "year": entry.year,
                 "sitelinks": entry.sitelinks,
                 "image": entry.image,
+                "image_doubted": entry.image_doubted,
                 "held_artwork_ids": list(view.held.get(entry.qid, ())),
                 # The held work the row pictures itself by, or null.
                 "pictured_artwork_id": services.catalogue.pictured(view.held.get(entry.qid, ())),
@@ -1150,6 +1154,7 @@ def _registry_work(services: Services, arguments: Mapping[str, Any]) -> dict[str
         year=None if known is None else known.year,
         sitelinks=None if known is None else known.sitelinks,
         image=None if known is None else known.image,
+        image_doubted=known is not None and known.image_doubted,
         creators=[] if known is None else [_creator_fields(c, view.artists) for c in known.creators],
         media=[] if known is None else list(known.media),
         holders=[] if known is None else [{"qid": h.qid, "name": h.name, "inventory": h.inventory} for h in known.holders],
@@ -1196,6 +1201,7 @@ def _registry_topic(services: Services, arguments: Mapping[str, Any]) -> dict[st
                     "sitelinks": entry.work.sitelinks,
                     "year": entry.work.year,
                     "image": entry.work.image,
+                    "image_doubted": entry.work.image_doubted,
                     "creators": [_creator_fields(c, works.artists) for c in entry.work.creators],
                     "creator_unknown": entry.work.creator_unknown,
                     "state": str(entry.state),
@@ -2467,7 +2473,11 @@ def _search_held(services: Services, arguments: Mapping[str, Any]) -> dict[str, 
     cards = services.survey.survey_works([work.work_id for work in found.works])
     return ok(
         works=[
-            {"work": _card_fields(card), "matched": [{"kind": str(each.kind), "value": each.value} for each in work.matched]}
+            {
+                "work": _card_fields(card),
+                "matched": [{"kind": str(each.kind), "value": each.value} for each in work.matched],
+                "named": work.named,
+            }
             for card, work in zip(cards, found.works, strict=True)
         ],
         total=found.total,

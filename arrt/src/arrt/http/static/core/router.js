@@ -56,6 +56,8 @@ let table = {};
 let home = null;
 // The sections of the front of the house, by key (`install`).
 let front = new Set();
+// The section whose pages are of what this household has, and of nothing else.
+let theirs = null;
 let announce = () => {};
 let closeDrawer = () => {};
 
@@ -97,14 +99,24 @@ export function pageFor(view = state.view, params = state.params, detailId = sta
  * from a finished Get is a work to look at, not a part of the machinery; its way
  * back still names the Get. The other way round is not an exception: a Get
  * opened from Ask, or a Review from New arrivals, is a step in what the curator
- * was doing there, and moving them behind Manage for it would lose their place. */
+ * was doing there, and moving them behind Manage for it would lose their place.
+ *
+ * **Some things are at the front and in none of its places**, and the bar marks
+ * none. A search is of everything there is (`everywhere`), from wherever it was
+ * made. A work or an artist addressed by its Wikidata item is not the household's,
+ * so it is not in their collection however it was reached; met in Today or in
+ * Discover, it is there. */
 function placed() {
   const page = pageFor();
   const own = defaultReturn(state.view);
   const atFront = (view) => Boolean(table[view]) && front.has(table[view].section);
-  if (!atFront(page) && atFront(own)) return { page: own, front: true };
-  return { page, front: atFront(page) };
+  const at = !atFront(page) && atFront(own) ? own : page;
+  const nowhere = table[state.view].everywhere || (ITEM.test(state.detailId || "") && Boolean(table[at]) && table[at].section === theirs);
+  return { page: nowhere ? null : at, front: nowhere || atFront(at) };
 }
+
+/* A Wikidata item's number, which addresses a thing this household does not have. */
+const ITEM = /^Q[1-9]\d*$/;
 
 /* A screen about one thing that a curator can be returned to, named in `?from=`
  * with its id.
@@ -401,6 +413,8 @@ export function becomes(view, detailId) {
   state.arriving = false;
   window.history.replaceState(window.history.state, "", formatRoute(view, detailId, state.params));
   shown = showing();
+  // A work just kept is in the collection from now on, and the bar says so.
+  lightPlace();
 }
 
 /* The product's name, after the page's in every title, as the *arr apps write
@@ -429,11 +443,16 @@ export function setTitle(generation, name) {
   if (id) names.set(`${state.view}/${id}`, name);
 }
 
-export function refresh(moveFocus = false, { arrival = null } = {}) {
-  const entry = table[state.view];
+/* Mark where the page showing is, in the bar and the sidebar. Answers whether the frame changed. */
+function lightPlace() {
   const place = placed();
   lightSidebar(place.page);
-  const reframed = lightMasthead({ ...place, index: place.page === state.view && !state.detailId });
+  return lightMasthead({ ...place, index: place.page === state.view && !state.detailId });
+}
+
+export function refresh(moveFocus = false, { arrival = null } = {}) {
+  const entry = table[state.view];
+  const reframed = lightPlace();
   // The masthead's status indicator and search box, repainted on every
   // navigation. Registered by `app.js` rather than imported, because the
   // indicator navigates and the router would then import the thing that imports
@@ -636,6 +655,7 @@ export function install(routes, { sections, manage, onNavigate } = {}) {
   table = routes;
   home = Object.keys(table).find((view) => table[view].page);
   front = new Set(sections.filter((section) => section.front).map((section) => section.key));
+  theirs = (sections.find((section) => section.theirs) || {}).key || null;
   if (onNavigate) announce = onNavigate;
   const pick = (view) => {
     closeDrawer();

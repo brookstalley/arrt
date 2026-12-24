@@ -1438,7 +1438,7 @@ details.fold[open] > summary {
   align-items: flex-start;
 }
 
-/* The results page's lists: one artist or work a row, its state mark after it. */
+/* A list of names: one artist or topic a row, what is said of it after. */
 .results-list {
   list-style: none;
   margin: 0;
@@ -2245,30 +2245,6 @@ section.offered + section.offered {
     width: 4rem;
     height: 4rem;
   }
-}
-
-/* A search result leads with its picture, large enough to tell one work from
-   another before opening it; the state's badge follows the title. */
-.results-list li.row-pictured {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-}
-
-.results-list .work-pic {
-  width: 4.5rem;
-  height: 4.5rem;
-}
-
-/* A held work with no picture yet says so in its picture's place, on the
-   picture's own mat, as a tile does (`noPicture`, `core/badges.js`). */
-.results-list .work-pic-absent {
-  background: var(--surface-2);
-}
-
-.results-list .work-pic-absent .card-image-absent {
-  padding: var(--space-1);
 }
 
 /* -- keyboard and phone ------------------------------------------------------

@@ -21,14 +21,16 @@ import itertools
 import random
 import threading
 import uuid
-from collections.abc import Callable, MutableSequence, Sequence
+from collections.abc import Callable, Mapping, MutableSequence, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
+import httpx
 from PIL import Image, ImageDraw
 
 from arrt.clock import Sources
@@ -442,6 +444,36 @@ class FakeFinder:
     def fetch_preview(self, url: str) -> bytes | None:
         self.fetched.append(url)
         return self.previews.get(url, self.preview_bytes)
+
+
+def commons_files(
+    handler: Callable[[httpx.Request], httpx.Response],
+    filed: Mapping[str, Sequence[str]] | None = None,
+    *,
+    asked: list[str] | None = None,
+) -> Callable[[httpx.Request], httpx.Response]:
+    """`handler`, with Commons answering beside it what each file is filed under: nothing, unless `filed` says.
+
+    `filed` is by the file's title ("Guernica.jpg"), as Commons spells it, and `asked` collects the titles asked for.
+    """
+
+    def answering(request: httpx.Request) -> httpx.Response:
+        question = parse_qs(request.content.decode() or request.url.query.decode())
+        if request.url.host != "commons.wikimedia.org" or question.get("prop") != ["categories"]:
+            return handler(request)
+        titles = question["titles"][0].split("|")
+        if asked is not None:
+            asked.extend(titles)
+        pages = [
+            {
+                "title": title,
+                "categories": [{"title": f"Category:{name}"} for name in (filed or {}).get(title.removeprefix("File:"), ())],
+            }
+            for title in titles
+        ]
+        return httpx.Response(200, json={"query": {"pages": pages}})
+
+    return answering
 
 
 class FakeCommons(FakeFinder):

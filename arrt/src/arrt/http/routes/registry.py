@@ -76,8 +76,11 @@ def search_registry(
             RegistryWorkFoundOut(
                 qid=w.qid,
                 title=w.title,
+                year=w.year,
+                named=w.named,
                 sitelinks=w.sitelinks,
                 image=w.image,
+                image_doubted=w.image_doubted,
                 creator=(
                     None
                     if w.creator is None
@@ -128,6 +131,7 @@ def get_registry_work(request: Request, qid: str) -> RegistryWorkPageOut:
         year=None if known is None else known.year,
         sitelinks=None if known is None else known.sitelinks,
         image=None if known is None else known.image,
+        image_doubted=known is not None and known.image_doubted,
         creators=(
             []
             if known is None

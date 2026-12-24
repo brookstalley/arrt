@@ -113,6 +113,9 @@ class RegistryWorkOut(BaseModel):
     #: A Commons file URL, and only ever one: anything else the registry
     #: offered was dropped before it got here.
     image: str | None
+    #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
+    #: of something else. Shown with a sentence saying so, and offered nowhere.
+    image_doubted: bool
     #: The library's works in circulation that are this one (matched by QID).
     #: Empty when not held; more than one is a duplicate for the curator to see.
     held_artwork_ids: list[str]
@@ -225,6 +228,9 @@ class RegistryWorkPageOut(BaseModel):
     sitelinks: int | None
     #: A Commons file URL, and only ever one.
     image: str | None
+    #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
+    #: of something else. Shown with a sentence saying so, and offered nowhere.
+    image_doubted: bool
     creators: list[RegistryCreatorOut]
     media: list[str]
     holders: list[RegistryHolderOut]
@@ -327,11 +333,19 @@ class RegistryPersonFoundOut(BaseModel):
 
 
 class RegistryWorkFoundOut(BaseModel):
+    """A work a search found. The list's order is the one to show: those the words name, then the rest, each by renown."""
+
     qid: str
     title: str
+    year: int | None
+    #: Whether the words asked for are its title, its title and its maker's name, or the start of a famous title.
+    named: bool
     sitelinks: int
     #: A Commons file URL, and only ever one.
     image: str | None
+    #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
+    #: of something else. Shown with a sentence saying so, and offered nowhere.
+    image_doubted: bool
     creator: RegistryCreatorOut | None
     #: The library's works in circulation that are this one: by QID, or, for a
     #: held work with none, by title and artist. A held work is never also not held.
@@ -454,6 +468,9 @@ class TopicWorkOut(BaseModel):
     year: int | None
     #: A Commons file URL, and only ever one.
     image: str | None
+    #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
+    #: of something else. Shown with a sentence saying so, and offered nowhere.
+    image_doubted: bool
     creators: list[RegistryCreatorOut]
     #: A maker recorded as unknown: somebody made it and nobody knows who.
     creator_unknown: bool
@@ -3242,6 +3259,8 @@ class FoundWorkOut(BaseModel):
 
     work: WorkOut
     matched: list[MatchOut]
+    #: Whether the words asked for are its title, or its title and its artist's name.
+    named: bool
 
 
 class HeldSearchOut(BaseModel):

@@ -158,6 +158,39 @@ Q219423, watercolor painting Q18761202, work of art Q838948, triptych Q79218,
 panel painting Q55439. *fresco* and *tapestry* were dropped: their top search
 result was a surname and an album.
 
+**A search filters by more classes than a topic does** *(2026-12-24, the second
+walk)*. The index reads what an item is called an instance of and nothing above it,
+and *The Creation of Adam* (`Q500242`, 61 Wikipedias), *The School of Athens*
+(`Q186953`, 62) and *The Last Supper* (`Q128910`, 89) are frescoes or wall paintings to
+Wikidata and nothing else. So no search found them, and their parodies and copies,
+which are paintings, stood first. The order was already by renown: the one meant was
+not in the list to be ordered. A search now asks for the ten classes above, the
+twenty-two of `library/forms.py` that are not among them, and fresco painting, wall painting, altarpiece, polyptych,
+diptych, statue, group of sculptures, installation, relief and equestrian statue
+(`_SEARCHED_CLASSES`): the index answered those 42 in 0.4 to 0.6 s over eight searches,
+as it did ten. **Which famous works were still in none of them** was then counted: of
+1,928 works with eight Wikipedias or more by 118 of the best known artists, 77 were not,
+among them *The Scream* (80, a group of paintings), *The Great Wave off Kanagawa* (63, a
+woodblock print), *The Thinker* (53, a group of casts) and *Melencolia I* (28, a copper
+engraving). So sixteen more are asked for: groups, cycles and series of paintings,
+frescoes, sculptures and drawings, painted ceilings, groups of casts, busts, marble and
+wooden sculptures, winged altarpieces, lost paintings, and woodblock, copper engraving
+and aquatint prints. Left out on purpose: chapels, fountains, books, inventions; and
+Wikimedia's own list articles are taken out by name, since *list of works by
+Michelangelo* is a group of paintings too. Sixteen searches with all of them took 1.0 to
+7.3 s, against 0.3 to 8.3 s before: the service's own swing, and not the classes.
+**Of the fifty hits read, the ones the words name come first**
+(`library/naming.py`: the title, or the title and its maker's name; and none where the
+words are somebody's name), then the rest, each half by how many Wikipedias have an
+article. And where no Wikipedia has written of a work called just that, the best
+known whose title begins with the words is meant, from ten Wikipedias up: *the great wave*,
+*melencolia*. Over twelve searches of half-remembered names on that day (*creation of adam*, *vermeer*,
+*the school of athens*, *the last supper*, *the kiss*, *sunflowers*, *guernica*, *starry
+night*, *whaam*, *david*, *nighthawks*, *water lilies monet*) the first was the one
+everybody means in every one, in 0.3 to 3.2 s and once 8.3 s. No request was added; the year of
+each work is read in the same question. **A topic's lists keep the ten classes**, so
+a movement's best known works still hold no fresco.
+
 **The index answers in 0.3 s; the time was the query service paging.** Asked
 directly, the search index answered `david` in 0.32 s. Inside SPARQL, `mwapi`
 follows the search's continuation through every page unless told
@@ -882,6 +915,14 @@ of the queries below has been timed against the live service since the change.
   there is believed. A year passed over beside a believed one is logged as
   `registry.inception_passed_over` (the year kept and those rejected);
   `registry.year_implausible` means none was believed and the year is unknown.
+- **A kept work has the year its page showed** *(2026-12-24)*. The label facts
+  gave no year at all where two best-ranked inceptions differ, so *The Lovers*
+  (`Q3230453`: 1930, and 1928) and *Broadway Boogie Woogie* (`Q2915406`: 1942, and
+  1942 to 1943) had a year until somebody kept them. They now take the earliest a
+  statement gives, as the lists do, and with it the last year of a statement that
+  begins there: 1928, and 1942–1943. One known only to its decade, or "presumably",
+  still says nothing. A work kept before this has its year when it is next asked
+  about: half a year after the last asking, or when its item is set again.
 - **Only a life known to the year counts.** The lives are read through the
   statement's value (`p:`/`psv:`) for its `wikibase:timePrecision`, and a date
   known only to its decade or century is left out: Wikidata stores one as a
@@ -983,6 +1024,45 @@ work's**: *stamp* is the Querini Stampalia, *render* is Prendergast and *surrend
 *reconstruction* is a polyptych put together again, and *diagram* is a print of one or
 a sheet that has one on it. The one mock-up is Newman's *Black Fire I*.
 
+### A photograph of something else
+
+A work in copyright has no free photograph, and Wikidata may name one of a copy, of a
+room it hangs in, or of its artist: *Guernica* a tiled copy in a street in Gernika,
+*Marilyn Diptyque* a 1953 publicity photograph of the actress, *Whaam!* Lichtenstein
+standing in front of it. Measured on 2026-12-24 over 2,460 pictured works that are not
+sculpture or building (1,299 made since 1900 or undated), in two samples: 1,647 by sixty
+famous artists of the twentieth century, twenty modern movements, the sixteen beginnings
+of Today's finds and the first edition; and 813 more by fifty artists chosen because
+their honest pictures might trip a rule (painters of murals and of church interiors,
+photographers, portraitists). The 959 of the first sample from 1900 on or undated were
+looked at one by one: 25 show something other than the work.
+
+| Rule | Finds, of the 25 | Honest pictures lost, of the 2,460 |
+|---|---|---|
+| Shape against recorded size, further than 1.25, sides swapped counted as fitting (1,935 have a size) | 2 | 35 |
+| Categories say a mural, graffiti or street art, and the work is none and its artist's own murals are not kept there | 2 | 0 |
+| Categories say portrait or publicity photographs, or photographs of men, women or people, and the work is no photograph | 3 | 1, of 1874 |
+| Categories say a stamp | 1 | 0 |
+| Categories say visitors, QRpedia codes, or *at the White House* | 6 | 0 |
+| Categories say *Details of paintings* | 1 | 1, of 1865 |
+| The file's *name* says mural, tile or street art | 1 | 3 |
+| Neither the name nor any category names the work or its artist | 7 | 21 |
+| A category dates the photograph to a month and a place | 5 | 39 |
+| Categories say *Interior of* | 2 | 23 |
+
+**The rules kept are the five about categories that lose nothing made since 1900**
+(`arrt/src/arrt/library/reproductions.py`, `may_be_something_else`), and nothing older is
+asked about: 13 of the 25 are found and no honest picture of the 1,299 is lost.
+**The shape is not used.** Recorded sizes are wrong more often than pictures are
+(Caravaggio's *Penitent Magdalene* is recorded 122 by 30 cm, a pair of screens as one of
+them), and both pictures it finds are found by their categories. *Guernica*'s street copy
+has the right shape to within 1%, and *Whaam!*'s photograph fits with the sides swapped.
+
+What is missed: a room with the work small in it, a gallery's snapshot of several works
+at once, and a photograph Commons files only under its place and month. The categories of
+fifty files come in one answer of 0.3 to 0.5 s; about twenty of those in quick
+succession are answered with a 429 for some 40 s.
+
 ## A scan that is not the picture (2026-12-24)
 
 Commons ties to a work (`P6243`) its details, its frame, the room it hangs in and the
@@ -1042,6 +1122,13 @@ its labels in every language, the title recorded on it (`P1476`), and the langua
 the work (`P407`) or its maker (`P103`) by its two-letter code (`P218`). It is not
 asked where every work has a title. People and museums come from the label service with
 a longer list of languages, which costs nothing.
+
+**A topic with none is no topic** *(2026-12-24)*. The Great Wave depicts Kanagawa's
+port town (`Q66686028`), named only in Japanese and Korean, and its number stood
+among the picture's subjects. A subject, movement, kind or century of a kept work
+or of an artist that has no name in a language read is left out
+(`WikidataRegistry.topics_of`), and the next pass of the topics job takes the
+number off a work that has one.
 
 ## Reproducing
 

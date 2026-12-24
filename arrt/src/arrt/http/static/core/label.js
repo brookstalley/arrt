@@ -67,6 +67,10 @@ export function calledOf(work) {
   return [title, artist].filter(Boolean).join(", ");
 }
 
+/* Said beside a picture Commons files as a photograph of something else: a copy in a
+ * street, the artist, a stamp (`image_doubted`, `api-contract.md`). */
+export const NOT_SURE_OF_IT = "This may not be a picture of the work itself.";
+
 /* The wall label. `heading` is the title's level (`h1` on a page about the work,
  * `h2` among others); `kicker` a line over it, words or a node; `acts` the
  * controls under it, the first drawn as the main one; `sentences` how much of the
@@ -84,13 +88,14 @@ export function label(work, { heading = "h2", kicker = null, acts = [], sentence
     facts.life ? el("p", { class: "label-life", text: facts.life }) : null,
     el(heading, { class: "label-title", text: facts.title }),
     plain.length ? el("p", { class: "label-facts" }, plain.map((fact) => el("span", { text: fact }))) : null,
+    work.image_doubted ? el("p", { class: "label-doubt", text: NOT_SURE_OF_IT }) : null,
     words ? el("p", { class: "label-words", text: words }) : null,
     acts.filter(Boolean).length ? el("div", { class: "label-acts" }, acts) : null,
   ]);
 }
 
 /* What a label says, in its order, each by its class. */
-const LINES = ["label-kicker", "label-artist", "label-life", "label-title", "label-facts", "label-words"];
+const LINES = ["label-kicker", "label-artist", "label-life", "label-title", "label-facts", "label-doubt", "label-words"];
 
 /* Say on a label already drawn what has come to be known of its work since: `options` as
  * `label` takes them. A line that has not changed is not touched and its acts never are,

@@ -295,7 +295,7 @@ class TopicService:
         # Each named for the rule its answers follow: one kept under an earlier
         # rule's name is never read as this one's, and is thrown away when it ages out.
         self._works: Kept[str, tuple[RegistryTopicWork, ...]] = kept.namespace(
-            "registry.topic_works.known_for",
+            "registry.topic_works.looked_into",
             codec=JsonCodec(tuple[RegistryTopicWork, ...]),
             max_age=REGISTRY_KEPT_FOR,
             size=REMEMBERED,

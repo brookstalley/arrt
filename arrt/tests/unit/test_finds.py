@@ -1,6 +1,7 @@
 """Today's finds (`library/services/finds.py`): gathered by a job, read by a page, another eight each day."""
 
 import threading
+from dataclasses import replace
 from datetime import date, timedelta
 from itertools import pairwise
 
@@ -109,6 +110,17 @@ def test_finds_come_from_what_is_held_each_for_a_true_reason(held):
             assert offer.work.artist == reason.value
     artists = [offer.work.artist for offer in view.offers]
     assert max(artists.count(artist) for artist in set(artists)) == 2
+
+
+def test_a_find_is_never_a_picture_that_may_not_be_of_the_work(held, registry):
+    """However well known: a day of eight is made of the others."""
+    for artist in (MONET, DEGAS):
+        known = registry.artists[artist]
+        registry.artists[artist] = replace(known, works=tuple(replace(work, image_doubted=True) for work in known.works))
+
+    held.finds.gather()
+
+    assert reasons(held.finds.today()) == {Reason(ReasonKind.MOVEMENT, "Impressionism")}
 
 
 def test_the_days_finds_are_pictures_where_there_are_eight(held, registry):

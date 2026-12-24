@@ -254,7 +254,7 @@ async function registryArtist(qid, generation) {
     ...opening({
       name,
       works: pictured,
-      first: pictured[0],
+      first: pictured.find((work) => !work.image_doubted),
       beside: (acts = null) => [lifeDates(view) ? el("p", { class: "label-life", text: lifeDates(view) }) : null, words, here, acts],
     }),
     ...(view.unlinked || []).map((artist) => namesakeOffer(artist, qid)),

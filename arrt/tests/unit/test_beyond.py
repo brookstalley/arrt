@@ -97,6 +97,17 @@ def test_each_offer_is_a_picture_not_held_with_every_reason_that_is_true_of_it(s
     assert first.image.startswith("https://commons.wikimedia.org/")
 
 
+def test_a_picture_that_may_not_be_of_the_work_is_not_offered_as_it(services, registry, sunrise):
+    """The street copy of *Guernica*: neither its artist nor its topic leads to it."""
+    monet = registry.artists[MONET]
+    registry.artists[MONET] = replace(monet, works=tuple(replace(work, image_doubted=work.qid == "Q101") for work in monet.works))
+    registry.topic_works_of[IMPRESSIONISM] = [
+        replace(work, image_doubted=work.qid == "Q201") for work in registry.topic_works_of[IMPRESSIONISM]
+    ]
+
+    assert {offer.work.qid for offer in services.beyond.from_held(sunrise.id).offers} == {"Q100", "Q200", "Q300"}
+
+
 def test_each_offer_says_what_the_household_already_did_about_it(services, sunrise, discovery_store, run, monkeypatch):
     waiting = a_proposal(discovery_store, run, "The Magpie", "Claude Monet", qid="Q101", verdict=Verdict.PENDING)
     a_proposal(discovery_store, run, "The Dance Class", "Edgar Degas", qid=None, verdict=Verdict.REJECTED)
