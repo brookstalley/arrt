@@ -103,7 +103,7 @@ class DiscoveryStore(Protocol):
     def list_works_awaiting_verdict(self) -> Sequence[CandidateWork]:
         """Every work, across runs, that found an image and has no verdict yet.
 
-        The read behind *To review*: what a curator has still to judge, wherever
+        The read behind *New arrivals*: what a curator has still to judge, wherever
         it came from. A work with no image has nothing to accept, so it is not
         waiting on a verdict in the same sense and is left out, unless the
         curator asked to keep it: that one was promised, so a search that could
