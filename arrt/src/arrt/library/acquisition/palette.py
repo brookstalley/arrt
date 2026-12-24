@@ -18,12 +18,22 @@ work's when the colours carrying it cover a tenth of the picture, or a quarter
 for a neutral (Black, White, Grey), at most `_MOST_COLOURS` of them, commonest
 first; a picture where no name reaches its share (a confetti of many colours) is
 named by its commonest, so every picture has at least one colour, and a work
-with a palette is never mistaken for one still owed it. Each threshold was judged by eye over the distinct works of the owner's
+with a palette is never mistaken for one still owed it.
+
+**The first name is the colour the eye goes to**, because *By colour* files a
+work under it. That is the commonest, unless the commonest is dull (a neutral, a
+Brown, or a colour too weak to carry) and a vivid one covers a modest part of
+the picture: a blazing sky over dark trees is a red picture and not a grey one,
+though the trees and the dusk cover three times as much.
+
+Each threshold was judged by eye over the distinct works of the owner's
 catalogue copy, and each states what it was set against.
 
 `PALETTE_RULE` is the rule's name, written as each row's `source_note`: a
-change to the rule that would give any work a different answer is a new name,
-and the caller that introduces it withdraws the old name's rows.
+change to the rule that would give any work a different answer is a new name, and
+the old one joins `EARLIER_PALETTE_RULES`. Preparation withdraws the rows of
+those, and every start queues each work with no row of today's rule, so a work
+already read is read again by itself.
 """
 
 from dataclasses import dataclass
@@ -38,7 +48,12 @@ from arrt.library.services.imaging import reading
 
 #: What every palette row says it came from, and so which rows the next answer
 #: replaces. Names the rule's version, because a changed rule is a different claim.
-PALETTE_RULE: Final[str] = "palette from the image, rule 1"
+PALETTE_RULE: Final[str] = "palette from the image, rule 2"
+
+#: What rows say that an earlier version of the rule wrote. A reading withdraws
+#: them first: left, they would hold the old order, and a name both rules give
+#: would keep its old row, so the work would be owed a palette for ever.
+EARLIER_PALETTE_RULES: Final[tuple[str, ...]] = ("palette from the image, rule 1",)
 
 #: The colour names, in the order the rule tests them.
 COLOUR_NAMES: Final[tuple[str, ...]] = (
@@ -106,6 +121,13 @@ _VIVID_SHARE: Final[float] = 0.20
 _MUTED_MIN_COLOURED: Final[float] = 0.30
 _MUTED_CHROMA: Final[float] = 25.0
 
+#: The share of the picture one colour must cover vividly (chroma above
+#: `_VIVID_CHROMA`) to be named before a dull colour covering more. Magritte's
+#: red sky is 0.22 of *The Banquet* and Rothko's red field 0.20 of a picture
+#: filed under Brown; the red on Gober's white bag is 0.09, and that is a white
+#: bag.
+_LEADING_SHARE: Final[float] = 0.15
+
 
 @dataclass(frozen=True, slots=True)
 class _Below:
@@ -147,7 +169,7 @@ _FAMILIES: Final[tuple[tuple[float, str], ...]] = (
 
 
 def palette_of(image_path: Path) -> tuple[str, ...]:
-    """The work's palette: its colour names, commonest first, then its character.
+    """The work's palette: its colour names, the one the eye goes to first and then commonest first, then its character.
 
     Raises `ServiceError` for an image that will not decode, as every reader of
     a work's image does (`imaging.reading`).
@@ -222,8 +244,9 @@ def _palette(image_path: Path) -> tuple[str, ...]:
     total = sum(count for count, _ in counts) or 1
 
     shares: dict[str, float] = {}
+    vividly: dict[str, float] = {}
+    chromas: dict[str, float] = {}
     mean_lightness = 0.0
-    vivid = 0.0
     coloured = 0.0
     coloured_chroma = 0.0
     for count, index in counts:
@@ -232,21 +255,23 @@ def _palette(image_path: Path) -> tuple[str, ...]:
         chroma = hypot(lab.a, lab.b)
         name = name_of(lab.l, lab.a, lab.b)
         shares[name] = shares.get(name, 0.0) + share
+        chromas[name] = chromas.get(name, 0.0) + chroma * share
         mean_lightness += lab.l * share
         if chroma > _VIVID_CHROMA:
-            vivid += share
+            vividly[name] = vividly.get(name, 0.0) + share
         if name not in _NEUTRALS:
             coloured += share
             coloured_chroma += chroma * share
 
-    colours = colours_of(shares)
+    dull = {name for name, share in shares.items() if _is_dull(name, chromas[name] / share)}
+    colours = _led_by_the_vivid(colours_of(shares), vividly=vividly, dull=dull)
 
     character: list[str] = []
     if mean_lightness < _DARK_BELOW:
         character.append("Dark")
     elif mean_lightness > _LIGHT_ABOVE:
         character.append("Light")
-    if vivid >= _VIVID_SHARE:
+    if sum(vividly.values()) >= _VIVID_SHARE:
         character.append("Vivid")
     elif coloured >= _MUTED_MIN_COLOURED and coloured_chroma / coloured < _MUTED_CHROMA:
         character.append("Muted")
@@ -262,6 +287,28 @@ def colours_of(shares: dict[str, float]) -> list[str]:
     ranked = sorted(shares.items(), key=lambda item: (-item[1], item[0]))
     covering = [name for name, share in ranked if share >= (_NEUTRAL_SHARE if name in _NEUTRALS else _COLOUR_SHARE)]
     return covering[:_MOST_COLOURS] or [ranked[0][0]]
+
+
+def _is_dull(name: str, chroma: float) -> bool:
+    """Whether a colour of this name and mean chroma is one the eye passes over for a vivid one."""
+    return name in _NEUTRALS or name == "Brown" or chroma < _MUTED_CHROMA
+
+
+def _led_by_the_vivid(colours: list[str], *, vividly: dict[str, float], dull: set[str]) -> list[str]:
+    """`colours` with the vivid one the eye goes to first, where a dull one led.
+
+    Only the first place changes, and only from a dull colour: where the
+    commonest is a colour in its own right (Kelly's blue panels beside red and
+    yellow ones), covering most is what being the picture's colour means.
+    """
+    if colours[0] not in dull:
+        return colours
+    leading = [name for name in colours if name not in dull and vividly.get(name, 0.0) >= _LEADING_SHARE]
+    if not leading:
+        return colours
+    # The most of it, and by name between equals, for the same reason `colours_of` sorts so.
+    first = min(leading, key=lambda name: (-vividly[name], name))
+    return [first, *(name for name in colours if name != first)]
 
 
 def _trimmed(frame: Image.Image) -> Image.Image:
@@ -297,4 +344,13 @@ def _rgb(frame: Image.Image, x: int, y: int) -> tuple[int, int, int]:
     return red, green, blue
 
 
-__all__ = ["CHARACTER_NAMES", "COLOUR_NAMES", "PALETTE_RULE", "PALETTE_VOCABULARY", "colours_of", "name_of", "palette_of"]
+__all__ = [
+    "CHARACTER_NAMES",
+    "COLOUR_NAMES",
+    "EARLIER_PALETTE_RULES",
+    "PALETTE_RULE",
+    "PALETTE_VOCABULARY",
+    "colours_of",
+    "name_of",
+    "palette_of",
+]

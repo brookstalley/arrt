@@ -24,7 +24,7 @@ from arrt import clock as ambient
 from arrt.library.acquisition import preparation
 from arrt.library.acquisition.master import MASTER_RULE
 from arrt.library.acquisition.mat import MAT_PRESETS, MatChoice, MatEngine
-from arrt.library.acquisition.palette import PALETTE_RULE
+from arrt.library.acquisition.palette import EARLIER_PALETTE_RULES, PALETTE_RULE
 from arrt.library.acquisition.preparation import (
     ASK_THE_MODEL,
     MORE_THAN_ONE_MAT,
@@ -36,6 +36,7 @@ from arrt.library.acquisition.preparation import (
     PreparationSettings,
 )
 from arrt.library.discovery.openrouter import OpenRouterClient
+from arrt.library.services.catalogue import FacetClaim
 from arrt.persistence.discovery_records import CostStatus, SpendCategory
 from arrt.persistence.records import (
     AcquisitionMethod,
@@ -286,6 +287,27 @@ class TestThePalette:
 
         assert "Red" in _values(service, work.id)
         assert "Blue" not in _values(service, work.id), "the old picture's palette is withdrawn"
+
+    def test_a_palette_an_earlier_rule_read_is_read_again_and_owed_no_more(self, prep, service, settings, store):
+        """The names are the same and the order is what changed: a row kept from the
+        earlier rule would hold the old order and leave the work owed for ever."""
+        work, _ = _work_with_original(service, settings, colour=(30, 60, 200))
+        prep.prepare(work.id)
+        today = _values(service, work.id)
+        service.replace_inferred_facets(work.id, source_note=PALETTE_RULE, claims=[])
+        [earlier] = EARLIER_PALETTE_RULES
+        service.replace_inferred_facets(
+            work.id,
+            source_note=earlier,
+            claims=[FacetClaim(VocabularyKind.PALETTE, value) for value in ("Grey", *sorted(today, reverse=True))],
+        )
+        assert store.works_owing_a_palette(PALETTE_RULE) == [work.id]
+
+        prep.prepare(work.id)
+
+        assert _values(service, work.id) == today
+        assert {facet.value for facet in service.facets_for(work.id) if facet.kind is VocabularyKind.PALETTE} == today
+        assert store.works_owing_a_palette(PALETTE_RULE) == []
 
     def test_a_palette_from_elsewhere_is_left_as_it_stands(self, prep, service, settings):
         work, _ = _work_with_original(service, settings, colour=(30, 60, 200))
