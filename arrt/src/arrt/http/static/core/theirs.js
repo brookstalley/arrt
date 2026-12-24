@@ -40,7 +40,7 @@ const keep = (work) =>
 export function theirWork(works, { name, selection = null }) {
   const tick = (work) => {
     if (!selection || !gettable(work)) return null;
-    return el("label", { class: "tile-select" }, [selection.registryBox(work.qid, named(work.title, work.qid))]);
+    return el("label", { class: "work-tick" }, [selection.registryBox(work.qid, named(work.title, work.qid))]);
   };
   const shown = works.filter((work) => (held(work) ? work.pictured_artwork_id : work.image));
   const unseen = works.filter((work) => !shown.includes(work));

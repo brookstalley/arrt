@@ -290,13 +290,15 @@ function paint(detail, visit, { focus = null } = {}) {
 
 /* In the picture's place while there is none: what is happening to it, and when, from
  * the acquisition queue (`core/acquiring.js`), with *Retry* where trying again is a
- * person's to ask. A work the queue owes nothing says only that it has no picture. */
+ * person's to ask. A work the queue owes nothing says that it has none, or that the one
+ * it had is gone from where it was kept. */
 function awaited(detail, visit) {
-  const { work, acquisition } = detail;
+  const { work, original, acquisition } = detail;
+  const why = original ? "Its picture was here, and the file can't be found now." : "This work has no picture yet.";
   const again = async () => paint(await api(workPath(work.artwork_id)), visit);
   return el("div", { class: "picture-awaited" }, [
     noPicture(work.image.note),
-    acquisition ? acquisitionLine(acquisition, work.title, again) : el("p", { text: "This work has no picture yet." }),
+    acquisition ? acquisitionLine(acquisition, work.title, again) : el("p", { text: why }),
   ]);
 }
 

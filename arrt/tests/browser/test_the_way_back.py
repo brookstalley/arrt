@@ -22,7 +22,8 @@ pytest.importorskip(
 
 from playwright.sync_api import expect
 
-BACK = "#view > p:first-child a"
+# The first thing on the page, or the first in the room a page opens on.
+BACK = "#view > p:first-child a, #view > .room:first-child > p:first-child a"
 
 
 def back_link(ui):
@@ -53,7 +54,7 @@ def a_theme_holding_it(services, pablum):
 
 def test_a_work_opened_from_an_artist_returns_to_that_artist(ui, varo, pablum):
     ui.open(f"#artist/{varo.id}")
-    ui.page.click(f"#view a:text-is('{pablum.title}')")
+    ui.page.click(f"#view .hang a:has-text('{pablum.title}')")
     ui.page.wait_for_function("() => document.title === 'Celestial Pablum - Arrt'")
 
     back = back_link(ui)

@@ -43,12 +43,12 @@ export async function viewArtist(artistId, generation) {
 
 /* -- the opening: a picture of theirs, and who they are --------------------------- */
 
-/* The page's first part, from `works` in the order the viewer goes through them, `first`
+/* The nodes the page opens with, from `works` in the order the viewer goes through them, `first`
  * the one it opens on, and `beside`, the nodes under their name. A page with no picture
  * of theirs to show opens on the name alone. */
 function opening({ name, works, first, beside }) {
   const heading = el("h1", { class: "artist-name", text: name });
-  if (!first) return el("div", { class: "artist-head" }, [backRow(), heading, ...beside()]);
+  if (!first) return [backRow(), el("header", { class: "artist-head" }, [heading, ...beside()])];
   const at = works.indexOf(first);
   const open = () => look(works, at, { title: name, trigger: closely });
   const closely = el("button", { class: "action", type: "button", text: works.length > 1 ? "Walk through" : "Look closely", onclick: open });
@@ -60,11 +60,13 @@ function opening({ name, works, first, beside }) {
     link({ view: "work", id: first.artwork_id || first.qid }, { text: title, "aria-label": `${calledOf(first)}, the picture shown` }),
     date ? `, ${date}` : null,
   ]);
-  return room(first.mat, [
-    backRow(),
-    frame,
-    el("div", { class: "wall-label artist-label" }, [heading, ...beside(el("div", { class: "label-acts" }, [closely])), caption]),
-  ].filter(Boolean), { class: "room-work work-room" });
+  return [
+    room(first.mat, [
+      backRow(),
+      frame,
+      el("div", { class: "wall-label artist-label" }, [heading, ...beside(el("div", { class: "label-acts" }, [closely])), caption]),
+    ].filter(Boolean), { class: "room-work work-room" }),
+  ];
 }
 
 const withPictures = (works) => works.filter((work) => copiesOf(work));
@@ -105,7 +107,7 @@ async function heldArtist(artistId, generation) {
       : null,
     notHeld: {},
   });
-  const tick = (work) => el("label", { class: "tile-select" }, [selection.heldBox(work), el("span", { "aria-hidden": "true", text: "Select" })]);
+  const tick = (work) => el("label", { class: "work-tick" }, [selection.heldBox(work), el("span", { "aria-hidden": "true", text: "Select" })]);
   const paintWall = () =>
     fill(wall, hung.length ? hang(hung, { name: "In your collection", act: tick }) : el("p", { class: "muted", text: "None of their works is in circulation." }));
   paintWall();
@@ -120,7 +122,7 @@ async function heldArtist(artistId, generation) {
   const holdings = el("div", { class: "artist-holdings" });
   render(
     generation,
-    opening({
+    ...opening({
       name: artist.name,
       works: pictured,
       first: pictured.find((work) => work.artwork_id === page.pictured_artwork_id) || pictured[0],
@@ -230,7 +232,7 @@ async function registryArtist(qid, generation) {
     : el("p", { text: filedElsewhere ? "You have some of their work, filed under another artist." : "Nothing of theirs is in your collection." });
   render(
     generation,
-    opening({
+    ...opening({
       name,
       works: pictured,
       first: pictured[0],
@@ -363,6 +365,12 @@ function paintHoldings(place, view) {
   );
 }
 
+/* After a similar artist's name: when they lived, and what there is of theirs to see. */
+function besideTheirName(person) {
+  const seen = person.artist_id ? "in your collection" : person.images ? `${counted(person.images, "work")} with a picture` : "no picture known";
+  return `${lifeDates(person) ? `, ${lifeDates(person)}` : ""} · ${seen}`;
+}
+
 /* *Similar artists*: visual artists sharing a movement, by renown, each by a picture of
  * theirs where the library has one and by name where it has none, with how many of their
  * works have an image, so nobody sets off after an artist nobody can supply. Asked last:
@@ -405,11 +413,8 @@ async function paintSimilar(part, qid) {
       : null,
     others.length
       ? el("div", { class: "unseen" }, [
-          shown.length ? el("h3", { text: "And others you have nothing by" }) : null,
-          el("ul", {}, others.map((person) => el("li", {}, [
-            personLink(person),
-            el("span", { class: "muted", text: `${lifeDates(person) ? `, ${lifeDates(person)}` : ""} · ${counted(person.images, "work")} with a picture` }),
-          ]))),
+          shown.length ? el("h3", { text: "And others, by name" }) : null,
+          el("ul", {}, others.map((person) => el("li", {}, [personLink(person), el("span", { class: "muted", text: besideTheirName(person) })]))),
         ])
       : null,
   );

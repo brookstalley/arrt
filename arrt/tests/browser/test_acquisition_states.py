@@ -50,7 +50,7 @@ def accepted(services):
 
 def open_work(ui, work):
     ui.open(f"#work/{work.id}")
-    ui.page.wait_for_selector("#view h2:text-is('Picture')")
+    ui.page.wait_for_selector(".work-room > :is(.picture, .picture-awaited)")
 
 
 # -- the Work page ------------------------------------------------------------
@@ -65,14 +65,14 @@ def test_a_work_with_no_image_says_it_is_queued_and_offers_no_retry(ui, accepted
     expect(line).to_contain_text("queued", use_inner_text=True)
     expect(line).to_contain_text("Waiting its turn to be fetched", use_inner_text=True)
     expect(ui.page.locator(".acquisition-line button"), "nothing has failed, so there is nothing to retry").to_have_count(0)
-    # The queue's line replaces the bare "no picture yet" sentence: the Picture
-    # panel holds its heading and that line and nothing else. Keyed on what the
-    # panel holds rather than on the sentence's wording, which a rewording would
+    # The queue's line replaces the bare "no picture yet" sentence: the picture's
+    # place holds its placeholder and that line and nothing else. Keyed on what the
+    # place holds rather than on the sentence's wording, which a rewording would
     # leave this passing without checking anything.
-    panel = ui.page.locator(".work-record > .panel:has(h2:text-is('Picture'))")
-    expect(panel).to_have_count(1)
-    expect(panel.locator(".acquisition-line")).to_have_count(1)
-    expect(panel.locator(":scope > :not(h2, .acquisition-line)")).to_have_count(0)
+    place = ui.page.locator(".work-room > .picture-awaited")
+    expect(place).to_have_count(1)
+    expect(place.locator(".acquisition-line")).to_have_count(1)
+    expect(place.locator(":scope > :not(.card-image-absent, .acquisition-line)")).to_have_count(0)
 
 
 def test_a_work_the_queue_gave_up_on_says_why_and_retry_puts_it_back(ui, accepted, store):
@@ -154,8 +154,12 @@ def test_a_work_holding_its_image_says_nothing_about_the_queue(ui, ready_work):
 
     open_work(ui, work)
 
-    # What a held work's page says, so the page is drawn when the line is found absent.
+    # What a held work's record says, so the page is drawn when the line is found absent.
+    ui.page.click(".work-record > summary")
     expect(ui.view).to_contain_text("Pixels", use_inner_text=True)
+    # This one's master is on record with no file behind it: that is not "no picture yet".
+    expect(ui.page.locator(".picture-awaited")).to_contain_text("the file can't be found now", use_inner_text=True)
+    expect(ui.page.locator(".picture-awaited")).not_to_contain_text("yet", use_inner_text=True)
     expect(ui.page.locator(".acquisition-line")).to_have_count(0)
 
 
@@ -427,10 +431,10 @@ def test_an_accepted_card_the_queue_owes_nothing_and_holds_no_image_says_none_is
     )
 
 
-def test_a_failed_work_keeps_the_wall_label_layout_with_its_failure_in_the_record(ui, accepted, store):
+def test_a_failed_work_keeps_the_room_with_its_failure_where_the_picture_will_be(ui, accepted, store):
     """The page a curator meets most while the library fills: no picture, a
     failed try, a source. The label still sits beside where the picture would
-    be, and the failure is in the Picture section, ruled like the rest."""
+    be, and what became of the picture is said there, in its place."""
     work = accepted()
     _failed(store, work, "the connection was reset.")
     ui.page.set_viewport_size({"width": 1280, "height": 900})
@@ -438,17 +442,16 @@ def test_a_failed_work_keeps_the_wall_label_layout_with_its_failure_in_the_recor
     open_work(ui, work)
 
     layout = ui.page.evaluate("""() => {
-          const hero = document.querySelector('.work-head > .work-hero').getBoundingClientRect();
-          const label = document.querySelector('.work-head > .work-label').getBoundingClientRect();
-          const master = [...document.querySelectorAll('.work-record > .panel')]
-            .find((panel) => panel.querySelector('h2')?.textContent === 'Picture');
+          const room = document.querySelector('.work-room');
+          const place = room.querySelector(':scope > .picture-awaited');
+          const label = room.querySelector(':scope > .wall-label').getBoundingClientRect();
           return {
-            side_by_side: label.left >= hero.right,
-            failure_in_master: Boolean(master && master.querySelector('.acquisition-line')),
-            ruled: master && getComputedStyle(master).borderTopStyle === 'solid',
+            side_by_side: label.left >= place.getBoundingClientRect().right,
+            failure_in_its_place: Boolean(place.querySelector('.acquisition-line')),
+            said_once: document.querySelectorAll('#view .acquisition-line').length === 1,
           };
         }""")
-    assert layout == {"side_by_side": True, "failure_in_master": True, "ruled": True}
+    assert layout == {"side_by_side": True, "failure_in_its_place": True, "said_once": True}
 
 
 def test_the_fetches_section_says_what_it_holds_before_its_parts(ui):
