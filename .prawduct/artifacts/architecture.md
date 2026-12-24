@@ -1057,6 +1057,29 @@ back only Heresay's ids and codes, never a document; it goes to a service the
 operator runs, under a key of its own (`security-model.md` § Credentials and
 Secrets).
 
+`[DECISION: for now, channel 8 runs on Arrt's own queue and sender
+(arrt/src/arrt/persistence/heresay_outbox.py, arrt/src/arrt/library/heresay/sender.py).
+The TellQueue and Sender that heresay-client ships since 0.12.0 are to replace them once
+they can | read and compared 2026-12-24, and theirs run against Arrt's mock Heresay. One
+owner has both products, so there is no lasting reason for two queues: what theirs lacks
+is asked of Heresay, not kept here. It would retire most of these two modules, and it
+does four things better: it takes up again by itself once a refusal is mended, sets aside
+a tell that fails for ever, lets one sender at a time have the file, and forgets readers'
+ids at a replay.
+Asked of Heresay first:
+(1) A way in for tells already sent, each with its key and its answer. Arrt keeps what it
+sent for a replay (owner, 2026-11-26), and TellQueue takes a tell only as waiting.
+(2) A refusal of the product as a whole must hold the sender. Theirs holds, with why and
+when it tries again, where the key or the role is refused. It counts audience_not_allowed
+and reader_not_allowed as each tell's own, so a product refused as a whole would have its
+queue emptied into the refused, one tell after another, with the sender still sending.
+The two are the ones seen: every code Arrt stops on (`SENDER_REFUSED`) is to be compared
+with what theirs does before the change.
+Arrt's to do in the same change: show a held sender, and refused tells, as the trouble in
+the top bar (owner, 2026-11-29); keep the backfill's record of each page, and whether an
+address was already told, in a small table of its own; and move what waits and what was
+sent across once, by key | user can veto/override]`
+
 ### The theme manifest
 
 > **Retired in wave 4g, 2026-10-10.** This section describes manifest major 1:
