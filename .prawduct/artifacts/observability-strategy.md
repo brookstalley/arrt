@@ -246,6 +246,7 @@ between planes.
 > | `look.source_unreachable` | at WARNING: a source could not be asked for a look, with its `reason`; kept for ten minutes and asked again after, never recorded as holding nothing. Also, with a traceback, when a finder or the judge raised something unexpected, and when the thread asking a source stopped or could not be started, whose waiting asks are all answered this way |
 > | `look.abandoned` | a queued ask was dropped before it started: nobody had polled the work for 20 seconds (`unwatched`), or the look was no longer kept (`forgotten`) |
 > | `look.picture_served` | a look's picture was served from the picture store, by `key` and `size`; the store's own `picture.kept` / `picture.absent` say whether it had to be fetched |
+> | `picture_mat.unavailable` | at WARNING: the small copy a registry work's mat is read off could not be fetched from Commons, with why; its page keeps the ground for a work with no mat, and the next to show it asks again |
 >
 > **The supplement's events, which are a separate subsystem.** A run may offer
 > works from a wired collection when phase 2 cannot confirm what phase 1 named,

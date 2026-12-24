@@ -2744,6 +2744,11 @@ job can tell what was shown lately and offer something else. Losing the file
 costs one pass of the job. What the household has done about a find is never in
 it: held, waiting, wanted and declined are read fresh on every call.
 
+`registry.picture_mat`, since 2026-12-24, is the mat a picture on Commons gives,
+keyed by the picture's address: `{mat}`, a `#rrggbb`, or null for a file that is no
+picture or too large a one, which is an answer and is kept like any other. Not being
+able to fetch it is not kept.
+
 | Field | Type | Constraints | Description |
 |---|---|---|---|
 | `namespace` | string | PK part | The use the answer belongs to. Two uses never read each other's answers, and a name is registered once per open file. |

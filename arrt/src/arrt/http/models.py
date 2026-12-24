@@ -3168,6 +3168,12 @@ class SetNote(BaseModel):
     replaces: AwareDatetime | None = None
 
 
+class RegistryWorkMatOut(BaseModel):
+    """The mat of a work the library may not hold, read off its picture as `#rrggbb`; null where there is none to give."""
+
+    mat: str | None
+
+
 class NoteChangedOut(BaseModel):
     """A 409: the note is no longer the one the caller read. What is there now, null where it was cleared."""
 
