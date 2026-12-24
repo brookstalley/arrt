@@ -31,7 +31,7 @@ not the picture.
 
 import math
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from io import BytesIO
 from itertools import product
@@ -112,6 +112,11 @@ class Laid:
     #: of the other, as a factor: 1 where they are the same shape.
     stretch: float = 1.0
 
+    @property
+    def matches(self) -> bool:
+        """Whether that is near enough for the one to show the whole of the other."""
+        return self.alike >= ALIKE and self.stretch <= STRETCH
+
 
 def glance(source: Path | bytes) -> Glance | None:
     """A picture read for comparing, or `None` when it cannot be read as one."""
@@ -161,8 +166,7 @@ def shows(scan: Glance | None, work: Pictured) -> bool | None:
         return False
     if work.glance is None:
         return None
-    laid = lay(scan, work.glance)
-    if laid.alike >= ALIKE and laid.stretch <= STRETCH:
+    if lay(scan, work.glance).matches:
         return True
     return None if work.in_the_round else False
 
@@ -173,15 +177,30 @@ def _misshapen(picture: Glance, shape: float | None) -> bool:
 
 
 def lay(scan: Glance, over: Glance) -> Laid:
-    """How well one picture lies over another, each side of either giving up a strip at most."""
+    """How well one picture lies over another, each side of either giving up a strip at most.
+
+    The first way found that is near enough is the answer, since bringing the others to
+    register too could only say the same thing better.
+    """
     laying = _Laying(scan, over)
     starts = [Laid(alike=laying.alike(_NONE, _COARSE_PX), strips=_NONE), *_coarsely(scan, over)]
-    best = max(starts, key=lambda start: start.alike)
-    if best.alike >= _WORTH_REGISTERING:
-        best = max((_registered(laying, start.strips) for start in starts), key=lambda found: found.alike)
-    borders, trims = _apart(best.strips)
+    starts.sort(key=lambda start: start.alike, reverse=True)
+    best = _stretched(scan, over, starts[0])
+    if best.alike < _WORTH_REGISTERING:
+        return best
+    tried: list[Laid] = []
+    for start in starts:
+        tried.append(_stretched(scan, over, _registered(laying, start.strips)))
+        if tried[-1].matches:
+            return tried[-1]
+    return max(tried, key=lambda found: found.alike)
+
+
+def _stretched(scan: Glance, over: Glance, laid: Laid) -> Laid:
+    """The same, with how far out of shape what is left of the one is."""
+    borders, trims = _apart(laid.strips)
     apart = math.log(_shape_within(scan, borders) / _shape_within(over, trims))
-    return Laid(alike=best.alike, strips=best.strips, stretch=math.exp(abs(apart)))
+    return replace(laid, stretch=math.exp(abs(apart)))
 
 
 def _shape_within(picture: Glance, strips: _Strips) -> float:

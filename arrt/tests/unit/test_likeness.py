@@ -130,6 +130,31 @@ def test_two_scans_trimmed_apart_are_brought_to_register():
     assert laid.strips == pytest.approx((-0.033, -0.018, 0.0, 0.0), abs=0.004)
 
 
+def test_a_scan_trimmed_at_two_sides_is_known_though_the_two_are_unlike_as_they_stand():
+    """Where the best way to begin is not the plainest one, it is still where the search begins."""
+    width, height = PAINTING.size
+    scan = PAINTING.crop((round(width * 0.058), 0, width, round(height * 0.942)))
+
+    assert shows(glance(as_jpeg(scan)), the_work()) is True
+
+
+def test_the_first_way_that_matches_is_the_answer(monkeypatch):
+    """A Keep compares a dozen scans while somebody waits: nothing is laid again once it is known to match."""
+    registered: list[object] = []
+    was = likeness._registered
+    monkeypatch.setattr(likeness, "_registered", lambda *way: registered.append(way) or was(*way))
+
+    assert likeness.lay(glance(as_jpeg(PAINTING)), glance(as_jpeg(PAINTING))).matches
+    assert len(registered) == 1
+
+
+def test_where_no_way_matches_the_nearest_is_told(monkeypatch):
+    found = iter([0.50, 0.60, 0.55, 0.40])
+    monkeypatch.setattr(likeness, "_registered", lambda _laying, strips: likeness.Laid(alike=next(found), strips=strips))
+
+    assert likeness.lay(glance(as_jpeg(PAINTING)), glance(as_jpeg(PAINTING))).alike == 0.60
+
+
 def test_a_black_and_white_reference_still_knows_its_picture():
     assert shows(glance(as_jpeg(PAINTING)), the_work(ImageOps.grayscale(PAINTING))) is True
 
