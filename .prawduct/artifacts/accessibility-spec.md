@@ -1171,7 +1171,7 @@ convenient".
 - **A navigation lands at the top of the screen it opens, with focus on the
   view and the page not scrolled by the focus** (`preventScroll`). **Back returns
   to where the page it went back to was scrolled, with focus on the link that was
-  followed** — card 20 of Artworks, not the top of the grid. A screen's own *← …*
+  followed** — card 20 of Works, not the top of the grid. A screen's own *← …*
   link is Back when the entry behind is the screen it names. Pinned by
   `arrt/tests/browser/test_navigation.py` (`core/router.js`, `rememberPlace`).
   **The view draws no focus ring of its own** *(2026-11-08)*: it is where the
@@ -1180,16 +1180,16 @@ convenient".
   control the next Tab reaches draws its ring as every control does. Pinned by
   the same file (`app.css`, `#view:focus`).
 - **Every page has its own title and its own `h1`.** `document.title` is the
-  page's name and the product's ("Artworks - Arrt"), and a detail page's is the
+  page's name and the product's ("Works - Arrt"), and a detail page's is the
   thing it shows ("Nighthawks - Arrt"); the screen's heading is the document's
-  only `h1`, and the product name in the top bar is not a heading. Section
+  only `h1`, and the product name in the masthead is not a heading. Section
   headings sit one rank under it. Pinned per route, from the route table, by
   the same file.
 - **Navigation is a link and an act is a button** (`information-architecture.md`
   § Direction), so a screen reader announces "link" for what moves the reader
   and "button" for what does something.
 - **A change of state on the screen already showing keeps the keyboard where it
-  was.** A facet or a theme in Artworks' rail repaints the rail; the control
+  was.** A facet or a theme in Works' rail repaints the rail; the control
   carries `data-focus-key` and the router focuses its successor in the new
   paint, rather than the view's top (`core/router.js`, `focusKey`). *(2026-10-07,
   #280.)*
@@ -1210,14 +1210,19 @@ convenient".
   *(2026-10-07, #280.)*
 - **Checkboxes are 18 px and placeholders use the muted text token**, not the
   browser's 13 px box and 3.7:1 grey. *(2026-10-07, #280.)*
-- **The sidebar is a `nav` landmark labelled "Sections"**, and exactly one of its
-  links carries `aria-current="page"`: the page's own link, never its section's
-  as well. Below 40rem it is a drawer behind a menu button with
+- **Exactly one link on a listed page carries `aria-current="page"`**: the page's own,
+  never its section's as well. At the front the place above it carries
+  `aria-current="true"`, the current one of a set and not the page; a work, which is
+  on no line, has its place marked so and no link claims to be it. Pinned by
+  `arrt/tests/browser/test_the_masthead.py`.
+- **Behind *Manage* the sidebar is a `nav` landmark labelled "Sections".** Below 40rem
+  it is a drawer behind a menu button with
   `aria-expanded`. Opening the drawer moves focus into it, Escape closes it, and
   focus returns to the button.
 - **The System badge is a number, so the System link's name carries the words**:
   *"System: 2 problems"*, or *"System: all well"* when there is no badge. The
-  top-bar indicator keeps its visible word beside it (glyph + word + colour).
+  masthead's indicator keeps its visible word beside it (glyph + word + colour), and
+  at the front of the house shows nothing at all while all is well.
 - `:focus-visible` draws a 2px outline at 2px offset (the view excepted, above), in a `--focus` token whose
   contrast against the surfaces it appears on is one of the pairs the token test
   computes. Focus visibility is therefore not a matter of care.
@@ -1249,7 +1254,7 @@ rewritten with content it already holds.** The review view repaints its re-searc
 offer only when a work's *membership* of the waiting set moved, not merely when a
 verdict changed, because rewriting a live region re-announces it — a curator
 working by screen reader would otherwise hear the whole offer read out again for a
-verdict that did not concern it. The top bar's status indicator, read again on every
+verdict that did not concern it. The masthead's status indicator, read again on every
 navigation, is written only when its state or words change (`core/status.js`;
 2026-10-07, #280), where it had re-announced "Well" on every page.
 

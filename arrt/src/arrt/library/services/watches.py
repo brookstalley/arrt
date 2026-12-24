@@ -439,7 +439,7 @@ def _sentence(watch: Watch, last_status: RunStatus | None, *, in_flight: bool, o
 #: longer recorded.
 _LAST_RUN: Final[dict[RunStatus | None, str]] = {
     None: "Its last run is no longer recorded.",
-    RunStatus.COMPLETED: "Last run finished; what it found is in To review.",
+    RunStatus.COMPLETED: "Last run finished; what it found is in New arrivals.",
     RunStatus.FAILED: "Last run failed, and it will be tried again within the hour.",
     RunStatus.INTERRUPTED: "Last run was interrupted by a restart, and it will be tried again within the hour.",
     RunStatus.HALTED_BY_BUDGET: "Last run stopped at the month's budget, and it will be tried again within the hour.",

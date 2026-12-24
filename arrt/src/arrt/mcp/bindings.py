@@ -2123,7 +2123,7 @@ def _delete_watch(services: Services, arguments: Mapping[str, Any]) -> dict[str,
     gone = services.watches.delete(arguments["watch_id"], surface=InitiatedBy.MCP_CLIENT)
     return ok(
         watch=_watch_fields(services.watches, gone),
-        notice="That Watch is gone and nothing restores it. What it found stays in To review.",
+        notice="That Watch is gone and nothing restores it. What it found stays in New arrivals.",
     )
 
 

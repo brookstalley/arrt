@@ -72,7 +72,7 @@ def test_debug_shows_a_work_s_files_renditions_and_mat(ui, a_prepared_work):
 
 def test_the_flag_survives_following_links_inside_the_app(ui, a_prepared_work):
     ui.open("?debug#sources")
-    ui.page.get_by_role("link", name="Artworks", exact=True).first.click()
+    ui.page.get_by_role("link", name="Collection", exact=True).first.click()
     ui.page.locator(f'#view a[href^="#work/{a_prepared_work.id}"]').first.click()
     ui.page.wait_for_selector("h2:text-is('What has been rendered')")
 

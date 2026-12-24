@@ -1,9 +1,7 @@
 /* Walls — what is hanging right now, on each wall.
  *
- * Second in the sidebar, in the slot Sonarr gives its Calendar: the nearest *arr
- * idea to "what is showing when" (`information-architecture.md` § The *arr
- * layout). It was the home page until the library took that place, as it has in
- * every *arr app.
+ * The last of the four at the front of the house (`information-architecture.md`
+ * § The front of the house).
  *
  * **Built to "How a page reads"** (`design-direction.md` § Component Patterns;
  * the owner's rulings of 2026-10-27, `ia-proposal.md`): the page's name, one line
@@ -690,7 +688,7 @@ function sceneBuilder(scene, draft) {
 }
 
 /* One wall's row: what is picked for it, and a search for a work to pick. The
- * search reads the held works by title or artist, as Artworks' does. */
+ * search reads the held works by title or artist, as Works' does. */
 function pickRow(scene, draft, wall) {
   const pin = draft ? draft.walls.find((entry) => entry.wall_id === wall.wall_id) : null;
   const inputId = `scene-find-${wall.wall_id}`;
@@ -729,7 +727,7 @@ function pickRow(scene, draft, wall) {
           }),
         ])
       : el("p", { class: "muted scene-pick", text: "Nothing picked." }),
-    // Says what it searches: only the works held, as Artworks' search does
+    // Says what it searches: only the works held, as Works' search does
     // (ruling 5 of 2026-10-27). The wall's name is in the field's accessible
     // name, so a reader moving by form field hears which wall each is for.
     el("div", { class: "row" }, [el("div", { class: "field" }, [el("label", { for: inputId, text: "Search your library" }), query]), findButton]),
@@ -1132,7 +1130,7 @@ function emptyTheme(wall, manifest) {
       // the Theme screen, and a link naming one theme that lands on a list of
       // all of them makes the curator find it again — on the one screen whose
       // sentence directly above says which theme is the problem. Its page has
-      // *Add works*, which goes on to Artworks (the owner's ruling of
+      // *Add works*, which goes on to Works (the owner's ruling of
       // 2026-10-29, `ia-proposal.md`).
       link({ view: "theme", id: manifest.theme.theme_id }, { class: "action quiet", text: `Add works to ${manifest.theme.name}` }),
     ]),
@@ -1385,7 +1383,7 @@ function hangingFacts(wall, themes, manifest) {
 }
 
 /* *Choose works*: the Hanging line's other way to change what the wall hangs,
- * beside its themes (the owner's ruling of 2026-11-20). It opens Artworks
+ * beside its themes (the owner's ruling of 2026-11-20). It opens Works
  * selecting for this wall (`screens/collection.js`, `hang_on`), whose *Hang…*
  * hangs the works chosen here without asking which wall.
  *
@@ -1393,7 +1391,7 @@ function hangingFacts(wall, themes, manifest) {
  * and a navigation is a link (`information-architecture.md` § Direction),
  * which opens in a new tab and is announced as one. An option would also go
  * there the moment a keyboard's arrow reached it, where a theme's option asks
- * first. Being a link, the browser's Back from Artworks puts the keyboard back
+ * first. Being a link, the browser's Back from Works puts the keyboard back
  * on it (`core/router.js` `rememberPlace`). Its accessible name carries the
  * wall's, as every act on this screen does. */
 function chooseWorks(wall) {

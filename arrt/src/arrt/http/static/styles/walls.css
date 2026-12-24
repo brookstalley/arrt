@@ -1,0 +1,252 @@
+/* Walls: `screens/walls.js`. Each wall, the work on it, and what is next. */
+
+/* The walls, one card each (`design-direction.md` § Component Patterns, Cards:
+   a block of facts and acts about one thing). Side by side where the page is
+   wide enough for two, so a second room sits beside the first rather than a
+   screen below it. */
+.walls {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr));
+  gap: var(--space-6);
+  align-items: start;
+}
+
+section.wall {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-1);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+section.wall > * {
+  margin: 0;
+}
+
+/* The wall's name and its screen's state in one word, on one line. */
+.wall-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.wall-head .wall-title {
+  margin: 0;
+}
+
+.wall-badge-showing_art {
+  color: var(--good);
+  border-color: var(--good);
+  background: var(--good-quiet);
+}
+
+.wall-badge-no_screen,
+.wall-badge-silent {
+  color: var(--warn);
+  border-color: var(--warn);
+  background: var(--warn-quiet);
+}
+
+/* A dark screen's work, dimmed: it is not on the wall now, and it should not
+   read as if it were. The words above it say so; the dimming only agrees. */
+.wall-dim .wall-now-picture img {
+  opacity: 0.45;
+  filter: grayscale(0.5);
+}
+
+.wall-now-state {
+  margin: 0 0 var(--space-2);
+  color: var(--text-strong);
+}
+
+/* Hanging is a fact whose value is the control: set in the facts' type, with
+   the select's own border, so it reads as the value and as something to press. */
+.fact-picker {
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-strong);
+  min-height: var(--control-h-compact);
+  max-width: 100%;
+}
+
+/* The card's foot: where its account continues. A rule above it, as a section's
+   end, and the links and the panel's opener in one row. */
+.wall-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+/* The Scene, above the walls: a work per wall, shown together. Set apart by
+   space, as a wall's section is, since it is the one block on the page about
+   more than one room. */
+section.scene {
+  margin-bottom: var(--space-8);
+}
+
+/* One wall's pick in the scene being assembled. Named in bold text rather than
+   by a heading, so a reader moving by heading meets each wall once, at its own
+   card. */
+.scene-wall {
+  margin-bottom: var(--space-4);
+}
+
+.scene-wall-name {
+  margin: 0 0 var(--space-1);
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.scene-found {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-2) 0 0;
+}
+
+.scene-walls {
+  margin: 0 0 var(--space-3);
+}
+
+/* Which client shows the wall, under its title: a fact about where the picture
+   goes, set with the title it qualifies rather than among the controls. */
+.wall-client {
+  margin: 0 0 var(--space-3);
+}
+
+/* The note about taking down, once under several cards: one step clear of
+   them and no wider than a card, so it reads as a caption to the cards rather
+   than a banner touching the last one. */
+.walls-note {
+  margin-top: var(--space-4);
+  max-width: 48rem;
+}
+
+/* Why *Show it there* cannot work yet, under the row it disables, and the line
+   above *Close* naming what it would leave unset: each one small, muted line. */
+.wall-not-yet,
+.wall-unsaved {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.wall-unsaved {
+  margin-bottom: var(--space-3);
+  text-align: right;
+}
+
+/* -- Walls: the card that leads with the work on the wall --------------------
+
+   The work a wall's heartbeat names, large: the one thing on this card a
+   person in the room is looking at. Its own aspect, never cropped, inside a
+   height bound so a portrait work does not push the controls off a laptop
+   screen. */
+
+.wall-now {
+  margin: 0 0 var(--space-4);
+}
+
+.wall-now-when {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.wall-now-picture {
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  display: flex;
+  justify-content: center;
+  max-width: 48rem;
+}
+
+.wall-now-picture img {
+  display: block;
+  max-width: 100%;
+  max-height: 32rem;
+  height: auto;
+  object-fit: contain;
+}
+
+.wall-now-label {
+  margin-top: var(--space-3);
+}
+
+.wall-now-title {
+  margin: 0;
+  font-size: var(--text-xl);
+}
+
+.wall-now-artist,
+.wall-now-facts {
+  margin: var(--space-1) 0 0;
+}
+
+/* The work a wall showed last, under the state that says why it is not on
+   now: drawn as the work on the wall is, a little below the state's words. */
+.wall-last {
+  margin: var(--space-3) 0 0;
+}
+
+/* The next three: small, in a row that wraps, each with its time. Smaller than
+   the lead on purpose: the lead is what the room is looking at. */
+.wall-next {
+  margin: 0 0 var(--space-4);
+}
+
+.wall-next-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  font-weight: normal;
+}
+
+.wall-next-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wall-next-list li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 10rem;
+}
+
+.wall-next-list img {
+  display: block;
+  width: 10rem;
+  height: 7.5rem;
+  object-fit: contain;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+
+.wall-next-work {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-sm);
+}
+
+/* History goes to another page, so it is a link beside the acts, not one of
+   them. */
+.wall-history {
+  align-self: center;
+  font-size: var(--text-sm);
+}
+
+.wall-said:empty {
+  display: none;
+}

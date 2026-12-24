@@ -61,9 +61,9 @@ button, never a link".
 `--clicks-per-page 0` follows links only and clicks nothing.
 **A few states are walked whatever `--per-screen` says** (`NAMED_STATES` in
 `arrt/tools/ux_walk.py`, audit wave 2b): History for one work, Walls at one wall,
-Artworks searched, and Artworks choosing works for a wall. Each is its own screen to a
+Works searched, and Works choosing works for a wall. Each is its own screen to a
 person, with its own sentences and controls, and a cap of one used to drop it without a
-word, so each is admitted once past the cap. Artworks searched needs no id, so when no
+word, so each is admitted once past the cap. Works searched needs no id, so when no
 link reached it the walk asks for it by address (`?q=night`); the others are reached by
 the link that names their work or wall. The summary lists any the walk did not reach,
 as `named_states_not_visited`, so a missing one is a finding, never silence.
@@ -102,9 +102,10 @@ findings looks for those.
 | Lens | Asks | Against |
 |---|---|---|
 | Usability | Can a person tell what to do, see what happened, and recover? | Nielsen's ten heuristics |
-| *arr familiarity | Does a Sonarr/Radarr user find each page where they expect it? | `information-architecture.md` § Direction, beside Sonarr/Radarr screenshots |
+| *arr familiarity | Behind *Manage*, does a Sonarr/Radarr user find each page where they expect it? | `information-architecture.md` § Direction, beside Sonarr/Radarr screenshots |
+| Art first | At the front, is the first screenful mostly art, does every picture lead to another, and does it say why? | `experience-vision.md` § The rules this makes |
 | Design direction | Does it read as a museum, not a gadget? Hierarchy, density, rhythm | `design-direction.md` |
-| Vocabulary | Is one idea one word everywhere — sidebar, heading, button, empty state, MCP? | the screens' own text, from the inventory |
+| Vocabulary | Is one idea one word everywhere — masthead, sidebar, heading, button, empty state, MCP? | the screens' own text, from the inventory |
 | Accessibility | Keyboard-only path, focus, names, contrast, screen-reader spot check | `accessibility-spec.md`, plus Pass 1's scan |
 
 A model reviewing screenshots is good at heuristics and consistency and weak at
@@ -175,5 +176,5 @@ for vocabulary, a term table built from the inventory before reading
 `ia-proposal.md` § Objects. Expect each to take ten to fifteen minutes.
 
 **The synthetic corpus has works and nothing else** — no themes, runs, history
-or walls — so Themes, History and To review at scale are extrapolated until
+or walls — so Themes, History and New arrivals at scale are extrapolated until
 the corpus grows them. Say so in the report's limits.

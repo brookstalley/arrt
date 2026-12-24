@@ -36,7 +36,7 @@ def dali(seeded_service):
 def list_pages(dali):
     artist, _work = dali
     return {
-        "Artworks": ("#collection", "ul.grid li"),
+        "Works": ("#collection", "ul.grid li"),
         "Artists": ("#artist", "ul.artist-posters li"),
         "Search": ("#search?q=persistence", "#view button.select-toggle:visible"),
         "Artist": (f"#artist/{artist.id}", "#view button.select-toggle:visible"),
@@ -108,7 +108,7 @@ def test_the_list_pages_hold_their_controls_in_one_order_on_the_right(ui, dali):
 
 
 #: The lists that have a selection to act on (the Artists index has none).
-SELECTING = ("Artworks", "Search", "Artist")
+SELECTING = ("Works", "Search", "Artist")
 
 
 def test_hang_is_among_every_selection_s_acts_on_the_left_and_select_stays_last(ui, dali):
@@ -160,15 +160,15 @@ def test_each_list_page_says_its_count_once_above_its_toolbar(ui, dali):
 
 @pytest.mark.parametrize(
     "opened",
-    ["work from Artworks", "artist from Artists", "results from Walls"],
+    ["work from Works", "artist from Artists", "results from Walls"],
 )
 def test_no_way_back_is_drawn_as_a_button(ui, dali, opened):
-    """The "← Artworks" way back and its kin must not be links in the act's
+    """The "← Works" way back and its kin must not be links in the act's
     bordered shape. Read from what is drawn as well as from the class, since a
     border is what makes a link look like a button."""
     artist, work = dali
     address = {
-        "work from Artworks": f"#work/{work.id}",
+        "work from Works": f"#work/{work.id}",
         "artist from Artists": f"#artist/{artist.id}",
         "results from Walls": "#search?q=persistence&from=walls",
     }[opened]

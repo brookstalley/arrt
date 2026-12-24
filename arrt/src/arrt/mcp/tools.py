@@ -909,7 +909,7 @@ ART_DISCOVERY: Final = ToolRecord(
                 "This spends nothing: a Get has no phase 1, and the image sources it asks are free.",
                 (
                     "An item the library already holds, one a Get under way is already looking for, one waiting "
-                    "in To review, and one Wikidata has no work for are skipped and listed under `skipped`, not "
+                    "in New arrivals, and one Wikidata has no work for are skipped and listed under `skipped`, not "
                     "refused. When every item is skipped no Get starts and `run_id` is null."
                 ),
                 (
@@ -2775,7 +2775,7 @@ ART_WATCHES: Final = ToolRecord(
     title="Art watches",
     summary=(
         "Read and write the household's Watches: standing requests in words that Arrt re-runs on a schedule with "
-        "nobody watching, leaving what they find in To review. As Settings › Watches does."
+        "nobody watching, leaving what they find in New arrivals. As Settings › Watches does."
     ),
     read_only=False,
     # Destructive because `delete` forgets a Watch and nothing restores it. What
@@ -2798,7 +2798,7 @@ ART_WATCHES: Final = ToolRecord(
             name="create",
             description=(
                 "Write a new Watch. It runs at the scheduler's next pass if unattended work is on, and every find "
-                "stops in To review: a Watch never accepts anything."
+                "stops in New arrivals: a Watch never accepts anything."
             ),
             example="art_watches(action='create', intent_text='new abstract expressionist paintings', cadence='weekly')",
             params=(
@@ -2825,7 +2825,7 @@ ART_WATCHES: Final = ToolRecord(
         ),
         Action(
             name="delete",
-            description="Forget a Watch and return what was forgotten. What it already found stays in To review.",
+            description="Forget a Watch and return what was forgotten. What it already found stays in New arrivals.",
             example="art_watches(action='delete', watch_id='…')",
             params=(_WATCH_ID,),
             tips=("To stop a Watch for a while, set enabled=false instead; a forgotten Watch is gone.",),

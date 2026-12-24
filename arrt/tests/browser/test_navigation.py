@@ -4,7 +4,7 @@ the place it left where Back returns, and a name for every page.
 `information-architecture.md` § Direction rules that navigation is a link and an
 act is a button. The rule's reason is three costs of the buttons it replaced, and each is
 pinned here at the screen where it showed: a work opened from low on
-Artworks opened part-way down its own page, Back to Artworks returned to the top
+Works opened part-way down its own page, Back to Works returned to the top
 of the grid rather than to the card, and every page in the browser's tabs and
 history read "Arrt".
 """
@@ -122,7 +122,7 @@ def test_back_returns_to_card_20_with_focus_on_it(ui, a_long_artworks):
     assert 0 <= box["y"] < ui.page.viewport_size["height"], "card 20 has focus but is off screen"
 
 
-#: The card Back has to find well past the first page: Artworks pages as
+#: The card Back has to find well past the first page: Works pages as
 #: the curator scrolls, so card 900 exists only because 36 pages were loaded.
 FAR_CARD = 900
 
@@ -170,7 +170,7 @@ def test_back_returns_to_card_900_with_the_pages_it_was_on(ui, service, seed_the
 
 
 def test_a_new_arrival_at_artworks_loads_one_page_not_the_last_visits(ui, seed_the_served_catalogue):
-    """The member that makes the restore wrong if it over-fires: Artworks reached
+    """The member that makes the restore wrong if it over-fires: Works reached
     afresh starts at one page, whatever the entry before it had loaded."""
     seed_the_served_catalogue(size=200)
     ui.open("#collection")
@@ -178,11 +178,11 @@ def test_a_new_arrival_at_artworks_loads_one_page_not_the_last_visits(ui, seed_t
     first = ui.page.locator("ul.grid > li").count()  # one-shot: the size of one page, the comparison's other side
     ui.show_more(until=first * 3)
 
-    ui.page.click("nav.sidebar a.section-link[data-view='walls']")
-    # Walls by its own heading: Artworks has an `h1` too, and a wait any heading
+    ui.page.click("#front a[data-view='walls']")
+    # Walls by its own heading: Works has an `h1` too, and a wait any heading
     # met would come back to the grid this test means to have left.
     ui.page.wait_for_selector("#view h1:text-is('Walls')")
-    ui.page.click("nav.sidebar a.section-link[data-view='collection']")
+    ui.page.click("#front a[data-view='collection']")
     ui.page.wait_for_selector("ul.grid > li")
     ui.page.wait_for_function("() => document.activeElement && document.activeElement.id === 'view'")
 
@@ -190,7 +190,7 @@ def test_a_new_arrival_at_artworks_loads_one_page_not_the_last_visits(ui, seed_t
 
 
 def test_the_way_back_link_returns_to_card_20_as_back_does(ui, a_long_artworks):
-    """*← Artworks* is Back when Artworks is the entry behind: the same sort, the
+    """*← Works* is Back when Works is the entry behind: the same sort, the
     same scroll, and the card that was opened in focus."""
     ui.open("#collection?sort=newest")
     ui.page.wait_for_selector("ul.grid li.card")
@@ -201,7 +201,7 @@ def test_the_way_back_link_returns_to_card_20_as_back_does(ui, a_long_artworks):
     target.click()
     ui.page.wait_for_selector(f"#view h1:text-is('{title}')")
 
-    ui.page.click("#view a:text-is('← Artworks')")
+    ui.page.click("#view a:text-is('← Works')")
     ui.page.wait_for_function(
         "(title) => document.activeElement && document.activeElement.textContent === title"
         " && document.activeElement.closest('.card-title')",
@@ -213,11 +213,11 @@ def test_the_way_back_link_returns_to_card_20_as_back_does(ui, a_long_artworks):
 
 
 def test_the_way_back_link_from_a_bookmark_is_a_plain_link(ui, service, seeded_service):
-    """With no Artworks behind it, the link goes to Artworks rather than back out of the product."""
+    """With no Works behind it, the link goes to Works rather than back out of the product."""
     work = service.add_artwork(title="Bookmarked")
     ui.open(f"#work/{work.id}")
     ui.page.wait_for_selector("#view h1:text-is('Bookmarked')")
-    ui.page.click("#view a:text-is('← Artworks')")
+    ui.page.click("#view a:text-is('← Works')")
     ui.page.wait_for_selector("ul.grid li.card")
     expect(ui.page).to_have_url(re.compile(r"#collection$"))
 
@@ -236,8 +236,8 @@ def test_a_new_arrival_starts_at_the_top_and_does_not_restore(ui, a_long_artwork
     target.click()
     ui.page.wait_for_selector(f"#view h1:text-is('{title}')")
 
-    # Artworks again, by the sidebar's link: a new history entry.
-    ui.page.click("nav.sidebar a.section-link[data-view='collection']")
+    # Works again, by the masthead's link: a new history entry.
+    ui.page.click("#front a[data-view='collection']")
     ui.page.wait_for_selector("ul.grid li.card")
     ui.page.wait_for_function("() => document.activeElement && document.activeElement.id === 'view'")
 
@@ -347,7 +347,7 @@ def test_each_page_heading_is_its_one_h1(ui, route):
     ui.open(address(route))
     ui.page.wait_for_selector("#view h1")
     expect(ui.page.locator("h1")).to_have_count(1)
-    assert ui.page.locator(".topbar .brand").evaluate("(node) => node.tagName") != "H1"
+    assert ui.page.locator(".masthead .brand").evaluate("(node) => node.tagName") != "H1"
 
 
 def test_a_work_page_is_titled_by_the_work(ui, a_long_artworks):
@@ -377,7 +377,7 @@ def test_a_paint_that_lost_its_view_does_not_retitle_the_next(ui, service, seede
     ui.page.route(f"**/api/works/{work.id}", hold)
     ui.open(f"#work/{work.id}")
     ui.page.wait_for_function("() => document.title === 'Work - Arrt'")
-    ui.page.click("nav.sidebar a.section-link[data-view='walls']")
+    ui.page.click("#front a[data-view='walls']")
     ui.page.wait_for_function("() => document.title === 'Walls - Arrt'")
 
     with ui.page.expect_response(f"**/api/works/{work.id}"):
@@ -404,7 +404,9 @@ def test_the_view_takes_focus_without_drawing_a_ring_round_the_page(ui, seeded_s
     """
     ui.open("#collection")
     ui.page.wait_for_selector("#view h1")
-    ui.page.focus("nav.sidebar a[data-view='discover']")
+    ui.page.click("#front a[data-view='discover']")
+    ui.page.wait_for_selector("#view h1:text-is('Wander')")
+    ui.page.focus(".section-line a[data-view='ask']")
     ui.page.keyboard.press("Enter")
     ui.page.wait_for_selector("#view h1:text-is('Ask')")
     ui.page.wait_for_function("() => document.activeElement && document.activeElement.id === 'view'")

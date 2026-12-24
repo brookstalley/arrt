@@ -111,13 +111,13 @@ def test_the_dropdowns_last_row_opens_it(ui, matched):
 
     ui.page.wait_for_selector("#view h1:text-is('Results for “dali”')")
     assert ui.page.evaluate("() => window.location.hash").startswith("#search?")
-    # Contextual: it returns to the page it was opened from, not to Artworks.
+    # Contextual: it returns to the page it was opened from, not to Works.
     assert "from=walls" in ui.page.evaluate("() => window.location.hash")
     expect(ui.page.locator("#view p a").first).to_have_text("← Walls", use_inner_text=True)
 
 
 def test_enter_in_the_search_box_opens_it_and_it_returns_where_it_was_opened(ui, matched):
-    """The owner's ruling of 2026-10-06: Enter opens the results page, not Artworks."""
+    """The owner's ruling of 2026-10-06: Enter opens the results page, not Works."""
     ui.open("#walls")
     ui.page.wait_for_selector("#view h1")
     ui.page.click("#search")
@@ -206,7 +206,7 @@ def test_held_is_said_once_by_its_group_and_a_held_row_says_whether_it_has_a_pic
 
 
 def test_nothing_held_is_one_line_and_wikidatas_works_are_under_not_held(ui, matched):
-    """The owner's case: a work not held, which Artworks could never show."""
+    """The owner's case: a work not held, which Works could never show."""
     _results(ui, "giraffe")
     _answered(ui)
 
@@ -299,7 +299,7 @@ def test_when_wikidata_has_nothing_it_says_so_and_offers_museums(ui, seeded_serv
     expect(_note(ui)).to_have_text("Wikidata has nothing for “vermeer”.", use_inner_text=True)
     expect(_group(ui, "held").locator(".results-none")).to_be_visible()
     ui.page.click("#view a:has-text('Ask about “vermeer”')")
-    ui.page.wait_for_function("() => window.location.hash.startsWith('#discover')")
+    ui.page.wait_for_function("() => window.location.hash.startsWith('#ask')")
 
 
 def test_an_outage_leaves_the_held_group_and_says_so(ui, matched, registry):
@@ -326,13 +326,13 @@ def test_registry_text_arrives_as_words_not_markup(ui, seeded_service):
 
 def test_the_librarys_matches_open_in_artworks(ui, matched):
     _results(ui, "dali")
-    ui.page.click("section[aria-labelledby='results-held-works'] a:has-text('Open in Artworks')")
+    ui.page.click("section[aria-labelledby='results-held-works'] a:has-text('Open in Collection')")
 
     ui.page.wait_for_function("() => window.location.hash === '#collection?q=dali'")
 
 
 def test_more_library_matches_than_listed_are_all_one_click_away_in_artworks(ui, matched):
-    """The page lists the first fifty; Artworks holds the rest and the tools to act on them."""
+    """The page lists the first fifty; Works holds the rest and the tools to act on them."""
 
     def more_than_listed(route):
         answer = route.fetch()
@@ -344,9 +344,9 @@ def test_more_library_matches_than_listed_are_all_one_click_away_in_artworks(ui,
     _results(ui, "dali")
 
     works = ui.page.locator("section[aria-labelledby='results-held-works']")
-    works.locator("a:text-is('All 120 in Artworks')").wait_for()
+    works.locator("a:text-is('All 120 in Collection')").wait_for()
     expect(works).to_contain_text("Your library has 120 matching works; the first 1 are here.", use_inner_text=True)
-    works.locator("a:text-is('All 120 in Artworks')").click()
+    works.locator("a:text-is('All 120 in Collection')").click()
     ui.page.wait_for_function("() => window.location.hash === '#collection?q=dali'")
 
 

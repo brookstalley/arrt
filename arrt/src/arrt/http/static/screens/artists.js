@@ -1,6 +1,6 @@
 /* Artists — the artists the library holds, and one artist as the hub.
  *
- * **Library › Artists, as Lidarr's artist index is its library** (ruling 4,
+ * **Collection › Artists, as Lidarr's artist index is its library** (ruling 4,
  * `ia-proposal.md` § Artist). `#artist` is every held artist with a count;
  * `#artist/<id>` is one: who they are, what the library holds of theirs, what
  * Wikidata lists, and which collections hold their work. `#artist/Q…` is an
@@ -67,14 +67,14 @@ export async function viewArtists(artistId, generation) {
         ? artistTable(listing.artists, count)
         : artistPosters(listing.artists, count)
       : emptyState("No artists yet.", "Works you accept bring their artists here.", [
-          link({ view: "discover" }, { class: "action", text: "Ask" }),
+          link({ view: "ask" }, { class: "action", text: "Ask" }),
         ]),
   );
 }
 
-/* Library › Artists' two views, Lidarr's names for them: posters by default,
+/* Collection › Artists' two views, Lidarr's names for them: posters by default,
  * the owner's ruling, and the table it had before. The choice is in
- * the address (`?view=table`), as Artworks' View is, so a reload and a link
+ * the address (`?view=table`), as Works' View is, so a reload and a link
  * land on it; the default is left out of the address. */
 const POSTERS = "posters";
 const TABLE = "table";
@@ -420,7 +420,7 @@ function candidateList(candidates, artistId) {
  * is: asking is a paid run, and the curator presses the button beside its price. */
 function askForTheirWork(name) {
   return el("div", { class: "row" }, [
-    link({ view: "discover", params: { term: `Paintings by ${name}` } }, { class: "action", text: "Ask for their work" }),
+    link({ view: "ask", params: { term: `Paintings by ${name}` } }, { class: "action", text: "Ask for their work" }),
   ]);
 }
 

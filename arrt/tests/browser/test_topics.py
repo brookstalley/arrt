@@ -310,11 +310,11 @@ class TestTheIndex:
         ui.page.wait_for_selector(f"{HELD} h2")
         expect(ui.page.locator("#view a", has_text="←").first).to_have_text("← Topics", use_inner_text=True)
 
-    def test_the_sidebar_offers_topics_under_artworks_after_themes(self, ui, held):
-        ui.open("#collection")
+    def test_topics_is_a_page_of_discover(self, ui, held):
+        ui.open("#discover")
         ui.page.wait_for_selector("#view h1")
 
-        ui.page.get_by_role("link", name="Topics").click()
+        ui.page.locator(".section-line").get_by_role("link", name="Topics").click()
         ui.page.wait_for_selector("#view h1:text-is('Topics')")
 
     def test_find_a_topic_asks_wikidata_and_tells_like_names_apart(self, ui, held):
@@ -324,7 +324,7 @@ class TestTheIndex:
 
         ui.page.wait_for_selector("section[aria-labelledby='topic-search'] ul")
         assert "find=impressionism" in ui.page.evaluate("() => window.location.hash")
-        # Not the top bar's `q`: its box would then claim the artworks were searched.
+        # Not the masthead's `q`: its box would then claim the artworks were searched.
         expect(ui.page.locator("#search")).to_have_value("")
         expect(ui.page.locator("section[aria-labelledby='topic-search'] li")).to_have_text(
             ["Impressionism — movement art movement", "Impressionism — movement music movement"], use_inner_text=True
@@ -651,7 +651,7 @@ def test_get_from_a_topic_whose_name_is_a_theme_joins_it(ui, services, held, all
     assert bodies == [{"qids": [HARVESTERS], "theme_id": theme.id}]
 
 
-# -- the top bar's dropdown --------------------------------------------------------
+# -- the masthead's dropdown --------------------------------------------------------
 
 
 def _type(ui, words):

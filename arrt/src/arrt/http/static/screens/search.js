@@ -33,7 +33,7 @@ import { toolbar } from "../core/toolbar.js";
 import { noPicture } from "../core/badges.js";
 import { counted, number } from "../core/counting.js";
 
-/* How many of the library's works the page lists. Artworks, one click away,
+/* How many of the library's works the page lists. Works, one click away,
  * holds the rest and the tools to act on them. */
 const WORKS_SHOWN = 50;
 
@@ -112,14 +112,14 @@ export async function viewSearch(generation) {
   // The Not held group's one line, whatever Wikidata did: asking, found,
   // nothing more, or why it could not be asked.
   const registryNote = el("p", { class: "muted", "aria-live": "polite", text: "Asking Wikidata…" });
-  // One selection for the page (`core/selecting.js`), as on Artworks and an
+  // One selection for the page (`core/selecting.js`), as on Works and an
   // artist's page: held works to add to a theme or archive, and works the
   // library does not hold, to get. Painted once: the works are drawn when the
   // artist and work search answers, and the topic search arriving later does
   // not redraw them, so a box already ticked stays ticked.
   //
   // **No filter**, so *Select all* ticks the held works listed and no more: the
-  // page lists the first of the library's matches and links Artworks for the
+  // page lists the first of the library's matches and links Works for the
   // rest, and the held rows Wikidata adds are matched by its search, not ours.
   const selection = selectionMode({
     held: themes
@@ -242,7 +242,7 @@ function sayWhatWikidataDid(note, query, { found, named }, notHeld) {
   note.textContent = `Wikidata has nothing for “${query}”.`;
   note.after(
     el("div", { class: "row" }, [
-      link({ view: "discover", params: { term: query } }, { class: "action", text: `Ask about “${query}”` }),
+      link({ view: "ask", params: { term: query } }, { class: "action", text: `Ask about “${query}”` }),
     ]),
   );
 }
@@ -378,15 +378,15 @@ function workRow(row) {
   ]);
 }
 
-/* The way to the library's matches in Artworks, whose grid has the tools to act
- * on them. Offered whenever the library has a match: Artworks has no words
+/* The way to the library's matches in Works, whose grid has the tools to act
+ * on them. Offered whenever the library has a match: Works has no words
  * filter of its own to reach them by. */
 function artworksLink(query, library) {
   if (!library.works.length) return null;
   const more = library.total > library.works.length;
   return el("p", { class: "muted" }, [
     more ? `Your library has ${number(library.total)} matching works; the first ${number(library.works.length)} are here. ` : "",
-    link({ view: "collection", params: { q: query } }, { class: "link", text: library.total > 1 ? `All ${number(library.total)} in Artworks` : "Open in Artworks" }),
+    link({ view: "collection", params: { q: query } }, { class: "link", text: library.total > 1 ? `All ${number(library.total)} in Collection` : "Open in Collection" }),
   ]);
 }
 

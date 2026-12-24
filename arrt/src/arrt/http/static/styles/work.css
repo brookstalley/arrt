@@ -1,0 +1,276 @@
+/* A work's page: `screens/work.js`. The picture on its mat, the label beside it, and the
+   record beneath. */
+
+/* -- the look: what the image sources hold of a work not held ---------------
+   One row per source, its name then its state's glyph and word; then the finds
+   as cards, in the work grid's geometry. */
+.look-sources {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.look-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.look-provider {
+  min-width: 6rem;
+  color: var(--text-strong);
+}
+
+.look-pictures {
+  margin-bottom: var(--space-4);
+}
+
+/* The mark on the rare facet a source actually published.
+
+   Quieter than the value it qualifies, and after it, because an annotation that
+   outranks its subject makes the reader search for the mark instead of reading
+   the fact. It was a bordered word before it was a tick, and the word is still
+   there for a screen reader — see `.visually-hidden` above — so neither the
+   shape nor the colour is carrying this alone. The footnote under the block is
+   what says what an unticked value means, which is "inferred", which is nearly
+   all of them. */
+.sourced .tick {
+  margin-left: var(--space-2);
+  color: var(--text-muted);
+}
+
+/* The mat, showing its colour and nothing else. The hex is printed beside the
+   swatch rather than behind a tooltip: a square of colour with no name is not
+   something a curator can quote, compare or ask about. */
+.mat {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.mat-swatch {
+  width: var(--space-6);
+  height: var(--space-6);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+/* The mat, a fact that is its own control (`screens/work.js`): its value in
+   the line of facts opens the choices under the toolbar, each a named swatch,
+   its colour the catalogue's (`--swatch`, set on the element). The one being
+   shown on the picture is marked by its border as well as its pressed state, and
+   the current one is disabled and says "(current)", so neither rests on colour. */
+.fact-control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--control-h-compact);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-strong);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* "Mat" stays on the line with its value, and the value sits on the line's
+   middle rather than standing on its baseline. */
+.fact-with-control {
+  white-space: nowrap;
+}
+
+.work-facts .fact-control {
+  vertical-align: middle;
+}
+
+.fact-control > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fact-control:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.mat-control {
+  margin: 0 0 var(--space-4);
+}
+
+.fact-control .mat-swatch {
+  width: var(--space-4);
+  height: var(--space-4);
+  background: var(--swatch);
+}
+
+.mat-control .mat-swatch {
+  width: var(--space-5);
+  height: var(--space-5);
+  background: var(--swatch);
+}
+
+.mat-status:empty {
+  display: none;
+}
+
+.mat-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mat-option[aria-pressed="true"] {
+  border-color: var(--text-strong);
+  box-shadow: inset 0 0 0 1px var(--text-strong);
+}
+
+.mat-confirm .mat-previewing {
+  margin: 0;
+}
+
+/* -- the Work page ------------------------------------------------------------
+
+   The picture is the largest thing on the page: the work, drawn from its master,
+   across its column beside the label (above it below 60rem), up to most of
+   the screen's height, kept at its own aspect. The state strip sits under the
+   title, and the secondary acts after the facts. A description keeps the
+   blank lines between its paragraphs. */
+
+.work-hero .work-picture {
+  display: block;
+  width: 100%;
+  max-height: 75vh;
+  object-fit: contain;
+  border: none;
+  border-radius: 0;
+  margin: 0;
+  filter: drop-shadow(var(--shadow-art));
+}
+
+/* The work inside its mat, laid out by `core/mat.js` to the contract's rule:
+   the mat's colour is the work's own, set on the element as `--mat`, because it
+   is the catalogue's data and not a colour of the interface. The shadow falls
+   from the mat, which is the object on the wall; a work shown without one keeps
+   it on the picture. Until the layout has run (the picture not yet loaded, or
+   failing to), the picture is drawn as it was before there was a mat, so a
+   picture never sits in a box of no height. */
+.matted {
+  position: relative;
+  width: 100%;
+}
+
+.matted .mat-surround {
+  position: absolute;
+  top: 0;
+  background: var(--mat);
+  filter: drop-shadow(var(--shadow-art));
+}
+
+.matted.unmatted .mat-surround {
+  display: none;
+}
+
+.work-hero .matted[data-layout] .work-picture {
+  position: absolute;
+  max-height: none;
+  object-fit: fill;
+}
+
+.work-hero .matted:not(.unmatted) .work-picture {
+  filter: none;
+}
+
+/* Wall label: the picture and its label side by side, as on a gallery wall,
+   then the record below. Neither is boxed: a bordered panel round every part
+   of the page is what made it read as a form. Each part of the record is set
+   off by a rule above it instead. One column below 60rem, the breakpoint at
+   which the work detail stacks (§ Spacing & Layout). */
+.work-head {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-6);
+  align-items: start;
+  margin-bottom: var(--space-8);
+}
+
+/* The head's two halves are not sections, so they carry no rule. */
+.work-head > .panel {
+  border-top: none;
+  padding: 0;
+  margin: 0;
+}
+
+/* The picture stays in view while a long label is read beside it. */
+.work-head > .work-hero {
+  position: sticky;
+  top: var(--space-4);
+}
+
+/* The description is a paragraph, not a value, so it takes the label's whole
+   width under its term rather than the narrow value column beside it. */
+.work-label dl.facts dd:has(> .described) {
+  grid-column: 1 / -1;
+}
+
+/* The description is the label's own voice, so it is set in the label serif,
+   larger, at a measure a paragraph reads well at. */
+.work-label dl.facts dd .described {
+  /* A block, because the cap does nothing to an inline span. The label's own
+     column is narrower than this on most screens; the cap is for the band
+     just under 60rem where the label spans the main column. */
+  display: block;
+  font: 400 var(--text-lg) / 1.6 var(--font-label);
+  color: var(--text-strong);
+  max-width: 68ch;
+}
+
+.work-record {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+  gap: 0 var(--space-6);
+  align-items: start;
+}
+
+.work-record > .panel {
+  margin: 0;
+  padding-bottom: var(--space-6);
+}
+
+/* A table of sources or renditions needs the page's width: at half of it the
+   paths and URLs wrap a word to a line. */
+.work-record > .panel:has(table) {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 60rem) {
+  .work-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .work-head > .work-hero {
+    position: static;
+  }
+}
+
+.state-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+}
+
+.state-strip .kept-off {
+  margin: 0;
+}
+
+.state-strip .strip-said {
+  margin: 0;
+}

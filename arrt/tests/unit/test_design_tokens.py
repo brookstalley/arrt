@@ -1,10 +1,11 @@
-"""The accessibility baseline, asserted against the stylesheet rather than claimed.
+"""The accessibility baseline, asserted against the stylesheets rather than claimed.
 
 WCAG 2.1 AA is a recorded decision for this surface, and "AA contrast verified"
 is exactly the kind of sentence that is true on the day it is written and false
 three token edits later. So the check reads the real token values out of
 `app.css` and computes the ratios: a colour nudged to look nicer fails the suite
-instead of quietly failing a reader.
+instead of quietly failing a reader. Every other stylesheet (`styles/`) is read for
+what it may not do, which is name a colour of its own.
 
 **Two floors, deliberately, and the difference is not a loophole.** WCAG 1.4.11
 governs the parts of a component needed to *identify* it — a control's boundary,
@@ -19,6 +20,7 @@ import re
 from pathlib import Path
 
 import pytest
+from stylesheets import TOKENS, stylesheets
 
 from arrt.http.pages import STATIC_DIR
 from arrt.library.services.quality import Fit
@@ -66,14 +68,14 @@ def _declared_colours(block: str) -> dict[str, str]:
 
 
 def _read_stylesheet() -> tuple[dict[str, dict[str, str]], str]:
-    """The token values per colour scheme, and everything that is not a token block.
+    """The token values per colour scheme, and everything that is not a token block, of every file.
 
     The dark scheme is expressed as an override of the light one, which is how it
     is authored and how a browser resolves it — so it is read the same way here
     rather than as a second complete set that would silently pass while missing
     half its tokens.
     """
-    css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    css = TOKENS.read_text(encoding="utf-8")
     light_block, light_from, light_to = _balanced_block(css, ":root")
     dark_media, dark_from, dark_to = _balanced_block(css, "@media (prefers-color-scheme: dark)")
     dark_block, _, _ = _balanced_block(dark_media, ":root")
@@ -83,7 +85,8 @@ def _read_stylesheet() -> tuple[dict[str, dict[str, str]], str]:
     # Cut the later span first, so removing it cannot shift the earlier one.
     first, second = sorted([(light_from, light_to), (dark_from, dark_to)])
     remainder = css[: first[0]] + css[first[1] : second[0]] + css[second[1] :]
-    return schemes, remainder
+    others = [path.read_text(encoding="utf-8") for path in stylesheets() if path != TOKENS]
+    return schemes, "\n".join([remainder, *others])
 
 
 def _luminance(hex_rgb: str) -> float:
@@ -123,7 +126,7 @@ def test_every_control_boundary_clears_the_non_text_floor(scheme, token, surface
 
 def _scrim(scheme: str) -> tuple[tuple[int, int, int], float]:
     """`--scrim` as authored, an RGB colour with an alpha, which the hex reader skips."""
-    css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    css = TOKENS.read_text(encoding="utf-8")
     light_block, _, _ = _balanced_block(css, ":root")
     dark_media, _, _ = _balanced_block(css, "@media (prefers-color-scheme: dark)")
     block = light_block if scheme == "light" else _balanced_block(dark_media, ":root")[0]
@@ -179,11 +182,23 @@ def test_every_status_colour_clears_aa_on_its_own_quiet_ground(scheme, token):
 
 @pytest.mark.parametrize(("scheme", "token"), STATUS_PAIRS)
 def test_every_status_colour_clears_aa_on_the_page_ground(scheme, token):
-    """The top bar's status is its words in the state's colour, straight on the
+    """The masthead's status is its words in the state's colour, straight on the
     page's ground, with no tinted box of its own to lean on."""
     tokens = SCHEMES[scheme]
     ratio = _ratio(tokens[token], tokens["surface-0"])
     assert ratio >= TEXT_CONTRAST_FLOOR, f"{scheme}: --{token} on --surface-0 is {ratio:.2f}:1"
+
+
+#: What is written on the card beside a hung work, which is paper by day and dimmed
+#: with the room by night, and is no surface of the app's own.
+CARD_PAIRS = [(scheme, token) for scheme in SCHEMES for token in ("card-text", "card-muted")]
+
+
+@pytest.mark.parametrize(("scheme", "token"), CARD_PAIRS)
+def test_every_ink_on_the_wall_card_clears_aa(scheme, token):
+    tokens = SCHEMES[scheme]
+    ratio = _ratio(tokens[token], tokens["card"])
+    assert ratio >= TEXT_CONTRAST_FLOOR, f"{scheme}: --{token} on --card is {ratio:.2f}:1"
 
 
 def test_the_accent_is_legible_both_as_text_and_beneath_its_own_label():
@@ -222,10 +237,14 @@ def test_the_rules_that_check_was_run_against_are_most_of_the_stylesheet():
     survives the cut is asserted directly: the token blocks are a small part of
     this stylesheet, and every component rule must still be in what gets scanned.
     """
-    css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    css = TOKENS.read_text(encoding="utf-8")
     assert len(COMPONENT_RULES) > len(css) * 0.5, "the token-block cut removed most of the stylesheet"
     for selector in (".card-image", ".badge", ":is(button, a).action", "nav.sidebar a", ".skip-link", ":focus-visible"):
         assert selector in COMPONENT_RULES, f"{selector} is not in the text the colour check reads"
+    others = [path for path in stylesheets() if path != TOKENS]
+    assert others, "only app.css was found, so nothing in styles/ is being read"
+    for path in others:
+        assert path.read_text(encoding="utf-8") in COMPONENT_RULES, f"{path.name} is not in the text the colour check reads"
 
 
 #: Every axis a badge expresses, as the states one badge slot chooses between.
@@ -340,5 +359,5 @@ def test_the_stylesheet_the_test_read_is_the_one_the_server_serves():
     through it rather than through a path spelled out here is what keeps the
     assertion pointed at the served file after someone moves it.
     """
-    assert (STATIC_DIR / "app.css").is_file()
+    assert TOKENS.is_file()
     assert Path(__file__).parents[2] / "src" / "arrt" / "http" / "static" == STATIC_DIR

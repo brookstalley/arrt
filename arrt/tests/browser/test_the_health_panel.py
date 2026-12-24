@@ -124,11 +124,11 @@ def test_the_summary_never_names_a_wall_no_player_shows_as_quiet(ui, settings, t
 
     expect(ui.view).to_contain_text("No Player shows a wall yet, so there is no report to read.", use_inner_text=True)
     expect(ui.view).not_to_contain_text(f"{study.name!r} has not reported", use_inner_text=True)
-    # Its own panel says the step, in the contract's word, and the top bar says it as a step to take
+    # Its own panel says the step, in the contract's word, and the masthead says it as a step to take
     # (the server's `setup_steps`), never as a wall gone quiet.
     panel = ui.page.locator(".wall-reading", has=ui.page.locator(f"h2:has-text('{study.name}')"))
     expect(panel.locator(".wall-state")).to_have_text(re.compile(r"No Player yet$"), use_inner_text=True)
-    # Anchored on what the top bar does say of this deployment (no backup has run).
+    # Anchored on what the masthead does say of this deployment (no backup has run).
     expect(ui.page.locator("#status")).to_contain_text("The Library has never been backed up", use_inner_text=True)
     expect(ui.page.locator("#status .status-setup")).to_have_text(
         re.compile(rf"{study.name} has no Player yet"), use_inner_text=True
@@ -185,7 +185,7 @@ def test_a_player_being_set_up_that_shows_two_walls_reads_as_one_step_everywhere
 ):
     """On the screens: one step naming both walls, each wall's panel waiting, and no problem anywhere.
 
-    Before, this household read three steps on the top bar ("System: 3 steps
+    Before, this household read three steps on the masthead ("System: 3 steps
     to finish") and each wall's panel read "▲ Not reporting" beside "Nothing
     needs attention". Every word here is the server's (`a_health_reading`
     builds through its functions); the page decides nothing.
@@ -206,7 +206,7 @@ def test_a_player_being_set_up_that_shows_two_walls_reads_as_one_step_everywhere
     ui.open("#health")
     ui.page.wait_for_selector("#view .setup-steps li")
 
-    # The top bar and the System link: setting up, one step, no problem.
+    # The masthead and the System link: setting up, one step, no problem.
     expect(ui.page.locator("#status")).to_have_attribute("data-state", "setup")
     expect(ui.page.locator("#status .status-words")).to_have_text(step["words"], use_inner_text=True)
     system = ui.page.locator("nav.sidebar a.section-link[data-view='health']")

@@ -32,7 +32,7 @@ PAGES = sorted(key for key, route in ROUTES.items() if route.page)
 #: is now a card laid out as a flex column (the page rules of that day), whose
 #: gap spaces every row in it, which the check below skips by design and
 #: `test_a_wall_cards_rows_are_a_step_apart` measures instead.
-PAGES_WITH_ROWS = {"discover"}
+PAGES_WITH_ROWS = {"ask"}
 
 MEASURE = """(probeValue) => {
   const probe = document.createElement('div');
@@ -144,11 +144,11 @@ def test_every_act_is_at_least_the_control_height(ui, key):
     assert not short, f"acts shorter than {height}px: {short}"
 
 
-@pytest.mark.parametrize("key", ["discover", "collection", "artist", "health"])
+@pytest.mark.parametrize("key", ["ask", "collection", "artist", "health"])
 def test_a_touch_screen_gets_44px_controls(browser, server_url, key):
     """`pointer: coarse` raises every control to 2.75rem, whatever the
     viewport, because a finger is what matters, not the window's width. Every
-    visible control is measured, the top bar's included, on a page of each
+    visible control is measured, the masthead's included, on a page of each
     kind: a form, a list with its filter rail, an index, and a report."""
     context = browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 1024, "height": 800})
     try:
@@ -171,7 +171,7 @@ def test_ask_has_one_filled_act_and_no_other_way_in(ui):
     The direct box, its Get and *Talk it through first* were the other ways in,
     and they are retired: a Get is a press on what the agent offers.
     """
-    _settled(ui, "discover")
+    _settled(ui, "ask")
     filled = ui.page.locator("#view .panel .action.primary")
     expect(filled).to_have_count(1)
     expect(filled).to_have_text("Ask", use_inner_text=True)
@@ -182,7 +182,7 @@ def test_ask_has_one_filled_act_and_no_other_way_in(ui):
 
 def test_ask_does_not_link_taste(ui):
     """Taste lives under Settings; Ask is for asking (owner, 2026-10-08)."""
-    _settled(ui, "discover")
+    _settled(ui, "ask")
     # Ask's own act is drawn, so the absences below are of a painted screen.
     expect(ui.page.locator("#view .panel .action.primary")).to_be_visible()
     expect(ui.page.locator("#view a[href='#taste']")).to_have_count(0)

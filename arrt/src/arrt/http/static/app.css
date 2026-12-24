@@ -1,11 +1,15 @@
-/* The curation surface's design tokens, and the components built from them.
+/* The curation surface's design tokens, and the components every screen shares.
+ *
+ * The other stylesheets are in `styles/`, loaded after this one in the order
+ * `index.html` lists them: the frame, the shared pieces, and one file for each
+ * screen at the front of the house. The tokens are only ever declared here.
  *
  * THREE CONSTRAINTS SHAPE EVERYTHING HERE, and they are recorded decisions
  * rather than taste:
  *
  * 1. WCAG 2.1 AA. Every text pair below clears 4.5:1 and every control boundary
- *    clears 3:1, in both schemes. That is asserted by a test that reads this
- *    file — `tests/unit/test_design_tokens.py` — so a token edited to look
+ *    clears 3:1, in both schemes. That is asserted by a test that reads every
+ *    stylesheet — `tests/unit/test_design_tokens.py` — so a token edited to look
  *    nicer fails the suite rather than quietly failing a reader.
  * 2. Chrome never competes with the artwork. This is an image-review tool whose
  *    whole job is judging colour, so surfaces are near-neutral with a slight
@@ -188,11 +192,25 @@
   --font-ui: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-label: "Newsreader", ui-serif, Georgia, "Times New Roman", serif;
 
+  /* A work on a wall in the room: the frame round it, and the card beside it,
+     which is paper by day and dimmed by lamplight as the rest is. */
+  --frame: #2a221b;
+  --card: #f8f5ef;
+  --card-text: #1e1b16;
+  --card-muted: #5c5548;
+
+  /* Under a picture shown large, hung clear of the wall and lit from above. */
+  --shadow-hung: 0 1px 2px rgb(0 0 0 / 35%), 0 18px 40px -12px rgb(0 0 0 / 45%);
+
   /* Layout. */
   --rail: 13rem;
-  /* The top bar's height: a search field of one control's height, the bar's
-     padding and its 1px rule. */
-  --masthead: calc(var(--control-h) + 2 * var(--space-3) + 1px);
+  /* The space down each side of a page at the front of the house, and never less
+     than a phone's own rounded corner takes. A room reaches past it to the edge. */
+  --gutter: max(clamp(1.25rem, 4vw, 4rem), env(safe-area-inset-left), env(safe-area-inset-right));
+  /* The masthead's height: one control and its padding. */
+  --masthead: calc(var(--control-h) + 2 * var(--space-3));
+  /* The bar of rooms at the foot of a phone, a finger's target tall. */
+  --front-bar: 3.25rem;
   --sidebar: 14rem;
 }
 
@@ -234,6 +252,11 @@
     --shadow-1: 0 1px 2px rgb(0 0 0 / 45%);
     --shadow-2: 0 2px 10px rgb(0 0 0 / 55%);
     --shadow-art: 0 1px 4px rgb(0 0 0 / 50%);
+    --frame: #0c0907;
+    --card: #1e1b16;
+    --card-text: #f4ece0;
+    --card-muted: #b3a695;
+    --shadow-hung: 0 1px 2px rgb(0 0 0 / 55%), 0 18px 40px -12px rgb(0 0 0 / 70%);
   }
 }
 
@@ -297,7 +320,7 @@ a {
   left: var(--space-4);
 }
 
-/* The way past Artworks' filters (`screens/collection.js` `skipFilters`): off
+/* The way past Works' filters (`screens/collection.js` `skipFilters`): off
    screen like the page's skip link, and in the rail's own flow once focused,
    where it is the first thing the keyboard meets. The works' container it sends
    the keyboard to draws no ring, as the view does. */
@@ -323,48 +346,6 @@ a {
   outline: none;
 }
 
-/* -- chrome ---------------------------------------------------------------- */
-
-/* The *arr layout: a bar across the top, a sidebar of sections down the left
-   (`information-architecture.md` § The *arr layout). The top bar carries the
-   brand, the search and the status indicator, and wraps rather than overflowing
-   on a narrow window, because the indicator is the one element that must never
-   be pushed off the page. */
-header.topbar {
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-0);
-  padding: var(--space-3) var(--space-5);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3) var(--space-4);
-}
-
-.topbar .brand {
-  margin: 0;
-  font: 500 var(--text-2xl) / 1.1 var(--font-label);
-  letter-spacing: -0.01em;
-  color: var(--text-strong);
-  /* The name never shrinks: the elements after it do (§ Spacing & Layout). A
-     brand allowed to shrink is drawn past its own box, under the search. */
-  flex: none;
-  /* Sits above the sidebar's own column, so the two read as one strip. */
-  min-width: calc(var(--sidebar) - var(--space-5) - var(--space-4));
-}
-
-/* The name keeps its own colour rather than a link's: it is the product's mark,
-   and an accent-coloured name would read as one more link in a row of them. The
-   underline on hover is what says it can be pressed, as on the status indicator. */
-.topbar .brand-link {
-  color: inherit;
-  text-decoration: none;
-}
-
-.topbar .brand-link:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 /* Available to a screen reader and to nobody else. Clipped rather than
    `display: none`, which removes it from the accessibility tree as well and
    would leave the search field with no label at all. */
@@ -379,405 +360,11 @@ header.topbar {
   white-space: nowrap;
 }
 
-.topbar .search {
-  position: relative;
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  flex: 0 1 32rem;
-  min-width: 0;
-}
-
-/* The magnifier, laid over the field's left edge. It is the form's submit
-   button, so it carries a hover and a focus ring like any other control. */
-.search-submit {
-  position: absolute;
-  left: var(--space-1);
-  top: 50%;
-  transform: translateY(-50%);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--control-h-compact);
-  height: var(--control-h-compact);
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.search-submit:hover {
-  color: var(--text-strong);
-}
-
-/* The dropdown under the search box: library matches, then the row that hands
-   the words to Ask. `aria-selected` marks the highlighted option, and is
-   what the styling follows, so the highlight a sighted reader sees is the one a
-   screen reader announces. */
-.search-suggestions {
-  position: absolute;
-  top: calc(100% + var(--space-1));
-  left: 0;
-  z-index: 30;
-  min-width: 100%;
-  width: max-content;
-  max-width: min(32rem, 90vw);
-  margin: 0;
-  padding: var(--space-1) 0;
-  list-style: none;
-  background: var(--surface-0);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-2);
-}
-
-.search-suggestions ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.search-suggestions-label {
-  padding: var(--space-2) var(--space-3) var(--space-1);
-  color: var(--text-muted);
-  font: 600 var(--text-xs) / 1.4 var(--font-ui);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-/* The two halves, Held then Not held, each headed above its groups. Drawn for
-   the eye only: each group's own name carries its half to a screen reader. The
-   rule between them is what sets the second half apart from the first. */
-.search-suggestions-half {
-  padding: var(--space-2) var(--space-3) 0;
-  color: var(--text);
-  font: 700 var(--text-sm) / 1.4 var(--font-ui);
-}
-
-.search-suggestions-half ~ .search-suggestions-half {
-  margin-top: var(--space-1);
-  border-top: 1px solid var(--border);
-}
-
-/* A half with nothing in it: one line, under its heading. */
-.search-suggestions-none {
-  padding: var(--space-1) var(--space-3) var(--space-2);
-  color: var(--text-muted);
-  font: var(--text-sm) / 1.4 var(--font-ui);
-}
-
-/* The library's note and the registry's look alike and are not alike: the first
-   says the library was not searched, which guards a paid search; the second only
-   that Wikidata was not, so tests and readers tell them apart by class. The
-   third, *Asking Wikidata…*, says only that more is coming. */
-.search-suggestions-note,
-.search-suggestions-registry-note,
-.search-suggestions-pending {
-  padding: var(--space-2) var(--space-3);
-  color: var(--text-muted);
-  font: var(--text-sm) / 1.4 var(--font-ui);
-}
-
 /* A state mark after a row's words, in the dropdown and on the results page: set
    apart from the title, and not a button, since the whole row is the choice. */
 .state-mark {
   margin-left: var(--space-2);
   cursor: inherit;
-}
-
-.search-suggestions [role="option"] {
-  padding: var(--space-2) var(--space-3);
-  color: var(--text);
-  font: var(--text-sm) / 1.4 var(--font-ui);
-  cursor: pointer;
-}
-
-/* A work's option leads with its picture, the library's own as well as
-   Wikidata's, beside its name rather than inside its state's badge. */
-.search-suggestions [role="option"]:has(> .work-pic) {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.search-suggestions .work-pic {
-  width: 2.5rem;
-  height: 2.5rem;
-}
-
-.search-suggestions [role="option"]:hover,
-.search-suggestions [role="option"][aria-selected="true"] {
-  background: var(--surface-1);
-  color: var(--text-strong);
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-
-.topbar .search input {
-  font: var(--text-sm) / 1.4 var(--font-ui);
-  padding: var(--space-2) var(--space-3) var(--space-2) calc(var(--control-h-compact) + var(--space-2));
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-  color: var(--text);
-  width: 100%;
-  min-width: 12rem;
-  height: var(--control-h);
-  box-sizing: border-box;
-}
-
-/* Glyph, words and colour — three carriers, of which colour is the last. The
-   `data-state` attribute is what this selects on rather than a class, so the
-   state is legible in the DOM to a reader who cannot see the hue. */
-.status-indicator {
-  appearance: none;
-  text-decoration: none;
-  margin-left: auto;
-  flex: 0 1 auto;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  border: none;
-  padding: var(--space-2) 0;
-  font: var(--text-sm) / 1.2 var(--font-ui);
-  cursor: pointer;
-  background: none;
-  color: var(--text);
-  text-align: left;
-}
-
-/* No box: a box around the status is a button, and this is a link to a page.
-   Its glyph and its words still carry the state with the colour. */
-/* Shown only at a phone's width (below). */
-.status-short {
-  display: none;
-}
-
-/* The steps still to take, said beside troubles: in the text colour and not the
-   fault's, because a step to take is no fault, and set off from the sentence
-   before it by a rule's width of space. */
-.status-indicator .status-setup {
-  color: var(--text);
-  padding-left: var(--space-2);
-  border-left: 1px solid var(--border-strong);
-}
-
-.status-indicator:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.status-indicator[data-state="well"] {
-  color: var(--good);
-}
-
-.status-indicator[data-state="unwell"] {
-  color: var(--warn);
-}
-
-/* Shown only where the sidebar is a drawer; see the phone rules below. */
-.menu-button {
-  display: none;
-  appearance: none;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-h);
-  box-sizing: border-box;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  padding: var(--space-1) var(--space-3);
-  font: var(--text-sm) / 1.2 var(--font-ui);
-  background: var(--surface-0);
-  color: var(--text);
-  cursor: pointer;
-}
-
-/* The sidebar's edge is drawn by the shell, not the sidebar. The sidebar is
-   sticky, so it is only as tall as the viewport, and a rule drawn on it stopped
-   partway down any page longer than the window. The shell is as tall as the
-   page, so a one-pixel line painted on it at the sidebar's width runs the
-   whole way. */
-.shell {
-  display: grid;
-  grid-template-columns: var(--sidebar) minmax(0, 1fr);
-  align-items: start;
-  min-height: calc(100vh - var(--masthead));
-  background-image: linear-gradient(var(--border), var(--border));
-  background-size: 1px 100%;
-  background-position: calc(var(--sidebar) - 1px) 0;
-  background-repeat: no-repeat;
-}
-
-/* No background of its own on a wide screen: it sits on the page's ground,
-   and a fill would cover the shell's rule beside it. The phone drawer gives it
-   one, since there it lies over the page. */
-nav.sidebar {
-  position: sticky;
-  top: 0;
-  padding: var(--space-5) 0;
-}
-
-nav.sidebar ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-nav.sidebar a {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: var(--control-h-compact);
-  box-sizing: border-box;
-  padding: var(--space-2) var(--space-5);
-  color: var(--text);
-  font: var(--text-md) / 1.4 var(--font-ui);
-  text-decoration: none;
-  border-left: 2px solid transparent;
-}
-
-nav.sidebar a:hover {
-  color: var(--text-strong);
-}
-
-nav.sidebar .glyph {
-  width: 1.25em;
-  text-align: center;
-}
-
-/* The current section reads as open by weight; its pages sit indented under it.
-   The pages of every other section are hidden, as Sonarr hides them. */
-nav.sidebar li.section[data-open] > a.section-link {
-  color: var(--text-strong);
-  font-weight: 600;
-}
-
-nav.sidebar ul.pages {
-  display: none;
-}
-
-nav.sidebar li.section[data-open] > ul.pages {
-  display: block;
-}
-
-nav.sidebar ul.pages a {
-  padding-left: calc(var(--space-5) + 1.25em + var(--space-3));
-  font-size: var(--text-sm);
-}
-
-/* The page you are on is marked three ways — weight, a rule down its left edge,
-   and aria-current — so the sidebar reads correctly in greyscale and to a screen
-   reader, not only to someone who can see the accent. */
-nav.sidebar a[aria-current="page"] {
-  color: var(--text-strong);
-  font-weight: 600;
-  border-left-color: var(--accent);
-}
-
-/* Sonarr's badge: a count on the System link when something is wrong. Its words
-   are the link's accessible name, set by `core/status.js`; the number is what a
-   sighted reader scans for. */
-.status-slot {
-  margin-left: auto;
-}
-
-/* What waits for a verdict, beside Activity and To review. Neutral rather than the
-   warning colour System's badge uses: works to judge are the curator's next job,
-   not a fault. One line, so the words never wrap under the section's name. */
-.count-slot {
-  margin-left: auto;
-}
-
-.awaiting-count {
-  display: inline-block;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  color: var(--text-strong);
-  font: 600 var(--text-xs) / 1.5 var(--font-ui);
-  white-space: nowrap;
-}
-
-.status-count {
-  display: inline-block;
-  min-width: 1.5em;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--warn);
-  border-radius: var(--radius-md);
-  background: var(--warn-quiet);
-  color: var(--warn);
-  font: 600 var(--text-xs) / 1.5 var(--font-ui);
-  text-align: center;
-}
-
-/* Below 40rem the sidebar is a drawer behind the menu button, as the *arr apps
-   do it. It overlays the page rather than pushing it, and `data-open` is set by
-   `core/sidebar.js`. */
-@media (max-width: 40rem) {
-  .menu-button {
-    display: inline-flex;
-  }
-
-  .topbar .brand {
-    min-width: 0;
-  }
-
-  .shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .shell {
-    background-image: none;
-  }
-
-  nav.sidebar {
-    display: none;
-    background: var(--surface-1);
-    position: fixed;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: min(var(--sidebar), 85vw);
-    z-index: 20;
-    overflow-y: auto;
-    box-shadow: var(--shadow-2);
-  }
-
-  nav.sidebar[data-open] {
-    display: block;
-    /* Its links start under the top bar, which sits above it while it is open
-       (below), so Menu, the control that opened it, stays there to close it. */
-    padding-top: var(--masthead);
-  }
-
-  body:has(nav.sidebar[data-open]) header.topbar {
-    position: relative;
-    z-index: 21;
-  }
-
-  .drawer-backdrop[data-open] {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 19;
-    background: var(--scrim);
-  }
-}
-
-/* Only ever shown by the phone rules above, behind an open drawer. */
-.drawer-backdrop {
-  display: none;
-}
-
-/* No auto margins: in the shell's grid they would stop `main` stretching, and it
-   would shrink to whatever the view holds at the moment — a skeleton, then a
-   wider grid — so the page's width would jump as it loads. */
-main {
-  padding: var(--space-5);
-  max-width: 96rem;
-  min-width: 0;
 }
 
 /* The first thing under a page's name sits one gap below it, whatever it is:
@@ -803,7 +390,7 @@ main {
   max-width: 70ch;
 }
 
-/* A screen's own heading is its `h1`; the product's name in the top bar is not
+/* A screen's own heading is its `h1`; the product's name in the masthead is not
    a heading at all. One size on every page, Walls included. */
 h1 {
   font: 500 var(--text-3xl) / 1.1 var(--font-label);
@@ -858,7 +445,7 @@ h1 {
   padding: 0;
   cursor: pointer;
   /* A picture that is a link draws "No picture" in its place as plain words,
-     as one that is not a link does: one placeholder, one treatment (Artworks once
+     as one that is not a link does: one placeholder, one treatment (Works once
      underlined it and an artist's page did not). */
   text-decoration: none;
   /* The image is taken out of flow rather than sized at 100%. A replaced child
@@ -957,14 +544,14 @@ h1 {
 }
 
 /* -- a tile: the work on its mat, and its label beneath -------------------
-   A work's tile (Artworks, an artist's works, a topic's), an artist's poster
+   A work's tile (Works, an artist's works, a topic's), an artist's poster
    and an Ask reply's card are the thing itself, so they are not boxed: no border, no paper, no shadow
    around the tile. The picture sits on a `--surface-2` mat with room round it,
    and the label sits on the page's ground underneath, as a wall label sits
    under a hung work. A theme's card and a work under review keep their card,
    because each is a block of facts and acts about a thing, not the thing.
    Matched by the data attribute each tile already carries, so no screen's
-   markup had to change to opt in. The Artworks skeleton's placeholder carries
+   markup had to change to opt in. The Works skeleton's placeholder carries
    `.tile-skeleton` instead, so it occupies the tile's final geometry rather
    than a card's. */
 .card:is([data-artwork], [data-artist], [data-ask-card], .tile-skeleton) {
@@ -997,7 +584,7 @@ h1 {
    any row's height depending on another's (§ Component Patterns, Tiles). Only
    a tile whose badges wrap to a second row is taller. Sizing rows to the tallest tile instead made the page's length
    change as later pages arrived, and the scroll restored on the way back to
-   Artworks landed short. */
+   Works landed short. */
 .card:is([data-artwork], [data-artist], .tile-skeleton) .card-body {
   --tile-line: 1.45;
   padding: var(--space-3) 0 0;
@@ -1067,98 +654,7 @@ h1 {
   gap: var(--space-3) var(--space-5);
 }
 
-/* -- collection: the rails, the density control and the contact sheet -------
-   Written here, with the grid, rather than at the end of the file: this is what
-   the grid is embedded in, and the two are read together.
-
-   Every colour is a token. `tests/unit/test_design_tokens.py` reads the real
-   values out of this file and computes the ratios, so a literal here is a colour
-   nobody can check. */
-
-.collection {
-  display: grid;
-  grid-template-columns: var(--rail) minmax(0, 1fr);
-  gap: var(--space-6);
-  align-items: start;
-}
-
-/* Vertical and sticky, so a rail of six facets is still reachable from the
-   bottom of four thousand pictures. */
-.rails {
-  position: sticky;
-  top: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  max-height: calc(100vh - var(--space-8));
-  overflow-y: auto;
-}
-
-.rail h2 {
-  margin: 0 0 var(--space-2);
-  font: 600 var(--text-xs) / 1.2 var(--font-ui);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-.rail-options {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.rail-note {
-  margin: var(--space-2) 0 0;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.facet-option {
-  appearance: none;
-  font: var(--text-sm) / 1.3 var(--font-ui);
-  color: var(--text);
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  padding: var(--space-1) var(--space-2);
-  text-align: left;
-  cursor: pointer;
-}
-
-.facet-option {
-  width: 100%;
-  min-height: var(--control-h-compact);
-  /* The counts line up down the rail as a column of figures would. */
-  font-variant-numeric: tabular-nums;
-}
-
-.facet-option:hover:enabled {
-  background: var(--surface-2);
-  color: var(--text-strong);
-}
-
-/* What is chosen is marked three ways — a boundary, a weight and
-   `aria-pressed` — so the rail reads in greyscale and to a screen reader, not
-   only to someone who can see the ground change. */
-.facet-option[aria-pressed="true"] {
-  border-color: var(--border-strong);
-  background: var(--surface-2);
-  color: var(--text-strong);
-  font-weight: 600;
-}
-
-/* Disabled and still perceivable. The rule is disabled-not-hidden precisely so
-   the vocabulary does not appear to shrink as filters are applied, which would
-   read as the collection having lost values rather than as an empty
-   intersection. */
-.facet-option:disabled {
-  color: var(--text-muted);
-  cursor: not-allowed;
-}
+/* -- lists of works: the way back, the toolbar and the selection ------------- */
 
 /* A detail page's way back (`backLink`, `core/router.js`): a breadcrumb link
    above the page's name, never a button (`design-direction.md` § How a page
@@ -1266,11 +762,6 @@ p.breadcrumb {
   left: 0;
 }
 
-/* The rails put away: the works take the whole width. */
-.collection.rails-hidden {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 /* The Table view. */
 .work-table {
   width: 100%;
@@ -1361,7 +852,7 @@ p.breadcrumb {
   max-width: 100%;
 }
 
-/* Below Artworks' grid: how many are on screen, and *Show more*, the way to the
+/* Below Works' grid: how many are on screen, and *Show more*, the way to the
    next page for a keyboard and a screen reader (the next page also arrives as
    this row nears the window). Placeholders for the page on its way sit above
    it, a step below the grid. */
@@ -1375,10 +866,6 @@ p.breadcrumb {
 
 .show-more-row .muted {
   margin: 0;
-}
-
-.collection-main > .grid-skeleton {
-  margin-top: var(--space-4);
 }
 
 /* Get's own control, among the selection's acts in the toolbar: none of the
@@ -1432,111 +919,6 @@ p.breadcrumb {
   min-width: 9rem;
 }
 
-/* The tick sits over the picture rather than beside it, so a tile stays the
-   shape of its own box at both densities.
-
-   Scoped to `.collection`, and that is not tidiness: `screens/review.js` builds
-   its candidate cards out of the same `.card` class, and giving every card on
-   that screen a new containing block would change where any absolutely
-   positioned descendant of one resolves against. This rule is the collection
-   grid's; it is not Review's. */
-.collection .card,
-.tile {
-  position: relative;
-}
-
-.tile-select {
-  position: absolute;
-  top: var(--space-2);
-  left: var(--space-2);
-  z-index: 1;
-  width: 1.1rem;
-  height: 1.1rem;
-  cursor: pointer;
-}
-
-/* The contact sheet (Posters): uniform square pictures, each with its title
-   and artist beneath on the page's ground, as an artist's poster has its name
-   (`design-direction.md` § Tiles). An overlay shown on hover
-   and focus would never show on a phone, which has no hover. */
-
-/* Library › Artists' posters: narrower than a work's card, since a card here
-   is a name and a picture rather than a work to judge — two to a row on a
-   phone, as Lidarr's poster index is, rather than one card per screen. */
-.grid.artist-posters {
-  grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr));
-  gap: var(--space-3);
-}
-
-.grid.contact-sheet,
-.grid-skeleton.contact-sheet {
-  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
-  gap: var(--space-3);
-}
-
-/* Not boxed: the picture sits on its `--surface-2` mat, and the label on the
-   page's ground under it. */
-.tile {
-  display: flex;
-  flex-direction: column;
-}
-
-.tile .card-image {
-  /* Square and uniform, with the work letterboxed inside it: cropping an artwork
-     to fill a tile is the one thing an art tool must not do. */
-  aspect-ratio: 1 / 1;
-  border-radius: var(--radius-sm);
-}
-
-/* The archived mark sits over the picture, not in the label: a badge is not
-   metadata about the work, it is a mark on an exception — a work out of
-   circulation that looks identical to one on the wall is exactly the silence
-   the badge was written to end. */
-.tile-status {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  z-index: 1;
-}
-
-/* One line of title and one of artist, clamped, and the label reserves both
-   lines whatever its words, so every row of Posters is one height
-   (`design-direction.md` § Tiles: uniform rows, a label at least its longest
-   shape). */
-.tile-caption {
-  --tile-caption-line: 1.4;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-top: var(--space-2);
-  min-height: calc(var(--space-2) + 2 * var(--tile-caption-line) * var(--text-sm) + 2px);
-  box-sizing: border-box;
-  font-size: var(--text-sm);
-  line-height: var(--tile-caption-line);
-}
-
-.tile-title,
-.tile-artist {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tile-title {
-  font-family: var(--font-label);
-  color: var(--text-strong);
-  text-decoration: none;
-}
-
-.tile-title:hover {
-  text-decoration: underline;
-}
-
-.tile-artist {
-  color: var(--text-muted);
-}
-
 /* The loading state's job is to not move: the placeholders are the real tiles
    with nothing in them. The pulse is the only ambient animation in the product,
    and the `prefers-reduced-motion` rule at the end of this file collapses it
@@ -1587,54 +969,6 @@ p.breadcrumb {
 
 .empty > .row {
   margin-top: var(--space-4);
-}
-
-/* The IA's three shapes. The rail becomes a horizontal scroller rather than
-   disappearing: a filter you cannot reach on a narrow window is a collection
-   that got smaller. */
-@media (max-width: 60rem) {
-  .collection {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-4);
-  }
-
-  .rails {
-    position: static;
-    flex-direction: row;
-    gap: var(--space-4);
-    max-height: none;
-    overflow-x: auto;
-    padding-bottom: var(--space-2);
-    /* The pills run on past the edge, and the edge says so by fading; the end
-       padding lets the last one scroll clear of the fade. A mask reads only
-       alpha, so any opaque token draws it. */
-    padding-inline-end: var(--space-6);
-    mask-image: linear-gradient(to right, var(--text) calc(100% - var(--space-6)), transparent);
-  }
-
-  .rail-options {
-    flex-direction: row;
-    gap: var(--space-1);
-  }
-
-  .facet-option {
-    width: auto;
-    white-space: nowrap;
-    border-color: var(--border);
-    border-radius: var(--radius-md);
-  }
-}
-
-/* Two columns of pictures on the narrowest shape. Scoped for the same reason as
-   the rule above: `.grid` is Review's grid too, and this rule is not the place
-   a decision about the review grid's breakpoints gets made. */
-@media (max-width: 40rem) {
-  .collection .grid,
-  .collection .grid-skeleton,
-  .collection .grid.contact-sheet,
-  .collection .grid-skeleton.contact-sheet {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 /* The lists of what Wikidata holds (*Their work*, *Representative works*,
@@ -1799,7 +1133,6 @@ p.breadcrumb {
   outline-offset: -2px;
 }
 
-
 /* The theme new works join. Solid accent, because it is a standing role rather
    than a state a curator is warned about; the star and the word carry it first. */
 .badge-default {
@@ -1947,7 +1280,7 @@ p.breadcrumb {
    the right, with its scans opening beneath both as a table. Judging is reading:
    a column of tiles a quarter of the page wide wrapped every fact on a card a
    few characters at a time, and a card with its scans open ran to thousands of
-   pixels. Its own classes rather than `.grid`'s, which Artworks shares. */
+   pixels. Its own classes rather than `.grid`'s, which Works shares. */
 
 .review-grid {
   list-style: none;
@@ -2131,7 +1464,7 @@ details.fold {
 }
 
 details.fold > summary {
-  font-size: var(--text-base);
+  font-size: var(--text-md);
 }
 
 details.fold[open] > summary {
@@ -2161,7 +1494,7 @@ details.fold[open] > summary {
   overflow-wrap: anywhere;
 }
 
-/* Library › Topics: each kind in columns, by name, each count beside its name.
+/* Discover › Topics: each kind in columns, by name, each count beside its name.
    The column width decides how many fit, so a phone gets one. A topic never
    breaks across two columns. */
 .topic-columns {
@@ -2284,96 +1617,7 @@ th {
   color: var(--text-strong);
 }
 
-/* -- the walls -------------------------------------------------------------
-
-   The one screen whose primary content is the art itself rather than a report
-   about it. */
-
-/* The walls, one card each (`design-direction.md` § Component Patterns, Cards:
-   a block of facts and acts about one thing). Side by side where the page is
-   wide enough for two, so a second room sits beside the first rather than a
-   screen below it. */
-.walls {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr));
-  gap: var(--space-6);
-  align-items: start;
-}
-
-section.wall {
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-1);
-  padding: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
-section.wall > * {
-  margin: 0;
-}
-
-/* The wall's name and its screen's state in one word, on one line. */
-.wall-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-}
-
-.wall-head .wall-title {
-  margin: 0;
-}
-
-.wall-badge-showing_art {
-  color: var(--good);
-  border-color: var(--good);
-  background: var(--good-quiet);
-}
-
-.wall-badge-no_screen,
-.wall-badge-silent {
-  color: var(--warn);
-  border-color: var(--warn);
-  background: var(--warn-quiet);
-}
-
-/* A dark screen's work, dimmed: it is not on the wall now, and it should not
-   read as if it were. The words above it say so; the dimming only agrees. */
-.wall-dim .wall-now-picture img {
-  opacity: 0.45;
-  filter: grayscale(0.5);
-}
-
-.wall-now-state {
-  margin: 0 0 var(--space-2);
-  color: var(--text-strong);
-}
-
-/* Hanging is a fact whose value is the control: set in the facts' type, with
-   the select's own border, so it reads as the value and as something to press. */
-.fact-picker {
-  font: inherit;
-  font-weight: 600;
-  color: var(--text-strong);
-  min-height: var(--control-h-compact);
-  max-width: 100%;
-}
-
-/* The card's foot: where its account continues. A rule above it, as a section's
-   end, and the links and the panel's opener in one row. */
-.wall-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-  border-top: 1px solid var(--border);
-  padding-top: var(--space-3);
-  font-size: var(--text-sm);
-}
+/* -- a panel over the page, and its choices ---------------------------------- */
 
 .page-facts {
   margin: 0 0 var(--space-4);
@@ -2413,63 +1657,6 @@ section.wall > * {
 
 .remove-choice-sub {
   font-size: var(--text-sm);
-}
-
-/* The Scene, above the walls: a work per wall, shown together. Set apart by
-   space, as a wall's section is, since it is the one block on the page about
-   more than one room. */
-section.scene {
-  margin-bottom: var(--space-8);
-}
-
-/* One wall's pick in the scene being assembled. Named in bold text rather than
-   by a heading, so a reader moving by heading meets each wall once, at its own
-   card. */
-.scene-wall {
-  margin-bottom: var(--space-4);
-}
-
-.scene-wall-name {
-  margin: 0 0 var(--space-1);
-  font-weight: 600;
-  color: var(--text-strong);
-}
-
-.scene-found {
-  list-style: none;
-  padding: 0;
-  margin: var(--space-2) 0 0;
-}
-
-.scene-walls {
-  margin: 0 0 var(--space-3);
-}
-
-/* Which client shows the wall, under its title: a fact about where the picture
-   goes, set with the title it qualifies rather than among the controls. */
-.wall-client {
-  margin: 0 0 var(--space-3);
-}
-
-/* The note about taking down, once under several cards: one step clear of
-   them and no wider than a card, so it reads as a caption to the cards rather
-   than a banner touching the last one. */
-.walls-note {
-  margin-top: var(--space-4);
-  max-width: 48rem;
-}
-
-/* Why *Show it there* cannot work yet, under the row it disables, and the line
-   above *Close* naming what it would leave unset: each one small, muted line. */
-.wall-not-yet,
-.wall-unsaved {
-  margin: 0;
-  font-size: var(--text-sm);
-}
-
-.wall-unsaved {
-  margin-bottom: var(--space-3);
-  text-align: right;
 }
 
 /* -- players ---------------------------------------------------------------- */
@@ -2833,34 +2020,6 @@ dl.facts dd {
   border-radius: var(--radius-md);
 }
 
-/* -- the look: what the image sources hold of a work not held ---------------
-   One row per source, its name then its state's glyph and word; then the finds
-   as cards, in the work grid's geometry. */
-.look-sources {
-  list-style: none;
-  padding: 0;
-  margin: 0 0 var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.look-source {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-
-.look-provider {
-  min-width: 6rem;
-  color: var(--text-strong);
-}
-
-.look-pictures {
-  margin-bottom: var(--space-4);
-}
-
 /* The badges belong under the picture they describe, not under the panel. */
 .panel .card-footer {
   justify-content: center;
@@ -2930,115 +2089,7 @@ dialog.panel-dialog {
   width: calc(100vw - 2 * var(--space-4));
 }
 
-/* -- the work screen ------------------------------------------------------- */
-
-/* The mark on the rare facet a source actually published.
-
-   Quieter than the value it qualifies, and after it, because an annotation that
-   outranks its subject makes the reader search for the mark instead of reading
-   the fact. It was a bordered word before it was a tick, and the word is still
-   there for a screen reader — see `.visually-hidden` above — so neither the
-   shape nor the colour is carrying this alone. The footnote under the block is
-   what says what an unticked value means, which is "inferred", which is nearly
-   all of them. */
-.sourced .tick {
-  margin-left: var(--space-2);
-  color: var(--text-muted);
-}
-
-/* The mat, showing its colour and nothing else. The hex is printed beside the
-   swatch rather than behind a tooltip: a square of colour with no name is not
-   something a curator can quote, compare or ask about. */
-.mat {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0;
-  font-size: var(--text-sm);
-}
-
-.mat-swatch {
-  width: var(--space-6);
-  height: var(--space-6);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-}
-
-/* The mat, a fact that is its own control (`screens/work.js`): its value in
-   the line of facts opens the choices under the toolbar, each a named swatch,
-   its colour the catalogue's (`--swatch`, set on the element). The one being
-   shown on the picture is marked by its border as well as its pressed state, and
-   the current one is disabled and says "(current)", so neither rests on colour. */
-.fact-control {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: var(--control-h-compact);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-strong);
-  font: inherit;
-  cursor: pointer;
-}
-
-/* "Mat" stays on the line with its value, and the value sits on the line's
-   middle rather than standing on its baseline. */
-.fact-with-control {
-  white-space: nowrap;
-}
-
-.work-facts .fact-control {
-  vertical-align: middle;
-}
-
-.fact-control > span:first-child {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.fact-control:disabled {
-  color: var(--text-muted);
-  cursor: default;
-}
-
-.mat-control {
-  margin: 0 0 var(--space-4);
-}
-
-.fact-control .mat-swatch {
-  width: var(--space-4);
-  height: var(--space-4);
-  background: var(--swatch);
-}
-
-.mat-control .mat-swatch {
-  width: var(--space-5);
-  height: var(--space-5);
-  background: var(--swatch);
-}
-
-.mat-status:empty {
-  display: none;
-}
-
-.mat-option {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.mat-option[aria-pressed="true"] {
-  border-color: var(--text-strong);
-  box-shadow: inset 0 0 0 1px var(--text-strong);
-}
-
-.mat-confirm .mat-previewing {
-  margin: 0;
-}
-
+/* Nothing moves for somebody who has asked for that. */
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
@@ -3121,255 +2172,8 @@ section.offered + section.offered {
   margin-top: var(--space-6);
 }
 
-/* -- the Work page ------------------------------------------------------------
-
-   The picture is the largest thing on the page: the work, drawn from its master,
-   across its column beside the label (above it below 60rem), up to most of
-   the screen's height, kept at its own aspect. The state strip sits under the
-   title, and the secondary acts after the facts. A description keeps the
-   blank lines between its paragraphs. */
-
-.work-hero .work-picture {
-  display: block;
-  width: 100%;
-  max-height: 75vh;
-  object-fit: contain;
-  border: none;
-  border-radius: 0;
-  margin: 0;
-  filter: drop-shadow(var(--shadow-art));
-}
-
-/* The work inside its mat, laid out by `core/mat.js` to the contract's rule:
-   the mat's colour is the work's own, set on the element as `--mat`, because it
-   is the catalogue's data and not a colour of the interface. The shadow falls
-   from the mat, which is the object on the wall; a work shown without one keeps
-   it on the picture. Until the layout has run (the picture not yet loaded, or
-   failing to), the picture is drawn as it was before there was a mat, so a
-   picture never sits in a box of no height. */
-.matted {
-  position: relative;
-  width: 100%;
-}
-
-.matted .mat-surround {
-  position: absolute;
-  top: 0;
-  background: var(--mat);
-  filter: drop-shadow(var(--shadow-art));
-}
-
-.matted.unmatted .mat-surround {
-  display: none;
-}
-
-.work-hero .matted[data-layout] .work-picture {
-  position: absolute;
-  max-height: none;
-  object-fit: fill;
-}
-
-.work-hero .matted:not(.unmatted) .work-picture {
-  filter: none;
-}
-
-/* Wall label: the picture and its label side by side, as on a gallery wall,
-   then the record below. Neither is boxed: a bordered panel round every part
-   of the page is what made it read as a form. Each part of the record is set
-   off by a rule above it instead. One column below 60rem, the breakpoint at
-   which the work detail stacks (§ Spacing & Layout). */
-.work-head {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: var(--space-6);
-  align-items: start;
-  margin-bottom: var(--space-8);
-}
-
-/* The head's two halves are not sections, so they carry no rule. */
-.work-head > .panel {
-  border-top: none;
-  padding: 0;
-  margin: 0;
-}
-
-/* The picture stays in view while a long label is read beside it. */
-.work-head > .work-hero {
-  position: sticky;
-  top: var(--space-4);
-}
-
-/* The description is a paragraph, not a value, so it takes the label's whole
-   width under its term rather than the narrow value column beside it. */
-.work-label dl.facts dd:has(> .described) {
-  grid-column: 1 / -1;
-}
-
-/* The description is the label's own voice, so it is set in the label serif,
-   larger, at a measure a paragraph reads well at. */
-.work-label dl.facts dd .described {
-  /* A block, because the cap does nothing to an inline span. The label's own
-     column is narrower than this on most screens; the cap is for the band
-     just under 60rem where the label spans the main column. */
-  display: block;
-  font: 400 var(--text-lg) / 1.6 var(--font-label);
-  color: var(--text-strong);
-  max-width: 68ch;
-}
-
-.work-record {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
-  gap: 0 var(--space-6);
-  align-items: start;
-}
-
-.work-record > .panel {
-  margin: 0;
-  padding-bottom: var(--space-6);
-}
-
-/* A table of sources or renditions needs the page's width: at half of it the
-   paths and URLs wrap a word to a line. */
-.work-record > .panel:has(table) {
-  grid-column: 1 / -1;
-}
-
-@media (max-width: 60rem) {
-  .work-head {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .work-head > .work-hero {
-    position: static;
-  }
-}
-
-.state-strip {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin: 0 0 var(--space-5);
-}
-
-.state-strip .kept-off {
-  margin: 0;
-}
-
-.state-strip .strip-said {
-  margin: 0;
-}
-
 .described {
   white-space: pre-line;
-}
-
-/* -- Walls: the card that leads with the work on the wall --------------------
-
-   The work a wall's heartbeat names, large: the one thing on this card a
-   person in the room is looking at. Its own aspect, never cropped, inside a
-   height bound so a portrait work does not push the controls off a laptop
-   screen. */
-
-.wall-now {
-  margin: 0 0 var(--space-4);
-}
-
-.wall-now-when {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-
-.wall-now-picture {
-  background: var(--surface-2);
-  border-radius: var(--radius-sm);
-  display: flex;
-  justify-content: center;
-  max-width: 48rem;
-}
-
-.wall-now-picture img {
-  display: block;
-  max-width: 100%;
-  max-height: 32rem;
-  height: auto;
-  object-fit: contain;
-}
-
-.wall-now-label {
-  margin-top: var(--space-3);
-}
-
-.wall-now-title {
-  margin: 0;
-  font-size: var(--text-xl);
-}
-
-.wall-now-artist,
-.wall-now-facts {
-  margin: var(--space-1) 0 0;
-}
-
-/* The work a wall showed last, under the state that says why it is not on
-   now: drawn as the work on the wall is, a little below the state's words. */
-.wall-last {
-  margin: var(--space-3) 0 0;
-}
-
-/* The next three: small, in a row that wraps, each with its time. Smaller than
-   the lead on purpose: the lead is what the room is looking at. */
-.wall-next {
-  margin: 0 0 var(--space-4);
-}
-
-.wall-next-title {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  font-weight: normal;
-}
-
-.wall-next-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.wall-next-list li {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  max-width: 10rem;
-}
-
-.wall-next-list img {
-  display: block;
-  width: 10rem;
-  height: 7.5rem;
-  object-fit: contain;
-  background: var(--surface-2);
-  border-radius: var(--radius-sm);
-}
-
-.wall-next-work {
-  display: flex;
-  flex-direction: column;
-  font-size: var(--text-sm);
-}
-
-/* History goes to another page, so it is a link beside the acts, not one of
-   them. */
-.wall-history {
-  align-self: center;
-  font-size: var(--text-sm);
-}
-
-.wall-said:empty {
-  display: none;
 }
 
 /* -- History: the event log --------------------------------------------------- */
@@ -3458,65 +2262,6 @@ section.offered + section.offered {
 .badge-tier.tier-spends > .tier-value {
   color: var(--text-strong);
   font-weight: 600;
-}
-
-/* Inset as the nav's links are (their padding and their 2px marker), so the
-   budget's words start on the line the section glyphs start on. */
-.sidebar .budget {
-  padding: var(--space-3) var(--space-4) var(--space-3) calc(var(--space-5) + 2px);
-  border-top: 1px solid var(--border);
-  font-size: var(--text-sm);
-}
-
-.sidebar .budget p {
-  margin: 0;
-}
-
-/* The line is the way to where spending is checked (History of the Gets), so it
-   is a link: set in the sidebar's ink, underlined so it reads as one, and
-   stripped of the padding `nav.sidebar a` gives a page's link, since the budget
-   block already insets it. */
-.sidebar .budget a.budget-line {
-  display: inline;
-  min-height: 0;
-  padding: 0;
-  border-left: 0;
-  color: var(--text);
-  text-decoration: underline;
-  text-decoration-color: var(--border-strong);
-  text-underline-offset: 0.2em;
-}
-
-.sidebar .budget a.budget-line:hover {
-  color: var(--text-strong);
-}
-
-/* On a touch screen the line is a finger's target, 44px tall as every control
-   is (`accessibility-spec.md` § Touch targets), by its height alone: no box,
-   no fill, still the underlined words, so the sidebar does not gain a button.
-   The block gives back the padding the taller line takes up, so its words sit
-   where they sat and the sidebar grows by as little as it can. */
-@media (pointer: coarse) {
-  .sidebar .budget {
-    padding-block: var(--space-1);
-  }
-
-  .sidebar .budget a.budget-line {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--control-h);
-  }
-
-  .sidebar .budget .budget-note {
-    margin-top: 0;
-    padding-bottom: var(--space-2);
-  }
-}
-
-.sidebar .budget .budget-note {
-  margin-top: var(--space-1);
-  font-size: var(--text-xs);
-  color: var(--text-muted);
 }
 
 /* -- tiles show the art ------------------------------------------------------
@@ -3631,68 +2376,6 @@ input[type="checkbox"] {
 }
 
 @media (max-width: 40rem) {
-  /* The top bar on one row: the search field takes what the menu, the name
-     and the indicator leave, the Search button is Enter's (still there for a
-     screen reader), and an indicator naming a long trouble shows its start,
-     its glyph first, with the whole sentence a tap away on Status. */
-  header.topbar {
-    flex-wrap: nowrap;
-    padding: var(--space-2) var(--space-3);
-    gap: var(--space-2);
-  }
-
-  .topbar .search {
-    flex: 1 1 auto;
-  }
-
-  .topbar .search input {
-    min-width: 0;
-    width: 100%;
-    /* The magnifier is hidden below, so the field's text starts at its edge. */
-    padding-left: var(--space-3);
-  }
-
-  .topbar .brand {
-    font-size: var(--text-xl);
-  }
-
-  .topbar .search button[type="submit"] {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  /* The indicator keeps its whole word: the search field gives up room first.
-     A trouble's whole sentence is too long for the bar, so the bar shows its
-     state in a word and the sentence stays for a screen reader and on Status. */
-  .status-indicator {
-    flex: 0 0 auto;
-    margin-left: 0;
-  }
-
-  .status-indicator .status-words,
-  .status-indicator .status-setup {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    border: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .status-indicator .status-short {
-    display: inline;
-    white-space: nowrap;
-  }
-
   /* Activity's tables as stacked cards: a phone reads a run one row at a time,
      each value under the heading that says what it is, and the row's own link
      covers the card so the whole card opens it (`table(..., { stacked })` in
@@ -3892,43 +2575,6 @@ input[type="checkbox"] {
   }
 }
 
-/* -- Themes: the index's cards ---------------------------------------------
-   One card per theme, small enough that ten fit on a desktop screen: a strip of
-   four square slots for its first pictures, then its name, count and badges.
-   The strip keeps four slots whatever it holds, so every card in a row is one
-   height, and each picture is letterboxed in its slot rather than cropped. */
-.grid.theme-cards {
-  grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr));
-  gap: var(--space-4);
-  margin-top: var(--space-4);
-}
-
-.theme-card-pictures {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1px;
-  aspect-ratio: 4 / 1;
-  background: var(--border);
-}
-
-.theme-card-slot {
-  position: relative;
-  background: var(--surface-2);
-  overflow: hidden;
-}
-
-.theme-card-slot img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.theme-card .card-body {
-  padding: var(--space-2) var(--space-3) var(--space-3);
-}
-
 .card-badges {
   display: flex;
   flex-wrap: wrap;
@@ -4016,7 +2662,7 @@ table.select-column:not(:has(input[type="checkbox"]:not([hidden]))) :is(th, td):
 .ask-steps { list-style: none; margin: 0 0 var(--space-2); padding: 0; font-size: var(--text-sm); color: var(--text-muted); }
 .ask-step .glyph { margin-right: var(--space-1); }
 .ask-answer p, .ask-answer ul { margin: 0 0 var(--space-2); }
-/* A reply's cards are posters, as Library › Artists draws an artist: the
+/* A reply's cards are posters, as Collection › Artists draws an artist: the
    picture leads, the name and one line under it. 11rem rather than the Artists
    index's 9rem, because a card here also carries its acts, and two reactions
    side by side fit at 11rem where they would wrap at 9. */
@@ -4031,127 +2677,13 @@ table.select-column:not(:has(input[type="checkbox"]:not([hidden]))) :is(th, td):
 .ask-card .get-control { flex-direction: column; align-items: stretch; gap: var(--space-1); margin-top: var(--space-1); }
 .ask-ending { font-size: var(--text-sm); color: var(--text-muted); margin: 0; }
 
-/* -- one theme's members --------------------------------------------------
-   Each row leads with its drag handle, then the work on its mat, small enough
-   that a theme of sixty is still a list, large enough to tell one work from the
-   next. */
-.member-picture {
-  width: 4rem;
-  height: 4rem;
-  aspect-ratio: auto;
-}
-
-.member-picture img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-/* The placeholder's words fit the small square whole: its padding is the
-   square's, and a stacked table's `overflow-wrap: anywhere` broke "picture"
-   mid-word on a phone. */
-.member-picture .card-image-absent {
-  font-size: var(--text-xs);
-  padding: var(--space-1);
-  overflow-wrap: normal;
-}
-
-/* On a phone a member is one compact card, not a column of labelled cells: the
-   handle and its tick, the picture, and beside it the title, artist and size,
-   which say what they are without a heading over each. A theme of sixty stays a
-   list a thumb can drag through. */
-@media (max-width: 40rem) {
-  .theme-members-table.stacked tr {
-    display: grid;
-    grid-template-columns: auto 4rem minmax(0, 1fr);
-    column-gap: var(--space-3);
-    align-items: start;
-  }
-
-  .theme-members-table.stacked td.member-handle {
-    grid-column: 1;
-    grid-row: 1 / span 3;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-  }
-
-  .theme-members-table.stacked td[data-label="Picture"] {
-    grid-column: 2;
-    grid-row: 1 / span 3;
-  }
-
-  .theme-members-table.stacked td:is([data-label="Title"], [data-label="Artist"], [data-label="Size"]) {
-    grid-column: 3;
-    padding: 0;
-  }
-
-  table.theme-members-table.stacked td[data-label]::before {
-    content: none;
-  }
-
-  .member-handle .select-box {
-    margin-left: 0;
-  }
-}
-
 /* While selecting on a phone the page's own acts step out of the sticky toolbar,
-   as Artworks' View and Sort do: the acts on what is selected are the ones in
+   as Works' View and Sort do: the acts on what is selected are the ones in
    reach, and *Stop selecting* brings the others back. */
 @media (max-width: 40rem) {
   .page-toolbar.selecting .page-act {
     display: none;
   }
-}
-
-/* The handle: a target a finger can hold (44 px, WCAG 2.5.5's size), and
-   `touch-action: none`, so dragging it on a phone moves the work rather than
-   scrolling the page. The tick beside it while *Select* is on. */
-.member-handle {
-  white-space: nowrap;
-}
-
-.drag-handle {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  padding: 0;
-  font-size: var(--text-lg);
-  line-height: 1;
-  color: var(--text-muted);
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  cursor: grab;
-  touch-action: none;
-}
-
-.drag-handle:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-
-.member-handle .select-box {
-  margin-left: var(--space-2);
-}
-
-/* While a work is dragged, its row is quieter and the row it would land on
-   carries a rule on the side it lands at: a mark of position, with no
-   colour carrying it alone (the rule is the shape). */
-.theme-members-table tr.dragging {
-  opacity: 0.5;
-}
-
-.theme-members-table tr.drop-target td {
-  box-shadow: inset 0 3px 0 var(--accent);
-}
-
-.theme-members-table tr.drop-target.drop-below td {
-  box-shadow: inset 0 -3px 0 var(--accent);
-}
-
-.theme-description {
-  margin: var(--space-4) 0 0;
-  max-width: 65ch;
 }
 
 /* *Hang…*'s walls: one tick per line, each with its wall's name. */

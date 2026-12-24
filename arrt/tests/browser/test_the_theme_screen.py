@@ -2,7 +2,7 @@
 
 A theme's name, the order its works reach the wall in, where it hangs, and
 whether it exists — none of it expressible as JSON, so neither Python suite runs
-a line of it. Works are added from Artworks and taken out here, on a selection
+a line of it. Works are added from Works and taken out here, on a selection
 (ruling 9 of 2026-10-27; until then each row had its own *Remove* and the page
 an *Add a work* picker). Since that ruling the page opens with its name, its
 facts and a toolbar: *Hang…* (a dialog of walls), *Edit…* (name, description,
@@ -191,7 +191,7 @@ class TestReordering:
         and the list the service renumbered were different lists, and a move
         against a theme built this way either did nothing or sent the work the
         wrong way. Adding first is what makes this test able to see that. The add
-        is the route Artworks' *Add to theme…* sends (`POST .../works/bulk`),
+        is the route Works' *Add to theme…* sends (`POST .../works/bulk`),
         since ruling 9 of 2026-10-27 took the picker off this page.
         """
         number_1 = service.add_artwork(title="Number 1")

@@ -637,7 +637,7 @@ def test_a_quiet_walls_card_says_what_its_player_reports_with_status_out_of_reac
     The one card that asked the status reading, for what made a report
     unreadable; the walls answer carries that now (`report_problem`), so with
     `/api/health` refused the card still says its Player has not reported for
-    it, and the page asks `/api/health` once, for the top bar
+    it, and the page asks `/api/health` once, for the masthead
     (`core/status.js`). Before, the card said the wall was read and what its
     Player reports was not, with *Ask again*.
     """
@@ -650,7 +650,7 @@ def test_a_quiet_walls_card_says_what_its_player_reports_with_status_out_of_reac
     expect(ui.view).to_contain_text(f"has not reported for {a_quiet_wall.name} yet", use_inner_text=True)
     expect(ui.view).not_to_contain_text("the heartbeat directory could not be opened", use_inner_text=True)
     expect(ui.page.locator("button", has_text="Ask again")).to_have_count(0)
-    # The top bar's read has been answered too, so every read the page makes is in.
+    # The masthead's read has been answered too, so every read the page makes is in.
     ui.page.wait_for_selector("#status[data-state='unwell']")
     assert len(ui.requests_matching("/api/health")) == 1, ui.requests_matching("/api/health")
 
@@ -658,7 +658,7 @@ def test_a_quiet_walls_card_says_what_its_player_reports_with_status_out_of_reac
 def test_a_waiting_wall_says_whom_it_waits_for_with_status_out_of_reach_and_never_asks_it(ui, services, a_hung_wall):
     """Whom a wall waits for is the walls answer's (`waiting_for`), so the card says it with `/api/health` refused.
 
-    And the page asks `/api/health` only for the top bar (`core/status.js`, one
+    And the page asks `/api/health` only for the masthead (`core/status.js`, one
     read a page): its cards need nothing that reading holds. Before, the card
     took the wait from a second reading, and with that reading refused it said
     the wall's reading was out of reach instead of whom it waits for.
@@ -674,7 +674,7 @@ def test_a_waiting_wall_says_whom_it_waits_for_with_status_out_of_reach_and_neve
     expect(card.locator("p.wall-waits").get_by_role("link", name=words)).to_have_attribute("href", f"#clients?client={living.id}")
     expect(card.locator(".wall-badge[data-state='no_token']")).to_have_count(1)
     _expect_reasons_named(ui)
-    # The top bar's read has been answered too, so every read the page makes is in.
+    # The masthead's read has been answered too, so every read the page makes is in.
     ui.page.wait_for_selector("#status[data-state='unwell']")
     assert len(ui.requests_matching("/api/health")) == 1, ui.requests_matching("/api/health")
 

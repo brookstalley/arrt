@@ -1,9 +1,10 @@
-/* Navigation: which screen is showing, which sidebar page is lit, and where back goes.
+/* Navigation: which screen is showing, which frame and page are lit, and where back goes.
  *
- * **Pages in the *arr sidebar, and everything else contextual.**
+ * **Pages in sections, and everything else contextual.**
  * `information-architecture.md` § Direction is the norm this implements: the
- * surface is laid out like the *arr apps, and `core/sidebar.js` draws the
- * sections this module lights.
+ * rooms for looking at art are the masthead's (`core/masthead.js`), and the
+ * machinery is laid out like the *arr apps behind Manage (`core/sidebar.js`).
+ * This module says which a screen is in and lights both.
  *
  * The route table itself lives in `app.js`, which is the only module that knows
  * every screen. This file holds the mechanism and no policy: it is handed the
@@ -13,7 +14,7 @@
  *
  * A table entry is one of two shapes:
  *
- *   { render, section: "<key>", page: "<label>", detail? }  a sidebar page in that section
+ *   { render, section: "<key>", page: "<label>", detail? }  a listed page in that section
  *   { render, opensFrom: "<view>", detail? }                contextual; that is where it returns by default
  *
  * `detail` means the screen addresses one thing and carries its id in the
@@ -35,20 +36,23 @@
  */
 
 import { state } from "./state.js";
-import { el, guard, render } from "./render.js";
+import { lightMasthead, paintMasthead } from "./masthead.js";
+import { el, fill, guard, render } from "./render.js";
 import { formatRoute, parseRoute, resolveAlias } from "./route.js";
 import { installDrawer, lightSidebar, paintSidebar } from "./sidebar.js";
 
 let table = {};
 let home = null;
+// The sections of the front of the house, by key (`install`).
+let front = new Set();
 let announce = () => {};
 let closeDrawer = () => {};
 
-/* Which sidebar page a screen belongs to, for the highlight and for back.
+/* Which listed page a screen belongs to, for the highlight and for back.
  *
  * **A contextual screen returns to the page it was opened from, not to a fixed
  * parent.** That is the requirement — a Work opened from Review returns to
- * Review's page, the same Work opened from Artworks returns to Artworks — and
+ * Review's page, the same Work opened from Works returns to Works — and
  * `params.from` is how it survives being bookmarked, reloaded
  * and sent to somebody else. A fixed parent is what this replaced: the old table
  * hard-coded `work → works` and `run → discovery`, so every route out of a
@@ -57,7 +61,7 @@ let closeDrawer = () => {};
  * `opensFrom` is the fallback for a deep link that carries no opener, which is
  * every link an agent or a bookmark produces. It is a default, not a parent.
  *
- * **A sidebar page showing one of its things is contextual too.** `#theme` is
+ * **A listed page showing one of its things is contextual too.** `#theme` is
  * the Themes page; `#theme/<id>` is one theme, reached from a wall as often as
  * from the index, and it returns to whichever it was opened from. Its default
  * is its own index. */
@@ -67,18 +71,35 @@ export function pageFor(view = state.view, params = state.params, detailId = sta
   if (entry.page && !detailId) return view;
   const from = params && params.from;
   if (from && table[from] && table[from].page) return from;
-  // Opened from a screen that is itself a place to return to: the sidebar lights
+  // Opened from a screen that is itself a place to return to: what is lit is
   // whatever that screen belongs to.
   const opener = returnTarget(from);
   if (opener) return pageFor(opener.view, {}, opener.id);
   return entry.page ? view : entry.opensFrom || null;
 }
 
+/* The page to light, and whether the screen is shown at the front of the house.
+ *
+ * A screen is shown in the frame of the page it belongs to (`pageFor`), with one
+ * exception: a screen whose own place is at the front (a Work, an artist, a
+ * topic, the search) stays there wherever it was opened from. A work reached
+ * from a finished Get is a work to look at, not a part of the machinery; its way
+ * back still names the Get. The other way round is not an exception: a Get
+ * opened from Ask, or a Review from New arrivals, is a step in what the curator
+ * was doing there, and moving them behind Manage for it would lose their place. */
+function placed() {
+  const page = pageFor();
+  const own = defaultReturn(state.view);
+  const atFront = (view) => Boolean(table[view]) && front.has(table[view].section);
+  if (!atFront(page) && atFront(own)) return { page: own, front: true };
+  return { page, front: atFront(page) };
+}
+
 /* A screen about one thing that a curator can be returned to, named in `?from=`
  * with its id.
  *
  * `information-architecture.md` § Direction: a back link "returns to the page it
- * was opened from". A sidebar page is returned to by its name alone; a screen
+ * was opened from". A listed page is returned to by its name alone; a screen
  * about one thing needs the thing too, so `from` carries `view/id` — a work
  * opened from Dalí's page returns to Dalí, not to the Artists index. Only a
  * screen whose table entry declares `returnLabel` is one, and only for the
@@ -133,9 +154,9 @@ function defaultReturn(view) {
  * a control whose target the reader has to infer is one they can only check by
  * pressing it.
  *
- * **A sidebar page has no way back, because it is not inside anything** — its
- * way out is the sidebar. The exception is a page showing one of its things,
- * `#theme/<id>`, whose way back is its own index.
+ * **A listed page has no way back, because it is not inside anything** — its
+ * way out is the masthead or the sidebar. The exception is a page showing one of
+ * its things, `#theme/<id>`, whose way back is its own index.
  *
  * **A breadcrumb link, never a button** (`design-direction.md` § How a page
  * reads; ruling 1 of 2026-10-27): `back-link`, small and muted above the
@@ -181,7 +202,7 @@ function returning(target, text) {
 }
 
 /* The back link in the breadcrumb paragraph above the page's name, or nothing
- * when the screen is a sidebar page with nowhere to go back to. A screen sets
+ * when the screen is a listed page with nowhere to go back to. A screen sets
  * this first, before its `h1`, rather than wrapping `backLink` itself. */
 export function backRow() {
   const back = backLink();
@@ -192,11 +213,11 @@ export function backRow() {
  *
  * Opening a contextual screen records the page it was opened from, and that is
  * the whole of the return path. Arriving at a page carries nothing over: a
- * search made in Artworks is not a search Ask is running, and inheriting it
+ * search made in Works is not a search Ask is running, and inheriting it
  * would put a filter on a screen that never offered one.
  *
  * **Omitted when it is the screen's own default**, which is the ordinary case:
- * a Work opened from Artworks, a Run opened from Queue. A parameter that
+ * a Work opened from Works, a Run opened from Queue. A parameter that
  * says what its absence already says is noise in a URL a curator copies, and it
  * changes nothing — `pageFor` resolves a missing `from` to exactly the
  * default this would have written. The parameter appears when it carries
@@ -340,7 +361,7 @@ export function redirect(view, detailId) {
 /* Change some of the addressable state of the screen that is showing.
  *
  * `go(state.view, state.detailId, { ...state.params, ...changes })`, named
- * because the Artworks toolbar has four callers of it — View, Sort, Filter, and
+ * because the Works toolbar has four callers of it — View, Sort, Filter, and
  * the note that brings hidden filters back. An empty value removes a key, as
  * `formatRoute` omits it. The top-bar search still writes its own, because the
  * rule about which state survives a search belongs beside it. */
@@ -361,7 +382,7 @@ function titled(name) {
   return `${name} - ${PRODUCT}`;
 }
 
-/* A screen's title before it knows what it is showing: its sidebar label, or
+/* A screen's title before it knows what it is showing: its page's label, or
  * the `title` a contextual route declares. */
 function routeTitle(entry) {
   return entry.title || entry.page;
@@ -380,8 +401,10 @@ export function setTitle(generation, name) {
 
 export function refresh(moveFocus = false, { arrival = null } = {}) {
   const entry = table[state.view];
-  lightSidebar(pageFor());
-  // The top bar's status indicator and search box, repainted on every
+  const place = placed();
+  lightSidebar(place.page);
+  const reframed = lightMasthead({ ...place, index: place.page === state.view && !state.detailId });
+  // The masthead's status indicator and search box, repainted on every
   // navigation. Registered by `app.js` rather than imported, because the
   // indicator navigates and the router would then import the thing that imports
   // it. It is called before the screen's own paint so the chrome is never a
@@ -394,6 +417,10 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
   const arrived = here !== shown;
   shown = here;
   if (arrived) document.title = titled(routeTitle(entry));
+  // The page being left stays until the new one is drawn, but not in the other
+  // frame: a wall of pictures would sit beside the sidebar for as long as Status
+  // took to read. Not on the first paint, whose placeholder says it is loading.
+  if (reframed && arrived && moveFocus) fill(document.getElementById("view"));
   const restoring = moveFocus && arrival && typeof arrival.scrollY === "number";
   // A new screen starts at its top. Without this the page kept the scroll of
   // the one it replaced, so a work opened from low on a list opened at its
@@ -539,7 +566,8 @@ export function readHash() {
   state.painted = null;
 }
 
-/* The skip link moves focus past the sidebar and leaves the address alone.
+/* The skip link moves focus past the masthead and the sidebar, and leaves the
+ * address alone.
  *
  * Every `#…` is an address to this router, so a plain `href="#view"` would be a
  * link to a page called "view" — which does not exist, and falls back to the
@@ -552,11 +580,11 @@ function installSkipLink() {
   });
 }
 
-/* The product's name in the top bar goes home, as it does in every *arr app.
+/* The product's name in the masthead goes home, as it does in every *arr app.
  *
  * Its address is the home page's, read from the table rather than written in
  * the page, so the two cannot disagree. A plain click goes through `go`, as the
- * sidebar's links do: pressed on the home page itself it fires no
+ * masthead's other links do: pressed on the home page itself it fires no
  * `hashchange`, and it must still return the page to its unfiltered state. It
  * closes the drawer for the same reason a sidebar pick does. A click with a
  * modifier is the browser's, a new tab. */
@@ -571,19 +599,22 @@ function installBrand() {
   });
 }
 
-/* `sections` is the sidebar's list, in order; see `core/sidebar.js`.
+/* `sections` is every section, in order, those of the front of the house marked
+ * `front`; `manage` the page the masthead's Manage link opens.
  *
- * **The home page is the first sidebar page in the table**, and is the one
- * place it is decided: an address that names nothing lands there. As in every
- * *arr app, that is the library. */
-export function install(routes, { sections, onNavigate } = {}) {
+ * **The home page is the first listed page in the table**, and is the one
+ * place it is decided: an address that names nothing lands there. */
+export function install(routes, { sections, manage, onNavigate } = {}) {
   table = routes;
   home = Object.keys(table).find((view) => table[view].page);
+  front = new Set(sections.filter((section) => section.front).map((section) => section.key));
   if (onNavigate) announce = onNavigate;
-  paintSidebar(table, sections, (view) => {
+  const pick = (view) => {
     closeDrawer();
     go(view);
-  });
+  };
+  paintMasthead(table, sections, { pick, manage });
+  paintSidebar(table, sections.filter((section) => !section.front), pick);
   closeDrawer = installDrawer();
   installSkipLink();
   installBrand();

@@ -1,6 +1,6 @@
 /* Topics — the periods, movements, subjects and media your works are in, and one topic's page.
  *
- * **Library › Topics** (`#topics`, the owner's ruling of 2026-10-02 in
+ * **Discover › Topics** (`#topics`, the owner's ruling of 2026-10-02 in
  * `build-plan-topics-and-destinations.md`) lists every topic the library's works
  * are in, by kind, each with how many, and searches Wikidata for any other.
  * Beside them it offers the centuries from the 13th to the 21st and a short list
@@ -56,10 +56,10 @@ import { state } from "../core/state.js";
  * page reads the same whichever of the two it was. */
 const UNAVAILABLE = "Wikidata could not be asked just now. Try again later.";
 
-/* -- Library › Topics ------------------------------------------------------- */
+/* -- Discover › Topics ------------------------------------------------------- */
 
 export async function viewTopics(generation) {
-  // `find`, not `q`: the top bar's box shows `q` on every page, and this is
+  // `find`, not `q`: the masthead's box shows `q` on every page, and this is
   // not a search of the artworks it would claim.
   const query = (state.params.find || "").trim();
   const listing = await api("/api/topics");
@@ -140,7 +140,7 @@ function offeredHeading(group) {
 
 /* *Find a topic*: any period, movement, subject or medium Wikidata knows, not
  * only those your works are in. A navigation, so the search is in the address
- * and Back undoes it, as the top bar's is. */
+ * and Back undoes it, as the masthead's is. */
 function searchForm(query) {
   // Text, as every other field on a page here is, so it takes their styling.
   const field = el("input", { type: "text", id: "topic-search-words", autocomplete: "off", value: query });

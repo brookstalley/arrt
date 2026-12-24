@@ -1,4 +1,4 @@
-"""The *arr page toolbar on Artworks, in a real browser.
+"""The *arr page toolbar on Works, in a real browser.
 
 `information-architecture.md` § The *arr layout: actions on the left, View, Sort
 and Filter on the right. View offers Posters, Overview and Table; Sort is the
@@ -168,7 +168,7 @@ def test_showing_everything_keeps_how_the_page_is_shown(ui, seeded_service):
 
 
 def test_a_theme_filtered_here_is_in_the_sort_menus_order(ui, services, seeded_service):
-    """A theme is one more filter on Artworks (the owner's ruling), so Sort applies to it.
+    """A theme is one more filter on Works (the owner's ruling), so Sort applies to it.
 
     Replaces "a theme is shown in its own order, so sort is not offered": that
     was true while the rail's theme showed the theme's curated order. The

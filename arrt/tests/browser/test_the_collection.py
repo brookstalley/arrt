@@ -249,7 +249,7 @@ def test_the_prototype_scale_opens_as_a_contact_sheet_and_stays_legible(ui, serv
     **And every work is reachable.** The grid once walked to `PAGE_CEILING` and
     stopped at 1,250 works, and this test pinned that the stop was *audible* —
     the heading said how many of how many, and the note how many were not
-    shown. Artworks now
+    shown. Works now
     pages from the server as the curator scrolls, so the claim is the stronger
     one the note stood in for: the heading names the whole catalogue, every work
     arrives by *Show more*, and the shortfall note never appears.
@@ -316,7 +316,7 @@ def test_the_loading_state_does_not_guess_a_geometry_it_cannot_know(ui):
     ui.open("#collection")
     ui.page.wait_for_selector("#view h1")
 
-    expect(ui.view).to_contain_text("Loading Artworks", use_inner_text=True)
+    expect(ui.view).to_contain_text("Loading your works", use_inner_text=True)
     expect(ui.page.locator("ul.grid-skeleton"), "the placeholder guessed a geometry it could not know").to_have_count(0)
     expect(ui.page.locator("ul.grid")).to_have_count(0)
 
@@ -1091,7 +1091,7 @@ def test_a_count_of_two_thousand_reads_two_thousand_with_its_comma_everywhere_in
     """ "2,000 works" beside "Select all 2000 works" and "Starry (2000)" is four ways of writing one number: one way here.
 
     One page of the 2,000 is stubbed (the client reads `total` and each option's
-    `count`), with a facet that holds all of them. Every place Artworks prints
+    `count`), with a facet that holds all of them. Every place Works prints
     that number says it through `number`/`counted` in `core/counting.js`: the
     facts line, the rail's option, *Select all*, and the showing note.
     """

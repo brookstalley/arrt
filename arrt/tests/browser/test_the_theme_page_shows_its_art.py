@@ -5,7 +5,7 @@ The Theme page was once a wall of buttons with no art and no links:
 - Titles, artists and the wall badge were plain text, and the Size column was
   empty.
 - *Add a work* on *All works* offered only works already in it (the picker went
-  on 2026-10-29: works are added from Artworks).
+  on 2026-10-29: works are added from Works).
 - On a phone the acts were off-screen in a sideways scroller.
 Ruling 2 of 2026-10-11 settled that a theme is never shuffled.
 """
@@ -80,7 +80,7 @@ def test_works_are_added_from_artworks_and_the_page_has_no_picker(ui, evening):
     """*Add a work* offered every work in the library and *Add*; on *All works*,
     which holds them, it offered only works already in it. The
     owner ruled on 2026-10-29 (`ia-proposal.md` § Rulings (2026-10-27)) that a
-    theme's page has no picker: *Add works* goes to Artworks, where *Add to
+    theme's page has no picker: *Add works* goes to Works, where *Add to
     theme…* acts on a selection. The two tests that held what the picker offered
     went with it."""
     theme, *_ = evening
@@ -171,7 +171,7 @@ def test_on_a_phone_a_member_is_one_compact_card(ui, evening):
 def test_on_a_phone_the_pages_own_acts_step_out_while_selecting(ui, evening):
     """Found by photograph: *Hang…*, *Edit…* and *Add works* beside the selection's
     acts made the sticky toolbar six rows on a phone. They step out while *Select*
-    is on, as Artworks' View and Sort do, and come back with *Stop selecting*."""
+    is on, as Works' View and Sort do, and come back with *Stop selecting*."""
     theme, *_ = evening
     ui.page.set_viewport_size(PHONE)
     open_theme(ui, theme)

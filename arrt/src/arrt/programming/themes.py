@@ -300,7 +300,7 @@ class Themes:
         **Only works accepted from now on join it.** Every work already in the
         catalogue has been offered to the default once, whatever was the default
         then, and marking a theme is not a request to fill it with everything
-        accepted before; a curator who wants that adds them from Library › Works.
+        accepted before; a curator who wants that adds them from Collection › Works.
         """
         # The check, the mark and the theme returned in one transaction: a theme
         # deleted between a check and its mark was refused in the store's words,
@@ -379,7 +379,7 @@ class Themes:
             # exactly what the curator would come looking for.
             log.warning(
                 "Work %s was accepted from a Get that named theme %s, which has since been deleted. "
-                "It joins no theme, and not the default either; add it to one from Library › Works.",
+                "It joins no theme, and not the default either; add it to one from Collection › Works.",
                 work_id,
                 theme_id,
             )
