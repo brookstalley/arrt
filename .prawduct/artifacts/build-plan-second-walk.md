@@ -40,9 +40,10 @@ stay as they are. **Both journeys ended badly, and some of what the app said was
 - **New arrivals shows the picture that was pressed** where no copy of it came, says that none did, and puts those after
   the arrivals there is something to look at.
 
-- **What the review of the comparison left** (rev-20261224T153022Z, its two observations). A recorded size does not
+- **What the review of the comparison left** (rev-20261224T153022Z and rev-20261224T164447Z). A recorded size does not
   condemn a scan while the picture it should be checked against is named and could not be fetched: nothing is said of the
-  scan until it can be. And taking back a Keep leaves no mark that a person chose the scan.
+  scan until it can be. And a sculpture's size is not checked against the shape of its photograph where its label is
+  filled or its page drawn, as it already is not where scans are compared: a true size is left off a label today.
 
 ### Chunk 02: the first minute, and the wall
 
