@@ -58,6 +58,17 @@ Each is the builder's under the mandate, and the owner can veto it.
 - `[DECISION: 3tears is not extended here | its memory needs Postgres, it has no picture similarity, viewer or feed, and
   the SQLite store it gained after 0.65 would be a second database file. Ask keeps using it. Checked 2026-12-23 against
   0.101]`
+- `[DECISION: what the household holds is *your collection* in every sentence of the client, Works and Walls included, and
+  *the Library* behind Manage, in the records and to an agent | the front has a door labelled Collection, and *your
+  library* beside it was a second name for one thing. This amends ruling 4 of 2026-11-25, which left those strings as
+  they were]`
+- `[DECISION: New arrivals carries no count in the navigation | Today says what has arrived, and a number beside a link
+  asks for work on every page]`
+- `[DECISION: a link carries what it was showing, in memory only, and the page it opens starts from that; a page opened by
+  its address waits in the shape of its room | the picture was already on the screen, and Wikidata often takes seconds]`
+- `[DECISION: Back returns to the picture that was opened by one module, core/returning.js, for every page, and stops at
+  the person's first touch, key or scroll | a page's height is not known until its pictures are hung, so each page had
+  been finding its own way back]`
 
 ## Shapes the client is built against
 
