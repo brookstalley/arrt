@@ -88,6 +88,11 @@ def _rows(ui):
     return ui.page.locator("#view .look-source")
 
 
+def _open_rows(ui):
+    """Open what each source said, behind the one sentence that sums it up. Open, it stays open across polls."""
+    ui.page.locator("#view .look-each > summary").click()
+
+
 def _summary(ui):
     return ui.page.locator("#view .look [role=status]")
 
@@ -102,7 +107,9 @@ def _key(n: int) -> str:
 def test_a_work_wikidata_pictures_with_nothing_shows_what_smk_holds_without_a_get(ui):
     """*Tantra-Vision*'s shape: no Wikidata picture, so the first find takes the top."""
     ui.open(f"#work/{TANTRA}")
-    ui.page.wait_for_selector("#view .look-source:has-text('1 found')", timeout=POLLS)
+    expect(_summary(ui)).to_have_text("Found at 1 of 1 museum.", use_inner_text=True, timeout=POLLS)
+    expect(_rows(ui).first, "the rows wait to be asked for").to_be_hidden()
+    _open_rows(ui)
 
     expect(_rows(ui)).to_have_text(["SMK, National Gallery of Denmark ● 1 found"], use_inner_text=True)
     top = ui.page.locator(TOP)
@@ -111,7 +118,6 @@ def test_a_work_wikidata_pictures_with_nothing_shows_what_smk_holds_without_a_ge
     expect(top).to_have_attribute("src", re.compile(re.escape("?size=large") + "$"))
     ui.page.wait_for_function("(top) => document.querySelector(top).naturalWidth > 0", arg=TOP)
     expect(ui.page.locator("#view .look-pictures img")).to_have_count(1)
-    expect(_summary(ui)).to_have_text("1 picture found, from 1 source.", use_inner_text=True)
     assert ui.requests_matching("/api/gets") == [], "nothing was got"
     expect(ui.page.locator(".work-room .picture-whose")).to_have_text(
         "2,201 × 2,221 px, from SMK, National Gallery of Denmark", use_inner_text=True
@@ -124,7 +130,7 @@ def test_the_line_under_get_says_what_the_panel_is_and_what_a_get_adds(ui):
 
     line = "These are what the sources hold now; getting the work records them and spends nothing."
     expect(ui.page.locator("#view p.muted", has_text=line)).to_have_count(1)
-    expect(ui.page.locator("#view h2#look-heading")).to_have_text("What the image sources hold", use_inner_text=True)
+    expect(ui.page.locator("#view h2#look-heading")).to_have_text("Where a copy might be found", use_inner_text=True)
 
 
 # -- across polls ------------------------------------------------------------------------
@@ -142,7 +148,7 @@ def test_rows_fill_in_over_successive_polls_and_focus_never_moves(ui):
     )
     ui.serve_image(PICTURES)
     ui.open(f"#work/{TANTRA}")
-    ui.page.wait_for_selector("#view .look-source:has-text('Asking…')")
+    _open_rows(ui)
     expect(_rows(ui)).to_have_text(
         ["SMK, National Gallery of Denmark ◌ Asking…", "Metropolitan Museum of Art ◌ Asking…"], use_inner_text=True
     )
@@ -190,8 +196,8 @@ def test_the_live_region_says_each_change_once_and_never_the_same_text_twice(ui)
 
     said = ui.page.evaluate("() => window.said")
     assert said == [
-        "Asking the image sources…",
-        "Asking the image sources: 1 of 2 answered.",
+        "Asking the museums…",
+        "Not found yet. Still asking 1 of 2 museums.",
         "No image source holds a picture of this work now.",
     ], said
     expect(ui.page.locator("#view .look [role=status]")).to_have_count(1)
@@ -217,7 +223,7 @@ def test_the_first_picture_to_arrive_takes_the_top_and_is_never_swapped(ui):
     top.wait_for(timeout=POLLS)
     expect(top).to_have_attribute("src", re.compile(re.escape(_key(1))))
 
-    ui.page.wait_for_selector("#view .look-source:has-text('SMK') >> text=1 found", timeout=POLLS)
+    expect(_summary(ui)).to_have_text("Found at 2 of 2 museums.", use_inner_text=True, timeout=POLLS)
     # Not swapped *yet* is the claim, so it is the old picture still there, asked
     # after the poll that brought a better one has been drawn (the row above).
     expect(top, "the top picture was swapped for a better one").to_have_attribute("src", re.compile(re.escape(_key(1))))
@@ -228,6 +234,19 @@ def test_the_first_picture_to_arrive_takes_the_top_and_is_never_swapped(ui):
     expect(cards.nth(1), "the better find goes in before the one drawn first").to_have_attribute(
         "src", re.compile(re.escape(_key(1)))
     )
+
+
+def test_a_museum_that_could_not_be_asked_is_counted_apart_from_those_that_hold_none(ui, pictures_load):
+    ui.serve(
+        LOOK,
+        a_look(
+            TANTRA,
+            [a_look_source("smk", "found", found=1), a_look_source("artic", "holds_none"), a_look_source("met", "unreachable")],
+            [a_look_picture(_key(1))],
+        ),
+    )
+    ui.open(f"#work/{TANTRA}")
+    expect(_summary(ui)).to_have_text("Found at 1 of 3 museums. 1 could not be asked.", use_inner_text=True)
 
 
 def test_wikidata_s_picture_stays_on_top_when_there_is_one(ui, pictures_load):
@@ -260,7 +279,7 @@ def test_each_source_s_answer_is_a_glyph_and_words(ui):
         ),
     )
     ui.open(f"#work/{TANTRA}")
-    ui.page.wait_for_selector("#view .look-source:has-text('Holds none')")
+    _open_rows(ui)
 
     expect(_rows(ui)).to_have_text(
         [

@@ -98,11 +98,49 @@ export function hangLess(node, ids) {
   const gone = new Set(ids);
   const from = own.tiles.findIndex((tile) => gone.has(tile.item.dataset.artwork));
   if (from < 0) return;
-  for (const tile of own.tiles) if (gone.has(tile.item.dataset.artwork)) tile.item.remove();
+  for (const tile of own.tiles.filter(({ item }) => gone.has(item.dataset.artwork))) {
+    tile.item.remove();
+    if (tile.beneath) tile.beneath.remove();
+  }
   own.tiles = own.tiles.filter((tile) => !gone.has(tile.item.dataset.artwork));
   if (own.numbered) own.tiles.slice(from).forEach((tile, at) => (tile.item.querySelector(".hang-place").textContent = number(from + at + 1)));
   own.list.classList.toggle("hang-many", own.tiles.length > MANY);
   if (own.width) lay(node, from);
+}
+
+/* Stand `child` under the row of the tile that holds `within`, as wide as the hang, and
+ * answer what takes it away again; null when `within` is in no hang. It comes next after
+ * its tile for a keyboard and a screen reader, and keeps to its row when the rows are
+ * broken again. The picture being looked at stays where it is in the window. */
+export function hangBeneath(within, child) {
+  const node = within.closest(".hang");
+  const own = node && hangs.get(node);
+  const tile = own && own.tiles.find(({ item }) => item.contains(within));
+  if (!tile) return null;
+  const beneath = el("li", { class: "hang-beneath" }, [child]);
+  steady(node, own, () => {
+    if (tile.beneath) tile.beneath.remove();
+    tile.beneath = beneath;
+    tile.item.after(beneath);
+    inRows(own);
+  });
+  return () =>
+    steady(node, own, () => {
+      beneath.remove();
+      if (tile.beneath === beneath) tile.beneath = null;
+      inRows(own);
+    });
+}
+
+/* Where each tile is told its row, so that what stands beneath one follows all of it:
+ * only while something does, since the rows break themselves otherwise. */
+function inRows(own) {
+  const any = own.tiles.some((tile) => tile.beneath);
+  const rowOf = (at) => Math.max(0, own.rows.findLastIndex((row) => row.from <= at));
+  own.tiles.forEach((tile, at) => {
+    tile.item.style.order = any ? String(2 * rowOf(at)) : "";
+    if (tile.beneath) tile.beneath.style.order = String(2 * rowOf(at) + 1);
+  });
 }
 
 export function hangNow(node) {
@@ -210,6 +248,7 @@ function lay(node, from = null) {
     for (const row of rows) {
       for (let at = row.from; at < row.to; at += 1) set(own.tiles[at], { width: shapes[at] * row.height, height: row.height });
     }
+    if (own.tiles.some((tile) => tile.beneath)) inRows(own);
   });
 }
 

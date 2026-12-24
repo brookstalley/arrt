@@ -1032,6 +1032,10 @@ ART_DISCOVERY: Final = ToolRecord(
             params=(_ITEM,),
             tips=(
                 (
+                    "asked names the Get looking for the work now, or whose find waits for the curator; "
+                    "action='status' follows its run_id."
+                ),
+                (
                     "held_artwork_ids names the library's works that are this one. fit says how Wikidata's own "
                     "picture would fill the wall; action='look' asks the image sources what they hold."
                 ),

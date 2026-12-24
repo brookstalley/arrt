@@ -17,7 +17,7 @@
  * *Arrange* does wait for the listing, whose themes its works can be added to, and goes
  * on without them when it fails. */
 
-import { attempt, reportElsewhere } from "../core/acting.js";
+import { attempt, readFirst, reportElsewhere } from "../core/acting.js";
 import { api } from "../core/api.js";
 import { allKept, arrange, coverOf, hasPicture } from "../core/arranging.js";
 import { chooser } from "../core/choosing.js";
@@ -25,7 +25,8 @@ import { confirmAct } from "../core/confirm.js";
 import { counted, listed, number } from "../core/counting.js";
 import { openPanel } from "../core/editing.js";
 import { hang, hangMore } from "../core/hang.js";
-import { hangOnWalls } from "../core/hanging.js";
+import { hangOnWalls, wallsNow } from "../core/hanging.js";
+import { hungSaid, orderNote } from "../core/hung.js";
 import { look } from "../core/looking.js";
 import { picture } from "../core/picture.js";
 import { wallLinks } from "../core/places.js";
@@ -34,6 +35,8 @@ import { room, setRoom } from "../core/room.js";
 import { backRow, go, link, notFound, refresh, setTitle } from "../core/router.js";
 import { state } from "../core/state.js";
 import { actionMenu } from "../core/toolbar.js";
+import { hungAs, tooSmallFor } from "../core/wallpicture.js";
+import { hangsThere } from "../core/wallsheet.js";
 
 /* What an install calls the theme every kept work joins (`persistence/migrations.py`,
  * `DEFAULT_THEME_NAME`): `tests/unit/test_the_whole_collection.py` holds the two alike. */
@@ -273,6 +276,7 @@ function showTheme(detail, listing, generation) {
     link(addressed(theme.theme_id, "order"), { class: "action quiet", text: "Arrange", "aria-describedby": "show-title", "data-focus-key": "arrange" }),
     menu,
   ]);
+  const told = el("div", { class: "show-hung" }, [el("p", { class: "hung-said", role: "status" })]);
   const title = sized(el("h1", { id: "show-title", class: "show-title", text: theme.name }), theme.name);
   const words = theme.description
     ? el("p", { class: "theme-description show-words", text: theme.description })
@@ -282,7 +286,7 @@ function showTheme(detail, listing, generation) {
 
   let entrance;
   if (whole) {
-    entrance = [backRow(), el("header", { class: "whole-head" }, [title, words, facts, acts])];
+    entrance = [backRow(), el("header", { class: "whole-head" }, [title, words, facts, acts, told])];
   } else {
     const hung = cover && picture(cover, { eager: true, sizes: "(max-width: 52rem) 90vw, 45vw" });
     if (hung) {
@@ -298,7 +302,7 @@ function showTheme(detail, listing, generation) {
           el("div", { class: hung ? "show-entrance" : "show-entrance show-bare" }, [
             el("div", { class: "show-name" }, [title]),
             hung ? el("div", { class: "show-cover" }, [hung]) : null,
-            el("div", { class: "show-said" }, [words, acts, facts]),
+            el("div", { class: "show-said" }, [words, acts, told, facts]),
           ]),
         ],
         { class: "show" },
@@ -426,16 +430,33 @@ function seen(many, left) {
  * otherwise the walls are offered, ticked where it hangs. Both read as it is pressed, so
  * the answer is the house as it is now and not as it was when the page was drawn. */
 async function hangSomewhere(control, theme) {
-  let walls = [];
-  let hung = new Set();
-  const read = await attempt(control, `hang ${theme.name}`, async () => {
-    const [every, listing] = await Promise.all([api("/api/walls"), api("/api/themes")]);
-    const here = listing.themes.find((entry) => entry.theme.theme_id === theme.theme_id);
-    walls = every.walls;
-    hung = new Set((here ? here.hanging_on : []).map((wall) => wall.wall_id));
-  });
+  const read = await readFirst(`hang ${theme.theme_id}`, control, `hang ${theme.name}`, () => Promise.all([wallsNow(), api("/api/themes"), api(pathOf(theme.theme_id))]));
   if (!read) return;
-  const change = (hangOn, takeDownFrom) => hangOnWalls({ control, themeId: theme.theme_id, themeName: theme.name, hangOn, takeDownFrom, then: () => refresh() });
+  const [walls, listing, { works }] = read;
+  const pictured = works.filter(hasPicture);
+  const shown = coverOf(theme, works);
+  const against = (wall) => {
+    const small = pictured.filter((work) => tooSmallFor(work, wall)).length;
+    if (!small) return null;
+    const many = small === pictured.length ? (small === 1 ? "Its one work is" : `All ${number(small)} of its works are`) : `${number(small)} of its works ${small === 1 ? "is" : "are"}`;
+    return `${many} small there: less than half of the space inside the mat.`;
+  };
+  const here = listing.themes.find((entry) => entry.theme.theme_id === theme.theme_id);
+  const hung = new Set((here ? here.hanging_on : []).map((wall) => wall.wall_id));
+  const { nav } = state;
+  const change = (hangOn, takeDownFrom) =>
+    hangOnWalls({
+      control,
+      themeId: theme.theme_id,
+      themeName: theme.name,
+      hangOn,
+      takeDownFrom,
+      against,
+      then: async (done, now) => {
+        await refresh();
+        if (nav === state.nav) tellHung(now);
+      },
+    });
   if (walls.length === 1 && !hung.size) {
     await change(walls, []);
     return;
@@ -443,14 +464,22 @@ async function hangSomewhere(control, theme) {
   const boxes = walls.map((wall) => {
     const id = `hang-on-${wall.wall_id}`;
     const box = el("input", { type: "checkbox", id, checked: hung.has(wall.wall_id) });
-    return { wall, box, row: el("div", { class: "check-row" }, [box, el("label", { for: id, text: wall.name })]) };
+    // What a tick would change, and what is against it: heard with the box, read under it.
+    const words = [hung.has(wall.wall_id) ? null : hangsThere(wall), against(wall)].filter(Boolean).join(" ");
+    const said = words ? el("p", { class: "wall-tick-said", id: `${id}-said`, text: words }) : null;
+    if (said) box.setAttribute("aria-describedby", said.id);
+    const drawing = shown ? hungAs(shown, wall) : null;
+    // The picture is a larger place to press, to a pointer; the box is the control.
+    if (drawing) drawing.addEventListener("click", () => box.click());
+    const row = el("li", { class: "wall-tick" }, [drawing, el("div", { class: "check-row" }, [box, el("label", { for: id, text: wall.name })]), said]);
+    return { wall, box, row };
   });
   const panel = openPanel({
     title: `Hang ${theme.name}`,
     lead: walls.length ? "Tick the walls it should hang on. A wall left unticked has it taken down." : null,
     closeLabel: "Cancel",
     body: walls.length
-      ? [el("fieldset", { class: "hang-walls" }, [el("legend", { class: "visually-hidden", text: "Walls" }), ...boxes.map(({ row }) => row)])]
+      ? [el("fieldset", { class: "hang-walls" }, [el("legend", { class: "visually-hidden", text: "Walls" }), el("ul", { class: "wall-choices" }, boxes.map(({ row }) => row))])]
       : [el("p", { class: "muted", text: "There are no walls, so nothing can be hung. A wall is added on Walls." })],
     actions: walls.length
       ? [
@@ -471,6 +500,17 @@ async function hangSomewhere(control, theme) {
         ]
       : [],
   });
+  panel.dialog.classList.add("hang-sheet");
+}
+
+/* What was hung and when each wall shows it, under the acts it was hung with; and, of a
+ * theme somebody has put in an order, which of those walls will not follow it. */
+function tellHung(hung) {
+  const place = document.querySelector("#view .show-hung");
+  if (!place || !hung.length) return;
+  const said = place.querySelector(".hung-said");
+  place.append(...hung.map(orderNote).filter(Boolean));
+  setTimeout(() => (said.textContent = hung.map((each) => hungSaid(each).sentence).join(" ")), 0);
 }
 
 /* The rarer acts. *Make this the default* is not offered on the default, whose mark
@@ -498,12 +538,10 @@ function moreActs(theme, walls) {
 
 /* The walls as they are now, since who sees a wall change is said of them. */
 async function takeDown(control, theme, from) {
-  let walls = [];
-  const read = await attempt(control, `take ${theme.name} down`, async () => {
-    const hung = new Set(from.map((wall) => wall.wall_id));
-    walls = (await api("/api/walls")).walls.filter((wall) => hung.has(wall.wall_id));
-  });
+  const hung = new Set(from.map((wall) => wall.wall_id));
+  const read = await readFirst(`take down ${theme.theme_id}`, control, `take ${theme.name} down`, () => api("/api/walls"));
   if (!read) return;
+  const walls = read.walls.filter((wall) => hung.has(wall.wall_id));
   await hangOnWalls({ control, themeId: theme.theme_id, themeName: theme.name, hangOn: [], takeDownFrom: walls, then: () => refresh() });
 }
 
@@ -516,11 +554,9 @@ async function takeDown(control, theme, from) {
  * guesses at the refusal, which another tab could have made wrong a moment ago. */
 async function remove(control, theme) {
   const act = `delete ${theme.name}`;
-  let held = 0;
-  const read = await attempt(control, act, async () => {
-    held = (await api(pathOf(theme.theme_id))).works.length;
-  });
+  const read = await readFirst(act, control, act, () => api(pathOf(theme.theme_id)));
   if (!read) return;
+  const held = read.works.length;
   const confirmed = await confirmAct({
     title: `Delete ${theme.name}?`,
     consequence: held

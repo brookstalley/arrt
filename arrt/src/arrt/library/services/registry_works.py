@@ -36,10 +36,11 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import Final
+from typing import Final, Protocol
 
 from arrt.library.registry import CommonsFile, Registry, RegistryImageSize, RegistryUnavailable, RegistryWork
 from arrt.library.services.artists import REGISTRY_KEPT_FOR, WantedItems, artist_ids_by_qid
+from arrt.library.services.discovery import AskedFor
 from arrt.library.services.quality import Fit, QualityProfile
 from arrt.library.services.remembered import NOT_CONFIGURED_NOTE, REMEMBERED, checked_qid
 from arrt.persistence.catalogue import CatalogueStore
@@ -78,6 +79,12 @@ class RegistryWorkState(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
+class AskedItems(WantedItems, Protocol):
+    """What this page needs of discovery: which items are wanted, and what was asked for of one."""
+
+    def asked_for(self, qid: str) -> AskedFor | None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class RegistryWorkView:
     """A registry work's page: the work, or why there is none, and what the library holds of it."""
@@ -92,6 +99,10 @@ class RegistryWorkView:
     #: A wanted work names this item. Answered whatever the registry is doing,
     #: as `held` is, because it is the library's to say.
     wanted: bool = False
+    #: The search of this item somebody asked for, while it goes on or what it
+    #: found waits for them; None when nobody has, or it is over. Answered
+    #: whatever the registry is doing, as `held` is.
+    asked: AskedFor | None = None
     #: The library's artist for each creator it holds, by the creator's QID.
     artists: Mapping[str, str] = field(default_factory=dict)
     #: The work's own size, where the registry gives it and it is plausible
@@ -108,7 +119,7 @@ class RegistryWorkService:
     """Ask the registry about one work, and say what the library holds of it."""
 
     def __init__(
-        self, store: CatalogueStore, registry: Registry | None, *, kept: KeptAnswers, wanted: WantedItems, profile: QualityProfile
+        self, store: CatalogueStore, registry: Registry | None, *, kept: KeptAnswers, wanted: AskedItems, profile: QualityProfile
     ) -> None:
         self._store = store
         self._registry = registry
@@ -124,6 +135,8 @@ class RegistryWorkService:
 
     def view(self, qid: str) -> RegistryWorkView:
         found = self.known(qid)
+        if not found.held:
+            found = replace(found, asked=self._wanted.asked_for(qid))
         known, registry = found.known, self._registry
         if known is None or registry is None:
             return found

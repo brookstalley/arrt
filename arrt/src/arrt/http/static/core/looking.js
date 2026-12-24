@@ -27,7 +27,7 @@
 
 import { calledOf, label } from "./label.js";
 import { noPicture } from "./badges.js";
-import { copiesOf } from "./picture.js";
+import { copiesOf, holdsTo } from "./picture.js";
 import { el, fill } from "./render.js";
 import { setRoom } from "./room.js";
 
@@ -272,10 +272,10 @@ export function look(works, index = null, { title = null, trigger = document.act
       if (!pixels) pixels = { width: drawn.naturalWidth, height: drawn.naturalHeight };
       fit();
     });
-    drawn.addEventListener("error", () => {
-      if (image === drawn) absent(el("p", { text: "The picture could not be loaded." }));
-    });
     drawn.src = copies.large;
+    holdsTo(drawn, [copies.src], stage, {
+      gone: () => image === drawn && absent(el("p", { text: "The picture could not be loaded." })),
+    });
     fill(stage, drawn);
     fit();
     if (works.length > 1 && !(ends && at === works.length - 1)) ahead((at + 1) % works.length);

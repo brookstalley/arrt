@@ -30,12 +30,8 @@
   margin-left: auto;
 }
 
-.passage-head > .today-said {
+.passage-head > :is(.hung-said, .hung-acts) {
   flex-basis: 100%;
-}
-
-.today-said:empty {
-  display: none;
 }
 
 /* -- a part of one, and then the whole --------------------------------------------------- */

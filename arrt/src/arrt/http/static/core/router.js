@@ -45,7 +45,7 @@
 import { state } from "./state.js";
 import { lightMasthead, paintMasthead } from "./masthead.js";
 import { remember } from "./met.js";
-import { el, fill, guard, render, whenDrawn } from "./render.js";
+import { el, fill, guard, keyed, render, whenDrawn } from "./render.js";
 import { forgetHeight, leaving as placeLeft, leftAlone, letGo, putBack } from "./returning.js";
 import { formatRoute, parseRoute, resolveAlias } from "./route.js";
 import { installDrawer, lightSidebar, paintSidebar } from "./sidebar.js";
@@ -388,6 +388,19 @@ export function settleOn(changes) {
   shown = showing();
 }
 
+/* The thing this page is about has another address now, and the page goes on being the page:
+ * a work kept here is the library's own from this moment. The entry is rewritten, and
+ * nothing is counted as a navigation, so the page's own paint can go on from what is
+ * drawn: no scroll, no focus moved, no wait. `redirect` is for a page that turns out to
+ * be the wrong one. */
+export function becomes(view, detailId) {
+  state.view = view;
+  state.detailId = detailId;
+  state.arriving = false;
+  window.history.replaceState(window.history.state, "", formatRoute(view, detailId, state.params));
+  shown = showing();
+}
+
 /* The product's name, after the page's in every title, as the *arr apps write
  * theirs: the page is what a tab strip, a bookmark and a history list need to
  * tell apart, and every one of them used to read "Arrt". */
@@ -485,6 +498,7 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
       throw failure;
     }
   });
+  state.painting = done;
   if (moveFocus) {
     // Navigating replaces the whole view, which destroys the control that was
     // focused — leaving focus on <body>, so the next Tab starts from the top of
@@ -545,19 +559,12 @@ export function notFound(lead = null, why = null) {
   ];
 }
 
-/* A control that keeps the keyboard across a repaint of its own screen says so
- * with `data-focus-key`, unique on the page: a facet option by its kind and
- * value, a theme option by its id. Its text cannot be the key, since the count
- * in it is what the repaint changes. */
+/* The key of a control that keeps the keyboard across a repaint of its own screen
+ * (`keyed`, `core/render.js`), if it has one. */
 function focusKey(node) {
   const view = document.getElementById("view");
   if (!node || !view || !view.contains(node)) return null;
   return node.dataset ? node.dataset.focusKey || null : null;
-}
-
-function keyed(key) {
-  const view = document.getElementById("view");
-  return [...view.querySelectorAll("[data-focus-key]")].find((node) => node.dataset.focusKey === key && !node.disabled) || null;
 }
 
 export function readHash() {

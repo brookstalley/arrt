@@ -13,6 +13,7 @@
 
 import { api } from "./api.js";
 import { el, fill } from "./render.js";
+import { link } from "./router.js";
 
 /* The theme picker's value for *New theme…*. Theme ids are UUIDs, so it cannot
  * collide with one. */
@@ -44,7 +45,8 @@ export function offeredThemes(response) {
  * picker (the one a list is filtered to, those already holding a work), and a
  * name checked only against the picker would be refused by the store, or made
  * again in other capitals. Once made, a new theme is offered and chosen, so a
- * second press joins it rather than making another. `onChange` is told
+ * second press joins it rather than making another; the answer that made it says so
+ * (`made`), for the sentence after. `onChange` is told
  * whenever the choice or the name changes. */
 export function themeChoice(themes, { known = themes, onChange = () => {} } = {}) {
   const offered = [...themes];
@@ -91,7 +93,7 @@ export function themeChoice(themes, { known = themes, onChange = () => {} } = {}
       every.push(made);
       paint(made.theme_id);
       naming.value = "";
-      return made;
+      return { ...made, made: true };
     },
   };
 }
@@ -123,11 +125,19 @@ export async function addWorksToTheme(themeId, artworkIds, { onAdded = () => {} 
   return { added, wanted: wanted.length, already };
 }
 
-/* What happened, as one sentence for a live region. */
-export function addedSentence({ added, wanted, already }, themeName) {
+/* What happened, as one sentence for a live region. `made` is that the theme was made for
+ * these works just now. */
+export function addedSentence({ added, wanted, already }, themeName, { made = false } = {}) {
+  if (made) return `Made ${themeName}, with ${added} ${added === 1 ? "work" : "works"} in it.`;
   if (!wanted) return `All ${already} ${already === 1 ? "was" : "were"} already in ${themeName}.`;
   const carried = already ? ` ${already} ${already === 1 ? "was" : "were"} already in it.` : "";
   return `Added ${added} ${added === 1 ? "work" : "works"} to ${themeName}.${carried}`;
+}
+
+/* The way to the theme works have just joined, after that sentence and in the same region:
+ * it is somewhere else, and often what somebody making one wants next. */
+export function openTheme(theme) {
+  return link({ view: "theme", id: theme.theme_id }, { class: "link open-theme", text: `Open ${theme.name}` });
 }
 
 /* How far a failed add got, for the same live region. */

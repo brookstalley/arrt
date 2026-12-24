@@ -24,11 +24,13 @@
  * **A work the library does not hold has the same page**, at `#work/Q…`: the same room,
  * in the picture's own colour once it is there to be read, from what Wikidata says of it, *Keep* as its one filled act, and further down the
  * slower way, where the scans the sources hold can be compared and the theme chosen. A
- * QID the library holds is sent to the library's own page, in place. Every string on it
+ * QID the library holds is sent to the library's own page, in place, and a work kept from
+ * this page becomes that page under the person's eyes, with the offer to hang it
+ * (`becomesYours`). Every string on it
  * is registry text, shown as text. */
 
 import { acquisitionLine } from "../core/acquiring.js";
-import { attempt } from "../core/acting.js";
+import { attempt, readFirst } from "../core/acting.js";
 import { api } from "../core/api.js";
 import { facts, fitBadge, noPicture, pixelSize, statusBadge, table } from "../core/badges.js";
 import { confirmAct } from "../core/confirm.js";
@@ -36,33 +38,36 @@ import { listed, number } from "../core/counting.js";
 import { dated, day } from "../core/dates.js";
 import { DEBUG } from "../core/debug.js";
 import { openPanel } from "../core/editing.js";
+import { keepThatBrought, resume, watch } from "../core/following.js";
 import { getOne } from "../core/getting.js";
 import { GLYPHS } from "../core/glyphs.js";
 import { hang, hangMore, hungWith } from "../core/hang.js";
+import { hungPlace } from "../core/hung.js";
 import { identityControl } from "../core/identity.js";
 import { keepControl } from "../core/keeping.js";
 import { label, relabel } from "../core/label.js";
 import { look } from "../core/looking.js";
 import { matChooser } from "../core/matting.js";
-import { addWorksToTheme, offeredThemes, themeChoice } from "../core/membership.js";
+import { addWorksToTheme, offeredThemes, openTheme, themeChoice } from "../core/membership.js";
 import { recall, remember } from "../core/met.js";
 import { noteField, noteSettled } from "../core/note.js";
+import { offerOf } from "../core/offer.js";
 import { passage } from "../core/passage.js";
 import { copiesOf, picture } from "../core/picture.js";
 import { wallLinks } from "../core/places.js";
 import { FETCH_WORDS, museumName, RIGHTS_WORDS } from "../core/providers.js";
 import { firstReason } from "../core/reasons.js";
-import { isQid, named, personLink, wikidataLink } from "../core/registry.js";
+import { isQid, named, namedOne, personLink, wikidataLink } from "../core/registry.js";
 import { captioned, el, emphasised, fill, meanwhile, render, whileAsking } from "../core/render.js";
 import { room, setRoom } from "../core/room.js";
-import { backRow, link, redirect, setTitle } from "../core/router.js";
+import { backRow, becomes, link, redirect, setTitle } from "../core/router.js";
 import { scanAsPicture, watchLook } from "../core/scans.js";
-import { hangOnAWall } from "../core/selection.js";
 import { sizeFigure } from "../core/size.js";
 import { state } from "../core/state.js";
 import { theirWork } from "../core/theirs.js";
 import { actionMenu } from "../core/toolbar.js";
 import { roomFromPicture, roomToCome } from "../core/unheld.js";
+import { hangOnAWall } from "../core/wallsheet.js";
 
 /* The typed vocabulary a work is filed under, in the words a label uses.
  *
@@ -137,8 +142,79 @@ export async function viewWork(artworkId, generation) {
   await noteSettled(artworkId);
   // Together, and the page waits for both: where the work hangs decides what it offers.
   const [detail, placements] = await Promise.all([api(workPath(artworkId)), api(`${workPath(artworkId)}/placements`)]);
-  paint(detail, { generation, among, where: { placements } });
+  const visit = { generation, among, where: { placements } };
+  paint(detail, visit);
+  // Kept a moment ago, and come to here rather than waited for where it was pressed: the
+  // offer to hang it is still owed.
+  const keep = keepThatBrought(artworkId);
+  if (!keep || keep.offered) return;
+  const room = document.querySelector("#view .work-room");
+  if (room) watch(keep.qid, room, (now) => now.stage === "yours" && !now.offered && becomesYours(room, now, visit));
 }
+
+/* How often it is looked whether the person is at the picture again, in milliseconds. */
+const LOOKED_AT_MS = 400;
+
+/* Wait until somebody is looking at the room and not in the middle of something else:
+ * below it, in a dialog over it, or on a control the page drawn next has no equal of.
+ * False once they have left the page. */
+async function lookedAt(room, generation) {
+  const at = () => {
+    const on = document.activeElement;
+    const free = !on || on === document.body || on.id === "view" || (room.contains(on) && Boolean(on.dataset.focusKey));
+    return free && !document.querySelector("dialog[open]") && room.getBoundingClientRect().bottom > window.innerHeight / 2;
+  };
+  while (generation === state.nav && room.isConnected) {
+    if (!document.hidden && at()) return true;
+    await new Promise((resolve) => window.setTimeout(resolve, LOOKED_AT_MS));
+  }
+  return false;
+}
+
+/* A work kept is theirs, and has its picture: the page they are looking at becomes its
+ * page, with the wall it could hang on. The picture on the page stands in until the
+ * library's copy is here, and stays where it is. */
+async function becomesYours(room, keep, { generation, among }) {
+  const { artworkId, detail } = keep;
+  const visit = { generation, among, where: {} };
+  const [placements, offer] = await Promise.all([
+    api(`${workPath(artworkId)}/placements`),
+    offerOf(detail, { focusKey: ACT, others: false, changed: () => visit.page && refreshPlacements(visit.page) }).catch((failure) => {
+      // The work is theirs whether or not a wall can be drawn for it.
+      console.warn(`A wall could not be offered: ${failure.message}`);
+      return null;
+    }),
+  ]);
+  if (!(await lookedAt(room, generation))) return;
+  keep.offered = true;
+  Object.assign(visit, { where: { placements }, offer });
+  const drawn = room.querySelector(".picture img:not(.picture-under)");
+  const stood = drawn && drawn.getBoundingClientRect();
+  becomes("work", artworkId);
+  lists.set(listKey(artworkId), among);
+  paint(detail, visit, { under: drawn && drawn.currentSrc, said: offer ? `It's yours. It can be hung on ${offer.wall.name}.` : "It's yours." });
+  if (stood) holdStill(document.querySelector("#view .work-room > .picture"), stood);
+}
+
+/* Hold a picture where its elder stood, however tall the words beside it make the room,
+ * until the window changes and it is hung afresh. */
+function holdStill(frame, stood) {
+  frame.style.alignSelf = "start";
+  const now = frame.getBoundingClientRect();
+  frame.style.marginTop = `${Math.max(0, stood.top + stood.height / 2 - (now.top + now.height / 2))}px`;
+  window.addEventListener(
+    "resize",
+    () => {
+      frame.style.removeProperty("align-self");
+      frame.style.removeProperty("margin-top");
+    },
+    { once: true },
+  );
+}
+
+/* The key of the page's filled act, *Keep* until the work is theirs and the one that hangs
+ * it after, so the keyboard is on the next thing to do (`core/render.js` `render`). */
+const ACT = "work-act";
 
 /* -- the list a work was opened from ------------------------------------------
  *
@@ -152,8 +228,10 @@ const lists = new Map();
 /* How many of them are remembered: enough for the way back along a long wander. */
 const LISTS = 30;
 
+const listKey = (id) => `${(window.history.state || {}).came || ""} ${id}`;
+
 function cameFrom(id) {
-  const key = `${(window.history.state || {}).came || ""} ${id}`;
+  const key = listKey(id);
   if (!lists.has(key)) {
     lists.set(key, hungWith(id));
     if (lists.size > LISTS) lists.delete(lists.keys().next().value);
@@ -173,11 +251,14 @@ function lookClosely(work, among, trigger) {
 /* The picture as the page shows it, and the button beside it that says what pressing it
  * does. The button is the keyboard's way, so the picture is no second Tab stop. */
 function lookable(frame, open) {
-  const button = el("button", { class: "action quiet", type: "button", text: "Look closely", onclick: () => open(button) });
+  const button = el("button", { class: "action quiet", type: "button", text: "Look closely", "data-focus-key": CLOSELY, onclick: () => open(button) });
   frame.classList.add("picture-opens");
   frame.addEventListener("click", () => open(button));
   return button;
 }
+
+/* The key of *Look closely*, which stands on both pages of a work. */
+const CLOSELY = "work-look";
 
 const PICTURE_SIZES = "(max-width: 52rem) 100vw, 65vw";
 
@@ -203,16 +284,26 @@ function shownWork(detail) {
  * own control is replaced, and a page that rebuilt itself under a focused control would
  * drop focus to `<body>`. This is not a poll — the accessibility rule that a poll must
  * never move focus is about paints nobody asked for, and this one is the direct answer
- * to a press. */
-function paint(detail, visit, { focus = null } = {}) {
+ * to a press.
+ *
+ * `under` is a copy of its picture that the page is showing already, and `said` a sentence
+ * for the line under its acts. `visit.offer` is the wall it can be hung on (`core/offer.js`)
+ * where it became theirs on this page: then *Hang it* is the filled act, and *Hang…*
+ * beside it the way to the other walls. */
+function paint(detail, visit, { focus = null, under = null, said: saying = "" } = {}) {
   const { generation, among } = visit;
   const work = shownWork(detail);
   const archived = work.status !== "accepted";
   const seen = work.image.available;
   setTitle(generation, work.title);
 
+  if (archived) visit.offer = null;
+  const { offer } = visit;
   const page = { work, visit, state: el("div", { class: "state-strip" }), kept: el("div", { class: "work-kept" }), said: el("p", { class: "strip-said", role: "status" }) };
-  const frame = seen ? picture(work, { eager: true, sizes: PICTURE_SIZES }) : awaited(detail, visit);
+  visit.page = page;
+  // What *Hang…* hung is said where the offer says it, when there is one.
+  page.hung = offer || hungPlace({ changed: () => refreshPlacements(page) });
+  const frame = seen ? picture(work, { eager: true, sizes: PICTURE_SIZES, under }) : awaited(detail, visit);
   const closely = seen ? lookable(frame, (trigger) => lookClosely(work, among, trigger)) : null;
 
   // A work with no picture yet has nothing a wall could show, so *Hang…* is there,
@@ -220,10 +311,11 @@ function paint(detail, visit, { focus = null } = {}) {
   page.hang = archived
     ? null
     : el("button", {
-        class: "action",
+        class: offer ? "action quiet" : "action",
         type: "button",
         text: "Hang…",
         "aria-haspopup": "dialog",
+        "data-focus-key": offer ? null : ACT,
         disabled: !seen,
         onclick: (event) => chooseWall(event.currentTarget, page),
       });
@@ -257,9 +349,17 @@ function paint(detail, visit, { focus = null } = {}) {
     kicker: statusBadge(work),
     acts: [page.hangSlot || restoring, closely, page.add, more],
   });
-  said.append(page.kept, page.said);
+  if (offer) {
+    // Where *Keep* was pressed, which is under the facts: the words about the work wait
+    // below, or on a phone they would push the wall out of the window.
+    const acts = said.querySelector(".label-acts");
+    const words = said.querySelector(".label-words");
+    acts.before(page.said, offer.node);
+    if (words) acts.after(words);
+    said.append(page.kept);
+  } else said.append(page.kept, page.said, page.hung.said, page.hung.acts);
   around = room(work.mat, [backRow(), frame, said, mats ? mats.node : null].filter(Boolean), { class: "room-work work-room" });
-  paintPlacements(page);
+  paintPlacements(page, { said: saying });
 
   visit.note = visit.note || noteField({ artworkId: work.artwork_id, title: work.title, text: detail.note, at: detail.note_updated_at });
   visit.size = visit.size || howBig(work);
@@ -392,8 +492,8 @@ function themeLine(placement) {
   return placement.hanging_on.length ? [name, " (on ", ...wallLinks(placement.hanging_on), ")"] : [name];
 }
 
-/* Paint where the work is. `said` is a sentence about the act just taken, beside the
- * acts it answers.
+/* Paint where the work is. `said` is a sentence about the act just taken, or its parts
+ * where one is a link, beside the acts it answers.
  *
  * **Kept off every wall is an exception, and quiet**: one line under the acts, with its
  * undo, said only when it is true. While it is, *Hang…* leaves the label, since a hang
@@ -424,7 +524,7 @@ function paintPlacements(page, { said = "" } = {}) {
   // Emptied, and filled a task later, as a live region must be to be heard twice over
   // (`accessibility-spec.md` § Announcement and semantics).
   page.said.textContent = "";
-  if (said) window.setTimeout(() => (page.said.textContent = said), 0);
+  if (said) window.setTimeout(() => fill(page.said, ...[].concat(said)), 0);
 }
 
 /* -- what is like it ------------------------------------------------------------- */
@@ -709,30 +809,24 @@ function editWork(opener, page) {
 
 /* Read afresh where the work is and say so, with a sentence about the act, putting the
  * keyboard on `focus`, the control that stands where the pressed one stood. */
-async function refreshPlacements(page, said, focus) {
+async function refreshPlacements(page, said = "", focus = null) {
   page.visit.where.placements = await api(`${workPath(page.work.artwork_id)}/placements`);
   if (!page.state.isConnected) return;
   paintPlacements(page, { said });
   if (focus && !focus.hidden) focus.focus();
 }
 
-/* *Hang…*: the selection's own question (`core/selection.js` `hangOnAWall`: the
- * walls read when it is pressed, one asked directly, several offered in a
- * dialog, none said) asked of this one work, which is the same sentence for a
- * selection of one. What reached the wall is said after it: the build names a
- * work that was hung and cannot be shown yet, and why, which a curator should
- * hear now rather than notice at the wall. */
+/* *Hang…*: the walls of the house with this work on each (`core/wallsheet.js`), where
+ * pressing one hangs it. What became of it is said after, with the way back beside it: the
+ * build names a work that was hung and cannot be shown yet, and why, which a curator
+ * should hear now rather than notice at the wall. */
 function chooseWall(control, page) {
   const { work } = page;
   return hangOnAWall({
     control,
     artworkIds: [work.artwork_id],
     title: work.title,
-    then: async (build) => {
-      const left = build.exclusions.find((exclusion) => exclusion.artwork_id === work.artwork_id);
-      const said = left ? `Hung on ${build.wall_name}, but it cannot be shown yet: ${left.detail}` : `Hung on ${build.wall_name}.`;
-      await refreshPlacements(page, said, page.hang);
-    },
+    then: (hung) => page.hung.tell(hung),
   });
 }
 
@@ -741,11 +835,8 @@ function chooseWall(control, page) {
  * work is not offered, since adding it there would do nothing. */
 async function addToTheme(control, page) {
   const { work } = page;
-  let themes = null;
-  const read = await attempt(control, `add ${work.title} to a theme`, async () => {
-    themes = offeredThemes(await api("/api/themes"));
-  });
-  if (!read) return;
+  const themes = await readFirst("add to theme", control, `add ${work.title} to a theme`, async () => offeredThemes(await api("/api/themes")));
+  if (!themes) return;
   const holding = new Set(page.visit.where.placements.themes.map((placement) => placement.theme.theme_id));
   const confirm = el("button", { class: "action add-confirm", type: "button" });
   const settle = () => {
@@ -762,7 +853,8 @@ async function addToTheme(control, page) {
       // Closed before the page takes the keyboard, so the dialog handing
       // focus back to its opener does not land after it.
       panel.close();
-      await refreshPlacements(page, `Added ${work.title} to ${theme.name}.`, control);
+      const said = theme.made ? `Made ${theme.name}, with ${work.title} in it. ` : `Added ${work.title} to ${theme.name}. `;
+      await refreshPlacements(page, [said, openTheme(theme)], control);
     }),
   );
 }
@@ -927,7 +1019,8 @@ async function viewRegistryWork(qid, generation, among) {
   const arriving = state.arriving;
   const met = arriving ? recall(qid) : null;
   const asked = api(`/api/registry/works/${encodeURIComponent(qid)}`);
-  let shown = met && unheldRoom(qid, met, among);
+  const visit = { generation, among };
+  let shown = met && unheldRoom(qid, met, visit);
   if (shown) {
     shown.say("Asking Wikidata for the rest…");
     setTitle(generation, named(met.title, qid));
@@ -964,12 +1057,14 @@ async function viewRegistryWork(qid, generation, among) {
     shown.say("");
     shown.learn(page);
   } else {
-    shown = unheldRoom(qid, page, among);
+    shown = unheldRoom(qid, page, visit);
     render(generation, shown.node);
   }
+  // Asked for before this page was opened, it is followed from here, and *Keep* says so.
+  if (page.asked) await resume(qid, page.asked);
   const maker = page.creators[0];
   const scans = el("section", { class: "passage look", "aria-labelledby": "look-heading" });
-  const more = maker ? passage("more-by", `More by ${named(maker.name, maker.qid)}`, { waiting: "Asking Wikidata…" }) : null;
+  const more = maker ? passage("more-by", `More by ${namedOne(maker.name, maker.qid)}`, { waiting: "Asking Wikidata…" }) : null;
   // Nothing at all, when the page has been left and the room is not on it.
   shown.node.after(
     ...[
@@ -992,10 +1087,11 @@ const NOT_ANSWERED = "Wikidata could not be asked for the rest just now. Reload 
  * `learn(page)` takes what Wikidata has said, `showScan(found, maker)` the first scan a
  * source answers with where the work has no picture of its own, and `say(words)` is the
  * line under the acts that tells what is being waited for, or why it did not come. */
-function unheldRoom(qid, known, among) {
+function unheldRoom(qid, known, visit) {
+  const { among } = visit;
   const work = { ...known };
   let open = () => lookClosely(work, among, closely);
-  const closely = el("button", { class: "action quiet", type: "button", text: "Look closely", onclick: () => open() });
+  const closely = el("button", { class: "action quiet", type: "button", text: "Look closely", "data-focus-key": CLOSELY, onclick: () => open() });
   // What stands in the place until there is a picture opens nothing.
   const opening = (node, opens) => {
     closely.hidden = !opens;
@@ -1012,7 +1108,17 @@ function unheldRoom(qid, known, among) {
   const saying = () => ({ heading: "h1", kicker: work.wanted ? "Not in your collection. It is on your Wanted list." : "Not in your collection" });
   const said = label(work, {
     ...saying(),
-    acts: [keepControl({ qid, title: named(work.title, qid), state: "image_found", in_review: null }, { className: "action" }), closely],
+    acts: [
+      keepControl({ qid, title: named(work.title, qid), state: "image_found", in_review: null }, {
+        className: "action",
+        focusKey: ACT,
+        ended: (keep) => {
+          becomesYours(node, keep, visit).catch((failure) => console.warn(`The work's own page could not be drawn: ${failure.message}`));
+          return true;
+        },
+      }),
+      closely,
+    ],
   });
   const whose = el("p", { class: "picture-whose" });
   const asking = el("p", { class: "label-asking", role: "status" });
@@ -1098,6 +1204,6 @@ async function paintMoreBy(part, maker, qid) {
     return;
   }
   const others = view.works.filter((work) => work.qid !== qid);
-  if (others.length) part.put(...theirWork(others, { name: `More by ${named(maker.name, maker.qid)}`, by: maker }));
+  if (others.length) part.put(...theirWork(others, { name: `More by ${namedOne(maker.name, maker.qid)}`, by: maker }));
   else part.say("Wikidata lists nothing else by them.");
 }

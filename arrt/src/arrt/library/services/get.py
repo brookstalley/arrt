@@ -171,7 +171,7 @@ class GetService:
             try:
                 work = registry.work(qid)
             except RegistryUnavailable as exc:
-                raise ServiceError(f"Wikidata could not be asked about {qid}, so nothing was started. Try again.") from exc
+                raise ServiceError("Wikidata could not be asked just now, so nothing was started. Try again.") from exc
             if work is None:
                 skipped.append(Skipped(qid, SkipReason.NOT_FOUND))
                 continue

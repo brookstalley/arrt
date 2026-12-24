@@ -24,10 +24,11 @@ import { asShown } from "../core/met.js";
 import { moodLike } from "../core/moods.js";
 import { picture } from "../core/picture.js";
 import { isQid } from "../core/registry.js";
+import { hungPlace } from "../core/hung.js";
 import { el, emptyState, fill, render } from "../core/render.js";
 import { room, setRoom } from "../core/room.js";
 import { go, link, setTitle, settleOn } from "../core/router.js";
-import { hangOnAWall } from "../core/selection.js";
+import { hangOnAWall } from "../core/wallsheet.js";
 import { state } from "../core/state.js";
 import { roomFromPicture } from "../core/unheld.js";
 import { waysIn, ways } from "../core/ways.js";
@@ -237,12 +238,14 @@ function stand(on, work, { arrived }) {
     frame.classList.add("picture-opens");
     frame.addEventListener("click", () => closely.click());
   }
+  const hung = hungPlace();
   const told = label(work, {
     heading: "h1",
     sentences: 1,
     kicker: "Pick any picture to go on from it.",
-    acts: [isHeld(work) ? hanging(work) : keepControl(work, { className: "action" }), image ? closely : null, more(work, image)],
+    acts: [isHeld(work) ? hanging(work, hung) : keepControl(work, { className: "action" }), image ? closely : null, more(work, image)],
   });
+  if (isHeld(work)) told.append(hung.said, hung.acts);
   const name = told.querySelector("h1");
   name.tabIndex = -1;
   if (arrived) name.dataset.arrive = "top";
@@ -252,9 +255,9 @@ function stand(on, work, { arrived }) {
   if (!isHeld(work)) moreFacts(on, work, told);
 }
 
-function hanging(work) {
+function hanging(work, hung) {
   const button = el("button", { type: "button", class: "action", text: "Hang…", "aria-label": `Hang ${work.title}…` });
-  button.addEventListener("click", () => hangOnAWall({ control: button, artworkIds: [work.artwork_id], title: work.title, then: () => {} }));
+  button.addEventListener("click", () => hangOnAWall({ control: button, artworkIds: [work.artwork_id], title: work.title, then: hung.tell }));
   return button;
 }
 

@@ -26,6 +26,7 @@ pytest.importorskip(
 )
 
 from fakes import FakeRegistry
+from hang_sheet import hung_words, the_walls, wall_to_press
 from playwright.sync_api import expect
 
 from arrt.library.registry import (
@@ -205,11 +206,10 @@ def tick(ui, work):
 
 
 def hang_from(ui, wall):
-    """Press Hang…, say yes, and return the body the page sent."""
+    """Press Hang…, press the wall, and return the body the page sent. Nothing is asked after the wall."""
     ui.page.click("#view .selection button.selection-hang")
-    ui.page.locator("dialog.confirm[open]").wait_for()
     with ui.page.expect_request(lambda request: bool(SELECTION.search(request.url)) and request.method == "POST") as sent:
-        ui.page.click(".confirm-actions button:text-is('Hang')")
+        wall_to_press(ui, wall.name).click()
     return json.loads(sent.value.post_data)  # one-shot: the body of the request just matched
 
 
@@ -223,7 +223,7 @@ def test_hang_sends_the_ticked_works_and_the_wall_shows_them(ui, api, services, 
 
     body = hang_from(ui, wall)
 
-    expect(ui.page.locator(".selection-status")).to_have_text(f"Hung 2 works on {wall.name}.", use_inner_text=True)
+    expect(ui.page.locator(".selection-status")).to_have_text(hung_words("2 works", wall.name), use_inner_text=True)
     assert body == {"artwork_ids": [work.id for work in works]}
     assert hanging_on(api, wall.id) == [work.id for work in works]
     # The ticks are spent, as after every other act, and the mode stays on.
@@ -232,7 +232,7 @@ def test_hang_sends_the_ticked_works_and_the_wall_shows_them(ui, api, services, 
 
 
 @pytest.mark.parametrize("two_on", ["artworks", "artist", "search", "topic"], indirect=True)
-def test_hang_waits_for_a_tick_and_asks_naming_the_works_and_the_wall(ui, services, two_on):
+def test_hang_waits_for_a_tick_and_shows_the_wall_naming_it_and_the_works(ui, services, two_on):
     address, works = two_on
     wall = the_wall(services)
     open_selecting(ui, address)
@@ -244,13 +244,17 @@ def test_hang_waits_for_a_tick_and_asks_naming_the_works_and_the_wall(ui, servic
     expect(hang).to_be_enabled()
     hang.click()
 
-    expect(ui.page.locator(".confirm-title")).to_have_text(f"Hang 1 work on {wall.name}?", use_inner_text=True)
-    expect(ui.page.locator(".confirm-consequence")).to_contain_text(f"{wall.name} shows it until something else is hung there")
+    sheet = the_walls(ui)
+    expect(sheet.locator(".confirm-title")).to_have_text(f"Hang 1 work on {wall.name}", use_inner_text=True)
+    expect(sheet).to_contain_text("Press a wall to hang it there. One more press puts back what was there.")
+    # The work itself, in the wall's frame, and what is there now.
+    expect(sheet.locator(".wall-frame img")).to_have_attribute("src", re.compile(works[0].id))
+    expect(wall_to_press(ui, wall.name)).to_contain_text("Nothing hangs there now.")
 
 
 @pytest.mark.parametrize("two_on", ["artworks"], indirect=True)
 def test_a_selection_hung_on_a_wall_whose_player_has_no_token_says_it_waits_and_hangs(ui, api, services, two_on):
-    """Through a list's *Hang…*: the server's words for the wait, not "Everyone in the house sees"; it still hangs."""
+    """Through a list's *Hang…*: the server's words for the wait on the wall itself, before it is pressed; it still hangs."""
     address, works = two_on
     wall = the_wall(services)
     hall = services.clients.add_client(name="Hall Pi")
@@ -260,26 +264,28 @@ def test_a_selection_hung_on_a_wall_whose_player_has_no_token_says_it_waits_and_
     tick(ui, works[0])
     ui.page.click("#view .selection button.selection-hang")
 
-    consequence = ui.page.locator("dialog.confirm[open] .confirm-consequence")
-    expect(consequence).to_contain_text(f"{words}.", use_inner_text=True)
+    expect(wall_to_press(ui, wall.name)).to_contain_text(f"{words}.", use_inner_text=True)
     assert words == f"{wall.name} waits for Hall Pi, which has no token yet"
-    expect(consequence).not_to_contain_text("Everyone in the house", use_inner_text=True)
-    ui.page.click(".confirm-actions button:text-is('Hang')")
-    expect(ui.page.locator(".selection-status")).to_have_text(f"Hung 1 work on {wall.name}.", use_inner_text=True)
+    expect(the_walls(ui)).not_to_contain_text("Everyone in the house", use_inner_text=True)
+    wall_to_press(ui, wall.name).click()
+    # Said again after, in place of when the wall changes, which it does not.
+    said = ui.page.locator(".selection-status")
+    expect(said).to_have_text(hung_words("1 work", wall.name), use_inner_text=True)
+    expect(said).to_contain_text(f"{words}.", use_inner_text=True)
+    expect(said).not_to_contain_text("The wall changes when", use_inner_text=True)
     assert hanging_on(api, wall.id) == [works[0].id]
 
 
-def test_declining_the_question_sends_nothing(ui, api, services, two_on_artworks):
+def test_closing_the_sheet_of_walls_sends_nothing(ui, api, services, two_on_artworks):
     address, works = two_on_artworks
     wall = the_wall(services)
     open_selecting(ui, address)
     tick(ui, works[0])
 
     ui.page.click("#view .selection button.selection-hang")
-    ui.page.locator("dialog.confirm[open]").wait_for()
-    ui.page.click(".confirm-actions button:text-is('Cancel')")
+    the_walls(ui).get_by_role("button", name="Cancel").click()
 
-    expect(ui.page.locator("dialog.confirm")).to_have_count(0)
+    expect(ui.page.locator("dialog")).to_have_count(0)
     assert selection_posts(ui) == []
     assert hanging_on(api, wall.id) == []
     # Still selected, and the keyboard is back on the control that asked.
@@ -292,7 +298,7 @@ def two_on_artworks(hangable):
     return "#collection", [hangable("Study A"), hangable("Study B")]
 
 
-def test_with_two_walls_hang_asks_which_and_hangs_only_there(ui, api, services, two_on_artworks):
+def test_with_two_walls_both_are_shown_and_it_hangs_only_where_it_was_pressed(ui, api, services, two_on_artworks):
     address, works = two_on_artworks
     hall = the_wall(services)
     study = services.display.add_wall(name="Study")
@@ -301,14 +307,12 @@ def test_with_two_walls_hang_asks_which_and_hangs_only_there(ui, api, services, 
         tick(ui, work)
 
     ui.page.click("#view .selection button.selection-hang")
-    expect(ui.page.locator("dialog.panel-dialog[open] .wall-choices button")).to_have_count(2)
-    ui.page.click(".wall-choices button:text-is('Study')")
-    ui.page.locator("dialog.confirm[open]").wait_for()
-    expect(ui.page.locator(".confirm-title")).to_have_text("Hang 2 works on Study?", use_inner_text=True)
-    expect(ui.page.locator(".confirm-consequence")).to_contain_text("Study shows them until")
-    ui.page.click(".confirm-actions button:text-is('Hang')")
+    expect(the_walls(ui).locator(".confirm-title")).to_have_text("Hang 2 works on…", use_inner_text=True)
+    expect(the_walls(ui).locator(".wall-choices button")).to_have_count(2)
+    expect(the_walls(ui)).to_contain_text("Each is drawn with the first of the 2 works.")
+    wall_to_press(ui, "Study").click()
 
-    expect(ui.page.locator(".selection-status")).to_have_text("Hung 2 works on Study.", use_inner_text=True)
+    expect(ui.page.locator(".selection-status")).to_have_text(hung_words("2 works", "Study"), use_inner_text=True)
     assert hanging_on(api, study.id) == [work.id for work in works]
     assert hanging_on(api, hall.id) == []
 
@@ -343,23 +347,22 @@ def test_select_all_on_an_artist_sends_only_the_held_works_a_wall_can_show(ui, a
     ui.page.click("#view .selection button.select-all")
     # The 28 held works and the 2 listed ones, all ticked, so the ticked listed works are what must not be sent.
     expect(ui.page.locator(".selection-status")).to_have_text("30 selected.", use_inner_text=True)
-    body = hang_from_after_question(ui, wall, left_out=len(pictureless))
+    body = hang_leaving_out(ui, wall, left_out=len(pictureless))
 
-    expect(ui.page.locator(".selection-status")).to_have_text(f"Hung 2 works on {wall.name}.", use_inner_text=True)
+    expect(ui.page.locator(".selection-status")).to_have_text(hung_words("2 works", wall.name), use_inner_text=True)
     assert sorted(body["artwork_ids"]) == sorted(work.id for work in hung)
     assert set(body) == {"artwork_ids"}
     assert sorted(hanging_on(api, wall.id)) == sorted(work.id for work in hung)
 
 
-def hang_from_after_question(ui, wall, *, left_out):
+def hang_leaving_out(ui, wall, *, left_out):
     ui.page.click("#view .selection button.selection-hang")
-    ui.page.locator("dialog.confirm[open]").wait_for()
     noun = "work" if left_out == 1 else "works"
-    expect(ui.page.locator(".confirm-consequence")).to_contain_text(
+    expect(the_walls(ui).locator(".panel-dialog-lead")).to_contain_text(
         f"Left out, as they cannot be shown (no picture yet, or archived): {left_out} {noun}."
     )
     with ui.page.expect_request(lambda request: bool(SELECTION.search(request.url)) and request.method == "POST") as sent:
-        ui.page.click(".confirm-actions button:text-is('Hang')")
+        wall_to_press(ui, wall.name).click()
     return json.loads(sent.value.post_data)  # one-shot: the body of the request just matched
 
 
@@ -371,9 +374,9 @@ def test_a_work_unticked_after_select_all_is_not_hung(ui, api, services, a_rothk
     expect(ui.page.locator("#view input[type='checkbox']:checked").first).to_be_attached()
     ui.page.uncheck(f"#view [data-artwork='{hung[0].id}'] input[type='checkbox']")
 
-    body = hang_from_after_question(ui, wall, left_out=len(pictureless))
+    body = hang_leaving_out(ui, wall, left_out=len(pictureless))
 
-    expect(ui.page.locator(".selection-status")).to_have_text(f"Hung 1 work on {wall.name}.", use_inner_text=True)
+    expect(ui.page.locator(".selection-status")).to_have_text(hung_words("1 work", wall.name), use_inner_text=True)
     assert body == {"artwork_ids": [hung[1].id]}
     assert hanging_on(api, wall.id) == [hung[1].id]
 
@@ -405,16 +408,15 @@ def test_an_archived_work_is_left_out_with_the_ones_without_a_picture(ui, api, s
     tick(ui, gone)
 
     ui.page.click("#view .selection button.selection-hang")
-    ui.page.locator("dialog.confirm[open]").wait_for()
 
-    expect(ui.page.locator(".confirm-title")).to_have_text(f"Hang 1 work on {wall.name}?", use_inner_text=True)
-    expect(ui.page.locator(".confirm-consequence")).to_contain_text("Left out, as they cannot be shown")
-    ui.page.click(".confirm-actions button:text-is('Hang')")
-    expect(ui.page.locator(".selection-status")).to_have_text(f"Hung 1 work on {wall.name}.", use_inner_text=True)
+    expect(the_walls(ui).locator(".confirm-title")).to_have_text(f"Hang 1 work on {wall.name}", use_inner_text=True)
+    expect(the_walls(ui)).to_contain_text("Left out, as they cannot be shown")
+    wall_to_press(ui, wall.name).click()
+    expect(ui.page.locator(".selection-status")).to_have_text(hung_words("1 work", wall.name), use_inner_text=True)
     assert hanging_on(api, wall.id) == [shown.id]
 
 
-def test_a_refused_hang_is_said_beside_hang_and_keeps_the_selection(ui, services, two_on_artworks):
+def test_a_refused_hang_is_said_beside_the_wall_pressed_and_keeps_the_selection(ui, services, two_on_artworks):
     address, works = two_on_artworks
     wall = the_wall(services)
     ui.serve("**/api/walls/*/selection", (400, {"error": "The wall is not taking a hang just now."}))
@@ -423,10 +425,10 @@ def test_a_refused_hang_is_said_beside_hang_and_keeps_the_selection(ui, services
         tick(ui, work)
 
     ui.page.click("#view .selection button.selection-hang")
-    ui.page.locator("dialog.confirm[open]").wait_for()
-    ui.page.click(".confirm-actions button:text-is('Hang')")
+    wall_to_press(ui, wall.name).click()
 
-    said = ui.said_beside(ui.page.locator("#view .selection button.selection-hang"))
+    # The sheet stays, so another wall, or the same one again, is one more press.
+    said = ui.said_beside(wall_to_press(ui, wall.name))
     assert said == f"Couldn't hang 2 works on {wall.name}: The wall is not taking a hang just now. Nothing was changed."
     expect(ui.page.locator(".selection-status")).to_have_text("2 selected.", use_inner_text=True)
 
@@ -441,9 +443,9 @@ def test_a_held_work_wikidata_finds_hangs_only_when_it_has_a_picture(ui, api, se
     tick(ui, pictured)
     tick(ui, bare)
 
-    body = hang_from_after_question(ui, wall, left_out=1)
+    body = hang_leaving_out(ui, wall, left_out=1)
 
-    expect(ui.page.locator(".selection-status")).to_have_text(f"Hung 1 work on {wall.name}.", use_inner_text=True)
+    expect(ui.page.locator(".selection-status")).to_have_text(hung_words("1 work", wall.name), use_inner_text=True)
     assert body == {"artwork_ids": [pictured.id]}
     assert hanging_on(api, wall.id) == [pictured.id]
 

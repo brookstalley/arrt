@@ -18,6 +18,7 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from hang_sheet import hung_words, the_walls, wall_to_press
 from pictures import a_pictured_work, serve_pictures
 from playwright.sync_api import expect
 from work_page import serve_a_work
@@ -69,6 +70,9 @@ MORE = f"{ACTS} .action-menu-trigger"
 
 #: What the last act did, said under the acts.
 SAID = ".work-room .strip-said"
+
+#: Under them too, what became of a hang, over the button that undoes it.
+HUNG = ".work-room .hung-said"
 
 
 def more(ui, item):
@@ -331,12 +335,11 @@ def test_s1_hanging_a_work_from_its_page_puts_it_on_the_wall(ui, api, services, 
 
     open_work(ui, work)
     ui.page.click(HANG)
-    ui.page.wait_for_selector("dialog.confirm[open]")
 
-    expect(ui.page.locator(".confirm-title")).to_have_text(f"Hang Automat on {wall.name}?", use_inner_text=True)
-    expect(ui.page.locator(".confirm-consequence")).to_contain_text("in place of Late night", use_inner_text=True)
-    ui.page.click(".confirm-actions button:text-is('Hang')")
-    ui.page.wait_for_selector(f"{SAID}:text-is('Hung on {wall.name}.')")
+    expect(the_walls(ui).locator(".confirm-title")).to_have_text(f"Hang Automat on {wall.name}", use_inner_text=True)
+    expect(wall_to_press(ui, wall.name)).to_contain_text("Hanging there now: Late night.", use_inner_text=True)
+    wall_to_press(ui, wall.name).click()
+    expect(ui.page.locator(HUNG)).to_have_text(hung_words("Automat", wall.name), use_inner_text=True)
 
     hung, works = hanging_on(api, wall.id)
     assert hung["hidden"] is True
@@ -346,7 +349,43 @@ def test_s1_hanging_a_work_from_its_page_puts_it_on_the_wall(ui, api, services, 
     assert ui.page.evaluate("() => document.activeElement.textContent") == "Hang…"
 
 
-def test_declining_the_question_hangs_nothing(ui, api, services, hangable):
+def test_one_press_puts_back_what_the_work_was_hung_over(ui, api, services, hangable):
+    """No question was asked, so what was there is one press away, by the name a person knows it by."""
+    work = hangable("Automat")
+    wall = first_wall(services)
+    theme = services.display.add_theme(name="Late night")
+    services.display.activate_theme(theme.id, wall_id=wall.id)
+    open_work(ui, work)
+    ui.page.click(HANG)
+    wall_to_press(ui, wall.name).click()
+
+    back = ui.page.get_by_role("button", name=f"Put Late night back on {wall.name}")
+    back.press("Enter")
+
+    expect(ui.page.locator(HUNG)).to_have_text(hung_words("Late night", wall.name), use_inner_text=True)
+    expect(back).to_have_count(0)
+    hung, _ = hanging_on(api, wall.id)
+    assert hung["theme_id"] == theme.id
+    expect(on_walls(ui)).to_have_text("Not hanging on any wall.", use_inner_text=True)
+    # The button pressed is gone, and the keyboard is on what it did.
+    expect(ui.page.locator(HUNG)).to_be_focused()
+
+
+def test_a_work_hung_where_nothing_was_comes_down_again(ui, api, services, hangable):
+    work = hangable("Automat")
+    wall = first_wall(services)
+    open_work(ui, work)
+    ui.page.click(HANG)
+    wall_to_press(ui, wall.name).click()
+
+    ui.page.get_by_role("button", name=f"Take Automat down from {wall.name}").click()
+
+    expect(ui.page.locator(HUNG)).to_have_text(re.compile(rf"^Nothing hangs on {wall.name} now\."), use_inner_text=True)
+    assert hanging_on(api, wall.id) == (None, [])
+    expect(on_walls(ui)).to_have_text("Not hanging on any wall.", use_inner_text=True)
+
+
+def test_closing_the_sheet_of_walls_hangs_nothing(ui, api, services, hangable):
     work = hangable("Automat")
     wall = first_wall(services)
     theme = services.display.add_theme(name="Late night")
@@ -354,15 +393,14 @@ def test_declining_the_question_hangs_nothing(ui, api, services, hangable):
 
     open_work(ui, work)
     ui.page.click(HANG)
-    ui.page.wait_for_selector("dialog.confirm[open]")
-    ui.page.click(".confirm-actions button:text-is('Cancel')")
-    ui.page.wait_for_selector("dialog.confirm", state="detached")
+    the_walls(ui).get_by_role("button", name="Cancel").click()
+    expect(ui.page.locator("dialog")).to_have_count(0)
 
     hung, _ = hanging_on(api, wall.id)
     assert hung["theme_id"] == theme.id
 
 
-def test_with_two_walls_hang_asks_which_and_hangs_only_there(ui, api, services, hangable):
+def test_with_two_walls_both_are_shown_and_it_hangs_only_where_it_was_pressed(ui, api, services, hangable):
     work = hangable("Automat")
     hall = first_wall(services)
     study = services.display.add_wall(name="Study")
@@ -372,16 +410,14 @@ def test_with_two_walls_hang_asks_which_and_hangs_only_there(ui, api, services, 
     ui.page.wait_for_selector("dialog.panel-dialog[open] .wall-choices")
     expect(ui.page.locator(".wall-choices button")).to_have_count(2)
     # The two walls are the claim, not the order they are offered in, and a set has no retrying form.
-    assert sorted(ui.page.locator(".wall-choices button").all_inner_texts()) == sorted(
+    assert sorted(ui.page.locator(".wall-choices .wall-choice-name").all_inner_texts()) == sorted(
         [hall.name, "Study"]
     )  # one-shot: set equality, once both walls are drawn
-    ui.page.click(".wall-choices button:text-is('Study')")
-    ui.page.wait_for_selector("dialog.confirm[open]")
+    wall_to_press(ui, "Study").click()
 
-    expect(ui.page.locator("dialog.panel-dialog[open]")).to_have_count(0)
-    expect(ui.page.locator(".confirm-title")).to_have_text("Hang Automat on Study?", use_inner_text=True)
-    ui.page.click(".confirm-actions button:text-is('Hang')")
-    ui.page.wait_for_selector(f"{SAID}:text-is('Hung on Study.')")
+    # Pressing a wall is the answer: nothing more is asked.
+    expect(ui.page.locator("dialog")).to_have_count(0)
+    expect(ui.page.locator(HUNG)).to_have_text(hung_words("Automat", "Study"), use_inner_text=True)
 
     assert hanging_on(api, study.id)[1] == [work.id]
     assert hanging_on(api, hall.id) == (None, [])
@@ -395,12 +431,12 @@ def test_a_work_hung_that_cannot_be_shown_yet_says_why(ui, services, work_with_a
 
     open_work(ui, work)
     ui.page.click(HANG)
-    ui.page.click(".confirm-actions button:text-is('Hang')")
-    ui.page.wait_for_selector(f"{SAID}:has-text('cannot be shown yet')")
+    wall_to_press(ui, wall.name).click()
 
-    expect(ui.page.locator(SAID)).to_have_text(
-        re.compile("^" + re.escape(f"Hung on {wall.name}, but it cannot be shown yet: ")), use_inner_text=True
-    )
+    said = ui.page.locator(HUNG)
+    expect(said).to_have_text(hung_words("Automat", wall.name), use_inner_text=True)
+    expect(said).to_contain_text("It cannot be shown yet: No mat colour has been chosen", use_inner_text=True)
+    expect(said).not_to_contain_text("The wall changes when", use_inner_text=True)
 
 
 def test_cancel_and_escape_in_the_walls_dialog_hang_nothing(ui, api, services, hangable):
@@ -475,10 +511,13 @@ def test_add_to_a_new_theme_makes_it_and_adds_the_work(ui, api, services, hangab
     expect(ui.page.locator("dialog[open] .add-confirm"), "a new theme needs its name").to_be_disabled()
     ui.page.fill("#add-to-theme-name", "Rainy days")
     ui.page.click("dialog[open] .add-confirm:text-is('Add to Rainy days')")
-    ui.page.wait_for_selector(f"{SAID}:text-is('Added Automat to Rainy days.')")
+    said = ui.page.locator(SAID)
+    expect(said).to_have_text("Made Rainy days, with Automat in it. Open Rainy days", use_inner_text=True)
 
     assert theme_ids_holding(api, work.id) == {"Rainy days"}
     assert [theme["theme"]["name"] for theme in api.get("/api/themes").json()["themes"]].count("Rainy days") == 1
+    said.get_by_role("link", name="Open Rainy days").click()
+    expect(ui.page.locator("h1.show-title")).to_have_text("Rainy days", use_inner_text=True)
 
 
 def test_a_new_theme_named_as_one_already_holding_it_joins_that_theme(ui, api, services, hangable):

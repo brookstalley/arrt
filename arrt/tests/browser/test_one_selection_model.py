@@ -410,7 +410,7 @@ def test_add_works_on_a_theme_arrives_ready_to_choose_for_it(ui, services, seede
     ui.page.click("button.selection-add")
     expect(ui.page.locator("#add-to-theme")).to_have_value(winter.id)
     ui.page.click("dialog button.add-confirm")
-    expect(ui.page.locator(".selection-status")).to_have_text("Added 1 work to Winter.", use_inner_text=True)
+    expect(ui.page.locator(".selection-status")).to_have_text("Added 1 work to Winter. Open Winter", use_inner_text=True)
     assert services.display.theme_work_ids(winter.id) == [works[0].id]
 
     # Still choosing, until it is stopped or left.
@@ -434,7 +434,8 @@ def test_a_theme_is_made_from_a_selection_without_leaving_artworks(ui, services,
     ui.page.fill("#add-to-theme-name", "Night pieces")
     expect(ui.page.locator("dialog button.add-confirm")).to_have_text("Add 2 works to Night pieces", use_inner_text=True)
     ui.page.click("dialog button.add-confirm")
-    ui.page.wait_for_selector(".selection-status:has-text('Added 2 works to Night pieces.')")
+    said = ui.page.locator(".selection-status")
+    expect(said).to_have_text("Made Night pieces, with 2 works in it. Open Night pieces", use_inner_text=True)
 
     expect(ui.page).to_have_url(re.compile(r"#collection$"))
     theme = next(t for t in services.display.list_themes() if t.name == "Night pieces")
@@ -444,6 +445,9 @@ def test_a_theme_is_made_from_a_selection_without_leaving_artworks(ui, services,
     # event, a task later, so counting `dialog` raced that removal.
     expect(ui.page.locator("dialog[open]")).to_have_count(0)
     assert ui.page.evaluate("() => document.activeElement.classList.contains('selection-status')")
+    # The way to the theme is the next thing after it.
+    ui.page.keyboard.press("Tab")
+    expect(said.get_by_role("link", name="Open Night pieces")).to_be_focused()
     # Made once and then chosen, so a second add joins it rather than making another.
     ui.page.check(f"li[data-artwork='{works[2].id}'] input.tile-select")
     ui.page.click("button.selection-add")
@@ -616,7 +620,7 @@ def test_a_held_work_makes_a_new_theme_from_here(ui, services, held_on):
     ui.page.select_option("#add-to-theme", "new")
     ui.page.fill("#add-to-theme-name", "Harvests")
     ui.page.click("dialog button.add-confirm")
-    ui.page.wait_for_selector(".selection-status:has-text('Added 1 work to Harvests.')")
+    ui.page.wait_for_selector(".selection-status:has-text('Made Harvests, with 1 work in it.')")
 
     theme = next(t for t in services.display.list_themes() if t.name == "Harvests")
     assert services.display.theme_work_ids(theme.id) == [work.id]

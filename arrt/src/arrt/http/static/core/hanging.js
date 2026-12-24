@@ -4,9 +4,10 @@
  * **In `core/` because two screens perform it.** A theme's page puts it up on, and
  * takes it down from, the walls ticked in its *Hang on…*, and takes it down from
  * all of them under ⋯, and asks first (`hangOnWalls`): the walls it changes are
- * somewhere the curator is not looking. On Walls the curator has opened one wall's
- * own sheet and pressed a picture, so nothing is asked and what was there is
- * offered back (`core/hangsheet.js`). Both send the one write (`putUp`) and say who
+ * somewhere the curator is not looking, and there may be several, some of them losing the
+ * theme as others gain it. Everywhere else one wall or one picture was pressed that shows
+ * what will change, so nothing is asked and what was there is offered back
+ * (`core/hangsheet.js`, `core/wallsheet.js`). All send the one write (`putUp`) and say who
  * sees the wall change in the one set of words (`whoSees`).
  *
  * **The sentence matters more than the request does.** Hanging is the act flow 6
@@ -36,6 +37,18 @@ export function shownByAPlayer(wall) {
   return Boolean(wall.client_id);
 }
 
+/* The walls as they are now, each with the Player that shows it (`client`), whose report is
+ * the only word on the size of a screen nothing has been hung on yet. Read when something is
+ * about to be hung, never from an earlier paint. The walls are worth having without it. */
+export async function wallsNow() {
+  const [{ walls }, listing] = await Promise.all([
+    api("/api/walls"),
+    api("/api/clients").catch((failure) => console.warn(`The screens' sizes could not be read: ${failure.message}`)),
+  ]);
+  const clients = new Map(((listing || {}).clients || []).map((client) => [client.client_id, client]));
+  return walls.map((wall) => ({ ...wall, client: clients.get(wall.client_id) || null }));
+}
+
 /* The walls' names, for `listed`. */
 function names(walls) {
   return walls.map((wall) => wall.name);
@@ -44,7 +57,7 @@ function names(walls) {
 /* Who sees these walls change, said only of what is true: everyone in the
  * house sees a wall a Player shows change, and nobody sees one no Player shows
  * (the question must not promise it of a wall with no Player at all). Shared with
- * `core/selection.js`, so a selection hung on a wall says it in the same words.
+ * `core/hung.js`, so whatever is hung on a wall says it in the same words.
  *
  * **A wall waiting for its Player is neither** (`waiting_for`, the server's):
  * a Player is chosen for it, so its display state is not
@@ -81,15 +94,17 @@ export function putUp(themeId, wall) {
  * **One question naming every wall it changes**, for the module's reason: the
  * act changes what other people in the house see, so each wall is named, with
  * the server's preview for each wall it goes up on, fetched as the question is
- * asked. Taking down rewrites no feed: the wall goes on showing what it shows
+ * asked, and what `against(wall)` has to say of the theme there (its works too small for
+ * that screen), or null. Taking down rewrites no feed: the wall goes on showing what it shows
  * until something else is hung, and the question says so.
  *
- * Returns whether every change was made. `then` runs when any wall changed, so
- * the page repaints to what is now true. A refusal before anything changed is
+ * Returns whether every change was made. `then(done, hung)` runs when any wall changed, so
+ * the page repaints to what is now true and says what was hung: `hung` is `{ wall, choice,
+ * build }` for each wall it went up on, as `core/hung.js` reads one. A refusal before anything changed is
  * said beside `control` and nothing repaints, so the sentence stays; one after
  * a wall had changed is said where it outlives the repaint
  * (`core/acting.js` `reportElsewhere`), naming the wall it stopped at. */
-export async function hangOnWalls({ control, themeId, themeName, hangOn, takeDownFrom, then }) {
+export async function hangOnWalls({ control, themeId, themeName, hangOn, takeDownFrom, against = () => null, then }) {
   // The question names the theme *and* each wall even while there is one wall.
   // A sentence that reads correctly today only because there is a single
   // possible target is the last place a mistake could have been caught. A lone
@@ -100,7 +115,8 @@ export async function hangOnWalls({ control, themeId, themeName, hangOn, takeDow
   const previewed = await attempt(control, lone ? `hang ${themeName} on ${hangOn[0].name}` : `hang ${themeName}`, async () => {
     for (const wall of hangOn) {
       const preview = await api(`/api/manifest?wall_id=${encodeURIComponent(wall.wall_id)}&theme_id=${encodeURIComponent(themeId)}`);
-      previews.push(lone ? preview.summary : `${wall.name}: ${preview.summary}`);
+      const said = [preview.summary, against(wall)].filter(Boolean).join(" ");
+      previews.push(lone ? said : `${wall.name}: ${said}`);
     }
   });
   if (!previewed) return false;
@@ -120,10 +136,12 @@ export async function hangOnWalls({ control, themeId, themeName, hangOn, takeDow
   });
   if (!confirmed) return false;
 
+  const hung = [];
   const steps = [
     ...hangOn.map((wall) => [
       `hang ${themeName} on ${wall.name}`,
       () => putUp(themeId, wall),
+      (build) => hung.push({ wall, choice: { theme_id: themeId, title: themeName }, build }),
     ]),
     ...takeDownFrom.map((wall) => [
       `take ${themeName} down from ${wall.name}`,
@@ -132,11 +150,11 @@ export async function hangOnWalls({ control, themeId, themeName, hangOn, takeDow
   ];
   let changed = 0;
   let done = true;
-  for (const [act, write] of steps) {
-    done = await attempt(changed ? null : control, act, write, { elsewhere: reportElsewhere });
+  for (const [act, write, then = null] of steps) {
+    done = await attempt(changed ? null : control, act, write, { then, elsewhere: reportElsewhere });
     if (!done) break;
     changed += 1;
   }
-  if (changed && then) await then(done);
+  if (changed && then) await then(done, hung);
   return done;
 }

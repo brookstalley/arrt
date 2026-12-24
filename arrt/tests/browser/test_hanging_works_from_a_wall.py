@@ -27,7 +27,7 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
-from hang_sheet import choice, open_sheet
+from hang_sheet import choice, open_sheet, the_walls, wall_to_press
 from playwright.sync_api import expect
 
 SELECTION = re.compile(r"/api/walls/[^/]+/selection$")
@@ -91,10 +91,17 @@ def hang_button(ui):
 
 
 def asks_which_wall(ui):
-    """Press *Hang…* with a work ticked, and see the dialog of walls rather than a question."""
+    """Press *Hang…* with a work ticked, and see every wall offered rather than one."""
     hang_button(ui).click()
-    expect(ui.page.locator("dialog.panel-dialog[open] .wall-choices button")).to_have_count(2)
-    expect(ui.page.locator("dialog.confirm")).to_have_count(0)
+    expect(the_walls(ui).locator(".wall-choices button")).to_have_count(2)
+
+
+def offers_only(ui, wall_name, works="1 work"):
+    """Press *Hang on …*, and see the one wall the works were chosen for, named and drawn."""
+    hang_button(ui).click()
+    expect(the_walls(ui).locator(".confirm-title")).to_have_text(f"Hang {works} on {wall_name}", use_inner_text=True)
+    expect(the_walls(ui).locator(".wall-choices button")).to_have_count(1)
+    expect(wall_to_press(ui, wall_name)).to_be_visible()
 
 
 def start_an_ordinary_selection(ui, work):
@@ -115,14 +122,11 @@ def test_choosing_works_for_a_wall_hangs_them_there_without_asking_which(ui, api
         tick(ui, work)
     expect(hang_button(ui)).to_have_text("Hang on The study…", use_inner_text=True)
 
-    hang_button(ui).click()
-    # The question, about that wall: no dialog of walls first, and it still says what happens.
-    ui.page.locator("dialog.confirm[open]").wait_for()
-    expect(ui.page.locator(".wall-choices")).to_have_count(0)
-    expect(ui.page.locator(".confirm-title")).to_have_text("Hang 2 works on The study?", use_inner_text=True)
-    expect(ui.page.locator(".confirm-consequence")).to_contain_text("The study shows them until something else is hung there")
+    # That wall and no other, with what hangs there now, which is what will change.
+    offers_only(ui, "The study", "2 works")
+    expect(wall_to_press(ui, "The study")).to_contain_text("Nothing hangs there now.")
     with ui.page.expect_request(lambda request: bool(SELECTION.search(request.url)) and request.method == "POST") as sent:
-        ui.page.click(".confirm-actions button:text-is('Hang')")
+        wall_to_press(ui, "The study").click()
 
     assert sent.value.url.endswith(f"/api/walls/{study.id}/selection")
     assert json.loads(sent.value.post_data) == {"artwork_ids": [work.id for work in two_works]}  # one-shot: the body sent
@@ -136,7 +140,7 @@ def test_choosing_works_for_a_wall_hangs_them_there_without_asking_which(ui, api
 
 
 def test_the_hang_itself_works_by_keyboard_alone(ui, api, walls, two_works):
-    """Not only the way in and out: ticking, *Hang…*, the question and the return, with no pointer.
+    """Not only the way in and out: ticking, *Hang…*, the wall and the return, with no pointer.
 
     A key press stands for each click, and `focus()` for the Tab to the control; what is
     held is that every control in the pass is a real, focusable control that a key presses,
@@ -155,11 +159,10 @@ def test_the_hang_itself_works_by_keyboard_alone(ui, api, walls, two_works):
         expect(box).to_be_checked()
     hang_button(ui).focus()
     ui.page.keyboard.press("Enter")
-    ui.page.locator("dialog.confirm[open]").wait_for()
-    expect(ui.page.locator(".confirm-title")).to_have_text("Hang 2 works on The study?", use_inner_text=True)
+    expect(the_walls(ui).locator(".confirm-title")).to_have_text("Hang 2 works on The study", use_inner_text=True)
 
     with ui.page.expect_request(lambda request: bool(SELECTION.search(request.url)) and request.method == "POST"):
-        ui.page.locator(".confirm-actions button:text-is('Hang')").focus()
+        wall_to_press(ui, "The study").focus()
         ui.page.keyboard.press("Enter")
 
     expect(ui.page).to_have_url(re.compile(rf"#walls\?wall={study.id}$"))
@@ -219,16 +222,14 @@ def test_the_words_for_the_wall_leave_select_last_on_the_right_on_a_phone(ui, wa
     assert width <= 390
 
 
-def test_a_wall_renamed_while_choosing_is_named_as_it_is_now_by_the_question(ui, services, walls, two_works):
-    """The note says the name read when the page was drawn; the question reads the walls when pressed."""
+def test_a_wall_renamed_while_choosing_is_named_as_it_is_now(ui, services, walls, two_works):
+    """The note says the name read when the page was drawn; the sheet reads the walls when it is opened."""
     _, study = walls
     choose_works_for(ui, study)
     tick(ui, two_works[0])
     services.display.rename_wall(study.id, name="The library")
 
-    hang_button(ui).click()
-
-    expect(ui.page.locator(".confirm-title")).to_have_text("Hang 1 work on The library?", use_inner_text=True)
+    offers_only(ui, "The library")
 
 
 # -- every way off the address ends it, or shows it ---------------------------
@@ -264,8 +265,7 @@ def test_a_reload_keeps_it_and_says_so(ui, walls, two_works):
     expect(ui.page.locator("#view .hang-for-wall")).to_contain_text("Choosing works to hang on The study.", use_inner_text=True)
     expect(ui.page.locator("#view button.select-toggle")).to_have_text("Stop selecting", use_inner_text=True)
     tick(ui, two_works[0])
-    hang_button(ui).click()
-    expect(ui.page.locator(".confirm-title")).to_have_text("Hang 1 work on The study?", use_inner_text=True)
+    offers_only(ui, "The study")
 
 
 def test_back_from_a_work_opened_from_a_tile_shows_it_again(ui, walls, two_works):
@@ -280,8 +280,7 @@ def test_back_from_a_work_opened_from_a_tile_shows_it_again(ui, walls, two_works
 
     expect(ui.page.locator("#view .hang-for-wall")).to_contain_text("Choosing works to hang on The study.", use_inner_text=True)
     tick(ui, two_works[0])
-    hang_button(ui).click()
-    expect(ui.page.locator(".confirm-title")).to_have_text("Hang 1 work on The study?", use_inner_text=True)
+    offers_only(ui, "The study")
 
 
 def test_stop_selecting_ends_choosing_for_the_wall(ui, walls, two_works):
@@ -313,8 +312,8 @@ def test_a_wall_deleted_while_choosing_is_said_before_the_others_are_offered(ui,
 
     dialog = ui.page.locator("dialog.panel-dialog[open]")
     gone = "The wall these were chosen for is no longer recorded."
-    expect(dialog.locator(".panel-dialog-lead")).to_have_text(gone, use_inner_text=True)
-    expect(dialog.locator(".wall-choices button")).to_have_text([hall.name], use_inner_text=True)
+    expect(dialog.locator(".panel-dialog-lead")).to_have_text(re.compile(rf"^{re.escape(gone)}"), use_inner_text=True)
+    expect(dialog.locator(".wall-choice-name")).to_have_text([hall.name], use_inner_text=True)
 
 
 # -- the address beside the other things an address holds ---------------------
@@ -333,8 +332,7 @@ def test_a_theme_filter_chosen_while_choosing_keeps_the_wall_and_the_hang_still_
     assert address_keys(ui) == {"hang_on": study.id, "theme": theme.id}
     expect(ui.page.locator("#view .hang-for-wall")).to_contain_text("Choosing works to hang on The study.", use_inner_text=True)
     tick(ui, two_works[0])
-    hang_button(ui).click()
-    expect(ui.page.locator(".confirm-title")).to_have_text("Hang 1 work on The study?", use_inner_text=True)
+    offers_only(ui, "The study")
 
 
 def test_a_theme_the_address_names_that_is_gone_says_so_and_the_page_is_still_choosing_for_the_wall(ui, walls, two_works):
@@ -356,8 +354,7 @@ def test_a_theme_the_address_names_that_is_gone_says_so_and_the_page_is_still_ch
     assert address_keys(ui)["hang_on"] == study.id
     expect(ui.page.locator("#error")).to_be_hidden()
     tick(ui, two_works[0])
-    hang_button(ui).click()
-    expect(ui.page.locator(".confirm-title")).to_have_text("Hang 1 work on The study?", use_inner_text=True)
+    offers_only(ui, "The study")
 
 
 def test_an_address_with_a_search_beside_the_wall_keeps_both_and_the_hang_names_the_wall(
@@ -371,8 +368,7 @@ def test_an_address_with_a_search_beside_the_wall_keeps_both_and_the_hang_names_
     expect(ui.page.locator("#view .hang-for-wall")).to_contain_text("Choosing works to hang on The study.", use_inner_text=True)
     assert address_keys(ui) == {"hang_on": study.id, "q": "Hunters in the Snow"}
     tick(ui, found)
-    hang_button(ui).click()
-    expect(ui.page.locator(".confirm-title")).to_have_text("Hang 1 work on The study?", use_inner_text=True)
+    offers_only(ui, "The study")
     assert address_keys(ui) == {"hang_on": study.id, "q": "Hunters in the Snow"}
 
 
@@ -391,11 +387,11 @@ def test_stop_selecting_clears_the_wall_from_the_address_and_nothing_else(ui, se
 
 
 def test_a_hang_from_the_card_of_a_wall_whose_player_has_no_token_yet_is_recorded_and_shown(ui, api, services, walls, two_works):
-    """Allowed: the hang is recorded and shown, and the question says the wall waits, in the server's words.
+    """Allowed: the hang is recorded and shown, and the wall in the sheet says it waits, in the server's words.
 
     The wall's Player is chosen for it but has been issued no token, and has
     never reported: the hang is recorded and the card says what the wall hangs.
-    The question says whom the wall waits for, as the health panel does, and
+    The sheet says whom the wall waits for, as the health panel does, and
     not that everyone in the house sees it change.
     """
     _, study = walls
@@ -405,14 +401,12 @@ def test_a_hang_from_the_card_of_a_wall_whose_player_has_no_token_yet_is_recorde
     choose_works_for(ui, study)
     tick(ui, two_works[0])
     hang_button(ui).click()
-    ui.page.locator("dialog.confirm[open]").wait_for()
-    consequence = ui.page.locator(".confirm-consequence")
-    expect(consequence).to_contain_text(f"{words}.", use_inner_text=True)
+    expect(wall_to_press(ui, "The study")).to_contain_text(f"{words}.", use_inner_text=True)
     assert words == "The study waits for Study Pi, which has no token yet"
-    expect(consequence).not_to_contain_text("Everyone in the house", use_inner_text=True)
+    expect(the_walls(ui)).not_to_contain_text("Everyone in the house", use_inner_text=True)
 
     with ui.page.expect_request(lambda request: bool(SELECTION.search(request.url)) and request.method == "POST"):
-        ui.page.click(".confirm-actions button:text-is('Hang')")
+        wall_to_press(ui, "The study").click()
 
     expect(ui.page).to_have_url(re.compile(rf"#walls\?wall={study.id}$"))
     expect(card(ui, study).locator(".wall-hanging")).to_have_text(f"Hanging {two_works[0].title} by itself.", use_inner_text=True)
