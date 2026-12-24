@@ -63,6 +63,16 @@ def a_commons_picture(route) -> None:
     route.fulfill(status=200, content_type="image/jpeg", body=a_jpeg(500, 400))
 
 
+def held_requests():
+    """A route's handler that answers nothing, and what it is holding."""
+    held = []
+
+    def hold(route):
+        held.append(route)
+
+    return held, hold
+
+
 def section(ui, name: str):
     return ui.page.locator("#view section.passage", has=ui.page.get_by_role("heading", name=name, exact=True))
 
@@ -387,11 +397,11 @@ def test_the_finds_are_hung_with_their_reasons_and_a_keep(ui):
 
 def test_the_page_does_not_wait_for_the_museums(ui):
     """Everything else is there while they are asked, and what is under them has been given its place."""
-    held = []
+    held, hold = held_requests()
     ui.serve("**/api/today", a_day(lead=a_lead(), thread=a_thread(), waiting=2))
     serve_pictures(ui, [LEAD, *THREAD])
     ui.page.route("https://commons.wikimedia.org/**", a_commons_picture)
-    ui.page.route("**/api/today/finds", held.append)
+    ui.page.route("**/api/today/finds", hold)
     ui.open("#today")
 
     expect(headings(ui)).to_have_text(["Nighthawks", "Four at sunset", "From the museums"], use_inner_text=True)
@@ -551,7 +561,7 @@ def test_the_museums_own_finds_are_an_empty_collection_s_first_choice(ui):
 @pytest.mark.parametrize("answer", [a_beyond_answer(state="unavailable", reason="not_configured"), (500, {"error": "no"})])
 def test_an_empty_collection_with_no_pictures_to_show_is_still_a_page(ui, answer):
     failures = []
-    ui.page.on("pageerror", failures.append)
+    ui.page.on("pageerror", lambda error: failures.append(str(error)))
     ui.serve("**/api/registry/works/*/beyond", answer)
     with ui.page.expect_response("**/api/registry/works/*/beyond"):
         open_today(ui, a_day(waiting=1))
@@ -560,7 +570,7 @@ def test_an_empty_collection_with_no_pictures_to_show_is_still_a_page(ui, answer
     expect(ui.page.locator("#view .today-waiting")).to_be_visible()
     expect(headings(ui)).to_have_count(0)
     expect(ui.page.locator("#error")).to_be_hidden()
-    assert not failures, "a refusal nobody caught"
+    assert not failures, failures
 
 
 # -- the awkward ones -------------------------------------------------------------------------------------------
@@ -593,11 +603,11 @@ def test_the_page_s_headings_nest(ui):
 
 def test_leaving_while_the_museums_are_asked_leaves_them_behind(ui, seeded_service):
     """What arrives late is this page's, and is not drawn on another."""
-    held = []
+    held, hold = held_requests()
     ui.serve("**/api/today", a_day(lead=a_lead()))
     serve_pictures(ui, [LEAD])
     ui.page.route("https://commons.wikimedia.org/**", a_commons_picture)
-    ui.page.route("**/api/today/finds", held.append)
+    ui.page.route("**/api/today/finds", hold)
     ui.open("#today")
     expect(section(ui, "From the museums")).to_have_count(1)
     ui.page.click("#front a[data-view='walls']")

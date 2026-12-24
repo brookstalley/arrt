@@ -285,7 +285,7 @@ def test_a_facet_click_keeps_the_keyboard_on_the_facet(ui):
 
 @pytest.mark.parametrize(
     "views",
-    [("collection", "walls", "artists", "collection"), ("history", "queue", "wanted", "history")],
+    [("collection", "walls", "discover", "collection"), ("history", "queue", "wanted", "history")],
     ids=["front", "manage"],
 )
 def test_the_status_indicator_is_written_only_when_it_changes(ui, seeded_service, views):
