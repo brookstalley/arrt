@@ -847,7 +847,7 @@ the age of the oldest; what Heresay refused, kept with its codes for the record 
 arrt heresay` lists them by code); what was sent, when last, and the bytes kept of it for a
 replay (`sent_bytes`), which no cap bounds; and whether sending is `off`, `starting`, `sending`
 (from the handshake on, and again once an item goes after a wait), `waiting` (with why, and
-when it tries again: `retry_at`, `retry_in_seconds`) or `stopped` (with why, and that a
+when it tries again: `retry_at`, `retry_in_seconds`, which hold a wait Heresay asked for, up to a day) or `stopped` (with why, and that a
 restart is what sends again). With sending off it
 is the one place a person sees how much waits, since the queue fills regardless. An
 observation with its ages, never a verdict, except one: **a stopped sender is a trouble**

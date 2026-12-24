@@ -533,7 +533,9 @@ meet every item alike, stops the sender and leaves every item waiting, and Statu
 bar counts it as a trouble. **A stopped sender sends again only after a restart**, once
 its cause is mended: the key is read and the task started once, at start. No answer, one
 asking to wait, or a queue file another process holds locked for now leaves the item
-waiting, and the sender waits longer each time, up to 15 minutes. Status's Heresay panel
+waiting, and the sender waits longer each time, up to 15 minutes, or for as long as
+Heresay's `Retry-After` asks where that is longer. The client takes one as a day at most,
+so a Heresay asking for a week is asked again each day; a restart asks at once. Status's Heresay panel
 and `GET /api/health`'s `heresay` say which of these holds, and when a waiting sender
 tries again (`observability-strategy.md` § What Arrt tells Heresay).
 
