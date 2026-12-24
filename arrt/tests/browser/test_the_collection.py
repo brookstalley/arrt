@@ -637,7 +637,7 @@ def test_a_theme_composes_with_a_facet_and_counts_like_one(ui, display, seeded_s
     expect(ui.page.locator(".page-toolbar button", has_text="Sort")).to_have_count(1)
 
 
-STALE_THEME = "The theme this address names is not in the Library"
+STALE_THEME = "The theme this address names is not here."
 
 
 def test_an_address_naming_a_deleted_theme_shows_the_works_and_says_so(ui, a_theme_holding_one_work):

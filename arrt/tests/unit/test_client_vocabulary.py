@@ -504,6 +504,20 @@ def test_no_screen_replaces_children_except_through_fill():
     assert direct == [], f"call fill() from core/render.js instead of replaceChildren in: {direct}"
 
 
+def test_what_the_household_holds_is_your_collection_in_every_sentence():
+    """One thing with one name (`information-architecture.md` § Vocabulary): never *your library*.
+
+    Comments are left out, since one may quote another product's words.
+    """
+    said = [
+        str(path.relative_to(STATIC_DIR))
+        for path in CLIENT_PATHS
+        if "your library" in re.sub(r"/\*.*?\*/|//[^\n]*", "", path.read_text(encoding="utf-8"), flags=re.DOTALL).lower()
+    ]
+    assert CLIENT_PATHS, "no client scripts were read; this guard would pass vacuously"
+    assert said == [], f"say your collection, not your library, in: {said}"
+
+
 def test_every_run_kind_has_a_word():
     """Queue names a run by its kind; a new kind would otherwise be listed as its raw token."""
     assert _object_keys("KIND_WORDS") == {str(kind) for kind in RunKind}

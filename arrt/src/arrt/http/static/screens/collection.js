@@ -213,7 +213,7 @@ function nothingShown(narrowing, theme) {
 function staleThemeNote() {
   return el("p", {
     class: "note stale-theme-note",
-    text: "The theme this address names is not in the Library — it may have been deleted — so it is not narrowing these works.",
+    text: "The theme this address names is not here. It may have been deleted, and these works are not narrowed by it.",
   });
 }
 

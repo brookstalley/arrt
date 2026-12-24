@@ -809,13 +809,13 @@ function sceneBuilder(scene, draft) {
 function pickRow(scene, draft, wall) {
   const pin = draft ? draft.walls.find((entry) => entry.wall_id === wall.wall_id) : null;
   const inputId = `scene-find-${wall.wall_id}`;
-  const query = el("input", { id: inputId, type: "search", "aria-label": `Search your library for ${wall.name}`, "data-scene-focus": `find-${wall.wall_id}` });
+  const query = el("input", { id: inputId, type: "search", "aria-label": `Search your collection for ${wall.name}`, "data-scene-focus": `find-${wall.wall_id}` });
   const found = el("ul", { class: "scene-found", "aria-label": `Works found for ${wall.name}` });
   const findButton = el("button", {
     class: "action quiet",
     type: "button",
     text: "Search",
-    "aria-label": `Search your library for ${wall.name}`,
+    "aria-label": `Search your collection for ${wall.name}`,
     onclick: (event) => findWorks(event.currentTarget, scene, draft, wall, query.value, found),
   });
   query.addEventListener("keydown", (event) => {
@@ -848,7 +848,7 @@ function pickRow(scene, draft, wall) {
     // Says what it searches: only the works held, as Works' search does
     // (ruling 5 of 2026-10-27). The wall's name is in the field's accessible
     // name, so a reader moving by form field hears which wall each is for.
-    el("div", { class: "row" }, [el("div", { class: "field" }, [el("label", { for: inputId, text: "Search your library" }), query]), findButton]),
+    el("div", { class: "row" }, [el("div", { class: "field" }, [el("label", { for: inputId, text: "Search your collection" }), query]), findButton]),
     found,
   ]);
 }
@@ -1541,8 +1541,8 @@ function askWhere(card) {
     title: `Remove ${title} from ${wall.name}`,
     closeLabel: "Cancel",
     body: [
-      answer("theme", `Take it out of ${from}`, "It stays in your library and in your other themes.", `take ${title} out of ${from}`),
-      answer("every_wall", "Keep it off every wall", "It stays in your library and its themes, and no wall shows it.", `keep ${title} off every wall`),
+      answer("theme", `Take it out of ${from}`, "It stays in your collection and in your other themes.", `take ${title} out of ${from}`),
+      answer("every_wall", "Keep it off every wall", "It stays in your collection and its themes, and no wall shows it.", `keep ${title} off every wall`),
     ],
   });
 }
@@ -1550,7 +1550,7 @@ function askWhere(card) {
 function removedSaid(wall, title, scope, from) {
   const done =
     scope === "every_wall"
-      ? `${title} is kept off every wall. It stays in the Library and in its themes.`
+      ? `${title} is kept off every wall. It stays in your collection and in its themes.`
       : `${title} is out of ${from}. Nothing else changed.`;
   return `${done} ${wall.name} shows its next work when its Player next reports.`;
 }
@@ -1718,7 +1718,7 @@ const EXCLUSION_WORDS = {
   no_rendition: "Not prepared yet",
   stale_rendition: "Being prepared again",
   no_mat_color: "No mat colour",
-  not_in_catalogue: "No longer in the Library",
+  not_in_catalogue: "No longer in your collection",
   kept_off_every_wall: "Kept off every wall",
   outside_wall_shape: "Outside this wall's shapes",
 };
