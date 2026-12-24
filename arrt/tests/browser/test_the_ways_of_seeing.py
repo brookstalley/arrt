@@ -242,7 +242,7 @@ def test_a_press_on_a_picture_picks_it_while_selecting_and_opens_it_otherwise(ui
 
     ui.page.click("button.selection-add")
     ui.page.click("dialog button.add-confirm")
-    expect(ui.page.locator(".selection-status")).to_have_text("Added 2 works to By the bed.", use_inner_text=True)
+    expect(ui.page.locator(".selection-status")).to_have_text("Added 2 works to By the bed. Open By the bed", use_inner_text=True)
     assert set(services.display.theme_work_ids(theme.id)) == set(works.values()) - {works["Nighthawks"]}
 
     ui.page.click("button.select-toggle")

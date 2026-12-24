@@ -737,7 +737,7 @@ def test_editing_membership_does_not_drop_the_keyboard_to_the_top_of_the_page(ui
     ui.page.click("dialog button.add-confirm")
     ui.page.wait_for_selector(".selection-status:has-text('Added 1 work to Baroque.')")
 
-    assert ui.focused() == "Added 1 work to Baroque."
+    assert ui.focused() == "Added 1 work to Baroque. Open Baroque"
 
 
 def test_removing_from_a_theme_takes_the_tiles_out_and_says_what_is_left(ui, display, a_theme_holding_one_work):
@@ -1021,7 +1021,7 @@ def test_a_refusal_partway_through_leaves_exactly_the_works_that_did_not_go(ui, 
     # front of the loop and say so, and " 1 was already in it." is the only trace
     # of a selection that was never reduced.
     assert writes == [works[1].id, works[2].id, works[2].id]
-    expect(ui.page.locator(".selection-status")).to_have_text("Added 1 work to Baroque.", use_inner_text=True)
+    expect(ui.page.locator(".selection-status")).to_have_text("Added 1 work to Baroque. Open Baroque", use_inner_text=True)
     expect(ui.page.locator("input.tile-select:checked")).to_have_count(0)
     assert set(display.theme_work_ids(theme.id)) == {work.id for work in works}
     expect(theme_option(ui, theme)).to_have_text("Baroque (3)", use_inner_text=True)
