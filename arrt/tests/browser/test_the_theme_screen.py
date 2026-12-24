@@ -428,6 +428,27 @@ class TestRenaming:
         expect(field).to_have_value("Late night")
         expect(ui.page).to_have_url(re.compile("arrange=order$"))
 
+    @pytest.mark.parametrize("take_back", ["Escape", "Clear"])
+    def test_done_leaves_once_a_refused_title_is_taken_back(self, ui, winter, services, take_back):
+        """Nothing is unsaved then, whatever became of the last save: by Escape, or by clearing
+        the field, which gives back the title there was."""
+        services.display.add_theme(name="Late night")
+        open_arrange(ui, winter.id)
+        field = ui.page.get_by_label("Title", exact=True)
+        field.fill("Late night")
+        field.press("Enter")
+        ui.said_beside(field)
+
+        if take_back == "Escape":
+            field.press("Escape")
+        else:
+            field.fill("")
+            field.blur()
+        expect(field).to_have_value("Winter")
+
+        done(ui)
+        expect(ui.page.locator("#view h1")).to_have_text("Winter", use_inner_text=True)
+
 
 class TestHanging:
     def test_the_room_is_not_changed_until_the_question_has_been_answered(self, ui, winter, services, a_player_shows):
