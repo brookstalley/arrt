@@ -1,2 +1,220 @@
-/* Discover › Wander: `screens/discover.js`. Rules for this screen alone; what it
-   shares is in `pieces.css`. */
+/* Discover: Wander, and the pages beside it. The shared pieces are `pieces.css`'s. */
+
+/* -- Wander (`screens/discover.js`) ----------------------------------------------------
+
+   One room: the picture and its label, the doors under them, and the walk along the
+   bottom. The picture gives up some height so the doors are seen to be there. */
+
+.wander {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(1.6rem, 3.4vh, 2.6rem);
+  align-content: start;
+  min-height: calc(100vh - var(--masthead));
+}
+
+.wander-centre {
+  --picture-tall: clamp(16rem, 52vh, 40rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(17rem, 23.5rem);
+  gap: clamp(2rem, 4vw, 3.5rem);
+  align-items: end;
+  /* The tallest the picture gets, so a wide one is followed by a tall one with
+     nothing under it moving. */
+  min-height: var(--picture-tall);
+}
+
+.wander-centre > .picture {
+  justify-self: center;
+  align-self: center;
+  background-size: 100% 100%;
+  box-shadow: var(--shadow-hung);
+}
+
+.wander .label-title:focus-visible {
+  outline-offset: 0.3rem;
+}
+
+.doors {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.door {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* As tall for a picture that has not come as for one that has. */
+.door-picture {
+  --picture-tall: 11rem;
+  display: flex;
+  align-items: end;
+  height: 11rem;
+}
+
+.door-picture .picture {
+  box-shadow: var(--shadow-art);
+}
+
+.door-waiting .door-picture::before {
+  content: "";
+  width: 8.8rem;
+  max-width: 100%;
+  height: 100%;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.door-reason,
+.door-title,
+.door-by {
+  display: block;
+  overflow-wrap: break-word;
+}
+
+.door-reason {
+  margin-top: 0.7rem;
+  font: 400 1.0625rem / 1.25 var(--font-label);
+}
+
+.door-waiting .door-reason {
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.door-title,
+.door-by {
+  font: 0.8125rem / 1.45 var(--font-ui);
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.door-title {
+  margin-top: 0.2rem;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--ink, var(--text));
+}
+
+.door:hover .door-reason,
+.door:focus-visible .door-reason {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.wander-note {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.wander-note:empty {
+  display: none;
+}
+
+.wander-walk,
+.walk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.2rem;
+}
+
+.walk {
+  min-width: 0;
+  gap: 0.6rem;
+}
+
+.walk h2 {
+  margin: 0;
+  font: 0.8125rem / 1.4 var(--font-ui);
+  color: var(--ink-muted, var(--text-muted));
+}
+
+.walk-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 3px;
+  list-style: none;
+}
+
+/* A touch target whatever the picture's shape: a narrow one stands in the middle. */
+.walk-steps a {
+  display: grid;
+  place-items: center;
+  min-width: var(--control-h);
+  height: var(--control-h);
+}
+
+.walk-steps .picture {
+  width: auto;
+  max-width: 7rem;
+  height: var(--control-h);
+}
+
+.walk-steps [aria-current] {
+  outline: 2px solid var(--ink, var(--text-strong));
+  outline-offset: 2px;
+}
+
+.wander-elsewhere {
+  margin-left: auto;
+}
+
+.wander-walk .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h);
+  color: inherit;
+}
+
+@media (max-width: 52rem) {
+  .wander-centre {
+    --picture-tall: 56vh;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.4rem;
+    min-height: 0;
+  }
+
+  /* The row runs off the edge, which is what says there is more of it. */
+  .doors {
+    display: flex;
+    margin-inline: calc(-1 * var(--gutter));
+    padding-inline: var(--gutter);
+    padding-block: 4px;
+    overflow-x: auto;
+    scroll-padding-inline: var(--gutter);
+    scroll-snap-type: x proximity;
+  }
+
+  .doors li {
+    flex: 0 0 10rem;
+    scroll-snap-align: start;
+  }
+
+  .walk {
+    flex-basis: 100%;
+  }
+
+  .walk-steps {
+    flex: 1;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .walk-steps li {
+    flex: none;
+  }
+
+  .wander-elsewhere {
+    margin-left: 0;
+  }
+}

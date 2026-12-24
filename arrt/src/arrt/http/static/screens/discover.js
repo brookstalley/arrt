@@ -1,18 +1,491 @@
 /* Discover — wandering from a picture to a picture.
  *
- * Nothing leads anywhere here yet, so the page says so and offers the two ways of
- * finding something that do work. */
+ * One picture large in its own room, and under it five doors: pictures it leads to,
+ * each with the reason. Choosing one makes it the picture in the room. Nothing is
+ * typed and nothing is spent: `related` is read from the library and `beyond` from
+ * Wikidata, and neither asks a model.
+ *
+ * **Every step is an address** (`#discover?at=<id>`, the library's id or Wikidata's),
+ * so Back walks back, and a step can be shared or opened in a tab of its own. A bare
+ * `#discover` starts somewhere and then says where in its address.
+ *
+ * **The room stays and what is in it changes**, because the room's colour moving from
+ * one picture's to the next is the walk being felt (`design-direction.md` § Motion);
+ * a page drawn afresh would cut. `core/wander.js` decides what stands at each door. */
 
-import { el, emptyState, render } from "../core/render.js";
-import { link } from "../core/router.js";
+import { api } from "../core/api.js";
+import { attempt } from "../core/acting.js";
+import { day } from "../core/dates.js";
+import { openPanel } from "../core/editing.js";
+import { keepControl, NOT_STARTED_WORDS } from "../core/keeping.js";
+import { calledOf, factsOf, label } from "../core/label.js";
+import { look } from "../core/looking.js";
+import { picture } from "../core/picture.js";
+import { isQid } from "../core/registry.js";
+import { el, emptyState, fill, render } from "../core/render.js";
+import { room, setRoom } from "../core/room.js";
+import { go, link, setTitle, settleOn } from "../core/router.js";
+import { hangOnAWall } from "../core/selection.js";
+import { state } from "../core/state.js";
+import { doorWords, freeName, hangDoors, isHeld, keepWalk, keptWalk, keyOf, nameFor, startOn, walkedOn } from "../core/wander.js";
+
+/* How many of the household's own are read to choose a start or a stranger from. */
+const POOL = 40;
+
+/* How long a start waits for today's finds before it begins on one of theirs. */
+const FINDS_WAIT_MS = 600;
+
+/* Wikidata answers in parts: how long before it is asked for the rest, and how
+ * many times, before the doors settle for what has come. */
+const REST_AFTER_MS = 2500;
+const TIMES_ASKED = 4;
+
+/* What is on the page now, or null: its nodes, and the picture in the room. */
+let page = null;
+
+/* Pictures met since the client opened, by `keyOf`, so a step draws at once from
+ * what its door already said. */
+const known = new Map();
+
+/* The doors each picture opened on, so Back finds the ones that were left. */
+const doorsOf = new Map();
+
+let walk = null;
+let pooled = null;
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const at = (work) => ({ view: "discover", params: { at: keyOf(work) } });
 
 export async function viewDiscover(generation) {
-  render(
-    generation,
-    el("h1", { text: "Wander" }),
-    emptyState("One picture will lead to another from here.", "Until it does, a topic or a question finds works you do not have.", [
-      link({ view: "topics" }, { class: "action", text: "Look through topics" }),
-      link({ view: "ask" }, { class: "action quiet", text: "Ask for something" }),
-    ]),
+  if (!walk) {
+    walk = keptWalk();
+    for (const step of walk) if (!isHeld(step)) known.set(keyOf(step), step);
+  }
+  const standing = page && page.room.isConnected ? page : null;
+  const asked = state.params.at || null;
+  let found;
+  try {
+    found = asked ? await met(asked) : await beginning(standing && keyOf(standing.centre));
+  } catch (failure) {
+    if (generation !== state.nav) return;
+    page = null;
+    throw failure;
+  }
+  if (generation !== state.nav) return;
+  const { work, missing } = found;
+  if (!work) {
+    page = null;
+    render(generation, ...nothingHere(missing));
+    return;
+  }
+  // The address says the picture by the name it is known by here: a start had none,
+  // and a work offered by Wikidata may be the household's by now.
+  if (keyOf(work) !== asked) settleOn({ at: keyOf(work) });
+  setTitle(generation, factsOf(work).title);
+  known.set(keyOf(work), work);
+
+  if (standing) {
+    if (standing.leads.has(keyOf(work))) walk = walkedOn(walk, standing.centre, work);
+    keepWalk(walk);
+    page = standing;
+    // A picture that came by a step has the reader's attention, and its name the focus.
+    stand(page, work, { arrived: true });
+    setRoom(page.room, work.mat);
+  } else {
+    page = blank(work);
+    stand(page, work, { arrived: false });
+    render(generation, page.room, page.below);
+  }
+  paintWalk(page);
+  leadOn(page, work, generation);
+}
+
+/* -- finding the picture ---------------------------------------------------------- */
+
+/* The picture an address names: `{ work }`, or `{ missing }` saying why not. */
+async function met(key) {
+  if (known.has(key)) return { work: known.get(key) };
+  if (!isQid(key)) {
+    try {
+      return { work: (await api(`/api/works/${encodeURIComponent(key)}`)).work };
+    } catch (failure) {
+      if (failure.status === 404 || failure.status === 400) return { missing: "gone" };
+      throw failure;
+    }
+  }
+  const item = await api(`/api/registry/works/${encodeURIComponent(key)}`);
+  if (item.held_artwork_ids && item.held_artwork_ids.length) return met(item.held_artwork_ids[0]);
+  if (item.state !== "ready") return { missing: "unanswered" };
+  return { work: offeredBy(item) };
+}
+
+/* Wikidata's page of a work, as `beyond` would offer it: its artist by name, and
+ * what a Keep has to know. */
+function offeredBy(item) {
+  const [maker] = item.creators || [];
+  return { ...item, artist: maker ? item.creators.map((creator) => creator.name).join(", ") : null, artist_qid: maker ? maker.qid : null };
+}
+
+/* A picture to begin on, other than the one just left. */
+async function beginning(not) {
+  const finds = api("/api/today/finds").then(
+    (answer) => answer.finds,
+    // Nothing found today is one of theirs instead, not a page that failed.
+    () => [],
   );
+  const [offers, pool] = await Promise.all([Promise.race([finds, wait(FINDS_WAIT_MS).then(() => [])]), ours()]);
+  const start = startOn({ finds: offers, pool, not });
+  return start ? { work: start.work } : { missing: "empty" };
+}
+
+/* Some of the household's own works, a different handful each visit. */
+function ours() {
+  if (!pooled) {
+    pooled = (async () => {
+      const first = await api(`/api/works?limit=${POOL}`);
+      if (first.total <= POOL) return first.works;
+      const offset = Math.floor(Math.random() * (first.total - POOL + 1));
+      return (await api(`/api/works?limit=${POOL}&offset=${offset}`)).works;
+    })();
+    pooled.catch(() => {
+      pooled = null;
+    });
+  }
+  return pooled;
+}
+
+const MISSING = {
+  gone: ["That picture is not here", "Nothing in your library has this address. It was most likely removed."],
+  unanswered: ["That picture cannot be shown just now", "It is not one of yours, and Wikidata, which knows it, did not answer."],
+  empty: ["There is no picture to start from yet", "Bring one in, and it leads to others from here."],
+};
+
+function nothingHere(missing) {
+  const [lead, why] = MISSING[missing];
+  const next =
+    missing === "empty"
+      ? [link({ view: "topics" }, { class: "action", text: "Look through topics" }), link({ view: "ask" }, { class: "action quiet", text: "Ask for something" })]
+      : [elsewhere("action"), link({ view: "topics" }, { class: "action quiet", text: "Look through topics" })];
+  return [el("h1", { text: "Wander" }), emptyState(`${lead}.`, why, next)];
+}
+
+function elsewhere(className) {
+  return link({ view: "discover", params: {} }, { class: className, text: "Start somewhere else" });
+}
+
+/* -- the room ------------------------------------------------------------------------ */
+
+function blank(work) {
+  const centre = el("div", { class: "wander-centre" });
+  const doors = el("ul", { class: "doors", "aria-labelledby": "wander-doors" });
+  doors.addEventListener("keydown", alongTheDoors);
+  const status = el("p", { class: "visually-hidden", role: "status" });
+  const note = el("p", { class: "wander-note" });
+  const walked = el("div", { class: "wander-walk" });
+  return {
+    centre: work,
+    leads: new Set(),
+    tiles: new Map(),
+    hung: centre,
+    doors,
+    status,
+    note,
+    walked,
+    below: el("div", { class: "wander-below" }),
+    room: room(
+      work.mat,
+      [
+        centre,
+        el("section", { class: "wander-doors", "aria-labelledby": "wander-doors" }, [
+          el("h2", { class: "visually-hidden", id: "wander-doors", text: "Go on from here" }),
+          doors,
+          note,
+          status,
+        ]),
+        walked,
+      ],
+      { class: "wander" },
+    ),
+  };
+}
+
+/* The picture in the room, its label, and the one act on it. */
+function stand(on, work, { arrived }) {
+  const under = on.tiles.get(keyOf(work));
+  on.centre = work;
+  const frame = picture(work, { eager: true, sizes: "(max-width: 52rem) 100vw, 55vw" });
+  const image = frame.querySelector("img");
+  const closely = el("button", { type: "button", class: "action quiet", text: "Look closely" });
+  closely.addEventListener("click", () => look([work], 0, { trigger: closely }));
+  if (image) {
+    // The copy its door showed stands in until the large one is here.
+    if (under) frame.style.backgroundImage = `url("${under}")`;
+    image.addEventListener("load", () => frame.style.removeProperty("background-image"));
+    frame.classList.add("picture-opens");
+    frame.addEventListener("click", () => closely.click());
+  }
+  const told = label(work, {
+    heading: "h1",
+    sentences: 1,
+    kicker: "Pick any picture to go on from it.",
+    acts: [isHeld(work) ? hanging(work) : keepControl(work, { className: "action" }), image ? closely : null, more(work)],
+  });
+  const name = told.querySelector("h1");
+  name.tabIndex = -1;
+  if (arrived) name.dataset.arrive = "top";
+  fill(on.hung, frame, told);
+  if (!isHeld(work)) moreFacts(on, work, told);
+}
+
+function hanging(work) {
+  const button = el("button", { type: "button", class: "action", text: "Hang…", "aria-label": `Hang ${work.title}…` });
+  button.addEventListener("click", () => hangOnAWall({ control: button, artworkIds: [work.artwork_id], title: work.title, then: () => {} }));
+  return button;
+}
+
+function more(work) {
+  return link({ view: "work", id: keyOf(work) }, { class: "action quiet", text: "More about it", "aria-label": `More about ${work.title}` });
+}
+
+/* What Wikidata's own page of a work adds to what its door said: what of and how
+ * big. The facts alone are replaced, so the act beside them, which may be in the
+ * middle of keeping it, is left as it is. */
+async function moreFacts(on, work, told) {
+  if (work.media) return;
+  let item;
+  try {
+    item = await api(`/api/registry/works/${encodeURIComponent(work.qid)}`);
+  } catch { // prawduct:allow prawduct/broad-except -- the label is whole without them, and a line saying facts are missing is noise on it
+    return;
+  }
+  if (item.state !== "ready") return;
+  const full = { ...work, media: item.media || [], height_cm: item.height_cm, width_cm: item.width_cm, image_width: item.image_width, image_height: item.image_height };
+  known.set(keyOf(work), full);
+  if (on.centre !== work || !told.isConnected) return;
+  const facts = label(full, { heading: "h1" }).querySelector(".label-facts");
+  if (!facts) return;
+  const now = told.querySelector(".label-facts");
+  if (now) now.replaceWith(facts);
+  else told.querySelector(".label-title").after(facts);
+}
+
+/* -- the doors -------------------------------------------------------------------------- */
+
+/* Hang the doors `centre` leads by: the library's at once, and the world's in the
+ * places left for them as Wikidata answers. Never throws and is never waited for:
+ * the picture in the room is whole without it. */
+async function leadOn(on, centre, generation) {
+  const key = keyOf(centre);
+  const here = () => generation === state.nav && on.room.isConnected;
+  const kept = doorsOf.get(key);
+  let places = kept ? kept.places : null;
+  on.note.textContent = "";
+  on.status.textContent = "";
+  if (kept) hangThem(on, places, { afresh: true });
+  if (kept && kept.settled) return;
+
+  const from = { centre, related: [], pool: [], offers: [], met: new Set(walk.map(keyOf).filter((step) => step !== key)) };
+  const show = (expecting) => {
+    const first = !places;
+    places = hangDoors(places, { ...from, expecting });
+    doorsOf.set(key, { places, settled: !expecting });
+    if (here()) hangThem(on, places, { afresh: first });
+  };
+  const path = isHeld(centre) ? `/api/works/${encodeURIComponent(key)}` : `/api/registry/works/${encodeURIComponent(key)}`;
+  const askBeyond = () => api(`${path}/beyond`).catch(() => ({ beyond: [], state: "unavailable", reason: "registry_unavailable", complete: true }));
+  const beyond = askBeyond();
+  if (isHeld(centre)) from.related = await api(`${path}/related`).then((answer) => answer.related, () => []);
+  // Theirs to choose from where the library cannot be asked what is like this one.
+  if (!from.related.length) from.pool = await ours().catch(() => []);
+  if (!places) show(true);
+  if (here()) on.status.textContent = "Looking further, beyond your collection.";
+
+  let answer = await beyond;
+  for (let asked = 1; ; asked += 1) {
+    from.offers = [...from.offers, ...answer.beyond];
+    const expecting = !answer.complete && asked < TIMES_ASKED;
+    show(expecting);
+    if (!expecting) break;
+    await wait(REST_AFTER_MS);
+    // Somebody who has gone on is not owed the rest, and Wikidata is not asked for it.
+    if (!here()) {
+      doorsOf.set(key, { places, settled: false });
+      return;
+    }
+    answer = await askBeyond();
+  }
+  if (!here()) return;
+  const count = places.length;
+  on.status.textContent = count ? `${count} ${count === 1 ? "picture leads" : "pictures lead"} on from here.` : "";
+  if (!count) on.note.textContent = "Nothing leads on from this picture yet.";
+  else if (answer.reason === "registry_unavailable" && places.every(({ door }) => isHeld(door.work))) {
+    on.note.textContent = "Wikidata did not answer, so these are all yours.";
+  }
+}
+
+/* Put each place on the page. A door that is up is never touched again: a place that
+ * was waiting is filled where it stands, and one that stays empty goes. */
+function hangThem(on, places, { afresh }) {
+  if (afresh) {
+    on.tiles = new Map();
+    on.leads = new Set();
+    fill(on.doors, ...places.map(({ name, door }) => el("li", { "data-place": name, "aria-hidden": door ? null : true }, [door ? null : waiting()])));
+  }
+  for (const item of [...on.doors.children]) {
+    const place = places.find(({ name }) => name === item.dataset.place);
+    if (!place) item.remove();
+    else if (place.door && !item.querySelector("a")) {
+      item.removeAttribute("aria-hidden");
+      fill(item, doorTo(on, place.door));
+    }
+  }
+}
+
+function waiting() {
+  return el("span", { class: "door door-waiting" }, [el("span", { class: "door-picture" }), el("span", { class: "door-reason", text: "Looking further…" })]);
+}
+
+function doorTo(on, door) {
+  const { work } = door;
+  const { title, artist, date } = factsOf(work);
+  const frame = picture(work, { alt: "", sizes: "(max-width: 52rem) 10rem, 18vw" });
+  const key = keyOf(work);
+  known.set(key, known.get(key) || work);
+  on.leads.add(key);
+  const image = frame.querySelector("img");
+  if (image) image.addEventListener("load", () => on.tiles.set(key, image.currentSrc));
+  return link(at(work), { class: "door" }, [
+    el("span", { class: "door-picture" }, [frame]),
+    el("span", { class: "door-reason", text: doorWords(door) }),
+    el("span", { class: "door-title", text: title }),
+    el("span", { class: "door-by", text: [artist, date].filter(Boolean).join(", ") }),
+    isHeld(work) ? el("span", { class: "door-by", text: "Yours" }) : null,
+  ]);
+}
+
+/* The arrows go from door to door, as they do along any row of pictures; Tab still
+ * reaches each in order. */
+function alongTheDoors(event) {
+  const doors = [...event.currentTarget.querySelectorAll("a.door")];
+  const from = doors.indexOf(event.target.closest("a.door"));
+  const to = { ArrowRight: from + 1, ArrowLeft: from - 1, Home: 0, End: doors.length - 1 }[event.key];
+  if (from === -1 || to === undefined || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  event.preventDefault();
+  const next = doors[Math.max(0, Math.min(doors.length - 1, to))];
+  next.focus();
+}
+
+/* -- the walk ------------------------------------------------------------------------------ */
+
+function paintWalk(on) {
+  const centre = keyOf(on.centre);
+  if (walk.length < 2) {
+    fill(on.walked, elsewhere("link wander-elsewhere"));
+    return;
+  }
+  const make = el("button", { type: "button", class: "action quiet", text: "Make a theme of it" });
+  make.addEventListener("click", () => makeATheme(make));
+  const clear = el("button", { type: "button", class: "link", text: "Clear", "aria-label": "Clear your walk" });
+  clear.addEventListener("click", () => {
+    walk = [];
+    keepWalk(walk);
+    paintWalk(on);
+    on.status.textContent = "Your walk is cleared.";
+    // Its button went with it, and what is left in its place is the way on.
+    on.walked.querySelector("a").focus({ preventScroll: true });
+  });
+  const steps = el(
+    "ol",
+    { class: "walk-steps" },
+    walk.map((step) =>
+      el("li", {}, [
+        link(at(step), { "aria-current": keyOf(step) === centre ? "step" : null, title: calledOf(step) }, [picture(step, { sizes: "5rem" })]),
+      ]),
+    ),
+  );
+  fill(on.walked, el("nav", { class: "walk", "aria-labelledby": "wander-walk" }, [el("h2", { id: "wander-walk", text: "Your walk" }), steps]), make, clear, elsewhere("link wander-elsewhere"));
+  const current = steps.querySelector("[aria-current]");
+  // A long walk scrolls sideways within itself, and shows where the reader is.
+  if (current) requestAnimationFrame(() => (steps.scrollLeft = current.offsetLeft - steps.clientWidth / 2));
+}
+
+const works = (count) => `${count} ${count === 1 ? "work" : "works"}`;
+
+/* The walk as a theme: what is theirs joins at once, and the rest is kept into it. */
+async function makeATheme(button) {
+  let themes = [];
+  const read = await attempt(button, "make a theme of your walk", async () => {
+    themes = (await api("/api/themes")).themes.map((placement) => placement.theme.name);
+  });
+  if (!read) return;
+  const steps = [...walk];
+  const mine = steps.filter(isHeld);
+  const others = steps.filter((step) => !isHeld(step));
+  const name = el("input", { type: "text", id: "walk-theme-name", autocomplete: "off", required: true });
+  name.value = freeName(nameFor(steps, day(new Date().toISOString())), themes);
+  const act = el("button", { type: "submit", class: "action primary", form: "walk-theme", text: "Make theme" });
+  const form = el("form", { id: "walk-theme", class: "field" }, [el("label", { for: "walk-theme-name", text: "Name" }), name]);
+  const lead = [
+    mine.length ? `${works(mine.length)} of yours ${mine.length === 1 ? "joins" : "join"} it at once.` : null,
+    others.length ? `${works(others.length)} you do not have ${others.length === 1 ? "is" : "are"} kept, and ${others.length === 1 ? "joins" : "join"} it when a good copy is found.` : null,
+  ];
+  const panel = openPanel({ title: "Make a theme of your walk", lead: lead.filter(Boolean).join(" "), body: [form], actions: [act], closeLabel: "Cancel" });
+  name.focus();
+  name.select();
+
+  // What has been done stays done, so a second press takes up where the first failed.
+  let made = null;
+  let joined = false;
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const called = name.value.trim();
+    if (!called || act.getAttribute("aria-busy") === "true") return;
+    act.setAttribute("aria-busy", "true");
+    let kept = { skipped: [] };
+    const done = await attempt(act, made ? `finish ${made.name}` : `make ${called}`, async () => {
+      if (!made) {
+        made = await api("/api/themes", { method: "POST", body: JSON.stringify({ name: called }) });
+        name.readOnly = true;
+      }
+      if (mine.length && !joined) {
+        await api(`/api/themes/${encodeURIComponent(made.theme_id)}/works/bulk`, {
+          method: "POST",
+          body: JSON.stringify({ artwork_ids: mine.map((step) => step.artwork_id) }),
+        });
+      }
+      joined = true;
+      if (others.length) {
+        kept = await api("/api/gets", { method: "POST", body: JSON.stringify({ qids: others.map((step) => step.qid), theme_id: made.theme_id, keep: true }) });
+      }
+    });
+    act.removeAttribute("aria-busy");
+    if (!done) return;
+    panel.close();
+    madeOf(made, { mine, others, skipped: kept.skipped || [] });
+  });
+}
+
+/* What became of it: how many are in, how many are on their way, and by name any
+ * that are not. */
+function madeOf(theme, { mine, others, skipped }) {
+  const coming = others.length - skipped.length;
+  const said = [
+    mine.length ? `${works(mine.length)} ${mine.length === 1 ? "is" : "are"} in it.` : null,
+    coming ? `${works(coming)} ${coming === 1 ? "joins" : "join"} when a good copy is found, or ${coming === 1 ? "waits" : "wait"} in New arrivals if there is a doubt.` : null,
+  ];
+  const left = skipped.map(({ qid, reason }) => {
+    const step = others.find((each) => each.qid === qid);
+    return el("li", { text: `${step ? factsOf(step).title : qid}: ${NOT_STARTED_WORDS[reason] || "it could not be kept."}` });
+  });
+  const open = el("button", { type: "button", class: "action primary", text: "Open the theme" });
+  const panel = openPanel({
+    title: `${theme.name} is made`,
+    lead: said.filter(Boolean).join(" "),
+    body: left.length ? [el("p", { text: "These did not join it:" }), el("ul", {}, left)] : [],
+    actions: [open],
+  });
+  open.addEventListener("click", () => {
+    panel.close();
+    go("theme", theme.theme_id);
+  });
 }

@@ -16,11 +16,12 @@ export const REASON_WORDS = {
   artist: (name) => `Also by ${name}`,
   movement: (name) => `Also ${name}`,
   subject: (name) => `Same subject: ${name}`,
-  palette: (colour) => `In the same ${colour}`,
+  palette: sameColours,
   year: (year) => `From the same few years: ${year}`,
   medium: (medium) => `Also ${lowered(medium)}`,
   decade: (decade) => `Also from the ${decade}`,
   surprise: () => "Something else entirely",
+  chance: () => "One of yours, by chance",
   on_wall: (wall) => `On ${wall} now`,
   anniversary: (years) => `${years} years old this year`,
   oldest: () => "Nothing you have is older",
@@ -45,6 +46,18 @@ const AGAINST_THE_COLLECTION = {
   medium: (medium) => `You have others in ${lowered(medium)}`,
   decade: (decade) => `You have others from the ${decade}`,
 };
+
+/* The words of a palette that say how a picture's colours are and not which: the
+ * server's `CHARACTER_NAMES` (`palette.py`), in the lower case a sentence takes. */
+export const TONES = new Set(["dark", "light", "muted", "vivid"]);
+
+/* One colour, or two joined by "and". A tone is said only where it is all there is:
+ * nothing is "in the same vivid". */
+function sameColours(value) {
+  const named = value.toLowerCase().split(" and ");
+  const colours = named.filter((word) => !TONES.has(word));
+  return colours.length ? `In the same ${colours.join(" and ")}` : `Just as ${named.join(" and ")}`;
+}
 
 /* A medium as it reads inside a sentence: museums begin one with a capital. */
 function lowered(text) {
