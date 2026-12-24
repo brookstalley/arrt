@@ -23,6 +23,7 @@ import { counted, listed, number } from "./counting.js";
 import { GLYPHS } from "./glyphs.js";
 import { factsOf } from "./label.js";
 import { picture } from "./picture.js";
+import { plainPress } from "./pressing.js";
 import { el, fill, guard } from "./render.js";
 import { go, link, setTitle } from "./router.js";
 import { selectionMode } from "./selecting.js";
@@ -393,7 +394,7 @@ export function arrange({ theme, detail, themes, generation, leave }) {
   done.addEventListener(
     "click",
     (event) => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!plainPress(event)) return;
       event.preventDefault();
       Promise.all([fields.flush(), sending]).then(([saved]) => {
         if (saved && generation === state.nav) go(leave.view, leave.id, leave.params);

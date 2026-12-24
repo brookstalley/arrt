@@ -32,6 +32,7 @@ import { hang, hangLess, hangMore, hangNow } from "../core/hang.js";
 import { look } from "../core/looking.js";
 import { everythingLink, isNarrowed, moveThemeCount, narrowedBy, narrowedWords, narrowGroups, narrowingIn, narrowPanel } from "../core/narrowing.js";
 import { copiesOf } from "../core/picture.js";
+import { plainPress } from "../core/pressing.js";
 import { el, emptyState, fill, guard, render } from "../core/render.js";
 import { room } from "../core/room.js";
 import { go, goWithParams, link } from "../core/router.js";
@@ -142,7 +143,7 @@ function leaveFor(wall) {
   node.addEventListener(
     "click",
     (event) => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!plainPress(event)) return;
       const came = window.history.state && window.history.state.came;
       if (!came || !(came === "#walls" || came.startsWith("#walls?"))) return;
       event.preventDefault();
@@ -406,7 +407,7 @@ function pressTicks(node, selection) {
     "click",
     (event) => {
       const opener = event.target.closest("a.hang-link");
-      if (!opener || !selection.selecting() || !event.detail || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!opener || !selection.selecting() || !event.detail || !plainPress(event)) return;
       event.preventDefault();
       event.stopPropagation();
       opener.closest("[data-artwork]").querySelector(".tile-select").click();

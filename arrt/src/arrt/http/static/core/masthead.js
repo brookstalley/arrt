@@ -12,6 +12,7 @@
  * Built once from the route table and lit on every navigation, as the sidebar is, so
  * the link a person pressed is still there, and still has the keyboard, after it. */
 
+import { plainPress } from "./pressing.js";
 import { el, fill } from "./render.js";
 import { ROOM_CHANGED, wearRoom } from "./room.js";
 import { layout, navLink } from "./sections.js";
@@ -53,7 +54,7 @@ export function paintMasthead(table, sectionList, { pick, manage }) {
   const link = document.getElementById("manage");
   link.href = `#${manage}`;
   link.addEventListener("click", (event) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    if (!plainPress(event)) return;
     event.preventDefault();
     pick(manage);
   });
