@@ -168,6 +168,15 @@ def test_five_doors_are_by_five_hands_where_there_are_five() -> None:
     assert (at(places, "time"), at(places, "colour")) == ("one", "another")
 
 
+def test_a_door_gives_a_reason_no_other_has_where_it_can() -> None:
+    white = [held(f"white {number}", ("palette", "White")) for number in range(3)]
+    also_oil = held("also oil", ("palette", "White"), ("medium", "Oil on canvas"))
+
+    said = words(hung(related=[*white, also_oil, held("other", ("surprise", None))]))
+
+    assert said == ["Also oil on canvas", "In the same white", "In the same white", "In the same white", "Something else entirely"]
+
+
 @pytest.mark.parametrize(
     "entries",
     [

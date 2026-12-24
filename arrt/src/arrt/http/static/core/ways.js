@@ -123,7 +123,7 @@ export function waysIn(listing, artists, most = 12) {
 
 /* The list itself. `attrs` goes on it, for what names it. */
 export function ways(doors, attrs = {}) {
-  const used = new Set();
+  const used = new Map();
   const places = new Map();
   const near = new IntersectionObserver(
     (entries) => {
@@ -158,8 +158,10 @@ async function show(door, place, used) {
     return;
   }
   const key = (work) => work.artwork_id || work.qid;
-  // One work can be in four movements, and four tiles of it say nothing of any.
-  const chosen = works.find((work) => !used.has(key(work))) || works[0];
-  used.add(key(chosen));
+  // One work can be in four movements, and four tiles of it say nothing of any: the
+  // one shown least so far.
+  const times = (work) => used.get(key(work)) || 0;
+  const chosen = works.reduce((least, work) => (times(work) < times(least) ? work : least));
+  used.set(key(chosen), times(chosen) + 1);
   fill(place, picture(chosen, { alt: "", sizes: "(max-width: 52rem) 45vw, 14rem" }));
 }

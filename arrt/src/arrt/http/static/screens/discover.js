@@ -20,6 +20,7 @@ import { openPanel } from "../core/editing.js";
 import { keepControl, NOT_STARTED_WORDS } from "../core/keeping.js";
 import { calledOf, factsOf, label } from "../core/label.js";
 import { look } from "../core/looking.js";
+import { moodLike } from "../core/moods.js";
 import { picture } from "../core/picture.js";
 import { isQid } from "../core/registry.js";
 import { el, emptyState, fill, render } from "../core/render.js";
@@ -27,6 +28,7 @@ import { room, setRoom } from "../core/room.js";
 import { go, link, setTitle, settleOn } from "../core/router.js";
 import { hangOnAWall } from "../core/selection.js";
 import { state } from "../core/state.js";
+import { waysIn, ways } from "../core/ways.js";
 import { doorWords, freeName, hangDoors, isHeld, keepWalk, keptWalk, keyOf, nameFor, startOn, walkedOn } from "../core/wander.js";
 
 /* How many of the household's own are read to choose a start or a stranger from. */
@@ -95,6 +97,7 @@ export async function viewDiscover(generation) {
     page = blank(work);
     stand(page, work, { arrived: false });
     render(generation, page.room, page.below);
+    onFromHere(page);
   }
   paintWalk(page);
   leadOn(page, work, generation);
@@ -115,7 +118,8 @@ async function met(key) {
   }
   const item = await api(`/api/registry/works/${encodeURIComponent(key)}`);
   if (item.held_artwork_ids && item.held_artwork_ids.length) return met(item.held_artwork_ids[0]);
-  if (item.state !== "ready") return { missing: "unanswered" };
+  if (item.state === "not_found") return { missing: "unknown" };
+  if (item.state !== "known") return { missing: "unanswered" };
   return { work: offeredBy(item) };
 }
 
@@ -156,6 +160,7 @@ function ours() {
 
 const MISSING = {
   gone: ["That picture is not here", "Nothing in your library has this address. It was most likely removed."],
+  unknown: ["That picture is not here", "Wikidata has no work at this address."],
   unanswered: ["That picture cannot be shown just now", "It is not one of yours, and Wikidata, which knows it, did not answer."],
   empty: ["There is no picture to start from yet", "Bring one in, and it leads to others from here."],
 };
@@ -191,6 +196,7 @@ function blank(work) {
     status,
     note,
     walked,
+    words: null,
     below: el("div", { class: "wander-below" }),
     room: room(
       work.mat,
@@ -234,6 +240,7 @@ function stand(on, work, { arrived }) {
   name.tabIndex = -1;
   if (arrived) name.dataset.arrive = "top";
   fill(on.hung, frame, told);
+  if (on.words) on.words.placeholder = moodLike(factsOf(work).artist);
   if (!isHeld(work)) moreFacts(on, work, told);
 }
 
@@ -258,7 +265,7 @@ async function moreFacts(on, work, told) {
   } catch { // prawduct:allow prawduct/broad-except -- the label is whole without them, and a line saying facts are missing is noise on it
     return;
   }
-  if (item.state !== "ready") return;
+  if (item.state !== "known") return;
   const full = { ...work, media: item.media || [], height_cm: item.height_cm, width_cm: item.width_cm, image_width: item.image_width, image_height: item.image_height };
   known.set(keyOf(work), full);
   if (on.centre !== work || !told.isConnected) return;
@@ -488,4 +495,46 @@ function madeOf(theme, { mine, others, skipped }) {
     panel.close();
     go("theme", theme.theme_id);
   });
+}
+
+/* -- under the room --------------------------------------------------------------------------- */
+
+/* The other ways on: words, for somebody who has some, and topics and artists. Drawn
+ * once for the visit, whatever picture is in the room, and whole or not at all: a
+ * part that could not be read is left out, since the room does not need it. */
+async function onFromHere(on) {
+  const quietly = (path) => api(path).catch(() => null);
+  const [ask, listing, artists] = await Promise.all([quietly("/api/ask"), quietly("/api/topics"), quietly("/api/artists")]);
+  const doors = waysIn(listing, artists && artists.artists);
+  fill(
+    on.below,
+    ask && ask.available ? moodLine(on) : null,
+    doors.length
+      ? el("section", { class: "passage", "aria-labelledby": "ways-in" }, [
+          el("header", { class: "passage-head" }, [
+            el("h2", { id: "ways-in", text: "Ways in" }),
+            el("p", { text: "Movements, centuries, subjects and artists, each by a picture of what it means." }),
+            link({ view: "topics" }, { class: "action quiet", text: "All topics" }),
+          ]),
+          ways(doors),
+        ])
+      : null,
+  );
+}
+
+/* One line that opens Ask with these words in its box, or with the ones shown in it,
+ * which are about the picture in the room, where none are typed. Nothing is asked by it: Ask
+ * spends, and says so beside its own button. */
+function moodLine(on) {
+  const words = el("input", { type: "text", id: "mood", autocomplete: "off", placeholder: moodLike(factsOf(on.centre).artist) });
+  const form = el("form", { class: "mood" }, [
+    el("label", { for: "mood", text: "Or say what you're in the mood for" }),
+    el("div", { class: "mood-line" }, [words, el("button", { type: "submit", class: "action quiet", text: "Take it to Ask" })]),
+  ]);
+  on.words = words;
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    go("ask", null, { term: words.value.trim() || words.placeholder });
+  });
+  return form;
 }

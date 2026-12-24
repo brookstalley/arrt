@@ -130,22 +130,26 @@ function reasonFor(entry, place) {
 /* The reasons that say two pictures have nothing in common. */
 const STRANGE = new Set(["surprise", "chance"]);
 
-/* How well an entry suits a place, smaller being better, compared in this order:
- * a picture not met on this walk; one with something in common, where the place is
- * not the stranger's; one not held, where the place was kept for those; by somebody
- * else, where it is not about the artist; by nobody already at a door; and with
- * this its stronger reason. */
-function suits(entry, place, { met, centreArtist, artists }) {
+/* The reason to give for an entry at a place it does not fit by kind: the strongest of
+ * a kind no door has given yet, else its strongest. */
+const freshReason = (entry, given) => entry.reasons.find((reason) => !given.get(reason.kind)) || entry.reasons[0];
+
+/* How well an entry suits a place for this reason, smaller being better, compared in
+ * this order: a picture not met on this walk; a kind of reason fewer doors have given,
+ * a stranger counting as one more where the place is not a stranger's; one not held,
+ * where the place was kept for those; by somebody else, where it is not about the
+ * artist; by nobody already at a door; and with this its stronger reason. */
+function suits(entry, reason, place, { met, centreArtist, artists, given }) {
   const by = factsOf(entry.work).artist;
-  const at = entry.reasons.findIndex((reason) => place.kinds.includes(reason.kind));
-  const strength = at === -1 ? [entry.reasons.length, 0] : [at, place.kinds.indexOf(entry.reasons[at].kind)];
+  const stranger = place.name !== "surprise" && STRANGE.has(reason.kind) ? 1 : 0;
   return [
     met.has(keyOf(entry.work)) ? 1 : 0,
-    place.name !== "surprise" && STRANGE.has(entry.reasons[0].kind) ? 1 : 0,
+    (given.get(reason.kind) || 0) + stranger,
     place.outside && !entry.outside ? 1 : 0,
     place.name !== "artist" && by && by === centreArtist ? 1 : 0,
     by && artists.has(by) ? 1 : 0,
-    ...strength,
+    entry.reasons.findIndex((each) => each.kind === reason.kind),
+    Math.max(0, place.kinds.indexOf(reason.kind)),
   ];
 }
 
@@ -172,21 +176,24 @@ function fillsTheWall(entries) {
 export function hangDoors(places, { centre, related, pool, offers, met = new Set(), expecting = false }) {
   const entries = candidates({ centre, related, pool, offers });
   const next = (places || PLACES.map(({ name }) => ({ name, door: null }))).map((place) => ({ ...place }));
-  const used = new Set(next.filter((place) => place.door).map((place) => keyOf(place.door.work)));
-  const artists = new Set(next.filter((place) => place.door).map((place) => factsOf(place.door.work).artist));
-  const centreArtist = factsOf(centre).artist;
-
-  const hung = (place, entry, reason) => {
-    place.door = { work: entry.work, reason };
-    used.add(keyOf(entry.work));
-    artists.add(factsOf(entry.work).artist);
+  const used = new Set();
+  const so = { met, centreArtist: factsOf(centre).artist, artists: new Set(), given: new Map() };
+  const hung = (place, work, reason) => {
+    place.door = { work, reason };
+    used.add(keyOf(work));
+    so.artists.add(factsOf(work).artist);
+    so.given.set(reason.kind, (so.given.get(reason.kind) || 0) + 1);
   };
-  const best = (place, among) =>
-    among.reduce((chosen, entry) => {
-      const scored = { entry, score: suits(entry, place, { met, centreArtist, artists }) };
-      return !chosen || better(scored.score, chosen.score) ? scored : chosen;
-    }, null);
+  for (const place of next) if (place.door) hung(place, place.door.work, place.door.reason);
+
   const left = () => entries.filter((entry) => !used.has(keyOf(entry.work)));
+  /* The best of these for a place, each for the reason `say` gives, or null. */
+  const best = (place, among, say) =>
+    among.reduce((chosen, entry) => {
+      const reason = say(entry);
+      const each = { work: entry.work, reason, score: suits(entry, reason, place, so) };
+      return !chosen || better(each.score, chosen.score) ? each : chosen;
+    }, null);
   const fitting = (place) =>
     left().filter((entry) => {
       if (expecting && place.outside && !entry.outside) return false;
@@ -200,15 +207,15 @@ export function hangDoors(places, { centre, related, pool, offers, met = new Set
     const choices = open.map((place) => ({ place, among: fitting(place) })).filter(({ among }) => among.length);
     if (!choices.length) break;
     const { place, among } = choices.reduce((fewest, each) => (each.among.length < fewest.among.length ? each : fewest));
-    const { entry } = best(place, among);
-    hung(place, entry, reasonFor(entry, place));
+    const { work, reason } = best(place, among, (entry) => reasonFor(entry, place));
+    hung(place, work, reason);
     open = open.filter((each) => each !== place);
   }
   // Another reason, or a picture already met, rather than a place with nothing in it.
   if (!expecting) {
     for (const place of open) {
-      const chosen = best(place, left());
-      if (chosen) hung(place, chosen.entry, reasonFor(chosen.entry, place) || chosen.entry.reasons[0]);
+      const chosen = best(place, left(), (entry) => reasonFor(entry, place) || freshReason(entry, so.given));
+      if (chosen) hung(place, chosen.work, chosen.reason);
     }
   }
   const ordered = places || fillsTheWall(entries) ? next : [...next.filter((place) => place.door), ...next.filter((place) => !place.door)];

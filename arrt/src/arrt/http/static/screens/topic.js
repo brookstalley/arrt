@@ -84,7 +84,7 @@ export async function viewTopic(qid, generation) {
   const worksSection = asking("representative-works", "Representative works");
   const artistsSection = asking("topic-artists", "Artists");
   setTitle(generation, opens.name.textContent);
-  const as = el("p", { class: "topic-as" }, [
+  const as = el("div", { class: "topic-as" }, [
     link(
       { view: "topic", id: qid, params: { ...state.params, as: asList ? "" : "list" } },
       { "data-focus-key": "topic-as", text: asList ? "Show as pictures" : "Show as a list" },
@@ -506,7 +506,7 @@ function paintArtists(section, view) {
   fill(section,
     head,
     view.artists.length
-      ? el("ul", { class: "results-list topic-columns" }, view.artists.map((person) =>
+      ? el("ul", { class: "results-list topic-people" }, view.artists.map((person) =>
           el("li", {}, [
             personLink(person),
             lifeDates(person) ? el("span", { class: "muted", text: ` ${lifeDates(person)}` }) : null,
