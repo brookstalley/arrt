@@ -68,6 +68,37 @@ def test_of_two_works_the_words_name_the_better_known_is_first():
     assert [(work[1], named) for work, named in found] == [("Klimt", True), ("Hayez", True)]
 
 
+def _named(asked, *works):
+    found = best_known_first(asked, works, title=lambda work: work[0], maker=lambda work: work[1], known=lambda work: work[2])
+    return [work[0] for work, named in found if named], found[0][0][2]
+
+
+def test_the_start_of_a_famous_title_means_it_before_a_namesake_nobody_wrote_of():
+    """*The Great Wave* is what people call *The Great Wave off Kanagawa*, whoever else painted a great wave."""
+    works = (
+        ("The Great Wave", "Somebody", 0),
+        ("The Great Wave, Sète", "Gustave Le Gray", 2),
+        ("The Great Wave off Kanagawa", "Hokusai", 63),
+    )
+
+    assert _named("the great wave", *works) == (["The Great Wave off Kanagawa", "The Great Wave"], 63)
+
+
+@pytest.mark.parametrize(
+    "works",
+    [
+        pytest.param((("The Kiss", "Hayez", 1), ("The Kiss of Judas", "Giotto", 60)), id="a namesake with an article"),
+        pytest.param((("Kiss", "Somebody", 0), ("The Kiss of Judas", "Giotto", 9)), id="a longer title few know"),
+        pytest.param((("Kiss", "Somebody", 0), ("Kissing the War Goodbye", "Jorgensen", 60)), id="a word that only begins alike"),
+        pytest.param((("Kiss", "Somebody", 0), ("After the Kiss", "Alma-Tadema", 60)), id="the words further in"),
+    ],
+)
+def test_a_longer_title_is_not_meant_otherwise(works):
+    named, _first = _named("the kiss", *works)
+
+    assert named == [works[0][0]]
+
+
 def test_somebody_s_name_brings_what_they_are_known_for_and_not_a_picture_called_after_them():
     """A search for *Vermeer* is for his pictures: a drawing somebody called *Vermeer* is not the first of them."""
     assert _ranked(

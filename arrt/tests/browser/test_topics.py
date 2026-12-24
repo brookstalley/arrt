@@ -68,6 +68,8 @@ BAR = "#view .selection"
 ARTISTS = "section[aria-labelledby='topic-artists']"
 HELD = "section[aria-labelledby='in-your-collection']"
 LISTBOX = "#search-suggestions"
+#: The topics at the foot of the search results page.
+RESULT_TOPICS = "section[aria-labelledby='results-topics'] li"
 
 
 def ref(qid: str, label: str, kind: TopicKind) -> RegistryTopicRef:
@@ -914,10 +916,12 @@ def test_the_dropdown_has_a_topics_group_after_works(ui, service, held):
     _type(ui, "16th")
     _announced(ui)
 
-    _expect_options(ui, "Held: topics", ["16th century — period"])
+    _expect_options(ui, "In your collection: topics", ["16th century — period"])
     # Wikidata's 16th century is the library's, already shown, so not offered twice.
     expect(ui.page.locator(f"{LISTBOX} [aria-labelledby='suggestions-registry-topics']")).to_have_count(0)
-    expect(ui.page.locator(f"{LISTBOX} .search-suggestions-label")).to_have_text(["Held: works", "Held: topics", "Ask", "Search"])
+    expect(ui.page.locator(f"{LISTBOX} .search-suggestions-label")).to_have_text(
+        ["In your collection: works", "In your collection: topics", "Ask", "Search"]
+    )
 
     ui.page.click(f"{LISTBOX} [role='option']:has-text('16th century — period')")
     ui.page.wait_for_function("(qid) => window.location.hash.split('?')[0] === `#topic/${qid}`", arg=SIXTEENTH)
@@ -929,12 +933,12 @@ def test_the_dropdown_offers_wikidatas_topics_with_their_descriptions(ui, held):
 
     _expect_options(
         ui,
-        "Not held: topics",
+        "Everywhere else: topics",
         ["Impressionism — movement · art movement", "Impressionism — movement · music movement"],
     )
     # The last three of the group labels, whatever stands before them.
     labels = ui.page.locator(f"{LISTBOX} .search-suggestions-label")
-    expect(labels.nth(-3)).to_have_text("Not held: topics")
+    expect(labels.nth(-3)).to_have_text("Everywhere else: topics")
     expect(labels.nth(-2)).to_have_text("Ask")
     expect(labels.nth(-1)).to_have_text("Search")
     ui.page.click(f"{LISTBOX} [role='option']:has-text('art movement')")
@@ -942,11 +946,11 @@ def test_the_dropdown_offers_wikidatas_topics_with_their_descriptions(ui, held):
 
 
 def test_wikidatas_topic_the_library_is_in_is_held_though_its_name_differs(ui, held):
-    """Held is what your works are in, whatever the words matched it by."""
+    """A topic is theirs when their works are in it, whatever the words matched it by."""
     _type(ui, "cinquecento")
     _announced(ui)
 
-    _expect_options(ui, "Held: topics", ["16th century — period · Italian 1500s"])
+    _expect_options(ui, "In your collection: topics", ["16th century — period · Italian 1500s"])
     expect(ui.page.locator(f"{LISTBOX} [aria-labelledby='suggestions-registry-topics']")).to_have_count(0)
 
 
@@ -955,51 +959,33 @@ def test_wikidatas_topic_the_library_is_in_is_held_though_its_name_differs(ui, h
 
 def _results(ui, query):
     ui.open(f"#search?q={query}")
-    # The Not held group's own note, and only once it is drawn: read before the
-    # page is, a bare `#view p[aria-live]` is null, or the page before's.
-    ui.page.wait_for_function(
-        "() => { const note = document.querySelector(\"section[aria-labelledby='results-not-held'] p[aria-live]\");"
-        " return note !== null && !note.textContent.startsWith('Asking'); }"
-    )
+    ui.page.wait_for_selector("#view h1:has-text('Results for')")
 
 
-def _expect_result_rows(ui, half, rows):
-    """The results' `half` topics list holds `rows`, in order, whitespace-normalised; no list is no rows."""
-    items = ui.page.locator(f"section[aria-labelledby='results-{half}-topics'] li")
-    if rows:
-        expect(items).to_have_text(rows, use_inner_text=True)
-    else:
-        expect(items).to_have_count(0)
-
-
-def test_the_results_page_lists_the_librarys_topic_under_held_once(ui, held):
+def test_the_results_page_lists_a_topic_both_know_once_and_as_theirs(ui, held):
     _results(ui, "16th")
 
-    _expect_result_rows(ui, "held", ["16th century — period"])
-    _expect_result_rows(ui, "not-held", [])
-    ui.page.click("section[aria-labelledby='results-held-topics'] a:has-text('16th century')")
+    expect(ui.page.locator(RESULT_TOPICS)).to_have_text(["16th century period · in your collection"], use_inner_text=True)
+    ui.page.click(f"{RESULT_TOPICS} a:has-text('16th century')")
     ui.page.wait_for_function("(qid) => window.location.hash.split('?')[0] === `#topic/${qid}`", arg=SIXTEENTH)
 
 
-def test_the_results_page_lists_wikidatas_topics_under_not_held(ui, held):
+def test_the_topic_the_words_are_the_name_of_is_the_first_line_and_its_namesake_is_at_the_foot(ui, held):
     _results(ui, "impressionism")
 
-    _expect_result_rows(
-        ui,
-        "not-held",
-        ["Impressionism — movement · art movement", "Impressionism — movement · music movement"],
-    )
-    expect(ui.page.locator("#view .results-none")).to_have_text("Nothing you hold matches.", use_inner_text=True)
-    ui.page.click("section[aria-labelledby='results-not-held-topics'] li:has-text('art movement') a")
+    meant = ui.page.locator("#view .search-meant p")
+    expect(meant).to_have_text("Impressionism movement", use_inner_text=True)
+    expect(ui.page.locator(RESULT_TOPICS)).to_have_text(["Impressionism movement · music movement"], use_inner_text=True)
+    meant.locator("a").click()
     ui.page.wait_for_function("(qid) => window.location.hash.split('?')[0] === `#topic/${qid}`", arg=IMPRESSIONISM)
 
 
-def test_the_results_page_puts_a_topic_the_library_is_in_under_held(ui, held):
+def test_the_results_page_says_a_topic_the_librarys_works_are_in_is_theirs_by_another_name(ui, held):
     _results(ui, "cinquecento")
 
-    _expect_result_rows(ui, "held", ["16th century — period · Italian 1500s"])
-    _expect_result_rows(ui, "not-held", [])
-    expect(ui.page.locator("#view .results-none")).to_be_hidden()
+    expect(ui.page.locator(RESULT_TOPICS)).to_have_text(
+        ["16th century period · Italian 1500s · in your collection"], use_inner_text=True
+    )
 
 
 # -- with no User-Agent ------------------------------------------------------------

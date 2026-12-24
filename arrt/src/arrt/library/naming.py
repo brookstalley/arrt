@@ -10,6 +10,10 @@ them, and among each the best known does.
 front, or its title and its maker's name: "creation of adam", "the last supper by
 leonardo". Case, accents and punctuation say nothing.
 
+**The start of a famous title means it**, where nobody has written of a work called
+just that: *The Great Wave* is what people call *The Great Wave off Kanagawa*, though
+somebody else painted a *Great Wave*. One such work, the best known.
+
 **A person's name is their pictures.** Where the words are the name of somebody who
 made one of the works found, a work *called* that is no better an answer than
 any: *Vermeer* is asked for by people who mean his.
@@ -28,6 +32,9 @@ _ARTICLES: Final[frozenset[str]] = frozenset({"the", "a", "an"})
 
 #: What joins a title to its maker: "The Kiss by Klimt", "Klimt's Kiss" with its apostrophe opened.
 _JOINING: Final[frozenset[str]] = frozenset({"by", "of", "from", "s"})
+
+#: How many Wikipedias have an article on a work whose title the words only begin, for it to be the one meant.
+FAMOUS: Final[int] = 10
 
 
 def names_the_work(asked: str, *, title: str, maker: str | None) -> bool:
@@ -66,6 +73,12 @@ def best_known_first[T](
     found = list(works)
     somebody = names_somebody(asked, map(maker, found))
     judged = [(work, not somebody and names_the_work(asked, title=title(work), maker=maker(work))) for work in found]
+    if not somebody and not any(named and known(work) for work, named in judged):
+        words = _named(asked)
+        begun = [at for at, work in enumerate(found) if known(work) >= FAMOUS and _named(title(work))[: len(words)] == words]
+        if words and begun:
+            meant = max(begun, key=lambda at: known(found[at]))
+            judged[meant] = (found[meant], True)
     return sorted(judged, key=lambda each: (not each[1], -known(each[0])))
 
 

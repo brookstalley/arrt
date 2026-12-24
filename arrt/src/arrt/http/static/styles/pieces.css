@@ -806,7 +806,7 @@ dialog.looking {
     padding-block: calc((var(--control-h) - 1em) / 2);
   }
 
-  body[data-frame="front"] .results-list li:not(.row-pictured) {
+  body[data-frame="front"] .results-list li {
     padding-block: calc((var(--control-h) - 1.2em) / 2);
   }
 

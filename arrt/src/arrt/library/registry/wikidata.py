@@ -163,11 +163,16 @@ _ARTWORK_CLASSES: Final[tuple[str, ...]] = (
 
 #: The classes a *search* asks for besides: the kinds of picture Arrt knows by name
 #: (`library/forms.py`), and fresco painting, wall painting, altarpiece, polyptych,
-#: diptych, statue, group of sculptures, installation, relief and equestrian statue.
+#: diptych, statue, group of sculptures, installation, relief and equestrian statue;
+#: then group of paintings, cycle of paintings, cycle of frescoes, painted ceiling,
+#: artwork series, sculpture series, drawing series, group of casts, bust, marble
+#: sculpture, wooden sculpture, winged altarpiece, lost painting, and the prints
+#: by their making: woodblock, copper engraving and aquatint.
 #: An index reads what an item is called an instance of and nothing above it, so
 #: *The Creation of Adam*, which is a fresco and nothing else, was in no search at
-#: all while its parodies, paintings, were. All 42 at once take the index half a
-#: second, as the ten did (2026-12-24, `wikidata-findings.md` § Searching for works).
+#: all while its parodies, paintings, were; nor was *The Scream*, a group of
+#: paintings, nor *The Great Wave*, a woodblock print. All of them at once take the
+#: index what the ten did (2026-12-24, `wikidata-findings.md` § Searching for works).
 _SEARCHED_CLASSES: Final[tuple[str, ...]] = tuple(
     dict.fromkeys(
         (
@@ -183,9 +188,28 @@ _SEARCHED_CLASSES: Final[tuple[str, ...]] = tuple(
             "Q20437094",
             "Q245117",
             "Q659396",
+            "Q18573970",
+            "Q16905563",
+            "Q16905550",
+            "Q19573550",
+            "Q15709879",
+            "Q19479037",
+            "Q19828370",
+            "Q28890616",
+            "Q241045",
+            "Q837249",
+            "Q2793709",
+            "Q11801536",
+            "Q104438958",
+            "Q28913685",
+            "Q18887969",
+            "Q18396864",
         )
     )
 )
+
+#: Wikimedia's list article: *list of works by Michelangelo* is a group of paintings too.
+_LIST_ARTICLE: Final[str] = "Q13406463"
 
 #: How many search hits are read before they are ranked. The query service
 #: otherwise pages through every hit, which took 44 s for `david`.
@@ -592,11 +616,12 @@ class WikidataRegistry:
             return []
         text = " ".join(plain) + ("*" if prefix else "")
         classes = "|".join(f"P31={qid}" for qid in _SEARCHED_CLASSES)
+        only = f"haswbstatement:{classes} -haswbstatement:P31={_LIST_ARTICLE}"
         rows = self._select(f"""SELECT ?item ?itemLabel ?links {_INCEPTIONS} {_IMAGES} {_LIVES} {_SAID}
                    (SAMPLE(?maker) AS ?creator) (SAMPLE(?makerLabel) AS ?creatorLabel) WHERE {{
               SERVICE wikibase:mwapi {{
                 bd:serviceParam wikibase:endpoint "www.wikidata.org"; wikibase:api "Search";
-                  mwapi:srsearch {_literal(f"{text} haswbstatement:{classes}")}; mwapi:srlimit "{_SEARCHED}";
+                  mwapi:srsearch {_literal(f"{text} {only}")}; mwapi:srlimit "{_SEARCHED}";
                   wikibase:limit {_SEARCHED} .
                 ?item wikibase:apiOutputItem mwapi:title .
               }}

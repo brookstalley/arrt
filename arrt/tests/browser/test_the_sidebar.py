@@ -1019,10 +1019,10 @@ def test_a_search_is_in_the_address_and_narrows_the_grid(ui, service, seeded_ser
     ui.page.wait_for_selector(".hang li")
     everything = ui.page.locator(".hang li").count()  # one-shot: the unfiltered size, to compare the search's with
 
-    # The box opens the results page; its held works lead on to the grid.
+    # The box opens the results page, whose works of theirs lead on to the grid.
     ui.page.fill("#search", "singular study")
     ui.page.press("#search", "Enter")
-    ui.page.click("section[aria-labelledby='results-held-works'] a:text-is('Open in Collection')")
+    ui.page.click("#view a:text-is('Open in Collection')")
     ui.page.wait_for_selector("#view .narrowed-word")
 
     assert ui.page.evaluate("() => window.location.hash") == "#collection?q=singular%20study"

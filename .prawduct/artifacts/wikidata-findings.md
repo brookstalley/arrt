@@ -167,11 +167,24 @@ which are paintings, stood first. The order was already by renown: the one meant
 not in the list to be ordered. A search now asks for the ten classes above, the
 twenty-two of `library/forms.py` that are not among them, and fresco painting, wall painting, altarpiece, polyptych,
 diptych, statue, group of sculptures, installation, relief and equestrian statue
-(`_SEARCHED_CLASSES`): the index answers all 42 in 0.4 to 0.6 s over eight searches,
-as it did ten. **Of the fifty hits read, the ones the words name come first**
+(`_SEARCHED_CLASSES`): the index answered those 42 in 0.4 to 0.6 s over eight searches,
+as it did ten. **Which famous works were still in none of them** was then counted: of
+1,928 works with eight Wikipedias or more by 118 of the best known artists, 77 were not,
+among them *The Scream* (80, a group of paintings), *The Great Wave off Kanagawa* (63, a
+woodblock print), *The Thinker* (53, a group of casts) and *Melencolia I* (28, a copper
+engraving). So sixteen more are asked for: groups, cycles and series of paintings,
+frescoes, sculptures and drawings, painted ceilings, groups of casts, busts, marble and
+wooden sculptures, winged altarpieces, lost paintings, and woodblock, copper engraving
+and aquatint prints. Left out on purpose: chapels, fountains, books, inventions; and
+Wikimedia's own list articles are taken out by name, since *list of works by
+Michelangelo* is a group of paintings too. Sixteen searches with all of them took 1.0 to
+7.3 s, against 0.3 to 8.3 s before: the service's own swing, and not the classes.
+**Of the fifty hits read, the ones the words name come first**
 (`library/naming.py`: the title, or the title and its maker's name; and none where the
 words are somebody's name), then the rest, each half by how many Wikipedias have an
-article. Over twelve searches of half-remembered names on that day (*creation of adam*, *vermeer*,
+article. And where no Wikipedia has written of a work called just that, the best
+known whose title begins with the words is meant, from ten Wikipedias up: *the great wave*,
+*melencolia*. Over twelve searches of half-remembered names on that day (*creation of adam*, *vermeer*,
 *the school of athens*, *the last supper*, *the kiss*, *sunflowers*, *guernica*, *starry
 night*, *whaam*, *david*, *nighthawks*, *water lilies monet*) the first was the one
 everybody means in every one, in 0.3 to 3.2 s and once 8.3 s. No request was added; the year of

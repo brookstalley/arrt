@@ -447,14 +447,30 @@ def test_a_work_search_asks_the_index_for_artworks_and_caps_its_paging():
     assert "wikibase:limit 50" in asked[0]
 
 
-@pytest.mark.parametrize("kind", ["Q22669139", "Q134194", "Q99516640", "Q15711026", "Q179700", "Q18219090"])
-def test_a_work_search_finds_a_fresco_an_altarpiece_a_statue_and_a_woodcut(kind):
-    """*The Creation of Adam* and *The School of Athens* are frescoes to Wikidata and nothing else."""
+@pytest.mark.parametrize(
+    "kind",
+    [
+        *("Q22669139", "Q134194", "Q99516640", "Q15711026", "Q179700", "Q18219090"),
+        *("Q28913685", "Q18573970", "Q28890616", "Q18887969", "Q18396864", "Q16905550"),
+    ],
+)
+def test_a_work_search_finds_each_kind_a_famous_work_is_only_ever_called(kind):
+    """*The Creation of Adam* is a fresco to Wikidata and nothing else, *The Great Wave* a woodblock
+    print, *The Scream* a group of paintings, *The Thinker* a group of casts."""
     asked = []
 
     _registry(lambda request: asked.append(_sent_query(request)) or _results()).works_matching(["adam"], prefix=False, limit=5)
 
     assert f"|P31={kind}" in asked[0]
+
+
+def test_a_work_search_leaves_out_the_lists_wikimedia_keeps():
+    """*list of works by Michelangelo* is a group of paintings too, and better known than most paintings."""
+    asked = []
+
+    _registry(lambda request: asked.append(_sent_query(request)) or _results()).works_matching(["adam"], prefix=False, limit=5)
+
+    assert " -haswbstatement:P31=Q13406463" in asked[0]
 
 
 def _found(qid, title, links, *, maker=None, year=None):

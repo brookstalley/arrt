@@ -338,7 +338,7 @@ class RegistryWorkFoundOut(BaseModel):
     qid: str
     title: str
     year: int | None
-    #: Whether the words asked for are its title, or its title and its maker's name.
+    #: Whether the words asked for are its title, its title and its maker's name, or the start of a famous title.
     named: bool
     sitelinks: int
     #: A Commons file URL, and only ever one.
