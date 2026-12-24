@@ -23,16 +23,31 @@ This fixes what ended badly for them and what the app said that was not true. Th
 - **A picture that may not be of the work says so.** Wikidata's picture of a work in copyright is sometimes a street copy,
   a stamp or a portrait of the artist. Today and Discover no longer offer those works, search and the work's page say
   *This may not be a picture of the work itself*, and a Keep vouches for no scan by such a picture.
+- **What became of a *Keep* is told truly.** The button answers at once. A copy that was found and is only too small is
+  called that, with its size, and *Keep it anyway* takes it; it was called not found. A museum that could not be asked
+  is named, and another try is promised only with the time of it. *None of the copies found is surely this picture* is
+  said of any doubt, where it was said that a copy showed only part of it.
+- **Discover remembers a *Keep***, after a reload and on a later visit, and offers *Hang…* on what became yours.
+- **New arrivals shows the picture that was pressed** where no copy of it came, says that none did, and puts those last.
+- **A busy museum is asked again by itself**, after ten minutes, an hour and six hours, for a kept work with nothing to
+  show for it.
+- **A sculpture's true size is on its label and its page.** It was dropped wherever its photograph was another shape.
 - **A kept work keeps the year its page showed**, and an item number never stands as a subject.
 
 ## Consumer note
 
 - **Settings:** none is new, renamed or removed.
 - **Network and cost:** no page or act added here calls a paid model. Wikimedia Commons is asked which categories the
-  pictures of works made from 1900 on are filed under, once for each answer kept.
-- **Catalogue:** nothing is added. Works already kept without a year stay so until Wikidata is asked about them again.
+  pictures of works made from 1900 on are filed under, once for each answer kept. A source that says how long to leave it
+  alone is asked no sooner.
+- **Catalogue:** three new nullable columns on a proposed work: which sources could not be asked, when it is searched for
+  again, and how often it has been. Added to an existing file at startup; an older release ignores them. Works already kept without a year stay so until Wikidata is asked about them again.
 - **API and MCP:** registry works carry `image_doubted`; a registry search's works and `GET /api/search`'s carry `named`,
   and a registry search's `year`, in the order to show them, up to 40 with `wide=true` (20 before). `GET /api/walls`
   says what a wall's schedule has up now (`scheduled`). `GET /api/today/finds` gives a find's `picture` size where the
-  server knows it, up to twelve works while a collection is small, and no longer answers `nothing_to_go_on`.
+  server knows it, up to twelve works while a collection is small, and no longer answers `nothing_to_go_on`. A proposed work carries
+  `not_asked_of`, `asked_again_at` and `registry_image`, and its `not_kept_because` is `below_minimum` wherever the best
+  copy is only too small, whatever could not be asked.
+- **Source plugins:** the interface is 1.12. `ImageSearchFailure` takes `retry_after`, and the function `retry_after`
+  reads it off a response's header. Optional: a plugin written for an earlier 1.x is unchanged.
 - **Player contract:** unchanged. No Player needs an update.
