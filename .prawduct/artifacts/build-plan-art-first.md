@@ -245,6 +245,23 @@ that is not the work, § A title in its own language):
   | its ticks hang on some walls and take down from others at once, which one press cannot put back, and the question is
   where the server says which works each wall cannot show]`; a single work that hangs alone is not *up next*.
 
+**15c, the scan: what you keep is the picture you pressed.**
+
+Found while 15b was looked at, with nine real Keeps on 2026-12-24: *The Starry Night* and *The Third of May 1808* came
+back as cropped details, *The Night Watch* as a book cover with the painter's name across it, and *Whaam!* as a
+photograph of its maker standing before it. Each was a confirmed match by title and maker, and large enough, which is
+all a Keep asked.
+
+- **A Keep takes only a scan that shows the picture that was pressed.** The picture on the page is the reference: the
+  scan's shape and its look are compared with it, and with the work's recorded size where there is one.
+- **Of those that match, the best is taken**, by the ranking there is; the reference itself is among them where it is
+  large enough.
+- **Where none matches, the work waits in New arrivals**, saying that the copies found may show only part of it.
+- **A person choosing among scans sees the whole pictures first**, and is told which look like a detail or something
+  else; nothing is hidden from them and nothing they choose is refused.
+- Works kept before this are looked over once, and any that would fail are put in front of the person, never changed for
+  them.
+
 ### Chunk 13: integration
 
 Merges, the whole suites, the walk at two scales and two widths with real pictures, the change record, the boundary
