@@ -69,8 +69,9 @@ import { confirmAct } from "../core/confirm.js";
 import { counted, listed } from "../core/counting.js";
 import { DEBUG } from "../core/debug.js";
 import { openPanel } from "../core/editing.js";
-import { hang, openHangSheet } from "../core/hangsheet.js";
-import { shownByAPlayer, whoSees } from "../core/hanging.js";
+import { openHangSheet } from "../core/hangsheet.js";
+import { shownByAPlayer, wallsNow } from "../core/hanging.js";
+import { hungSaid, litAgain, orderNote, wayBack } from "../core/hung.js";
 import { GLYPHS } from "../core/glyphs.js";
 import { factsOf } from "../core/label.js";
 import { picture } from "../core/picture.js";
@@ -1021,14 +1022,6 @@ function darkBefore(wall, until) {
   return until && starts >= Date.parse(until) ? null : clockTime(starts, hours.time_zone);
 }
 
-/* When a wall dark by its hours lights again, in the household's time zone, which
- * the hours are set in. Read from the server's reading of the published feed
- * (`dark_by_schedule_until`), not worked out here from the hours, so it says what
- * the wall's Player was told. */
-function litAgain(wall) {
-  return clockTime(wall.dark_by_schedule_until, wall.dark_hours ? wall.dark_hours.time_zone : null);
-}
-
 /* Beside a wall drawn in low light: until when. Not a fault: the wall is doing
  * what it was asked. */
 function darkByScheduleLine(wall) {
@@ -1217,7 +1210,10 @@ function ledWith(now) {
 function nextUp(wall, now) {
   // So the row starts at the second rather than drawing the lead's work twice.
   const led = Boolean(ledWith(now));
-  const next = now.next.slice(led ? 1 : 0);
+  // A work that follows itself is not a change to wait for: one hung alone has nothing
+  // coming, and one that is on its way is said once.
+  const drawing = led ? now.next[0].slot.work_id : now.workId;
+  const next = now.next.slice(led ? 1 : 0).filter(({ slot }, at, all) => slot.work_id !== (at ? all[at - 1].slot.work_id : drawing));
   if (!next.length) return el("div", { class: "wall-next", hidden: true });
   return el("div", { class: "wall-next" }, [
     el("h3", { class: "wall-next-title", text: led ? "Then" : "Up next" }),
@@ -1390,8 +1386,8 @@ function hangButton(card) {
     "data-focus-key": `hang ${wall.wall_id}`,
     onclick: async () => {
       const found = await readFirst(`hang ${wall.wall_id}`, button, `open what could hang on ${wall.name}`, async () => {
-        const [walls, themes] = await Promise.all([api("/api/walls"), api("/api/themes")]);
-        const current = walls.walls.find((each) => each.wall_id === wall.wall_id);
+        const [walls, themes] = await Promise.all([wallsNow(), api("/api/themes")]);
+        const current = walls.find((each) => each.wall_id === wall.wall_id);
         if (!current) throw new Error("it is no longer recorded; reload the page");
         return { wall: current, themes: themes.themes, onHung: (hung) => afterHanging(current, hung) };
       });
@@ -1405,7 +1401,7 @@ function hangButton(card) {
  * server now says, say what was done and when the room will show it, offer the
  * way back, and watch for the wall to change. The keyboard goes back to the act
  * that was pressed, which the repaint made anew. */
-async function afterHanging(wall, { choice, build, before }) {
+async function afterHanging(wall, hung) {
   if (state.view !== "walls") return;
   await refresh();
   const card = drawn.get(wall.wall_id);
@@ -1414,42 +1410,21 @@ async function afterHanging(wall, { choice, build, before }) {
     const pressed = card.said.closest("section.wall").querySelector("button.wall-hang");
     if (pressed) pressed.focus({ preventScroll: true });
   }
-  if (before) fill(card.back, putBack(card, before));
-  card.back.hidden = !before;
-  const { sentence, changes } = hungSaid(card, choice, build);
+  const back = wayBack(hung, { then: (again) => afterHanging(wall, again), taken: () => afterTaking(wall) });
+  const order = orderNote(hung);
+  fill(card.back, back, order);
+  card.back.hidden = !back && !order;
+  const { sentence, changes } = hungSaid(hung, { live: card.live });
   if (changes) await watch(card, sentence);
   else say(card, sentence);
 }
 
-/* The way back, under what was just hung: one press hangs what was there again. */
-function putBack(card, before) {
-  const { wall } = card;
-  return el("button", {
-    class: "action quiet",
-    type: "button",
-    text: `Put ${before.title} back`,
-    "aria-label": `Put ${before.title} back on ${wall.name}`,
-    onclick: (event) => hang({ control: event.currentTarget, wall, choice: before, then: (hung) => afterHanging(wall, hung) }),
-  });
-}
-
-/* What was hung, and what becomes of it: `{ sentence, changes }`, `changes` being
- * whether the wall is about to show it. Works that cannot be shown are said in
- * the server's own words, since a wall that quietly puts up four of a theme's
- * twelve is how a curator comes to think the rest are lost. */
-function hungSaid(card, choice, build) {
-  const { wall, live } = card;
-  const many = Boolean(choice.artwork_ids && choice.artwork_ids.length > 1);
-  const name = choice.title.charAt(0).toUpperCase() + choice.title.slice(1);
-  const parts = [`${name} ${many ? "are" : "is"} hung on ${wall.name}.`];
-  if (build.exclusions.length || !build.entries.length) parts.push(build.summary);
-  if (!build.entries.length) return { sentence: parts.join(" "), changes: false };
-  const scene = live && live.walls.find((entry) => entry.wall_id === wall.wall_id && !entry.cannot_show);
-  if (!shownByAPlayer(wall) || waitOf(wall)) parts.push(whoSees([wall]));
-  else if (wall.dark_by_schedule_until) parts.push(`The wall lights again at ${litAgain(wall)}.`);
-  else if (scene) parts.push("The wall shows it when the scene ends.");
-  else return { sentence: [...parts, `The wall changes when its Player next reports, usually within a minute.`].join(" "), changes: true };
-  return { sentence: parts.join(" "), changes: false };
+/* What was hung where nothing hung has been taken down again. Why its screen has not
+ * changed is under the wall already (`takeDownNote`). */
+async function afterTaking(wall) {
+  await refresh();
+  const card = drawn.get(wall.wall_id);
+  if (state.view === "walls" && card) say(card, `Nothing hangs on ${wall.name} now.`);
 }
 
 /* Say it where a screen reader hears it: into the status line already on the

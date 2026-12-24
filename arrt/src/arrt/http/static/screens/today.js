@@ -19,6 +19,7 @@ import { api } from "../core/api.js";
 import { counted } from "../core/counting.js";
 import { sinceWhen, weekday } from "../core/dates.js";
 import { hang } from "../core/hang.js";
+import { hungPlace } from "../core/hung.js";
 import { anniversaryHeadline, opened, threadHeadline } from "../core/headlines.js";
 import { keepControl } from "../core/keeping.js";
 import { label } from "../core/label.js";
@@ -30,7 +31,7 @@ import { firstReason, reasonWords } from "../core/reasons.js";
 import { el, fill, render } from "../core/render.js";
 import { room } from "../core/room.js";
 import { link } from "../core/router.js";
-import { hangOnAWall } from "../core/selection.js";
+import { hangOnAWall } from "../core/wallsheet.js";
 import { state } from "../core/state.js";
 
 /* How long until the museums are asked again while the day's finds are being
@@ -114,29 +115,21 @@ function threadPassage(thread) {
   const works = thread.works.filter(pictured);
   const named = works.length > 1 ? threadHeadline(thread, works) : null;
   if (!named) return null;
-  const said = el("p", { class: "today-said", "aria-live": "polite" });
+  const hung = hungPlace();
   const together = el("button", { type: "button", class: "action quiet", text: "Hang these together" });
   together.addEventListener("click", () =>
     hangOnAWall({
       control: together,
       artworkIds: works.map((work) => work.artwork_id),
       title: `these ${counted(works.length, "work")}`,
-      then: (build) => fill(said, hungWords(build, works.length)),
+      then: hung.tell,
     }),
   );
   const through = el("button", { type: "button", class: "action quiet", text: "Walk through" });
   through.addEventListener("click", () => look(works, 0, { title: named, trigger: through }));
-  return passage({ class: "today-thread" }, named, [el("div", { class: "today-acts" }, [together, through]), said], [
+  return passage({ class: "today-thread" }, named, [el("div", { class: "today-acts" }, [together, through]), hung.said, hung.acts], [
     hang(works, { line: true, name: named }),
   ]);
-}
-
-/* What a hang answered, by the wall's name, with what it could not put up and why. */
-function hungWords(build, count) {
-  const stuck = build.exclusions.length;
-  if (!stuck) return `Hung on ${build.wall_name}.`;
-  const why = [...new Set(build.exclusions.map((exclusion) => exclusion.detail))].join(" ");
-  return `Hung on ${build.wall_name}, but ${stuck} of the ${counted(count, "work")} cannot be shown yet: ${why}`;
 }
 
 /* -- do you know this one? ------------------------------------------------------------ */

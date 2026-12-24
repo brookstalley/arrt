@@ -1,10 +1,10 @@
 /* *Hang something else*: a sheet of pictures over a wall, where pressing one hangs it.
  *
- * **Pressing is the whole act.** Hanging elsewhere asks first (`core/hanging.js`,
- * `core/selection.js`), because there the wall is somewhere the curator is not
- * looking. Here they opened that wall's own sheet and pressed a picture, so a
+ * **Pressing is the whole act**, as it is on the sheet of walls that a work opens
+ * (`core/wallsheet.js`). They opened that wall's own sheet and pressed a picture, so a
  * second question would ask what they have just answered; what stands in its
- * place is a way back, offered beside what was done.
+ * place is a way back, offered beside what was done (`core/hung.js`). Only a theme's own
+ * page asks first (`core/hanging.js`), which changes several walls at once.
  *
  * **The way back is read before the hang, not after.** A theme can always be
  * hung again by its name. Works chosen for a wall cannot: the server keeps such a
@@ -16,12 +16,11 @@ import { api } from "./api.js";
 import { noPicture } from "./badges.js";
 import { counted } from "./counting.js";
 import { openPanel } from "./editing.js";
-import { putUp } from "./hanging.js";
+import { putUp, wallsNow } from "./hanging.js";
 import { factsOf } from "./label.js";
-import { picture } from "./picture.js";
 import { el, fill } from "./render.js";
 import { link } from "./router.js";
-import { smallPicture } from "./wallpicture.js";
+import { framedFor, smallPicture, tooSmallFor } from "./wallpicture.js";
 
 /* How many works the sheet opens with, and how many a search shows. */
 const LATEST = 12;
@@ -34,14 +33,14 @@ const PAUSE_MS = 250;
  * `{ artwork_ids, title }` for works chosen by themselves. `title` is what a
  * sentence calls it. */
 const themeChoice = (theme) => ({ theme_id: theme.theme_id, title: theme.name });
-const worksChoice = (works) => ({
+export const worksChoice = (works) => ({
   artwork_ids: works.map((work) => work.artwork_id),
   title: works.length === 1 ? factsOf(works[0]).title : `the ${counted(works.length, "work")}`,
 });
 
 /* What hangs on the wall now, as a choice that would hang it again; null when
  * nothing does, or when the works of a selection could not be read. */
-async function hungNow(wall) {
+export async function hungNow(wall) {
   if (!wall.theme) return null;
   if (!wall.theme.hidden) return themeChoice(wall.theme);
   try {
@@ -52,14 +51,20 @@ async function hungNow(wall) {
   }
 }
 
-/* Hang `choice` on `wall`, having pressed `control`. `then` is handed what the
- * server built (its manifest) and what was there before, to put back. */
-export function hang({ control, wall, choice, then }) {
+/* Hang `choice` on `wall`, having pressed `control`. The wall is read again as it is
+ * pressed, since a sheet or an offer can stand open while somebody else hangs something.
+ * `then` is handed `{ wall, choice, build, before, bare }`: the wall as it was read, what
+ * the server built (its manifest), what was there before to put back, and whether that was
+ * nothing at all. */
+export function hang({ control, wall: shown, choice, then }) {
+  let wall = shown;
   let before = null;
   return attempt(
     control,
-    `hang ${choice.title} on ${wall.name}`,
+    `hang ${choice.title} on ${shown.name}`,
     async () => {
+      wall = (await wallsNow()).find((each) => each.wall_id === shown.wall_id);
+      if (!wall) throw new Error("it is no longer recorded; reload the page");
       const was = await hungNow(wall);
       const again = was && was.theme_id && was.theme_id === choice.theme_id;
       const build = choice.theme_id
@@ -68,7 +73,7 @@ export function hang({ control, wall, choice, then }) {
       before = again ? null : was;
       return build;
     },
-    { then: (build) => then({ choice, build, before }) },
+    { then: (build) => then({ wall, choice, build, before, bare: !wall.theme }) },
   );
 }
 
@@ -101,13 +106,14 @@ export function openHangSheet({ wall, themes, onHung }) {
   return sheet;
 }
 
-/* One picture to press: what it is called, and a line under it. */
-function choiceButton({ wall, title, note, now = false, shown, onPress }) {
+/* One picture to press: what it is called, a line under it, and what is against it. */
+function choiceButton({ wall, title, note, now = false, warned = null, shown, onPress }) {
   return el("li", {}, [
-    el("button", { class: "hang-choice", type: "button", "aria-label": `Hang ${title} on ${wall.name}${note ? `, ${note}` : ""}`, onclick: (event) => onPress(event.currentTarget) }, [
+    el("button", { class: "hang-choice", type: "button", "aria-label": `Hang ${title} on ${wall.name}${[note, warned].filter(Boolean).map((words) => `, ${words}`).join("")}`, onclick: (event) => onPress(event.currentTarget) }, [
       shown,
       el("span", { class: "hang-choice-title", text: title }),
       note ? el("span", { class: `hang-choice-note${now ? " hang-choice-now" : ""}`, text: note }) : null,
+      warned ? el("span", { class: "hang-choice-note hang-choice-warned", text: warned }) : null,
     ]),
   ]);
 }
@@ -145,7 +151,8 @@ function themesPart(wall, themes, press) {
 }
 
 /* One work by itself: the latest to arrive, then whatever is searched for. Only
- * works with a picture, since a wall can show no other. */
+ * works with a picture, since a wall can show no other. Each is drawn in the wall's own
+ * frame, so one that would be small there is seen to be, and says so. */
 function worksPart(wall, press) {
   const inputId = `hang-find-${wall.wall_id}`;
   const query = el("input", { id: inputId, type: "search", placeholder: "Title or artist", autocomplete: "off" });
@@ -177,7 +184,8 @@ function worksPart(wall, press) {
           wall,
           title,
           note: artist,
-          shown: el("span", { class: "hang-choice-work" }, [picture(work, { sizes: "12rem", alt: "" })]),
+          warned: tooSmallFor(work, wall) ? "small for this wall" : null,
+          shown: el("span", { class: "hang-choice-work" }, [framedFor(work, wall, { alt: "", loading: "lazy" })]),
           onPress: (control) => press(control, worksChoice([work])),
         });
       }),

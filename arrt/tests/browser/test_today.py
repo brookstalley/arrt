@@ -21,6 +21,7 @@ pytest.importorskip(
 
 import itertools
 
+from hang_sheet import hung_words, the_walls, wall_to_press
 from payloads import a_day, a_finds_answer, a_run, a_theme, an_artist, an_offered_work
 from pictures import a_jpeg, a_pictured_work, serve_pictures
 from playwright.sync_api import expect
@@ -220,7 +221,7 @@ def test_a_thread_can_be_walked_through_from_its_first(ui):
 
 @pytest.mark.parametrize("stuck", [0, 1], ids=["all-of-it", "one-left-off"])
 def test_a_thread_is_hung_together_on_a_wall(ui, seeded_service, stuck):
-    """Asked first, then the works in their order, then said where they are, and which are not."""
+    """The walls with the works on them, then the works sent in their order, then said where they are, and which are not."""
     wall = ui.page.request.get(f"{ui.base_url}/api/walls").json()["walls"][0]
     left_off = ExclusionOut(artwork_id="t0", title="Study t0", reason="no_image", detail="It has no picture yet.")
     built = ManifestOut(
@@ -232,22 +233,24 @@ def test_a_thread_is_hung_together_on_a_wall(ui, seeded_service, stuck):
         considered=4,
         rotation_interval_seconds=300,
         shuffle=False,
-        summary="Hung.",
+        arranged=False,
+        summary="4 works.",
     )
     ui.serve("**/api/walls/*/selection", built.model_dump(mode="json"))
     open_today(ui, a_day(lead=a_lead(), thread=a_thread()))
     thread = section(ui, "Four at sunset")
 
     thread.get_by_role("button", name="Hang these together").click()
-    question = ui.page.get_by_role("dialog")
-    expect(question).to_contain_text(f"Hang these 4 works on {wall['name']}?", use_inner_text=True)
+    expect(the_walls(ui)).to_contain_text(f"Hang these 4 works on {wall['name']}", use_inner_text=True)
     with ui.page.expect_request("**/api/walls/*/selection") as sent:
-        question.get_by_role("button", name="Hang", exact=True).click()
+        wall_to_press(ui, wall["name"]).click()
 
     assert json.loads(sent.value.post_data) == {"artwork_ids": ["t0", "t1", "t2", "t3"]}
-    name = wall["name"]
-    said = f"Hung on {name}, but 1 of the 4 works cannot be shown yet: It has no picture yet." if stuck else f"Hung on {name}."
-    expect(thread.locator("[aria-live='polite']")).to_have_text(said, use_inner_text=True)
+    said = thread.get_by_role("status")
+    expect(said).to_have_text(hung_words("These 4 works", wall["name"]), use_inner_text=True)
+    if stuck:
+        expect(said).to_contain_text("1 of the 4 cannot be shown yet: It has no picture yet.", use_inner_text=True)
+    expect(thread.get_by_role("button", name=f"Take these 4 works down from {wall['name']}")).to_be_visible()
 
 
 # -- do you know this one? ----------------------------------------------------------------------

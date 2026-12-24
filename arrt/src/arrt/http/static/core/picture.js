@@ -2,7 +2,7 @@
  *
  * `picture(work)` answers a `.picture` frame: the image in the copy that suits
  * the width it is drawn at, a name for it, and an honest line in its place when
- * there is none or it will not load. **The frame has the picture's shape before
+ * there is none or no copy of it will load (`holdsTo`). **The frame has the picture's shape before
  * the picture is here** (`--shape`, from the size the server says it is), so
  * nothing on the page moves when it lands; one whose size nobody has said takes
  * its shape as it loads, unless a page that drew it already has seen it (`work.shape`,
@@ -109,12 +109,75 @@ export function picture(work, { sizes = "(max-width: 52rem) 100vw, 60vw", alt = 
   image.addEventListener("load", () => {
     if (!shape) takeShape(frame, image.naturalWidth / image.naturalHeight);
   });
-  image.addEventListener("error", () => {
-    frame.classList.add("picture-absent");
-    fill(frame, el("span", { class: "no-picture", text: "The picture could not be loaded" }));
+  holdsTo(image, [copies.src, under], frame, {
+    gone: () => {
+      frame.classList.add("picture-absent");
+      fill(frame, el("span", { class: "no-picture", text: "The picture could not be loaded" }));
+    },
+    back: () => {
+      frame.classList.remove("picture-absent");
+      fill(frame, image);
+    },
   });
   fill(frame, image, shape && under ? standingIn(under, image) : null);
   return frame;
+}
+
+/* How long after a copy would not load it is asked for again, in milliseconds. What stops
+ * one is most often a server that was busy for a moment. */
+const AGAIN = [5000, 30_000, 120_000];
+
+/* Keep a picture on the page when the copy asked for will not load: the first of `others`
+ * that does stands in for it, and the one asked for is tried again behind it and put back
+ * once the whole of it is here, so the change is not seen. `place` is what holds the image
+ * and stays on the page. `gone()` is told when no copy loads, and `back()`, where it is
+ * given, when one has come after that. */
+export function holdsTo(image, others, place, { gone, back = null }) {
+  const wanted = { sizes: image.sizes, srcset: image.getAttribute("srcset"), src: image.getAttribute("src") };
+  const refused = new Set();
+  let absent = false;
+  let turn = 0;
+  let waiting = false;
+  const at = (src) => new URL(src, document.baseURI).href;
+
+  const later = () => {
+    if (waiting || turn >= AGAIN.length || (absent && !back)) return;
+    waiting = true;
+    window.setTimeout(() => {
+      waiting = false;
+      if (!place.isConnected) return;
+      const copy = new Image();
+      copy.referrerPolicy = "no-referrer";
+      // Its width on the page may have changed since, and with it which copy suits.
+      copy.sizes = image.sizes || wanted.sizes;
+      if (wanted.srcset) copy.srcset = wanted.srcset;
+      copy.src = wanted.src;
+      copy.decode().then(
+        () => {
+          refused.clear();
+          if (wanted.srcset) image.srcset = wanted.srcset;
+          image.src = wanted.src;
+          if (absent) back();
+          absent = false;
+        },
+        () => later(),
+      );
+    }, AGAIN[turn]);
+    turn += 1;
+  };
+
+  image.addEventListener("error", () => {
+    refused.add(at(image.currentSrc || image.src));
+    later();
+    const next = others.find((src) => src && !refused.has(at(src)));
+    if (next) {
+      image.removeAttribute("srcset");
+      image.src = next;
+      return;
+    }
+    absent = true;
+    gone();
+  });
 }
 
 /* The smaller copy, over the place of the larger until that can be drawn. An image of its

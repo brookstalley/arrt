@@ -46,6 +46,20 @@ function margins({ screen, pixelsPerInch, matWidthInches, bottomWeight, mode }) 
   return [side, roundHalfUp(side * bottomWeight)];
 }
 
+/* Below this share of the space inside the mat, along its longer reach, a work is small
+ * for a wall. The server's line (`TOO_SMALL_SHARE`, `programming/adequacy.py`), which
+ * judges a work once it hangs; here it is asked before, of a wall the work is not on. */
+export const SMALL_SHARE = 0.5;
+
+/* Whether a work of these pixels fills less than half of a screen, judged as the server
+ * judges it: inside the contract's own mat, whatever mat the wall draws. */
+export function smallOn(screen, work) {
+  const [side, bottom] = margins({ screen, pixelsPerInch: null, matWidthInches: null, bottomWeight: BOTTOM_WEIGHT, mode: "proportional" });
+  const boxW = Math.max(1, screen.width - 2 * side);
+  const boxH = Math.max(1, screen.height - side - bottom);
+  return Math.max(work.width / boxW, work.height / boxH) < SMALL_SHARE;
+}
+
 /* Where the work and its mat go on one screen, in whole pixels from its top
  * left: `{ work, mat }`, each `{ left, top, width, height }`, `mat` null in
  * mode `none`.

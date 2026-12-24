@@ -5,7 +5,7 @@
  * on the works only while it is on, and the acts beside the toggle, in the
  * page's toolbar: *Select all* and every act valid for what is ticked. Held works can be added to a theme —
  * including *New theme…*, so a theme is made from a selection without leaving
- * the list — hung on a wall (*Hang…*, `core/selection.js`: only the works a
+ * the list — hung on a wall (*Hang…*, `core/wallsheet.js`: only the works a
  * wall can show, the rest said as left out) or archived; works the library
  * does not hold can be got.
  *
@@ -19,21 +19,19 @@
  * the works unticked since, rather than the ids that happen to be on screen.
  * A list that holds every work it has (a registry list, an artist's few) has
  * no filter, and *Select all* ticks what is there.
- *
- * Named `selecting` rather than `selection` because `core/selection.js` is the
- * act of hanging a selection on a wall, which predates this module.
  */
 
-import { attempt } from "./acting.js";
+import { attempt, readFirst } from "./acting.js";
 import { api, fetchAllWorks } from "./api.js";
 import { workName } from "./badges.js";
 import { confirmAct } from "./confirm.js";
 import { counted, number } from "./counting.js";
 import { openPanel } from "./editing.js";
 import { getSelection } from "./getting.js";
-import { addedSentence, addWorksToTheme, stoppedSentence, themeChoice } from "./membership.js";
+import { hungSaid, takenSaid, wayBack } from "./hung.js";
+import { addedSentence, addWorksToTheme, openTheme, stoppedSentence, themeChoice } from "./membership.js";
 import { el } from "./render.js";
-import { hangOnAWall } from "./selection.js";
+import { hangOnAWall } from "./wallsheet.js";
 
 /* Whether a held work can be shown on a wall at all: not archived, and with a
  * picture. The Work page leaves *Hang…* disabled for the same two, so a
@@ -131,8 +129,8 @@ export function selectionMode({ held = null, notHeld = null, onToggle = () => {}
   const confirmAdd = held ? el("button", { class: "action add-confirm", type: "button" }) : null;
   let addPanel = null;
   // *Hang…* puts the ticked works on a wall until something else is hung there
-  // (`core/selection.js`). It names no count, as *Add to theme…* does not: the
-  // question it opens does, and says how many were left out.
+  // (`core/wallsheet.js`). It names no count, as *Add to theme…* does not: the
+  // sheet it opens does, and says how many were left out.
   //
   // Chosen for one wall (`held.hangOn`, from that wall's card on Walls), it names
   // the wall, as the page's note above does, since it asks no longer which.
@@ -275,10 +273,11 @@ export function selectionMode({ held = null, notHeld = null, onToggle = () => {}
   // is ticked, else the ids.
   const body = () => (everything ? { filter: held.filter, except_ids: [...unticked] } : { artwork_ids: [...ticked] });
 
-  const done = (sentence) => {
+  const done = (sentence, ...after) => {
     clearAll();
     settle();
     say(sentence);
+    for (const node of after) announcement.append(" ", node);
     announcement.focus();
   };
 
@@ -299,9 +298,9 @@ export function selectionMode({ held = null, notHeld = null, onToggle = () => {}
       const asked = heldCount();
       // Closed before the sentence takes the keyboard, so the dialog handing
       // focus back to *Add to theme…* as it closes does not take it from there.
-      const finish = (sentence) => {
+      const finish = (outcome, theme) => {
         if (addPanel) addPanel.close();
-        done(sentence);
+        done(addedSentence(outcome, theme.name, theme), openTheme(theme));
       };
       return attempt(confirmAdd, `add ${counted(asked, "work")} to ${destination()}`, async () => {
         const theme = await choice.chosen();
@@ -311,7 +310,7 @@ export function selectionMode({ held = null, notHeld = null, onToggle = () => {}
             body: JSON.stringify(body()),
           });
           if (held.onAdded) held.onAdded(theme, outcome.added);
-          finish(addedSentence({ added: outcome.added, wanted: outcome.added, already: outcome.already }, theme.name));
+          finish({ added: outcome.added, wanted: outcome.added, already: outcome.already }, theme);
           return;
         }
         let outcome;
@@ -333,7 +332,7 @@ export function selectionMode({ held = null, notHeld = null, onToggle = () => {}
           throw failure;
         }
         if (held.onAdded) held.onAdded(theme, outcome.added);
-        finish(addedSentence(outcome, theme.name));
+        finish(outcome, theme);
       });
     });
   }
@@ -342,13 +341,12 @@ export function selectionMode({ held = null, notHeld = null, onToggle = () => {}
     hang.addEventListener("click", async () => {
       // What is ticked, as works: the ticked ids, or, when *Select all* stands
       // for a filter, every work it matches read now, less what was unticked.
-      let chosen = [];
-      const read = await attempt(hang, "read the selected works", async () => {
-        chosen = everything
+      const chosen = await readFirst("the selected works", hang, "read the selected works", async () =>
+        everything
           ? (await worksOfFilter(held.filter)).filter((work) => !unticked.has(work.artwork_id)).map((work) => [work.artwork_id, canHang(work)])
-          : [...ticked].map((artworkId) => [artworkId, hangable.get(artworkId) !== false]);
-      });
-      if (!read) return;
+          : [...ticked].map((artworkId) => [artworkId, hangable.get(artworkId) !== false]),
+      );
+      if (!chosen) return;
       // Only held works are here, and only those a wall can show: a registry
       // work has no id to send, and one with no picture would hang a wall dark.
       const ids = chosen.filter(([, hangs]) => hangs).map(([artworkId]) => artworkId);
@@ -367,21 +365,20 @@ export function selectionMode({ held = null, notHeld = null, onToggle = () => {}
         title: works,
         leftOut,
         wallId: hangOn ? hangOn.wall_id : null,
-        then: (build) => {
+        then: (hung) => {
           // Chosen for a wall: the page takes the curator back to it, where its
           // card says what it now hangs and what of it cannot be shown.
           if (hangOn && held.onHung) {
             clearAll();
-            held.onHung(build);
+            held.onHung(hung.build);
             return;
           }
-          const stuck = build.exclusions.length;
-          const details = [...new Set(build.exclusions.map((exclusion) => exclusion.detail))].join(" ");
-          done(
-            stuck
-              ? `Hung ${works} on ${build.wall_name}, but ${counted(stuck, "work")} cannot be shown yet: ${details}`
-              : `Hung ${works} on ${build.wall_name}.`,
-          );
+          done(hungSaid(hung).sentence);
+          const back = wayBack(hung, {
+            then: (again) => done(hungSaid(again).sentence),
+            taken: () => done(takenSaid(hung.wall)),
+          });
+          if (back) announcement.append(" ", back);
         },
       });
     });
