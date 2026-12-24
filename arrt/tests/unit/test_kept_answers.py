@@ -447,12 +447,19 @@ def _filled(shape, depth=0):  # noqa: C901, PLR0911 -- one branch per kind of ty
         return list(shape)[-1]
     if isinstance(shape, type) and dataclasses.is_dataclass(shape):
         hints = typing.get_type_hints(shape)
-        return shape(**{f.name: _filled(hints[f.name], depth + 1) for f in dataclasses.fields(shape)})
+        return shape(**{f.name: _not_the_default(f, _filled(hints[f.name], depth + 1)) for f in dataclasses.fields(shape)})
     if origin in (tuple, Sequence, list):
         return tuple(_filled(args[0], depth + n) for n in range(2))
     if origin in (dict, Mapping):
         return {f"Q{depth + n}": _filled(args[1], depth + n) for n in range(2)}
     raise AssertionError(f"no filler for {shape!r}")
+
+
+def _not_the_default(declared, value):
+    """`value`, or for a choice whose last member is what the field defaults to, another of its members."""
+    if isinstance(value, enum.Enum) and value == declared.default:
+        return next(member for member in type(value) if member != declared.default)
+    return value
 
 
 def test_every_registry_type_is_found():
