@@ -43,6 +43,9 @@ PROBLEMS = {
     "rate_limited": (429, "refusal", True),
     "invalid_field": (422, "caller", False),
     "idempotency_key_reused": (409, "caller", False),
+    #: A second attempt under a key whose first is still being answered. Its class and
+    #: whether it is called retryable are not ours to know, so the harder case is served.
+    "idempotency_in_flight": (409, "caller", False),
     "unauthenticated": (401, "refusal", False),
     "reader_not_allowed": (403, "refusal", False),
     "not_found": (404, "caller", False),

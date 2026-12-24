@@ -1057,32 +1057,26 @@ back only Heresay's ids and codes, never a document; it goes to a service the
 operator runs, under a key of its own (`security-model.md` § Credentials and
 Secrets).
 
-`[DECISION: channel 8 runs on Arrt's own queue and sender
-(arrt/src/arrt/persistence/heresay_outbox.py, arrt/src/arrt/library/heresay/sender.py),
-not on the TellQueue and Sender that heresay-client ships since 0.12.0 | read and
-compared 2026-12-24, and theirs run against Arrt's mock Heresay. Why Arrt's stays:
-(1) Theirs never stops. A refusal Arrt takes as the sender's (audience_not_allowed,
-reader_not_allowed) theirs takes as the tell's: three queued fetches were each marked
-refused while it still said it was sending, so a product refused as a whole would
-empty its queue into the refused with nothing in the top bar. An unknown code is
-counted, and sets tells aside one after another. The owner ruled that a stopped sender
-is a trouble (2026-11-29).
-(2) There is no way in for what Arrt holds. TellQueue refuses Arrt's file, and its
-calls queue a tell only as waiting, so the sent items kept for a replay (owner,
-2026-11-26) could be moved only by sending each again or by writing its private
-tables.
-(3) Arrt asks its queue what theirs does not answer: whether an address was already
-queued (the backfill), the backfill's record of each page, what waits by source and
-kind, and how many were sent. A second store would hold those.
-What the two share, so it decides nothing: one SQLite file, a commit synced for each
-tell, a key for life, strict order with a search before its fetches, a cap that refuses
-the new, the payload readable before it goes, use from any thread, and a file on a
-disk local to the host, which the NAS container's ART_ROOT is (operational-spec.md).
-What theirs does better: it takes up again by itself once a refusal is mended, sets
-aside a tell that fails for ever, lets one sender at a time have the file, can send
-refused tells again, and forgets readers' ids at a replay. It would also retire most of
-two modules that Arrt maintains. Look again when Arrt no longer has to keep what it
-sent, or when one of those is wanted here | user can veto/override]`
+`[DECISION: for now, channel 8 runs on Arrt's own queue and sender
+(arrt/src/arrt/persistence/heresay_outbox.py, arrt/src/arrt/library/heresay/sender.py).
+The TellQueue and Sender that heresay-client ships since 0.12.0 are to replace them once
+they can | read and compared 2026-12-24, and theirs run against Arrt's mock Heresay. One
+owner has both products, so there is no lasting reason for two queues: what theirs lacks
+is asked of Heresay, not kept here. It would retire most of these two modules, and it
+does four things better: it takes up again by itself once a refusal is mended, sets aside
+a tell that fails for ever, lets one sender at a time have the file, and forgets readers'
+ids at a replay.
+Asked of Heresay first:
+(1) A way in for tells already sent, each with its key and its answer. Arrt keeps what it
+sent for a replay (owner, 2026-11-26), and TellQueue takes a tell only as waiting.
+(2) A refusal of the product as a whole must hold the sender. Theirs holds, with why and
+when it tries again, where the key or the role is refused. It counts audience_not_allowed
+and reader_not_allowed as each tell's own, so a product refused as a whole would have its
+queue emptied into the refused, one tell after another, with the sender still sending.
+Arrt's to do in the same change: show a held sender, and refused tells, as the trouble in
+the top bar (owner, 2026-11-29); keep the backfill's record of each page, and whether an
+address was already told, in a small table of its own; and move what waits and what was
+sent across once, by key | user can veto/override]`
 
 ### The theme manifest
 

@@ -108,9 +108,10 @@ ITEM_CLASS: Final[str] = "caller"
 
 #: Codes that leave the item waiting though Heresay does not call them retryable:
 #: no answer at all (`unreachable`), one that does not match the contract, which
-#: says nothing of the item, and a bug on Heresay's side. The item's key makes a
-#: later attempt safe.
-TRY_AGAIN: Final[frozenset[str]] = frozenset({"unreachable", "unexpected_response", "internal"})
+#: says nothing of the item, a bug on Heresay's side, and a first attempt under the
+#: item's key that is still being answered (one this side gave up on, or that a restart
+#: cut short). The item's key makes a later attempt safe.
+TRY_AGAIN: Final[frozenset[str]] = frozenset({"unreachable", "unexpected_response", "internal", "idempotency_in_flight"})
 
 #: The sender's key on the task board.
 HERESAY_TASK: Final[str] = "heresay"

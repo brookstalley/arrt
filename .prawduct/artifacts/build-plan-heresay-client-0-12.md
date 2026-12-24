@@ -28,9 +28,10 @@ needs no ruling of its own. The release adds a durable queue a product may adopt
   and when it tries again, and the task board says the pass ended. This is what `operational-spec.md` § Telling Heresay
   already promised.
 - **The queue question is answered on what Arrt relies on**, and recorded with its reasons.
-- `[DECISION: Arrt keeps its own queue and sender; Heresay's TellQueue and Sender are not adopted | theirs has no
-  stopped state, no place for the backfill's records, and no way in for what Arrt already sent and kept. Recorded in
-  full in architecture.md § Communication & Boundaries | coordinator's leaning, confirmed by the comparison]`
+- `[DECISION: Arrt's own queue and sender stay in this release, and Heresay's replace them in a piece of work of their
+  own | the owner asked on 2026-12-24 whether there is a good reason for two queues when both products are theirs. There
+  is none that lasts: what theirs lacks can be added there. What it needs first is in architecture.md § Communication &
+  Boundaries]`
 - `[DECISION: the client is given no retries of its own (RetryPolicy(waits=())), and the sender makes every wait | the
   client sleeps out a Retry-After inside the call, up to three times, where neither Status nor the board can see it.
   Keeping its short retries would keep that, since the policy has no bound on the wait. The cost is that a passing 503

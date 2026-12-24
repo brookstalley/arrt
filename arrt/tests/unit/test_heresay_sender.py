@@ -193,7 +193,7 @@ def test_a_fetch_naming_a_search_that_was_never_queued_goes_unlinked(outbox, her
 # -- retryable, unreachable, refused -------------------------------------------------
 
 
-@pytest.mark.parametrize("failure", ["unreachable", "store_unavailable", "rate_limited", "internal"])
+@pytest.mark.parametrize("failure", ["unreachable", "store_unavailable", "rate_limited", "internal", "idempotency_in_flight"])
 def test_an_item_heresay_cannot_take_now_stays_waiting_and_goes_on_a_later_pass(outbox, heresay, failure):
     """The first failure ends the pass: the client tries nothing again itself, so the three left are never met."""
     queue_search_then_fetch(outbox)

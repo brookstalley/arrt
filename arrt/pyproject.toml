@@ -76,7 +76,7 @@ dependencies = [
     # HTTPS and hashes it in `uv.lock`. Where it comes from is
     # `[tool.uv.sources]`, since hatchling refuses a URL here. The client has a
     # durable queue and sender of its own (`TellQueue`, `Sender`), which Arrt does
-    # not use: `architecture.md` § Communication & Boundaries says why.
+    # not use yet: `architecture.md` § Communication & Boundaries says why.
     "heresay-client==0.12.0",
     # The zone database a wall's dark hours are read in (`zoneinfo`). The
     # standard library reads the system's, which a slim container need not
