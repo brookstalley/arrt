@@ -1,16 +1,14 @@
-"""Collection's rails, its density control, and its three different empties.
+"""The Works page: how it opens, what narrows it, what is said when nothing is there,
+and a theme's members changed against the works themselves.
 
-`test_the_grid.py` beside this covers the grid's paging loop, its dead tiles and
-where focus lands after a navigation — the behaviours the screen had before it
-grew anything to narrow it with. This file covers what Collection became: a
-density that is a control rather than a decision, two rails that filter, the
-membership editing that happens against the works being organised, and the three
-empty states that are three facts rather than one.
+`test_the_ways_of_seeing.py` beside this holds the five views, `test_true_scale.py` the
+wall, and `test_the_grid.py` the paging loop, a picture that has gone and where focus
+lands after a navigation.
 
 **The three empties get three tests, and each asserts the other two are absent.**
 One test that finds "nothing here" satisfied by any of them is exactly the shape
-that reads as coverage and is not: conflating the first two tells a curator with
-3,000 works that they own nothing, and conflating the third with the second
+that reads as coverage and is not: conflating the first two tells a person with
+3,000 works that they have nothing, and conflating the third with the second
 reports the expected result of following a suggestion as a failed query.
 """
 
@@ -36,16 +34,22 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from pictures import a_pictured_work, serve_pictures
 from playwright.sync_api import expect
 
 #: The three headlines, so a test asserting one can assert the absence of the
 #: others by name rather than by an "empty" class every branch would share.
-NOTHING_HELD = "Nothing is held yet."
-NOTHING_MATCHES = "Nothing held matches this filter."
+NOTHING_HELD = "Nothing here yet."
+NOTHING_MATCHES = "Nothing you have matches."
 
 
 def artist_headline(name: str) -> str:
     return f"Nothing by {name} yet."
+
+
+def narrowed_to(ui):
+    """The words saying what the works are narrowed to, each a button that takes itself off."""
+    return ui.page.locator("#view .narrowed-by .narrowed-word")
 
 
 # -- the three empties --------------------------------------------------------
@@ -69,6 +73,10 @@ def test_a_collection_holding_nothing_at_all_invites_the_curator_into_discover(u
     # The invitation, not merely the statement: an empty state that names no next
     # move is a dead end with better wording.
     expect(ui.page.locator("a:has-text('Go to Ask')")).to_have_count(1)
+    expect(ui.page.locator("#view a:has-text('Open Discover')")).to_have_attribute("href", "#discover")
+    # Nothing to narrow, arrange or count: no control that could only do nothing.
+    expect(ui.page.locator("#view button")).to_have_count(0)
+    expect(ui.page.locator("#view .page-facts")).to_have_count(0)
 
 
 def test_a_filter_matching_nothing_names_the_filter_and_offers_a_way_out(ui):
@@ -81,7 +89,7 @@ def test_a_filter_matching_nothing_names_the_filter_and_offers_a_way_out(ui):
     expect(ui.view).not_to_contain_text("Nothing by", use_inner_text=True)
     # The filter itself, said back. "No results" without saying what was asked
     # for leaves a curator guessing which narrowing did it.
-    expect(ui.view).to_contain_text("the search “aubergine”", use_inner_text=True)
+    expect(narrowed_to(ui)).to_have_text(["“aubergine”"], use_inner_text=True)
     expect(ui.page.locator("a:has-text('Show everything')")).to_have_count(1)
 
 
@@ -117,142 +125,127 @@ def test_an_artist_filter_with_a_search_beside_it_is_the_filter_empty(ui):
 
     expect(ui.view).to_contain_text(NOTHING_MATCHES, use_inner_text=True)
     expect(ui.view).not_to_contain_text(artist_headline("Wassily Kandinsky"), use_inner_text=True)
-    expect(ui.view).to_contain_text("the search “aubergine”", use_inner_text=True)
-    expect(ui.view).to_contain_text("artist “Wassily Kandinsky”", use_inner_text=True)
+    expect(narrowed_to(ui)).to_have_text(["“aubergine”", "Wassily Kandinsky"], use_inner_text=True)
 
 
-# -- density ------------------------------------------------------------------
+# -- how the page opens -------------------------------------------------------
 
 
-def test_the_default_at_the_prototype_scale_is_the_contact_sheet(ui):
-    """Above a few hundred works the grid opens as pictures and nothing else.
+@pytest.mark.parametrize("total", [3, 2000])
+def test_the_page_opens_hung_however_many_works_there_are(ui, total):
+    """Pictures at their own shapes, at any size of collection.
 
-    Stubbed at the total rather than seeded: the acceptance criterion is about
-    2,000 works, seeding 2,000 rows costs minutes per test, and what is under
-    test is the client's threshold — which reads `total` and nothing else.
+    Replaces the two defaults by size, a contact sheet above a few hundred works and
+    cards below: a wall reads at both, so the page no longer changes under a person
+    whose collection grows. The total is stubbed, being all that ever chose.
     """
+    works = [a_pictured_work("wide", 1600, 800), a_pictured_work("tall", 800, 1600), a_pictured_work("square", 1000, 1000)]
+    serve_pictures(ui, works)
+    ui.serve("**/api/works?*", a_listing(works, total=total))
+
+    ui.open("#collection")
+    ui.page.wait_for_selector(".hang li")
+
+    expect(ui.page.locator(".hang li")).to_have_count(3)
+    expect(ui.page.locator("#view nav a[aria-current='true']")).to_have_text("Hung", use_inner_text=True)
+    shapes = ui.page.eval_on_selector_all(
+        ".hang li .picture",
+        "nodes => nodes.map((n) => { const r = n.getBoundingClientRect(); return r.width / r.height; })",
+    )
+    assert shapes == pytest.approx([2, 0.5, 1], abs=0.05), f"the works are not at their own shapes: {shapes}"
+
+
+def by_agnes_martin(count, *, artists):
+    """The artist group of a collection holding `count` of hers, by `artists` artists in all."""
+    options = [a_facet_option("Agnes Martin", count)] if count else []
+    return [a_facet_group("artist", options, total_values=artists, truncated=artists > len(options))]
+
+
+@pytest.mark.parametrize(
+    ("total", "facets", "said"),
+    [
+        (40, by_agnes_martin(40, artists=31), "40 works by 31 artists"),
+        (1, by_agnes_martin(1, artists=1), "1 work by 1 artist"),
+        # Nobody is recorded as having made two of the five, so "by" is not true of the five.
+        (5, by_agnes_martin(3, artists=1), "5 works, 1 artist"),
+        (2, by_agnes_martin(0, artists=0), "2 works"),
+    ],
+    ids=["many", "one", "some by nobody recorded", "none recorded"],
+)
+def test_the_count_is_said_in_words_that_are_true_of_it(ui, total, facets, said):
+    ui.serve("**/api/works?*", a_listing([a_catalogue_work(artwork_id="a", title="Nighthawks")], total=total, facets=facets))
+    ui.open("#collection")
+
+    expect(ui.page.locator("#view .page-facts")).to_have_text(said, use_inner_text=True)
+
+
+def test_the_artists_are_not_counted_of_a_narrowed_page(ui):
+    """They are counted over the whole collection, so "2 works by 31 artists" would be false."""
     ui.serve(
         "**/api/works?*",
-        a_listing([a_catalogue_work(artwork_id="a", title="Nighthawks")], total=2000),
+        a_listing(
+            [a_catalogue_work(artwork_id="a", title="Nighthawks")],
+            total=2,
+            facets=by_agnes_martin(2, artists=31),
+        ),
     )
+    ui.open("#collection?q=night")
 
-    ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
-
-    expect(ui.page.locator("ul.grid.contact-sheet")).to_have_count(1)
-    expect(ui.page.locator("li.tile")).to_have_count(1)
-    # The paired negative: the catalogue card's own body must not be there, or
-    # "contact sheet" would be a class name over the same tile.
-    expect(ui.page.locator("li.card")).to_have_count(0)
+    expect(ui.page.locator("#view .page-facts")).to_have_text("2 works", use_inner_text=True)
 
 
-def test_the_default_at_a_small_collection_is_the_catalogue(ui):
-    """The paired negative, against the real server's three works.
+def test_every_work_shows_its_title_and_artist_beneath_it_on_a_phone(ui, service):
+    """A caption drawn only on hover or focus leaves every work on a phone anonymous.
 
-    A default written as a constant would pass the test above and hand a curator
-    with forty works a wall of anonymous thumbnails.
+    Read from what is drawn: an overlay at opacity 0 is still "visible" to Playwright,
+    so the caption's opacity and its place under the picture are what is asserted, on
+    every work, with the pointer parked off the works. A title too long for its line is
+    the case that keeps one caption from pushing the works beside it down.
     """
-    ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
-
-    expect(ui.page.locator("li.card")).to_have_count(3)
-    expect(ui.page.locator("ul.grid.contact-sheet")).to_have_count(0)
-
-
-def test_a_density_in_the_address_survives_a_reload_and_a_link(ui):
-    """The whole of "remembered": the address is the memory.
-
-    Opening the fragment *is* following a link; reloading is the other half. Both
-    have to land on the density the curator chose rather than on the one the size
-    of the collection would have picked.
-    """
-    ui.open("#collection?density=contact")
-    ui.page.wait_for_selector("ul.grid")
-    expect(ui.page.locator("ul.grid.contact-sheet")).to_have_count(1)
-
-    ui.page.reload()
-    ui.page.wait_for_selector("ul.grid")
-
-    expect(ui.page.locator("ul.grid.contact-sheet")).to_have_count(1)
-    expect(ui.page.locator("li.card")).to_have_count(0)
-
-
-def test_choosing_a_view_writes_it_into_the_address(ui):
-    """A control whose state is not in the URL is a control no link carries.
-
-    The density buttons became the toolbar's View menu with the *arr navigation;
-    Posters is what was the contact sheet, and the address keeps its spelling.
-    """
-    ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
-
-    ui.page.click("button.menu-button-trigger:has-text('View')")
-    ui.page.click("[role='menuitemradio']:has-text('Posters')")
-    ui.page.wait_for_selector("ul.grid.contact-sheet")
-
-    expect(ui.page).to_have_url(re.compile("density=contact"))
-
-
-def test_every_posters_tile_shows_its_title_and_artist_beneath_it_on_a_phone(ui, service):
-    """Posters, the default above a few hundred works, would show
-    a work's words only as an overlay on hover or focus, so on a phone, with no
-    hover, every tile was anonymous. The label is beneath the picture, on the
-    page's ground, untouched by any pointer (`design-direction.md` § Tiles).
-
-    Read from what is drawn: an overlay at opacity 0 is still "visible" to
-    Playwright, so the label's opacity and its place under the picture are what
-    is asserted, on every tile, with the pointer parked off the grid. A title too
-    long for its line is the case that keeps the label from growing its row."""
     service.add_artwork(
-        title="A title far longer than any Posters tile is wide, so it has to be clipped to its line",
+        title="A title far longer than any work here is wide, so it has to be kept to the width of its picture",
         date_created="1900",
     )
     ui.page.set_viewport_size({"width": 390, "height": 844})
-    ui.open("#collection?density=contact")
-    tiles = ui.page.locator("ul.grid.contact-sheet li.tile")
-    expect(tiles.first).to_be_visible()
+    ui.open("#collection")
+    works = ui.page.locator(".hang li")
     ui.page.mouse.move(0, 0)
 
-    expect(tiles.nth(3), "the seeded works and the long title are all on the page").to_be_attached()
-    count = tiles.count()  # one-shot: how many tiles to walk, read once the four it must hold are drawn
-    for index in range(count):
-        tile = tiles.nth(index)
-        caption = tile.locator(".tile-caption")
+    expect(works, "the seeded works and the long title are all on the page").to_have_count(4)
+    for index in range(4):
+        work = works.nth(index)
+        caption = work.locator(".hang-title")
         expect(caption).to_have_css("opacity", "1")
-        expect(caption.locator(".tile-title")).not_to_have_text("")
-        expect(caption.locator(".tile-artist")).not_to_have_text("")
-        picture = tile.locator(".card-image").bounding_box()  # one-shot: geometry, read once the caption is shown
+        expect(caption).not_to_have_text("")
+        picture = work.locator(".picture").bounding_box()  # one-shot: geometry, read once the caption is shown
         label = caption.bounding_box()  # one-shot: geometry, read once the caption is shown
         assert picture is not None
         assert label is not None
-        assert label["y"] >= picture["y"] + picture["height"] - 1, f"tile {index}'s label is over its picture"
-    # One row height for every tile, the long title's included.
-    heights = {
-        round(box["height"])
-        for box in (tiles.nth(i).bounding_box() for i in range(count))  # one-shot: geometry, read once every caption is shown
-        if box
-    }
-    assert len(heights) == 1, f"Posters rows are not uniform: {sorted(heights)}"
+        assert label["y"] >= picture["y"] + picture["height"] - 1, f"work {index}'s caption is over its picture"
+        assert label["x"] + label["width"] <= 390, f"work {index}'s caption runs off the phone"
+    expect(ui.page.locator(".hang-byline", has_text="Charles Demuth")).to_be_visible()
+    # Works side by side stand on one line, the long title's included.
+    pictures = ui.page.eval_on_selector_all(
+        ".hang li .picture",
+        "nodes => nodes.map((n) => { const r = n.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; })",
+    )
+    rows = {}
+    for top, height in pictures:
+        rows.setdefault(top, set()).add(height)
+    assert max(len(heights) for heights in rows.values()) == 1, f"works in one row are of different heights: {rows}"
 
 
 PROTOTYPE_SCALE = 2000
 
 
-def test_the_prototype_scale_opens_as_a_contact_sheet_and_stays_legible(ui, service, seed_the_served_catalogue):
-    """The acceptance criterion, against a real catalogue rather than a number.
+def test_two_thousand_works_are_all_reachable_and_large_enough_to_see(ui, service, seed_the_served_catalogue):
+    """Against a real catalogue rather than a number, laid out by a real browser.
 
-    The threshold test above stubs `total` behind one work, which is the right
-    shape for pinning a branch and cannot answer this: legibility is a claim about
-    two thousand tiles actually laid out by a real browser, and a stub renders
-    one. `build_large_catalogue` exists precisely so the claim can be measured.
-
-    **And every work is reachable.** The grid once walked to `PAGE_CEILING` and
-    stopped at 1,250 works, and this test pinned that the stop was *audible* —
-    the heading said how many of how many, and the note how many were not
-    shown. Works now
-    pages from the server as the curator scrolls, so the claim is the stronger
-    one the note stood in for: the heading names the whole catalogue, every work
-    arrives by *Show more*, and the shortfall note never appears.
+    **And every work is reachable.** The page once walked to a ceiling and stopped at
+    1,250 works, and this test pinned that the stop was *audible*. Works now pages from
+    the server as it is scrolled, so the claim is the stronger one the note stood in for:
+    the heading counts the whole collection, every work arrives by *Show more*, and no
+    shortfall is ever said.
     """
     seed_the_served_catalogue(size=PROTOTYPE_SCALE)
     # Asked rather than assumed: `server_url` boots on `seeded_service`, so the
@@ -262,51 +255,37 @@ def test_the_prototype_scale_opens_as_a_contact_sheet_and_stays_legible(ui, serv
     assert held >= PROTOTYPE_SCALE
 
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.tile")
+    ui.page.wait_for_selector(".hang li")
 
-    # The default at this scale is the contact sheet — image only, uniform tiles.
-    expect(ui.page.locator("ul.grid.contact-sheet")).to_have_count(1)
-    expect(ui.page.locator("li.card")).to_have_count(0)
-    # In the facts line, in the empty state's words, since the heading became the
-    # page's name (ruling 1 of 2026-10-27).
-    expect(ui.page.locator("#view .page-facts")).to_have_text(f"{held:,} works", use_inner_text=True)
+    expect(ui.page.locator("#view .page-facts")).to_have_text(re.compile(rf"^{held:,} works\b"), use_inner_text=True)
     # One page at first, so reaching the rest is something the screen has to do:
-    # the last work's tile is not among those drawn.
-    expect(ui.page.locator("ul.grid li.tile").nth(held - 1)).to_have_count(0)
+    # the last work is not among those drawn.
+    expect(ui.page.locator(".hang li").nth(held - 1)).to_have_count(0)
 
     ui.show_more()
 
-    expect(ui.page.locator("ul.grid li.tile")).to_have_count(held)
+    expect(ui.page.locator(".hang li")).to_have_count(held)
     expect(ui.view).not_to_contain_text("not on this page", use_inner_text=True)
-    ids = ui.page.eval_on_selector_all("ul.grid li.tile", "nodes => nodes.map((n) => n.dataset.artwork)")
+    ids = ui.page.eval_on_selector_all(".hang li", "nodes => nodes.map((n) => n.dataset.artwork)")
     assert len(set(ids)) == held, "a work was drawn twice, so another was never drawn"
 
-    # Legible: every tile the same size, and big enough to judge a picture in.
-    # Sampled rather than measured over every tile — a thousand
-    # `getBoundingClientRect` calls tell you nothing the first fifty do not.
-    boxes = ui.page.eval_on_selector_all(
-        "ul.grid li.tile .card-image",
-        "nodes => nodes.slice(0, 50).map(n => { const r = n.getBoundingClientRect();"
-        " return [Math.round(r.width), Math.round(r.height)]; })",
+    # Large enough to judge a picture in. Sampled rather than measured over every one: a
+    # thousand `getBoundingClientRect` calls tell you nothing the first fifty do not.
+    heights = ui.page.eval_on_selector_all(
+        ".hang li .picture", "nodes => nodes.slice(0, 50).map((n) => n.getBoundingClientRect().height)"
     )
-    widths = {box[0] for box in boxes}
-    heights = {box[1] for box in boxes}
-    assert max(widths) - min(widths) <= 1, f"tiles were not uniform across a row: {sorted(widths)}"
-    assert max(heights) - min(heights) <= 1, f"tiles were not uniform down the grid: {sorted(heights)}"
-    assert min(widths) >= 100, f"a contact sheet at this scale collapsed to {min(widths)}px tiles"
+    assert min(heights) >= 150, f"works at this scale shrank to {min(heights)}px tall"
 
 
-# -- the loading state and the grid's geometry --------------------------------
+# -- while the works are on their way -----------------------------------------
 
 
-def test_the_loading_state_does_not_guess_a_geometry_it_cannot_know(ui):
-    """No skeleton until the total is in, because the total is what sizes it.
+def test_the_loading_state_does_not_guess_a_shape_it_cannot_know(ui):
+    """Words and the page's name, and no placeholder, until the works are in.
 
-    The density default is a function of how many works there are, and nothing
-    knows that until the first page answers. A placeholder painted before then can
-    only guess — and an earlier draft of this screen guessed contact sheet, which
-    is wrong for every collection under a few hundred works and so jumped from
-    twelve small tiles to N wide cards on the commonest path there is.
+    A work hangs at its own shape, which nobody knows before the first answer. A
+    placeholder painted before then could only guess, and the page would jump when the
+    works took their own places.
     """
     held = []
     ui.page.route(
@@ -317,109 +296,92 @@ def test_the_loading_state_does_not_guess_a_geometry_it_cannot_know(ui):
     ui.page.wait_for_selector("#view h1")
 
     expect(ui.view).to_contain_text("Loading your works", use_inner_text=True)
-    expect(ui.page.locator("ul.grid-skeleton"), "the placeholder guessed a geometry it could not know").to_have_count(0)
-    expect(ui.page.locator("ul.grid")).to_have_count(0)
+    expect(ui.page.locator("#view .hang")).to_have_count(0)
+    # The ways to see them are offered at once, where they will stand when the works are in.
+    expect(ui.page.locator("#view nav.views a")).to_have_count(5)
 
     for route in held:
         route.abort()
 
 
-def test_the_skeleton_stands_at_the_tile_geometry_the_grid_will_have(ui):
-    """ "Skeletons occupy the final geometry" — asserted as tile boxes, not as classes.
+def test_the_works_up_stay_up_while_a_choice_is_answered(ui, seeded_service):
+    """Replaces the skeleton that stood at the grid's geometry while a page was on its way.
 
-    Two pages, the second held open, so the placeholder is on screen long enough
-    to be measured against the grid that replaces it. Held rather than raced: the
-    skeleton exists for a slow answer, and a test that had to win a race would
-    report a green meaning only that the machine was slow that time.
-
-    The tile's own width and height are what is compared. A placeholder that drew
-    faithful tiles and then spanned the whole page while the grid sat beside a
-    13rem rail would pass a class check and fail a reader's eyes.
+    What it was for is kept, and by the works themselves: a choice made on this page
+    leaves the ones it had where they are until the answer is here, marked as waiting,
+    rather than emptying the page and filling it again.
     """
-    answered = {"count": 0}
+    ui.open("#collection")
+    expect(ui.page.locator(".hang li")).to_have_count(3)
     held = []
-    first = a_listing(
-        [a_catalogue_work(artwork_id="a", title="First")],
-        total=2000,
-        truncated=True,
+    ui.page.route(
+        "**/api/works?*", lambda route: held.append(route)  # noqa: PLW0108 -- Playwright passes a builtin method two arguments
     )
+    tops = "nodes => nodes.map((n) => Math.round(n.getBoundingClientRect().top))"
+    before = ui.page.eval_on_selector_all(".hang li", tops)
 
-    def handler(route):
-        answered["count"] += 1
-        if answered["count"] == 1:
-            route.fulfill(status=200, content_type="application/json", body=json.dumps(first))
-        else:
-            held.append(route)
+    with ui.page.expect_request("**/api/works?*"):
+        ui.page.evaluate("() => { location.hash = '#collection?q=nighthawks'; }")
 
-    ui.page.route("**/api/works?*", handler)
-
-    # The paging loop has to ask for a second page before it can be released:
-    # waited on that request, armed before the page is opened.
-    with ui.page.expect_request(lambda request: "/api/works?" in request.url and "offset=1" in request.url):
-        ui.open("#collection")
-        ui.page.wait_for_selector("ul.grid-skeleton > li")
-        # 2,000 works is above the threshold, so the placeholder is the contact sheet
-        # the grid will be — the density is read from the same total by the same
-        # function, which is what makes the two agree by construction.
-        expect(ui.page.locator("ul.grid-skeleton.contact-sheet")).to_have_count(1)
-        # It says nothing to a screen reader: twelve empty tiles announced as list
-        # items is noise over the announcement that matters.
-        expect(ui.page.locator("ul.grid-skeleton")).to_have_attribute("aria-hidden", "true")
-
-    # Measured with the second page's request held, so the placeholder is still
-    # the one on screen; this call is also the turn on which the handler has
-    # been given that request.
-    box = "n => { const r = n.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }"
-    skeleton_tile = ui.page.eval_on_selector("ul.grid-skeleton > li", box)
-    assert held, "the paging loop never asked for a second page"
+    expect(ui.page.locator("#view .collection")).to_have_attribute("aria-busy", "true")
+    expect(ui.page.locator(".hang li")).to_have_count(3)
+    assert ui.page.eval_on_selector_all(".hang li", tops) == before
 
     for route in held:
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps(a_listing([], total=2000, truncated=False, offset=1)),
-        )
-    ui.page.wait_for_selector("ul.grid > li")
-
-    grid_tile = ui.page.eval_on_selector("ul.grid > li", box)
-    assert skeleton_tile == grid_tile, f"the skeleton stood at {skeleton_tile} and the grid arrived at {grid_tile}"
+        route.continue_()
+    expect(ui.page.locator(".hang li")).to_have_count(1)
+    expect(ui.page.locator("#view .collection[aria-busy]")).to_have_count(0)
 
 
-def test_the_tiles_do_not_reflow_as_the_pictures_arrive(ui, work_with_an_image):
-    """The defect this client has already shipped: a grid of art that jumps.
+def test_a_choice_that_cannot_be_answered_leaves_the_works_and_says_so(ui, seeded_service):
+    ui.open("#collection")
+    expect(ui.page.locator(".hang li")).to_have_count(3)
+    ui.serve("**/api/works?*", (500, {"error": "The library is resting."}))
 
-    Three works of three different shapes. If a tile took the shape of its own
-    picture the three would differ, and every one of them would change height at
-    the moment its image decoded.
+    ui.page.evaluate("() => { location.hash = '#collection?q=nighthawks'; }")
+
+    expect(ui.page.locator("#error")).to_contain_text("The library is resting.", use_inner_text=True)
+    expect(ui.page.locator(".hang li")).to_have_count(3)
+    expect(ui.page.locator("#view .collection[aria-busy]")).to_have_count(0)
+
+
+def test_the_works_do_not_move_as_their_pictures_arrive(ui, work_with_an_image):
+    """The defect this client has already shipped: a page of art that jumps.
+
+    Three works of three different shapes, each in its place before its picture is
+    here, because the server says what shape it is.
     """
     work_with_an_image(title="A tall one", width=800, height=1600)
     work_with_an_image(title="A wide one", width=1600, height=600)
     work_with_an_image(title="A square one", width=1200, height=1200)
+    held = []
+    ui.page.route("**/thumbnail*", lambda route: held.append(route))  # noqa: PLW0108 -- as above
 
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    expect(ui.page.locator(".hang li")).to_have_count(6)
 
-    def heights():
+    def boxes():
         return ui.page.eval_on_selector_all(
-            "ul.grid li.card .card-image",
-            "nodes => nodes.map(node => Math.round(node.getBoundingClientRect().height))",
+            ".hang li .picture",
+            "nodes => nodes.map((node) => { const r = node.getBoundingClientRect();"
+            " return [r.left, r.top, r.width, r.height].map(Math.round); })",
         )
 
-    before = heights()
+    ui.page.wait_for_function("() => document.querySelectorAll('.hang img').length === 3")
+    before = boxes()
+    shapes = {round(width / height, 1) for _, _, width, height in before}
+    assert len(shapes) >= 3, "the works are all one shape, so none could move"
+    ui.page.unroute("**/thumbnail*")
+    for route in held:
+        route.continue_()
     ui.page.wait_for_function(
-        "() => Array.from(document.querySelectorAll('ul.grid img')).every(img => img.complete && img.naturalWidth > 0)"
+        "() => Array.from(document.querySelectorAll('.hang img')).every(img => img.complete && img.naturalWidth > 0)"
     )
-    after = heights()
 
-    assert len(before) == 6, "the three seeded works and the three with pictures did not all render"
-    # Within a pixel, not identical to the pixel: the columns are fractional, so
-    # a box sized by `aspect-ratio` lands on either side of a rounding boundary.
-    # A tile taking the shape of its own picture would differ by hundreds.
-    assert max(after) - min(after) <= 1, f"tiles took the shape of their own pictures: {after}"
-    assert before == after, f"the grid reflowed as the images arrived: {before} then {after}"
+    assert boxes() == before, "the works moved as their pictures arrived"
 
 
-# -- the facet rail -----------------------------------------------------------
+# -- what can be chosen -----------------------------------------------------------
 
 
 def a_page_with_facets(*options):
@@ -446,7 +408,7 @@ def test_a_facet_option_that_would_select_nothing_is_disabled_and_still_counted(
     ui.serve("**/api/works?*", a_page_with_facets())
 
     ui.open("#collection")
-    ui.page.wait_for_selector(".facet-option")
+    ui.open_narrow()
 
     rococo = ui.page.locator("button.facet-option", has_text="Rococo")
     expect(rococo, "a zero-count option was hidden rather than disabled").to_have_count(1)
@@ -468,7 +430,7 @@ def test_choosing_a_facet_narrows_at_the_server_as_its_own_parameter(ui):
     ui.serve("**/api/works?*", a_page_with_facets())
 
     ui.open("#collection")
-    ui.page.wait_for_selector(".facet-option")
+    ui.open_narrow()
 
     # **Armed before the click, and waited on.** This asserted on the recorded
     # request list after waiting for the address bar, which is a different event:
@@ -501,7 +463,7 @@ def test_a_facet_value_holding_the_separator_survives_the_address(ui):
     ui.serve("**/api/works?*", a_page_with_facets(a_facet_option("Ochre | Umber", 7)))
 
     ui.open("#collection")
-    ui.page.wait_for_selector(".facet-option")
+    ui.open_narrow()
 
     def a_narrowed_works_request(request):
         return "/api/works?" in request.url and "movement=" in request.url
@@ -564,20 +526,21 @@ def enter_select_mode(ui):
 def test_a_theme_in_the_filter_rail_narrows_the_grid(ui, a_theme_holding_one_work):
     theme, _ = a_theme_holding_one_work
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(3)
+    ui.page.wait_for_selector(".hang li")
+    expect(ui.page.locator(".hang li")).to_have_count(3)
+    ui.open_narrow()
 
     expect(theme_option(ui, theme)).to_have_text("Baroque (1)", use_inner_text=True)
     theme_option(ui, theme).click()
-    ui.page.wait_for_function("() => document.querySelectorAll('ul.grid li.card').length === 1")
+    ui.page.wait_for_function("() => document.querySelectorAll('.hang li').length === 1")
 
-    # In the facts line, in the empty state's words, since the heading became the
-    # page's name (ruling 1 of 2026-10-27).
-    expect(ui.page.locator("#view .page-facts")).to_have_text("1 work · filtered by the theme “Baroque”", use_inner_text=True)
+    # What narrows them is its own word, so the count is only a count.
+    expect(ui.page.locator("#view .page-facts")).to_have_text("1 work", use_inner_text=True)
+    expect(narrowed_to(ui)).to_have_text(["Baroque"], use_inner_text=True)
     expect(theme_option(ui, theme)).to_have_attribute("aria-pressed", "true")
     # Pressing it again is how it is turned off.
     theme_option(ui, theme).click()
-    ui.page.wait_for_function("() => document.querySelectorAll('ul.grid li.card').length === 3")
+    ui.page.wait_for_function("() => document.querySelectorAll('.hang li').length === 3")
 
 
 def test_filtering_by_a_theme_and_changing_its_members_are_different_controls(ui, a_theme_holding_one_work):
@@ -594,10 +557,10 @@ def test_filtering_by_a_theme_and_changing_its_members_are_different_controls(ui
     """
     theme, works = a_theme_holding_one_work
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
 
     # The grid is drawn whole, so a tick or a picker that is out of sight is out of sight on a drawn grid.
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(3)
+    expect(ui.page.locator(".hang li")).to_have_count(3)
     expect(ui.page.locator("input.tile-select:visible")).to_have_count(0)
     expect(ui.page.locator("#add-to-theme:visible")).to_have_count(0)
     expect(theme_option(ui, theme)).to_have_attribute("aria-pressed", "false")
@@ -611,8 +574,8 @@ def test_filtering_by_a_theme_and_changing_its_members_are_different_controls(ui
     # filter there is no theme to remove from, so Remove is not drawn at all.
     expect(ui.page.locator("button.selection-remove")).to_have_count(0)
     expect(ui.page.locator("button.selection-add")).to_be_disabled()
-    ui.page.check(f"li.card[data-artwork='{works[1].id}'] input.tile-select")
-    ui.page.check(f"li.card[data-artwork='{works[2].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[1].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[2].id}'] input.tile-select")
     # The theme is chosen in the dialog *Add to theme…* opens, since the acts
     # moved into the toolbar (ruling 1 of 2026-10-27), and the dialog's button
     # says the whole act: how many, and into what.
@@ -625,9 +588,9 @@ def test_leaving_select_mode_hides_the_ticks_and_drops_them(ui, a_theme_holding_
     """A selection nobody can see would be acted on the next time the mode is entered."""
     _, works = a_theme_holding_one_work
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     enter_select_mode(ui)
-    ui.page.check(f"li.card[data-artwork='{works[1].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[1].id}'] input.tile-select")
 
     ui.page.click("button.select-toggle")
 
@@ -656,23 +619,20 @@ def test_a_theme_composes_with_a_facet_and_counts_like_one(ui, display, seeded_s
         )
 
     ui.open("#collection?movement=Realism")
-    ui.page.wait_for_selector("ul.grid li.card")
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(2)
+    ui.page.wait_for_selector(".hang li")
+    expect(ui.page.locator(".hang li")).to_have_count(2)
+    ui.open_narrow()
     expect(theme_option(ui, elsewhere)).to_have_text("Elsewhere (0)", use_inner_text=True)
     expect(theme_option(ui, elsewhere)).to_be_disabled()
 
     theme_option(ui, theme).click()
-    ui.page.wait_for_function("() => document.querySelectorAll('ul.grid li.card').length === 1")
+    ui.page.wait_for_function("() => document.querySelectorAll('.hang li').length === 1")
 
-    # Both narrowings still in force and still shown as chosen.
+    # Both narrowings still in force and still shown as chosen, in the panel and in words.
     expect(ui.page.locator("button.facet-option[aria-pressed='true']", has_text="Realism")).to_have_count(1)
     expect(theme_option(ui, theme)).to_have_attribute("aria-pressed", "true")
-    # In the facts line, in the empty state's words, since the heading became the
-    # page's name (ruling 1 of 2026-10-27).
-    # Both narrowings, since the line names each one; the heading named the theme alone.
-    expect(ui.page.locator("#view .page-facts")).to_have_text(
-        "1 work · filtered by the theme “Baroque”, and movement “Realism”", use_inner_text=True
-    )
+    expect(ui.page.locator("#view .page-facts")).to_have_text("1 work", use_inner_text=True)
+    expect(narrowed_to(ui)).to_have_text(["Baroque", "Realism"], use_inner_text=True)
     # A theme filtered here is in the Sort menu's order, so the menu is offered.
     expect(ui.page.locator(".page-toolbar button", has_text="Sort")).to_have_count(1)
 
@@ -690,9 +650,9 @@ def test_an_address_naming_a_deleted_theme_shows_the_works_and_says_so(ui, a_the
     """
     theme, _ = a_theme_holding_one_work
     ui.open("#collection?theme=no-such-theme")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
 
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(3)
+    expect(ui.page.locator(".hang li")).to_have_count(3)
     expect(ui.view).to_contain_text(STALE_THEME, use_inner_text=True)
     expect(theme_option(ui, theme)).to_have_text("Baroque (1)", use_inner_text=True)
     expect(theme_option(ui, theme)).to_have_attribute("aria-pressed", "false")
@@ -705,9 +665,9 @@ def test_a_deleted_theme_beside_a_facet_keeps_the_facet(ui, seeded_service, a_th
         artwork_id=works[2].id, kind=VocabularyKind.MOVEMENT, value="Realism", derivation=FacetDerivation.INFERRED
     )
     ui.open("#collection?theme=no-such-theme&movement=Realism")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
 
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(1)
+    expect(ui.page.locator(".hang li")).to_have_count(1)
     expect(ui.view).to_contain_text(STALE_THEME, use_inner_text=True)
     expect(ui.page.locator("button.facet-option[aria-pressed='true']", has_text="Realism")).to_have_count(1)
 
@@ -715,7 +675,7 @@ def test_a_deleted_theme_beside_a_facet_keeps_the_facet(ui, seeded_service, a_th
 def test_a_theme_that_exists_draws_no_stale_theme_sentence(ui, a_theme_holding_one_work):
     theme, _ = a_theme_holding_one_work
     ui.open(f"#collection?theme={theme.id}")
-    ui.page.wait_for_function("() => document.querySelectorAll('ul.grid li.card').length === 1")
+    ui.page.wait_for_function("() => document.querySelectorAll('.hang li').length === 1")
 
     expect(ui.view).not_to_contain_text(STALE_THEME, use_inner_text=True)
 
@@ -724,9 +684,9 @@ def test_adding_moves_the_rails_count_without_a_repaint(ui, display, a_theme_hol
     """Nothing repaints, so the count beside the rail has to move where it stands."""
     theme, works = a_theme_holding_one_work
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     enter_select_mode(ui)
-    ui.page.check(f"li.card[data-artwork='{works[1].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[1].id}'] input.tile-select")
     ui.page.click("button.selection-add")
     ui.page.click("dialog button.add-confirm")
     ui.page.wait_for_selector(".selection-status:has-text('Added 1 work to Baroque.')")
@@ -739,11 +699,11 @@ def test_membership_is_edited_from_the_grid_without_leaving_it(ui, display, a_th
     theme, works = a_theme_holding_one_work
 
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     enter_select_mode(ui)
 
-    ui.page.check(f"li.card[data-artwork='{works[1].id}'] input.tile-select")
-    ui.page.check(f"li.card[data-artwork='{works[2].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[1].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[2].id}'] input.tile-select")
     expect(ui.view).to_contain_text("2 selected.", use_inner_text=True)
 
     ui.page.click("button.selection-add")
@@ -753,7 +713,7 @@ def test_membership_is_edited_from_the_grid_without_leaving_it(ui, display, a_th
 
     # Still on the screen it started on, with the same works under it.
     expect(ui.page).to_have_url(re.compile(r"#collection$"))
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(3)
+    expect(ui.page.locator(".hang li")).to_have_count(3)
     # And the server really holds it, rather than the page having said so.
     assert len(display.theme_work_ids(theme.id)) == 3
 
@@ -769,9 +729,9 @@ def test_editing_membership_does_not_drop_the_keyboard_to_the_top_of_the_page(ui
     theme, works = a_theme_holding_one_work
 
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     enter_select_mode(ui)
-    ui.page.check(f"li.card[data-artwork='{works[1].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[1].id}'] input.tile-select")
     ui.page.click("button.selection-add")
     ui.page.select_option("#add-to-theme", theme.id)
     ui.page.click("dialog button.add-confirm")
@@ -786,23 +746,41 @@ def test_removing_from_a_theme_takes_the_tiles_out_and_says_what_is_left(ui, dis
     display.add_to_theme(theme_id=theme.id, artwork_id=works[1].id)
 
     ui.open(f"#collection?theme={theme.id}")
-    ui.page.wait_for_selector("ul.grid li.card")
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(2)
+    ui.page.wait_for_selector(".hang li")
+    expect(ui.page.locator(".hang li")).to_have_count(2)
     enter_select_mode(ui)
 
-    ui.page.check(f"li.card[data-artwork='{works[0].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[0].id}'] input.tile-select")
     expect(ui.page.locator("button.selection-remove")).to_have_text("Remove 1 work from Baroque", use_inner_text=True)
     ui.page.click("button.selection-remove")
-    ui.page.wait_for_function("() => document.querySelectorAll('ul.grid li.card').length === 1")
+    ui.page.wait_for_function("() => document.querySelectorAll('.hang li').length === 1")
 
-    # In the facts line, in the empty state's words, since the heading became the
-    # page's name (ruling 1 of 2026-10-27).
-    expect(ui.page.locator("#view .page-facts")).to_have_text("1 work · filtered by the theme “Baroque”", use_inner_text=True)
+    expect(ui.page.locator("#view .page-facts")).to_have_text("1 work", use_inner_text=True)
     # The rail is recounted by the server after the tile goes, so its count is
     # waited for: read at once, it races the recount and can see the old one.
     # A rail that never recounts still fails here, by timing out.
-    ui.page.wait_for_selector(f"button.facet-option[data-theme='{theme.id}']:text-is('Baroque (1)')")
+    ui.page.wait_for_selector(f"button.facet-option[data-theme='{theme.id}']:text-is('Baroque (1)')", state="attached")
     assert len(display.theme_work_ids(theme.id)) == 1
+
+
+def test_removing_from_the_first_of_two_answers_loses_none_of_the_second(ui, display, service, seeded_service):
+    """The works after the ones that left move up by as many, in the server's order as on the page."""
+    theme = display.add_theme(name="Studies")
+    ids = [service.add_artwork(title=f"Study {number:02d}").id for number in range(30)]
+    for work_id in ids:
+        display.add_to_theme(theme_id=theme.id, artwork_id=work_id)
+    ui.open(f"#collection?theme={theme.id}&sort=title")
+    expect(ui.page.locator(".hang li")).to_have_count(25)
+    enter_select_mode(ui)
+    for work_id in ids[:4]:
+        ui.page.check(f"li[data-artwork='{work_id}'] input.tile-select")
+
+    ui.page.click("button.selection-remove")
+    expect(ui.page.locator("#view .page-facts")).to_have_text("26 works", use_inner_text=True)
+    ui.show_more()
+
+    hung = ui.page.locator(".hang li").evaluate_all("(items) => items.map((item) => item.dataset.artwork)")
+    assert hung == ids[4:]
 
 
 def test_removing_recounts_the_facets_so_none_leads_to_an_empty_grid(ui, display, seeded_service, a_theme_holding_one_work):
@@ -818,12 +796,12 @@ def test_removing_recounts_the_facets_so_none_leads_to_an_empty_grid(ui, display
         artwork_id=works[0].id, kind=VocabularyKind.MOVEMENT, value="Realism", derivation=FacetDerivation.INFERRED
     )
     ui.open(f"#collection?theme={theme.id}")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     realism = ui.page.locator("button.facet-option", has_text="Realism")
     expect(realism).to_have_text("Realism (1)", use_inner_text=True)
 
     enter_select_mode(ui)
-    ui.page.check(f"li.card[data-artwork='{works[0].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[0].id}'] input.tile-select")
     ui.page.click("button.selection-remove")
     ui.page.wait_for_function(
         "() => [...document.querySelectorAll('button.facet-option')].some((b) => b.textContent === 'Realism (0)')"
@@ -852,7 +830,7 @@ def test_a_refused_removal_keeps_its_own_reason_when_the_recount_fails_too(ui, d
             route.continue_()
 
     ui.open(f"#collection?theme={theme.id}")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     ui.page.route(f"**/api/themes/{theme.id}/works/*", refuse_the_second_delete)
     ui.page.route(
         "**/api/works?limit=1*",
@@ -861,8 +839,8 @@ def test_a_refused_removal_keeps_its_own_reason_when_the_recount_fails_too(ui, d
         ),
     )
     enter_select_mode(ui)
-    ui.page.check(f"li.card[data-artwork='{works[0].id}'] input.tile-select")
-    ui.page.check(f"li.card[data-artwork='{works[1].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[0].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[1].id}'] input.tile-select")
     ui.page.click("button.selection-remove")
 
     said = ui.said_beside(ui.page.locator("button.selection-remove"))
@@ -880,7 +858,7 @@ def test_a_collection_with_no_themes_offers_select_with_something_behind_it(ui, 
     theme…* rather than on nothing, and Archive is there.
     """
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     enter_select_mode(ui)
     # The picker is in the dialog *Add to theme…* opens, which a tick enables.
     ui.page.locator("input.tile-select").first.check()
@@ -903,7 +881,7 @@ def test_the_theme_being_shown_is_not_offered_as_somewhere_to_add(ui, a_theme_ho
     theme, _works = a_theme_holding_one_work
 
     ui.open(f"#collection?theme={theme.id}")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     enter_select_mode(ui)
     # The picker is in the dialog *Add to theme…* opens, which a tick enables;
     # Remove is in the toolbar behind it.
@@ -922,7 +900,7 @@ def test_typing_the_shown_themes_name_joins_it_rather_than_making_another(ui, di
     theme, works = a_theme_holding_one_work
 
     ui.open(f"#collection?theme={theme.id}")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     enter_select_mode(ui)
     ui.page.locator("input.tile-select").first.check()
     ui.page.click("button.selection-add")
@@ -945,10 +923,10 @@ def test_adding_a_work_the_theme_already_holds_is_not_an_error(ui, display, a_th
     theme, works = a_theme_holding_one_work
 
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     enter_select_mode(ui)
-    ui.page.check(f"li.card[data-artwork='{works[0].id}'] input.tile-select")
-    ui.page.check(f"li.card[data-artwork='{works[1].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[0].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[1].id}'] input.tile-select")
     ui.page.click("button.selection-add")
     ui.page.select_option("#add-to-theme", theme.id)
     ui.page.click("dialog button.add-confirm")
@@ -992,10 +970,10 @@ def test_a_refusal_partway_through_leaves_exactly_the_works_that_did_not_go(ui, 
     ui.page.route(f"**/api/themes/{theme.id}/works", refuse_the_second_write)
 
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     enter_select_mode(ui)
-    ui.page.check(f"li.card[data-artwork='{works[1].id}'] input.tile-select")
-    ui.page.check(f"li.card[data-artwork='{works[2].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[1].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[2].id}'] input.tile-select")
     ui.page.click("button.selection-add")
     ui.page.select_option("#add-to-theme", theme.id)
     # The live region holds one sentence, and before the click it is this one — so
@@ -1025,7 +1003,7 @@ def test_a_refusal_partway_through_leaves_exactly_the_works_that_did_not_go(ui, 
     # Exactly the work that did not go, and only it. Clearing the selection and
     # leaving it whole both satisfy "something is ticked"; neither is this.
     expect(ui.page.locator("input.tile-select:checked")).to_have_count(1)
-    expect(ui.page.locator(f"li.card[data-artwork='{works[2].id}'] input.tile-select")).to_be_checked()
+    expect(ui.page.locator(f"li[data-artwork='{works[2].id}'] input.tile-select")).to_be_checked()
     assert writes == [works[1].id, works[2].id]
     assert set(display.theme_work_ids(theme.id)) == {works[0].id, works[1].id}
     # The rail's count moved by the one that landed, not by the two asked for and
@@ -1054,19 +1032,16 @@ def test_removing_a_theme_s_last_member_leaves_a_sentence_not_a_blank(ui, a_them
     theme, works = a_theme_holding_one_work
 
     ui.open(f"#collection?theme={theme.id}")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     enter_select_mode(ui)
-    ui.page.check(f"li.card[data-artwork='{works[0].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[0].id}'] input.tile-select")
     ui.page.click("button.selection-remove")
     ui.page.wait_for_selector(".empty")
 
     expect(ui.view).to_contain_text(NOTHING_MATCHES, use_inner_text=True)
-    expect(ui.view).to_contain_text("the theme \u201cBaroque\u201d", use_inner_text=True)
-    # In the facts line since the heading became the page's name (ruling 1 of
-    # 2026-10-27); the count still follows the removal.
-    expect(ui.page.locator("#view .page-facts")).to_have_text(
-        "0 works \u00b7 filtered by the theme \u201cBaroque\u201d", use_inner_text=True
-    )
+    expect(narrowed_to(ui)).to_have_text(["Baroque"], use_inner_text=True)
+    # The count still follows the removal.
+    expect(ui.page.locator("#view .page-facts")).to_have_text("0 works", use_inner_text=True)
 
 
 def test_a_repaint_that_is_not_a_navigation_does_not_move_focus(ui):
@@ -1078,11 +1053,11 @@ def test_a_repaint_that_is_not_a_navigation_does_not_move_focus(ui):
     time.
     """
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
+    ui.page.wait_for_selector(".hang li")
 
     ui.page.focus("button.menu-button-trigger")
     ui.page.evaluate("() => refresh()")
-    ui.page.wait_for_selector("ul.grid")
+    ui.page.wait_for_selector(".hang li")
 
     assert ui.focused() != "view"
 
@@ -1102,7 +1077,8 @@ def test_a_count_of_two_thousand_reads_two_thousand_with_its_comma_everywhere_in
     )
 
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
+    ui.page.wait_for_selector(".hang li")
+    ui.open_narrow()
 
     expect(ui.page.locator("#view .page-facts")).to_contain_text("2,000 works", use_inner_text=True)
     expect(ui.page.locator("button.facet-option")).to_have_text("Baroque (2,000)", use_inner_text=True)
@@ -1133,7 +1109,8 @@ def test_a_tab_from_the_skip_filters_link_reaches_the_first_tile_past_every_face
         ),
     )
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li[data-artwork]")
+    ui.page.wait_for_selector(".hang li[data-artwork]")
+    ui.open_narrow()
     skip = ui.page.locator("aside.rails a.skip-filters")
     expect(skip).to_have_count(1)
     # Reached before any facet: the first thing in the rail the keyboard can stop on.
@@ -1149,7 +1126,7 @@ def test_a_tab_from_the_skip_filters_link_reaches_the_first_tile_past_every_face
     ui.page.keyboard.press("Tab")
 
     landed = ui.page.evaluate(
-        "() => ({ inTile: Boolean(document.activeElement.closest('ul.grid li[data-artwork]')),"
+        "() => ({ inTile: Boolean(document.activeElement.closest('.hang li[data-artwork]')),"
         " inRail: Boolean(document.activeElement.closest('aside.rails')) })"
     )
     assert landed == {"inTile": True, "inRail": False}, f"Tab after the skip landed on {landed}"
@@ -1159,14 +1136,34 @@ def test_a_tab_from_the_skip_filters_link_reaches_the_first_tile_past_every_face
 def test_a_rail_with_nothing_to_filter_by_has_nothing_to_skip(ui, nothing_to_filter_by):
     """The paired negative: no work carries a facet, so the rail is its note alone and offers no link."""
     ui.open("#collection")
-    ui.page.wait_for_selector("aside.rails .rail-note")
+    ui.open_narrow()
+    expect(ui.page.locator("aside.rails .rail-note")).to_be_visible()
 
     expect(ui.page.locator("a.skip-filters")).to_have_count(0)
 
 
-def test_with_the_filters_put_away_there_is_nothing_to_skip(ui, seeded_service):
-    """The paired negative: no rail, no link to step over it."""
-    ui.open("#collection?filters=hidden")
-    ui.page.wait_for_selector("ul.grid li[data-artwork]")
+def test_with_narrow_shut_there_is_nothing_to_skip(ui):
+    """The paired negative: until it is opened, no choice stands between the keyboard and the first work.
 
-    expect(ui.page.locator("a.skip-filters")).to_have_count(0)
+    The choices are in the page and out of sight, so what is asserted is where Tab goes: from
+    *Narrow* itself, on through the toolbar, and never into them.
+    """
+    options = [a_facet_option(f"Movement {n}", 5) for n in range(20)]
+    ui.serve(
+        "**/api/works?*",
+        a_listing([a_catalogue_work(artwork_id="w", title="Work")], facets=[a_facet_group("movement", options)]),
+    )
+    ui.open("#collection")
+    ui.page.wait_for_selector(".hang li[data-artwork]")
+    expect(ui.page.locator("aside.rails button.facet-option")).to_have_count(20)
+
+    ui.page.locator("button.narrow-toggle").focus()
+    passed = []
+    for _ in range(6):
+        ui.page.keyboard.press("Tab")
+        passed.append(ui.page.evaluate("() => document.activeElement.className"))
+        if "hang-link" in passed[-1]:
+            break
+
+    assert passed[-1] == "hang-link", f"Tab never reached the first work: {passed}"
+    assert not {"skip-filters", "facet-option"} & set(passed)

@@ -310,7 +310,7 @@ def test_status_is_reached_by_the_masthead_s_indicator(ui, seeded_service, a_hea
     front it speaks when something is wrong, so something is (`test_the_masthead.py`)."""
     ui.serve("**/api/health", a_health_reading(walls=[a_wall_reading(name="The study", absent=True)]))
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
+    ui.page.wait_for_selector(".hang li")
 
     ui.page.click("#status")
     ui.page.wait_for_selector("#view h1:has-text('Status')")
@@ -854,9 +854,9 @@ def one_work(service, seeded_service):
 
 def test_a_work_opened_from_works_returns_to_works(ui, one_work):
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
 
-    ui.page.click("ul.grid li.card .card-title a")
+    ui.page.click(".hang li a.hang-link")
     # The back link, not a heading: Collection has an `h1` of its own, so waiting
     # for one after the click waits for nothing and everything below reads the
     # grid rather than the work. Only a contextual screen draws a way back, which
@@ -867,7 +867,7 @@ def test_a_work_opened_from_works_returns_to_works(ui, one_work):
     back = ui.page.locator("#view a", has_text="←").first
     expect(back).to_have_text("← Works", use_inner_text=True)
     back.click()
-    ui.page.wait_for_selector("ul.grid")
+    ui.page.wait_for_selector(".hang li")
     expect(lit(ui, "collection")).to_have_count(1)
 
 
@@ -919,7 +919,7 @@ def test_the_default_opener_is_left_out_of_the_address(ui, one_work):
     earns its place only when it carries information.
     """
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     ui.page.evaluate(f"() => go('work', {one_work.id!r})")
     ui.page.wait_for_selector("#view h1")
 
@@ -1016,17 +1016,17 @@ def test_a_search_is_in_the_address_and_narrows_the_grid(ui, service, seeded_ser
     service.add_artwork(title="A singular study of nothing")
 
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
-    everything = ui.page.locator("ul.grid li.card").count()  # one-shot: the unfiltered size, to compare the search's with
+    ui.page.wait_for_selector(".hang li")
+    everything = ui.page.locator(".hang li").count()  # one-shot: the unfiltered size, to compare the search's with
 
     # The box opens the results page; its held works lead on to the grid.
     ui.page.fill("#search", "singular study")
     ui.page.press("#search", "Enter")
     ui.page.click("section[aria-labelledby='results-held-works'] a:text-is('Open in Collection')")
-    ui.page.wait_for_selector("#view .page-facts:has-text('filtered by the search')")
+    ui.page.wait_for_selector("#view .narrowed-word")
 
     assert ui.page.evaluate("() => window.location.hash") == "#collection?q=singular%20study"
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(1)
+    expect(ui.page.locator(".hang li")).to_have_count(1)
     assert everything > 1, "the search matched everything, so it cannot have narrowed anything"
 
 
@@ -1050,15 +1050,12 @@ def test_the_search_is_the_catalogue_s_and_not_this_screen_s(ui, service, seeded
     ui.open("#collection?q=Tempera")
     ui.page.wait_for_selector("#view .page-facts")
 
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(1)
+    expect(ui.page.locator(".hang li")).to_have_count(1)
     # "1 work", not "1 works": a theme holding one work made the old wording
-    # visible often enough to fix. The count and the search moved from the
-    # heading to the facts line under it, which names the search in the empty
-    # state's words, when the page took its name as its heading (ruling 1 of
-    # 2026-10-27).
-    expect(ui.page.locator("#view .page-facts")).to_have_text(
-        "1 work \u00b7 filtered by the search \u201cTempera\u201d", use_inner_text=True
-    )
+    # visible often enough to fix. The search is named beside the works, in a word
+    # that takes itself off.
+    expect(ui.page.locator("#view .page-facts")).to_have_text("1 work", use_inner_text=True)
+    expect(ui.page.locator("#view .narrowed-word")).to_have_text(["\u201cTempera\u201d"], use_inner_text=True)
 
 
 def test_a_search_finds_a_work_by_its_artist(ui, seeded_service):
@@ -1069,9 +1066,9 @@ def test_a_search_finds_a_work_by_its_artist(ui, seeded_service):
     cannot pass this, which is the point.
     """
     ui.open("#collection?q=Dal%C3%AD")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
 
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(1)
+    expect(ui.page.locator(".hang li")).to_have_count(1)
     expect(ui.view).to_contain_text("The Persistence of Memory", use_inner_text=True)
 
 
@@ -1083,16 +1080,16 @@ def test_a_search_that_matches_nothing_says_so_and_offers_the_way_back(ui, seede
     # the search had answered. Same assertion, sounder wait.
     ui.page.wait_for_selector("#view .empty")
 
-    expect(ui.view).to_contain_text("Nothing held matches", use_inner_text=True)
+    expect(ui.view).to_contain_text("Nothing you have matches.", use_inner_text=True)
     ui.page.click("#view a:has-text('Show everything')")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
 
 
 def test_a_bookmarked_search_reopens_with_the_box_filled_in(ui, seeded_service):
     """Otherwise the grid is narrowed and the control that narrowed it is blank —
     a curator seeing a short collection with no visible reason."""
     ui.open("#collection?q=study")
-    ui.page.wait_for_selector("#view .page-facts:has-text('filtered by the search')")
+    ui.page.wait_for_selector("#view .narrowed-word")
 
     expect(ui.page.locator("#search")).to_have_value("study")
 
@@ -1100,8 +1097,8 @@ def test_a_bookmarked_search_reopens_with_the_box_filled_in(ui, seeded_service):
 def test_browser_back_undoes_a_search(ui, seeded_service):
     """A search is a navigation, so the way out of one is the way out of any of them."""
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
-    everything = ui.page.locator("ul.grid li.card").count()  # one-shot: the size the grid must come back to
+    ui.page.wait_for_selector(".hang li")
+    everything = ui.page.locator(".hang li").count()  # one-shot: the size the grid must come back to
 
     ui.page.fill("#search", "study")
     ui.page.press("#search", "Enter")
@@ -1110,8 +1107,8 @@ def test_browser_back_undoes_a_search(ui, seeded_service):
     ui.page.go_back()
     # The results page holds no grid at all, so waiting on one is what
     # distinguishes the repaint from the stale DOM.
-    ui.page.wait_for_selector("ul.grid li.card")
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(everything)
+    ui.page.wait_for_selector(".hang li")
+    expect(ui.page.locator(".hang li")).to_have_count(everything)
 
 
 # -- the addresses the surface used to answer to ------------------------------

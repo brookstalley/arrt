@@ -112,12 +112,13 @@ def test_the_front_links_are_real_addresses(ui, seeded_service):
 def test_a_place_pressed_on_its_own_filtered_page_clears_the_filter(ui, seeded_service):
     """The link is the page's address and no more, so what was asked of the page goes."""
     ui.open("#collection?q=Nighthawks")
-    ui.page.wait_for_selector("#view .page-facts:has-text('filtered by the search')")
+    ui.page.wait_for_selector("#view .narrowed-word:text-is('“Nighthawks”')")
 
     ui.page.click("#front a[data-view='collection']")
 
     ui.page.wait_for_function("() => location.hash === '#collection'")
-    expect(ui.page.locator("#view .page-facts")).not_to_contain_text("filtered", use_inner_text=True)
+    expect(ui.page.locator("#view .hang li")).to_have_count(3)
+    expect(ui.page.locator("#view .narrowed-word")).to_have_count(0)
 
 
 def test_the_product_opens_on_today(ui, seeded_service):

@@ -1,4 +1,4 @@
-"""The catalogue grid: its paging loop, its dead tiles, and where focus lands.
+"""Works hung: the paging loop, a picture that has gone, and where focus lands.
 
 These are the three behaviours the client carried with no executed coverage at
 all, and they are here in that order. Each is paired with the assertion that
@@ -37,12 +37,10 @@ def _near_the_end() -> int:
 #: How far below the window the client's observer reaches, in pixels.
 NEAR_THE_END = _near_the_end()
 
-#: True once the grid has stopped loading on its own: nothing on its way, and
-#: the *Show more* row beyond the observer's reach.
+#: True once the page has stopped loading on its own: the *Show more* row is beyond
+#: the observer's reach. While it is within it, another page is on its way.
 SETTLED = (
-    "(reach) => !document.querySelector('ul.grid-skeleton')"
-    " && document.querySelector('#view button.show-more').getBoundingClientRect().top"
-    " >= window.innerHeight + reach"
+    "(reach) => document.querySelector('#view button.show-more').getBoundingClientRect().top" " >= window.innerHeight + reach"
 )
 
 
@@ -90,13 +88,13 @@ def test_the_grid_pages_through_a_catalogue_larger_than_one_page(ui, a_catalogue
     ui.open("#collection")
     # Waited on the tiles, not on the heading: the heading is the page's name
     # from the loading paint on, so `h1` does not mean "the grid has painted".
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     show_every_work(ui)
 
-    # In the facts line, in the empty state's words, since the heading became the
-    # page's name (ruling 1 of 2026-10-27).
-    expect(ui.page.locator("#view .page-facts")).to_have_text(f"{a_catalogue_past_one_page:,} works", use_inner_text=True)
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(a_catalogue_past_one_page)
+    expect(ui.page.locator("#view .page-facts")).to_have_text(
+        re.compile(rf"^{a_catalogue_past_one_page:,} works\b"), use_inner_text=True
+    )
+    expect(ui.page.locator(".hang li")).to_have_count(a_catalogue_past_one_page)
 
     # The count alone passes against a server that answered in one page, which
     # would leave the loop this test exists for unexecuted. Asserting the
@@ -132,14 +130,12 @@ def test_the_grid_pages_through_a_catalogue_larger_than_one_page(ui, a_catalogue
 def test_the_next_page_arrives_as_the_curator_scrolls(ui, a_catalogue_past_one_page):
     """Scrolling toward the end asks for more, without *Show more* being pressed."""
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     # The first page is painted whole, with its own count of itself.
     expect(ui.page.locator("#view .show-more-count")).to_have_text(
         re.compile(rf"^Showing \d+ of {a_catalogue_past_one_page}\.$"), use_inner_text=True
     )
-    first = ui.page.locator(
-        "ul.grid li.card"
-    ).count()  # one-shot: the size of the first page, read once it says how many it holds
+    first = ui.page.locator(".hang li").count()  # one-shot: the size of the first page, read once it says how many it holds
     assert first < a_catalogue_past_one_page, "one page held everything, so nothing here is paged"
     expect(ui.page.locator("#view .show-more-count")).to_have_text(
         f"Showing {first} of {a_catalogue_past_one_page}.", use_inner_text=True
@@ -147,7 +143,7 @@ def test_the_next_page_arrives_as_the_curator_scrolls(ui, a_catalogue_past_one_p
 
     ui.page.evaluate("() => window.scrollTo(0, document.body.scrollHeight)")
 
-    ui.page.wait_for_function("(n) => document.querySelectorAll('ul.grid li.card').length > n", arg=first)
+    ui.page.wait_for_function("(n) => document.querySelectorAll('.hang li').length > n", arg=first)
 
 
 def test_show_more_takes_the_keyboard_to_the_first_work_it_brought(ui, a_catalogue_past_one_page):
@@ -162,30 +158,30 @@ def test_show_more_takes_the_keyboard_to_the_first_work_it_brought(ui, a_catalog
     instead of waiting for it).
     """
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     # Settled first, so the only page the scroll fetches is the one the focus
     # below sets off.
     ui.page.wait_for_function(SETTLED, arg=NEAR_THE_END)
     first = ui.page.locator(
-        "ul.grid li.card"
+        ".hang li"
     ).count()  # one-shot: the count the focus's page must exceed, read once the grid has settled
 
     button = ui.page.locator("#view button.show-more")
     assert button.evaluate("node => node.tagName") == "BUTTON"
     button.focus()
-    ui.page.wait_for_function("(n) => document.querySelectorAll('ul.grid li.card').length > n", arg=first)
-    ui.page.wait_for_function("() => !document.querySelector('ul.grid-skeleton')")
+    ui.page.wait_for_function("(n) => document.querySelectorAll('.hang li').length > n", arg=first)
+    ui.page.wait_for_function(SETTLED, arg=NEAR_THE_END)
     scrolled_in = ui.page.locator(
-        "ul.grid li.card"
+        ".hang li"
     ).count()  # one-shot: the count the press's page must exceed, read once nothing is on its way
 
     ui.page.keyboard.press("Enter")
-    ui.page.wait_for_function("(n) => document.querySelectorAll('ul.grid li.card').length > n", arg=scrolled_in)
+    ui.page.wait_for_function("(n) => document.querySelectorAll('.hang li').length > n", arg=scrolled_in)
 
-    arrived = ui.page.locator("ul.grid li.card").nth(first)
+    arrived = ui.page.locator(".hang li").nth(first)
     ui.page.wait_for_function(
-        "(id) => document.activeElement && document.activeElement.closest('li.card')"
-        " && document.activeElement.closest('li.card').dataset.artwork === id",
+        "(id) => document.activeElement && document.activeElement.closest('.hang li')"
+        " && document.activeElement.closest('.hang li').dataset.artwork === id",
         arg=arrived.get_attribute(
             "data-artwork"
         ),  # one-shot: the work the keyboard must land on, read once the press's page has landed
@@ -201,28 +197,28 @@ def test_show_more_counts_from_the_press_once_the_keyboard_has_left_it(ui, a_cat
     already passed.
     """
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     # Settled as above, so the focus below is what sets off the scroll's page.
     ui.page.wait_for_function(SETTLED, arg=NEAR_THE_END)
     button = ui.page.locator("#view button.show-more")
     reached = ui.page.locator(
-        "ul.grid li.card"
+        ".hang li"
     ).count()  # one-shot: the count the focus's page must exceed, read once the grid has settled
     button.focus()
-    ui.page.wait_for_function("(n) => document.querySelectorAll('ul.grid li.card').length > n", arg=reached)
-    ui.page.wait_for_function("() => !document.querySelector('ul.grid-skeleton')")
+    ui.page.wait_for_function("(n) => document.querySelectorAll('.hang li').length > n", arg=reached)
+    ui.page.wait_for_function(SETTLED, arg=NEAR_THE_END)
     button.evaluate("node => node.blur()")
 
     pressed = ui.page.locator(
-        "ul.grid li.card"
+        ".hang li"
     ).count()  # one-shot: the count the press's page must exceed, read once nothing is on its way
     button.evaluate("node => node.click()")
-    ui.page.wait_for_function("(n) => document.querySelectorAll('ul.grid li.card').length > n", arg=pressed)
+    ui.page.wait_for_function("(n) => document.querySelectorAll('.hang li').length > n", arg=pressed)
 
-    arrived = ui.page.locator("ul.grid li.card").nth(pressed)
+    arrived = ui.page.locator(".hang li").nth(pressed)
     ui.page.wait_for_function(
-        "(id) => document.activeElement && document.activeElement.closest('li.card')"
-        " && document.activeElement.closest('li.card').dataset.artwork === id",
+        "(id) => document.activeElement && document.activeElement.closest('.hang li')"
+        " && document.activeElement.closest('.hang li').dataset.artwork === id",
         arg=arrived.get_attribute(
             "data-artwork"
         ),  # one-shot: the work the keyboard must land on, read once the press's page has landed
@@ -236,12 +232,12 @@ def test_the_grid_says_nothing_is_missing_when_nothing_is(ui, a_catalogue_past_o
     truncated whenever it is not, and the test above would pass regardless.
     """
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
+    ui.page.wait_for_selector(".hang li")
     # At the end, where a shortfall would be said: on the first page the note is
     # absent only because paging has not finished.
     show_every_work(ui)
 
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(a_catalogue_past_one_page)
+    expect(ui.page.locator(".hang li")).to_have_count(a_catalogue_past_one_page)
     expect(ui.view).not_to_contain_text("are held and are not on this page", use_inner_text=True)
 
 
@@ -260,14 +256,14 @@ def test_the_grid_stops_when_a_page_comes_back_empty(ui):
         ],
     )
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
+    ui.page.wait_for_selector(".hang li")
     # The next page is asked for as the row under the grid nears the window; the
     # empty answer ends the paging, and the short list says so.
     ui.page.wait_for_selector("#view .show-more-row p.note")
 
     # Two requests and no more: the second answered empty, and that ended it.
     assert len(ui.requests_matching("/api/works?")) == 2
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(1)
+    expect(ui.page.locator(".hang li")).to_have_count(1)
     expect(ui.page.locator("#view button.show-more")).to_have_count(0)
 
 
@@ -290,13 +286,11 @@ def test_the_grid_pages_past_the_old_ceiling_and_misses_nothing(ui):
 
     ui.page.route("**/api/works?*", handler)
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     show_every_work(ui)
 
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(pages)
+    expect(ui.page.locator(".hang li")).to_have_count(pages)
     assert len(ui.requests_matching("/api/works?")) == pages
-    # In the facts line, in the empty state's words, since the heading became the
-    # page's name (ruling 1 of 2026-10-27).
     expect(ui.page.locator("#view .page-facts")).to_have_text(f"{pages:,} works", use_inner_text=True)
     expect(ui.view).not_to_contain_text("not on this page", use_inner_text=True)
 
@@ -343,17 +337,16 @@ def test_a_tile_whose_image_cannot_be_loaded_says_so(ui, work_with_an_image):
     indistinguishable from a work that simply has no image.
     """
     work_with_an_image(title="Nighthawks")
-    ui.page.route("**/thumbnail", lambda route: route.fulfill(status=404, body="gone"))
+    ui.page.route("**/thumbnail*", lambda route: route.fulfill(status=404, body="gone"))
 
     ui.open("#collection")
-    # The sentence itself, not `.card-image-absent`: the catalogue's works with
-    # no master paint that class at first paint, so a wait on it returns before
-    # the 404 has been heard.
-    ui.page.wait_for_selector(".card-image-absent:has-text('Its image could not be loaded just now.')")
+    # The sentence itself, not `.picture-absent`: the works with no master have that
+    # class at first paint, so a wait on it returns before the 404 has been heard.
+    ui.page.wait_for_selector(".picture-absent:has-text('The picture could not be loaded')")
 
     # The broken image must be gone, not merely covered: an <img> left in place
     # is still announced, and still draws the browser's own broken-image glyph.
-    expect(ui.page.locator("ul.grid img")).to_have_count(0)
+    expect(ui.page.locator(".hang img")).to_have_count(0)
 
 
 def test_a_tile_whose_image_loads_keeps_its_picture(ui, work_with_an_image):
@@ -361,13 +354,13 @@ def test_a_tile_whose_image_loads_keeps_its_picture(ui, work_with_an_image):
     work_with_an_image(title="Nighthawks")
 
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid img")
+    ui.page.wait_for_selector(".hang img")
     # The picture has loaded, so a failure to load would have been heard by now.
     ui.page.wait_for_function(
-        "() => { const img = document.querySelector('ul.grid img'); return img && img.complete && img.naturalWidth > 0; }"
+        "() => { const img = document.querySelector('.hang img'); return img && img.complete && img.naturalWidth > 0; }"
     )
 
-    expect(ui.view).not_to_contain_text("Its image could not be loaded just now.", use_inner_text=True)
+    expect(ui.view).not_to_contain_text("The picture could not be loaded", use_inner_text=True)
 
 
 # -- where the keyboard lands -----------------------------------------------
@@ -381,7 +374,7 @@ def test_navigating_moves_focus_into_the_view(ui, seeded_service):
     page, above the navigation the user just used.
     """
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
+    ui.page.wait_for_selector(".hang li")
 
     ui.page.click("#front a[data-view='walls']")
     ui.page.wait_for_selector("h1:has-text('Walls')")
@@ -396,7 +389,7 @@ def test_the_first_paint_does_not_steal_focus(ui, seeded_service):
     fail a reader who has just arrived, so this asserts what must be absent.
     """
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
+    ui.page.wait_for_selector(".hang li")
 
     assert ui.focused() != "view"
 
@@ -454,6 +447,6 @@ def test_the_view_a_curator_is_actually_on_still_paints(ui):
     client that had stopped rendering entirely.
     """
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
+    ui.page.wait_for_selector(".hang li")
 
     expect(ui.view).to_contain_text("works", use_inner_text=True)

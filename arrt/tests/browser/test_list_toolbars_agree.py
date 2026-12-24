@@ -1,7 +1,7 @@
 """The list pages share one toolbar, and a way back is a link.
 
 `design-direction.md` § Component Patterns, "How a page reads" (ruling 1 of
-2026-10-27): acts on the left; View, Sort, Filters and Select on the right; the
+2026-10-27): acts on the left; View, Sort, Narrow and Select on the right; the
 count in the page's line of facts; a detail page's way back a breadcrumb link
 above the name, never a button. Two list pages that disagree, and a back link drawn
 as a button, are what they prevent.
@@ -36,7 +36,7 @@ def dali(seeded_service):
 def list_pages(dali):
     artist, _work = dali
     return {
-        "Works": ("#collection", "ul.grid li"),
+        "Works": ("#collection", ".hang li"),
         "Artists": ("#artist", "ul.artist-posters li"),
         "Search": ("#search?q=persistence", "#view button.select-toggle:visible"),
         "Artist": (f"#artist/{artist.id}", "#view button.select-toggle:visible"),
@@ -48,7 +48,7 @@ NAME_OF = """(button) => {
   const words = button.textContent.trim();
   if (words.startsWith('View:')) return 'view';
   if (words.startsWith('Sort:')) return 'sort';
-  if (/^(Hide|Show) filters$/.test(words)) return 'filters';
+  if (words === 'Narrow') return 'filters';
   if (words === 'Select' || words === 'Stop selecting') return 'select';
   return `act: ${words}`;
 }"""

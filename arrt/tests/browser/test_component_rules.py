@@ -61,16 +61,26 @@ def test_the_empty_pages_named_here_are_listed_pages():
 @pytest.mark.parametrize("key", sorted(PAGES))
 def test_every_page_heading_has_the_one_h1_treatment(ui, key):
     """Every page names itself at the same size: Walls included, which once had
-    a heading twice the others' as "the product's home"."""
+    a heading twice the others' as "the product's home".
+
+    There are two sizes and not one per page: a page that opens on pictures has its name in
+    a `.page-head` (`styles/pieces.css`), set as large as an exhibition's, and every other
+    page has the one heading. Each is read from the sheet through a probe of its own kind.
+    """
     ui.open(f"#{key}")
     ui.page.wait_for_selector("#view h1")
     size, expected = ui.page.evaluate("""() => {
-          const probe = document.createElement('span');
-          probe.style.fontSize = 'var(--text-3xl)';
+          const name = document.querySelector('#view h1');
+          const probe = document.createElement('div');
+          probe.innerHTML = '<h1 style="font-size: var(--text-3xl)">A page</h1>';
+          if (name.closest('.page-head')) {
+            probe.className = 'page-head';
+            probe.innerHTML = '<h1>A page</h1>';
+          }
           document.body.append(probe);
-          const expected = getComputedStyle(probe).fontSize;
+          const expected = getComputedStyle(probe.firstChild).fontSize;
           probe.remove();
-          return [getComputedStyle(document.querySelector('#view h1')).fontSize, expected];
+          return [getComputedStyle(name).fontSize, expected];
         }""")
     assert size == expected
 
@@ -159,7 +169,7 @@ def test_an_empty_page_uses_the_one_empty_state(ui, key):
 @pytest.mark.parametrize(
     ("key", "listing", "lead"),
     [
-        pytest.param("collection", "**/api/works?*", "Nothing is held yet.", id="collection"),
+        pytest.param("collection", "**/api/works?*", "Nothing here yet.", id="collection"),
         pytest.param("artist", "**/api/artists", "No artists yet.", id="artist"),
     ],
 )

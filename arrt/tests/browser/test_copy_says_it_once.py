@@ -90,19 +90,22 @@ def test_an_unmatched_artist_is_told_so_once(ui, service):
     expect(ui.view).to_have_text(exactly_once, use_inner_text=True)
 
 
-# -- Works' rail ----------------------------------------------------------------------
+# -- what Works can be narrowed to ----------------------------------------------------------------------
 
 
-def test_the_rail_shows_no_group_whose_every_option_is_zero(ui, service, services):
+def test_narrow_shows_no_group_whose_every_option_is_zero(ui, service, services):
     """Nothing hangs, so *Not on any wall* selects every work and is left out; a
     theme that holds nothing in the collection is no group either."""
-    service.add_artwork(title="Study")
+    work = service.add_artwork(title="Study")
+    service.record_facet(artwork_id=work.id, kind="movement", value="Realism", derivation="sourced")
     services.display.add_theme(name="Empty theme")
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
+    ui.open_narrow()
     groups = ui.page.locator(".rail").evaluate_all(
         """(rails) => rails.map((rail) => [...rail.querySelectorAll('.facet-option')].map((o) => o.textContent))"""
     )
+    assert groups, "nothing is offered to narrow by, so this read nothing"
     for options in groups:
         assert not all(option.endswith("(0)") for option in options), groups
 
@@ -194,12 +197,13 @@ def test_a_run_is_broken_by_another_verdict_or_another_get(ui, service):
     ("address", "said"),
     [
         ("#theme/no-such-theme", "Nothing in the Library has this address."),
-        ("#collection?artist=Nobody%20At%20All", "the Library holds what has been acquired"),
+        ("#collection?artist=Nobody%20At%20All", "Your collection has none of their work so far."),
     ],
     ids=["theme-not-found", "artist-with-nothing"],
 )
 def test_the_household_s_holdings_are_the_library_and_never_the_collection(ui, seeded_service, address, said):
-    """Two screens that named the household's holdings "the collection" now say the Library.
+    """The household's holdings are the Library, and what they are to a person is *your* collection:
+    never "the collection" nor "the catalogue", which name nobody's.
 
     Anchored on the sentence each says first (it shows the screen painted), then
     that "collection" and "catalogue" are in neither.

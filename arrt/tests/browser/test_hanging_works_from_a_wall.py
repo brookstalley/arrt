@@ -271,7 +271,9 @@ def test_back_from_a_work_opened_from_a_tile_shows_it_again(ui, walls, two_works
     _, study = walls
     choose_works_for(ui, study)
 
-    ui.page.locator(f"#view [data-artwork='{two_works[0].id}'] a[href^='#work/']").first.click()
+    # From the keyboard: while works are being chosen a press on a picture picks it.
+    ui.page.locator(f"#view [data-artwork='{two_works[0].id}'] a[href^='#work/']").first.focus()
+    ui.page.keyboard.press("Enter")
     ui.page.locator("#view a.back-link").wait_for()
     ui.page.locator("#view a.back-link").click()
 
@@ -323,9 +325,10 @@ def test_a_theme_filter_chosen_while_choosing_keeps_the_wall_and_the_hang_still_
     services.display.add_to_theme(theme_id=theme.id, artwork_id=two_works[0].id)
     choose_works_for(ui, study)
 
+    ui.open_narrow()
     ui.page.locator(f"#view button.facet-option[data-theme='{theme.id}']").click()
 
-    expect(ui.page.locator("#view ul.grid li[data-artwork]")).to_have_count(1)
+    expect(ui.page.locator("#view .hang li[data-artwork]")).to_have_count(1)
     assert address_keys(ui) == {"hang_on": study.id, "theme": theme.id}
     expect(ui.page.locator("#view .hang-for-wall")).to_contain_text("Choosing works to hang on The study.", use_inner_text=True)
     tick(ui, two_works[0])
@@ -346,7 +349,7 @@ def test_a_theme_the_address_names_that_is_gone_says_so_and_the_page_is_still_ch
     expect(ui.page.locator("#view .stale-theme-note")).to_contain_text("is not in the Library", use_inner_text=True)
     expect(ui.page.locator("#view .hang-for-wall")).to_contain_text("Choosing works to hang on The study.", use_inner_text=True)
     for work in two_works:
-        expect(ui.page.locator(f"#view ul.grid li[data-artwork='{work.id}']")).to_have_count(1)
+        expect(ui.page.locator(f"#view .hang li[data-artwork='{work.id}']")).to_have_count(1)
     assert address_keys(ui)["hang_on"] == study.id
     expect(ui.page.locator("#error")).to_be_hidden()
     tick(ui, two_works[0])
@@ -361,7 +364,7 @@ def test_an_address_with_a_search_beside_the_wall_keeps_both_and_the_hang_names_
     found = work_with_an_image("Hunters in the Snow")
     ui.open(f"#collection?hang_on={study.id}&q=Hunters%20in%20the%20Snow")
 
-    expect(ui.page.locator("#view ul.grid li[data-artwork]")).to_have_count(1)
+    expect(ui.page.locator("#view .hang li[data-artwork]")).to_have_count(1)
     expect(ui.page.locator("#view .hang-for-wall")).to_contain_text("Choosing works to hang on The study.", use_inner_text=True)
     assert address_keys(ui) == {"hang_on": study.id, "q": "Hunters in the Snow"}
     tick(ui, found)
@@ -381,7 +384,7 @@ def test_stop_selecting_clears_the_wall_from_the_address_and_nothing_else(ui, se
 
     expect(ui.page.locator("#view .hang-for-wall")).to_have_count(0)
     assert address_keys(ui) == {"q": "Study", "theme": theme.id}
-    expect(ui.page.locator("#view ul.grid li[data-artwork]")).to_have_count(1)
+    expect(ui.page.locator("#view .hang li[data-artwork]")).to_have_count(1)
 
 
 def test_a_hang_from_the_card_of_a_wall_whose_player_has_no_token_yet_is_recorded_and_shown(ui, api, services, walls, two_works):

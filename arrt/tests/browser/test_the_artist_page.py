@@ -430,12 +430,13 @@ class TestTheArtistPage:
 
 
 class TestTheWaysIn:
-    def test_an_artist_name_on_a_works_card_opens_their_page(self, ui, rothko):
+    def test_an_artist_name_in_the_list_of_works_opens_their_page(self, ui, rothko):
+        """In the list, where a work's facts are columns. Hung, a work is one link, to itself."""
         _artist, _work = rothko
-        ui.open("#collection")
-        ui.page.wait_for_selector("ul.grid li.card")
+        ui.open("#collection?view=list")
+        ui.page.wait_for_selector("table.work-table")
 
-        ui.page.locator(".card-artist a", has_text="Mark Rothko").first.click()
+        ui.page.locator("table.work-table a", has_text="Mark Rothko").first.click()
         ui.page.wait_for_selector("#view h1:has-text('Mark Rothko')")
 
     def test_the_artist_on_a_work_page_opens_their_page(self, ui, rothko):
