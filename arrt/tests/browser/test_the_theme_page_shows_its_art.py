@@ -26,6 +26,8 @@ RED, BLUE = "#7a2f2a", "#20304a"
 RED_CSS, BLUE_CSS = "rgb(122, 47, 42)", "rgb(32, 48, 74)"
 
 SIXTY = "What the light was doing on the afternoons nobody wrote down"
+#: Few letters for a title and many for a word, which cannot be broken to fit.
+ONE_WORD = "Donaudampfschifffahrtsgesellschaft"
 #: Past any title somebody means, with a word as long as one line of a phone.
 LONGEST = (
     "Donaudampfschifffahrtsgesellschaft and what the light was doing on the afternoons nobody wrote down, in rooms by the sea"
@@ -77,8 +79,8 @@ def test_the_page_opens_on_the_cover_s_room_with_the_title_and_the_words(ui, a_s
     expect(ui.page.locator(".masthead")).to_have_css("background-color", RED_CSS)
     expect(entrance.locator("h1")).to_have_text("Winter", use_inner_text=True)
     expect(entrance.locator(".show-cover img")).to_have_attribute("alt", re.compile("^Cranes"))
-    # Its line breaks are the writer's.
-    expect(entrance.locator(".theme-description")).to_have_text(WORDS, use_inner_text=True)
+    # Its line breaks are the writer's. As the property, since `to_have_text` reads a break as a space.
+    expect(entrance.locator(".theme-description")).to_have_js_property("innerText", WORDS)
     expect(entrance.locator(".show-acts :is(a, button)")).to_have_text(
         ["Walk through", "Hang on…", "Arrange", "⋯"], use_inner_text=True
     )
@@ -112,7 +114,7 @@ def test_a_show_with_no_picture_in_it_is_still_opened(ui, services, service):
 
 
 @pytest.mark.parametrize("size", [PHONE, DESK], ids=["phone", "desk"])
-@pytest.mark.parametrize("title", ["Winter", SIXTY, LONGEST], ids=["short", "sixty", "longest"])
+@pytest.mark.parametrize("title", ["Winter", ONE_WORD, SIXTY, LONGEST], ids=["short", "one-word", "sixty", "longest"])
 @pytest.mark.parametrize("wider_type", [False, True], ids=["this-machine's-fonts", "wider-fonts"])
 def test_a_title_of_any_length_stays_in_its_place(ui, a_show, size, title, wider_type):
     """Large while it is short, and stepped down so that a long one is set and not spilled:
@@ -272,7 +274,7 @@ def test_walking_through_goes_from_the_title_past_each_work_to_an_end(ui, a_show
     card = viewer.locator(".looking-card")
 
     expect(card.locator("h2")).to_have_text("Winter", use_inner_text=True)
-    expect(card.locator(".show-words")).to_have_text(WORDS, use_inner_text=True)
+    expect(card.locator(".show-words")).to_have_js_property("innerText", WORDS)
     expect(viewer).to_have_css("background-color", RED_CSS)
     card.get_by_role("button", name="Begin").click()
     expect(viewer.locator(".looking-label")).to_contain_text("Seascape", use_inner_text=True)

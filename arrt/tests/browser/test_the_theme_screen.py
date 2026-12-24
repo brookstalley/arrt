@@ -932,5 +932,37 @@ class TestTheWordsOnTheWall:
         else:
             ui.page.go_back()
 
-        expect(ui.page.locator("#view .theme-description")).to_have_text("Snow\nand ice", use_inner_text=True)
+        expect(ui.page.locator("#view .theme-description")).to_have_js_property("innerText", "Snow\nand ice")
         assert services.display.get_theme(winter.id).description == "Snow\nand ice"
+
+    @pytest.mark.parametrize("change", ["words", "order"])
+    def test_the_show_is_drawn_from_after_what_was_changed(self, ui, winter, change):
+        """Left while the change is still on its way: the show waits for it, and is never the one from before."""
+        held = []
+
+        def hold(route):
+            if route.request.method == "POST":
+                held.append(route)
+            else:
+                route.continue_()
+
+        open_show(ui, winter.id)
+        ui.page.locator("#view .show-acts").get_by_role("link", name="Arrange").click()
+        expect_table(ui, POLLOCKS)
+        ui.page.route(re.compile(rf"/api/themes/{winter.id}"), hold)
+        with ui.page.expect_request(lambda request: request.method == "POST"):
+            if change == "words":
+                ui.page.get_by_label("Words on the wall", exact=True).fill("Snow and ice")
+            else:
+                box(ui, "Autumn Rhythm").press("Shift+End")
+            ui.page.go_back()
+        ui.page.wait_for_timeout(300)  # sleep: the show is not drawn while the change is out, which only waiting shows
+        expect(ui.page.locator("#view h1.show-title")).to_have_count(0)
+
+        held[0].continue_()
+
+        expect(ui.page.locator("#view h1.show-title")).to_have_count(1)
+        if change == "words":
+            expect(ui.page.locator("#view .theme-description")).to_have_text("Snow and ice", use_inner_text=True)
+        else:
+            expect_shown(ui, ["Blue Poles", "Convergence", "Autumn Rhythm"])

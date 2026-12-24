@@ -154,14 +154,15 @@ def test_an_empty_theme_does_not_claim_its_pictures_are_missing(ui, services):
 
 
 @pytest.mark.parametrize("wider_type", [False, True], ids=["this-machine's-fonts", "wider-fonts"])
-def test_a_long_title_stays_inside_its_poster_on_a_phone(ui, services, wider_type):
+@pytest.mark.parametrize("name", [LONG, "Donaudampfschifffahrtsgesellschaft"], ids=["many-words", "one-word"])
+def test_a_long_title_stays_inside_its_poster_on_a_phone(ui, services, name, wider_type):
     """Again with every letter spaced a tenth of an em wider, because CI's fonts set wider
     than this Mac's: a fit that holds only for the fonts it was measured with is luck."""
-    theme = services.display.add_theme(name=LONG)
+    theme = services.display.add_theme(name=name)
     ui.page.set_viewport_size(PHONE)
     ui.open("#theme")
     title = _poster(ui, theme).locator("h2 a")
-    expect(title).to_have_text(LONG, use_inner_text=True)
+    expect(title).to_have_text(name, use_inner_text=True)
     if wider_type:
         ui.page.add_style_tag(content="* { letter-spacing: 0.1em !important; }")
 

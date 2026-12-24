@@ -25,7 +25,7 @@ import { GLYPHS } from "./glyphs.js";
 import { factsOf } from "./label.js";
 import { picture } from "./picture.js";
 import { el, fill, guard } from "./render.js";
-import { go, link, refresh, setTitle } from "./router.js";
+import { go, link, setTitle } from "./router.js";
 import { selectionMode } from "./selecting.js";
 import { state } from "./state.js";
 
@@ -57,6 +57,19 @@ export function coverOf(theme, works) {
 export function hasPicture(work) {
   return Boolean(work.image && work.image.available) && work.status !== "archived";
 }
+
+/* What has been changed here and is still on its way to the server, which goes on if the
+ * page is left. `allKept()` answers once it has all landed or been refused, and a theme is
+ * read after that, or it would be shown as it was before it was arranged. */
+let going = Promise.resolve();
+
+function keeping(promise) {
+  const over = () => {};
+  going = Promise.all([going, promise]).then(over, over);
+  return promise;
+}
+
+export const allKept = () => going;
 
 /* The two fields, saved as they are left. `flush()` answers once nothing is waiting to
  * be saved, and whether all of it was. */
@@ -91,7 +104,7 @@ function wording(theme, { onSaved }) {
     if (body === sent || (wanted.name === theme.name && wanted.description === (theme.description || null))) return last;
     sent = body;
     const typed = new Map([title, words].map((each) => [each, each.value]));
-    last = attempt(field, `save ${field === title ? "the title" : "the words"}`, () => api(at, { method: "POST", body }), {
+    last = keeping(attempt(field, `save ${field === title ? "the title" : "the words"}`, () => api(at, { method: "POST", body }), {
       elsewhere: reportElsewhere,
       then: (saved) => {
         theme.name = saved.name;
@@ -104,7 +117,7 @@ function wording(theme, { onSaved }) {
         }
         onSaved();
       },
-    }).finally(() => (sent = null));
+    }).finally(() => (sent = null)));
     return last;
   }
 
@@ -166,8 +179,6 @@ export function arrange({ theme, detail, themes, generation, leave }) {
       heading.textContent = `Arrange ${theme.name}`;
       setTitle(generation, theme.name);
       selection.setTotal(order.length);
-      // Left for the show while it was being saved: that page was drawn from before.
-      if (generation !== state.nav && state.view === "theme" && state.detailId === theme.theme_id && !state.params.arrange) refresh();
     },
   });
 
@@ -300,7 +311,7 @@ export function arrange({ theme, detail, themes, generation, leave }) {
     lay(held);
     const mine = run;
     waiting += 1;
-    sending = sending.then(async () => {
+    sending = keeping(sending.then(async () => {
       if (mine !== run) return;
       let answer = null;
       const moved = await attempt(control, `move ${titleOf(id)}`, async () => {
@@ -320,7 +331,7 @@ export function arrange({ theme, detail, themes, generation, leave }) {
       if (waiting) return;
       adopt(answer);
       said.textContent = `${titleOf(id)}, now ${placed(order.indexOf(id), order.length)}.`;
-    });
+    }));
   }
 
   // -- the tray: what can be done with what is chosen -------------------------------------
@@ -561,8 +572,9 @@ export function arrange({ theme, detail, themes, generation, leave }) {
       }),
   });
 
-  // Left by the browser's Back, which asks nothing of a field: what is in it is saved.
-  window.addEventListener("hashchange", () => fields.flush(), { once: true });
+  // Left by the browser's Back, which asks nothing of a field: what is in it is saved. On
+  // `popstate`, which comes before the `hashchange` the next page is drawn on.
+  window.addEventListener("popstate", () => fields.flush(), { once: true });
 
   adopt(detail);
   return {

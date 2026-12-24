@@ -19,7 +19,7 @@
 
 import { attempt, reportElsewhere } from "../core/acting.js";
 import { api } from "../core/api.js";
-import { arrange, coverOf, hasPicture } from "../core/arranging.js";
+import { allKept, arrange, coverOf, hasPicture } from "../core/arranging.js";
 import { chooser, openAddWorks } from "../core/choosing.js";
 import { confirmAct } from "../core/confirm.js";
 import { counted, listed, number } from "../core/counting.js";
@@ -208,6 +208,7 @@ function newTheme(placements) {
 /* -- one theme ---------------------------------------------------------------------- */
 
 async function oneTheme(themeId, generation) {
+  await allKept();
   const listing = api("/api/themes").then(
     ({ themes }) => themes,
     () => null,

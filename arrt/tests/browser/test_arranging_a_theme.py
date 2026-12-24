@@ -6,6 +6,8 @@ picture has the keyboard, what a drag marks and where it lands, what a finger ma
 what a refusal puts back, the cover, and works joining from the collection.
 """
 
+import re
+
 import pytest
 
 pytest.importorskip(
@@ -117,8 +119,6 @@ def test_dragging_a_picture_drops_it_where_the_mark_is(ui, winter):
 
     expect(said(ui)).to_have_text("Convergence, now first of four.")
     expect(ui.page.locator(f".table-ghost, {TILE}[data-drop]")).to_have_count(0)
-    # Letting go was not also a press that chose it.
-    expect(box(ui, "Convergence")).not_to_be_checked()
     open_arrange(ui, winter.id)
     expect_table(ui, ["Convergence", "Autumn Rhythm", "Blue Poles", "Number 1"])
 
@@ -158,6 +158,8 @@ def test_a_drag_that_comes_to_nothing_sends_nothing(ui, winter, end):
 
     assert ui.requests_matching("/position") == []
     expect_table(ui, TITLES)
+    # Let go over the picture it began on, which is a press only to somebody who has not moved.
+    expect(box(ui, "Blue Poles")).not_to_be_checked()
 
 
 def test_a_finger_lifts_only_a_picture_it_has_chosen(ui, winter):
@@ -343,6 +345,17 @@ def test_nothing_speaks_of_shuffle_or_of_what_a_wall_shows_first(ui, services, w
         expect(ui.page.locator("#view .arrange-line p")).to_have_text("This is the order of the show.")
 
     expect(ui.page.locator("#view")).not_to_contain_text("shuffl", use_inner_text=True, ignore_case=True)
+
+
+def test_the_table_is_laid_whatever_becomes_of_the_other_themes(ui, winter):
+    """They are asked for so works can join them, which is all that is lost without them."""
+    ui.serve(re.compile(r"/api/themes$"), (500, {"error": "They could not be read."}))
+    open_arrange(ui, winter.id)
+
+    expect_table(ui, TITLES)
+    expect(ui.page.locator("#error")).to_be_hidden()
+    box(ui, "Blue Poles").press("Shift+Home")
+    expect(said(ui)).to_have_text("Blue Poles, now first of four.")
 
 
 # -- on a phone, and very long ---------------------------------------------------
