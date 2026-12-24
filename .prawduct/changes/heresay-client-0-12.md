@@ -17,7 +17,10 @@ for byte the same (every call run on both, in clean interpreters, against a mock
   for. Status says why and when it tries again. A Heresay that asks for longer than a day is asked again each day. A passing 503 now ends the
   pass and waits five seconds, where the client tried again after a fifth of one.
 - **A tell whose first attempt Heresay is still answering waits, and is sent again.** Were it refused as the caller's
-  mistake (`idempotency_in_flight`), Arrt would have set it aside for good.
+  mistake (`idempotency_in_flight`), Arrt would have set it aside for good. A budget spent for now (`budget_exhausted`)
+  is waited out too, where it would have stopped the sender until a restart.
+- **The journal says how long a wait is.** `heresay.unreachable` carries `wait_seconds` and `retry_at`, and is said again
+  when Heresay asks for a longer wait.
 - **Arrt keeps its own queue for now.** 0.12.0 brings a durable queue and sender, which are to replace Arrt's once they
   can take in what Arrt already sent and hold where the whole product is refused: `architecture.md` § Communication &
   Boundaries.

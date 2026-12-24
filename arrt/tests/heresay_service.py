@@ -37,15 +37,17 @@ PRODUCT = "pd_arrt"
 #: The contract minors the handshake serves, as production served them on 2026-12-01.
 SERVED_CONTRACTS = ("1.11",)
 
-#: The retryable and refusing codes the contract lists, with their status, as a problem object carries them.
+#: The retryable and refusing codes the contract lists, with their status, as a problem object carries them. Where a row
+#: says that its class is not ours to know, it is served as the harder case: refused, and not called retryable.
 PROBLEMS = {
     "store_unavailable": (503, "dependency", True),
     "rate_limited": (429, "refusal", True),
     "invalid_field": (422, "caller", False),
     "idempotency_key_reused": (409, "caller", False),
-    #: A second attempt under a key whose first is still being answered. Its class and
-    #: whether it is called retryable are not ours to know, so the harder case is served.
+    #: A second attempt under a key whose first is still being answered. Its class is not ours to know.
     "idempotency_in_flight": (409, "caller", False),
+    #: The product has used what it may for now. Its class is not ours to know.
+    "budget_exhausted": (429, "refusal", False),
     "unauthenticated": (401, "refusal", False),
     "reader_not_allowed": (403, "refusal", False),
     "not_found": (404, "caller", False),

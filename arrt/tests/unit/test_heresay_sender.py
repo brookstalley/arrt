@@ -193,7 +193,9 @@ def test_a_fetch_naming_a_search_that_was_never_queued_goes_unlinked(outbox, her
 # -- retryable, unreachable, refused -------------------------------------------------
 
 
-@pytest.mark.parametrize("failure", ["unreachable", "store_unavailable", "rate_limited", "internal", "idempotency_in_flight"])
+@pytest.mark.parametrize(
+    "failure", ["unreachable", "store_unavailable", "rate_limited", "internal", "idempotency_in_flight", "budget_exhausted"]
+)
 def test_an_item_heresay_cannot_take_now_stays_waiting_and_goes_on_a_later_pass(outbox, heresay, failure):
     """The first failure ends the pass: the client tries nothing again itself, so the three left are never met."""
     queue_search_then_fetch(outbox)
@@ -305,6 +307,47 @@ def test_the_sender_sleeps_as_long_as_heresay_asked_once_and_then_as_long_as_it_
         asyncio.run(sender(outbox, heresay, sleep=sleep).run())
 
     assert waits == [3600.0, 10.0, 20.0]
+
+
+def test_the_journal_says_how_long_the_wait_is_and_says_so_again_when_heresay_asks_for_more(outbox, heresay, caplog):
+    """Status is held in memory, so after a restart the journal is what tells a day's wait from an outage."""
+    queue_search_then_fetch(outbox)
+    target = sender(outbox, heresay)
+    waits = []
+    for failure, asked in [
+        ("unreachable", None),
+        ("unreachable", None),
+        ("rate_limited", "86400"),
+        ("rate_limited", "86400"),
+        ("rate_limited", "2"),
+    ]:
+        heresay.failing["/tell/search"] = [failure]
+        heresay.retry_after = asked
+        caplog.clear()
+        assert drain(target) is Drained.WAITING
+        said = [record for record in caplog.records if getattr(record, "event", None) == "heresay.unreachable"]
+        waits.append([(record.wait_seconds, record.retry_at) for record in said])
+
+    first, a_day = ((wait, (INSTANT + timedelta(seconds=wait)).isoformat()) for wait in (5.0, 86_400.0))
+    assert waits == [[first], [], [a_day], [], []]
+
+
+def test_a_wait_heresay_asked_for_is_kept_when_the_queue_is_locked_as_it_is_recorded(outbox, heresay, monkeypatch):
+    queue_search_then_fetch(outbox)
+    heresay.failing["/tell/search"] = ["rate_limited"]
+    heresay.retry_after = "3600"
+
+    def locked(*args, **kwargs):
+        raise Busy("database is locked")
+
+    monkeypatch.setattr(outbox, "failed", locked)
+    target = sender(outbox, heresay)
+
+    assert drain(target) is Drained.WAITING
+
+    status = target.status()
+    assert "rate_limited" in status.problem
+    assert status.retry_at == INSTANT + timedelta(seconds=3600)
 
 
 def test_the_deployments_own_client_leaves_every_wait_to_the_sender(tmp_path, monkeypatch, heresay):
@@ -530,11 +573,11 @@ def test_a_payload_the_client_would_send_changed_stops_the_sender_and_sends_noth
 
 def test_the_key_never_reaches_a_log_line(outbox, heresay, caplog):
     queue_search_then_fetch(outbox)
-    heresay.failing["/tell/search"] = ["store_unavailable"] * 4
+    heresay.failing["/tell/search"] = ["store_unavailable"]
     caplog.set_level(logging.DEBUG)
 
-    drain(sender(outbox, heresay))
-    drain(sender(outbox, heresay))
+    assert drain(sender(outbox, heresay)) is Drained.WAITING
+    assert drain(sender(outbox, heresay)) is Drained.EMPTY, "what a send that succeeds logs is read too"
     heresay.failing["/contract"] = ["unauthenticated"]
     drain(sender(outbox, heresay))
 

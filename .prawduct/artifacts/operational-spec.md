@@ -524,7 +524,8 @@ will be sent. Then they set the four variables in the private deployment config.
 under the idempotency key it was given when queued, so an item sent again after a
 lost answer or a restart is answered as a replay and stored once. An item Heresay
 refuses with a code of its `caller` class (a field it will not take, a key reused with
-another body) is kept, with its code, for the record, and never sent again;
+another body) is kept, with its code, for the record, and never sent again (one whose
+first attempt Heresay is still answering is no such refusal, and waits);
 `python -m arrt heresay` lists them by code. A tell naming a reader Heresay no longer
 holds (as after a reset) registers the readers again and is sent once more. A refusal
 of the sender itself (the key, its role, the contract, an environment that does not
@@ -532,7 +533,7 @@ match), or any other code that is not retryable and not the caller's, since it w
 meet every item alike, stops the sender and leaves every item waiting, and Status's top
 bar counts it as a trouble. **A stopped sender sends again only after a restart**, once
 its cause is mended: the key is read and the task started once, at start. No answer, one
-asking to wait, or a queue file another process holds locked for now leaves the item
+asking to wait, a budget spent for now, or a queue file another process holds locked for now leaves the item
 waiting, and the sender waits longer each time, up to 15 minutes, or for as long as
 Heresay's `Retry-After` asks where that is longer. The client takes one as a day at most,
 so a Heresay asking for a week is asked again each day; a restart asks at once. Status's Heresay panel

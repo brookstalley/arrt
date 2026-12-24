@@ -1073,6 +1073,8 @@ sent for a replay (owner, 2026-11-26), and TellQueue takes a tell only as waitin
 when it tries again, where the key or the role is refused. It counts audience_not_allowed
 and reader_not_allowed as each tell's own, so a product refused as a whole would have its
 queue emptied into the refused, one tell after another, with the sender still sending.
+The two are the ones seen: every code Arrt stops on (`SENDER_REFUSED`) is to be compared
+with what theirs does before the change.
 Arrt's to do in the same change: show a held sender, and refused tells, as the trouble in
 the top bar (owner, 2026-11-29); keep the backfill's record of each page, and whether an
 address was already told, in a small table of its own; and move what waits and what was
