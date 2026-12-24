@@ -394,7 +394,6 @@ section.wall:has(> .wall-now[data-light="low"]) > :is(.wall-head, .wall-next) {
 
 .wall-head .wall-title {
   margin: 0;
-  font-size: var(--text-2xl);
   /* Going to a wall by name shows the wall, which stands over its name
      (`--stands`, measured by the screen). */
   scroll-margin-top: calc(var(--stands, var(--room-tall)) + var(--space-1));
