@@ -16,6 +16,7 @@ import json
 import logging
 import threading
 from dataclasses import replace
+from itertools import count
 
 import httpx
 import pytest
@@ -25,9 +26,13 @@ from mcp.client.streamable_http import streamable_http_client
 
 from arrt.library.forms import WorkForm
 from arrt.library.registry import CommonsFile, ItemId, RegistryCreator, RegistryText, RegistryUnavailable, RegistryWork
+from arrt.library.registry.wikidata import INTERACTIVE_TIMEOUT_SECONDS
+from arrt.library.services import get as get_module
+from arrt.library.services.discovery import ChosenWork
 from arrt.persistence.discovery_records import InitiatedBy, NotKept, ResolutionStatus, RunKind, RunStatus, Verdict
 from arrt.persistence.records import EventKind
 from arrt.services.container import Services
+from arrt.services.errors import ServiceError
 
 DALI = RegistryCreator(qid=ItemId("Q5577"), name=RegistryText("Salvador Dalí"))
 ELEPHANTS = ItemId("Q1003")
@@ -150,6 +155,11 @@ def http(server_url):
 
 def press(http, *qids: str, keep: bool = True, theme_id: str | None = None) -> dict:
     return http.post("/api/gets", json={"qids": list(qids), "keep": keep, "theme_id": theme_id}).raise_for_status().json()
+
+
+def left_out(answer: dict) -> list[tuple[str, str]]:
+    """What a Get did not start a search for, and why."""
+    return [(one["qid"], one["reason"]) for one in answer["skipped"]]
 
 
 def works_of(http, run: dict) -> dict[str, dict]:
@@ -413,7 +423,7 @@ class TestAWorkWaitingFromBeforeScansWereCompared:
         return run
 
     def test_keep_takes_the_scan_of_the_picture_pressed(self, http, services, waiting):
-        assert press(http, ELEPHANTS)["skipped"] == [{"qid": ELEPHANTS, "reason": "kept"}]
+        assert left_out(press(http, ELEPHANTS)) == [(ELEPHANTS, "kept")]
 
         work = works_of(http, waiting)[ELEPHANTS]
         (taken,) = [source.url for source in services.catalogue.list_sources(work["artwork_id"]) if source.is_primary]
@@ -424,7 +434,7 @@ class TestAWorkWaitingFromBeforeScansWereCompared:
         (whole,) = [image for image in services.discovery.list_candidate_images(work_id) if image.url.endswith("whole")]
         services.discovery.reject_image(whole.id)
 
-        assert press(http, ELEPHANTS)["skipped"] == [{"qid": ELEPHANTS, "reason": "in_review"}]
+        assert left_out(press(http, ELEPHANTS)) == [(ELEPHANTS, "in_review")]
         assert works_of(http, waiting)[ELEPHANTS]["not_kept_because"] == "another_picture"
 
     @pytest.mark.parametrize(("turned_down", "became"), [(False, None), (True, NotKept.ANOTHER_PICTURE)])
@@ -441,6 +451,97 @@ class TestAWorkWaitingFromBeforeScansWereCompared:
         assert [(line.work_title, line.not_kept_because) for line in settled] == [("The Elephants", became)]
 
 
+class Clock:
+    """What a press tells the time by, moved on by whoever keeps it waiting."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class TestWhenAComparisonIsNotAnswered:
+    """Several works whose scans nothing has compared, on a server just started: each asks Wikidata, then Commons.
+
+    What is down is not waited for once for each of them, and what fails for one of them holds back no other.
+    """
+
+    @pytest.fixture
+    def three(self, http, services, museum, commons) -> list[str]:
+        titles = {ELEPHANTS: "The Elephants", SWANS: "Swans Reflecting Elephants", SLEEP: "Sleep"}
+        museum.holdings = {title: (an_image(title),) for title in titles.values()}
+        for qid in titles:
+            commons.copies[the_file(qid)] = RegistryUnavailable("Commons gave no picture")
+        press(http, *titles, keep=False)
+        commons.asked.clear()
+        return list(titles)
+
+    @pytest.fixture
+    def clock(self, monkeypatch) -> Clock:
+        clock = Clock()
+        monkeypatch.setattr(get_module, "monotonic", clock)
+        return clock
+
+    @pytest.fixture
+    def silent(self, registry, clock, monkeypatch) -> list[str]:
+        """Wikidata down from here on, waited for as long as a page waits, and what it was asked for."""
+        asked = []
+
+        def _work(qid):
+            asked.append(qid)
+            clock.now += INTERACTIVE_TIMEOUT_SECONDS
+            raise RegistryUnavailable("Wikidata is down")
+
+        monkeypatch.setattr(registry, "work", _work)
+        return asked
+
+    @staticmethod
+    def pressed(server: Services, *qids: str) -> list[str]:
+        outcome = server.get.start(qids, initiated_by=InitiatedBy.WEB_UI, keep=True)
+        return [str(left.reason) for left in outcome.skipped]
+
+    def test_a_press_is_refused_at_wikidatas_first_silence(self, bind, three, silent):
+        with pytest.raises(ServiceError, match="Wikidata could not be asked"):
+            self.pressed(bind(), *three)
+
+        assert len(silent) == 1
+
+    def test_nor_is_wikidata_waited_for_again_over_works_on_their_way(self, bind, services, three, silent):
+        services.runner._spawn = lambda _search: None
+        works = [work.id for qid in three for work in services.discovery._store.list_works_of_item(qid)]
+        services.discovery.start_resolve_run(candidate_work_ids=works, initiated_by=InitiatedBy.WEB_UI)
+
+        assert self.pressed(bind(), *three) == ["in_review"] * 3
+        assert len(silent) == 1
+
+    def test_commons_is_waited_for_no_longer_and_a_later_press_takes_them_all(self, bind, commons, clock, three, monkeypatch):
+        asked = commons.small_copy
+
+        def _slow(image):
+            clock.now += get_module.COMPARING_SECONDS / 2
+            return asked(image)
+
+        monkeypatch.setattr(commons, "small_copy", _slow)
+        assert self.pressed(bind(), *three) == ["in_review"] * 3
+        assert len(commons.asked) == 2
+
+        commons.copies.clear()
+        monkeypatch.setattr(commons, "small_copy", asked)
+        assert self.pressed(bind(), *three) == ["kept"] * 3
+
+    @pytest.mark.parametrize("remembered", [False, True], ids=["asked now", "refused a moment ago"])
+    def test_one_picture_commons_will_not_give_holds_back_only_its_own_work(self, bind, commons, clock, three, remembered):
+        first, *others = three
+        for qid in others:
+            del commons.copies[the_file(qid)]
+        server = bind()
+        if remembered:
+            assert self.pressed(server, first) == ["in_review"]
+
+        assert self.pressed(server, *three) == ["in_review", "kept", "kept"]
+
+
 class TestAScanAPersonChose:
     """Choosing a scan and keeping its work are both the person's acts, so nothing swaps the one or holds back the other."""
 
@@ -455,13 +556,16 @@ class TestAScanAPersonChose:
     def waiting(self, http, museum):
         """*The Elephants* in New arrivals on these scans, the first of them on offer."""
 
-        def _waiting(*names: str) -> str:
-            held = [self.scan(name) for name in names]
-            museum.holdings["The Elephants"] = tuple(held)
-            museum.previews |= {str(image.preview_url): self.SCANS[name][0] for name, image in zip(names, held, strict=True)}
-            return works_of(http, press(http, ELEPHANTS, keep=False)["run"])[ELEPHANTS]["work_id"]
+        def _waiting(*names: str, keep: bool = False) -> str:
+            self.now_holds(museum, *names)
+            return works_of(http, press(http, ELEPHANTS, keep=keep)["run"])[ELEPHANTS]["work_id"]
 
         return _waiting
+
+    def now_holds(self, museum, *names: str) -> None:
+        held = [self.scan(name) for name in names]
+        museum.holdings["The Elephants"] = tuple(held)
+        museum.previews |= {str(image.preview_url): self.SCANS[name][0] for name, image in zip(names, held, strict=True)}
 
     def scan(self, name: str):
         _, width, height = self.SCANS[name]
@@ -476,9 +580,9 @@ class TestAScanAPersonChose:
         (name,) = [name for name, scan in self.scans(http, work_id).items() if scan["is_selected"]]
         return name
 
-    def choose(self, http, work_id: str, name: str, **body: object) -> None:
+    def choose(self, http, work_id: str, name: str) -> None:
         image_id = self.scans(http, work_id)[name]["image_id"]
-        http.post(f"/api/candidate-images/{image_id}/select", json=body).raise_for_status()
+        http.post(f"/api/candidate-images/{image_id}/select", json={}).raise_for_status()
 
     def taken(self, services, work_id: str) -> str | None:
         artwork_id = services.discovery.get_candidate_work(work_id).artwork_id
@@ -493,7 +597,7 @@ class TestAScanAPersonChose:
         assert self.on_offer(http, work_id) == "whole"
         self.choose(http, work_id, chosen)
 
-        assert press(http, ELEPHANTS)["skipped"] == [{"qid": ELEPHANTS, "reason": "kept"}]
+        assert left_out(press(http, ELEPHANTS)) == [(ELEPHANTS, "kept")]
 
         assert self.taken(services, work_id) == chosen
 
@@ -504,14 +608,17 @@ class TestAScanAPersonChose:
         async with streamable_http_client(f"{server_url}/mcp") as (read, write, _), ClientSession(read, write) as session:
             await session.initialize()
             await session.call_tool("art_review", {"action": "set_canonical", "image_id": image_id})
-            await session.call_tool("art_discovery", {"action": "get", "qids": [ELEPHANTS], "keep": True})
+            answer = await session.call_tool("art_discovery", {"action": "get", "qids": [ELEPHANTS], "keep": True})
 
         assert self.taken(services, work_id) == "detail"
+        work = services.discovery.get_candidate_work(work_id)
+        about = {"run_id": work.discovery_run_id, "work_id": work_id, "artwork_id": work.artwork_id}
+        assert answer.structuredContent["skipped"] == [{"qid": ELEPHANTS, "reason": "kept", **about}]
 
     def test_a_second_search_leaves_their_choice_on_offer(self, http, services, museum, waiting):
         work_id = waiting("detail", "unseen")
         self.choose(http, work_id, "unseen")
-        museum.holdings["The Elephants"] = (self.scan("whole"),)
+        self.now_holds(museum, "whole")
 
         services.runner.resolve_images(candidate_work_ids=[work_id], initiated_by=InitiatedBy.WEB_UI)
 
@@ -521,7 +628,7 @@ class TestAScanAPersonChose:
     def test_a_search_under_way_when_they_keep_it_ends_on_the_scan_they_chose(self, http, services, museum, waiting):
         work_id = waiting("detail", "unseen")
         self.choose(http, work_id, "unseen")
-        museum.holdings["The Elephants"] = (self.scan("whole"),)
+        self.now_holds(museum, "whole")
         searches = []
         services.runner._spawn = searches.append
         services.runner.resolve_images(candidate_work_ids=[work_id], initiated_by=InitiatedBy.WEB_UI)
@@ -539,12 +646,12 @@ class TestAScanAPersonChose:
         work_id = waiting("detail", "unseen")
         self.choose(http, work_id, "unseen")
         http.post(f"/api/candidates/{work_id}/want", json={}).raise_for_status()
-        museum.holdings["The Elephants"] = (self.scan("detail"),)
+        self.now_holds(museum, "detail")
 
         services.runner.resolve_images(candidate_work_ids=[work_id], initiated_by=InitiatedBy.WEB_UI)
 
         assert self.on_offer(http, work_id) == "unseen", "not compared goes before one that seems a detail"
-        assert press(http, ELEPHANTS)["skipped"] == [{"qid": ELEPHANTS, "reason": "in_review"}]
+        assert left_out(press(http, ELEPHANTS)) == [(ELEPHANTS, "in_review")]
         assert services.discovery.get_candidate_work(work_id).not_kept_because is NotKept.NOT_COMPARED
 
     def test_what_is_offered_after_theirs_is_turned_down_is_not_theirs(self, http, services, waiting):
@@ -558,26 +665,488 @@ class TestAScanAPersonChose:
         (offered,) = [image for image in services.discovery.list_candidate_images(work_id) if image.is_selected]
         assert (offered.url, offered.selected_by_person) == ("https://museum.test/detail", False)
 
-    @pytest.mark.parametrize(("chosen_first", "kept"), [(False, None), (True, "detail")])
-    def test_a_scan_put_back_is_theirs_only_if_it_was_before(self, http, services, waiting, chosen_first, kept):
-        """Taking back a Keep of another scan in New arrivals selects the one that was there: that is not choosing it."""
-        work_id = waiting("detail", "unseen")
-        if chosen_first:
-            self.choose(http, work_id, "detail")
-        self.choose(http, work_id, "unseen")
-        self.choose(http, work_id, "detail", put_back=True)
-        assert self.on_offer(http, work_id) == "detail"
+    def verdict(self, http, work_id: str, verdict: str, image_id: str | None):
+        return http.post(f"/api/candidates/{work_id}/verdict", json={"verdict": verdict, "image_id": image_id})
+
+    @pytest.mark.parametrize("named", ["whole", "detail", "small"])
+    def test_a_verdict_accepts_the_work_on_the_scan_it_names(self, http, services, waiting, named):
+        """New arrivals sends a Keep of the scan on the screen, whichever is on offer by then."""
+        work_id = waiting("whole", "detail", "small")
+
+        self.verdict(http, work_id, "accepted", self.scans(http, work_id)[named]["image_id"]).raise_for_status()
+
+        assert self.taken(services, work_id) == named
+
+    def test_a_verdict_that_names_no_scan_takes_the_one_on_offer(self, http, services, waiting):
+        work_id = waiting("detail", "whole")
+        self.choose(http, work_id, "detail")
+
+        self.verdict(http, work_id, "accepted", None).raise_for_status()
+
+        assert self.taken(services, work_id) == "detail"
+
+    def test_a_scan_that_cannot_be_taken_leaves_the_work_as_it_was(self, http, services, waiting):
+        work_id = waiting("whole", "detail")
+        swans = works_of(http, press(http, SWANS, keep=False)["run"])[SWANS]["work_id"]
+        (theirs,) = [image.id for image in services.discovery.list_candidate_images(swans)]
+        before = self.scans(http, work_id)
+        turned_down = before["detail"]["image_id"]
+        http.post(f"/api/candidate-images/{turned_down}/reject").raise_for_status()
+
+        for verdict, image_id in (("accepted", theirs), ("accepted", turned_down), ("rejected", before["whole"]["image_id"])):
+            assert self.verdict(http, work_id, verdict, image_id).status_code == 400
+
+        work = services.discovery.get_candidate_work(work_id)
+        assert (str(work.verdict), self.on_offer(http, work_id)) == ("pending", "whole")
+        assert not any(image.selected_by_person for image in services.discovery.list_candidate_images(work_id))
+        assert self.on_offer_of(services, swans) == theirs
+
+    @pytest.mark.parametrize("waits_on", ["detail", "small"])
+    def test_no_search_decides_on_a_work_that_waits_for_them_with_a_scan_to_judge(
+        self, http, services, museum, waiting, waits_on
+    ):
+        """New arrivals holds a decision for its Undo, and a search can end in that time: which scan is kept is theirs."""
+        work_id = waiting(waits_on, keep=True)
+        theirs = self.scans(http, work_id)[waits_on]["image_id"]
+        self.now_holds(museum, "whole")
+
+        services.runner.resolve_images(candidate_work_ids=[work_id], initiated_by=InitiatedBy.WEB_UI)
+
+        work = services.discovery.get_candidate_work(work_id)
+        assert (str(work.verdict), work.not_kept_because) == ("pending", NotKept.LOOKED_AGAIN)
+        assert self.on_offer(http, work_id) == "whole", "what it found is offered, and is one it would have kept"
+        self.verdict(http, work_id, "accepted", theirs).raise_for_status()
+        assert self.taken(services, work_id) == waits_on
+
+    @pytest.fixture
+    def looked_for_again(self, services):
+        """A search that is under way over a work, and what ends it: the search itself, unless told another way."""
+
+        def _looked_for(work_id: str):
+            searches = []
+            services.runner._spawn = searches.append
+            run = services.runner.resolve_images(candidate_work_ids=[work_id], initiated_by=InitiatedBy.WEB_UI)
+
+            def ends(how: str = "settled") -> None:
+                if how == "a restart":
+                    services.discovery.reconcile()
+                else:
+                    if how == "cancelled":
+                        services.runner.cancel(run.id)
+                    for search in searches:
+                        search()
+                assert services.discovery.get_run(run.id).status.is_terminal
+
+            return ends
+
+        return _looked_for
+
+    @pytest.mark.parametrize("waits_on", ["detail", "small"])
+    def test_a_keep_pressed_while_it_is_looked_for_again_says_it_waits_and_the_next_one_takes_what_was_found(
+        self, http, services, museum, waiting, looked_for_again, waits_on
+    ):
+        """No search decides on a work that waits with a scan, so none is said to be about to."""
+        work_id = waiting(waits_on, keep=True)
+        self.now_holds(museum, "whole")
+        ends = looked_for_again(work_id)
+
+        assert left_out(press(http, ELEPHANTS)) == [(ELEPHANTS, "in_review")]
+        ends()
+
+        assert services.discovery.get_candidate_work(work_id).not_kept_because is NotKept.LOOKED_AGAIN
+        assert left_out(press(http, ELEPHANTS)) == [(ELEPHANTS, "kept")]
+        assert self.taken(services, work_id) == "whole"
+
+    def test_a_keep_pressed_while_one_nothing_was_found_for_is_looked_for_again_is_kept_when_it_is_found(
+        self, http, services, museum, waiting, looked_for_again
+    ):
+        work_id = waiting(keep=True)
+        self.now_holds(museum, "whole")
+        ends = looked_for_again(work_id)
+
+        assert left_out(press(http, ELEPHANTS)) == [(ELEPHANTS, "being_got")]
+        ends()
+
+        assert self.taken(services, work_id) == "whole"
+
+    @pytest.mark.parametrize("how", ["settled", "cancelled", "a restart", "nobody could be asked"])
+    @pytest.mark.parametrize(
+        ("waits_on", "because"), [(["small"], NotKept.BELOW_MINIMUM), ([], NotKept.NOT_FOUND)], ids=["a small one", "nothing"]
+    )
+    def test_however_the_search_they_pressed_it_in_ends_the_work_still_waits_and_says_why(
+        self, http, services, museum, waiting, looked_for_again, how, waits_on, because
+    ):
+        """From a work only got, so that this press is the first anybody asked to keep it by."""
+        work_id = waiting(*waits_on)
+        ends = looked_for_again(work_id)
+        press(http, ELEPHANTS)
+        museum.unreachable = how == "nobody could be asked"
+        ends(how)
+
+        (still,) = services.discovery.works_awaiting_review()
+        assert (still.id, still.not_kept_because) == (work_id, because)
+
+    def test_one_waiting_with_a_scan_is_listed_from_the_press_though_it_is_looked_for_again(
+        self, http, services, waiting, looked_for_again
+    ):
+        """They are told it waits in New arrivals, so it is there when they go to look."""
+        work_id = waiting("small")
+        looked_for_again(work_id)
+
+        assert left_out(press(http, ELEPHANTS)) == [(ELEPHANTS, "in_review")]
+
+        (waits,) = services.discovery.works_awaiting_review()
+        assert (waits.id, waits.not_kept_because) == (work_id, NotKept.BELOW_MINIMUM)
+
+    def test_a_search_that_never_came_to_it_leaves_what_is_known_of_it(self, http, services, museum, looked_for_again):
+        """A museum has the picture and gives no size: that nobody has it would be untrue."""
+        unsized = replace(an_image("The Elephants"), estimated_width=None, estimated_height=None)
+        museum.holdings["The Elephants"] = (unsized,)
+        work_id = works_of(http, press(http, ELEPHANTS, keep=False)["run"])[ELEPHANTS]["work_id"]
+        ends = looked_for_again(work_id)
+        press(http, ELEPHANTS)
+        ends("cancelled")
+
+        (waits,) = services.discovery.works_awaiting_review()
+        assert (waits.id, waits.not_kept_because) == (work_id, NotKept.SIZE_UNKNOWN)
+
+    def test_one_no_museum_has_answered_for_is_still_owed_its_search_after_a_restart(
+        self, http, services, museum, looked_for_again
+    ):
+        museum.unreachable = True
+        run = press(http, ELEPHANTS, keep=False)["run"]
+        work_id = works_of(http, run)[ELEPHANTS]["work_id"]
+        ends = looked_for_again(work_id)
+        press(http, ELEPHANTS)
+        ends("a restart")
+
+        assert services.discovery.get_candidate_work(work_id).not_kept_because is None, "nobody has looked"
+        assert services.discovery.kept_works_unsettled() == {run["run_id"]: [work_id]}
+
+    @pytest.mark.parametrize("pressed", [False, True], ids=["nobody pressed Keep", "Keep pressed meanwhile"])
+    def test_one_they_want_a_better_scan_of_stays_wanted_when_the_search_for_it_is_cancelled(
+        self, http, services, waiting, looked_for_again, pressed
+    ):
+        """No other scan was found, so the one they passed over is not put to them again."""
+        work_id = waiting("detail")
+        services.discovery.want(work_id)
+        ends = looked_for_again(work_id)
+        if pressed:
+            press(http, ELEPHANTS)
+        ends("cancelled")
+
+        work = services.discovery.get_candidate_work(work_id)
+        assert (work.verdict, work.keep) == (Verdict.WANTED, pressed)
+
+    @pytest.mark.parametrize("how", ["the process died", "the search failed"])
+    @pytest.mark.parametrize("wanted", [False, True], ids=["one that waits", "one they want"])
+    def test_a_search_cut_short_between_two_scans_leaves_the_work_as_it_was(
+        self, http, services, museum, waiting, looked_for_again, monkeypatch, how, wanted
+    ):
+        """A scan on record beside *nothing was found* would be a work that no list shows and no search is owed."""
+
+        class Died(BaseException):
+            """What no handler of the search's catches, as nothing catches a process killed."""
+
+        work_id = waiting()
+        if wanted:
+            services.discovery.want(work_id)
+        self.now_holds(museum, "whole", "small")
+        ends = looked_for_again(work_id)
+        press(http, ELEPHANTS)
+        before = services.discovery.get_candidate_work(work_id)
+        record, recorded = services.discovery.record_image, []
+
+        def cut_short(**found):
+            if recorded:
+                raise Died if how == "the process died" else RuntimeError("as if a scan could not be written")
+            recorded.append(record(**found))
+            return recorded[0]
+
+        with monkeypatch.context() as cut:
+            cut.setattr(services.discovery, "record_image", cut_short)
+            if how == "the process died":
+                with pytest.raises(Died):
+                    ends()
+                ends("a restart")
+            else:
+                ends()
+
+        assert recorded, "it was cut short after the first of them"
+        assert services.discovery.get_candidate_work(work_id) == before
+        assert (before.verdict, before.not_kept_because) == (Verdict.WANTED if wanted else Verdict.PENDING, NotKept.NOT_FOUND)
+        assert not services.discovery.list_candidate_images(work_id)
+
+        looked_for_again(work_id)()
+        assert self.taken(services, work_id) == "whole"
+
+    def test_a_keep_that_could_not_be_written_does_not_stop_its_search_from_ending(
+        self, http, services, museum, waiting, looked_for_again, monkeypatch
+    ):
+        """It ends, and the work is as it was: nothing half accepted, and nothing said to be found."""
+        work_id = waiting()
+        self.now_holds(museum, "whole")
+        ends = looked_for_again(work_id)
+        press(http, ELEPHANTS)
+
+        def refused(*_args, **_named):
+            raise RuntimeError("as if the catalogue could not take the work")
+
+        monkeypatch.setattr(services.discovery, "_accept", refused)
+        ends()
+
+        (waits,) = services.discovery.works_awaiting_review()
+        assert (waits.id, waits.not_kept_because) == (work_id, NotKept.NOT_FOUND)
+        assert not services.discovery.list_candidate_images(work_id)
+
+    def test_a_keep_pressed_once_its_own_get_has_found_nothing_says_so_though_the_get_goes_on(self, http, services):
+        """The Get is still looking for another work; for this one it has answered, and nothing else will."""
+        services.runner._spawn = lambda _search: None
+        run = press(http, ELEPHANTS, SWANS, keep=False)["run"]
+        work_id = works_of(http, run)[ELEPHANTS]["work_id"]
+        services.discovery.record_resolution(work_id)
 
         press(http, ELEPHANTS)
 
-        assert self.taken(services, work_id) == kept
+        (waits,) = services.discovery.works_awaiting_review()
+        assert (waits.id, waits.not_kept_because) == (work_id, NotKept.NOT_FOUND)
+
+    def test_what_is_on_record_is_the_last_finished_searchs_and_the_answer_names_the_one_under_way(
+        self, http, services, waiting, looked_for_again
+    ):
+        """So a page can tell the search before's answer from the answer to this press, and asks nothing more to do it."""
+        work_id = waiting()
+        looked_for_again(work_id)
+
+        (left_out,) = press(http, ELEPHANTS)["skipped"]
+
+        assert services.discovery.get_candidate_work(work_id).not_kept_because is NotKept.NOT_FOUND
+        (under_way,) = [run for run in services.discovery.list_runs() if not run.status.is_terminal]
+        assert (under_way.kind, left_out["asked"]) == (
+            RunKind.RESOLVE,
+            {"run_id": under_way.id, "work_id": work_id, "artwork_id": None},
+        )
+        assert http.get(f"/api/registry/works/{ELEPHANTS}").json()["asked"] == left_out["asked"]
+
+    def test_a_search_for_it_alone_is_named_before_the_get_that_goes_on_for_its_others(self, http, services):
+        """The Get has answered for this one, so following that would say it ended while it is being looked for."""
+        services.runner._spawn = lambda _search: None
+        run = press(http, ELEPHANTS, SWANS, keep=False)["run"]
+        work_id = works_of(http, run)[ELEPHANTS]["work_id"]
+        services.discovery.record_resolution(work_id)
+        again = services.runner.resolve_images(candidate_work_ids=[work_id], initiated_by=InitiatedBy.WEB_UI)
+
+        asked = {one["qid"]: one["asked"]["run_id"] for one in press(http, ELEPHANTS, SWANS)["skipped"]}
+
+        assert asked == {ELEPHANTS: again.id, SWANS: run["run_id"]}
+
+    @pytest.mark.parametrize(("waits_on", "reason"), [("whole", "kept"), ("detail", "in_review")])
+    def test_one_that_waits_is_followed_by_the_get_that_found_it(self, http, services, waiting, waits_on, reason):
+        work_id = waiting(waits_on)
+        (run,) = services.discovery.list_runs()
+
+        (left_out,) = press(http, ELEPHANTS)["skipped"]
+
+        became = services.discovery.get_candidate_work(work_id).artwork_id
+        assert (became is not None) == (reason == "kept")
+        asked = {"run_id": run.id, "work_id": work_id, "artwork_id": became}
+        assert left_out == {"qid": ELEPHANTS, "reason": reason, "asked": asked}
+
+    @pytest.fixture
+    def proposed_twice(self, services, waiting, monkeypatch):
+        """*The Elephants* proposed by a Get that found nothing, and by a newer one still under way that chose *Swans* too.
+
+        The newer proposal has the lower id, so nothing that reads the ids can pass for reading which came last.
+        """
+
+        def _proposed() -> tuple[str, str]:
+            first = waiting()
+            services.runner._spawn = lambda _search: None
+            lower = (f"00000000-0000-4000-8000-{n:012}" for n in count())
+            monkeypatch.setattr(services.discovery, "_mint_id", lambda: next(lower))
+            chosen = ((ELEPHANTS, "The Elephants"), (SWANS, "Swans"))
+            both = [ChosenWork(qid=qid, title=title, artist="Salvador Dalí") for qid, title in chosen]
+            newest = services.discovery.start_get_run(works=both, initiated_by=InitiatedBy.WEB_UI)
+            (second,) = [w.id for w in services.discovery.list_candidate_works(newest.id) if w.wikidata_qid == ELEPHANTS]
+            assert second < first
+            return first, second
+
+        return _proposed
+
+    def meant(self, http, services) -> str:
+        """The proposal a Keep of *The Elephants* is taken of: the one its page follows, marked, and no other."""
+        page = http.get(f"/api/registry/works/{ELEPHANTS}").json()["asked"]
+        (left_out,) = press(http, ELEPHANTS)["skipped"]
+        assert (left_out["reason"], left_out["asked"]) == ("being_got", page)
+        proposals = [work for run in services.discovery.list_runs() for work in services.discovery.list_candidate_works(run.id)]
+        assert [work.id for work in proposals if work.keep] == [page["work_id"]]
+        return page["work_id"]
+
+    def test_of_two_works_looked_for_the_one_proposed_last_is_meant(self, http, services, proposed_twice, looked_for_again):
+        first, second = proposed_twice()
+        looked_for_again(first)
+
+        assert self.meant(http, services) == second
+
+    @pytest.mark.parametrize("last", ["the older proposal's", "the newer proposal's"])
+    def test_whichever_search_began_last(self, http, services, proposed_twice, looked_for_again, last):
+        first, second = proposed_twice()
+        services.discovery.record_resolution(second)
+        for work_id in (second, first) if last == "the older proposal's" else (first, second):
+            looked_for_again(work_id)
+
+        assert self.meant(http, services) == second
+
+    @pytest.mark.parametrize("answered", ["not found", "turned down"])
+    def test_one_its_get_has_answered_for_is_not_the_one_meant(
+        self, http, services, museum, proposed_twice, looked_for_again, answered
+    ):
+        """The newer Get goes on for *Swans*, and nothing more comes of its *Elephants*: the older one is being looked for."""
+        first, second = proposed_twice()
+        if answered == "not found":
+            services.discovery.record_resolution(second)
+        else:
+            services.discovery.set_verdict(second, Verdict.REJECTED)
+        self.now_holds(museum, "whole")
+        ends = looked_for_again(first)
+
+        assert self.meant(http, services) == first
+        ends()
+
+        assert self.taken(services, first) == "whole"
+
+    @pytest.mark.parametrize("its_get", ["goes on", "has ended"])
+    def test_a_sure_scan_that_waits_is_taken_before_a_search_is_waited_for(
+        self, http, services, museum, waiting, proposed_twice, looked_for_again, its_get
+    ):
+        """The newer proposal was found, and the older one is looked for again: the press is on the picture both are of."""
+        if its_get == "goes on":
+            first, second = proposed_twice()
+            self.now_holds(museum, "whole")
+            looked_for_again(second)()
+        else:
+            first, second = waiting(), waiting("whole")
+        looked_for_again(first)
+
+        (left_out,) = press(http, ELEPHANTS)["skipped"]
+
+        assert (left_out["reason"], left_out["asked"]["work_id"]) == ("kept", second)
+        assert self.taken(services, second) == "whole"
+        assert not services.discovery.get_candidate_work(first).keep
+
+    @pytest.mark.parametrize("sure", ["the older", "the newer"])
+    def test_of_two_that_wait_the_one_with_a_sure_scan_is_taken(self, http, services, museum, waiting, looked_for_again, sure):
+        older, newer = ("whole", "detail") if sure == "the older" else ("detail", "whole")
+        first, second = waiting(), waiting(newer)
+        self.now_holds(museum, older)
+        looked_for_again(first)()
+
+        assert left_out(press(http, ELEPHANTS)) == [(ELEPHANTS, "kept")]
+
+        assert self.taken(services, first if sure == "the older" else second) == "whole"
+
+    def test_a_scan_in_doubt_that_waits_leaves_the_search_to_answer(self, http, services, museum, waiting, looked_for_again):
+        first, second = waiting(), waiting("detail")
+        self.now_holds(museum, "whole")
+        ends = looked_for_again(first)
+
+        (left_out,) = press(http, ELEPHANTS)["skipped"]
+        ends()
+
+        assert (left_out["reason"], left_out["asked"]["work_id"]) == ("being_got", first)
+        assert (self.taken(services, first), self.taken(services, second)) == ("whole", None)
+
+    def test_of_two_looked_for_again_the_one_a_search_may_keep_is_meant(self, http, services, museum, waiting, looked_for_again):
+        """The newer waits with a scan in doubt, which no search accepts, so asking that one would lose what the other finds."""
+        first, second = waiting(), waiting("detail")
+        self.now_holds(museum, "whole")
+        ends = looked_for_again(first)
+        looked_for_again(second)
+
+        about = http.get(f"/api/registry/works/{ELEPHANTS}").json()["asked"]
+        (left_out,) = press(http, ELEPHANTS)["skipped"]
+        ends()
+
+        assert (left_out["reason"], left_out["asked"], about["work_id"]) == ("being_got", about, first)
+        assert self.taken(services, first) == "whole"
+
+    @pytest.mark.parametrize("in_doubt", ["the older", "the newer"])
+    def test_of_two_that_wait_the_one_with_a_scan_to_judge_is_meant(
+        self, http, services, museum, waiting, looked_for_again, in_doubt
+    ):
+        """Nothing was found for the other, so naming that one would say nobody holds a picture that waits with a scan."""
+        if in_doubt == "the newer":
+            first, second = waiting(), waiting("detail")
+            self.now_holds(museum)
+            finds_nothing = looked_for_again(first)
+            press(http, ELEPHANTS)
+            finds_nothing()
+        else:
+            first, second = waiting(), waiting()
+            finds, finds_nothing = looked_for_again(first), looked_for_again(second)
+            press(http, ELEPHANTS)
+            finds_nothing()
+            self.now_holds(museum, "detail")
+            finds()
+        assert len(services.discovery.proposals_of(ELEPHANTS)) == 2
+
+        about = http.get(f"/api/registry/works/{ELEPHANTS}").json()["asked"]
+        (left_out,) = press(http, ELEPHANTS)["skipped"]
+
+        meant = first if in_doubt == "the older" else second
+        assert (left_out["reason"], left_out["asked"], about["work_id"]) == ("in_review", about, meant)
+
+    def test_one_turned_down_while_its_get_goes_on_is_looked_for_afresh(self, http, services):
+        """It was decided, so the search that is left has nothing to say of it: choosing it again is reconsidering it."""
+        services.runner._spawn = lambda _search: None
+        run = press(http, ELEPHANTS, SWANS, keep=False)["run"]
+        services.discovery.set_verdict(works_of(http, run)[ELEPHANTS]["work_id"], Verdict.REJECTED)
+        assert http.get(f"/api/registry/works/{ELEPHANTS}").json()["asked"] is None
+
+        again = press(http, ELEPHANTS)
+
+        assert (left_out(again), again["run"]["run_id"] != run["run_id"]) == ([], True)
+
+    def test_a_work_they_want_is_the_searchs_to_find_again(self, http, services, museum, waiting):
+        work_id = waiting("detail", keep=True)
+        http.post(f"/api/candidates/{work_id}/want", json={}).raise_for_status()
+        self.now_holds(museum, "whole")
+
+        services.runner.resolve_images(candidate_work_ids=[work_id], initiated_by=InitiatedBy.WEB_UI)
+
+        assert self.taken(services, work_id) == "whole"
+
+    def on_offer_of(self, services, work_id: str) -> str:
+        (image,) = [image for image in services.discovery.list_candidate_images(work_id) if image.is_selected]
+        return image.id
 
 
 class TestPressedAgain:
+    def test_keeping_one_picture_that_waits_leaves_every_other_waiting(self, http, services):
+        run = press(http, ELEPHANTS, SWANS, keep=False)["run"]
+        others = works_of(http, run)[SWANS]["work_id"]
+        assert others in {work.id for work in services.discovery.works_awaiting_review()}
+
+        assert left_out(press(http, ELEPHANTS)) == [(ELEPHANTS, "kept")]
+
+        other = services.discovery.get_candidate_work(others)
+        assert (other.verdict, other.keep) == (Verdict.PENDING, False)
+
+    def test_one_held_under_its_title_and_artist_is_not_kept_a_second_time(self, http, services):
+        run = press(http, ELEPHANTS, keep=False)["run"]
+        work_id = works_of(http, run)[ELEPHANTS]["work_id"]
+        artist = services.catalogue.add_artist(name="Salvador Dalí")
+        services.catalogue.add_artwork(title="The Elephants", artist_id=artist.id)
+
+        assert press(http, ELEPHANTS)["skipped"] == [{"qid": ELEPHANTS, "reason": "held", "asked": None}]
+        waits = services.discovery.get_candidate_work(work_id)
+        assert (waits.verdict, waits.keep) == (Verdict.PENDING, False)
+
     def test_a_held_work_is_skipped(self, http, services):
         press(http, ELEPHANTS)
 
-        assert press(http, ELEPHANTS) == {"run": None, "skipped": [{"qid": ELEPHANTS, "reason": "held"}]}
+        answer = press(http, ELEPHANTS)
+        assert (answer["run"], left_out(answer)) == (None, [(ELEPHANTS, "held")])
         assert len(holding(services, ELEPHANTS)) == 1
 
     def test_a_work_on_its_way_is_kept_when_it_is_found(self, http, services):
@@ -590,7 +1159,7 @@ class TestPressedAgain:
         for search in searches:
             search()
 
-        assert again == {"run": None, "skipped": [{"qid": ELEPHANTS, "reason": "being_got"}]}
+        assert (again["run"], left_out(again)) == (None, [(ELEPHANTS, "being_got")])
         works = works_of(http, first["run"])
         assert {qid: (work["verdict"], work["keep"]) for qid, work in works.items()} == {
             ELEPHANTS: ("accepted", True),
@@ -601,14 +1170,16 @@ class TestPressedAgain:
     def test_a_work_waiting_on_a_sure_scan_is_accepted_there(self, http, services):
         first = press(http, ELEPHANTS, keep=False)
 
-        assert press(http, ELEPHANTS) == {"run": None, "skipped": [{"qid": ELEPHANTS, "reason": "kept"}]}
+        answer = press(http, ELEPHANTS)
+        assert (answer["run"], left_out(answer)) == (None, [(ELEPHANTS, "kept")])
         assert works_of(http, first["run"])[ELEPHANTS]["verdict"] == "accepted"
         assert len(holding(services, ELEPHANTS)) == 1
 
     def test_a_work_waiting_on_a_doubtful_scan_goes_on_waiting(self, http, services):
         first = press(http, SWANS, keep=False)
 
-        assert press(http, SWANS) == {"run": None, "skipped": [{"qid": SWANS, "reason": "in_review"}]}
+        answer = press(http, SWANS)
+        assert (answer["run"], left_out(answer)) == (None, [(SWANS, "in_review")])
         work = works_of(http, first["run"])[SWANS]
         assert (work["verdict"], work["not_kept_because"]) == ("pending", "doubtful_match")
 
@@ -618,7 +1189,7 @@ class TestPressedAgain:
         add_image(named, confidence=0.95, estimated_width=6000, estimated_height=5000)
         services.discovery.record_resolution(named.id)
 
-        assert press(http, ELEPHANTS)["skipped"] == [{"qid": ELEPHANTS, "reason": "in_review"}]
+        assert left_out(press(http, ELEPHANTS)) == [(ELEPHANTS, "in_review")]
         assert services.discovery.get_candidate_work(named.id).verdict is Verdict.PENDING
 
     def test_a_work_the_library_came_to_hold_meanwhile_is_not_held_twice(self, http, services):
@@ -706,12 +1277,12 @@ async def test_an_agent_keeps_a_work_as_it_gets_it(server_url, services):
 
 
 def test_two_presses_at_once_look_for_the_work_once(services, registry):
-    """The second press waits for the first to have started its Get, so it finds the item being got."""
+    """Both ask Wikidata, and whichever is decided second finds the item being got."""
     asked = registry.work
     both = threading.Barrier(2)
 
     def slow(qid):
-        # Lets the two presses meet here if nothing keeps them apart; alone, the first gives up waiting.
+        # Has the two presses meet here, each with nothing found under way when it looked.
         with contextlib.suppress(threading.BrokenBarrierError):
             both.wait(timeout=0.5)
         return asked(qid)
@@ -732,6 +1303,49 @@ def test_two_presses_at_once_look_for_the_work_once(services, registry):
 
     assert len(services.discovery.list_runs(kind=RunKind.GET)) == 1
     assert sorted(len(outcome.skipped) for outcome in outcomes) == [0, 1]
+
+
+def test_one_that_waits_is_kept_though_wikidata_has_it_no_longer(services, registry):
+    services.get.start([ELEPHANTS], initiated_by=InitiatedBy.WEB_UI)
+    del registry.works[ELEPHANTS]
+
+    (left,) = services.get.start([ELEPHANTS], initiated_by=InitiatedBy.WEB_UI, keep=True).skipped
+
+    assert (str(left.reason), len(holding(services, ELEPHANTS))) == ("kept", 1)
+
+
+def test_a_selection_that_is_refused_keeps_nothing_of_it(services, monkeypatch, caplog):
+    """The refusal says that nothing was started, so what waited beside the refused work must wait still."""
+    got = services.get.start([ELEPHANTS], initiated_by=InitiatedBy.WEB_UI).run
+    (waiting,) = services.discovery.list_candidate_works(got.id)
+    monkeypatch.setattr(services.runner, "_images", None)
+
+    with pytest.raises(ServiceError, match="no image source"), caplog.at_level(logging.INFO):
+        services.get.start([ELEPHANTS, SWANS], initiated_by=InitiatedBy.WEB_UI, keep=True)
+
+    after = services.discovery.get_candidate_work(waiting.id)
+    assert (after.verdict, after.keep) == (Verdict.PENDING, False)
+    assert holding(services, ELEPHANTS) == []
+    assert [line for line in caplog.records if getattr(line, "event", None) == "keep.settled"] == []
+
+
+def test_a_get_begun_in_an_act_is_looked_for_once_that_is_written_and_never_if_it_is_undone(services):
+    looked_for = []
+    services.runner._spawn = looked_for.append
+
+    def begin(*, undone: bool) -> None:
+        with services.discovery.one_act():
+            services.runner.get(works=[ChosenWork(qid=SWANS, title="A Picture", artist=None)], initiated_by=InitiatedBy.WEB_UI)
+            assert looked_for == []
+            if undone:
+                raise ServiceError("The rest of the act could not be done.")
+
+    with pytest.raises(ServiceError):
+        begin(undone=True)
+    assert (looked_for, services.discovery.list_runs(kind=RunKind.GET)) == ([], [])
+
+    begin(undone=False)
+    assert len(looked_for) == len(services.discovery.list_runs(kind=RunKind.GET)) == 1
 
 
 class TestAPageComeBackToSaysHowTheKeepStands:
@@ -772,7 +1386,7 @@ class TestAPageComeBackToSaysHowTheKeepStands:
         services.runner._spawn = lambda work: None
         again = services.runner.resolve_images(candidate_work_ids=[asked["work_id"]], initiated_by=InitiatedBy.WEB_UI)
 
-        assert self.page(http, NOWHERE)["asked"] == {"run_id": again.id, "work_id": asked["work_id"]}
+        assert self.page(http, NOWHERE)["asked"] == {"run_id": again.id, "work_id": asked["work_id"], "artwork_id": None}
         assert again.id != first
 
     def test_a_work_kept_is_held_and_no_longer_asked_for(self, http, services):

@@ -55,7 +55,7 @@ def list_candidate_images(request: Request, work_id: str) -> InstanceListingOut:
 @router.post("/candidates/{work_id}/verdict")
 def set_verdict(request: Request, work_id: str, body: SetVerdict) -> VerdictOut:
     """Accept or reject a proposed work. Acceptance promotes it into the catalogue."""
-    return _verdict(services_of(request).discovery.set_verdict(work_id, body.verdict, reason=body.reason))
+    return _verdict(services_of(request).discovery.set_verdict(work_id, body.verdict, reason=body.reason, image_id=body.image_id))
 
 
 @router.post("/candidates/{work_id}/want")
@@ -119,7 +119,7 @@ def pick_wikidata_item(request: Request, work_id: str, body: PickItem) -> Candid
 @router.post("/candidate-images/{image_id}/select")
 def select_candidate_image(request: Request, image_id: str, body: SelectImage) -> SelectedImageOut:
     """Make this the scan the work stands on, over the one the pipeline chose."""
-    chosen = services_of(request).discovery.select_image(image_id, rationale=body.rationale, putting_back=body.put_back)
+    chosen = services_of(request).discovery.select_image(image_id, rationale=body.rationale)
     return _selected(chosen)
 
 

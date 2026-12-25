@@ -24,14 +24,14 @@ or already waiting, it is said of that work and starts nothing new
 """
 
 import logging
-import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from time import monotonic
 from typing import Final
 
 from arrt.library.registry import Registry, RegistryUnavailable, RegistryWork
-from arrt.library.services.discovery import ChosenWork, DiscoveryService
+from arrt.library.services.discovery import AskedFor, ChosenWork, DiscoveryService, Proposed
 from arrt.library.services.remembered import checked_qid
 from arrt.library.services.runner import DiscoveryRunner
 from arrt.library.services.twins import Twins
@@ -45,6 +45,12 @@ log = logging.getLogger(__name__)
 #: while the request waits, so the bound is on the request's length; a page of
 #: the Artist hub or the results page shows fewer works than this.
 MAX_ITEMS_PER_GET = 50
+
+#: How long a press may spend comparing the scans that wait before it is answered: as long
+#: as Wikidata may take over the one question that finds it down
+#: (`registry.wikidata.INTERACTIVE_TIMEOUT_SECONDS`), so that nothing down is waited for
+#: once for each work pressed. A small copy came from Commons in under a second on 2026-12-24.
+COMPARING_SECONDS: Final[float] = 20.0
 
 #: Why a Get was refused when Wikidata did not answer. The reason alone: a long
 #: list is asked for as several Gets, and a page that repeats this about one of
@@ -68,6 +74,9 @@ class SkipReason(StrEnum):
 class Skipped:
     qid: str
     reason: SkipReason
+    #: Where a run proposed this very item already, that work and the search it is followed
+    #: by (`DiscoveryService.search_about`). None for one that waits under its name only.
+    asked: AskedFor | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +96,32 @@ def chosen_work(qid: str, work: RegistryWork) -> ChosenWork:
     return ChosenWork(qid=qid, title=work.title, artist=work.creators[0].name if work.creators else None)
 
 
+@dataclass(frozen=True, slots=True)
+class OnRecord:
+    """What is on record for a selection at the moment it is decided, read once however long it is.
+
+    Keeping one item changes nothing here about another.
+    """
+
+    #: Every item the library holds in circulation.
+    held: frozenset[str]
+    #: What each item was proposed as (`DiscoveryService.proposals_by_item`).
+    proposed: Mapping[str, Sequence[Proposed]]
+
+    def is_under_way(self, qid: str) -> bool:
+        return any(one.under_way for one in self.proposed.get(qid, ()))
+
+    def answers(self, qid: str) -> bool:
+        """Whether an item can be left out with nothing asked of the registry: one held, or being looked for."""
+        return qid in self.held or self.is_under_way(qid)
+
+
+def _maker(work: RegistryWork) -> dict[str, str | None]:
+    """The maker a registry work is matched to a held or proposed one by, as `Twins` asks for them."""
+    maker = work.creators[0] if work.creators else None
+    return {"maker": maker.name if maker else None, "maker_qid": maker.qid if maker else None}
+
+
 class GetService:
     """Turn a selection of Wikidata items into one Get."""
 
@@ -102,10 +137,6 @@ class GetService:
         self._discovery = discovery
         self._runner = runner
         self._registry = registry
-        #: One Get decided at a time. What a Get skips is read before the
-        #: registry is asked and its run is started after, so a button pressed
-        #: twice would otherwise find each item free twice and look for it twice.
-        self._deciding = threading.Lock()
 
     def start(
         self,
@@ -129,7 +160,8 @@ class GetService:
 
         With `keep`, a work a Get is already looking for is marked to be kept
         when it is found, and one waiting in New arrivals **under this item** is
-        accepted now if its scan is one to be sure of. One waiting under a name
+        accepted now if its scan is one to be sure of; if not it goes on waiting
+        there, though it is being looked for again. One waiting under a name
         only is left waiting: a title and an artist are enough to not search
         twice, and not enough to say which work the curator has just chosen. A
         work already on its way goes where the Get that found it said, not to
@@ -148,10 +180,9 @@ class GetService:
                 "A Get names its works by their Wikidata items, and Wikidata is not configured on this server. "
                 "Nothing was started."
             )
-        with self._deciding:
-            return self._start(
-                wanted, self._registry, initiated_by=initiated_by, destination_theme_id=destination_theme_id, keep=keep
-            )
+        return self._start(
+            wanted, self._registry, initiated_by=initiated_by, destination_theme_id=destination_theme_id, keep=keep
+        )
 
     def _start(
         self,
@@ -162,37 +193,43 @@ class GetService:
         destination_theme_id: str | None,
         keep: bool,
     ) -> GetOutcome:
-        held = self._store.circulating_ids_by_qid()
-        being_got = self._discovery.works_being_got()
-        twins = Twins(self._store, self._discovery)
-        skipped: list[Skipped] = []
-        chosen: list[ChosenWork] = []
-        for qid in wanted:
-            if qid in held:
-                skipped.append(Skipped(qid, SkipReason.HELD))
-                continue
-            if qid in being_got:
-                skipped.append(Skipped(qid, self._keep(being_got[qid], SkipReason.BEING_GOT) if keep else SkipReason.BEING_GOT))
+        """Ask the registry whatever must be asked, then decide the whole selection and begin its Get in one act.
+
+        **Nothing is decided while Wikidata is waited for.** A search may settle an item
+        meanwhile, and its curator decide it on another screen, so what was true before the
+        lookups may not be after them. Whichever came first, the answer and what is done
+        are those of one moment. An item that needs asking about only then, since the search
+        it was left to has ended, is asked about and the selection looked at once more.
+
+        Wikidata is asked before any scan is compared, so where it does not answer the
+        refusal comes at once.
+        """
+        known: dict[str, RegistryWork | None] = {}
+        compared = not keep
+        while True:
+            with self._discovery.one_act():
+                now = OnRecord(
+                    held=frozenset(self._store.circulating_ids_by_qid()), proposed=self._discovery.proposals_by_item(wanted)
+                )
+                unasked = [qid for qid in wanted if qid not in known and not now.answers(qid)]
+                if compared and not unasked:
+                    skipped, chosen = self._decided(wanted, known, now, keep=keep)
+                    run = (
+                        self._runner.get(
+                            works=chosen, initiated_by=initiated_by, destination_theme_id=destination_theme_id, keep=keep
+                        )
+                        if chosen
+                        else None
+                    )
+                    break
+            if not unasked:
+                self._compare_what_waits(now)
+                compared = True
                 continue
             try:
-                work = registry.work(qid)
+                known.update((qid, registry.work(qid)) for qid in unasked)
             except RegistryUnavailable as exc:
                 raise ServiceError(COULD_NOT_ASK) from exc
-            if work is None:
-                skipped.append(Skipped(qid, SkipReason.NOT_FOUND))
-                continue
-            reason, waiting = self._already_here(qid, work, twins)
-            if keep and waiting is not None:
-                reason = self._keep(waiting, SkipReason.IN_REVIEW)
-            if reason is not None:
-                skipped.append(Skipped(qid, reason))
-                continue
-            chosen.append(chosen_work(qid, work))
-        run = (
-            self._runner.get(works=chosen, initiated_by=initiated_by, destination_theme_id=destination_theme_id, keep=keep)
-            if chosen
-            else None
-        )
         log.info(
             "a get was asked for",
             extra={
@@ -206,26 +243,71 @@ class GetService:
         )
         return GetOutcome(run=run, skipped=tuple(skipped))
 
-    def _keep(self, candidate_work_id: str, otherwise: SkipReason) -> SkipReason:
-        """Ask to keep a work already proposed: `KEPT` when that accepted it, else why it was skipped anyway."""
-        self._runner.compare_waiting(candidate_work_id)
-        kept = self._discovery.keep(candidate_work_id)
-        return SkipReason.KEPT if kept.verdict is Verdict.ACCEPTED else otherwise
+    def _compare_what_waits(self, now: OnRecord) -> None:
+        """Compare the scans on record for each item with the picture its page shows, before anything is kept of it.
 
-    @staticmethod
-    def _already_here(qid: str, work: RegistryWork, twins: Twins) -> tuple[SkipReason | None, str | None]:
-        """Why a work the registry knows is not asked for, or None to ask for it; and the work waiting under this item.
-
-        Held by its Wikidata item is answered before the registry is asked; a
-        held work with no item, or another, is matched as search and the Artist
-        page match it, so no surface pays for a work the browser shows as held.
-        A work a run found and nobody has judged is not paid for twice either.
+        Apart from the act that keeps it, since it may ask Wikidata for the work and
+        Commons for its picture. **It is given `COMPARING_SECONDS`**, whatever takes them: a
+        service that is down, or a long selection. A scan not compared by then only goes on
+        waiting for its curator, and those that were are not compared by the next press.
         """
-        maker = work.creators[0] if work.creators else None
-        name, maker_qid = (maker.name, maker.qid) if maker else (None, None)
-        if twins.held_work(qid, work.title, maker=name, maker_qid=maker_qid):
-            return SkipReason.HELD, None
-        waiting = twins.waiting_work(qid, work.title, maker=name, maker_qid=maker_qid)
-        if waiting is None:
-            return None, None
-        return SkipReason.IN_REVIEW, waiting.candidate_work_id if waiting.by_item else None
+        by = monotonic() + COMPARING_SECONDS
+        for one in (one for qid, proposed in now.proposed.items() if qid not in now.held for one in proposed):
+            if monotonic() >= by:
+                return
+            self._runner.compare_waiting(one.work_id)
+
+    def _decided(
+        self, wanted: Sequence[str], known: Mapping[str, RegistryWork | None], now: OnRecord, *, keep: bool
+    ) -> tuple[Sequence[Skipped], Sequence[ChosenWork]]:
+        """What is left out of the selection and why, and what is asked for; with `keep`, what was proposed is kept."""
+        twins = Twins(self._store, self._discovery)
+        skipped: list[Skipped] = []
+        chosen: list[ChosenWork] = []
+        for qid in wanted:
+            work = known.get(qid)
+            left_out = self._left_out(qid, work, now, twins, keep=keep)
+            if left_out is not None:
+                skipped.append(left_out)
+            elif work is not None:
+                chosen.append(chosen_work(qid, work))
+        return skipped, chosen
+
+    def _left_out(self, qid: str, work: RegistryWork | None, now: OnRecord, twins: Twins, *, keep: bool) -> Skipped | None:
+        """Why an item is not asked for, or None to ask for it.
+
+        A held work with no item, or another, is matched as search and the Artist
+        page match it, so no surface pays for a work the browser shows as held.
+        A work a run found and nobody has judged is not paid for twice either. One
+        that waits by its title and artist only is not known to be the item pressed,
+        so nothing is kept of it.
+        """
+        if qid in now.held or (work is not None and twins.held_work(qid, work.title, **_maker(work))):
+            return Skipped(qid, SkipReason.HELD)
+        if proposed := now.proposed.get(qid):
+            reason = SkipReason.BEING_GOT if now.is_under_way(qid) else SkipReason.IN_REVIEW
+            return self._as_proposed(qid, proposed, reason, keep=keep)
+        if work is None:
+            return Skipped(qid, SkipReason.NOT_FOUND)
+        return Skipped(qid, SkipReason.IN_REVIEW) if twins.waiting_work(qid, work.title, **_maker(work)) else None
+
+    def _as_proposed(self, qid: str, proposed: Sequence[Proposed], reason: SkipReason, *, keep: bool) -> Skipped:
+        """An item left out, as the work it is meant as; with `keep`, that work is asked to be kept: `KEPT` if one is taken now.
+
+        **Every proposal of the item that waits with a scan is asked first**, so a scan to be
+        sure of is taken before any search is waited for: the press is on the picture, not on
+        a search. In the order they are meant in, so one the curator chose goes before one a
+        search did.
+
+        One that waits with a scan to judge is `IN_REVIEW` though it is being looked for
+        again: no search accepts such a work, so nothing may be said to be on its way.
+        """
+        meant = proposed[0]
+        if keep:
+            waits = [one for one in proposed if one.to_judge]
+            for one in waits if meant.to_judge else (*waits, meant):
+                if self._discovery.keep(one.work_id).verdict is Verdict.ACCEPTED:
+                    return Skipped(qid, SkipReason.KEPT, asked=self._discovery.search_about(one.work_id))
+            if meant.to_judge:
+                reason = SkipReason.IN_REVIEW
+        return Skipped(qid, reason, asked=self._discovery.search_about(meant.work_id))

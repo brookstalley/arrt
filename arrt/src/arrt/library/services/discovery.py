@@ -34,10 +34,11 @@ core keeps this logic testable without an event loop.
 import logging
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
-from typing import Final
+from typing import Final, NamedTuple
 
 from arrt.library.discovery.dedup import clean_name, work_dedup_key
 from arrt.library.discovery.phase_two import CONFIDENT
@@ -184,6 +185,23 @@ class AskedFor:
 
     run_id: str
     candidate_work_id: str
+    #: The library's own work it became, once it is accepted.
+    artwork_id: str | None = None
+
+
+class Proposed(NamedTuple):
+    """An undecided work an item was proposed as. In this order: of several, the greatest is the one meant."""
+
+    #: It waits on a scan the curator chose.
+    chosen: bool
+    #: A search under way may still find it, and keep it where it is asked to.
+    may_be_found: bool
+    #: It waits with a scan the curator can judge.
+    to_judge: bool
+    proposed_at: datetime
+    work_id: str
+    #: A search is under way over it, or its Get goes on for other works.
+    under_way: bool
 
 
 class DiscoveryService:
@@ -566,35 +584,88 @@ class DiscoveryService:
         under way where there is one, a re-search as much as a Get. Named only by
         its item, never by title and artist: it is said of the very work chosen.
         """
-        for kind in (RunKind.GET, RunKind.RESOLVE):
-            for run in self._store.list_runs(kind=kind):
-                if run.status.is_terminal:
-                    continue
-                for work in self._works_of(run):
-                    if work.wikidata_qid == qid:
-                        return AskedFor(run_id=run.id, candidate_work_id=work.id)
-        waiting = next((work for work in self.works_awaiting_review() if work.wikidata_qid == qid), None)
-        return None if waiting is None else AskedFor(run_id=waiting.discovery_run_id, candidate_work_id=waiting.id)
+        proposed = self.proposals_of(qid)
+        return self.search_about(proposed[0].work_id) if proposed else None
+
+    def search_about(self, candidate_work_id: str) -> AskedFor:
+        """The search to follow a proposed work by: a re-search under way over it, or else the Get that proposed it.
+
+        In that order while both are under way: the Get has answered for this work, and
+        goes on for its others.
+        """
+        work = self.get_candidate_work(candidate_work_id)
+        run_id = self._live_coverage(work.id) or work.discovery_run_id
+        return AskedFor(run_id=run_id, candidate_work_id=work.id, artwork_id=work.artwork_id)
 
     def items_being_got(self) -> frozenset[str]:
-        """The Wikidata items a Get still under way is looking for."""
-        return frozenset(self.works_being_got())
-
-    def works_being_got(self) -> Mapping[str, str]:
-        """The proposed work each search still under way is looking for an item as, by that item.
+        """The Wikidata items a Get or a re-search still under way is over, whichever proposal of the item it is for.
 
         A re-search counts as a Get does: a work whose first search a restart cut
         short is looked for again by one, and choosing it meanwhile must not start
         a second.
         """
-        return {
-            work.wikidata_qid: work.id
+        return frozenset(
+            work.wikidata_qid
             for kind in (RunKind.GET, RunKind.RESOLVE)
             for run in self._store.list_runs(kind=kind)
             if not run.status.is_terminal
             for work in self._works_of(run)
-            if work.wikidata_qid is not None
+            if work.wikidata_qid is not None and not work.verdict.is_terminal
+        )
+
+    def proposals_of(self, qid: str) -> Sequence[Proposed]:
+        """`proposals_by_item`, of one item; empty where it was proposed as no such work."""
+        return self.proposals_by_item([qid]).get(qid, ())
+
+    def proposals_by_item(self, qids: Iterable[str]) -> Mapping[str, Sequence[Proposed]]:
+        """The undecided works each item was proposed as, the one it is meant as first; only the items that have any.
+
+        One a search is under way for, or one that waits for the curator. The first is what
+        a *Keep* of the item is taken of and what a page about it follows, decided here so
+        that they name the same work.
+
+        **Where an item was proposed twice**, first the one that waits on a scan the curator
+        chose; then one a search may still find and keep; then one that waits with a scan to
+        judge, which no search keeps; and of two alike the one proposed last, whichever search
+        began last. A Get goes on for its other works after it has settled one, and nothing
+        more comes of that one by itself. A re-search counts for all it covers until it ends,
+        since nothing records which of them it has answered.
+
+        Never one the curator has decided: choosing a work they turned down is them
+        reconsidering it, which begins a Get.
+
+        It is how they stand at one instant: a search that settles one and ends between two
+        reads would otherwise leave it neither looked for nor waiting.
+        """
+        with self._store.reading():
+            undecided = {
+                qid: works
+                for qid in qids
+                if (works := [work for work in self._store.list_works_of_item(qid) if not work.verdict.is_terminal])
+            }
+            waiting = {work.id for work in self.works_awaiting_review()} if undecided else frozenset()
+            stands = {qid: [self._proposal(work) for work in works] for qid, works in undecided.items()}
+        open_ones = {
+            qid: sorted((one for one in proposals if one.under_way or one.work_id in waiting), reverse=True)
+            for qid, proposals in stands.items()
         }
+        return {qid: proposals for qid, proposals in open_ones.items() if proposals}
+
+    def _proposal(self, work: CandidateWork) -> Proposed:
+        """How a work an item was proposed as stands, inside the caller's read scope."""
+        proposed_by = self.get_run(work.discovery_run_id)
+        its_get = proposed_by.kind is RunKind.GET and not proposed_by.status.is_terminal
+        again = self._live_coverage(work.id) is not None
+        to_judge = self.is_theirs_to_judge(work)
+        images = self._store.list_candidate_images(work.id) if to_judge else ()
+        return Proposed(
+            chosen=any(image.is_selected and image.selected_by_person for image in images),
+            may_be_found=not to_judge and (again or (its_get and work.resolution_status is ResolutionStatus.PENDING)),
+            to_judge=to_judge,
+            proposed_at=proposed_by.started_at,
+            work_id=work.id,
+            under_way=again or its_get,
+        )
 
     def kept_works_unsettled(self) -> Mapping[str, Sequence[str]]:
         """The works asked to be kept whose search ended without an answer, by the Get that asked for them.
@@ -979,8 +1050,14 @@ class DiscoveryService:
             store_write(self._store.add_candidate_work, work)
         return work
 
-    def set_verdict(self, candidate_work_id: str, verdict: Verdict | str, *, reason: str | None = None) -> VerdictOutcome:
+    def set_verdict(
+        self, candidate_work_id: str, verdict: Verdict | str, *, reason: str | None = None, image_id: str | None = None
+    ) -> VerdictOutcome:
         """Record the curator's decision about a work: accepted or rejected.
+
+        `image_id` is the scan to accept it on; left out, it is the one on offer. It is
+        chosen and the work accepted in one act, so until the verdict comes nothing on
+        record says that a person chose it.
 
         **`wanted` is refused here on purpose**, and the refusal names `want`,
         which is its one way in. `want` is where a scan being turned down on the
@@ -1001,6 +1078,9 @@ class DiscoveryService:
         if target is Verdict.PENDING:
             raise ServiceError("'pending' is where a work starts, not a decision. Valid verdicts are: accepted, rejected.")
 
+        if image_id is not None and target is not Verdict.ACCEPTED:
+            raise ServiceError("A scan is named only for a work being accepted. Leave image_id out to turn the work down.")
+
         # One verdict is one act: the work, the artwork it mints and the history
         # line all carry this instant.
         at = self._now()
@@ -1009,6 +1089,8 @@ class DiscoveryService:
             if work.verdict.is_terminal:
                 raise ServiceError(f"Candidate work {candidate_work_id!r} was already {work.verdict}, and that is final.")
             if target is Verdict.ACCEPTED:
+                if image_id is not None:
+                    self._choose(image_id, of=work)
                 return self._accepted(work, at=at)
             rejected = replace(work, verdict=target, rejected_reason=reason, decided_at=at)
             store_write(self._store.update_candidate_work, rejected)
@@ -1039,6 +1121,10 @@ class DiscoveryService:
         chose the scan on offer, it is not known to show the picture they pressed and
         another is, that one is taken**: the press is on the picture, and says which
         scan was meant more surely than a search that ran before scans were compared.
+
+        **Pressed while the work is being looked for again, why it waits is what the last
+        finished search made of it**, as for any work asked to be kept before that: it is
+        what stands if this one never finishes, and is written over when it does.
         """
         at = self._now()
         with self._store.transaction():
@@ -1095,6 +1181,19 @@ class DiscoveryService:
         """
         self.get_candidate_work(candidate_work_id)
         return self._store.list_candidate_images(candidate_work_id)
+
+    def one_act(self) -> AbstractContextManager[None]:
+        """Everything recorded inside is written together, or none of it.
+
+        What a search makes of a work is one act: its scans and what they settle. A search
+        that dies between two of them would otherwise leave a work that holds a good scan
+        and still says that nothing was found, which no later search is owed.
+        """
+        return self._store.transaction()
+
+    def once_written(self, then: Callable[[], None]) -> None:
+        """Do this when the act under way is written, and never where it is undone; at once outside one."""
+        self._store.after_commit(then)
 
     def record_image(
         self,
@@ -1197,28 +1296,29 @@ class DiscoveryService:
             store_write(self._store.add_candidate_image, image)
         return image
 
-    def select_image(
-        self, candidate_image_id: str, *, rationale: str | None = None, putting_back: bool = False
-    ) -> CandidateImage:
+    def select_image(self, candidate_image_id: str, *, rationale: str | None = None) -> CandidateImage:
         """Make this instance the one that represents its work, and the only one, because a person chose it.
 
         What a person chooses stays on offer until they choose another, turn it down
         or say that they want a better one (`CandidateImage.selected_by_person`).
-
-        `putting_back` is for a choice taken back: the instance that was on offer before
-        it is again, as whoever chose it then had left it. It is no choice of its own, and
-        a scan only a search had chosen would otherwise pass for the person's.
 
         A rejected instance is refused: it is excluded from re-selection for this
         work, which is what "the curator turned this scan down" has to mean for
         the rejection to survive the next re-search.
         """
         with self._store.transaction():
-            image = self.get_candidate_image(candidate_image_id)
-            if image.rejected_at is not None:
-                raise ServiceError(f"Image {candidate_image_id!r} was rejected for this work, so it cannot be selected again.")
-            by_person = image.selected_by_person if putting_back else True
-            return self._select(image, by_person=by_person, rationale=rationale)
+            return self._choose(candidate_image_id, rationale=rationale)
+
+    def _choose(
+        self, candidate_image_id: str, *, of: CandidateWork | None = None, rationale: str | None = None
+    ) -> CandidateImage:
+        """A person's choice of a scan, inside the caller's transaction; `of` is the work it has to be a scan of."""
+        image = self.get_candidate_image(candidate_image_id)
+        if of is not None and image.candidate_work_id != of.id:
+            raise ServiceError(f"Image {candidate_image_id!r} is not a scan of {of.proposed_title!r}. Look at the work again.")
+        if image.rejected_at is not None:
+            raise ServiceError(f"Image {candidate_image_id!r} was rejected for this work, so it cannot be selected again.")
+        return self._select(image, by_person=True, rationale=rationale)
 
     def record_comparison(self, candidate_image_id: str, *, shows_picture: bool) -> CandidateImage:
         """Record whether a scan on record shows the picture its work's page showed, if nothing has said so before.
@@ -1433,6 +1533,10 @@ class DiscoveryService:
         where the curator has turned a scan of it down: they are choosing by eye,
         and the next scan is theirs to see.
 
+        **A work that already waits for them with a scan to judge is not accepted here**
+        (`is_theirs_to_judge`), however good a scan this search found: it is offered, and
+        New arrivals may be holding their decision on another at this moment.
+
         **A scan the curator chose stays on offer**, whatever this search found, and is
         the one a work they asked to keep is accepted on. Wanting the work since then
         gave the choice up (`want`).
@@ -1462,6 +1566,8 @@ class DiscoveryService:
             if work.keep:
                 turned_down = theirs is None and any(image.rejected_at is not None for image in held)
                 because = NotKept.TURNED_DOWN if turned_down else self._not_kept_because(settled, chosen)
+                if because is None and self.is_theirs_to_judge(work):
+                    because = NotKept.LOOKED_AGAIN
                 self._log_settled(work, because)
                 if because is None:
                     kept = self._accepted(settled, at=at).work
@@ -1495,12 +1601,24 @@ class DiscoveryService:
     # -- internals ------------------------------------------------------------
 
     @staticmethod
-    def _log_settled(work: CandidateWork, because: NotKept | None) -> None:
-        """What became of a work somebody pressed *Keep* on, whichever came last: the press, or the search."""
-        log.info(
-            "a work asked to be kept was accepted" if because is None else "a work asked to be kept waits for review",
-            extra={"event": "keep.settled", "work_title": work.proposed_title, "not_kept_because": because},
-        )
+    def is_theirs_to_judge(work: CandidateWork) -> bool:
+        """Whether an earlier search left this work in New arrivals with a scan the curator can keep it on.
+
+        Such a work has been put to them, and an answer they are giving is not on record
+        until its Undo has run out. One nothing was found for has nothing to judge, one
+        they want instead is given back to the searches.
+        """
+        has_a_scan = work.resolution_status is ResolutionStatus.RESOLVED or work.unresolved_reason is UnresolvedReason.BELOW_FLOOR
+        return work.verdict is Verdict.PENDING and has_a_scan
+
+    def _log_settled(self, work: CandidateWork, because: NotKept | None) -> None:
+        """What became of a work somebody pressed *Keep* on, whichever came last: the press, or the search.
+
+        Said once it is written, since the act it is part of may yet be undone.
+        """
+        said = "a work asked to be kept was accepted" if because is None else "a work asked to be kept waits for review"
+        extra = {"event": "keep.settled", "work_title": work.proposed_title, "not_kept_because": because}
+        self.once_written(lambda: log.info(said, extra=extra))
 
     def _not_kept_because(self, work: CandidateWork, chosen: CandidateImage | None) -> NotKept | None:
         """Why a work asked to be kept may not be accepted on this scan without its curator, or None to accept it.
@@ -1727,15 +1845,10 @@ class DiscoveryService:
         return compared
 
     def _select(self, image: CandidateImage, *, by_person: bool, rationale: str | None = None) -> CandidateImage:
-        """Make one instance the selected one, standing every other one down.
-
-        `by_person` is whose choice it is. One a person stands down for another keeps that
-        it had been theirs, for that other to be taken back (`select_image`); a search's
-        choice ends theirs.
-        """
+        """Make one instance the selected one, standing every other one down. `by_person` is whose choice it is."""
         for other in self._store.list_candidate_images(image.candidate_work_id):
             if other.is_selected and other.id != image.id:
-                stood_down = replace(other, is_selected=False, selected_by_person=by_person and other.selected_by_person)
+                stood_down = replace(other, is_selected=False, selected_by_person=False)
                 store_write(self._store.update_candidate_image, stood_down)
         chosen = replace(
             image, is_selected=True, selected_by_person=by_person, selection_rationale=rationale or image.selection_rationale

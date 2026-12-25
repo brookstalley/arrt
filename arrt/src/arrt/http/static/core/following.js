@@ -11,7 +11,8 @@
  * (`resume`), so the answer is the same.
  *
  * `stage` is where it stands:
- * - `looking`: being looked for;
+ * - `looking`: being looked for, to be kept;
+ * - `sought`: being looked for, and nobody has asked to keep it: it was only got;
  * - `coming`: theirs, its picture on the way;
  * - `yours`: theirs, with its picture and its mat, so it can be hung;
  * - `bare`: theirs, and its picture could not be fetched;
@@ -50,22 +51,28 @@ export function keepThatBrought(artworkId) {
 }
 
 /* Begin to follow the Keep of an item: `asked` is `{ run_id, work_id }`, the work's own id
- * null until the run has named it. A Keep asked again is followed afresh. */
+ * null until the run has named it. Where the server's answer to the press said how it stands
+ * already, `stage` is that, with `artwork_id` once it is theirs: it is said at once, and read
+ * once all the same. A Keep asked again is followed afresh. */
 export function follow(qid, asked) {
   const before = keeps.get(qid);
   const keep = {
     qid,
     runId: asked.run_id,
     workId: asked.work_id || null,
-    stage: "looking",
+    stage: asked.stage || "looking",
     because: null,
-    artworkId: null,
+    // Whether it is asked to be kept, as the server last said; a press here asks for that.
+    promised: true,
+    artworkId: asked.artwork_id || null,
     // The work as `/api/works/{id}` answers it, once its picture is here.
     detail: null,
     lost: false,
     // Whether the offer to hang it has been made: it is made once.
     offered: false,
     asking: null,
+    // Whether it has been read how it stands, since this was begun.
+    read: false,
   };
   if (before) before.asking = null;
   keeps.set(qid, keep);
@@ -124,16 +131,17 @@ async function ask(keep) {
   const mine = (keep.asking = {});
   let failed = 0;
   let turn = 0;
-  while (!ENDS.has(keep.stage)) {
+  while (!keep.read || !ENDS.has(keep.stage)) {
     const after = turn < PATIENCE ? ASK_AFTER[Math.min(turn, ASK_AFTER.length - 1)] : ASK_SELDOM;
     await new Promise((resolve) => setTimeout(resolve, after));
     turn += 1;
     if (keep.asking !== mine) return;
-    const was = `${keep.stage} ${keep.lost}`;
+    const was = `${keep.stage} ${keep.lost} ${keep.because}`;
     const stage = keep.stage;
     try {
       if (keep.artworkId) await itsPicture(keep);
       else await itsSearch(keep);
+      keep.read = true;
       failed = 0;
       keep.lost = false;
     } catch (failure) {
@@ -144,7 +152,7 @@ async function ask(keep) {
     if (keep.asking !== mine) return;
     // Found: its picture comes within a second or two of that, so it is asked for soon.
     if (keep.stage !== stage) turn = 0;
-    if (`${keep.stage} ${keep.lost}` !== was) tell(keep);
+    if (`${keep.stage} ${keep.lost} ${keep.because}` !== was) tell(keep);
   }
 }
 
@@ -159,15 +167,20 @@ async function itsSearch(keep) {
   }
   keep.workId = work.work_id;
   keep.because = work.not_kept_because;
+  keep.promised = work.keep;
+  // One that waits with a scan to judge is the person's to keep, and no search's. What an
+  // earlier search made of any other stands on it until this one ends, and is no answer.
+  const theirs = work.verdict === "pending" && (work.resolution_status === "resolved" || work.unresolved_reason === "below_floor");
+  const sought = !run.is_terminal && (work.resolution_status === "pending" || (run.kind === "resolve" && !theirs));
   if (work.verdict === "accepted" && work.artwork_id) {
     keep.artworkId = work.artwork_id;
     keep.stage = "coming";
     await itsPicture(keep);
   } else if (work.verdict === "rejected") keep.stage = "declined";
+  else if (sought) keep.stage = work.keep ? "looking" : "sought";
   else if (work.verdict === "wanted") keep.stage = "wanted";
-  else if (work.resolution_status === "pending") {
-    if (run.is_terminal) keep.stage = work.not_kept_because === "not_asked" ? "unasked" : "stopped";
-  } else keep.stage = work.not_kept_because === "not_found" || work.unresolved_reason === "not_held" ? "unfound" : "waiting";
+  else if (work.resolution_status === "pending") keep.stage = work.not_kept_because === "not_asked" ? "unasked" : "stopped";
+  else keep.stage = work.not_kept_because === "not_found" || work.unresolved_reason === "not_held" ? "unfound" : "waiting";
 }
 
 /* Whether its picture is here, with the mat it will hang in: the mat is read off the

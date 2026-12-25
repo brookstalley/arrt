@@ -63,7 +63,10 @@ is the plan. What each screen does is in `information-architecture.md`.
 - **API and MCP:** new reads `GET /api/search`, `GET /api/today`, `/api/today/finds`, `/api/works/{id}/related`,
   `/life`, `/beyond` and `/picture`, and `/api/registry/works/{qid}/beyond` and `/mat`; new write `PUT
   /api/works/{id}/note`, which answers 409 when the note changed since it was read.
-  Every scan carries `shows_picture`, and `not_kept_because` has two new values, `another_picture` and `not_compared`.
+  Every scan carries `shows_picture`, and `not_kept_because` has three new values, `another_picture`, `not_compared` and
+  `looked_again`. `POST /api/candidates/{id}/verdict` takes an optional `image_id`, the scan to accept the work on.
+  A skip in the answer of `POST /api/gets` carries `asked`, `{run_id, work_id, artwork_id}` or null: the work proposed already, the
+  search to follow it by, and what it became in the library.
   New tool `art_wander` (its `search` is the same search), with a new `keep` on `art_discovery(action='get')` and
   `cover_work_id` on `art_theme`. The note is on no tool: only the work's page shows it.
 - **Player contract:** unchanged. No Player needs an update.

@@ -358,7 +358,8 @@ def test_a_decision_brings_the_next_picture_and_is_sent_once(ui, does, verdict, 
     assert door.sent == [], "sent before anybody could change their mind"
     ui.page.clock.run_for(HELD_AND_MORE)
     expect(ui.page.locator(UNDO)).to_be_hidden()
-    assert door.sent == [("verdict", "one", {"verdict": verdict, "reason": None})]
+    scan = {"image_id": "one-a"} if verdict == "accepted" else {}
+    assert door.sent == [("verdict", "one", {"verdict": verdict, "reason": None, **scan})]
 
 
 def test_the_focus_stays_on_the_button_being_pressed(ui):
@@ -655,7 +656,7 @@ def test_a_scan_that_seems_a_detail_says_so_and_can_still_be_kept(ui):
     showing(ui, "Study two")
     ui.page.clock.run_for(HELD_AND_MORE)
     expect(ui.page.locator(UNDO)).to_be_hidden()
-    assert [(what, name) for what, name, _ in door.sent] == [("select", "one-detail"), ("verdict", "one")]
+    assert [(what, name, body["image_id"]) for what, name, body in door.sent] == [("verdict", "one", "one-detail")]
 
 
 def test_a_keep_that_found_only_a_detail_says_the_copies_may_show_part_of_it(ui):
@@ -679,22 +680,21 @@ def test_a_keep_is_of_the_scan_on_the_wall(ui):
     showing(ui, "Study two")
     ui.page.clock.run_for(HELD_AND_MORE)
     expect(ui.page.locator(UNDO)).to_be_hidden()
-    # The server keeps a work by the scan it has selected.
-    assert [(what, name) for what, name, _ in door.sent] == [("select", "one-warm"), ("verdict", "one")]
+    # One request, naming the scan: the server is told of no choice before it.
+    assert [(what, name, body["image_id"]) for what, name, body in door.sent] == [("verdict", "one", "one-warm")]
 
 
-def test_taking_back_a_keep_of_another_scan_puts_the_first_one_back(ui):
+def test_a_keep_of_another_scan_taken_back_was_never_sent(ui):
     door = several_scans(ui, an_arrival("two"), clock=True)
     ui.page.locator("button.arrival-scan").nth(1).click()
     ui.page.click(KEEP)
     showing(ui, "Study two")
-    with ui.page.expect_response(re.compile("one-taken/select")):
-        ui.page.click(UNDO)
+    ui.page.click(UNDO)
     showing(ui, "Study one")
     ui.page.clock.run_for(HELD_AND_MORE)
 
-    # Said to be put back, or the scan a search chose would pass for the person's own choice.
-    assert door.sent == [("select", "one-warm", {}), ("select", "one-taken", {"put_back": True})]
+    # Not even which scan: a search ending now would take it for the person's choice, and keep the work on it.
+    assert door.sent == []
 
 
 COMPARING = "dialog.comparing[open]"
@@ -777,7 +777,7 @@ def test_the_comparison_hands_back_the_scan_it_was_left_on(ui):
     showing(ui, "Study two")
     ui.page.clock.run_for(HELD_AND_MORE)
     expect(ui.page.locator(UNDO)).to_be_hidden()
-    assert [(what, name) for what, name, _ in door.sent] == [("select", "one-warm"), ("verdict", "one")]
+    assert [(what, name, body["image_id"]) for what, name, body in door.sent] == [("verdict", "one", "one-warm")]
 
 
 def test_scans_that_cannot_be_read_leave_the_picture_to_be_judged(ui):

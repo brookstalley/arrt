@@ -28,7 +28,7 @@ from arrt.http.models import (
     UnknownCostCallOut,
 )
 from arrt.http.routes.common import API_PREFIX, services_of
-from arrt.http.routes.shapes import candidate_card_out, candidate_work_out
+from arrt.http.routes.shapes import asked_out, candidate_card_out, candidate_work_out
 from arrt.library.services import spend_history
 from arrt.library.services.review import CandidatePage
 from arrt.library.services.runner import Estimate, RunView, SpendReport
@@ -117,7 +117,7 @@ def start_get(request: Request, body: StartGet) -> GetOut:
     outcome = services.get.start(body.qids, initiated_by=InitiatedBy.WEB_UI, destination_theme_id=destination, keep=body.keep)
     return GetOut(
         run=None if outcome.run is None else _run(outcome.run, services.spend),
-        skipped=[SkippedOut(qid=entry.qid, reason=str(entry.reason)) for entry in outcome.skipped],
+        skipped=[SkippedOut(qid=entry.qid, reason=str(entry.reason), asked=asked_out(entry.asked)) for entry in outcome.skipped],
     )
 
 

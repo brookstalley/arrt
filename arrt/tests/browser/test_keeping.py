@@ -94,20 +94,38 @@ def test_keep_asks_for_that_one_work_to_be_kept_and_says_what_happens_next(ui):
     ("reason", "reads", "said"),
     [
         ("held", "Keep", "It is already in your collection."),
-        ("being_got", "Keeping", "It is already on its way."),
-        ("in_review", "Keep", "It is waiting in New arrivals."),
+        ("being_got", "Keeping", "Keeping it. It joins your collection when a good copy is found"),
+        # Waiting by its title and artist, and by the very item that was pressed.
+        ("in_review by name", "Keep", "It is waiting in New arrivals."),
+        ("in_review", "Keep", "It waits in New arrivals."),
         ("not_found", "Keep", "Wikidata has no such work, so there is nothing to look for."),
-        ("kept", "Kept", "It was waiting in New arrivals, and is yours now."),
+        ("kept", "Kept", "It's yours. Its picture is on its way."),
     ],
 )
 def test_a_keep_that_started_nothing_says_why(ui, reason, reads, said):
+    """From the answer alone: nothing else about the work can be read, and nothing else is said while it cannot."""
     asked = Asked(ui)
-    asked.answer = {"run": None, "skipped": [{"qid": "Q1", "reason": reason}]}
+    skip = {"qid": "Q1", "reason": reason.removesuffix(" by name"), "asked": None}
+    if reason in ("being_got", "in_review", "kept"):
+        skip["asked"] = {"run_id": "run-1", "work_id": "c-1", "artwork_id": "a-1" if reason == "kept" else None}
+    asked.answer = {"run": None, "skipped": [skip]}
+    unread = []
+    for about in ("**/api/runs/run-1", "**/api/works/a-1"):
+        ui.page.route(about, lambda route: (unread.append(route.request.url), route.abort()))
     offer(ui)
+    ui.page.evaluate("""() => {
+      window.heard = [];
+      new MutationObserver(() => window.heard.push(document.querySelector(".keep-status").textContent))
+        .observe(document.querySelector(".keep-status"), { childList: true, subtree: true });
+    }""")
 
     button(ui).click()
 
-    expect(status(ui)).to_have_text(said)
+    expect(status(ui)).to_contain_text(said)
+    if skip["asked"]:
+        ui.page.wait_for_function("() => performance.getEntriesByType('resource').some((one) => /run-1$|a-1$/.test(one.name))")
+        assert unread, "it was never read how it stands, so this measures nothing"
+    assert {text for text in ui.page.evaluate("() => window.heard") if text and said not in text} == set()
     expect(button(ui)).to_have_text(reads)
     expect(button(ui)).to_have_attribute("aria-disabled", "true")
 

@@ -913,7 +913,9 @@ ART_DISCOVERY: Final = ToolRecord(
                 (
                     "An item the library already holds, one a Get under way is already looking for, one waiting "
                     "in New arrivals, and one Wikidata has no work for are skipped and listed under `skipped`, not "
-                    "refused. When every item is skipped no Get starts and `run_id` is null."
+                    "refused. One that is being looked for or waits in New arrivals under this item carries its `work_id` "
+                    "and the `run_id` to follow it by, and one accepted by this call its `artwork_id` too. When every "
+                    "item is skipped no Get starts and `run_id` is null."
                 ),
                 (
                     "The Get is like any other: action='status' and action='cancel' take its run_id, and its works "
@@ -929,8 +931,9 @@ ART_DISCOVERY: Final = ToolRecord(
                     "it could not be sure of waits in New arrivals, and action='status' says why in its "
                     "`not_kept_because`: doubtful_match, below_minimum, size_unknown, not_found, not_asked (no source "
                     "could be reached), turned_down, already_held, another_picture (no scan large enough shows the picture "
-                    "Wikidata names for the work) or not_compared. Works carry `keep` and "
-                    "`not_kept_because` only when the work was asked to be kept. With keep, a skip reason "
+                    "Wikidata names for the work), not_compared or looked_again (it was looked for again while it "
+                    "waited there with a scan to judge, so the curator decides). Works carry "
+                    "`keep` and `not_kept_because` only when the work was asked to be kept. With keep, a skip reason "
                     "of `kept` means the work was waiting in New arrivals and is accepted now."
                 ),
             ),

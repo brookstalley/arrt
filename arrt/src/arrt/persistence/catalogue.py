@@ -321,6 +321,10 @@ class CatalogueStore(Protocol):
         """
         ...
 
+    def works_by_title_and_maker(self) -> Sequence[tuple[str, str, str | None, str | None]]:
+        """Every work held: id, title, its maker's name and its Wikidata QID. Those in circulation first, each oldest first."""
+        ...
+
     def accepted_artwork_ids(self) -> Sequence[str]:
         """Every work in circulation, by id, oldest first."""
         ...

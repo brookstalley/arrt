@@ -73,8 +73,8 @@ def winter(services, the_wall, shown):
 class Finding:
     """The Get a Keep starts, and how it goes: `is_now` says what the next asking hears."""
 
-    def __init__(self, ui, qid=QID):
-        self.ui, self.qid = ui, qid
+    def __init__(self, ui, qid=QID, *, kind="get"):
+        self.ui, self.qid, self.kind = ui, qid, kind
         self.kept: list[dict] = []
         self.looked_again: list[dict] = []
         self.asked = 0
@@ -89,7 +89,8 @@ class Finding:
         found = {"work_id": f"c-{self.qid}", "wikidata_qid": self.qid, "title": "Sunset", "keep": True}
         looking = {"resolution_status": "pending"}
         candidate = a_candidate(**{**found, **looking, **work})
-        self.view = a_run_view(a_run(is_terminal=over, status="complete" if over else "resolving_images"), [candidate])
+        run = a_run(kind=self.kind, is_terminal=over, status="complete" if over else "resolving_images")
+        self.view = a_run_view(run, [candidate])
 
     def found(self, work):
         self.is_now(over=True, resolution_status="resolved", verdict="accepted", artwork_id=work.id)
@@ -399,6 +400,209 @@ def test_one_nobody_holds_says_so_and_can_be_looked_for_again(ui, shown, the_wal
     assert finding.looked_again == [{"work_ids": [f"c-{QID}"]}]
     assert len(finding.kept) == 1
     expect(the_offer(ui)).to_be_visible()
+
+
+def already_asked_for(ui, reason, run="run-1", became=None):
+    """The next Keep is taken of a work proposed already, which is followed by the search `run`."""
+    asked = {"run_id": run, "work_id": f"c-{QID}", "artwork_id": became and became.id}
+    ui.serve("**/api/gets", {"run": None, "skipped": [{"qid": QID, "reason": reason, "asked": asked}]})
+
+
+NOT_FOUND = {"resolution_status": "unresolved", "unresolved_reason": "not_held", "not_kept_because": "not_found"}
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        NOT_FOUND,
+        {**NOT_FOUND, "not_kept_because": None},
+        {**NOT_FOUND, "verdict": "wanted"},
+        {"resolution_status": "unresolved", "unresolved_reason": "size_unknown", "not_kept_because": "size_unknown"},
+    ],
+    ids=["not found", "first asked to be kept now", "wanted", "of no known size"],
+)
+def test_what_an_earlier_search_made_of_it_is_no_answer_while_it_is_looked_for_again(ui, shown, the_wall, before):
+    """A second search leaves the work as the first settled it until it has its own answer, and may still keep it."""
+    work, finding = shown(), Finding(ui, kind="resolve")
+    finding.is_now(**before)
+    on_a_page(ui, DRAWN, [OFFERED])
+    keep_button(ui).click()
+    ui.page.wait_for_function(
+        "() => performance.getEntriesByType('resource').filter((one) => one.name.includes('/api/runs/run-1')).length > 1"
+    )
+
+    expect(status(ui)).to_contain_text("Keeping it.")
+    finding.found(work)
+    expect(status(ui)).to_contain_text("It's yours.", timeout=ASKED)
+
+
+@pytest.mark.parametrize("before", [{"resolution_status": "pending"}, NOT_FOUND], ids=["the first time", "again"])
+def test_one_only_got_is_not_said_to_be_kept_and_can_be(ui, shown, the_wall, before):
+    """What a Get finds that nobody asked to keep only waits in New arrivals, so its page promises no more."""
+    work, finding = shown(), Finding(ui, kind="resolve")
+    only_got = {**before, "not_kept_because": None, "keep": False}
+    finding.is_now(**only_got)
+    page = ui.page.request.get(f"{ui.base_url}/api/registry/works/{QID}").json()
+    ui.serve(f"**/api/registry/works/{QID}", {**page, "asked": {"run_id": "run-1", "work_id": f"c-{QID}"}})
+    already_asked_for(ui, "being_got")
+    ui.open(f"#work/{QID}")
+
+    said, button = ui.page.locator(".keep-status"), ui.page.locator(".keep button").first
+    expect(said).to_have_text("It is being looked for. What is found waits for you in New arrivals.", timeout=ASKED)
+    expect(button).to_have_text("Keep")
+    expect(button).to_have_accessible_name("Keep Sunset")
+    expect(button).to_be_enabled()
+
+    finding.is_now(**{**only_got, "keep": True})
+    button.click()
+    expect(said).to_contain_text("Keeping it.", timeout=ASKED)
+    finding.found(work)
+    expect(ui.page.get_by_text("It's yours.")).to_be_visible(timeout=ASKED)
+
+
+def test_another_try_for_one_only_got_asks_to_keep_it(ui, the_wall):
+    """The button says *Try again to keep*, and a search alone would keep nothing."""
+    finding = Finding(ui)
+    finding.is_now(over=True, **{**NOT_FOUND, "not_kept_because": None, "keep": False})
+    on_a_page(ui, DRAWN, [OFFERED])
+    keep_button(ui).click()
+    expect(status(ui)).to_have_text("No copy of it could be found.", timeout=ASKED)
+
+    ui.page.get_by_role("button", name="Try again to keep Sunset").click()
+
+    expect(status(ui)).to_contain_text("Keeping it.")
+    assert (len(finding.kept), finding.looked_again) == (2, [])
+    assert finding.kept[1]["keep"] is True
+
+
+IT_IS_SOUGHT = "It is being looked for. What is found waits for you in New arrivals."
+
+
+def test_another_try_while_the_get_goes_on_says_again_that_nothing_was_found(ui, the_wall):
+    """The Get has answered for this one and still looks for others: nothing more is coming, so it can be tried again."""
+    finding = Finding(ui)
+    finding.is_now(**{**NOT_FOUND, "not_kept_because": None, "keep": False})
+    on_a_page(ui, DRAWN, [OFFERED])
+    keep_button(ui).click()
+    try_again = ui.page.get_by_role("button", name="Try again to keep Sunset")
+    expect(try_again).to_be_enabled(timeout=ASKED)
+    already_asked_for(ui, "being_got")
+    finding.is_now(**NOT_FOUND)
+    asked = finding.asked
+    try_again.click()
+    expect(status(ui)).to_contain_text("Keeping it.")
+
+    expect(status(ui)).to_have_text("No copy of it could be found.", timeout=ASKED)
+    expect(try_again).to_be_enabled()
+    assert finding.asked > asked
+    try_again.click()
+    expect(status(ui)).to_contain_text("Keeping it.")
+    assert finding.looked_again == [{"work_ids": [f"c-{QID}"]}]
+
+
+def test_a_keep_taken_of_one_only_got_holds_when_the_page_is_left_before_it_is_heard_of(ui, the_wall):
+    """What is known of it from before the press is that nobody had asked to keep it."""
+    finding = Finding(ui)
+    finding.is_now(keep=False)
+    on_a_page(ui, DRAWN, [OFFERED])
+    keep_button(ui).click()
+    expect(status(ui)).to_have_text(IT_IS_SOUGHT, timeout=ASKED)
+    already_asked_for(ui, "being_got")
+    finding.view = (500, {"error": "Something broke."})
+    with ui.page.expect_response("**/api/gets"):
+        keep_button(ui).click()
+    expect(status(ui)).to_contain_text("Keeping it.")
+
+    # Drawn again in the app as it is, which is what coming back to a page does.
+    drawn = (
+        "async (given) => document.querySelector('#view').replaceChildren(...(await (async (given) => {" + DRAWN + "})(given)))"
+    )
+    ui.page.evaluate(drawn, [OFFERED])
+
+    expect(status(ui)).to_contain_text("Keeping it.")
+    expect(ui.page.locator(".keep button").first).to_have_attribute("aria-disabled", "true")
+
+
+def test_a_keep_is_followed_in_the_search_that_is_under_way(ui, shown, the_wall):
+    """The one this page knew of has ended, and somebody has begun another since: the server's answer says which."""
+    work, finding = shown(), Finding(ui)
+    finding.is_now(over=True, **{**NOT_FOUND, "not_kept_because": None, "keep": False})
+    on_a_page(ui, DRAWN, [OFFERED])
+    keep_button(ui).click()
+    try_again = ui.page.get_by_role("button", name="Try again to keep Sunset")
+    expect(try_again).to_be_enabled(timeout=ASKED)
+    # What the page would hear if it asked after the search that is over, or asked which one is not.
+    ui.serve("**/api/runs/run-1", finding.view)
+    ui.page.route(f"**/api/registry/works/{QID}", lambda route: route.abort())
+    already_asked_for(ui, "being_got", run="run-3")
+    finding.kind = "resolve"
+    finding.is_now(**NOT_FOUND)
+    asked = finding.asked
+    try_again.click()
+    ui.page.wait_for_function(
+        "() => performance.getEntriesByType('resource').filter((one) => one.name.includes('/api/runs/run-3')).length > 1"
+    )
+
+    assert finding.asked > asked
+    expect(status(ui)).to_contain_text("Keeping it.")
+    finding.found(work)
+    expect(status(ui)).to_contain_text("It's yours.", timeout=ASKED)
+
+
+def test_one_only_got_that_waits_can_still_be_asked_to_be_kept(ui, shown, the_wall):
+    work, finding = shown(), Finding(ui)
+    finding.is_now(over=True, resolution_status="resolved", keep=False)
+    on_a_page(ui, DRAWN, [OFFERED])
+    keep_button(ui).click()
+    expect(status(ui)).to_contain_text("It waits in New arrivals.", timeout=ASKED)
+    already_asked_for(ui, "kept", became=work)
+    finding.found(work)
+    expect(keep_button(ui)).to_be_enabled()
+    keep_button(ui).click()
+
+    expect(status(ui)).to_contain_text("It's yours.", timeout=ASKED)
+
+
+def test_a_server_that_stops_answering_is_not_a_search_that_ended(ui, the_wall):
+    finding = Finding(ui)
+    finding.is_now(keep=False)
+    on_a_page(ui, DRAWN, [OFFERED])
+    keep_button(ui).click()
+    expect(status(ui)).to_have_text(IT_IS_SOUGHT, timeout=ASKED)
+    finding.view = (500, {"error": "Something broke."})
+
+    expect(status(ui)).to_contain_text("The search goes on without this page", timeout=ASKED)
+
+
+def test_what_the_second_search_made_of_it_is_said_once_it_has_ended(ui, the_wall):
+    finding = Finding(ui, kind="resolve")
+    finding.is_now(over=True, **NOT_FOUND)
+    on_a_page(ui, DRAWN, [OFFERED])
+    keep_button(ui).click()
+
+    expect(status(ui)).to_have_text("No copy of it could be found.", timeout=ASKED)
+
+
+def test_one_that_waits_with_a_scan_waits_though_it_is_looked_for_again(ui, the_wall):
+    """No search accepts such a work, so the page has nothing to wait for."""
+    finding = Finding(ui, kind="resolve")
+    finding.is_now(resolution_status="unresolved", unresolved_reason="below_floor", not_kept_because="below_minimum")
+    on_a_page(ui, DRAWN, [OFFERED])
+    keep_button(ui).click()
+
+    expect(status(ui)).to_contain_text("It waits in New arrivals.", timeout=ASKED)
+
+
+def test_one_that_waits_already_says_so_at_once_and_then_why(ui, the_wall):
+    finding = Finding(ui)
+    finding.is_now(over=True, resolution_status="resolved", not_kept_because="another_picture")
+    on_a_page(ui, DRAWN, [OFFERED])
+    already_asked_for(ui, "in_review")
+    keep_button(ui).click()
+
+    expect(status(ui)).to_have_text("It waits in New arrivals.")
+    why = "It waits in New arrivals. The copies found may show only part of it."
+    expect(status(ui)).to_have_text(why, timeout=ASKED)
 
 
 def test_one_not_every_museum_was_asked_about_does_not_say_nobody_holds_it(ui, the_wall):

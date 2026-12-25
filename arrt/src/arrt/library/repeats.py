@@ -20,6 +20,7 @@ where the title names nothing or nobody says who made them. By two titles they a
 two works on one photograph, as the panels of an altarpiece are.
 """
 
+import functools
 import re
 import unicodedata
 from collections.abc import Callable, Iterable
@@ -70,6 +71,7 @@ def names_nothing(title: str) -> bool:
     return all(word in _KINDS or _YEAR.fullmatch(word) for word in _words(title))
 
 
+@functools.lru_cache(maxsize=32_768)
 def work_name(title: str, maker: str | None) -> str | None:
     """What two entries for one work share, or None where the title and maker do not say which work it is."""
     made_by = artist_key(maker) if maker else ""

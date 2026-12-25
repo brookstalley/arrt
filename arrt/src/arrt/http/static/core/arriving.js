@@ -144,6 +144,7 @@ export const NOT_KEPT_WORDS = {
   already_held: "You may already have this one.",
   another_picture: "The copies found may show only part of it.",
   not_compared: "The copies found could not be checked against its picture.",
+  looked_again: "It has been looked for again, so which copy to keep is yours to say.",
 };
 
 /* How sure of a match Arrt has to be before it says nothing about it: the server's
@@ -202,22 +203,17 @@ let groups = 0;
  * there is none) and the work as the hang draws it. `act` is `keep` or `pass`, `reason`
  * why it is passed on. Answers the held decision, for `takeBack`.
  *
- * **A Keep is of the scan on the screen.** The server accepts a work on its selected
- * scan, so another is selected now and not when the hold runs out: a page being closed
- * has time for one request to a work and not for two in turn. **Keeping a work no scan
- * was found for is wanting it**, which is the only thing the server can do with one.
+ * **A Keep is of the scan on the screen**, and the verdict names it. It is one request,
+ * so a page being closed has time for it, and nothing is chosen on the server before it:
+ * a decision taken back leaves no trace there, and a search ending meanwhile cannot
+ * decide first, since the server lets none accept a work that waits here with a scan.
+ * **Keeping a work no scan was found for is wanting it**, which is the only thing the
+ * server can do with one.
  *
  * `sent(answers)` follows the server's; `failed(chosen)` is told which came to nothing,
  * so the page can bring them back. */
 export function decide(chosen, act, { reason = null, sent = () => {}, failed = () => {} }) {
   for (const { arrival } of chosen) DECIDED.set(arrival.card.work.work_id, Infinity);
-  const picks = chosen.map(({ scan }) => {
-    if (act !== "keep" || !scan || scan.is_selected) return null;
-    const picking = select(scan.image_id);
-    // Its failure is the decision's, and is said when that is sent.
-    picking.catch(() => {});
-    return picking;
-  });
   const title = chosen.length === 1 ? chosen[0].arrival.card.work.title : counted(chosen.length, "picture");
   groups += 1;
   const record = hold({
@@ -226,10 +222,7 @@ export function decide(chosen, act, { reason = null, sent = () => {}, failed = (
     title,
     lasts: CHANGE_OF_MIND_MS,
     write: async ({ keepalive }) => {
-      const tried = await inTurn(chosen, keepalive ? chosen.length : AT_ONCE, async (one, at) => {
-        if (picks[at]) await picks[at];
-        return send(one, act, reason, keepalive);
-      });
+      const tried = await inTurn(chosen, keepalive ? chosen.length : AT_ONCE, (one) => send(one, act, reason, keepalive));
       const lost = tried.map((each, at) => ({ ...each, one: chosen[at] })).filter(({ failure }) => failure);
       if (lost.length) {
         for (const { one } of lost) DECIDED.delete(one.arrival.card.work.work_id);
@@ -245,33 +238,23 @@ export function decide(chosen, act, { reason = null, sent = () => {}, failed = (
       sent(answers);
     },
   });
-  if (record) Object.assign(record, { chosen, picks });
+  if (record) record.chosen = chosen;
   return record;
 }
 
-/* Take a decision back, if it has not been sent: whether it could be. A scan selected
- * for it is put back too, where another was on offer before, and said to be put back:
- * the server keeps a work on a scan a person chose, and nobody chose this one now. */
+/* Take a decision back, if it has not been sent: whether it could be. */
 export function takeBack(record) {
   if (!release(record)) return false;
-  record.chosen.forEach(({ arrival }, at) => {
-    const { work, shown, shown_is_on_offer: onOffer } = arrival.card;
-    DECIDED.delete(work.work_id);
-    if (record.picks[at] && onOffer) {
-      record.picks[at].then(() => select(shown.image_id, { put_back: true })).catch((failure) => reportElsewhere(`Couldn't put back the scan of ${work.title}: ${outcome(failure)}`));
-    }
-  });
+  for (const { arrival } of record.chosen) DECIDED.delete(arrival.card.work.work_id);
   return true;
-}
-
-function select(imageId, how = {}) {
-  return api(`/api/candidate-images/${encodeURIComponent(imageId)}/select`, { method: "POST", body: JSON.stringify(how), keepalive: true });
 }
 
 async function send({ arrival, scan, work }, act, reason, keepalive) {
   const at = `/api/candidates/${encodeURIComponent(arrival.card.work.work_id)}`;
   const wanted = act === "keep" && !scan;
   const body = wanted ? {} : { verdict: act === "keep" ? "accepted" : "rejected", reason };
+  // Named even when it is the one on offer: a search ending while this was held may have moved the offer.
+  if (act === "keep" && scan) body.image_id = scan.image_id;
   const answer = await api(`${at}/${wanted ? "want" : "verdict"}`, { method: "POST", body: JSON.stringify(body), keepalive });
   DECIDED.set(arrival.card.work.work_id, Date.now());
   if (answer.artwork_id) KEPT.push({ at: Date.now(), work: { ...work, artwork_id: answer.artwork_id } });

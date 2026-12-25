@@ -201,10 +201,14 @@ class RegistryHolderOut(BaseModel):
 
 
 class AskedForOut(BaseModel):
-    """The search of an item somebody asked for: `run_id` follows it at `/api/runs/{run_id}`, whose `works` hold `work_id`."""
+    """The search of an item somebody asked for: `run_id` follows it at `/api/runs/{run_id}`, whose `works` hold `work_id`.
+
+    `artwork_id` is the library's own work it became, once it is accepted, and null until then.
+    """
 
     run_id: str
     work_id: str
+    artwork_id: str | None
 
 
 class RegistryWorkPageOut(BaseModel):
@@ -1915,7 +1919,8 @@ class CandidateWorkOut(BaseModel):
     #: `below_minimum`, `size_unknown`, `not_found`, `not_asked` (no source could
     #: be reached), `turned_down` (the curator has turned down a scan of it),
     #: `already_held`, `another_picture` (no scan large enough shows the picture the
-    #: curator pressed) or `not_compared` (nothing could be compared with it). Null
+    #: curator pressed), `not_compared` (nothing could be compared with it) or
+    #: `looked_again` (looked for again while it waited with a scan to judge). Null
     #: until a search has settled it, once it is accepted, and on a work never asked
     #: to be kept.
     not_kept_because: str | None = None
@@ -2323,11 +2328,16 @@ class SkippedOut(BaseModel):
     `kept` is given only to a Get with `keep`: the work was waiting in New arrivals
     on a scan to be sure of, and is accepted now. With `keep`, a `being_got`
     work is now to be kept when it is found, and an `in_review` one is not
-    certain enough to accept unseen.
+    certain enough to accept unseen, nor will a search running over it accept it.
+
+    `asked` says how to follow a work a run proposed already: the re-search under way over
+    it, or the Get that proposed it. Null for one held, one Wikidata does not have, and one
+    that waits under its title and artist and not under this item.
     """
 
     qid: str
     reason: str
+    asked: AskedForOut | None = None
 
 
 class GetOut(BaseModel):
@@ -2351,6 +2361,9 @@ class SetVerdict(BaseModel):
     #: "rejected because it is a studio copy" are the same row to the pipeline and
     #: different evidence to whoever reads it later.
     reason: str | None = None
+    #: The scan to accept the work on, chosen and accepted in one act. Left out, it is
+    #: the one on offer. Refused beside `rejected`, and for a scan of another work.
+    image_id: str | None = None
 
 
 class WantWork(BaseModel):
@@ -2471,9 +2484,6 @@ class SelectImage(BaseModel):
     """Why this scan rather than the one the pipeline picked."""
 
     rationale: str | None = None
-    #: Set where a choice of another scan is being taken back and this is the one that was
-    #: there: it is on offer again as it was, and not as one the person now chose.
-    put_back: bool = False
 
 
 class CreateTheme(BaseModel):

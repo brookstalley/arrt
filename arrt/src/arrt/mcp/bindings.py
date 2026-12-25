@@ -35,6 +35,7 @@ from arrt.library.services import spend_history
 from arrt.library.services.artists import HeldArtist
 from arrt.library.services.catalogue import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, ArtworkDetail, ArtworkListing, FacetGroup
 from arrt.library.services.discovery import VerdictOutcome
+from arrt.library.services.get import Skipped
 from arrt.library.services.look import INLINED, Inlined, LookPicture, LookView, SourceLook
 from arrt.library.services.offers import Offer
 from arrt.library.services.previews import InlinePreview
@@ -866,6 +867,15 @@ def _resolve_images(services: Services, arguments: Mapping[str, Any]) -> dict[st
     )
 
 
+def _skip(entry: Skipped) -> dict[str, Any]:
+    """One item a Get left out, with the work proposed already and what follows it, where there is one."""
+    asked = entry.asked
+    if asked is None:
+        return {"qid": entry.qid, "reason": str(entry.reason)}
+    became = {} if asked.artwork_id is None else {"artwork_id": asked.artwork_id}
+    return {"qid": entry.qid, "reason": str(entry.reason), "run_id": asked.run_id, "work_id": asked.candidate_work_id, **became}
+
+
 def _start_get(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
     # Two calls composed, with no branch on the first's answer: Programming says
     # the theme exists (refusing an unknown one, so nothing starts), and the
@@ -878,7 +888,7 @@ def _start_get(services: Services, arguments: Mapping[str, Any]) -> dict[str, An
         destination_theme_id=destination,
         keep=arguments.get("keep", False),
     )
-    skipped = [{"qid": entry.qid, "reason": str(entry.reason)} for entry in outcome.skipped]
+    skipped = [_skip(entry) for entry in outcome.skipped]
     if outcome.run is None:
         return ok(
             run_id=None,
