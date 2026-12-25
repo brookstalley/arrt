@@ -10,9 +10,10 @@
 # hand on this machine (CLAUDE.md, `docs/testing.md`).
 #
 # `fly = true` lets a suite's batches run on a cloud machine the pool rents (Fly or
-# Azure) when its own runners' queue is long. The suite's code and data then go to that
-# provider, which the owner agreed to on 2026-12-24 (`.prawduct/owner-rulings.md`); this
-# repository is public. Not `browser`, which needs Chrome, and not `image`, which runs on
+# Azure) when its own runners' queue is long. The worktree then goes to that provider as
+# it stands, uncommitted and untracked files too, so work is read there before it is
+# public; ignored files, `.env` among them, never leave this machine. The owner agreed to
+# it on 2026-12-24 (`.prawduct/owner-rulings.md`). Not `browser`, which needs Chrome, and not `image`, which runs on
 # the host: testament refuses the key on a host suite.
 
 manifest_version = 3
