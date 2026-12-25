@@ -60,11 +60,15 @@ def test_the_reader_still_reads_a_page_to_the_download_that_redirects_to_the_buc
 
 
 def test_wikidata_still_names_a_record_on_the_page_the_reader_claims():
-    """The page Wikidata's Smithsonian ID gives is one this plugin claims, and the record it names is read."""
+    """The page Wikidata's Smithsonian ID gives is one this plugin claims, and the record it names is read.
+
+    Asked of a work whose record is open: Wikidata names Smithsonian works the open
+    collection holds no record of, and one picked at random is as likely to be one.
+    """
     with httpx.Client(headers={"User-Agent": USER_AGENT, "Accept": "application/sparql-results+json"}, timeout=60) as client:
         answer = client.get(
             SPARQL_ENDPOINT,
-            params={"query": 'SELECT ?item WHERE { ?item wdt:P7851 ?id . FILTER(STRSTARTS(?id, "saam_")) } LIMIT 1'},
+            params={"query": f'SELECT ?item WHERE {{ ?item wdt:P7851 "{SIERRA}" }} LIMIT 1'},
         )
     answer.raise_for_status()
     (row,) = answer.json()["results"]["bindings"]
@@ -79,4 +83,5 @@ def test_wikidata_still_names_a_record_on_the_page_the_reader_claims():
         registry.close()
 
     assert claimed, f"{item}'s Smithsonian page is not one the reader claims"
+    assert found, f"{item}'s record gave no image"
     assert {image.url for image in found} <= set(claimed)
