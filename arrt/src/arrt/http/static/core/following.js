@@ -62,14 +62,11 @@ export function keepThatBrought(artworkId) {
  * already, `stage` is that, with `artwork_id` once it is theirs: it is said at once, and read
  * once all the same. A Keep asked again is followed afresh. */
 export function follow(qid, asked) {
-  const keep = begun(qid, asked);
-  heard(keep);
-  return keep;
+  return heard(begun(qid, asked));
 }
 
 function begun(qid, asked) {
-  const before = keeps.get(qid);
-  const keep = {
+  return {
     qid,
     runId: asked.run_id,
     workId: asked.work_id || null,
@@ -87,33 +84,35 @@ function begun(qid, asked) {
     // Whether the offer to hang it has been made: it is made once.
     offered: Boolean(asked.offered),
     asking: null,
-    // Whether anybody may be told of it yet (`resume`).
-    known: false,
     // Whether it has been read how it stands, since this was begun.
     read: false,
   };
-  if (before) before.asking = null;
-  keeps.set(qid, keep);
-  return keep;
 }
 
+/* It is the Keep of its item from here on: whoever draws it is told, and it is asked after. */
 function heard(keep) {
-  keep.known = true;
+  const before = keeps.get(keep.qid);
+  if (before) before.asking = null;
+  keeps.set(keep.qid, keep);
   tell(keep);
   ask(keep);
+  return keep;
 }
 
 /* Follow what the server says was asked for of an item, unless it is followed already.
  * `asked` is its own answer where the caller has it (`GET /api/registry/works/{qid}`), or
  * the promise of it; otherwise it is asked here. Answers the Keep, or null where nobody has
- * asked.
+ * asked. One that has ended here gives way to another search the server names: somebody has
+ * looked for it again since, from New arrivals or on another screen.
  *
  * **Nothing is said of it until it is known how it stands**: most ended long ago, and
  * *Keeping it* for a moment first would be neither true nor worth hearing. */
 export async function resume(qid, asked = undefined) {
-  if (keeps.has(qid)) return keeps.get(qid);
+  const known = keeps.get(qid);
+  if (known && asked === undefined) return known;
   const answer = asked === undefined ? (await api(`/api/registry/works/${encodeURIComponent(qid)}`)).asked : await asked;
-  if (keeps.has(qid) || !answer) return keeps.get(qid) || null;
+  const over = !known || (ENDS.has(known.stage) && answer && answer.run_id !== known.runId);
+  if (!answer || !over) return keeps.get(qid) || null;
   const keep = begun(qid, answer);
   try {
     await (keep.artworkId ? itsPicture(keep) : itsSearch(keep));
@@ -122,8 +121,7 @@ export async function resume(qid, asked = undefined) {
     console.warn(`How a Keep is going could not be read: ${failure.message}`);
   }
   // Pressed again meanwhile, it is that one that is followed.
-  if (keeps.get(qid) === keep) heard(keep);
-  return keeps.get(qid);
+  return keeps.get(qid) === known ? heard(keep) : keeps.get(qid);
 }
 
 /* Tell `told(keep)` how the Keep of an item stands, now if there is one and whenever that
@@ -136,7 +134,7 @@ export function watch(qid, node, told) {
   if (!watched.has(qid)) watched.set(qid, new Set());
   watched.get(qid).add({ node, told, nav: state.nav, seen: false });
   const keep = keeps.get(qid);
-  if (keep && keep.known) told(keep);
+  if (keep) told(keep);
 }
 
 /* Whether nobody will see a watcher's node again: it was on the page and is not now, or

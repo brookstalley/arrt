@@ -945,6 +945,28 @@ def test_after_a_reload_the_server_is_asked_how_it_stands(ui, the_wall):
     assert finding.kept == []
 
 
+def test_coming_back_finds_the_search_somebody_has_begun_since(ui, shown, the_wall):
+    """Looked for again from New arrivals, the end this page knew of is an earlier search's."""
+    work, finding = shown(), Finding(ui)
+    finding.is_now(over=True, **NOT_FOUND)
+    ui.open(f"#work/{QID}")
+    ui.page.get_by_role("button", name="Keep Sunset", exact=True).click()
+    said = ui.page.locator(".keep-status")
+    expect(said).to_have_text("No copy of it could be found.", timeout=ASKED)
+    ui.navigate("#collection")
+    ui.page.locator("#view .hang").wait_for()
+    ui.serve("**/api/runs/run-1", finding.view)
+    finding.kind = "resolve"
+    finding.is_now(**NOT_FOUND)
+    the_server_says(ui, asked={"run_id": "run-3", "work_id": f"c-{QID}"})
+
+    ui.navigate(f"#work/{QID}")
+
+    expect(said).to_contain_text("Keeping it.", timeout=ASKED)
+    finding.found(work)
+    expect(ui.page).to_have_url(re.compile(f"#work/{work.id}"), timeout=ASKED)
+
+
 def test_one_drawn_again_while_an_earlier_keep_is_being_read_does_not_say_it_is_looked_for(ui, the_wall):
     """Gone from and come back to before the answer: it is not known yet how the Keep went, and that is not *Keeping*."""
     finding, held = Finding(ui), []
