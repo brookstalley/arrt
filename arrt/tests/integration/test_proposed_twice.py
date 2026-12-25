@@ -90,6 +90,12 @@ def taken_of(older: State, newer: State) -> str | None:
     return meant(older, newer, lambda state: state.found == "chosen", lambda state: state.found == "sure")
 
 
+@pytest.fixture(autouse=True)
+def the_disk_is_not_waited_for(quiet_catalogue_file) -> None:
+    """Some 2,500 writes to a case, none of which has to outlive a power cut: on Linux, waiting for each took minutes."""
+    quiet_catalogue_file._connection.execute("PRAGMA synchronous = OFF")
+
+
 @pytest.fixture
 def registry() -> FakeRegistry:
     names = {ItemId(f"Q{9000 + n}"): f"Picture number {n}" for n in range(len(STATES))}
@@ -238,7 +244,7 @@ class Beside:
             if (
                 threading.current_thread() is self._press
                 and self._happened is None
-                and self._pool.submit(self._could_read).result()
+                and not self._file._lock._is_owned()
                 and next(self._countdown, None) == 0
             ):
                 self._happened = self._pool.submit(self._happens)
@@ -246,13 +252,6 @@ class Beside:
             return does(*args, **kwargs)
 
         return _does
-
-    def _could_read(self) -> bool:
-        """Whether another thread than the press may use the file at this moment."""
-        free = self._file._lock.acquire(blocking=False)
-        if free:
-            self._file._lock.release()
-        return free
 
     def at(self, n: int, happens, press) -> tuple:
         """What the press answered, and whether it lasted as long as its nth moment; what happens has happened either way."""
@@ -421,8 +420,12 @@ class Screen:
 
 @pytest.mark.parametrize("keep", [True, False], ids=["keep", "get"])
 @pytest.mark.parametrize("happening", HAPPENS)
-def test_a_press_ends_as_if_what_happens_beside_it_came_before_it_or_after(services, store, registry, beside, happening, keep):
-    """Whatever the item's state, and whenever in the press it happens; another item is pressed before it."""
+def test_either_order(services, store, registry, beside, happening, keep):
+    """A press ends as if what happens beside it came before it or after, whatever the item's state and whenever it happens.
+
+    Another item is pressed before it. The name is short for pytest's sake: a test's folder is
+    called by the first 30 letters, and cases that share them all compete for one.
+    """
     services.runner._spawn = lambda _search: None
     happens, states = HAPPENS[happening]
     screen = Screen(services, store, registry, happens=happens, keep=keep)

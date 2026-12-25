@@ -33,7 +33,8 @@ everything:
   replay (`heresay replay`);
 - a refusal of the item, which Heresay classes as the caller's (a field it
   will not take, a key reused with another body): kept as refused, with its
-  code, never tried again on its own;
+  code, never tried again on its own. A code in `TRY_AGAIN` is not one,
+  whatever its class;
 - a tell naming a reader Heresay no longer holds (`not_found` at `reader`, as
   after a reset): the readers are registered again and the item sent once more;
 - a refusal of the sender (the key, its role, its readers, the contract), or
@@ -42,7 +43,13 @@ everything:
   health line says why; a restart sends again once the cause is mended;
 - no answer, one that asks to be tried again, or a queue another process holds
   locked for now: the item stays waiting, and the sender waits longer each
-  time, up to a cap, before trying again.
+  time, up to a cap, before trying again, and never less than an answer's
+  `Retry-After` asked for, which the client takes as a day at most.
+
+**Every wait is the sender's**, and the client is given none of its own
+(`CLIENT_RETRIES`). The client would sleep out a `Retry-After` inside the call,
+once for each retry, and for as long as that lasted Status would say Arrt was
+sending and the task board that a pass was running.
 
 Strictly oldest first: an item that cannot go yet holds back the ones behind it,
 since a fetch must never go before the search it was made for.
@@ -62,6 +69,7 @@ from heresay_client import (
     Fetch,
     HeresayClient,
     HeresayError,
+    RetryPolicy,
     Search,
     SearchResult,
 )
@@ -101,9 +109,12 @@ ITEM_CLASS: Final[str] = "caller"
 
 #: Codes that leave the item waiting though Heresay does not call them retryable:
 #: no answer at all (`unreachable`), one that does not match the contract, which
-#: says nothing of the item, and a bug on Heresay's side the client has already
-#: tried once more. The item's key makes a later attempt safe.
-TRY_AGAIN: Final[frozenset[str]] = frozenset({"unreachable", "unexpected_response", "internal"})
+#: says nothing of the item, a bug on Heresay's side, a first attempt under the
+#: item's key that is still being answered (one this side gave up on, or that a restart
+#: cut short), and a budget that is spent for now. The item's key makes a later attempt safe.
+TRY_AGAIN: Final[frozenset[str]] = frozenset(
+    {"unreachable", "unexpected_response", "internal", "idempotency_in_flight", "budget_exhausted"}
+)
 
 #: The sender's key on the task board.
 HERESAY_TASK: Final[str] = "heresay"
@@ -115,6 +126,10 @@ IDLE_SECONDS: Final[float] = 30.0
 #: the last item went, up to the cap.
 FIRST_WAIT_SECONDS: Final[float] = 5.0
 LONGEST_WAIT_SECONDS: Final[float] = 900.0
+
+#: How the client this sender is given tries a call again by itself: never. Its
+#: policy bounds how many times it waits and not how long.
+CLIENT_RETRIES: Final[RetryPolicy] = RetryPolicy(waits=())
 
 
 class Sending(StrEnum):
@@ -157,7 +172,11 @@ class _Stop(Exception):
 
 
 class _Later(Exception):
-    """Nothing more can go now; try again after a wait."""
+    """Nothing more can go now; try again after a wait, of at least the seconds Heresay `asked` for."""
+
+    def __init__(self, problem: str, *, asked: float | None = None) -> None:
+        super().__init__(problem)
+        self.asked = asked or 0.0
 
 
 class _ReaderUnknown(Exception):
@@ -169,7 +188,8 @@ class Sender:
 
     `client` makes the client once, at the first pass: a deployment's is built
     on its configured address, key and environment, and a test's on a mock
-    transport. `sleep` is how it waits, and `now` dates its waits.
+    transport, each with `CLIENT_RETRIES`. `sleep` is how it waits, and `now`
+    dates its waits.
     """
 
     def __init__(
@@ -189,6 +209,8 @@ class Sender:
         self._sleep = sleep
         self._idle = idle_seconds
         self._wait = FIRST_WAIT_SECONDS
+        #: What Heresay asked for at the last pass that could not go, in seconds.
+        self._asked = 0.0
         self._readers: dict[tuple[str, str], str] = {}
         self._status = SenderStatus(Sending.STARTING)
         #: How many items the last pass over the queue sent, for the task board.
@@ -210,7 +232,7 @@ class Sender:
             schedule=(
                 f"{periodic.every(self._idle)} while nothing waits; after a send that could not go, "
                 f"a wait from {periodic.every(FIRST_WAIT_SECONDS).removeprefix('Every ')} doubling to "
-                f"{periodic.every(LONGEST_WAIT_SECONDS).removeprefix('Every ')}"
+                f"{periodic.every(LONGEST_WAIT_SECONDS).removeprefix('Every ')}, or as long as Heresay asks, up to a day"
             ),
             interval_seconds=self._idle,
             wakes_early=False,
@@ -277,13 +299,22 @@ class Sender:
             self._status = SenderStatus(Sending.STOPPED, str(stop))
             return Drained.STOPPED
         except _Later as later:
-            if self._status.sending is not Sending.WAITING:
+            retry_at = self._now() + timedelta(seconds=max(self._wait, later.asked))
+            # Once as a wait starts, and again where Heresay asks for a longer one than
+            # it has: a day's wait must not look like the outage it began in.
+            if self._status.sending is not Sending.WAITING or later.asked > max(self._wait, self._asked):
                 log.warning(
-                    "Heresay cannot take what waits for now, so it stays queued: %s",
+                    "Heresay cannot take what waits for now, so it stays queued until %s: %s",
+                    retry_at.isoformat(),
                     later,
-                    extra={"event": "heresay.unreachable", "problem": str(later)},
+                    extra={
+                        "event": "heresay.unreachable",
+                        "problem": str(later),
+                        "wait_seconds": max(self._wait, later.asked),
+                        "retry_at": retry_at.isoformat(),
+                    },
                 )
-            retry_at = self._now() + timedelta(seconds=self._wait)
+            self._asked = later.asked
             self._status = SenderStatus(Sending.WAITING, str(later), retry_at)
             return Drained.WAITING
         finally:
@@ -292,8 +323,8 @@ class Sender:
                 log.info("Heresay was told %d item(s)", sent, extra={"event": "heresay.sent", "count": sent})
 
     def _waited(self) -> float:
-        """This wait, and the next one doubled, up to the cap."""
-        wait = self._wait
+        """This wait, as long as Heresay asked for where that is longer; the next one is doubled, up to the cap."""
+        wait = max(self._wait, self._asked)
         self._wait = min(self._wait * 2, LONGEST_WAIT_SECONDS)
         return wait
 
@@ -334,7 +365,7 @@ class Sender:
         """What a failure of the handshake or a reader means: stop, or try again later. Never an item's refusal."""
         if isinstance(error, ContractMismatchError) or error.code in SENDER_REFUSED or not _again(error):
             return _Stop(f"Heresay refused {doing}: {error.code} ({_said(error)})")
-        return _Later(f"{doing} failed: {error.code} ({_said(error)})")
+        return _Later(f"{doing} failed: {error.code} ({_said(error)})", asked=error.retry_after)
 
     # -- one item -------------------------------------------------------------
 
@@ -390,8 +421,14 @@ class Sender:
         if isinstance(error, ContractMismatchError) or error.code in SENDER_REFUSED:
             raise _Stop(f"Heresay refused the sender: {error.code} ({_said(error)})")
         if _again(error):
-            await self._queue(lambda: self._outbox.failed(item.key, error=f"{error.code}: {_said(error)}"))
-            raise _Later(f"{error.code} ({_said(error)})")
+            later = _Later(f"{error.code} ({_said(error)})", asked=error.retry_after)
+            try:
+                await self._queue(lambda: self._outbox.failed(item.key, error=f"{error.code}: {_said(error)}"))
+            except _Later as locked:
+                # The locked file costs this attempt its place in the count, and not
+                # what Heresay asked for.
+                raise later from locked
+            raise later
         if error.error_class != ITEM_CLASS:
             raise _Stop(f"Heresay refused the sender: {error.code}, class {error.error_class} ({_said(error)})")
         await self._queue(lambda: self._outbox.refused(item.key, code=error.code, message=_said(error)))
