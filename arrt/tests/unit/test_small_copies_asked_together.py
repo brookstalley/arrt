@@ -6,8 +6,6 @@ waiting before anything answers.
 """
 
 import threading
-import time
-from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
 import pytest
@@ -50,13 +48,6 @@ class Commons:
         return answer
 
 
-def until(said: Callable[[], bool]) -> None:
-    by = time.monotonic() + SOON
-    while not said():
-        assert time.monotonic() < by, "it never came to that"
-        time.sleep(0.002)
-
-
 @pytest.fixture
 def commons() -> Commons:
     return Commons()
@@ -68,23 +59,28 @@ def small(commons, tmp_path) -> KeptSmallPictures:
 
 
 @pytest.fixture
-def together(monkeypatch):
-    """Call something on several threads at once, answering when every one of them is inside it."""
+def together(commons, monkeypatch):
+    """Call something on several threads at once, answering when each is asking Commons or waiting on one that is."""
     inside = threading.Semaphore(0)
-    was = small_copies.small_copy_address
+    ask_commons = commons.small_copy
 
-    def seen(image):
+    def asking(image):
         inside.release()
-        return was(image)
+        return ask_commons(image)
 
-    monkeypatch.setattr(small_copies, "small_copy_address", seen)
+    class Awaited(Future):
+        def result(self, timeout=None):
+            inside.release()
+            return super().result(timeout)
+
+    monkeypatch.setattr(commons, "small_copy", asking)
+    monkeypatch.setattr(small_copies, "Future", Awaited)
     with ThreadPoolExecutor(max_workers=8) as threads:
 
         def _together(ask, times: int) -> list[Future]:
             asked = [threads.submit(ask) for _ in range(times)]
             for _ in asked:
-                assert inside.acquire(timeout=SOON)
-            time.sleep(0.05)  # sleep: long enough for each to go on from there to what it waits for
+                assert inside.acquire(timeout=SOON), "not all of them came to wait"
             return asked
 
         yield _together

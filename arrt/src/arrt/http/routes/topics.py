@@ -145,6 +145,7 @@ def _topic_works(view: TopicWorksView, pictured: Callable[[Sequence[str]], str |
                 sitelinks=entry.work.sitelinks,
                 year=entry.work.year,
                 image=entry.work.image,
+                image_doubted=entry.work.image_doubted,
                 creators=[
                     RegistryCreatorOut(qid=creator.qid, name=creator.name, artist_id=view.artists.get(creator.qid))
                     for creator in entry.work.creators

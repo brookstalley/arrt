@@ -105,6 +105,7 @@ from arrt.programming.display import (
 from arrt.programming.display_state import DisplayState
 from arrt.programming.manifest.builder import ManifestBuild
 from arrt.programming.player_state import PlayerReading
+from arrt.programming.schedule import Slot
 from arrt.services import works_filter
 from arrt.services.container import Services
 from arrt.services.errors import ServiceError
@@ -1052,8 +1053,11 @@ def _registry_search(services: Services, arguments: Mapping[str, Any]) -> dict[s
             {
                 "qid": work.qid,
                 "title": work.title,
+                "year": work.year,
+                "named": work.named,
                 "sitelinks": work.sitelinks,
                 "image": work.image,
+                "image_doubted": work.image_doubted,
                 "creator": None if work.creator is None else _creator_fields(work.creator, found.held_artists),
                 "held_artwork_ids": list(found.held_works.get(work.qid, ())),
                 "pictured_artwork_id": found.pictured_works.get(work.qid),
@@ -1106,6 +1110,7 @@ def _registry_artist(services: Services, arguments: Mapping[str, Any]) -> dict[s
                 "year": entry.year,
                 "sitelinks": entry.sitelinks,
                 "image": entry.image,
+                "image_doubted": entry.image_doubted,
                 "held_artwork_ids": list(view.held.get(entry.qid, ())),
                 # The held work the row pictures itself by, or null.
                 "pictured_artwork_id": services.catalogue.pictured(view.held.get(entry.qid, ())),
@@ -1159,6 +1164,7 @@ def _registry_work(services: Services, arguments: Mapping[str, Any]) -> dict[str
         year=None if known is None else known.year,
         sitelinks=None if known is None else known.sitelinks,
         image=None if known is None else known.image,
+        image_doubted=False if known is None else known.image_doubted,
         creators=[] if known is None else [_creator_fields(c, view.artists) for c in known.creators],
         media=[] if known is None else list(known.media),
         holders=[] if known is None else [{"qid": h.qid, "name": h.name, "inventory": h.inventory} for h in known.holders],
@@ -1205,6 +1211,7 @@ def _registry_topic(services: Services, arguments: Mapping[str, Any]) -> dict[st
                     "sitelinks": entry.work.sitelinks,
                     "year": entry.work.year,
                     "image": entry.work.image,
+                    "image_doubted": entry.work.image_doubted,
                     "creators": [_creator_fields(c, works.artists) for c in entry.work.creators],
                     "creator_unknown": entry.work.creator_unknown,
                     "state": str(entry.state),
@@ -1417,7 +1424,7 @@ def _set_canonical(services: Services, arguments: Mapping[str, Any]) -> dict[str
 
 
 def _set_verdict(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    outcome = services.discovery.set_verdict(
+    outcome = services.review.set_verdict(
         arguments["work_id"],
         arguments["verdict"],
         reason=arguments.get("reason"),
@@ -2456,6 +2463,7 @@ def _offer_fields(offer: Offer) -> dict[str, Any]:
         "state": str(offer.state),
         "in_review": _in_review_fields(offer.in_review),
         "reasons": [_reason_fields(reason) for reason in work.reasons],
+        "picture": None if offer.pixels is None else {"width": offer.pixels[0], "height": offer.pixels[1]},
     }
 
 
@@ -2475,7 +2483,11 @@ def _search_held(services: Services, arguments: Mapping[str, Any]) -> dict[str, 
     cards = services.survey.survey_works([work.work_id for work in found.works])
     return ok(
         works=[
-            {"work": _card_fields(card), "matched": [{"kind": str(each.kind), "value": each.value} for each in work.matched]}
+            {
+                "work": _card_fields(card),
+                "matched": [{"kind": str(each.kind), "value": each.value} for each in work.matched],
+                "named": work.named,
+            }
             for card, work in zip(cards, found.works, strict=True)
         ],
         total=found.total,
@@ -2905,6 +2917,10 @@ def _one_wall_fields(services: Services, wall_id: str) -> dict[str, Any]:
     return _wall_view_fields(services, view, now)
 
 
+def _slot_fields(slot: Slot) -> dict[str, Any]:
+    return {"artwork_id": slot.work_id, "starts_at": _moment(slot.start)}
+
+
 def _wall_view_fields(services: Services, view: WallView, now: WallsNow) -> dict[str, Any]:
     """One wall, what hangs on it, and whether its Player reads the feed, every part from `now`.
 
@@ -2920,10 +2936,11 @@ def _wall_view_fields(services: Services, view: WallView, now: WallsNow) -> dict
         "display_state": _display_state_fields(view.display_state),
         "reads_feed": view.reads_feed,
         "feed_notice": feed_notice(reads_feed=view.reads_feed),
-        # The work it showed last, whatever its screen does now, and what its
-        # schedule puts up next; in `GET /api/walls`' shape.
+        # The work it showed last, whatever its screen does now, then what its
+        # schedule has up now and puts up next; in `GET /api/walls`' shape.
         "last_shown": None if view.last_shown is None else _last_shown_fields(view.last_shown),
-        "upcoming": [{"artwork_id": slot.work_id, "starts_at": _moment(slot.start)} for slot in view.upcoming],
+        "scheduled": None if view.scheduled is None else _slot_fields(view.scheduled),
+        "upcoming": [_slot_fields(slot) for slot in view.upcoming],
         # Whom the wall waits for while its Player is set up, as `GET /api/walls` says it.
         "waiting_for": _wall_wait_fields(now.waiting.get(view.wall.id)),
         # Why its last report cannot be read, from the read its state is; null when it can.
@@ -3173,6 +3190,10 @@ def _work_summary(work: CandidateWork) -> dict[str, Any]:
             if work.keep
             else {}
         ),
+        # Of such a work, the sources that could not be asked and when Arrt asks
+        # again by itself: absent where every one was, which is nearly always.
+        **({"not_asked_of": list(work.told_not_asked_of)} if work.told_not_asked_of else {}),
+        **({"asked_again_at": work.asked_again_at.isoformat()} if work.asked_again_at is not None else {}),
     }
 
 

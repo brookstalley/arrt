@@ -11,7 +11,10 @@
  * `copiesOf(work)` is where each copy of a work's picture is, for this and for the
  * viewer (`core/looking.js`): the library's own, the one Commons holds of a work the
  * library does not, or the ones a caller names itself (`work.copies`, in the same
- * shape), as a scan nobody has decided on is neither (`core/reproductions.js`). */
+ * shape), as a scan nobody has decided on is neither (`core/reproductions.js`).
+ *
+ * `standsForIt(work)` is whether a work Wikidata lists has a picture to put up alone, for
+ * its topic or its artist or as a way in. */
 
 import { noPicture } from "./badges.js";
 import { calledOf } from "./label.js";
@@ -70,6 +73,12 @@ export function copiesOf(work) {
     pixels: pixels && within(pixels, FULL),
   };
 }
+
+/* Whether Wikidata's picture of a work may stand by itself for the topic or the artist it is
+ * one of. **Only one that was looked into and has nothing against it** (`image_doubted`
+ * false): one that may be of something else, or that nobody could look into yet (null), is
+ * drawn in its own place in a list and nowhere larger. */
+export const standsForIt = (work) => Boolean(work.image) && work.image_doubted === false;
 
 /* A picture's size once it is made to fit a longest edge; never enlarged. */
 export function within(pixels, longest, edge = Math.max(pixels.width, pixels.height)) {

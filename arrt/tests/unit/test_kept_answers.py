@@ -130,6 +130,37 @@ def test_an_answer_is_fresh_until_its_maximum_age_and_a_miss_from_then(path, clo
     assert kept.get("k") is None
 
 
+def test_an_answer_with_something_missing_is_asked_for_again_sooner_and_read_as_long_as_any(path, clock):
+    def again(answer: Answer) -> timedelta | None:
+        return timedelta(minutes=2) if answer == Answer("a gap") else None
+
+    def opened():
+        answers = KeptAnswers(path, clock=clock)
+        week = timedelta(days=7)
+        return answers, answers.namespace("answers", codec=JsonCodec(Answer), max_age=week, size=10, sooner=again)
+
+    answers, kept = opened()
+    kept.put("whole", Answer("x"))
+    kept.put("missing", Answer("a gap"))
+
+    clock.now += 119
+    assert kept.get("missing") == Answer("a gap")
+    clock.now += 1
+    assert (kept.get("missing"), kept.get("whole")) == (None, Answer("x"))
+    assert kept.last("missing") == Answer("a gap"), "for whoever asks nobody"
+
+    answers.close()
+    clock.now += 6 * DAY.total_seconds()
+    _, kept = opened()
+    assert (kept.get("missing"), kept.last("missing")) == (None, Answer("a gap"))
+    clock.now += DAY.total_seconds()
+    assert kept.last("missing") is None
+
+    kept.put("missing", Answer("now whole"))
+    clock.now += DAY.total_seconds()
+    assert kept.get("missing") == Answer("now whole")
+
+
 def test_an_expired_answer_stays_a_miss_when_the_clock_comes_back(path, clock):
     """An expired entry is thrown away when found, not merely not served."""
     _, kept = _open(path, clock)

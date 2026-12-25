@@ -4,8 +4,8 @@ Ruling 2: below the library's matches, Wikidata's artists and works, each with
 its state. They arrive after the library's rows and never hold them back; a
 match the library's rows already show is not shown twice; and their arrival is
 announced rather than focused. Since the owner's ruling of 2026-10-06 the list
-is in two halves, *Held* then *Not held*, each group named for its half, and a
-held match of Wikidata's is under Held. The registry is a fake installed where
+is in two halves, what is in the collection and then everywhere else, each group named
+for its half, and a held match of Wikidata's is in the first. The registry is a fake installed where
 the entry point builds Wikidata's.
 """
 
@@ -128,37 +128,38 @@ def test_wikidata_follows_the_library_and_shows_nothing_twice(ui, matched):
             "The Persistence of Memory — Salvador Dalí",
             "Dalí and friends — theme",
             "Gala Dalí (1894–1982) — artist",
-            "The Burning Giraffe — Salvador Dalí ◐ Image found",
-            "Crucifixion — Salvador Dalí ○ No image known",
+            "The Burning Giraffe — Salvador Dalí",
+            "Crucifixion — Salvador Dalí",
             "Ask about “dali”",
             "All results for “dali”",
         ],
         use_inner_text=True,
     )
     listbox = ui.page.get_by_role("listbox", name="Suggestions")
-    expect(listbox.get_by_role("group", name="Not held: artists", exact=True).get_by_role("option")).to_have_count(1)
-    expect(listbox.get_by_role("group", name="Not held: works", exact=True).get_by_role("option")).to_have_count(2)
-    # Glyph, word and colour, as every state mark here carries one (`accessibility-spec.md`).
-    badge = ui.page.locator(f"{LISTBOX} [role='option']:has-text('The Burning Giraffe') .badge-image-found")
-    expect(badge.locator(".glyph")).to_have_text("◐", use_inner_text=True)
-    expect(badge.locator(".glyph")).to_have_attribute("aria-hidden", "true")
+    expect(listbox.get_by_role("group", name="Everywhere else: artists", exact=True).get_by_role("option")).to_have_count(1)
+    expect(listbox.get_by_role("group", name="Everywhere else: works", exact=True).get_by_role("option")).to_have_count(2)
+    # Its half says it is not theirs, and its picture that there is one: no badge repeats either.
+    expect(ui.page.locator(f"{LISTBOX} [role='option'] .badge")).to_have_count(0)
 
 
 def test_a_wanted_match_says_wanted_and_only_the_unheld_picture_is_styled_not_held(ui, matched, want_item, pictures_load):
-    """The typeahead's half of telling held, wanted and not held apart: *Image found* no longer reads as if it might mean held."""
+    """The one mark a work outside the collection carries: glyph, word and colour (`accessibility-spec.md`)."""
     want_item("Q99", "Crucifixion")
     _type(ui, "dali")
     _wait_for_registry(ui)
 
     # The one row that names the work says it, whole: a list's member, as `in` asked.
     expect(_options(ui).filter(has_text="Crucifixion")).to_have_text("Crucifixion — Salvador Dalí ◑ Wanted", use_inner_text=True)
+    badge = _options(ui).filter(has_text="Crucifixion").locator(".badge-wanted .glyph")
+    expect(badge).to_have_text("◑", use_inner_text=True)
+    expect(badge).to_have_attribute("aria-hidden", "true")
     giraffe = ui.page.locator(f"{LISTBOX} [role='option']", has_text="The Burning Giraffe")
     expect(giraffe.locator(".work-pic-not-held img")).to_have_count(1)
     expect(ui.page.locator(f"{LISTBOX} .work-pic-not-held")).to_have_count(1)
 
 
 def test_no_suggestion_holds_a_control_of_its_own(ui, matched, seeded_service, services):
-    """A held Wikidata match marks itself without a button.
+    """A held Wikidata match opens its page without a button.
 
     An option holding a control is invalid ARIA, and Tab would land in it.
     """
@@ -167,12 +168,12 @@ def test_no_suggestion_holds_a_control_of_its_own(ui, matched, seeded_service, s
     _type(ui, "dali")
     _wait_for_registry(ui)
 
-    expect(ui.page.locator(f"{LISTBOX} [role='option'] .badge-held").first).to_be_attached()
+    expect(_options(ui).filter(has_text="The Burning Giraffe")).to_have_count(1)
     expect(ui.page.locator(f"{LISTBOX} [role='option'] button")).to_have_count(0)
 
 
-def test_a_held_match_the_library_rows_do_not_show_says_so_and_opens_the_library(ui, matched):
-    """The library's rows show its first few works; a held work not among them is still marked held."""
+def test_a_held_match_the_library_rows_do_not_show_is_theirs_and_opens_the_library(ui, matched):
+    """The library's rows show its first few works; a held work not among them is still in the first half."""
     _dali, work = matched
     ui.page.route(
         "**/api/works?q=*",
@@ -182,15 +183,14 @@ def test_a_held_match_the_library_rows_do_not_show_says_so_and_opens_the_library
     _wait_for_registry(ui)
 
     row = f"{LISTBOX} [role='option']:has-text('The Persistence of Memory')"
-    expect(ui.page.locator(row)).to_have_text("The Persistence of Memory — Salvador Dalí ● Held", use_inner_text=True)
-    # Held, so in the Held half, not among what Wikidata has that you do not hold.
+    expect(ui.page.locator(row)).to_have_text("The Persistence of Memory — Salvador Dalí", use_inner_text=True)
+    # Held, so in the first half, not among what Wikidata has that you do not hold.
     listbox = ui.page.get_by_role("listbox", name="Suggestions")
-    held_works = listbox.get_by_role("group", name="Held: works", exact=True).get_by_role("option")
-    expect(held_works).to_have_text(["The Persistence of Memory — Salvador Dalí ● Held"], use_inner_text=True)
-    not_held = listbox.get_by_role("group", name="Not held: works", exact=True).get_by_role("option")
-    # Anchored by the Held half above, and by `_wait_for_registry`: Wikidata's two searches have both answered.
+    held_works = listbox.get_by_role("group", name="In your collection: works", exact=True).get_by_role("option")
+    expect(held_works).to_have_text(["The Persistence of Memory — Salvador Dalí"], use_inner_text=True)
+    not_held = listbox.get_by_role("group", name="Everywhere else: works", exact=True).get_by_role("option")
+    # Anchored by the first half above, and by `_wait_for_registry`: Wikidata's two searches have both answered.
     expect(not_held).not_to_contain_text(["Persistence"], use_inner_text=True)
-    expect(ui.page.locator(f"{row} .badge-held .glyph")).to_have_text("●", use_inner_text=True)
     ui.page.click(row)
     ui.page.wait_for_function("(id) => window.location.hash.startsWith(`#work/${id}`)", arg=work.id)
 
@@ -242,17 +242,17 @@ def test_every_group_says_its_half_in_its_name(ui, matched):
         "groups => groups.map(group => document.getElementById(group.getAttribute('aria-labelledby')).textContent)"
     )
     assert names == [
-        "Held: artists",
-        "Held: works",
-        "Held: themes",
-        "Not held: artists",
-        "Not held: works",
+        "In your collection: artists",
+        "In your collection: works",
+        "In your collection: themes",
+        "Everywhere else: artists",
+        "Everywhere else: works",
         "Ask",
         "Search",
     ]
     # Drawn above each half for the eye, and only for the eye.
     halves = ui.page.locator(f"{LISTBOX} .search-suggestions-half")
-    expect(halves).to_have_text(["Held", "Not held"], use_inner_text=True)
+    expect(halves).to_have_text(["In your collection", "Everywhere else"], use_inner_text=True)
     assert halves.evaluate_all("nodes => nodes.map(node => node.getAttribute('aria-hidden'))") == ["true", "true"]
 
 
@@ -269,7 +269,7 @@ class TestWhenWikidataFindsOnlyWhatIsHeld:
         return FakeRegistry(people={"salvador": [dali]}, matches={"salvador": [persistence]})
 
     def test_the_not_held_half_is_one_line_once_wikidata_has_answered(self, ui, matched):
-        """Everything Wikidata found is already under Held: no heading over empty kinds, one line, and not before it answers."""
+        """Everything Wikidata found is already in the first half: one line, no empty headings, and not before it answers."""
         held = []
         ui.page.route(
             "**/api/registry/search?*",
@@ -318,9 +318,9 @@ def test_an_outage_leaves_the_library_rows_and_says_so(ui, matched, registry):
     expect(ui.page.locator(f"{LISTBOX} .search-suggestions-registry-note")).to_have_text(
         "Wikidata could not be searched just now.", use_inner_text=True
     )
-    # Said under Not held, where Wikidata's rows would be, and not as "nothing more".
+    # Said in the second half, where Wikidata's rows would be, and not as "nothing more".
     expect(
-        ui.page.locator(f"{LISTBOX} .search-suggestions-half:text-is('Not held') ~ .search-suggestions-registry-note")
+        ui.page.locator(f"{LISTBOX} .search-suggestions-half:text-is('Everywhere else') ~ .search-suggestions-registry-note")
     ).to_be_visible()
     expect(ui.page.locator(f"{LISTBOX} .search-suggestions-none")).to_have_count(0)
     # Not the library's note: the library was searched.
@@ -417,8 +417,8 @@ class TestEachOfWikidatasSearchesPaintsOnItsOwn:
 
         ui.page.wait_for_selector(f"{LISTBOX} [aria-labelledby='suggestions-registry-works']", timeout=5000)
         listbox = ui.page.get_by_role("listbox", name="Suggestions")
-        expect(listbox.get_by_role("group", name="Not held: artists", exact=True).get_by_role("option")).to_have_count(1)
-        expect(listbox.get_by_role("group", name="Not held: works", exact=True).get_by_role("option")).to_have_count(2)
+        expect(listbox.get_by_role("group", name="Everywhere else: artists", exact=True).get_by_role("option")).to_have_count(1)
+        expect(listbox.get_by_role("group", name="Everywhere else: works", exact=True).get_by_role("option")).to_have_count(2)
         # While the topic search is out: it is held, so it cannot have answered, and the wait above
         # is for what shows while it is.
         expect(ui.page.locator(f"{LISTBOX} [aria-labelledby='suggestions-registry-topics']")).to_have_count(0)
@@ -435,7 +435,7 @@ class TestEachOfWikidatasSearchesPaintsOnItsOwn:
         held[0].continue_()
         ui.page.wait_for_selector(f"{LISTBOX} [aria-labelledby='suggestions-registry-topics']")
 
-        expect(listbox.get_by_role("group", name="Not held: topics", exact=True).get_by_role("option")).to_have_text(
+        expect(listbox.get_by_role("group", name="Everywhere else: topics", exact=True).get_by_role("option")).to_have_text(
             ["Surrealism — movement · art movement"], use_inner_text=True
         )
         expect(ui.page.locator(PENDING)).to_have_count(0)

@@ -113,6 +113,10 @@ class RegistryWorkOut(BaseModel):
     #: A Commons file URL, and only ever one: anything else the registry
     #: offered was dropped before it got here.
     image: str | None
+    #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
+    #: of something else. Shown with a sentence saying so, and offered nowhere. Null where that
+    #: was not looked into: nothing is said of it, and it stands for nothing by itself.
+    image_doubted: bool | None
     #: The library's works in circulation that are this one (matched by QID).
     #: Empty when not held; more than one is a duplicate for the curator to see.
     held_artwork_ids: list[str]
@@ -229,6 +233,10 @@ class RegistryWorkPageOut(BaseModel):
     sitelinks: int | None
     #: A Commons file URL, and only ever one.
     image: str | None
+    #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
+    #: of something else. Shown with a sentence saying so, and offered nowhere. Null where that
+    #: was not looked into: nothing is said of it, and it stands for nothing by itself.
+    image_doubted: bool | None
     creators: list[RegistryCreatorOut]
     media: list[str]
     holders: list[RegistryHolderOut]
@@ -331,11 +339,20 @@ class RegistryPersonFoundOut(BaseModel):
 
 
 class RegistryWorkFoundOut(BaseModel):
+    """A work a search found. The list's order is the one to show: those the words name, then the rest, each by renown."""
+
     qid: str
     title: str
+    year: int | None
+    #: Whether the words asked for are its title, its title and its maker's name, or the start of a famous title.
+    named: bool
     sitelinks: int
     #: A Commons file URL, and only ever one.
     image: str | None
+    #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
+    #: of something else. Shown with a sentence saying so, and offered nowhere. Null where that
+    #: was not looked into: nothing is said of it, and it stands for nothing by itself.
+    image_doubted: bool | None
     creator: RegistryCreatorOut | None
     #: The library's works in circulation that are this one: by QID, or, for a
     #: held work with none, by title and artist. A held work is never also not held.
@@ -458,6 +475,10 @@ class TopicWorkOut(BaseModel):
     year: int | None
     #: A Commons file URL, and only ever one.
     image: str | None
+    #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
+    #: of something else. Shown with a sentence saying so, and offered nowhere. Null where that
+    #: was not looked into: nothing is said of it, and it stands for nothing by itself.
+    image_doubted: bool | None
     creators: list[RegistryCreatorOut]
     #: A maker recorded as unknown: somebody made it and nobody knows who.
     creator_unknown: bool
@@ -1154,9 +1175,13 @@ class WallOut(BaseModel):
     #: The work the wall showed last, whatever its screen does now, or null while
     #: it has shown nothing. What Walls draws for a dark screen.
     last_shown: LastShownOut | None = None
+    #: The work the wall's published schedule has up now, whether or not a Player
+    #: shows it: what Walls draws for a wall none does. Null in the wall's dark
+    #: hours and with no feed published.
+    scheduled: SlotOut | None = None
     #: Up to three works the wall's published schedule puts up next, in order,
     #: not counting the one on it now. Empty with no feed published.
-    upcoming: list[UpcomingOut] = []
+    upcoming: list[SlotOut] = []
     #: The Player the wall waits for while that Player is still being set up,
     #: as `GET /api/health` says it (`services.health.walls_waiting`), or null:
     #: `display_state` still reads `silent`, and this says nothing shows the
@@ -1199,8 +1224,8 @@ class LastShownOut(BaseModel):
     ended: bool
 
 
-class UpcomingOut(BaseModel):
-    """One slot of a wall's published schedule still to come."""
+class SlotOut(BaseModel):
+    """One slot of a wall's published schedule: the one up now, or one still to come."""
 
     work_id: str
     starts_at: str
@@ -1916,14 +1941,21 @@ class CandidateWorkOut(BaseModel):
     #: Whether the curator asked to keep the work as they chose it.
     keep: bool = False
     #: Why the search left such a work for review: `doubtful_match`,
-    #: `below_minimum`, `size_unknown`, `not_found`, `not_asked` (no source could
-    #: be reached), `turned_down` (the curator has turned down a scan of it),
+    #: `below_minimum` (the best copy that shows the picture is too small, whatever could
+    #: not be asked), `size_unknown`, `not_found`, `not_asked` (nothing to show, and
+    #: `not_asked_of` could not be asked), `turned_down` (the curator has turned down a scan of it),
     #: `already_held`, `another_picture` (no scan large enough shows the picture the
     #: curator pressed), `not_compared` (nothing could be compared with it) or
     #: `looked_again` (looked for again while it waited with a scan to judge). Null
     #: until a search has settled it, once it is accepted, and on a work never asked
     #: to be kept.
     not_kept_because: str | None = None
+    #: The sources, by provider id, that could not be asked about such a work in its
+    #: last search, where that leaves it unsettled; empty otherwise.
+    not_asked_of: list[str] = Field(default_factory=list)
+    #: When the server searches for it again by itself, and null where it does not: a
+    #: client promises another try only from this.
+    asked_again_at: datetime | None = None
 
 
 class RunTallyOut(BaseModel):
@@ -2221,6 +2253,10 @@ class CandidateCardOut(BaseModel):
     #: must be shown, labelled and selectable rather than hidden — and a card
     #: carrying no image because nothing was auto-selected would hide it.
     shown_is_on_offer: bool
+    #: Whether a scan other than the pictured one is on offer. An acceptance that names
+    #: no scan is then refused, until one is chosen: it would take a scan the card does
+    #: not show. Additive: a client that ignores it learns so from the refusal.
+    another_on_offer: bool = False
     instances_held: int
     instances_surviving: int
     #: The catalogue artwork this work already is, or null: by its item, through an
@@ -2231,6 +2267,13 @@ class CandidateCardOut(BaseModel):
     #: scan's own record, the registry's kept answer nor the held work says.
     date_created: str | None = None
     medium: str | None = None
+    #: The picture Wikidata names for the work, by its address on Commons, while its
+    #: answer is kept: what a card shows of a work no scan was found of. No scan, and
+    #: nothing a verdict can accept.
+    registry_image: str | None = None
+    #: Whether `registry_image` may not be a picture of the work itself, as `image_doubted`
+    #: says it of a registry work: null where it was not looked into.
+    registry_image_doubted: bool | None = False
 
 
 class CandidatePageOut(BaseModel):
@@ -2362,7 +2405,8 @@ class SetVerdict(BaseModel):
     #: different evidence to whoever reads it later.
     reason: str | None = None
     #: The scan to accept the work on, chosen and accepted in one act. Left out, it is
-    #: the one on offer. Refused beside `rejected`, and for a scan of another work.
+    #: the one on offer, and refused where the card pictures another (`another_on_offer`).
+    #: Refused beside `rejected`, and for a scan of another work.
     image_id: str | None = None
 
 
@@ -3248,6 +3292,8 @@ class FoundWorkOut(BaseModel):
 
     work: WorkOut
     matched: list[MatchOut]
+    #: Whether the words asked for are its title, or its title and its artist's name.
+    named: bool
 
 
 class HeldSearchOut(BaseModel):
@@ -3369,6 +3415,9 @@ class OfferedWorkOut(BaseModel):
     #: The card in New arrivals, with `in_review`.
     in_review: InReviewOut | None
     reasons: list[ReasonOut]
+    #: The picture's size in pixels, so a page can lay it out before it loads. Null but
+    #: for the pictures this server carries the names of: Wikidata does not say.
+    picture: PictureOut | None = None
 
 
 class BeyondOut(BaseModel):
@@ -3387,10 +3436,12 @@ class BeyondOut(BaseModel):
 
 
 class TodayFindsOut(BaseModel):
-    """Up to eight works not held, another eight tomorrow; read from what a daily job gathered.
+    """Eight works not held, another eight tomorrow; read from what a daily job gathered.
 
-    `state` is `ready`, `gathering` (ask again later), or `unavailable` with a
-    `reason`, as `BeyondOut`'s.
+    Up to twelve on the days a small library begins with: four that follow from what
+    it holds beside eight chosen by the date. `state` is `ready`, `gathering` (ask
+    again later), or `unavailable` with a `reason`: `not_configured` or
+    `registry_unavailable`.
     """
 
     finds: list[OfferedWorkOut]

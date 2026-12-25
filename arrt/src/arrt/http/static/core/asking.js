@@ -19,6 +19,7 @@ import { api, apiLines } from "./api.js";
 import { getOne } from "./getting.js";
 import { GLYPHS } from "./glyphs.js";
 import { asShown } from "./met.js";
+import { standsForIt } from "./picture.js";
 import { captioned, el, fill } from "./render.js";
 import { personLink, topicKinds, topicName, workLink } from "./registry.js";
 import { prose } from "./reviewing.js";
@@ -346,7 +347,7 @@ function thumbnail(artworkId) {
 }
 
 function firstPictured(works) {
-  return sized((works || []).find((work) => work.image)?.image);
+  return sized((works || []).find(standsForIt)?.image);
 }
 
 /* Where a card's picture comes from: a work's own; an artist's as Collection ›
@@ -366,9 +367,10 @@ async function pictureFor(item) {
   return asked(() => topicPicture(item.qid));
 }
 
-/* A topic's picture from the first line of its works' stream: the ranked works,
- * before the makers query the Topic page waits for and a card has no use for.
- * The stream is read to its end, since the page keeps the topic's answer. */
+/* A topic's picture from the first line of its works' stream that has one to put up
+ * (`standsForIt`): the ranked works, before the makers query the Topic page waits for and
+ * a card has no use for, unless their pictures are all still to be looked into. The
+ * stream is read to its end, since the page keeps the topic's answer. */
 function topicPicture(qid) {
   return new Promise((resolve, reject) => {
     let found = null;

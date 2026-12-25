@@ -144,6 +144,13 @@
   display: block;
 }
 
+/* Beside a picture that may be of something else: read as part of the facts. */
+.wall-label .label-doubt {
+  margin-top: 0.7rem;
+  max-width: 34ch;
+  font-size: var(--text-sm);
+}
+
 .wall-label .label-words {
   margin-top: 1.1rem;
   max-width: 34ch;
@@ -178,11 +185,12 @@
   display: block;
   margin-top: var(--space-2);
   max-width: 38ch;
+  text-wrap: pretty;
 }
 
 /* What was pressed is done with, and still under the keyboard. */
-.keep .action[aria-disabled="true"],
-.keep .action[aria-disabled="true"]:hover {
+.keep .action:is([aria-disabled="true"], [aria-busy="true"]),
+.keep .action:is([aria-disabled="true"], [aria-busy="true"]):hover {
   color: var(--ink, var(--text));
   background: transparent;
   border: 1px dashed currentColor;
@@ -799,7 +807,7 @@ dialog.looking {
     padding-block: calc((var(--control-h) - 1em) / 2);
   }
 
-  body[data-frame="front"] .results-list li:not(.row-pictured) {
+  body[data-frame="front"] .results-list li {
     padding-block: calc((var(--control-h) - 1.2em) / 2);
   }
 

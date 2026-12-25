@@ -97,17 +97,15 @@ export function personLink(person) {
 /* The Commons rendering a listed work's picture is asked at. Commons serves
  * fixed widths only and answers any other with the next one up; 250 stays
  * sharp at the 5rem a list draws it at on a 3x screen (`app.css`,
- * `.artist-works .work-pic`). The search results and typeahead draw the same
- * picture smaller and share it, so a work shown in both is one download. */
+ * `.artist-works .work-pic`). */
 const FOUND_WIDTH = 250;
 
-/* A work's mark wherever registry works are listed — the search typeahead,
- * the results page, the Topic, Artist and Work pages: its picture, in the
+/* A work's mark where registry works are listed as rows: its picture, in the
  * image style of its state, then glyph and word.
  *
  *   ● *Held*: the library's own thumbnail, and a link to the work.
  *   ◔ *Waiting for review*: a run found it and nobody has judged it yet
- *     (`in_review`); a link to that review, unless `inOption`.
+ *     (`in_review`); a link to that review.
  *   ◑ *Wanted*: Wikidata's picture, where it has one (the Wanted section).
  *   ◐ *Not held · Image found*: Wikidata's picture.
  *   ○ *Not held* (or `noImage`'s words): no picture.
@@ -119,41 +117,31 @@ const FOUND_WIDTH = 250;
  * the state whatever the picture does — one that fails to load, or none,
  * leaves every state readable (`accessibility-spec.md`).
  *
- * Held wins over wanted: a work wanted and since acquired is held.
- *
- * **`grouped`, where the list sits under a *Not held* heading** (the search
- * results and the dropdown): the words say only what the heading does not, so
- * ◐ *Image found*, and ○ *No image known* as the Topic page says it. "Not held"
- * on every row of a group headed *Not held* was noise (the owner, 2026-10-06).
- * `noImage`, where given, is the no-picture word whichever.
- *
- * **`inOption`, where the mark sits inside a search suggestion**: nothing in
- * it is a link, since a control inside an option is what ARIA forbids. Waiting
- * for review links to a page other than the row's own, so the row's `opens`
- * does not stand in for it. */
-export function workState(work, { noImage = null, opens = true, grouped = false, inOption = false, picture = true } = {}) {
+ * Held wins over wanted: a work wanted and since acquired is held. */
+export function workState(work, { noImage = null } = {}) {
   const held = work.held_artwork_ids || [];
   if (held.length) {
     // Two held works naming one item is a duplicate the curator should see,
     // not a mark that quietly picks one; it opens the first.
     const words = held.length === 1 ? "Held" : `Held ×${number(held.length)}`;
-    const parts = [
-      picture ? heldRowPicture(work) : null,
-      el("span", { class: "glyph", text: GLYPHS.good, "aria-hidden": true }),
-      el("span", { text: words }),
-    ];
-    // Not a link where the row it sits in already opens the work: a link
-    // inside a search suggestion is a control inside an option, which ARIA
-    // forbids and which Tab would land on, and a results row would carry two
-    // ways to the same page.
-    if (!opens) return el("span", { class: "badge badge-held state-mark" }, parts);
+    const parts = [heldRowPicture(work), el("span", { class: "glyph", text: GLYPHS.good, "aria-hidden": true }), el("span", { text: words })];
     return link({ view: "work", id: held[0] }, { class: "badge badge-held state-mark" }, parts);
   }
-  if (work.in_review) return reviewMark(work.in_review, { inOption });
+  if (work.in_review) return reviewMark(work.in_review);
   const found = work.image ? `${work.image}?width=${FOUND_WIDTH}` : null;
-  if (work.wanted) return stateBadge("badge-wanted", GLYPHS.wanted, "Wanted", picture && found && workPicture("wanted", found));
-  if (found) return stateBadge("badge-image-found", GLYPHS.imageFound, grouped ? "Image found" : "Not held · Image found", picture && workPicture("not-held", found));
-  return stateBadge("badge-not-held", GLYPHS.none, noImage || (grouped ? "No image known" : "Not held"));
+  if (work.wanted) return stateBadge("badge-wanted", GLYPHS.wanted, "Wanted", found && workPicture("wanted", found));
+  if (found) return stateBadge("badge-image-found", GLYPHS.imageFound, "Not held · Image found", workPicture("not-held", found));
+  return stateBadge("badge-not-held", GLYPHS.none, noImage || "Not held");
+}
+
+/* The same work's mark inside a search suggestion, or null: only what the half it is in
+ * does not say, which is that a run found it and it waits for a decision, or that it is
+ * wanted. Its picture, or the want of one, is seen. **Nothing in it is a link**: a control
+ * inside an option is what ARIA forbids. */
+export function markInOption(work) {
+  if ((work.held_artwork_ids || []).length) return null;
+  if (work.in_review) return reviewMark(work.in_review, { inOption: true });
+  return work.wanted ? stateBadge("badge-wanted", GLYPHS.wanted, "Wanted") : null;
 }
 
 /* The picture a held registry row leads with: the thumbnail of the held work
@@ -168,9 +156,7 @@ function heldRowPicture(work) {
 
 /* A listed work's picture on its own, in the image style of its state, for a
  * row that leads with it rather than carrying it inside the state's badge (the
- * search typeahead and results, where a picture in the badge was 48 px and read
- * as part of the mark). `workState(…, {
- * picture: false })` is the badge that goes with it. Null where the state has
+ * search typeahead, whose mark is `markInOption`). Null where the state has
  * no picture, a held work with no master included: the search names the held
  * work that holds one (`pictured_artwork_id`), so no request goes out for a
  * thumbnail the server would refuse, and a list that draws *No picture* in its

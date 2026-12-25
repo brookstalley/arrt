@@ -24,6 +24,7 @@ from typing import Final
 
 from arrt.library.dates import StatedDate, stated_date
 from arrt.library.media import called
+from arrt.library.naming import names_somebody, names_the_work
 from arrt.persistence.catalogue import CatalogueStore, WorkQuery
 from arrt.persistence.folding import search_fold
 from arrt.persistence.records import Artist, Artwork, VocabularyKind
@@ -62,6 +63,8 @@ class Found:
 
     work_id: str
     matched: tuple[Match, ...]
+    #: Whether the words are its title, or its title and its artist's name (`library/naming.py`).
+    named: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,6 +208,8 @@ class _Held:
     id: str
     #: Its title, folded, which works found alike are ordered by.
     title: str
+    #: Its artist's name, folded.
+    maker: str
     #: Its title and its artist's name, folded, and the words of both.
     named: str
     named_words: frozenset[str]
@@ -232,16 +237,22 @@ class HeldSearchService:
         asked = _read(q)
         if not asked.as_typed:
             return HeldFound(works=(), total=0, by_words=0)
-        found: list[tuple[tuple[int, int, str, str], Found]] = []
+        found: list[tuple[tuple[int, int, str, str], _Held, tuple[Match, ...]]] = []
         by_words = 0
         for work in self._works():
             by_words += all(word in work.text for word in asked.as_typed)
             answer = _answer(work, asked)
             if answer is not None:
                 rank, place, matched = answer
-                found.append(((rank, place, work.title, work.id), Found(work_id=work.id, matched=matched)))
+                found.append(((rank, place, work.title, work.id), work, matched))
         found.sort(key=lambda entry: entry[0])
-        return HeldFound(works=tuple(work for _order, work in found[:shown]), total=len(found), by_words=by_words)
+        # Somebody's name is a way of asking for all of theirs, and of no one work called after them.
+        somebody = names_somebody(q, (work.maker for _order, work, _matched in found))
+        works = tuple(
+            Found(work.id, matched, named=not somebody and names_the_work(q, title=work.title, maker=work.maker))
+            for _order, work, matched in found[:shown]
+        )
+        return HeldFound(works=works, total=len(found), by_words=by_words)
 
     def _works(self) -> Sequence[_Held]:
         with self._store.reading():
@@ -276,6 +287,7 @@ def _held(work: Artwork, artist: Artist | None, facets: Sequence[tuple[Vocabular
     return _Held(
         id=work.id,
         title=search_fold(work.title),
+        maker=search_fold(name),
         named=named,
         named_words=frozenset(_WORDS.findall(named)),
         text="\n".join(search_fold(text) for text in about if text),

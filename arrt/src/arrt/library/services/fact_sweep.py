@@ -449,14 +449,14 @@ class FactSweep:
     def _size(self, work: Artwork, said: RegistryWorkFacts, registry: Registry, qid: str) -> tuple[float | None, float | None]:
         """The work's size as Wikidata has it, or none where its label has one or this one cannot be right.
 
-        Checked against how large its picture is, as its page checked it before it was
-        held. Commons is asked that once a work, and before anything is written, so one
+        Checked against how large its picture is, where it is no object whose photograph
+        has a shape of its own. Commons is asked that once a work, and before anything is written, so one
         it does not answer about is asked about whole again.
         """
         if "dimensions" not in self._open(work) or said.height_cm is None or said.width_cm is None:
             return None, None
         picture = None if said.image is None else registry.image_size(said.image)
-        return believed_size(qid, said.height_cm, said.width_cm, picture)
+        return believed_size(qid, said.height_cm, said.width_cm, picture, form=said.form)
 
     def _from_encyclopedia(self, work: Artwork, article: str, qid: str) -> int:
         if self._encyclopedia is None:

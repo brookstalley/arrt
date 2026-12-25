@@ -183,7 +183,7 @@ def test_it_asks_again_while_the_answer_is_unfinished_and_adds_what_came(ui):
             beyond(state="not_configured", reason="not_configured"),
             "Arrt looks for these on Wikidata, which is not set up on this server.",
         ),
-        (beyond(state="unavailable", reason="registry_unavailable"), "Wikidata could not be asked just now."),
+        (beyond(state="unavailable", reason="registry_unavailable"), "What it leads to could not be looked up just now."),
         (beyond(reason="nothing_to_go_on"), "Too little is known about it to say what it leads to."),
         (beyond(), "Nothing was found that it leads to."),
         ((500, {"error": "No."}), "What it leads to could not be read just now."),

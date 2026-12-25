@@ -9,6 +9,7 @@ what matters most is each answer that must come to nothing.
 import httpx
 import pytest
 
+from arrt.library.forms import WorkForm
 from arrt.library.registry import RegistryPersonFacts, RegistryUnavailable, RegistryWorkFacts
 from arrt.library.registry.wikidata import WikidataRegistry
 
@@ -69,6 +70,15 @@ def test_a_work_the_registry_knows_well_is_dated_made_and_measured():
     )
 
 
+@pytest.mark.parametrize(
+    ("said", "form"), [("Q860861", WorkForm.OBJECT), ("Q3305213", WorkForm.PICTURE), (None, WorkForm.UNSAID)]
+)
+def test_whether_it_is_a_picture_or_stands_in_a_room_is_read_with_its_size(said, form):
+    also = {} if said is None else {"said": f"http://www.wikidata.org/entity/{said}"}
+
+    assert _asking(_known(height="1.8", width="0.98", **also)).work_facts("Q1").form is form
+
+
 def test_an_item_the_registry_does_not_have_has_no_facts():
     assert _asking().work_facts("Q1") is None
     assert _asking().person_facts("Q1") is None
@@ -83,8 +93,31 @@ def test_an_item_the_registry_does_not_have_has_no_facts():
         ([_dated(1500, DECADE, start=(1503, YEAR), end=(1503, YEAR))], (1503, None, False)),
         ([_dated(1889, statement="s1"), _dated(1889, DAY, statement="s2")], (1889, None, False)),
         ([_dated(1880, DECADE, statement="s1"), _dated(1889, statement="s2")], (1889, None, False)),
+        # Magritte's *The Lovers*: two sources, two years, and every page of the app already says the earlier.
+        ([_dated(1930, statement="s1"), _dated(1928, statement="s2")], (1928, None, False)),
+        # *Broadway Boogie Woogie*: one says when it was begun, the other when it was begun and finished.
+        (
+            [_dated(1942, statement="s1"), _dated(1942, statement="s2", start=(1942, YEAR), end=(1943, YEAR))],
+            (1942, 1943, False),
+        ),
+        (
+            [_dated(1888, statement="s1"), _dated(1885, statement="s2", start=(1885, YEAR), end=(1890, YEAR))],
+            (1885, 1890, False),
+        ),
+        ([_dated(1889, statement="s1"), _dated(1889, statement="s2", certainty=CIRCA)], (1889, None, True)),
     ],
-    ids=["a-day", "circa", "bounded", "bounds-meeting", "two-that-agree", "a-decade-beside-a-year"],
+    ids=[
+        "a-day",
+        "circa",
+        "bounded",
+        "bounds-meeting",
+        "two-that-agree",
+        "a-decade-beside-a-year",
+        "two-that-differ",
+        "a-year-and-the-span-it-begins",
+        "a-year-inside-a-span",
+        "sure-and-not-sure",
+    ],
 )
 def test_a_year_the_registry_is_sure_of_is_given(rows, made):
     facts = _work(*rows)
@@ -98,7 +131,6 @@ def test_a_year_the_registry_is_sure_of_is_given(rows, made):
         [_dated(1880, DECADE)],
         [_dated(1801, CENTURY)],
         [_dated(1889, certainty=PRESUMABLY)],
-        [_dated(1889, statement="s1"), _dated(1890, statement="s2")],
         [_dated(1889, start=(1885, YEAR))],
         [_dated(1889, start=(1885, YEAR), end=(1890, DECADE))],
         [_dated(1889, start=(1890, YEAR), end=(1885, YEAR))],
@@ -110,7 +142,6 @@ def test_a_year_the_registry_is_sure_of_is_given(rows, made):
         "a-decade",
         "a-century",
         "presumably",
-        "two-that-differ",
         "one-bound",
         "a-bound-to-the-decade",
         "bounds-reversed",
@@ -123,6 +154,29 @@ def test_a_year_the_registry_is_not_sure_of_is_no_year(rows):
     facts = _work(*rows)
 
     assert (facts.year, facts.year_to, facts.circa) == (None, None, False)
+
+
+def test_the_year_kept_is_the_year_every_list_shows():
+    """A work lost its year on the way into a collection: its page said 1928, and once kept it said nothing."""
+    rows = [
+        {"work": _uri("Q3230453"), "workLabel": {"value": "The Lovers"}, "links": {"value": "9"}, "year": {"value": "1930"}},
+        {"work": _uri("Q3230453"), "workLabel": {"value": "The Lovers"}, "links": {"value": "9"}, "year": {"value": "1928"}},
+    ]
+    shown = _asking(*rows).work("Q3230453")
+
+    kept = _asking(_known(), _dated(1930, statement="s1"), _dated(1928, statement="s2")).work_facts("Q3230453")
+
+    assert (shown.year, kept.year) == (1928, 1928)
+
+
+def test_of_two_years_the_one_its_maker_could_have_made_it_in_is_the_year():
+    rows = (
+        _known(bornYear="1480", diedYear="1541"),
+        _dated(1305, statement="s1"),
+        _dated(1505, statement="s2"),
+    )
+
+    assert _asking(*rows).work_facts("Q1").year == 1505
 
 
 def test_a_year_outside_its_makers_life_is_no_year():

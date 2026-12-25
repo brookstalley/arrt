@@ -1,10 +1,10 @@
 """The Library's scheduler: one thread that wakes on an interval and runs each job's pass.
 
 **It knows jobs, not Watches.** A job is anything with a name and a `run_pass` that
-says what it did. There are two: the Watch job, which is here because it is the
-Library's own, and Programming's feed reconcile (`FeedsJob`), which
-`services/container.py` hands in because the scheduler imports nothing of
-Programming. Upgrades are meant to be a third.
+says what it did. There are three: the Watch job and the kept works', which are here
+because they are the Library's own, and Programming's feed reconcile (`FeedsJob`),
+which `services/container.py` hands in because the scheduler imports nothing of
+Programming. Upgrades are meant to be a fourth.
 
 **A positive line on every pass, empty ones included** (`scheduler.pass`, one per
 job), because a scheduler that stopped is the new "down looks like up"
@@ -29,6 +29,7 @@ from decimal import Decimal
 from typing import Final, Protocol
 
 from arrt import periodic
+from arrt.library.services.discovery import DiscoveryService, SearchedAgain
 from arrt.library.services.runner import DiscoveryRunner
 from arrt.library.services.settings import UNATTENDED_MODEL, SettingsService
 from arrt.library.services.unattended import UnattendedAllowance
@@ -42,6 +43,11 @@ log = logging.getLogger(__name__)
 #: so a Watch starts within a few minutes of being due; a pass that finds nothing
 #: due costs a read of a handful of rows.
 PASS_SECONDS: Final[float] = 300.0
+
+#: The most works one pass starts a search for by itself. Works that waited out one
+#: museum's trouble come due together, and a museum just back is not met by all of them;
+#: the rest are due still at the next pass.
+ASKED_AGAIN_PER_PASS: Final[int] = 5
 
 #: What the scheduler's thread is called, in a stack dump and in the tests, and its key on the task board.
 SCHEDULER_THREAD_NAME: Final[str] = "scheduler"
@@ -66,6 +72,43 @@ class Job(Protocol):
     def name(self) -> str: ...
 
     def run_pass(self) -> PassResult: ...
+
+
+class KeepsJob:
+    """Searches again for the works somebody asked to keep that a museum could not be asked about.
+
+    **This is what makes good the time a page gives** ("Arrt asks again by itself at
+    about 3:45 PM"): both read `CandidateWork.asked_again_at`, which `keep_not_asked`
+    sets a few times and no more. A search spends nothing, so no allowance is asked of.
+    """
+
+    name: Final[str] = "keeps"
+
+    def __init__(self, discovery: DiscoveryService, runner: DiscoveryRunner) -> None:
+        self._discovery = discovery
+        self._runner = runner
+
+    def run_pass(self) -> PassResult:
+        due = self._discovery.kept_works_due()
+        started = refused = 0
+        for run_id, work_ids in due.items():
+            some = work_ids[: ASKED_AGAIN_PER_PASS - started]
+            if not some:
+                break
+            try:
+                self._runner.search_again(run_id, some, why=SearchedAgain.DUE)
+            except ServiceError as exc:
+                # Somebody began one a moment ago, or no source is installed any more. The
+                # works are due still, so the next pass tries again.
+                refused += len(some)
+                log.info(
+                    "kept works were due to be searched for again and were not: %s",
+                    exc,
+                    extra={"event": "keep.not_searched_again", "run_id": run_id, "works": len(some)},
+                )
+            else:
+                started += len(some)
+        return PassResult(due=sum(len(work_ids) for work_ids in due.values()), started=started, refused=refused)
 
 
 class WatchJob:
@@ -208,7 +251,10 @@ def start_scheduler(
         periodic.Job(
             task=SCHEDULER_TASK,
             title="Scheduler",
-            schedule=f"{periodic.every(interval_seconds)}: the Watches that are due, and the walls' feeds",
+            schedule=(
+                f"{periodic.every(interval_seconds)}: the Watches that are due, "
+                "the kept works to look for again, and the walls' feeds"
+            ),
             thread_name=SCHEDULER_THREAD_NAME,
             run_pass=lambda _stop: _pass_words(scheduler),
             interval_seconds=interval_seconds,

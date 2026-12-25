@@ -441,7 +441,7 @@ def test_the_results_page_gets_the_ticked_wikidata_works(ui):
     sent = answer_gets(ui, a_get())
     ui.open("#search?q=harvest")
     select_mode(ui)
-    box = ui.page.locator("#view .results-list li:has-text('The Corn Harvest') input[type='checkbox']")
+    box = ui.page.locator("#view li:has-text('The Corn Harvest') input[type='checkbox']")
     box.wait_for()
 
     box.check()
@@ -456,7 +456,7 @@ def tick_the_corn_harvest_in_the_results(ui) -> None:
     share its toolbar; tick a work Wikidata has and open the Get's."""
     ui.open("#search?q=harvest")
     select_mode(ui)
-    box = ui.page.locator("#view .results-list li:has-text('The Corn Harvest') input[type='checkbox']")
+    box = ui.page.locator("#view li:has-text('The Corn Harvest') input[type='checkbox']")
     box.wait_for()
     box.check()
     open_get(ui)

@@ -18,7 +18,7 @@ import httpx
 import pytest
 
 from arrt.library.registry import RASTER_TYPES
-from arrt.library.services.first_edition import FIRST_EDITION
+from arrt.library.services.first_edition import FIRST_EDITION, pixels_of
 
 pytestmark = pytest.mark.live_museum
 
@@ -72,13 +72,17 @@ def test_each_file_is_a_free_picture_of_a_size_to_hang(http):
             "formatversion": "2",
         },
     )
-    pages = answer.raise_for_status().json()["query"]["pages"]
+    query = answer.raise_for_status().json()["query"]
+    pages = query["pages"]
+    asked = {each["to"]: each["from"] for each in query.get("normalized", [])}
+    sizes = {f"File:{file_of(work)}": pixels_of(work) for work in FIRST_EDITION}
 
     assert len(pages) == len(FIRST_EDITION)
     for page in pages:
         [info] = page["imageinfo"]
         assert info["mime"] in RASTER_TYPES, page["title"]
         assert max(info["width"], info["height"]) >= _LEAST_PX, page["title"]
+        assert (info["width"], info["height"]) == sizes[asked.get(page["title"], page["title"])], page["title"]
         assert info["extmetadata"]["LicenseShortName"]["value"] == "Public domain", page["title"]
 
 

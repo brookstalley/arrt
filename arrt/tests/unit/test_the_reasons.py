@@ -46,6 +46,16 @@ def test_beside_the_whole_collection_it_speaks_of_what_they_have(kind: str, valu
     assert answer(MODULE, "m.reasonWords(given, { against: 'collection' })", {"kind": kind, "value": value}) == words
 
 
+def test_a_work_that_came_today_came_today() -> None:
+    """The day it is read on, however long that date is written; the day before has its date."""
+    ago = "(days) => new Date(Date.now() - days * 86400000).toISOString()"
+
+    today, yesterday = answer(MODULE, f"[0, 1].map({ago}).map((value) => m.reasonWords({{ kind: 'new', value }}))")
+
+    assert today == "It came today"
+    assert yesterday.startswith("It came on ")
+
+
 def test_a_reason_with_no_words_is_passed_over_for_one_that_has_them() -> None:
     reasons = [{"kind": "not-yet-invented", "value": "x"}, {"kind": "year", "value": "1931"}]
 

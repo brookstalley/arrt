@@ -21,7 +21,7 @@ pytest.importorskip(
 )
 
 from page_ui import Ui
-from payloads import a_listing, a_theme, an_artist
+from payloads import a_candidate, a_listing, a_run, a_run_view, a_theme, an_artist
 from pictures import a_jpeg, a_pictured_work, answering
 from playwright.sync_api import expect
 
@@ -392,7 +392,9 @@ def test_with_wikidata_silent_their_own_five_stand_and_it_says_so(ui, world):
     stand_at(ui, "sunset")
 
     expect(ui.page.locator("#view .doors .door-title")).to_have_text(["Poplars", "Harbour", "Wave", "Window", "Cat"])
-    expect(ui.page.locator("#view .wander-note")).to_have_text("Wikidata did not answer, so these are all yours.")
+    expect(ui.page.locator("#view .wander-note")).to_have_text(
+        "Nothing further could be looked up just now, so these are all yours."
+    )
     expect(ui.page.locator("#error")).to_be_hidden()
 
 
@@ -497,6 +499,160 @@ def test_the_act_on_a_picture_that_is_not_is_to_keep_it(ui, world):
     world.let_go("Q12")
     expect(ui.page.locator("#view .room .label-facts > span")).to_have_text(["1925", "Canvas, oil paint", "30.4 × 38.7 in"])
     expect(acts.get_by_role("button", name="Keeping Fish Magic")).to_be_focused()
+
+
+def on_wikidata(world, qid: str, **facts) -> None:
+    """What the registry's page of a work says, a work nobody has asked for unless told otherwise."""
+    world.registry[qid] = {
+        "state": "known", "qid": qid, "title": "Fish Magic", "image": f"{COMMONS}/{qid}.jpg", "creators": [],
+        "media": ["canvas"], "height_cm": 77.2, "width_cm": 98.4, "image_width": None, "image_height": None,
+        "held_artwork_ids": [], "wanted": False, "asked": None,
+        **facts,
+    }  # fmt: skip
+
+
+def a_search_that(ui, qid: str, **work) -> list:
+    """The search behind a Keep, over, with this having become of the work; answers what was asked of it."""
+    asked = []
+    found = a_candidate(**{"work_id": f"c-{qid}", "wikidata_qid": qid, "keep": True, "resolution_status": "resolved", **work})
+
+    def answer(route):
+        asked.append(route.request.url)
+        body = a_run_view(a_run(is_terminal=True, status="complete"), [found])
+        route.fulfill(content_type="application/json", body=json.dumps(body))
+
+    ui.page.route(re.compile(r"/api/runs/run-1$"), answer)
+    return asked
+
+
+ACTS = "#view .room .label-acts"
+KEPT_SAID = "#view .room .keep-status"
+
+
+def test_how_an_earlier_keep_went_is_said_after_a_reload(ui, world):
+    """As the work's own page says it, for one question about the picture."""
+    on_wikidata(world, "Q12")
+    stand_at(ui, "sunset")
+    walk_to(ui, "Fish Magic")
+    expect(ui.page.locator(ACTS).get_by_role("button", name="Keep Fish Magic")).to_be_enabled()
+    on_wikidata(world, "Q12", asked={"run_id": "run-1", "work_id": "c-Q12"})
+    a_search_that(ui, "Q12", resolution_status="unresolved", unresolved_reason="not_held", not_kept_because="not_found")
+    before = world.times("registry/works/Q12")
+
+    ui.page.reload()
+
+    expect(ui.page.locator(KEPT_SAID)).to_have_text("No copy of it could be found.")
+    expect(ui.page.locator(ACTS).get_by_role("button", name="Try again to keep Fish Magic")).to_be_enabled()
+    assert world.times("registry/works/Q12") == before + 1
+    # And to another picture and back, which is one more visit and no more questions.
+    door(ui, "Harbour").click()
+    expect(ui.page.locator(NAME)).to_have_text("Harbour")
+    ui.page.go_back()
+    expect(ui.page.locator(KEPT_SAID)).to_have_text("No copy of it could be found.")
+    assert world.times("registry/works/Q12") == before + 1
+
+
+def test_a_picture_come_to_by_its_address_is_asked_about_again_after_a_reload(ui, world):
+    """Its page was read whole on the way in and is kept with the walk: what had been asked for then is not what is now."""
+    on_wikidata(world, "Q12")
+    ui.open("#discover?at=Q12")
+    door(ui, "Harbour").click()
+    expect(ui.page.locator(NAME)).to_have_text("Harbour")
+    ui.page.go_back()
+    expect(ui.page.locator(ACTS).get_by_role("button", name="Keep Fish Magic")).to_be_enabled()
+    on_wikidata(world, "Q12", asked={"run_id": "run-1", "work_id": "c-Q12"})
+    a_search_that(ui, "Q12", resolution_status="unresolved", unresolved_reason="not_held", not_kept_because="not_found")
+
+    ui.page.reload()
+
+    expect(ui.page.locator(KEPT_SAID)).to_have_text("No copy of it could be found.")
+
+
+def test_one_waiting_in_new_arrivals_says_why_it_waits(ui, world):
+    """Its door says only that it waits. What is in doubt is the Keep's to say, and the room says it."""
+    waiting = {"run_id": "run-1", "work_id": "c-Q12"}
+    world.beyond["sunset"] = world.said({**world.fish, "state": "in_review", "in_review": waiting})
+    on_wikidata(world, "Q12", asked={"run_id": "run-1", "work_id": "c-Q12"})
+    a_search_that(ui, "Q12", not_kept_because="another_picture")
+    stand_at(ui, "sunset", doors=None)
+
+    door(ui, "Fish Magic").click()
+
+    expect(ui.page.locator(KEPT_SAID)).to_have_text("It waits in New arrivals. None of the copies found is surely this picture.")
+
+
+def test_one_on_the_wanted_list_says_so(ui, world):
+    on_wikidata(world, "Q12", wanted=True)
+    stand_at(ui, "sunset")
+
+    door(ui, "Fish Magic").click()
+
+    expect(ui.page.locator("#view .room .label-kicker")).to_have_text(
+        "It is on your Wanted list. Pick any picture to go on from it."
+    )
+
+
+def test_one_that_became_theirs_meanwhile_is_theirs_where_it_stands(ui, world, services, a_player_shows):
+    """Kept on another device, or found after the page was left: the walk still names it by Wikidata's item."""
+    a_player_shows(services.display.survey_walls()[0].wall.id)
+    on_wikidata(world, "Q12")
+    stand_at(ui, "sunset")
+    walk_to(ui, "Fish Magic")
+    world.works.append({**held("fish"), "title": "Fish Magic", "wikidata_qid": "Q12"})
+    on_wikidata(world, "Q12", held_artwork_ids=["fish"])
+
+    ui.page.reload()
+
+    expect(ui.page.locator(ACTS).get_by_role("button", name="Hang Fish Magic…")).to_be_visible()
+    expect(ui.page.locator(KEPT_SAID)).to_have_text("It's yours.")
+    here(ui, "fish")
+    expect(ui.page.locator(WALK)).to_have_count(2)
+    expect(ui.page.locator(f"{WALK}[aria-current='step']")).to_have_attribute("href", "#discover?at=fish")
+    # It has been theirs a while, so no wall is offered for it as for one that has just come.
+    ui.page.wait_for_load_state("networkidle")
+    expect(ui.page.locator(".offer")).to_have_count(0)
+
+
+def test_a_work_kept_here_offers_to_be_hung_as_every_other_of_theirs(ui, world, services, a_player_shows):
+    """In the button's place and under the keyboard, with the doors it opened on still up."""
+    a_player_shows(services.display.survey_walls()[0].wall.id)
+    fish = {**held("fish"), "title": "Fish Magic", "wikidata_qid": "Q12"}
+    on_wikidata(world, "Q12")
+    world.beyond["Q12"] = world.said(world.gelmeroda)
+    world.answers["gets"] = (200, {"run": {"run_id": "run-1"}, "skipped": []})
+    stand_at(ui, "sunset")
+    walk_to(ui, "Fish Magic")
+    doors = ui.page.locator(f"{DOORS} .door-title").all_text_contents()  # one-shot: the walk waits until each is up
+    entries = ui.page.evaluate("() => history.length")
+    a_search_that(ui, "Q12", verdict="accepted", artwork_id="fish")
+    world.works.append(fish)
+
+    ui.page.locator(ACTS).get_by_role("button", name="Keep Fish Magic").focus()
+    ui.page.keyboard.press("Enter")
+
+    hang = ui.page.locator(ACTS).get_by_role("button", name="Hang Fish Magic…")
+    expect(hang).to_be_focused(timeout=10_000)
+    expect(ui.page.locator(KEPT_SAID)).to_contain_text("It's yours.")
+    expect(ui.page.locator(ACTS).get_by_role("button", name=re.compile("Kee?p"))).to_have_count(0)
+    # A wall is offered for it, and *Hang…* beside it is the way to every other.
+    offer = ui.page.locator(".offer")
+    expect(offer.get_by_role("button", name=re.compile("^Hang Fish Magic on "))).to_be_visible()
+    here(ui, "fish")
+    assert ui.page.evaluate("() => history.length") == entries, "Back would lead to the picture it was"
+    expect(ui.page.locator(f"{DOORS} .door-title")).to_have_text(doors)
+    expect(ui.page.locator(f"{WALK}[aria-current='step']")).to_have_attribute("href", "#discover?at=fish")
+    expect(ui.page.locator(ACTS).get_by_role("link", name="More about Fish Magic")).to_have_attribute(
+        "href", re.compile("^#work/fish")
+    )
+    ui.page.keyboard.press("Enter")
+    expect(ui.page.get_by_role("dialog")).to_contain_text("Fish Magic")
+
+    # Gone on from and come back to, it is theirs.
+    ui.page.keyboard.press("Escape")
+    door(ui, "Gelmeroda").click()
+    expect(ui.page.locator(NAME)).to_have_text("Gelmeroda")
+    ui.page.go_back()
+    expect(ui.page.locator(ACTS).get_by_role("button", name="Hang Fish Magic…")).to_be_visible()
 
 
 def ground_for(ui, mat: str | None) -> re.Pattern:
@@ -962,13 +1118,13 @@ def test_ways_in_are_pictures_of_topics_and_artists(ui, world):
             "qid": "Q80113",
             "label": "expressionism",
             "kinds": ["movement"],
-            "works": [world.harbour],
+            "works": [world.works[4]],
         },
     )
     ui.page.route("**/api/topics/Q37853/works", lambda route: route.abort())
     ui.serve(
         "**/api/artists",
-        {"artists": [{"artist": an_artist().model_dump(mode="json"), "held": 3, "pictured_artwork_id": "sunset"}]},
+        {"artists": [{"artist": an_artist().model_dump(mode="json"), "held": 3, "pictured_artwork_id": "poplars"}]},
     )
     stand_at(ui, "sunset")
 
@@ -976,14 +1132,119 @@ def test_ways_in_are_pictures_of_topics_and_artists(ui, world):
     expect(ways).to_have_count(3)
     expect(ways.locator(".way-name")).to_have_text(["Expressionism", "Salvador Dalí", "Baroque"])
     ways.first.scroll_into_view_if_needed()
-    expect(ways.nth(0).locator("img")).to_have_attribute("src", "/api/works/harbour/thumbnail")
-    expect(ways.nth(1).locator("img")).to_have_attribute("src", "/api/works/sunset/thumbnail")
+    expect(ways.nth(0).locator("img")).to_have_attribute("src", "/api/works/wave/thumbnail")
+    expect(ways.nth(1).locator("img")).to_have_attribute("src", "/api/works/poplars/thumbnail")
     # A picture that did not come is said, in a place of the size it would have had.
     expect(ways.nth(2)).to_contain_text("Wikidata did not answer")
     heights = ways.locator(".way-picture").evaluate_all("(all) => all.map((each) => each.offsetHeight)")
     assert len(set(heights)) == 1
     ways.first.get_by_role("link").click()
     expect(ui.page).to_have_url(re.compile("#topic/Q80113"))
+
+
+#: Every picture hung on the page, however it is named; not the walk's, which are the way back.
+HUNG = "#view .wander-centre .picture img, #view .doors .picture img, #view .ways .picture img"
+
+
+def ways_in(ui, world, topics: dict[str, list[dict]], artists: dict[str, str] | None = None) -> None:
+    """The movements the library holds, by name, each with its works here; and the artists, each by the work it is pictured by."""
+    listed = [
+        {"qid": f"Q80{number}", "label": label, "works": len(works)} for number, (label, works) in enumerate(topics.items())
+    ]
+    ui.serve("**/api/topics", {"state": "known", "note": None, "kinds": [{"kind": "movement", "topics": listed, "offered": []}]})
+    for topic, works in zip(listed, topics.values(), strict=True):
+        ui.serve(
+            f"**/api/topics/{topic['qid']}",
+            {"state": "known", "note": None, "qid": topic["qid"], "label": topic["label"], "kinds": ["movement"], "works": works},
+        )
+    ui.serve(
+        "**/api/artists",
+        {
+            "artists": [
+                {
+                    "artist": an_artist(name=name, artist_id=f"by-{key}").model_dump(mode="json"),
+                    "held": 2,
+                    "pictured_artwork_id": key,
+                }
+                for name, key in (artists or {}).items()
+            ]
+        },
+    )
+
+
+def way(ui, name: str):
+    return ui.page.get_by_role("region", name="Ways in").get_by_role("link", name=re.compile(f"^{name}"))
+
+
+def pictures_hung(ui) -> list[str]:
+    return ui.page.locator(HUNG).evaluate_all("(all) => all.map((image) => image.getAttribute('src').split('?')[0])")
+
+
+def test_no_picture_stands_on_the_page_twice(ui, world):
+    """Of a way whose own are all up already another is shown, and one with no other says its name."""
+    wave, poplars = world.works[4], world.works[5]
+    ways_in(
+        ui,
+        world,
+        # Each could be shown by the wave alone, or by a picture that is in the room.
+        {"Cubism": [wave, world.harbour], "Orphism": [wave]},
+        {"Paul Klee": "sunset", "Arthur Dove": "harbour"},
+    )
+    # Wikidata's first for Cubism is at a door above, under its own item.
+    beyond = [
+        {**world.fish, "creators": [], "held_artwork_ids": [], "image_doubted": False},
+        {**offered("Q21", "Violin"), "creators": [], "held_artwork_ids": [], "image_doubted": False},
+    ]
+    ui.serve("**/api/topics/Q800/works", {"state": "known", "note": None, "complete": True, "works": beyond})
+    ui.page.route(
+        re.compile(r"/api/works\?.*artist_id=by-"),
+        lambda route: route.fulfill(
+            content_type="application/json",
+            body=json.dumps(
+                {**a_listing([]), "works": [world.sunset, poplars] if "by-sunset" in route.request.url else [world.harbour]}
+            ),
+        ),
+    )
+    stand_at(ui, "sunset")
+    way(ui, "Cubism").scroll_into_view_if_needed()
+
+    expect(way(ui, "Orphism").locator("img")).to_have_attribute("src", "/api/works/wave/thumbnail")
+    expect(way(ui, "Cubism").locator("img")).to_have_attribute("src", re.compile("/Q21.jpg"))
+    expect(way(ui, "Paul Klee").locator("img")).to_have_attribute("src", "/api/works/poplars/thumbnail")
+    # Nothing left for this one: its name, large, in the place of a picture, and said once to who is read to.
+    named = way(ui, "Arthur Dove")
+    expect(named.locator(".way-plate")).to_have_text("Arthur Dove")
+    expect(named.locator("img")).to_have_count(0)
+    expect(named).to_have_accessible_name("Arthur Dove 2 works")
+    places = ui.page.locator("#view .way-picture")
+    assert len(set(places.evaluate_all("(all) => all.map((each) => each.offsetHeight)"))) == 1
+    hung = pictures_hung(ui)
+    assert len(hung) == len(set(hung)) == 9
+
+
+def test_a_step_that_puts_a_way_s_picture_in_the_room_gives_that_way_another(ui, world):
+    wave, poplars = world.works[4], world.works[5]
+    world.related["harbour"].append((wave, because("subject", "sea")))
+    ways_in(ui, world, {"Cubism": [wave, poplars], "Orphism": [wave]})
+    ui.serve("**/api/topics/Q801/works", {"state": "known", "note": None, "complete": True, "works": []})
+    stand_at(ui, "sunset")
+    way(ui, "Cubism").scroll_into_view_if_needed()
+    expect(way(ui, "Cubism").locator("img")).to_have_attribute("src", "/api/works/poplars/thumbnail")
+    expect(way(ui, "Orphism").locator("img")).to_have_attribute("src", "/api/works/wave/thumbnail")
+    tall = ui.page.locator("#view .ways").evaluate("(list) => list.offsetHeight")
+
+    walk_to(ui, "Harbour")
+
+    expect(door(ui, "Wave")).to_have_count(1)
+    expect(way(ui, "Orphism").locator(".way-plate")).to_have_text("Orphism")
+    # One whose picture is still its own keeps it, and the page is as tall as it was.
+    expect(way(ui, "Cubism").locator("img")).to_have_attribute("src", "/api/works/poplars/thumbnail")
+    assert ui.page.locator("#view .ways").evaluate("(list) => list.offsetHeight") == tall
+
+    # And it has its picture again once the room has let it go.
+    ui.page.go_back()
+    expect(ui.page.locator(NAME)).to_have_text("Sunset")
+    expect(way(ui, "Orphism").locator("img")).to_have_attribute("src", "/api/works/wave/thumbnail")
 
 
 # -- a phone -----------------------------------------------------------------------------

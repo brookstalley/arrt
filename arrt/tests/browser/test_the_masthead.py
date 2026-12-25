@@ -187,6 +187,39 @@ def test_a_work_is_at_the_front_wherever_it_was_opened_from(ui, service, seeded_
     expect(ui.page.locator(".section-line:visible")).to_have_count(0)
 
 
+@pytest.mark.parametrize(
+    "address",
+    ["#search?q=adam", "#search?q=adam&from=today", "#work/Q500242", "#work/Q500242?from=search/adam", "#artist/Q5592"],
+)
+def test_the_bar_marks_no_place_for_what_is_in_none_of_them(ui, seeded_service, address):
+    """It said *Collection* over a work that is not in it, and over a search of everything there is."""
+    ui.open(address)
+    ui.page.wait_for_selector("#view h1")
+
+    assert frame(ui) == "front"
+    expect(ui.page.locator("#front a")).to_have_count(4)
+    expect(ui.page.locator("header.masthead [aria-current]")).to_have_count(0)
+
+
+@pytest.mark.parametrize(
+    ("opener", "place"),
+    [("?from=today", ["Today"]), ("?from=discover", ["Discover"]), ("?from=topic/Q1311", ["Discover"]), ("?from=collection", [])],
+)
+def test_a_work_not_in_the_collection_is_in_the_place_it_was_met(ui, seeded_service, opener, place):
+    ui.open(f"#work/Q500242{opener}")
+    ui.page.wait_for_selector("#view h1")
+
+    expect(ui.page.locator("#front a[aria-current]")).to_have_text(place, use_inner_text=True)
+
+
+def test_a_work_of_theirs_found_by_a_search_is_in_the_collection(ui, service, seeded_service):
+    work = service.list_artworks(limit=1).entries[0].artwork
+    ui.open(f"#work/{work.id}?from=search/adam")
+    ui.page.wait_for_selector("#view h1")
+
+    expect(ui.page.locator("#front a[aria-current]")).to_have_text(["Collection"], use_inner_text=True)
+
+
 @pytest.mark.parametrize(("opener", "expected"), [("?from=to_review", "front"), ("?from=queue", "manage"), ("", "manage")])
 def test_a_get_is_in_the_frame_of_whatever_opened_it(ui, seeded_service, opener, expected):
     """It has no half of its own, so it takes its opener's, and Queue's from a bookmark."""

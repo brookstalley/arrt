@@ -15,6 +15,7 @@ import logging
 import math
 from typing import Final
 
+from arrt.library.forms import WorkForm
 from arrt.library.registry import RegistryImageSize
 
 log = logging.getLogger(__name__)
@@ -38,7 +39,7 @@ MOST_ELONGATED: Final[float] = 50.0
 
 
 def plausible_size(
-    height_cm: float | None, width_cm: float | None, picture: RegistryImageSize | None
+    height_cm: float | None, width_cm: float | None, picture: RegistryImageSize | None, *, form: WorkForm = WorkForm.UNSAID
 ) -> tuple[float | None, float | None]:
     """A registry's size for a work, or `(None, None)` when it is not believable.
 
@@ -48,6 +49,10 @@ def plausible_size(
     Swapped sides fail the last, and a side entered in the wrong unit fails one
     of the first two. Doubt about either side withdraws both, since a height
     beside a mis-scaled width would be read as the pair it was entered as.
+
+    **An object's picture says nothing of its shape**: it is a photograph from one
+    side, on whatever the thing stands on. So with `form` an object, only the bounds
+    are held to.
     """
     sides = [side for side in (height_cm, width_cm) if side is not None]
     if any(not SMALLEST_CM <= side <= LARGEST_CM for side in sides):
@@ -56,7 +61,7 @@ def plausible_size(
         return height_cm, width_cm
     if max(height_cm, width_cm) / min(height_cm, width_cm) > MOST_ELONGATED:
         return None, None
-    if picture is not None:
+    if picture is not None and form is not WorkForm.OBJECT:
         disagreement = abs(math.log((height_cm / width_cm) / (picture.height / picture.width)))
         if disagreement > math.log(SHAPE_TOLERANCE):
             return None, None
@@ -64,10 +69,15 @@ def plausible_size(
 
 
 def believed_size(
-    qid: str, height_cm: float | None, width_cm: float | None, picture: RegistryImageSize | None
+    qid: str,
+    height_cm: float | None,
+    width_cm: float | None,
+    picture: RegistryImageSize | None,
+    *,
+    form: WorkForm = WorkForm.UNSAID,
 ) -> tuple[float | None, float | None]:
     """`plausible_size` of the work `qid`, for a reader that tells somebody the size: one that fails is logged."""
-    believed = plausible_size(height_cm, width_cm, picture)
+    believed = plausible_size(height_cm, width_cm, picture, form=form)
     if believed != (height_cm, width_cm):
         log.info(
             "an implausible size from Wikidata is treated as unknown",

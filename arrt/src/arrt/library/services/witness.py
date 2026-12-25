@@ -70,16 +70,28 @@ class PictureWitness:
         self._read: OrderedDict[CommonsFile, Glance] = OrderedDict()
         self._refused: dict[CommonsFile, tuple[datetime, Why]] = {}
 
-    def of(self, qid: str | None) -> Pressed:
-        """The work as its page showed it, or why nothing is known to compare a scan with."""
+    def of(self, qid: str | None, *, to_judge: bool = False) -> Pressed:
+        """The work as its page showed it, or why nothing is known to compare a scan with.
+
+        `to_judge` is that a scan is about to be taken or left by the answer
+        (`RegistryWorkService.known`); a look, which asks every few seconds, only tells.
+        """
         if qid is None or self._small is None:
             return Pressed(qid, _nothing(Why.NO_PICTURE))
-        view = self._works.known(qid)
+        view = self._works.known(qid, to_judge=to_judge)
         work = view.known
         if work is None:
             silent = view.state is RegistryWorkState.UNAVAILABLE
             return Pressed(qid, _nothing(Why.WIKIDATA_SILENT if silent else Why.NO_PICTURE))
-        seen = Why.NO_PICTURE if work.image is None else self._glance(work.image, self._small, qid=qid)
+        seen: Glance | Why
+        if work.image is None:
+            seen = Why.NO_PICTURE
+        elif work.image_doubted:
+            seen = Why.PICTURE_DOUBTED
+        elif work.image_doubted is None:
+            seen = Why.COMMONS_SILENT
+        else:
+            seen = self._glance(work.image, self._small, qid=qid)
         return Pressed(
             qid,
             pictured(

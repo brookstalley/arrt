@@ -10,6 +10,7 @@ as Commons sent it.
 """
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -18,6 +19,7 @@ import pytest
 from fakes import FakeFinder, FakeRegistry, an_image
 
 from arrt.config import DEFAULT_QUALITY_MINIMUM_PX
+from arrt.library.discovery import images
 from arrt.library.discovery.images import ImageQuery, ImageQueryUnanswerable, ImageSearchFailure
 from arrt.library.discovery.phase_two import PhaseTwoEngine
 from arrt.library.discovery.pool import ImageSourcePool
@@ -112,6 +114,30 @@ def a_source(registry: FakeRegistry, handler=recorded, *, asked: list | None = N
 
 def find(registry: FakeRegistry, qid: str = "Q45585", **kwargs):
     return a_source(registry, **kwargs).find_images(ImageQuery(title="The Starry Night", qid=ItemId(qid)))
+
+
+@pytest.mark.parametrize(
+    ("header", "wait"),
+    [
+        ("120", timedelta(minutes=2)),
+        (" 5 ", timedelta(seconds=5)),
+        ("Thu, 24 Dec 2026 12:30:00 GMT", timedelta(minutes=30)),
+        ("9" * 30, timedelta(days=30)),
+        ("0", None),
+        ("Thu, 24 Dec 2026 11:00:00 GMT", None),
+        ("-5", None),
+        ("soon", None),
+        (None, None),
+    ],
+)
+def test_when_commons_refuses_it_says_how_long_to_leave_it(monkeypatch, header, wait):
+    monkeypatch.setattr(images.ambient, "now", lambda: datetime(2026, 12, 24, 12, 0, tzinfo=UTC))
+    headers = {} if header is None else {"Retry-After": header}
+
+    with pytest.raises(ImageSearchFailure, match="HTTP 429") as failure:
+        find(FakeRegistry(works={"Q45585": a_work("Q45585", STARRY)}), handler=lambda _: httpx.Response(429, headers=headers))
+
+    assert failure.value.retry_after == wait
 
 
 def test_a_file_too_large_to_fetch_whole_is_offered_as_its_widest_rendering():

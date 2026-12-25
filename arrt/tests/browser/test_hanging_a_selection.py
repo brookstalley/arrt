@@ -253,6 +253,69 @@ def test_hang_waits_for_a_tick_and_shows_the_wall_naming_it_and_the_works(ui, se
 
 
 @pytest.mark.parametrize("two_on", ["artworks"], indirect=True)
+def test_the_sheet_opens_on_the_wall_with_the_whole_of_its_ring(ui, api, services, two_on):
+    """The keyboard starts where the act is, and the ring round it is all there."""
+    address, works = two_on
+    wall = the_wall(services)
+    open_selecting(ui, address)
+    tick(ui, works[0])
+    ui.page.locator("#view .selection button.selection-hang").focus()
+    ui.page.keyboard.press("Enter")
+
+    press = wall_to_press(ui, wall.name)
+    expect(press).to_be_focused()
+    room = press.evaluate("""(node) => {
+          const style = getComputedStyle(node);
+          const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+          const [on, clip] = [node, node.closest(".panel-dialog-body")].map((each) => each.getBoundingClientRect());
+          return { ring, above: on.top - clip.top, left: on.left - clip.left };
+        }""")  # one-shot: geometry, read once the sheet stands
+    assert room["ring"] > 0, "no ring is drawn, so this measures nothing"
+    assert min(room["above"], room["left"]) >= room["ring"]
+
+    ui.page.keyboard.down("Enter")
+    ui.page.keyboard.up("Enter")
+    expect(the_walls(ui)).to_have_count(0)
+    assert hanging_on(api, wall.id) == [works[0].id]
+
+
+@pytest.mark.parametrize("two_on", ["artworks"], indirect=True)
+def test_a_key_still_held_from_opening_the_sheet_hangs_nothing(ui, api, services, two_on):
+    address, works = two_on
+    wall = the_wall(services)
+    open_selecting(ui, address)
+    tick(ui, works[0])
+    ui.page.locator("#view .selection button.selection-hang").focus()
+    ui.page.keyboard.down("Enter")
+    expect(wall_to_press(ui, wall.name)).to_be_focused()
+
+    for _ in range(3):
+        ui.page.keyboard.down("Enter")
+    ui.page.keyboard.up("Enter")
+
+    ui.page.keyboard.press("Escape")
+    expect(the_walls(ui)).to_have_count(0)
+    assert selection_posts(ui) == []
+    assert hanging_on(api, wall.id) == []
+
+
+@pytest.mark.parametrize("two_on", ["artworks"], indirect=True)
+def test_works_hung_by_themselves_are_named_alone_and_counted_together(ui, services, two_on):
+    address, works = two_on
+    wall = the_wall(services)
+    services.display.hang_selection([works[1].id], wall_id=wall.id)
+    open_selecting(ui, address)
+    tick(ui, works[0])
+    ui.page.click("#view .selection button.selection-hang")
+    expect(wall_to_press(ui, wall.name)).to_contain_text(f"Hanging there now: {works[1].title}.")
+    ui.page.keyboard.press("Escape")
+
+    services.display.hang_selection([work.id for work in works], wall_id=wall.id)
+    ui.page.click("#view .selection button.selection-hang")
+    expect(wall_to_press(ui, wall.name)).to_contain_text("Hanging there now: a selection of 2 works.")
+
+
+@pytest.mark.parametrize("two_on", ["artworks"], indirect=True)
 def test_a_selection_hung_on_a_wall_whose_player_has_no_token_says_it_waits_and_hangs(ui, api, services, two_on):
     """Through a list's *Hang…*: the server's words for the wait on the wall itself, before it is pressed; it still hangs."""
     address, works = two_on

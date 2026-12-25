@@ -27,11 +27,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from enum import StrEnum
+from functools import partial
 from typing import Final, Protocol
 
 from arrt.library.registry import Registry, RegistryArtist, RegistryPerson, RegistrySimilar, RegistryUnavailable
 from arrt.library.services.identity import open_to_match, years_agree
-from arrt.library.services.remembered import NOT_CONFIGURED_NOTE, REMEMBERED, checked_qid
+from arrt.library.services.remembered import NOT_CONFIGURED_NOTE, REMEMBERED, answered, asked_again_in, checked_qid
 from arrt.library.services.twins import AwaitingReview, InReview, Twins
 from arrt.persistence.catalogue import CatalogueStore, WorkQuery
 from arrt.persistence.folding import search_fold, surname_fold
@@ -171,10 +172,14 @@ class ArtistService:
         self._registry = registry
         self._wanted = wanted
         self._awaiting = awaiting
-        # Named for the rule: an answer kept before titles came in every language,
-        # and before a diagram stopped being a picture, is never read as one after.
+        # Named for the rule: an answer kept before its pictures were looked into
+        # (`library/reproductions.py`) is never read as one after.
         self._known_artists: Kept[tuple[str, tuple[str, ...]], RegistryArtist] = kept.namespace(
-            "registry.artist.titled", codec=JsonCodec(RegistryArtist), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
+            "registry.artist.looked_into",
+            codec=JsonCodec(RegistryArtist),
+            max_age=REGISTRY_KEPT_FOR,
+            size=REMEMBERED,
+            sooner=lambda artist: asked_again_in(artist.works),
         )
         self._similar: Kept[str, tuple[RegistrySimilar, ...]] = kept.namespace(
             "registry.similar", codec=JsonCodec(tuple[RegistrySimilar, ...]), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
@@ -370,14 +375,8 @@ class ArtistService:
         # Keyed by what the library holds as well as by the artist, so a work
         # matched since the last visit is listed rather than served from memory.
         key = (qid, tuple(mine))
-        kept = self._known_artists.get(key)
-        if kept is not None:
-            return kept
-        # Asked between `get` and `put`, under no lock: a query takes seconds, and
-        # another artist's page must not wait for this one's.
-        known = registry.artist(qid, works=WORKS_SHOWN, holdings=HOLDINGS_SHOWN, include=mine)
-        self._known_artists.put(key, known)
-        return known
+        ask = partial(registry.artist, qid, works=WORKS_SHOWN, holdings=HOLDINGS_SHOWN, include=mine)
+        return answered(self._known_artists, key, ask)
 
 
 def surname_key(artist: Artist) -> tuple[str, str, str]:

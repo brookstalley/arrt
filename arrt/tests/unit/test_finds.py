@@ -1,6 +1,7 @@
 """Today's finds (`library/services/finds.py`): gathered by a job, read by a page, another eight each day."""
 
 import threading
+from dataclasses import replace
 from datetime import date, timedelta
 from itertools import pairwise
 
@@ -78,6 +79,16 @@ def reasons(view) -> set[Reason]:
     return {reason for offer in view.offers for reason in offer.work.reasons}
 
 
+def following(view) -> list[str]:
+    """The offers that follow from what is held or loved, and not from the date alone."""
+    return [offer.work.qid for offer in view.offers if {reason.kind for reason in offer.work.reasons} != {ReasonKind.CHOSEN}]
+
+
+def chosen(view) -> list[str]:
+    """The offers there is no reason for but the date."""
+    return [qid for qid in qids(view) if qid not in following(view)]
+
+
 # -- what is offered -----------------------------------------------------------
 
 
@@ -99,6 +110,18 @@ def test_finds_come_from_what_is_held_each_for_a_true_reason(held):
             assert offer.work.artist == reason.value
     artists = [offer.work.artist for offer in view.offers]
     assert max(artists.count(artist) for artist in set(artists)) == 2
+
+
+@pytest.mark.parametrize("doubted", [True, None], ids=["it may not be", "Commons did not say"])
+def test_a_find_is_never_a_picture_that_may_not_be_of_the_work(held, registry, doubted):
+    """However well known: a day of eight is made of the others."""
+    for artist in (MONET, DEGAS):
+        known = registry.artists[artist]
+        registry.artists[artist] = replace(known, works=tuple(replace(work, image_doubted=doubted) for work in known.works))
+
+    held.finds.gather()
+
+    assert reasons(held.finds.today()) == {Reason(ReasonKind.MOVEMENT, "Impressionism")}
 
 
 def test_the_days_finds_are_pictures_where_there_are_eight(held, registry):
@@ -171,7 +194,7 @@ def test_a_loved_subject_is_not_followed_to_a_movement_of_the_same_name(services
 
     services.finds.gather()
 
-    assert services.finds.today().reason is NoOffers.NOTHING_TO_GO_ON
+    assert reasons(services.finds.today()) == {Reason(ReasonKind.CHOSEN)}
 
 
 def test_a_loved_name_two_people_share_is_followed_to_neither(services, registry):
@@ -181,10 +204,7 @@ def test_a_loved_name_two_people_share_is_followed_to_neither(services, registry
 
     services.finds.gather()
 
-    assert (services.finds.today().state, services.finds.today().reason) == (
-        OffersState.UNAVAILABLE,
-        NoOffers.NOTHING_TO_GO_ON,
-    )
+    assert reasons(services.finds.today()) == {Reason(ReasonKind.CHOSEN)}
     assert registry.asked_about == []
 
 
@@ -196,7 +216,8 @@ def test_what_the_household_wants_no_more_of_is_not_asked_about(held, registry, 
 
     held.finds.gather()
 
-    assert {reason.value for reason in reasons(held.finds.today())} == {"Claude Monet"}
+    # Two by Monet are not a day, so the date's own fill it.
+    assert reasons(held.finds.today()) == {Reason(ReasonKind.ARTIST, "Claude Monet"), Reason(ReasonKind.CHOSEN)}
     assert DEGAS not in registry.asked_about
 
 
@@ -289,7 +310,7 @@ def test_a_picture_turned_down_does_not_hold_its_painters_place(services, regist
 
     services.finds.gather()
 
-    assert qids(services.finds.today()) == [f"Q1{left}"]
+    assert following(services.finds.today()) == [f"Q1{left}"]
 
 
 def test_when_there_are_no_others_the_longest_ago_come_back(services, registry, shared_clock):
@@ -299,7 +320,7 @@ def test_when_there_are_no_others_the_longest_ago_come_back(services, registry, 
     shown = []
     for _ in range(4):
         services.finds.gather()
-        shown.append(qids(services.finds.today()))
+        shown.append(following(services.finds.today()))
         shared_clock.advance(A_DAY)
 
     # Two a day by one artist, of three: each day leads with the one the day before left out.
@@ -393,16 +414,134 @@ class TestSomewhereToBegin:
 
         assert len(seen) == len(set(seen)) == 7 * SHOWN
 
-    def test_they_give_way_the_day_there_is_something_to_go_on(self, services):
+    def test_keeping_the_first_picture_takes_none_of_the_others_away(self, services, registry):
+        """Two more by its painter come beside them, first, and the page is the same at the next pass."""
         services.finds.gather()
-        began = set(qids(services.finds.today()))
-        held_by(services, "Claude Monet", MONET)
+        began = [offer.work for offer in services.finds.today().offers]
+        kept = began[2]
+        registry.artists[kept.artist_qid] = an_artist(kept.artist_qid, kept.artist, entries("7", 12))
+        a_picture(services, kept.title, artist=kept.artist, qid=kept.qid)
+        services.identity.set_artist_identity(services.catalogue.list_artworks().entries[0].artwork.artist_id, kept.artist_qid)
 
         services.finds.gather()
 
         now = services.finds.today()
-        assert Reason(ReasonKind.ARTIST, "Claude Monet") in reasons(now)
-        assert not began & set(qids(now))
+        assert [offer.work.reasons for offer in now.offers[:2]] == [(Reason(ReasonKind.ARTIST, kept.artist),)] * 2
+        assert len(following(now)) == 2
+        assert chosen(now)[:7] == [work.qid for work in began if work is not kept]
+        assert len(chosen(now)) == SHOWN
+        services.finds.gather()
+        assert qids(services.finds.today()) == qids(now)
+
+    def test_the_first_day_keeps_its_pictures_though_what_is_held_could_fill_it(self, services):
+        """A collection brought in at noon: the day goes on as it began, with four beside it, and tomorrow is its own."""
+        services.finds.gather()
+        began = qids(services.finds.today())
+        held_by(services, "Claude Monet", MONET)
+        in_topic(services, "Impressionism", IMPRESSIONISM, VocabularyKind.MOVEMENT)
+
+        services.finds.gather()
+
+        now = services.finds.today()
+        assert chosen(now) == began
+        assert len(following(now)) == 4
+
+    def test_a_library_that_fills_a_day_by_itself_is_offered_nothing_by_the_date(self, services, shared_clock):
+        services.finds.gather()
+        held_by(services, "Claude Monet", MONET)
+        in_topic(services, "Impressionism", IMPRESSIONISM, VocabularyKind.MOVEMENT)
+        services.finds.gather()
+        shared_clock.advance(A_DAY)
+
+        tomorrow = services.finds.today()
+
+        assert (len(tomorrow.offers), chosen(tomorrow)) == (SHOWN, [])
+
+    @pytest.mark.parametrize("matched", [True, False], ids=["one painter", "nothing matched"])
+    @pytest.mark.parametrize("silent", [False, True], ids=["answering", "silent from the first keep"])
+    def test_a_small_library_never_has_fewer_than_an_empty_one(self, services, registry, shared_clock, matched, silent):
+        """Whether anything follows from the one work held, and whether Wikidata goes on answering, for a week."""
+        services.finds.gather()
+        if matched:
+            held_by(services, "Claude Monet", MONET)
+        else:
+            a_picture(services, "Unmatched", artist="Somebody")
+        registry.failing = silent
+        for _ in range(7):
+            services.finds.gather()
+            now = services.finds.today()
+            assert (now.state, len(chosen(now))) == (OffersState.READY, SHOWN)
+            makers = [offer.work.artist_qid for offer in now.offers]
+            assert max(makers.count(maker) for maker in makers) <= 2
+            assert len(following(now)) == (2 if matched and not silent else 0)
+            shared_clock.advance(A_DAY)
+
+    def test_no_painter_has_more_than_two_across_what_follows_and_what_the_date_chose(self, services, shared_clock):
+        """The server carries one Klee, and a held one leads to two: the day it is dealt has it and one more."""
+        [senecio] = [work.qid for work in FIRST_EDITION if work.artist_qid == KLEE]
+        held_by(services, "Paul Klee", KLEE)
+        klees = {}
+        for _ in range(3):
+            services.finds.gather()
+            offers = services.finds.today().offers
+            klees[senecio in qids(services.finds.today())] = sum(offer.work.artist_qid == KLEE for offer in offers)
+            shared_clock.advance(A_DAY)
+
+        assert klees == {True: 2, False: 2}
+
+    def test_what_the_date_chose_in_an_outage_is_chosen_again_after_it(self, services, registry, shared_clock):
+        a_picture(services, "Unmatched", artist="Somebody")
+        for _ in range(2):
+            services.finds.gather()
+            shared_clock.advance(A_DAY)
+        registry.failing = True
+        # The fourth day is the first the registry is asked for.
+        assert services.finds.gather().reason is NoOffers.REGISTRY_UNAVAILABLE
+        registry.failing = False
+
+        services.finds.gather()
+        shared_clock.advance(A_DAY)
+
+        assert not {work.qid for work in FIRST_EDITION} & set(qids(services.finds.today()))
+
+    def test_movements_that_list_too_few_are_made_up_with_the_pictures_the_server_carries(self, services, registry, shared_clock):
+        for qid in _BEGINNINGS:
+            registry.topic_works_of[qid] = registry.topic_works_of[qid][1:2]
+        for _ in range(4):
+            services.finds.gather()
+            shared_clock.advance(A_DAY)
+
+        now = qids(services.finds.today())
+
+        assert len(now) == SHOWN
+        assert len({work.qid for work in FIRST_EDITION} & set(now)) == 4
+
+    def test_what_followed_in_the_morning_is_there_at_supper(self, services, registry):
+        services.finds.gather()
+        held_by(services, "Claude Monet", MONET)
+        services.finds.gather()
+        morning = following(services.finds.today())
+        held_by(services, "Edgar Degas", DEGAS)
+        services.taste.set_affinity(kind="artist", value="Claude Monet", sentiment="likes", open_to_more=False)
+
+        services.finds.gather()
+
+        assert following(services.finds.today())[:2] == morning
+        assert Reason(ReasonKind.ARTIST, "Edgar Degas") in reasons(services.finds.today())
+
+    def test_a_picture_the_date_chose_that_follows_too_says_what_it_follows_from(self, services, registry):
+        """Once, where it stood, and with the reason that is about them first."""
+        services.finds.gather()
+        began = qids(services.finds.today())
+        first = services.finds.today().offers[3].work
+        registry.artists[first.artist_qid] = an_artist(first.artist_qid, first.artist, [an_entry(first.qid, first.title)])
+        held_by(services, first.artist, first.artist_qid)
+
+        services.finds.gather()
+
+        now = services.finds.today()
+        assert qids(now) == began
+        assert now.offers[3].work.reasons == (Reason(ReasonKind.ARTIST, first.artist), Reason(ReasonKind.CHOSEN))
 
     def test_the_first_sweep_after_a_first_work_wakes_the_job(self, services):
         services.finds.gather()
@@ -426,14 +565,6 @@ class TestSomewhereToBegin:
 
         assert qids(services.finds.today()) == began
 
-    def test_a_library_whose_works_lead_nowhere_yet_is_not_told_to_begin(self, services, registry):
-        a_picture(services, "Unmatched", artist="Somebody")
-
-        services.finds.gather()
-
-        assert services.finds.today().reason is NoOffers.NOTHING_TO_GO_ON
-        assert registry.topic_sections_asked == []
-
 
 # -- when there is nothing -----------------------------------------------------
 
@@ -445,13 +576,15 @@ def test_before_the_first_pass_it_is_being_gathered(held, registry):
     assert registry.asked_about == []
 
 
-def test_a_library_with_nothing_matched_says_there_is_nothing_to_go_on(services):
+def test_a_library_with_nothing_matched_is_offered_what_the_date_chose(services, registry):
+    """As an empty one is: that nobody has matched a work yet is no reason to show less than before it came."""
     a_picture(services, "Unmatched", artist="Somebody")
 
-    assert services.finds.gather() == Gathering(reason=NoOffers.NOTHING_TO_GO_ON)
+    assert services.finds.gather().reason is None
 
     view = services.finds.today()
-    assert (view.state, view.reason) == (OffersState.UNAVAILABLE, NoOffers.NOTHING_TO_GO_ON)
+    assert (view.state, len(view.offers), reasons(view)) == (OffersState.READY, SHOWN, {Reason(ReasonKind.CHOSEN)})
+    assert registry.topic_sections_asked == []
 
 
 def test_an_outage_is_said_and_the_next_pass_gathers(held, registry):
@@ -481,6 +614,74 @@ def test_a_day_an_outage_left_thin_is_shown_and_gathered_again(held, registry, m
     whole = qids(held.finds.today())
     assert len(whole) == SHOWN
     assert set(qids(thin)) <= set(whole)
+
+
+class TestADayCommonsLeftThin:
+    """It would not say what some pictures are of, and none of those is offered."""
+
+    @pytest.fixture
+    def kept_clock(self, shared_clock):
+        return lambda: shared_clock().timestamp()
+
+    @staticmethod
+    def _looks_into(registry, *, first: int | None):
+        """Have Commons say what the `first` pictures of each list are of, or all of them."""
+
+        def looked(works):
+            return tuple(
+                replace(work, image_doubted=False if first is None or place < first else None) for place, work in enumerate(works)
+            )
+
+        for qid, known in registry.artists.items():
+            registry.artists[qid] = replace(known, works=looked(known.works))
+        for qid, works in registry.topic_works_of.items():
+            registry.topic_works_of[qid] = list(looked(works))
+
+    @pytest.mark.parametrize(("first", "found"), [(0, None), (1, 3)], ids=["none looked into", "a few"])
+    def test_it_is_gathered_again_by_the_next_pass(self, held, registry, shared_clock, first, found):
+        """As one an outage left thin, and not kept as all there is until tomorrow."""
+        self._looks_into(registry, first=first)
+        held.finds.gather()
+        thin = held.finds.today()
+        if found is None:
+            assert (thin.state, thin.reason) == (OffersState.UNAVAILABLE, NoOffers.REGISTRY_UNAVAILABLE)
+        else:
+            assert (thin.state, len(thin.offers)) == (OffersState.READY, found)
+
+        self._looks_into(registry, first=None)
+        shared_clock.advance(timedelta(hours=1))
+        held.finds.gather()
+
+        assert len(held.finds.today().offers) == SHOWN
+
+    @pytest.mark.parametrize("cut_short", ["the artists' works", "the movement's"])
+    def test_whichever_list_was_cut_short(self, held, registry, shared_clock, cut_short):
+        """The other kind has one work, and Commons has looked into that."""
+        if cut_short == "the movement's":
+            for qid in (MONET, DEGAS):
+                registry.artists[qid] = replace(registry.artists[qid], works=registry.artists[qid].works[:1])
+        else:
+            registry.topic_works_of[IMPRESSIONISM] = registry.topic_works_of[IMPRESSIONISM][:1]
+        self._looks_into(registry, first=1)
+        held.finds.gather()
+        assert len(held.finds.today().offers) == 3
+
+        self._looks_into(registry, first=None)
+        shared_clock.advance(timedelta(hours=1))
+        held.finds.gather()
+
+        assert len(held.finds.today().offers) > 3
+
+    def test_a_day_with_enough_all_the_same_is_not(self, held, registry, shared_clock):
+        self._looks_into(registry, first=8)
+        held.finds.gather()
+        today = qids(held.finds.today())
+        assert len(today) == SHOWN
+
+        shared_clock.advance(timedelta(hours=1))
+
+        assert not held.finds.gather().gathered
+        assert qids(held.finds.today()) == today
 
 
 def test_a_pass_stopped_half_way_keeps_nothing(held, registry, monkeypatch):
@@ -555,11 +756,11 @@ def test_a_day_is_the_households_as_the_first_pages_is(held):
     assert held.today.today().date == date(2026, 1, 2)
 
 
-def test_a_day_with_nothing_is_tried_again_when_the_topics_were_swept(services, registry):
+def test_a_day_with_nothing_of_its_own_is_tried_again_when_the_topics_were_swept(services, registry):
     """A new library has nothing matched until its first sweep, and the finds job starts beside it."""
     a_picture(services, "Unmatched", artist="Somebody")
     services.finds.gather()
-    assert services.finds.today().reason is NoOffers.NOTHING_TO_GO_ON
+    assert reasons(services.finds.today()) == {Reason(ReasonKind.CHOSEN)}
     held_by(services, "Claude Monet", MONET)
     woken = threading.Event()
 
@@ -575,7 +776,7 @@ def test_a_day_with_nothing_is_tried_again_when_the_topics_were_swept(services, 
 
     assert woken.wait(30.0)
     services.finds.gather()
-    assert services.finds.today().state is OffersState.READY
+    assert Reason(ReasonKind.ARTIST, "Claude Monet") in reasons(services.finds.today())
 
 
 class TestWithNoRegistry:

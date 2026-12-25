@@ -10,6 +10,7 @@ arrive as words.
 """
 
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -40,6 +41,11 @@ HELD_ROTHKO = "Q20270685"
 COMMONS = "https://commons.wikimedia.org/wiki/Special:FilePath/Hunters.jpg"
 UNSIZED = "https://commons.wikimedia.org/wiki/Special:FilePath/Unsized.jpg"
 POSTCARD = "https://commons.wikimedia.org/wiki/Special:FilePath/Postcard.jpg"
+GUERNICA = "Q175036"
+PICASSO = "Q5593"
+STREET = "https://commons.wikimedia.org/wiki/Special:FilePath/Street.jpg"
+PICASSO_MADE = RegistryCreator(qid=PICASSO, name="Pablo Picasso")
+NOT_IT = "This may not be a picture of the work itself."
 
 
 def _hunters(**changes):
@@ -68,6 +74,9 @@ def registry():
             # Measured by Wikidata in one dimension only, with a picture Commons cannot size.
             "Q9": _hunters(qid="Q9", title="Half measured", image=UNSIZED, width_cm=None),
             "Q10": _hunters(qid="Q10", title="A postcard of it", image=POSTCARD, height_cm=None, width_cm=None),
+            GUERNICA: _hunters(
+                qid=GUERNICA, title="Guernica", year=1937, image=STREET, image_doubted=True, creators=(PICASSO_MADE,)
+            ),
         },
         image_sizes={COMMONS: RegistryImageSize(width=6000, height=4400), POSTCARD: RegistryImageSize(width=300, height=200)},
         artists={
@@ -85,6 +94,16 @@ def registry():
                 works_total=125,
             ),
             ROTHKO: RegistryArtist(qid=ROTHKO, name="Mark Rothko"),
+            # His best known is shown by a photograph of a copy in a street.
+            PICASSO: RegistryArtist(
+                qid=PICASSO,
+                name="Pablo Picasso",
+                works=(
+                    RegistryWorkEntry(qid=GUERNICA, title="Guernica", sitelinks=79, year=1937, image=STREET, image_doubted=True),
+                    RegistryWorkEntry(qid="Q910199", title="Les Demoiselles d'Avignon", sitelinks=57, year=1907, image=COMMONS),
+                ),
+                works_total=2,
+            ),
         },
     )
 
@@ -111,6 +130,18 @@ def _fact(ui, term):
 
 
 class TestAWorkNotHeld:
+    def test_a_picture_that_may_not_be_of_it_is_shown_and_said_so(self, ui, pictures_load):
+        ui.open(f"#work/{GUERNICA}")
+        ui.page.wait_for_selector("#view h1:text-is('Guernica')")
+
+        expect(ui.page.locator(".work-room .wall-label")).to_contain_text(NOT_IT, use_inner_text=True)
+        expect(ui.page.locator(".work-room > .picture img")).to_have_attribute("src", re.compile("^" + re.escape(STREET)))
+
+        ui.open(f"#work/{HUNTERS}")
+        ui.page.wait_for_selector("#view h1:text-is('The Hunters in the Snow')")
+        expect(ui.page.locator(".work-room .wall-label")).to_contain_text("Oil paint, panel", use_inner_text=True)
+        expect(ui.view).not_to_contain_text(NOT_IT)
+
     def test_it_shows_what_wikidata_says_and_how_to_find_it(self, ui, pictures_load):
         ui.open(f"#work/{HUNTERS}")
         ui.page.wait_for_selector("#view h1:text-is('The Hunters in the Snow')")
@@ -321,6 +352,31 @@ class TestAnArtistNotHeld:
         expect(ui.page.locator("section[aria-labelledby='their-work'] .unseen a")).to_have_text(["The Harvesters"])
         # And the page opens on the picture there is.
         expect(ui.page.locator(".work-room > .picture img")).to_have_attribute("src", re.compile("^" + re.escape(COMMONS)))
+
+    def test_a_picture_that_may_not_be_of_the_work_is_hung_and_said_so_and_never_opens_the_page(self, ui, pictures_load):
+        ui.open(f"#artist/{PICASSO}")
+        ui.page.wait_for_selector("section[aria-labelledby='their-work'] .hang")
+
+        expect(ui.page.locator(".work-room > .picture img")).to_have_attribute("src", re.compile("^" + re.escape(COMMONS)))
+        works = ui.page.locator(
+            "section[aria-labelledby='their-work'] li[data-artwork], section[aria-labelledby='their-work'] .hang li"
+        )
+        expect(works.filter(has_text="Guernica")).to_contain_text(NOT_IT, use_inner_text=True)
+        expect(works.filter(has_text="Demoiselles")).not_to_contain_text(NOT_IT)
+
+    def test_nor_does_one_nobody_could_look_into(self, ui, registry, pictures_load):
+        """Commons did not say what it is of: it hangs with the rest, nothing is said of it, and the page opens on another."""
+        picasso = registry.artists[PICASSO]
+        guernica, demoiselles = picasso.works
+        registry.artists[PICASSO] = replace(picasso, works=(replace(guernica, image_doubted=None), demoiselles))
+        ui.open(f"#artist/{PICASSO}")
+        ui.page.wait_for_selector("section[aria-labelledby='their-work'] .hang")
+
+        expect(ui.page.locator(".work-room > .picture img")).to_have_attribute("src", re.compile("^" + re.escape(COMMONS)))
+        expect(ui.page.locator("section[aria-labelledby='their-work'] .hang-title")).to_have_text(
+            ["Guernica", "Les Demoiselles d'Avignon"]
+        )
+        expect(ui.view).not_to_contain_text(NOT_IT)
 
     def test_it_says_where_held_work_is_filed_rather_than_that_none_is_held(self, ui, services, service):
         """A library work Wikidata lists under this artist, filed under a library artist with no item."""

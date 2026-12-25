@@ -54,8 +54,8 @@ def list_candidate_images(request: Request, work_id: str) -> InstanceListingOut:
 
 @router.post("/candidates/{work_id}/verdict")
 def set_verdict(request: Request, work_id: str, body: SetVerdict) -> VerdictOut:
-    """Accept or reject a proposed work. Acceptance promotes it into the catalogue."""
-    return _verdict(services_of(request).discovery.set_verdict(work_id, body.verdict, reason=body.reason, image_id=body.image_id))
+    """Accept or reject a proposed work. Acceptance promotes it into the catalogue, on the scan its card pictures or one named."""
+    return _verdict(services_of(request).review.set_verdict(work_id, body.verdict, reason=body.reason, image_id=body.image_id))
 
 
 @router.post("/candidates/{work_id}/want")

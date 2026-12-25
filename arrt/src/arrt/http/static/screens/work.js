@@ -538,7 +538,7 @@ const BEYOND_TRIES = 10;
 
 const NOTHING_BEYOND = {
   not_configured: "Arrt looks for these on Wikidata, which is not set up on this server.",
-  registry_unavailable: "Wikidata could not be asked just now.",
+  registry_unavailable: "What it leads to could not be looked up just now.",
   nothing_to_go_on: "Too little is known about it to say what it leads to.",
 };
 

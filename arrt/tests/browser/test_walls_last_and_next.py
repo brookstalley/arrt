@@ -286,19 +286,22 @@ def test_history_is_a_link_and_hanging_is_a_control(ui, the_wall, went_dark):
     assert border(history) == "none"
 
 
-def test_a_wall_no_screen_shows_leads_with_that_and_not_with_what_it_showed(ui, services, the_wall, went_dark):
+def test_a_wall_no_screen_shows_leads_with_what_it_would_show_and_not_with_what_it_showed(
+    ui, services, the_wall, works, went_dark
+):
+    """The work its schedule has up now, as it would hang; never "Last shown", which was a screen it has no more."""
     services.clients.unassign_wall(the_wall.id)
+    up_now = services.display.get_wall_view(the_wall.id).scheduled
+    [title] = [work.title for work in works if work.id == up_now.work_id]
+    assert title != went_dark.title, "the work it showed last must differ from the one it would show"
     open_walls(ui)
 
-    # The wall is drawn with an outline where its screen would hang, holding the
-    # way to give it a Player, and no frame and no work.
     lead = card(ui, the_wall).locator(".wall-now")
     expect(lead).to_have_attribute("data-state", "unassigned")
-    expect(lead.locator(".wall-pencilled")).to_be_visible()
+    expect(lead.locator("figure").get_by_role("link", name=title)).to_have_count(1)
     expect(lead.get_by_role("button", name=f"Choose the Player for {the_wall.name}…")).to_have_count(1)
-    expect(lead.locator(".wall-frame")).to_have_count(0)
-    expect(lead.locator("figure")).to_have_count(0)
-    expect(card(ui, the_wall).locator("figure")).to_have_count(0)
+    expect(lead.locator(".wall-pencilled")).to_have_count(0)
+    expect(lead).not_to_contain_text("Last shown", use_inner_text=True)
 
 
 @pytest.mark.parametrize(("state", "words"), [("in_use", "Somebody is using the screen"), ("unreachable", "Not known")])

@@ -25,7 +25,7 @@ import { confirmAct } from "../core/confirm.js";
 import { counted, listed, number } from "../core/counting.js";
 import { openPanel } from "../core/editing.js";
 import { hang, hangMore } from "../core/hang.js";
-import { hangOnWalls, wallsNow } from "../core/hanging.js";
+import { hangOnWalls } from "../core/hanging.js";
 import { hungSaid, orderNote } from "../core/hung.js";
 import { look } from "../core/looking.js";
 import { picture } from "../core/picture.js";
@@ -36,7 +36,7 @@ import { backRow, go, link, notFound, refresh, setTitle } from "../core/router.j
 import { state } from "../core/state.js";
 import { actionMenu } from "../core/toolbar.js";
 import { hungAs, tooSmallFor } from "../core/wallpicture.js";
-import { hangsThere } from "../core/wallsheet.js";
+import { wallsToHangOn } from "../core/wallsheet.js";
 
 /* What an install calls the theme every kept work joins (`persistence/migrations.py`,
  * `DEFAULT_THEME_NAME`): `tests/unit/test_the_whole_collection.py` holds the two alike. */
@@ -430,7 +430,7 @@ function seen(many, left) {
  * otherwise the walls are offered, ticked where it hangs. Both read as it is pressed, so
  * the answer is the house as it is now and not as it was when the page was drawn. */
 async function hangSomewhere(control, theme) {
-  const read = await readFirst(`hang ${theme.theme_id}`, control, `hang ${theme.name}`, () => Promise.all([wallsNow(), api("/api/themes"), api(pathOf(theme.theme_id))]));
+  const read = await readFirst(`hang ${theme.theme_id}`, control, `hang ${theme.name}`, () => Promise.all([wallsToHangOn(), api("/api/themes"), api(pathOf(theme.theme_id))]));
   if (!read) return;
   const [walls, listing, { works }] = read;
   const pictured = works.filter(hasPicture);
@@ -465,7 +465,7 @@ async function hangSomewhere(control, theme) {
     const id = `hang-on-${wall.wall_id}`;
     const box = el("input", { type: "checkbox", id, checked: hung.has(wall.wall_id) });
     // What a tick would change, and what is against it: heard with the box, read under it.
-    const words = [hung.has(wall.wall_id) ? null : hangsThere(wall), against(wall)].filter(Boolean).join(" ");
+    const words = [hung.has(wall.wall_id) ? null : wall.there, against(wall)].filter(Boolean).join(" ");
     const said = words ? el("p", { class: "wall-tick-said", id: `${id}-said`, text: words }) : null;
     if (said) box.setAttribute("aria-describedby", said.id);
     const drawing = shown ? hungAs(shown, wall) : null;

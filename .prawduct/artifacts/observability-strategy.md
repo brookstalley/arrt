@@ -238,6 +238,8 @@ between planes.
 > | `commons.not_raster` | the image a Wikidata item names on Commons is not a picture the acquisition path can decode (SVG, PDF, video), naming its type; the work is answered as having none there |
 > | `get.asked` | a Get was asked for, with the run it started (`started_run_id`), the theme its accepted works join (`destination_theme_id`, null for the default), how many works it chose, how many it skipped for each reason, and `keep`, whether it asked for what it finds to be kept on sight |
 > | `keep.settled` | what became of a work somebody pressed *Keep* on: accepted, or waiting in New arrivals with `not_kept_because`. The line to look for when a kept picture did not arrive |
+> | `keep.not_asked` | a kept work's search could not ask every museum and found no copy of the picture: which (`sources`), how often it has been asked again (`times_asked_again`) and when it is next (`asked_again_at`, null when it is not) |
+> | `keep.not_searched_again` | the searches owed to kept works could not be started (`run_id`, `works`), with why; the works stay due and the next pass tries again |
 > | `catalogue.note_set` | a work's private note was set or cleared, by the work's id; the words are never logged |
 > | `source.plugin_facts_refused` | at WARNING: a plugin's facts about a work were not of a kind Arrt can keep, with why; the image is kept without them (`source-plugins.md`) |
 > | `phase_two.verdict_stands` | a resolution finished against a work the curator had already decided; the result is reported, not applied |
@@ -386,7 +388,8 @@ between planes.
 > | `facts.off` | INFO | logged **once, at start**: no image source is installed and `WIKIDATA_USER_AGENT` is unset, so there is nobody to ask |
 > | `facts.swept` | INFO | a pass finished: works asked about, works filled, facts written, works waiting for a source to answer, and whether Wikimedia's silence ended it early. Logged on every pass, including one that asked nothing |
 > | `facts.work_filled`, `facts.artist_filled` | INFO | which facts one source wrote, by field name, and to which work or artist; an acceptance logs them too |
-> | `registry.size_implausible` | INFO | Wikidata's size of a work cannot be right (a side no work has, or a shape its picture has not), so it is left off the label, or off the page of a work not held, which logs it too: the item, and the size as recorded |
+> | `registry.size_implausible` | INFO | Wikidata's size of a work cannot be right (a side no work has, or a shape its picture has not, where it is no sculpture or other object, whose photograph has a shape of its own), so it is left off the label, or off the page of a work not held, which logs it too: the item, and the size as recorded |
+> | `registry.last_answer` | WARNING | Wikidata could not be asked again for an answer it was time to ask for again (one with a picture Commons had not said anything of), so a page shows the last one |
 > | `facts.taken_back` | INFO | a person corrected a work's or an artist's Wikidata item, and these facts, by field name, went with the old one; the pass the correction wakes fills them from the new |
 > | `facts.lookup_unavailable` | WARNING | Wikidata or Wikipedia could not be asked about one work, which a pass within minutes asks again; three in a row end the pass |
 > | `facts.work_failed` | ERROR | one work raised, with its traceback; the pass goes on, and takes that work last from then on |
@@ -398,12 +401,12 @@ between planes.
 > names for its work before a Keep takes it. The failure mode is Keeps
 > that all wait in New arrivals as `not_compared`, which says only that nothing could be
 > said of any scan. **Which of its causes it was is `reason` in `likeness.compared`**: one
-> work's own (`no_picture`, `size_at_odds`, `another_side`), or something failing for every
+> work's own (`no_picture`, `picture_doubted`, `size_at_odds`, `another_side`), or something failing for every
 > work (`commons_silent`, `wikidata_silent`, or `no_preview` throughout).
 >
 > | Event | Level | Says |
 > |---|---|---|
-> | `likeness.compared` | INFO | what was said of one scan, once each time it is compared, by a Get, a look or a Keep pressed on a waiting work: the work (`qid`), the scan (`image_url`), `shows_picture` (true, false, or null when nobody can say), and the `reason` that settled it. True: `lies_over`. False: `out_of_shape` (not the shape of the work's recorded size) or `unlike` (it cannot be laid over the picture). Null: `another_side` (of a thing in the round), `size_at_odds` (the picture and the recorded size disagree, so neither is believed), `no_picture` (Wikidata names none, or no item is known), `picture_unreadable` (what Commons has cannot be opened here, or is too large to), `commons_silent`, `wikidata_silent`, `no_preview` (the scan's small copy is not kept here), `preview_unreadable`, or `out_of_time` (a look's bound). `alike` and `stretch` where the two were laid over each other, against `ALIKE` and `STRETCH` in `likeness.py`: a near miss reads apart from another picture |
+> | `likeness.compared` | INFO | what was said of one scan, once each time it is compared, by a Get, a look or a Keep pressed on a waiting work: the work (`qid`), the scan (`image_url`), `shows_picture` (true, false, or null when nobody can say), and the `reason` that settled it. True: `lies_over`. False: `out_of_shape` (not the shape of the work's recorded size) or `unlike` (it cannot be laid over the picture). Null: `another_side` (of a thing in the round), `size_at_odds` (the picture and the recorded size disagree, so neither is believed), `no_picture` (Wikidata names none, or no item is known), `picture_unreadable` (what Commons has cannot be opened here, or is too large to), `commons_silent`, `wikidata_silent` (while the named picture cannot be had, the recorded size, which it would have checked, refuses nothing either), `no_preview` (the scan's small copy is not kept here), `preview_unreadable`, or `out_of_time` (a look's bound). `alike` and `stretch` where the two were laid over each other, against `ALIKE` and `STRETCH` in `likeness.py`: a near miss reads apart from another picture |
 > | `likeness.no_reference` | WARNING | Commons could not give the picture a work's scans are compared with, and why; it is asked again after a minute |
 
 > **The palette's events, added 2026-12-14** (`library/acquisition/preparation.py`
@@ -825,7 +828,7 @@ was.
 | `spend.cost_unknown` | WARNING | a paid call was sent and never said what it cost; its spend row is recorded with cost unknown (`spend_id`, `category`, `model_id`, `run_id`) |
 | `feeds.reconciled` | INFO | the periodic reconciliation corrected a feed: `walls`, `republished`, `refused`, `cause`, `startup` (`programming/feeds.py`) |
 | `feed.over_bound` | WARNING | a feed would exceed the contract's `max_bytes` and was not published; the wall keeps its old feed; said once per wall |
-| `scheduler.pass` | INFO | now also once per pass for the job `feeds`, which reconciles at the first pass and every sixth (`RECONCILE_EVERY_PASSES`, thirty minutes); its counts are walls looked at, walls rewritten and works refused |
+| `scheduler.pass` | INFO | now also once per pass for the job `keeps`, which searches again for the kept works that are due, at most five a pass (`ASKED_AGAIN_PER_PASS`), and for the job `feeds`, which reconciles at the first pass and every sixth (`RECONCILE_EVERY_PASSES`, thirty minutes); its counts are walls looked at, walls rewritten and works refused |
 | `client.request_refused`, `client.token_issued` | WARNING, INFO | gain the `event` field they lacked (`programming/access.py`) |
 
 Ask's reply line (`arrt.ask`, § Signals) gains `unanswered=`: the model calls that

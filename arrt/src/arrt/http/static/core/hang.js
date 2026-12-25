@@ -22,7 +22,7 @@
  * the focus keeps it and the picture being looked at stays under the eye. */
 
 import { number } from "./counting.js";
-import { factsOf } from "./label.js";
+import { factsOf, NOT_SURE_OF_IT } from "./label.js";
 import { asShown } from "./met.js";
 import { copiesOf, picture, shapeOf } from "./picture.js";
 import { el } from "./render.js";
@@ -182,6 +182,7 @@ function tileOf(work, node, own, place) {
         el("span", { class: "hang-title", text: title }),
         byline ? el("span", { class: "hang-byline", text: byline }) : null,
         why ? el("span", { class: "hang-why", text: why }) : null,
+        work.image_doubted ? el("span", { class: "hang-why", text: NOT_SURE_OF_IT }) : null,
       ]),
       act ? el("div", { class: "hang-act" }, [act]) : null,
     ]),

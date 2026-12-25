@@ -18,6 +18,7 @@ not what is under test here.
 import json
 import re
 import threading
+from dataclasses import replace
 
 import pytest
 
@@ -68,6 +69,8 @@ BAR = "#view .selection"
 ARTISTS = "section[aria-labelledby='topic-artists']"
 HELD = "section[aria-labelledby='in-your-collection']"
 LISTBOX = "#search-suggestions"
+#: The topics at the foot of the search results page.
+RESULT_TOPICS = "section[aria-labelledby='results-topics'] li"
 
 
 def ref(qid: str, label: str, kind: TopicKind) -> RegistryTopicRef:
@@ -363,6 +366,95 @@ class TestTheIndex:
         expect(none).to_contain_text("No picture found")
         # Which is said of the picture, and is no part of what the link is called.
         expect(none.get_by_role("link")).to_have_accessible_name("13th century")
+
+    @pytest.mark.parametrize("doubted", [True, None], ids=["it may not be", "Commons did not say"])
+    def test_none_is_shown_by_a_picture_that_may_not_be_of_the_work(self, ui, registry, pictures_load, doubted):
+        """Nor by one of the first answer, which comes before the newer pictures have been looked into."""
+        meninas = "https://commons.wikimedia.org/wiki/Special:FilePath/Meninas.jpg"
+        street = RegistryTopicWork(
+            qid=ItemId("Q175036"),
+            title=RegistryText("Guernica"),
+            sitelinks=79,
+            year=1937,
+            image=CommonsFile("https://commons.wikimedia.org/wiki/Special:FilePath/Street.jpg"),
+            image_doubted=doubted,
+        )
+        registry.topic_works_of[SIXTEENTH] = [
+            street,
+            replace(street, qid=ItemId("Q125499"), title=RegistryText("Swans"), image=CommonsFile(meninas), image_doubted=False),
+        ]
+        registry.makers_gate = threading.Event()
+        way = ui.page.locator("section[aria-labelledby='topics-period'] ul.topic-offered li", has_text="16th century")
+        try:
+            with ui.page.expect_request(f"**/api/topics/{SIXTEENTH}/works"):
+                ui.open("#topics")
+                way.scroll_into_view_if_needed()
+        finally:
+            registry.makers_gate.set()
+
+        expect(way.locator("img")).to_have_attribute("src", re.compile("^" + re.escape(meninas)))
+
+    @pytest.mark.parametrize(("older", "waits"), [(3, True), (4, False)], ids=["a few", "enough"])
+    def test_the_few_old_pictures_of_a_newer_topic_do_not_stand_for_it_at_once(self, ui, registry, pictures_load, older, waits):
+        """The first answer clears those nobody need look into, and one of a few put up then would stand for the best known."""
+
+        def one(name: str, *, year: int | None) -> RegistryTopicWork:
+            file = CommonsFile(f"https://commons.wikimedia.org/wiki/Special:FilePath/{name}.jpg")
+            return RegistryTopicWork(
+                qid=ItemId(f"Q9{len(name)}{name[-1]}"), title=RegistryText(name), sitelinks=79, year=year, image=file
+            )
+
+        registry.topic_works_of[SIXTEENTH] = [one("Famous", year=1937), *(one(f"Older{n}", year=1565) for n in range(older))]
+        registry.makers_gate = threading.Event()
+        way = ui.page.locator("section[aria-labelledby='topics-period'] ul.topic-offered li", has_text="16th century")
+        try:
+            with ui.page.expect_response(f"**/api/topics/{SIXTEENTH}/works"):
+                ui.open("#topics")
+                way.scroll_into_view_if_needed()
+            if not waits:
+                expect(way.locator("img")).to_have_attribute("src", re.compile("/Older0.jpg"))
+        finally:
+            registry.makers_gate.set()
+
+        expect(way.locator("img")).to_have_attribute("src", re.compile("/Famous.jpg" if waits else "/Older0.jpg"))
+
+    @pytest.mark.parametrize("cut_off", ["said", "broken"])
+    def test_the_few_it_had_named_are_shown_where_the_rest_never_came(self, ui, pictures_load, cut_off):
+        """Wikidata named one that may stand for it, and then could not be asked who made the others."""
+        work = {"qid": "Q125499", "title": "Swans", "image": COMMONS, "creators": [], "held_artwork_ids": []}
+        first = {"state": "known", "note": None, "complete": False, "works": [{**work, "image_doubted": False}]}
+        last = {"state": "unavailable", "note": "Wikidata did not answer.", "complete": True, "works": []}
+        lines = [json.dumps(first), json.dumps(last) if cut_off == "said" else '{"state": "kno']
+        ui.page.route(
+            f"**/api/topics/{SIXTEENTH}/works",
+            lambda route: route.fulfill(content_type="application/x-ndjson", body="\n".join(lines) + "\n"),
+        )
+        way = ui.page.locator("section[aria-labelledby='topics-period'] ul.topic-offered li", has_text="16th century")
+
+        ui.open("#topics")
+        way.scroll_into_view_if_needed()
+
+        expect(way.locator("img")).to_have_attribute("src", re.compile("^" + re.escape(COMMONS)))
+
+    def test_one_commons_could_say_nothing_of_is_asked_for_again_on_the_next_visit(self, ui, pictures_load):
+        """Not left without a picture for as long as the app is open."""
+        work = {"qid": "Q125499", "title": "Swans", "image": COMMONS, "creators": [], "held_artwork_ids": []}
+        answer = {"state": "known", "note": None, "complete": True}
+        ui.serve(
+            f"**/api/topics/{SIXTEENTH}/works",
+            [{**answer, "works": [{**work, "image_doubted": doubted}]} for doubted in (None, False)],
+        )
+        way = ui.page.locator("section[aria-labelledby='topics-period'] ul.topic-offered li", has_text="16th century")
+        ui.open("#topics")
+        way.scroll_into_view_if_needed()
+        expect(way).to_contain_text("No picture found")
+
+        ui.navigate("#walls")
+        ui.page.wait_for_selector("#view h1:text-is('Walls')")
+        ui.navigate("#topics")
+        way.scroll_into_view_if_needed()
+
+        expect(way.locator("img")).to_have_attribute("src", re.compile("^" + re.escape(COMMONS)))
 
     def test_the_page_is_whole_while_wikidata_is_slow_and_nothing_moves_when_it_answers(self, ui, held):
         waiting = []
@@ -724,6 +816,88 @@ class TestATopicAsPictures:
         expect(ui.page.locator("#view .topic-count")).to_have_text("You have nothing of it yet.")
         expect(ui.page.locator(HELD)).to_have_count(0)
 
+    def test_it_never_opens_on_a_picture_that_may_not_be_of_the_work(self, ui, registry, pictures_load):
+        street, other = "https://commons.wikimedia.org/wiki/Special:FilePath/Street.jpg", CommonsFile(COMMONS)
+        registry.topic_works_of[IMPRESSIONISM] = [
+            RegistryTopicWork(
+                qid=ItemId("Q175036"), title=RegistryText("Guernica"), sitelinks=79, image=CommonsFile(street), image_doubted=True
+            ),
+            RegistryTopicWork(qid=ItemId("Q3"), title=RegistryText("Impression, Sunrise"), sitelinks=60, image=other),
+        ]
+        ui.open(f"#topic/{IMPRESSIONISM}")
+        ui.page.wait_for_selector(f"{WORKS} .hang")
+
+        expect(ui.page.locator("#view .topic-room .picture img")).to_have_attribute("src", re.compile("^" + re.escape(COMMONS)))
+        expect(ui.page.locator(f"{WORKS} .hang li", has_text="Guernica")).to_contain_text(
+            "This may not be a picture of the work itself.", use_inner_text=True
+        )
+
+    @pytest.mark.parametrize("doubted", [True, None], ids=["it may not be", "Commons did not say"])
+    def test_it_waits_to_hear_what_the_newer_pictures_are_of(self, ui, registry, pictures_load, doubted):
+        """The first answer comes before anybody has looked into them, and what the page opens on stays."""
+        street = CommonsFile("https://commons.wikimedia.org/wiki/Special:FilePath/Street.jpg")
+        guernica = RegistryTopicWork(
+            qid=ItemId("Q175036"),
+            title=RegistryText("Guernica"),
+            sitelinks=79,
+            year=1937,
+            image=street,
+            image_doubted=doubted,
+            creators=(BY_BRUEGEL,),
+        )
+        swans = replace(guernica, qid=ItemId("Q3"), title=RegistryText("Swans"), image=CommonsFile(COMMONS), image_doubted=False)
+        registry.topic_works_of[IMPRESSIONISM] = [guernica, swans]
+        registry.makers_gate = threading.Event()
+        place = ui.page.locator("#view .topic-picture")
+        try:
+            ui.open(f"#topic/{IMPRESSIONISM}")
+            expect(ui.page.locator(f"{WORKS} .hang-title")).to_have_text(["Guernica", "Swans"])
+            expect(place).to_have_text("Finding a picture of it…")
+            expect(ui.page.locator(WORKS), "nothing is known against it yet").not_to_contain_text("may not be a picture")
+        finally:
+            registry.makers_gate.set()
+
+        expect(place.locator("img")).to_have_attribute("src", re.compile("^" + re.escape(COMMONS)))
+        expect(ui.page.locator("#view .topic-shown a")).to_contain_text("Swans")
+        said = ui.page.locator(f"{WORKS} .hang li", has_text="Guernica").get_by_text(
+            "This may not be a picture of the work itself."
+        )
+        expect(said).to_have_count(1 if doubted else 0)
+
+    def test_an_older_picture_opens_it_at_once_and_stays(self, ui, registry, pictures_load):
+        """Nobody asks about one that old, so nothing is waited for, and a better known one does not take its place later."""
+        newer = RegistryTopicWork(
+            qid=ItemId("Q3"),
+            title=RegistryText("Swans"),
+            sitelinks=79,
+            year=1937,
+            image=CommonsFile("https://commons.wikimedia.org/wiki/Special:FilePath/Swans.jpg"),
+            creators=(BY_BRUEGEL,),
+        )
+        older = replace(newer, qid=ItemId(HUNTERS), title=RegistryText("Hunters"), year=1565, image=CommonsFile(COMMONS))
+        registry.topic_works_of[IMPRESSIONISM] = [newer, older]
+        registry.makers_gate = threading.Event()
+        shown = ui.page.locator("#view .topic-shown a")
+        try:
+            ui.open(f"#topic/{IMPRESSIONISM}")
+            expect(shown).to_have_text("Hunters")
+        finally:
+            registry.makers_gate.set()
+
+        expect(shown).to_have_text("Hunters, Pieter Bruegel the Elder")
+        expect(ui.page.locator("#view .topic-picture img")).to_have_attribute("src", re.compile("^" + re.escape(COMMONS)))
+
+    def test_with_every_picture_in_doubt_it_says_that_none_was_found(self, ui, registry, pictures_load):
+        registry.topic_works_of[IMPRESSIONISM] = [
+            RegistryTopicWork(
+                qid=ItemId("Q3"), title=RegistryText("Swans"), sitelinks=9, image=CommonsFile(COMMONS), image_doubted=None
+            )
+        ]
+        ui.open(f"#topic/{IMPRESSIONISM}")
+
+        expect(ui.page.locator("#view .topic-picture")).to_have_text("No picture of it was found.")
+        expect(ui.page.locator(f"{WORKS} .hang-title")).to_have_text(["Swans"])
+
     def test_the_worlds_picture_sets_the_room_it_opens_in(self, ui, registry, small_pictures, pictures_load):
         registry.works[HUNTERS] = RegistryWork(
             qid=ItemId(HUNTERS), title=RegistryText("The Hunters in the Snow"), sitelinks=39, image=CommonsFile(COMMONS)
@@ -898,10 +1072,12 @@ def test_the_dropdown_has_a_topics_group_after_works(ui, service, held):
     _type(ui, "16th")
     _announced(ui)
 
-    _expect_options(ui, "Held: topics", ["16th century — period"])
+    _expect_options(ui, "In your collection: topics", ["16th century — period"])
     # Wikidata's 16th century is the library's, already shown, so not offered twice.
     expect(ui.page.locator(f"{LISTBOX} [aria-labelledby='suggestions-registry-topics']")).to_have_count(0)
-    expect(ui.page.locator(f"{LISTBOX} .search-suggestions-label")).to_have_text(["Held: works", "Held: topics", "Ask", "Search"])
+    expect(ui.page.locator(f"{LISTBOX} .search-suggestions-label")).to_have_text(
+        ["In your collection: works", "In your collection: topics", "Ask", "Search"]
+    )
 
     ui.page.click(f"{LISTBOX} [role='option']:has-text('16th century — period')")
     ui.page.wait_for_function("(qid) => window.location.hash.split('?')[0] === `#topic/${qid}`", arg=SIXTEENTH)
@@ -913,12 +1089,12 @@ def test_the_dropdown_offers_wikidatas_topics_with_their_descriptions(ui, held):
 
     _expect_options(
         ui,
-        "Not held: topics",
+        "Everywhere else: topics",
         ["Impressionism — movement · art movement", "Impressionism — movement · music movement"],
     )
     # The last three of the group labels, whatever stands before them.
     labels = ui.page.locator(f"{LISTBOX} .search-suggestions-label")
-    expect(labels.nth(-3)).to_have_text("Not held: topics")
+    expect(labels.nth(-3)).to_have_text("Everywhere else: topics")
     expect(labels.nth(-2)).to_have_text("Ask")
     expect(labels.nth(-1)).to_have_text("Search")
     ui.page.click(f"{LISTBOX} [role='option']:has-text('art movement')")
@@ -926,11 +1102,11 @@ def test_the_dropdown_offers_wikidatas_topics_with_their_descriptions(ui, held):
 
 
 def test_wikidatas_topic_the_library_is_in_is_held_though_its_name_differs(ui, held):
-    """Held is what your works are in, whatever the words matched it by."""
+    """A topic is theirs when their works are in it, whatever the words matched it by."""
     _type(ui, "cinquecento")
     _announced(ui)
 
-    _expect_options(ui, "Held: topics", ["16th century — period · Italian 1500s"])
+    _expect_options(ui, "In your collection: topics", ["16th century — period · Italian 1500s"])
     expect(ui.page.locator(f"{LISTBOX} [aria-labelledby='suggestions-registry-topics']")).to_have_count(0)
 
 
@@ -939,51 +1115,33 @@ def test_wikidatas_topic_the_library_is_in_is_held_though_its_name_differs(ui, h
 
 def _results(ui, query):
     ui.open(f"#search?q={query}")
-    # The Not held group's own note, and only once it is drawn: read before the
-    # page is, a bare `#view p[aria-live]` is null, or the page before's.
-    ui.page.wait_for_function(
-        "() => { const note = document.querySelector(\"section[aria-labelledby='results-not-held'] p[aria-live]\");"
-        " return note !== null && !note.textContent.startsWith('Asking'); }"
-    )
+    ui.page.wait_for_selector("#view h1:has-text('Results for')")
 
 
-def _expect_result_rows(ui, half, rows):
-    """The results' `half` topics list holds `rows`, in order, whitespace-normalised; no list is no rows."""
-    items = ui.page.locator(f"section[aria-labelledby='results-{half}-topics'] li")
-    if rows:
-        expect(items).to_have_text(rows, use_inner_text=True)
-    else:
-        expect(items).to_have_count(0)
-
-
-def test_the_results_page_lists_the_librarys_topic_under_held_once(ui, held):
+def test_the_results_page_lists_a_topic_both_know_once_and_as_theirs(ui, held):
     _results(ui, "16th")
 
-    _expect_result_rows(ui, "held", ["16th century — period"])
-    _expect_result_rows(ui, "not-held", [])
-    ui.page.click("section[aria-labelledby='results-held-topics'] a:has-text('16th century')")
+    expect(ui.page.locator(RESULT_TOPICS)).to_have_text(["16th century period · in your collection"], use_inner_text=True)
+    ui.page.click(f"{RESULT_TOPICS} a:has-text('16th century')")
     ui.page.wait_for_function("(qid) => window.location.hash.split('?')[0] === `#topic/${qid}`", arg=SIXTEENTH)
 
 
-def test_the_results_page_lists_wikidatas_topics_under_not_held(ui, held):
+def test_the_topic_the_words_are_the_name_of_is_the_first_line_and_its_namesake_is_at_the_foot(ui, held):
     _results(ui, "impressionism")
 
-    _expect_result_rows(
-        ui,
-        "not-held",
-        ["Impressionism — movement · art movement", "Impressionism — movement · music movement"],
-    )
-    expect(ui.page.locator("#view .results-none")).to_have_text("Nothing you hold matches.", use_inner_text=True)
-    ui.page.click("section[aria-labelledby='results-not-held-topics'] li:has-text('art movement') a")
+    meant = ui.page.locator("#view .search-meant p")
+    expect(meant).to_have_text("Impressionism movement", use_inner_text=True)
+    expect(ui.page.locator(RESULT_TOPICS)).to_have_text(["Impressionism movement · music movement"], use_inner_text=True)
+    meant.locator("a").click()
     ui.page.wait_for_function("(qid) => window.location.hash.split('?')[0] === `#topic/${qid}`", arg=IMPRESSIONISM)
 
 
-def test_the_results_page_puts_a_topic_the_library_is_in_under_held(ui, held):
+def test_the_results_page_says_a_topic_the_librarys_works_are_in_is_theirs_by_another_name(ui, held):
     _results(ui, "cinquecento")
 
-    _expect_result_rows(ui, "held", ["16th century — period · Italian 1500s"])
-    _expect_result_rows(ui, "not-held", [])
-    expect(ui.page.locator("#view .results-none")).to_be_hidden()
+    expect(ui.page.locator(RESULT_TOPICS)).to_have_text(
+        ["16th century period · Italian 1500s · in your collection"], use_inner_text=True
+    )
 
 
 # -- with no User-Agent ------------------------------------------------------------

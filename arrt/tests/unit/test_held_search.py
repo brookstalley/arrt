@@ -266,3 +266,19 @@ def test_two_thousand_works_are_searched_quickly(build_catalogue):
     ]
 
     assert max(taken) < 0.2, [f"{each * 1000:.0f} ms" for each in taken]
+
+
+def test_a_work_the_words_are_the_name_of_says_so_and_an_artists_name_is_no_works(services):
+    """What leads the results page: the one meant, and none where the words mean somebody."""
+    michelangelo = services.catalogue.add_artist(name="Michelangelo")
+    for title in ("The Creation of Adam", "Study after The Creation of Adam", "Michelangelo"):
+        services.catalogue.add_artwork(title=title, artist_id=michelangelo.id)
+
+    def named(q):
+        answer = services.held_search.find(q)
+        return {services.catalogue.get_artwork(work.work_id).artwork.title for work in answer.works if work.named}
+
+    assert named("creation of adam") == {"The Creation of Adam"}
+    assert named("michelangelo creation of adam") == {"The Creation of Adam"}
+    assert named("adam") == set()
+    assert named("michelangelo") == set()

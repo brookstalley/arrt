@@ -1,0 +1,87 @@
+/* What a few words find (`screens/search.js`): the work they name in a room of its own, and
+   the rest on a wall. */
+
+/* The way to whoever, or whatever, the words are the name of: said as a name is, large. */
+.search-meant p {
+  margin: 0 0 var(--space-3);
+  font: 400 clamp(1.4rem, 2.4vw, 1.9rem) / 1.25 var(--font-label);
+}
+
+.search-meant a {
+  color: var(--text-strong);
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
+}
+
+.search-meant .muted {
+  margin-left: var(--space-1);
+  font: var(--text-sm) / 1.4 var(--font-ui);
+}
+
+/* Smaller than a work's own room, so that the wall under it is seen to go on. */
+.search-lead {
+  --picture-tall: min(62vh, 40rem);
+  min-height: 0;
+  margin-bottom: clamp(2rem, 4vw, 3.5rem);
+}
+
+.search-lead-way {
+  display: grid;
+  justify-items: center;
+}
+
+.search-lead-way > .picture {
+  box-shadow: var(--shadow-hung);
+}
+
+.search-pictures > .hang {
+  margin-top: var(--space-4);
+}
+
+.search-words .unseen {
+  margin-top: var(--space-6);
+}
+
+.search-into {
+  margin: var(--space-5) 0 0;
+}
+
+/* Artists and topics by that name, beside each other where there is room. */
+.search-foot {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(26rem, 100%), 1fr));
+  gap: 0 clamp(2rem, 5vw, 5rem);
+}
+
+.search-foot > section {
+  padding-top: clamp(2.5rem, 5vw, 4rem);
+}
+
+.search-foot h2 {
+  margin: 0 0 var(--space-3);
+  font: 400 1.5rem / 1.2 var(--font-label);
+  color: var(--text-strong);
+}
+
+.search-foot a {
+  color: var(--text);
+}
+
+@media (max-width: 52rem) {
+  /* *Select* beside the line under the name, not on one of its own over the pictures. */
+  #view .search-head {
+    column-gap: var(--space-3);
+  }
+
+  .search-head > h1 {
+    flex-basis: 100%;
+  }
+
+  .search-head > .page-facts {
+    flex: 1 1 0;
+  }
+
+  .search-lead {
+    --picture-tall: 58vh;
+  }
+}

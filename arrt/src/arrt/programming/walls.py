@@ -105,6 +105,9 @@ class WallView:
     #: The work the wall showed last, whatever its screen does now (`showings.py`);
     #: None while it has shown nothing.
     last_shown: Showing | None = None
+    #: The slot of the published schedule that covers now, whether or not a Player
+    #: shows it; None in the wall's dark hours and with nothing published.
+    scheduled: Slot | None = None
     #: Up to `UPCOMING` slots of the published schedule starting after now: what
     #: the wall's Player will put up next, in order.
     upcoming: Sequence[Slot] = ()
@@ -306,6 +309,7 @@ class Walls:
             # read its state is: None while there is no such report.
             reads_feed=None if report.contents is None else heartbeat.reads_major(report.contents, MANIFEST_MAJOR),
             last_shown=self._store.latest_showing(wall.id),
+            scheduled=None if published is None else published.on_the_wall(now),
             upcoming=self._upcoming(published, now),
             dark_until=dark_by_schedule_until(published, now),
         )

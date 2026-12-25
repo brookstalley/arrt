@@ -46,7 +46,7 @@ from arrt.library.registry import (
 )
 from arrt.library.repeats import one_entry_each
 from arrt.library.services.artists import REGISTRY_KEPT_FOR, WantedItems, artist_ids_by_qid
-from arrt.library.services.remembered import REMEMBERED, checked_qid
+from arrt.library.services.remembered import REMEMBERED, asked_again_in, checked_qid
 from arrt.persistence.catalogue import CatalogueStore, TopicTally
 from arrt.persistence.kept import JsonCodec, Kept, KeptAnswers
 from arrt.persistence.records import ArtworkStatus, VocabularyKind
@@ -295,10 +295,11 @@ class TopicService:
         # Each named for the rule its answers follow: one kept under an earlier
         # rule's name is never read as this one's, and is thrown away when it ages out.
         self._works: Kept[str, tuple[RegistryTopicWork, ...]] = kept.namespace(
-            "registry.topic_works.known_for",
+            "registry.topic_works.looked_into",
             codec=JsonCodec(tuple[RegistryTopicWork, ...]),
             max_age=REGISTRY_KEPT_FOR,
             size=REMEMBERED,
+            sooner=asked_again_in,
         )
         self._named: Kept[str, tuple[RegistryTopic, ...]] = kept.namespace(
             "registry.topics_named",
@@ -416,10 +417,21 @@ class TopicService:
                 return
             # Asked outside the memory's lock, as the Artist page's half is:
             # another page must not wait on this one's query.
-            for stage in registry.topic_works_in_stages(known, limit=WORKS_SHOWN):
-                if stage.complete:
-                    self._works.put(qid, stage.works)
-                yield self._works_view(stage.works, known.kind, complete=stage.complete)
+            try:
+                for stage in registry.topic_works_in_stages(known, limit=WORKS_SHOWN):
+                    if stage.complete:
+                        self._works.put(qid, stage.works)
+                    yield self._works_view(stage.works, known.kind, complete=stage.complete)
+            except RegistryUnavailable as exc:
+                last = self._works.last(qid)
+                if last is None:
+                    raise
+                log.warning(
+                    "Wikidata could not be asked again; its last answer stands: %s",
+                    exc,
+                    extra={"event": "registry.last_answer"},
+                )
+                yield self._works_view(last, known.kind, complete=True)
         except RegistryUnavailable as exc:
             log.warning("Could not ask Wikidata for the works of topic %s: %s", qid, exc)
             yield TopicWorksView(state=TopicState.UNAVAILABLE, note=UNAVAILABLE_NOTE)
@@ -451,7 +463,9 @@ class TopicService:
         (a week) and a fresh one is skipped without a question, so a topic costs
         at most three queries a week: its item, its ranked works and their
         makers. The 21 offered topics are at most 63 a week, about nine a day,
-        and a topic a curator opened in the meantime is already fresh.
+        and a topic a curator opened in the meantime is already fresh. One whose
+        pictures Commons would not say anything of (`remembered.asked_again_in`) is asked
+        for again at the next pass.
         """
         if self._registry is None:
             return TopicWarming()
@@ -466,7 +480,8 @@ class TopicService:
                 if known is None:
                     known = self._known(offer.qid, registry)
                 if known is not None:
-                    self._works.put(offer.qid, tuple(registry.topic_works(known, limit=WORKS_SHOWN)))
+                    works = tuple(registry.topic_works(known, limit=WORKS_SHOWN))
+                    self._works.put(offer.qid, works)
             except RegistryUnavailable as exc:
                 return TopicWarming(warmed=warmed, fresh=fresh, stopped=True, reason=str(exc))
             warmed += 1

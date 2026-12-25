@@ -6,13 +6,16 @@ through every state the registry can be in, with a fake registry installed where
 the entry point would build Wikidata's.
 """
 
+import logging
 from dataclasses import replace
+from datetime import timedelta
 from types import SimpleNamespace
 
 import httpx
 import pytest
 from fakes import FakeRegistry, NothingWaiting, NothingWanted
 
+from arrt.library.forms import WorkForm
 from arrt.library.registry import (
     ItemId,
     RegistryArtist,
@@ -22,9 +25,12 @@ from arrt.library.registry import (
     RegistryPerson,
     RegistrySimilar,
     RegistryText,
+    RegistryTopic,
+    RegistryTopicWork,
     RegistryWork,
     RegistryWorkEntry,
     RegistryWorkMatch,
+    TopicKind,
 )
 from arrt.library.services.artists import ArtistService, RegistryState
 from arrt.library.services.catalogue import CatalogueService
@@ -182,6 +188,14 @@ class TestAWorkByQid:
 
         assert page["held_artwork_ids"]
         assert registry.sizes_asked == []
+
+    def test_a_sculptures_size_is_not_checked_against_its_photograph(self, http, registry):
+        """Its picture is wide because the photograph is: the true size of a tall figure stays on its page."""
+        registry.works[HUNTERS] = replace(registry.works[HUNTERS], form=WorkForm.OBJECT, height_cm=162.0, width_cm=117.0)
+
+        page = http.get(f"/api/registry/works/{HUNTERS}").raise_for_status().json()
+
+        assert (page["height_cm"], page["width_cm"]) == (162.0, 117.0)
 
     def test_a_pictures_size_is_asked_once(self, http, registry):
         for _ in range(2):
@@ -812,3 +826,93 @@ class TestAWorkWaitingForReviewIsMarked:
         works = http.get("/api/registry/search", params={"q": "bruegel"}).raise_for_status().json()["works"]
 
         assert works[0]["in_review"] is None
+
+
+class TestAPictureThatMayNotBeOfTheWork:
+    """*Guernica*'s street copy: every list of registry works says so, and still gives the picture."""
+
+    GUERNICA, PICASSO, WAR = "Q175036", "Q5593", "Q198"
+
+    @pytest.fixture
+    def registry(self):
+        picture = {"title": "Guernica", "sitelinks": 79, "image": SMALL_FILE, "image_doubted": True}
+        return FakeRegistry(
+            works={self.GUERNICA: RegistryWork(qid=self.GUERNICA, **picture)},
+            artists={self.PICASSO: RegistryArtist(qid=self.PICASSO, works=(RegistryWorkEntry(qid=self.GUERNICA, **picture),))},
+            matches={"guernica": [RegistryWorkMatch(qid=self.GUERNICA, **picture)]},
+            topics={self.WAR: RegistryTopic(qid=self.WAR, label="war", kinds=(TopicKind.SUBJECT,))},
+            topic_works={self.WAR: [RegistryTopicWork(qid=self.GUERNICA, **picture)]},
+        )
+
+    ANSWERS = pytest.mark.parametrize(
+        ("path", "listed"),
+        [
+            (f"/api/registry/works/{GUERNICA}", False),
+            (f"/api/registry/artists/{PICASSO}", True),
+            (f"/api/topics/{WAR}/works", True),
+            ("/api/registry/search?q=guernica&wide=true", True),
+        ],
+    )
+
+    @staticmethod
+    def _said(http, path, listed):
+        answer = http.get(path).raise_for_status().json()
+        work = answer["works"][0] if listed else answer
+        return work["image"], work["image_doubted"]
+
+    @ANSWERS
+    def test_every_answer_says_so(self, http, path, listed):
+        assert self._said(http, path, listed) == (SMALL_FILE, True)
+
+    @ANSWERS
+    def test_one_commons_would_not_say_anything_of_is_asked_about_again_in_two_minutes(
+        self, http, registry, moving, path, listed
+    ):
+        """Kept until then, since a page may ask every few seconds; and never for the week an answer is kept."""
+        self._looked_into(registry, None)
+        assert self._said(http, path, listed) == (SMALL_FILE, None), "not looked into, which is no all clear"
+
+        self._looked_into(registry, True)
+        moving.now += 119
+        assert self._said(http, path, listed) == (SMALL_FILE, None)
+        moving.now += 1
+        assert self._said(http, path, listed) == (SMALL_FILE, True)
+
+        self._looked_into(registry, False)
+        moving.now += timedelta(days=6).total_seconds()
+        assert self._said(http, path, listed) == (SMALL_FILE, True), "and an answer with nothing missing is kept as any other"
+
+    @ANSWERS
+    def test_and_is_still_there_where_wikidata_cannot_be_asked_again(self, http, registry, moving, caplog, path, listed):
+        """For as long as any answer is kept: what is missing from it is not worth the page."""
+        self._looked_into(registry, None)
+        self._said(http, path, listed)
+        registry.failing = True
+
+        moving.now += timedelta(days=6).total_seconds()
+        with caplog.at_level(logging.WARNING):
+            assert self._said(http, path, listed) == (SMALL_FILE, None)
+        assert [line.getMessage() for line in caplog.records if getattr(line, "event", None) == "registry.last_answer"] == [
+            "Wikidata could not be asked again; its last answer stands: Wikidata answered HTTP 503."
+        ]
+
+        moving.now += timedelta(days=1).total_seconds()
+        assert http.get(path).raise_for_status().json()["state"] == "unavailable"
+
+    @pytest.fixture
+    def moving(self):
+        return SimpleNamespace(now=1_750_000_000.0)
+
+    @pytest.fixture
+    def kept_clock(self, moving):
+        return lambda: moving.now
+
+    def _looked_into(self, registry, doubted):
+        """Have every list the registry gives say this of the picture."""
+        registry.works[self.GUERNICA] = replace(registry.works[self.GUERNICA], image_doubted=doubted)
+        artist = registry.artists[self.PICASSO]
+        registry.artists[self.PICASSO] = replace(
+            artist, works=tuple(replace(work, image_doubted=doubted) for work in artist.works)
+        )
+        registry.matches["guernica"] = [replace(work, image_doubted=doubted) for work in registry.matches["guernica"]]
+        registry.topic_works_of[self.WAR] = [replace(work, image_doubted=doubted) for work in registry.topic_works_of[self.WAR]]

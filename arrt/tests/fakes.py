@@ -18,17 +18,18 @@ from __future__ import annotations
 import base64
 import hashlib
 import itertools
-import random
 import threading
 import uuid
-from collections.abc import Callable, MutableSequence, Sequence
+from collections.abc import Callable, Mapping, MutableSequence, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
+import httpx
 from PIL import Image, ImageDraw
 
 from arrt.clock import Sources
@@ -42,6 +43,7 @@ from arrt.library.discovery.engine import (
 )
 from arrt.library.discovery.images import FoundImage, ImageQuery, ImageSearchFailure
 from arrt.library.registry import RegistryArtist, RegistryTopicsOf, RegistryTopicWorksStage, RegistryUnavailable
+from arrt.library.reproductions import MAY_HAVE_NO_PICTURE_FROM
 from arrt.library.sources.artic import claims as artic_claims
 from arrt.library.sources.loading import SourceRoster
 from arrt.library.sources.reading import FetchLocator
@@ -372,15 +374,17 @@ def a_painting(name: str = "a painting", *, width: int = 900, height: int = 700)
     """A picture with something in it: a few hundred strokes, the same ones every time for one name.
 
     What a flat colour cannot stand for wherever two pictures are compared. Two names
-    are two pictures; a crop of one is a detail of it.
+    are two pictures; a crop of one is a detail of it. The strokes come from a hash of the
+    name and not from `random`: test files paint at import, where one draw keeps the
+    results of every test sharing the process out of the test runner's cache.
     """
-    strokes = random.Random(name)
     painted = Image.new("RGB", (width, height), (96, 104, 120))
     brush = ImageDraw.Draw(painted)
-    for _ in range(400):
-        x, y = strokes.uniform(-0.1, 1.0) * width, strokes.uniform(-0.1, 1.0) * height
-        across, down = strokes.uniform(0.02, 0.18) * width, strokes.uniform(0.02, 0.18) * height
-        brush.ellipse((x, y, x + across, y + down), fill=tuple(strokes.randrange(256) for _ in range(3)))
+    for stroke in range(400):
+        drawn = hashlib.sha256(f"{name}:{stroke}".encode()).digest()
+        across, down = ((0.02 + 0.16 * share / 255) * side for share, side in zip(drawn[4:6], (width, height), strict=True))
+        x, y = ((int.from_bytes(two) / 65535 * 1.1 - 0.1) * side for two, side in ((drawn[0:2], width), (drawn[2:4], height)))
+        brush.ellipse((x, y, x + across, y + down), fill=(drawn[6], drawn[7], drawn[8]))
     return painted
 
 
@@ -413,6 +417,8 @@ class FakeFinder:
 
     holdings: dict[str, Sequence[FoundImage]] = field(default_factory=dict)
     unreachable: bool = False
+    #: How long it asks to be left alone while it cannot be reached, as a `Retry-After` says.
+    asks_to_wait: timedelta | None = None
     fails_for: set[str] = field(default_factory=set)
     asked: list[str] = field(default_factory=list)
     fetched: list[str] = field(default_factory=list)
@@ -431,7 +437,7 @@ class FakeFinder:
     def find_images(self, query: ImageQuery) -> Sequence[FoundImage]:
         self.asked.append(query.title)
         if self.unreachable or query.title in self.fails_for:
-            raise ImageSearchFailure(f"could not reach the collection for {query.title!r}")
+            raise ImageSearchFailure(f"could not reach the collection for {query.title!r}", retry_after=self.asks_to_wait)
         if query.title in self.holdings:
             return self.holdings[query.title]
         # A near-match rather than an empty list, which is what the live API
@@ -442,6 +448,36 @@ class FakeFinder:
     def fetch_preview(self, url: str) -> bytes | None:
         self.fetched.append(url)
         return self.previews.get(url, self.preview_bytes)
+
+
+def commons_files(
+    handler: Callable[[httpx.Request], httpx.Response],
+    filed: Mapping[str, Sequence[str]] | None = None,
+    *,
+    asked: list[str] | None = None,
+) -> Callable[[httpx.Request], httpx.Response]:
+    """`handler`, with Commons answering beside it what each file is filed under: nothing, unless `filed` says.
+
+    `filed` is by the file's title ("Guernica.jpg"), as Commons spells it, and `asked` collects the titles asked for.
+    """
+
+    def answering(request: httpx.Request) -> httpx.Response:
+        question = parse_qs(request.content.decode() or request.url.query.decode())
+        if request.url.host != "commons.wikimedia.org" or question.get("prop") != ["categories"]:
+            return handler(request)
+        titles = question["titles"][0].split("|")
+        if asked is not None:
+            asked.extend(titles)
+        pages = [
+            {
+                "title": title,
+                "categories": [{"title": f"Category:{name}"} for name in (filed or {}).get(title.removeprefix("File:"), ())],
+            }
+            for title in titles
+        ]
+        return httpx.Response(200, json={"query": {"pages": pages}})
+
+    return answering
 
 
 class FakeCommons(FakeFinder):
@@ -726,13 +762,17 @@ class FakeRegistry:
         works = tuple(self.topic_works(topic, limit=limit))
         gate = self.makers_gate
         if gate is not None and works:
-            yield RegistryTopicWorksStage(
-                works=tuple(replace(work, creators=(), creator_unknown=False) for work in works), complete=False
-            )
+            yield RegistryTopicWorksStage(works=tuple(self._not_all_known(work) for work in works), complete=False)
             # Bounded, so a test that fails before setting it cannot wedge a server worker.
             gate.wait(timeout=10)
             self._check()
         yield RegistryTopicWorksStage(works=works, complete=True)
+
+    @staticmethod
+    def _not_all_known(work):
+        """A work as the first answer has it: nobody has said who made it, nor looked into the picture of a newer one."""
+        unseen = work.image is not None and (work.year is None or work.year >= MAY_HAVE_NO_PICTURE_FROM)
+        return replace(work, creators=(), creator_unknown=False, image_doubted=None if unseen else False)
 
     def topic_artists(self, topic, *, limit):
         self._check()

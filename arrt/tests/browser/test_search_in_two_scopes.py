@@ -6,7 +6,7 @@ same words as a search of everything, handed to Ask. Two departures, each
 tested here: Ask fills the words in and does not start the search, because
 a museum search is a paid run; and Enter with nothing highlighted opens the
 Search results page rather than the first match, as the owner ruled on
-2026-10-06. The library's groups sit under a *Held* heading, each named for it.
+2026-10-06. The library's groups sit under an *In your collection* heading, each named for it.
 """
 
 import pytest
@@ -63,17 +63,17 @@ def test_typing_offers_library_matches_then_a_search_of_everything(ui, seeded_se
     # which scope an option is in: asserted by role and accessible name, which
     # visible text alone cannot prove.
     listbox = ui.page.get_by_role("listbox", name="Suggestions")
-    held_artists = listbox.get_by_role("group", name="Held: artists", exact=True)
+    held_artists = listbox.get_by_role("group", name="In your collection: artists", exact=True)
     expect(held_artists.get_by_role("option")).to_have_text(["Salvador Dalí — artist"], use_inner_text=True)
-    expect(listbox.get_by_role("group", name="Held: works", exact=True).get_by_role("option")).to_have_count(1)
+    expect(listbox.get_by_role("group", name="In your collection: works", exact=True).get_by_role("option")).to_have_count(1)
     expect(listbox.get_by_role("group", name="Ask", exact=True).get_by_role("option")).to_have_text(
         ["Ask about “Dalí”"], use_inner_text=True
     )
     # Each half is drawn once, above its groups, and hidden from a screen reader,
     # which hears it in each group's name instead. With no registry configured,
-    # Not held holds only the note saying so.
+    # the second holds only the note saying so.
     halves = ui.page.locator(f"{LISTBOX} .search-suggestions-half")
-    expect(halves).to_have_text(["Held", "Not held"], use_inner_text=True)
+    expect(halves).to_have_text(["In your collection", "Everywhere else"], use_inner_text=True)
     assert halves.evaluate_all("nodes => nodes.map(node => node.getAttribute('aria-hidden'))") == ["true", "true"]
 
 
@@ -98,7 +98,7 @@ def test_typing_without_the_accent_still_offers_the_library_match(ui, seeded_ser
 
 def test_with_no_library_match_held_is_one_line_and_only_the_search_of_everything_is_offered(ui, seeded_service):
     """Sonarr leaves out the library group when nothing matches, rather than
-    heading an empty list; here the Held half says so in one line, with no group
+    heading an empty list; here the first half says so in one line, with no group
     for each kind it lacks (the owner, 2026-10-06)."""
     ui.open("#walls")
     ui.page.wait_for_selector("#view h1")
@@ -108,7 +108,7 @@ def test_with_no_library_match_held_is_one_line_and_only_the_search_of_everythin
     expect(options(ui)).to_have_text(["Ask about “Vermeer”", "All results for “Vermeer”"], use_inner_text=True)
     expect(ui.page.locator(f"{LISTBOX} .search-suggestions-label")).to_have_text(["Ask", "Search"])
     expect(ui.page.locator(f"{LISTBOX} .search-suggestions-none").first).to_have_text(
-        "Nothing you hold matches.", use_inner_text=True
+        "Nothing in your collection matches.", use_inner_text=True
     )
     # Not an option: arrow keys pass over it.
     expect(ui.page.locator(f"{LISTBOX} .search-suggestions-none").first).to_have_attribute("role", "presentation")
@@ -122,7 +122,7 @@ def test_a_library_match_leaves_out_the_nothing_held_line(ui, seeded_service):
     type_into_search(ui, "Dalí")
 
     # Anchored by `type_into_search`, which waited for the answer to all the words.
-    expect(ui.page.locator(LISTBOX)).not_to_contain_text("Nothing you hold matches.", use_inner_text=True)
+    expect(ui.page.locator(LISTBOX)).not_to_contain_text("Nothing in your collection matches.", use_inner_text=True)
 
 
 def test_the_field_is_a_combobox_the_keyboard_can_drive(ui, seeded_service):
@@ -218,7 +218,9 @@ def test_enter_with_several_matches_opens_the_results_page_not_the_first(ui, see
     ui.page.wait_for_selector("#view h1")
 
     type_into_search(ui, "the")
-    library = ui.page.get_by_role("listbox", name="Suggestions").get_by_role("group", name="Held: works", exact=True)
+    library = ui.page.get_by_role("listbox", name="Suggestions").get_by_role(
+        "group", name="In your collection: works", exact=True
+    )
     expect(
         library.get_by_role("option"), "the fixture must match more than one work, or this cannot tell first from all"
     ).to_have_count(2)
@@ -227,7 +229,7 @@ def test_enter_with_several_matches_opens_the_results_page_not_the_first(ui, see
     ui.page.wait_for_selector("#view h1:text-is('Results for “the”')")
     # Opened from Works, the results page's own default return, so no `from`.
     assert ui.page.evaluate("() => window.location.hash") == "#search?q=the"
-    expect(ui.page.locator("section[aria-labelledby='results-held-works'] li")).to_have_count(2)
+    expect(ui.page.locator("#view :is(.hang, .unseen) li")).to_have_count(2)
 
 
 def test_enter_with_no_match_opens_the_results_page_saying_so(ui, seeded_service):
@@ -237,9 +239,11 @@ def test_enter_with_no_match_opens_the_results_page_saying_so(ui, seeded_service
     type_into_search(ui, "Vermeer")
     ui.page.keyboard.press("Enter")
 
-    ui.page.wait_for_selector("#view .results-none")
+    ui.page.wait_for_selector("#view .search-head")
     assert ui.page.evaluate("() => window.location.hash") == "#search?from=walls&q=Vermeer"
-    expect(ui.page.locator("#view .results-none")).to_have_text("Nothing you hold matches.", use_inner_text=True)
+    # With no registry here, what was searched is the collection, and nothing of it is shown.
+    expect(ui.page.locator("#view .search-head .page-facts")).to_contain_text("only your collection is searched")
+    expect(ui.page.locator("#view :is(.hang, .unseen) li")).to_have_count(0)
     expect(ui.page.locator(LISTBOX)).to_be_hidden()
 
 

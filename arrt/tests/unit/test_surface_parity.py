@@ -207,8 +207,8 @@ def test_the_candidate_work_projections_agree_but_for_the_named_fields():
     Three of the four are now one function. This holds the fourth, which cannot
     be merged into it: the HTTP surface returns a typed model, not a dict.
     """
-    # Asked to be kept, so the tool says every key it has (the next test is the other case).
-    work = replace(_work(), keep=True)
+    # Asked to be kept, and one museum could not be asked, so the tool says every key it has (the next test is the other case).
+    work = replace(_work(), keep=True, not_asked_of=("commons",), search_due_at=datetime(2026, 12, 24, tzinfo=UTC))
 
     check_parity(
         "CandidateWork",
@@ -908,13 +908,13 @@ def test_the_look_projections_agree_value_for_value_but_for_the_image_block():
 #: `work_id`, a tradeoff accepted so the browser gains no rename.
 #: Every other name on these records is the same on both. `check_renamed` refuses
 #: a rename that no longer describes the two surfaces. Each record is compared
-#: below, but `Upcoming`, which `tests/integration/test_walls_last_shown.py`
+#: below, but `Slot`, which `tests/integration/test_walls_last_shown.py`
 #: compares through a real server, as `GET /api/walls` and `art_display(action='walls')`.
 WALL_RENAMES: dict[str, dict[str, str]] = {
     "DisplayState": {"artwork_id": "work_id"},
     "ReportedState": {"artwork_id": "work_id"},
     "LastShown": {"artwork_id": "work_id"},
-    "Upcoming": {"artwork_id": "work_id"},
+    "Slot": {"artwork_id": "work_id"},
     "SceneWall": {"artwork_id": "work_id"},
     "Next": {"artwork_id": "work_id"},
 }
@@ -954,20 +954,20 @@ def in_http_names(value: object, renames: dict[str, str]) -> object:
 
 def test_a_rename_mcp_no_longer_needs_is_refused():
     with pytest.raises(AssertionError, match="stale: MCP does not answer 'artwork_id'"):
-        check_renamed("Upcoming", mcp={"work_id", "starts_at"}, http={"work_id", "starts_at"})
+        check_renamed("Slot", mcp={"work_id", "starts_at"}, http={"work_id", "starts_at"})
 
 
 def test_a_rename_http_no_longer_needs_is_refused():
     with pytest.raises(AssertionError, match="stale: HTTP does not answer 'work_id'"):
         # The day /api renames its field too, or drops it.
-        check_renamed("Upcoming", mcp={"artwork_id", "starts_at"}, http={"starts_at"})
+        check_renamed("Slot", mcp={"artwork_id", "starts_at"}, http={"starts_at"})
 
 
 def test_a_planted_rename_is_refused():
     """A rename for a name both surfaces already share is stale the day it is written."""
     with pytest.raises(AssertionError, match="stale"):
         check_renamed(
-            "Upcoming",
+            "Slot",
             mcp={"artwork_id", "starts_at"},
             http={"work_id", "starts_at"},
             renames={"artwork_id": "work_id", "starts_at": "starts_at"},

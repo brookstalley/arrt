@@ -32,14 +32,21 @@ arrives rather than scaffolding for one that has not.
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from datetime import timedelta
+from email.utils import parsedate_to_datetime
+from typing import Final, Protocol, runtime_checkable
 
+from arrt import clock as ambient
 from arrt.defaults import DEFAULT_PREVIEW_MAX_BYTES
 from arrt.library.registry import ItemId
 from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus, SourceClass
 
 #: Re-exported from `arrt.defaults`, where they are declared: importing them from here gives the same object.
 __all__ = ["DEFAULT_PREVIEW_MAX_BYTES"]
+
+#: The longest a `Retry-After` is read as asking: one that asks for more is asking to be
+#: left alone, and a number past what a date can hold must not raise.
+_LONGEST_WAIT: Final[timedelta] = timedelta(days=30)
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,7 +158,47 @@ class ImageSearchFailure(Exception):
     provider being unreachable says nothing about whether the work exists. A run
     that recorded the second as the first would tell a curator their painting is
     not in the collection because a server was briefly down.
+
+    `retry_after` is how long the provider asked to be left alone, where it said
+    (source interface 1.12): a `Retry-After`, read by `retry_after`. A search made again
+    by itself waits at least so long.
     """
+
+    #: On the class too: a plugin's own kind of this need not call this one's initializer.
+    retry_after: timedelta | None = None
+
+    def __init__(self, *said: object, retry_after: timedelta | None = None) -> None:
+        super().__init__(*said)
+        self.retry_after = retry_after
+
+
+def asked_to_wait(failure: ImageSearchFailure) -> timedelta | None:
+    """How long the provider asked to be left alone, or None where the plugin set something that is no length of time.
+
+    A plugin may set anything, so an absurd wait is cut short as `retry_after` cuts one.
+    """
+    wait = failure.retry_after
+    return min(wait, _LONGEST_WAIT) if isinstance(wait, timedelta) and wait > timedelta(0) else None
+
+
+def retry_after(header: str | None) -> timedelta | None:
+    """How long a `Retry-After` header asks its reader to wait, or `None` where it asks nothing that can be read.
+
+    Both of the header's forms are read, a number of seconds and a date, and a wait that
+    is over already is none.
+    """
+    if header is None:
+        return None
+    said = header.strip()
+    if said.isascii() and said.isdigit():
+        wait = timedelta(seconds=min(int(said), int(_LONGEST_WAIT.total_seconds())))
+    else:
+        try:
+            until = parsedate_to_datetime(said)
+        except ValueError:
+            return None
+        wait = min(until - ambient.now(), _LONGEST_WAIT) if until.tzinfo is not None else timedelta(0)
+    return wait if wait > timedelta(0) else None
 
 
 class LinkGone(ImageSearchFailure):

@@ -263,13 +263,15 @@ class NotKept(StrEnum):
 
     #: The best scan's record agrees on too little to be sure it is this work.
     DOUBTFUL_MATCH = "doubtful_match"
-    #: The work was found, and every scan of it is under the quality minimum.
+    #: The best scan that shows the picture the curator pressed is under the quality
+    #: minimum. Said whatever else could not be asked: they can act on it today.
     BELOW_MINIMUM = "below_minimum"
     #: The work was found, and no record says how large its scan is.
     SIZE_UNKNOWN = "size_unknown"
     #: Every source that could be asked was, and none holds it.
     NOT_FOUND = "not_found"
-    #: No source could be asked, so nothing is known either way.
+    #: Nothing was found to show for it, and at least one source could not be asked, so
+    #: nothing is known either way (`CandidateWork.not_asked_of`).
     NOT_ASKED = "not_asked"
     #: The curator has turned down a scan of it, so the next one is theirs to judge.
     TURNED_DOWN = "turned_down"
@@ -503,6 +505,35 @@ class CandidateWork:
     #: Why the last finished search left a work asked to be kept for review; `None` until
     #: one has, on a work never asked to be kept, and once it is accepted.
     not_kept_because: NotKept | None = None
+    #: The sources, by id, that could not be asked in its last search, where that leaves
+    #: it unsettled; empty once a search has settled it. Told of a work asked to be kept
+    #: (`told_not_asked_of`), and there for one that may be yet.
+    not_asked_of: tuple[str, ...] = ()
+    #: When its next search by itself was set for. Read through `asked_again_at`, since
+    #: an answer from its curator meanwhile ends it.
+    search_due_at: datetime | None = None
+    #: How many times the server has searched for it again by itself since a person last
+    #: asked for it.
+    times_asked_again: int = 0
+    #: Until when a source that could not be asked in the last search asked to be left
+    #: alone, the longest where several did; `None` where none did. No search the server
+    #: makes by itself comes sooner, at a start either.
+    left_alone_until: datetime | None = None
+
+    @property
+    def told_not_asked_of(self) -> tuple[str, ...]:
+        """The sources a page names as not asked: none of a work nobody asked to keep, which was promised nothing."""
+        return self.not_asked_of if self.keep else ()
+
+    @property
+    def asked_again_at(self) -> datetime | None:
+        """When the server searches for it again by itself, or `None` where it does not.
+
+        None while it is being searched for, once it has been as many times as it will
+        be, and once somebody has answered it. **What a page promises is read from here,
+        and the scheduler starts from here** (`KeepsJob`), so the two cannot differ.
+        """
+        return self.search_due_at if self.keep and self.verdict is Verdict.PENDING else None
 
     @property
     def confirmation(self) -> Confirmation:

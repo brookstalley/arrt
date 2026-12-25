@@ -222,6 +222,20 @@ def test_a_recorded_size_doubts_a_scan_though_there_is_no_picture_to_compare_wit
     assert said(stored) == (False, Why.OUT_OF_SHAPE)
 
 
+def test_a_recorded_size_doubts_no_scan_until_commons_gives_the_picture_it_is_checked_against(
+    said, stored, registry, commons, clock
+):
+    """Its sides are swapped on Wikidata, and the picture that would show it cannot be fetched just now."""
+    registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], height_cm=200.0, width_cm=50.0)
+    commons.copies[a_file("elephants")] = RegistryUnavailable("Commons answered HTTP 429 for a picture.")
+
+    assert said(stored) == (None, Why.COMMONS_SILENT)
+
+    commons.copies[a_file("elephants")] = THE_WHOLE
+    clock.at += module.REFUSED_FOR
+    assert said(stored) == (None, Why.SIZE_AT_ODDS)
+
+
 def test_a_sculpture_s_size_is_not_its_photographs(said, stored, registry):
     registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], form=WorkForm.OBJECT, height_cm=200.0, width_cm=50.0)
 
@@ -237,6 +251,44 @@ def test_a_work_wikidata_names_no_picture_of_is_not_compared(said, stored, regis
     registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], image=None)
 
     assert said(stored) == (None, Why.NO_PICTURE)
+
+
+def test_a_scan_is_not_vouched_for_by_a_picture_that_may_not_be_of_the_work(said, stored, registry, commons):
+    """Wikidata's picture is of a mural made after it: a photograph of that mural would lie over it perfectly."""
+    registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], image_doubted=True)
+
+    assert said(stored) == (None, Why.PICTURE_DOUBTED)
+    assert not commons.asked
+
+
+def test_a_picture_commons_would_not_say_anything_of_vouches_for_nothing_this_time(said, stored, registry, commons):
+    registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], image_doubted=None, height_cm=50.0, width_cm=200.0)
+
+    # Its size is not used either: it is the picture that would show the size to be another's.
+    assert said(stored) == (None, Why.COMMONS_SILENT)
+    assert not commons.asked
+
+
+def test_a_scan_is_not_left_by_an_answer_kept_from_when_commons_said_nothing(said, witness, registry, stored):
+    """The page may have asked a moment ago; what is decided now is decided by asking again, and a look decides nothing."""
+    answer = registry.works[ELEPHANTS]
+    registry.works[ELEPHANTS] = replace(answer, image_doubted=None)
+    witness.of(ELEPHANTS)
+    registry.works[ELEPHANTS] = answer
+    asked = registry.works_asked.count(ELEPHANTS)
+
+    assert witness.of(ELEPHANTS).pictured.without is Why.COMMONS_SILENT
+    assert registry.works_asked.count(ELEPHANTS) == asked, "a look asks every few seconds"
+
+    assert witness.of(ELEPHANTS, to_judge=True).pictured.says_something
+    assert witness.of(ELEPHANTS, to_judge=True).pictured.says_something
+    assert registry.works_asked.count(ELEPHANTS) == asked + 1, "and an answer with nothing missing is not asked for again"
+
+
+def test_the_works_own_size_still_doubts_a_scan_where_its_picture_is_doubted(said, stored, registry):
+    registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], image_doubted=True, height_cm=50.0, width_cm=200.0)
+
+    assert said(stored) == (False, Why.OUT_OF_SHAPE)
 
 
 @pytest.mark.parametrize("stored", [None, "pictures/00/nothing.480.jpg"], ids=["none kept", "gone from disk"])

@@ -83,8 +83,8 @@ def hunters_held_by_title(service):
 def _results(ui, query):
     ui.open(f"#search?q={query}")
     ui.page.wait_for_function(
-        "() => { const note = document.querySelector(\"section[aria-labelledby='results-not-held'] p[aria-live]\");"
-        " return note !== null && !note.textContent.startsWith('Asking'); }"
+        "() => { const said = document.querySelector('#view .search-head .page-facts');"
+        " return said !== null && said.textContent !== '' && !said.textContent.includes('Asking'); }"
     )
 
 
@@ -114,13 +114,12 @@ def _row(ui, scope, title):
 def test_a_held_work_appears_once_on_the_results_page(ui, hunters_held_by_title):
     _results(ui, "bruegel")
 
-    rows = ui.page.locator("#view .results-list li:has(.row-title:text-is('The Hunters in the Snow'))")
-    expect(rows, "the library's row and Wikidata's are one work").to_have_count(1)
-    # Under *Held*, the group's heading is the only "Held", and this work, held
-    # with no master yet, says so in its picture's place (the row does not end at "● Held"
-    # and say nothing of its picture).
-    expect(rows).to_have_text(_begins("No picture The Hunters in the Snow"), use_inner_text=True)
-    expect(rows).not_to_contain_text("Held", use_inner_text=True)
+    rows = ui.page.locator("#view li", has_text="The Hunters in the Snow")
+    expect(rows, "the library's work and Wikidata's are one work").to_have_count(1)
+    # Theirs, and with no master yet, so it is among the works named in words.
+    expect(rows).to_have_text(_begins("The Hunters in the Snow"), use_inner_text=True)
+    expect(rows).to_contain_text("In your collection", use_inner_text=True)
+    expect(ui.page.locator("#view .unseen li", has_text="The Hunters in the Snow")).to_have_count(1)
     # A held work is never offered a Get. Its tick is the held
     # half's, to add to a theme or archive: ticked, it lights those and leaves
     # Get dark.
@@ -134,26 +133,22 @@ def test_a_held_work_appears_once_on_the_results_page(ui, hunters_held_by_title)
 def test_a_folded_held_row_asks_for_the_picture_of_the_work_that_has_one_and_no_other(
     ui, pictures_load, hunters_held_by_title, service
 ):
-    """The row's picture is the server's `pictured_artwork_id`, never a guess.
+    """What hangs is the server's `pictured_artwork_id`, never a guess.
 
     *The Hunters in the Snow* with no master asks for no thumbnail (one would be
-    refused) and says *No picture*; given a master, the row asks for that work's
-    thumbnail and says nothing of its absence.
+    refused) and is named in words; given a master, that work's thumbnail hangs.
 
-    The master has no file, so the server refuses its thumbnail, and a picture
-    that fails to load takes its frame with it (`workPicture` in
-    `core/registry.js`): the `<img>` asserted below lived only until the refusal
-    arrived, and the test passed only when it was read first. The thumbnail is
-    answered with a real image (`pictures_load`) so the frame stays."""
+    The master has no file, so the server refuses its thumbnail; it is answered
+    with a real image (`pictures_load`) so the picture stays."""
     _results(ui, "bruegel")
-    row = _row(ui, "#view .results-list li", "The Hunters in the Snow")
-    expect(row.locator(".work-pic-absent")).to_have_count(1)
+    expect(ui.page.locator("#view .unseen li", has_text="The Hunters in the Snow")).to_have_count(1)
     assert not [url for url in ui.requests if url.endswith("/thumbnail")], "a work with no picture was asked for one"
 
     _give_a_master(service, hunters_held_by_title)
     _results(ui, "bruegel")
-    expect(row.locator(".work-pic-held img")).to_have_attribute("src", f"/api/works/{hunters_held_by_title.id}/thumbnail")
-    expect(row.locator(".work-pic-absent")).to_have_count(0)
+    hung = ui.page.locator("#view .hang li", has_text="The Hunters in the Snow")
+    expect(hung.locator("img")).to_have_attribute("src", f"/api/works/{hunters_held_by_title.id}/thumbnail")
+    expect(ui.page.locator("#view .unseen li", has_text="The Hunters in the Snow")).to_have_count(0)
 
 
 def _give_a_master(service, work):
@@ -182,29 +177,29 @@ def _give_a_master(service, work):
 def test_a_work_in_review_says_so_links_to_the_review_and_offers_no_get(ui, harvesters_waiting):
     _results(ui, "bruegel")
 
-    row = _row(ui, "#view .results-list li", "The Harvesters")
-    mark = row.locator(".state-mark")
-    expect(mark).to_have_text("◔ Waiting for review", use_inner_text=True)
+    row = _row(ui, "#view .unseen li", "The Harvesters")
+    mark = row.locator(".keep-already a")
+    expect(mark).to_have_text("Waiting in New arrivals", use_inner_text=True)
     expect(mark).to_have_attribute("href", _review_address(harvesters_waiting.discovery_run_id))
     # Anchored by the mark above, which only a drawn row has.
     expect(row.locator("input[type='checkbox']"), "a work waiting for review offers no Get").to_have_count(0)
     # The row beside it, neither held nor waiting, is still got from here.
-    corn = _row(ui, "#view .results-list li", "The Corn Harvest")
+    corn = _row(ui, "#view .unseen li", "The Corn Harvest")
     expect(corn.locator("input[type='checkbox']")).to_have_count(1)
-    expect(corn).not_to_contain_text("Waiting for review", use_inner_text=True)
+    expect(corn).not_to_contain_text("Waiting", use_inner_text=True)
 
 
 def test_an_artist_a_run_proposed_a_work_of_reads_waiting_for_review(ui, harvesters_waiting):
     _results(ui, "bruegel")
 
-    artist = ui.page.locator(f"section[aria-labelledby='results-not-held-artists'] li:has-text('{BRUEGEL_NAME}')")
+    artist = ui.page.locator(f"section[aria-labelledby='results-artists'] li:has-text('{BRUEGEL_NAME}')")
     expect(artist.locator(".state-mark")).to_have_attribute("href", _review_address(harvesters_waiting.discovery_run_id))
 
 
 def test_the_mark_opens_the_review(ui, harvesters_waiting):
     _results(ui, "bruegel")
 
-    _row(ui, "#view .results-list li", "The Harvesters").locator(".state-mark").click()
+    _row(ui, "#view .unseen li", "The Harvesters").locator(".keep-already a").click()
 
     ui.page.wait_for_function(f"() => window.location.hash.startsWith('#review/{harvesters_waiting.discovery_run_id}')")
 

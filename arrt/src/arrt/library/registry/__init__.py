@@ -96,6 +96,9 @@ class RegistryWorkEntry:
     year: int | None = None
     #: A free image of it, where the registry has one.
     image: CommonsFile | None = None
+    #: Whether that picture may not be of the work itself (`library/reproductions.py`),
+    #: or None where it was to be looked into and Commons did not answer.
+    image_doubted: bool | None = False
     #: Whether it was made to hang (`library/forms.py`).
     form: WorkForm = WorkForm.UNSAID
 
@@ -161,6 +164,9 @@ class RegistryWork:
     sitelinks: int
     year: int | None = None
     image: CommonsFile | None = None
+    #: Whether that picture may not be of the work itself (`library/reproductions.py`),
+    #: or None where it was to be looked into and Commons did not answer.
+    image_doubted: bool | None = False
     creators: tuple[RegistryCreator, ...] = ()
     media: tuple[RegistryText, ...] = ()
     holders: tuple[RegistryHolder, ...] = ()
@@ -188,9 +194,15 @@ class RegistryWorkMatch:
     qid: ItemId
     title: RegistryText
     sitelinks: int
+    year: int | None = None
     image: CommonsFile | None = None
+    #: Whether that picture may not be of the work itself (`library/reproductions.py`),
+    #: or None where it was to be looked into and Commons did not answer.
+    image_doubted: bool | None = False
     #: Its first recorded creator, where it has one: what tells two *The Kiss*es apart.
     creator: RegistryCreator | None = None
+    #: Whether the words asked for are its name (`library/naming.py`), and not only in it.
+    named: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,6 +270,10 @@ class RegistryTopicWork:
     sitelinks: int
     year: int | None = None
     image: CommonsFile | None = None
+    #: Whether that picture may not be of the work itself (`library/reproductions.py`),
+    #: or None where it was to be looked into and Commons did not answer, or in the first
+    #: stage of an answer has not been asked yet.
+    image_doubted: bool | None = False
     creators: tuple[RegistryCreator, ...] = ()
     #: Whether a maker is recorded as unknown: a statement that somebody made it
     #: and nobody knows who, which is not an item and has no name.
@@ -319,6 +335,9 @@ class RegistryWorkFacts:
     image: CommonsFile | None = None
     #: The title of its article in the English Wikipedia, where it has one.
     article: RegistryText | None = None
+    #: Whether it is a picture or an object, as `RegistryWork` says it: the shape of an
+    #: object's photograph says nothing of its size.
+    form: WorkForm = WorkForm.UNSAID
 
 
 @dataclass(frozen=True, slots=True)
@@ -389,7 +408,7 @@ class Registry(Protocol):
         ...
 
     def works_matching(self, words: Sequence[str], *, prefix: bool, limit: int) -> Sequence[RegistryWorkMatch]:
-        """Works of visual art whose text matches every word, the most renowned first.
+        """Works of visual art whose text matches every word: those the words name, then the rest, each by renown.
 
         `prefix` lets the last word be the start of one, as a curator mid-word
         types it. The words are plain words: the caller strips anything the

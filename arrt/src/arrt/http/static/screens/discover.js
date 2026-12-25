@@ -17,6 +17,7 @@
 import { api } from "../core/api.js";
 import { attempt, refused } from "../core/acting.js";
 import { openPanel } from "../core/editing.js";
+import { follow, keepOf } from "../core/following.js";
 import { askFor, unaskedWords } from "../core/gets.js";
 import { keepControl, NOT_STARTED_WORDS } from "../core/keeping.js";
 import { calledOf, factsOf, label } from "../core/label.js";
@@ -32,7 +33,7 @@ import { go, link, setTitle, settleOn } from "../core/router.js";
 import { hangOnAWall } from "../core/wallsheet.js";
 import { state } from "../core/state.js";
 import { roomFromPicture } from "../core/unheld.js";
-import { waysIn, ways } from "../core/ways.js";
+import { onOnePage, waysIn, ways } from "../core/ways.js";
 import { doorWords, freeName, hangDoors, isHeld, keepWalk, keptWalk, keyOf, nameFor, startOn, walkedOn } from "../core/wander.js";
 
 /* How many of the household's own are read to choose a start or a stranger from. */
@@ -60,6 +61,10 @@ const known = new Map();
 /* The doors each picture opened on, so Back finds the ones that were left. */
 const doorsOf = new Map();
 
+/* What Wikidata's own page of each unheld picture says, as a promise, by its item: asked
+ * once a picture, for its label and for how an earlier Keep of it went. */
+const pagesOf = new Map();
+
 let walk = null;
 let pooled = null;
 
@@ -69,7 +74,8 @@ const at = (work) => ({ view: "discover", params: { at: keyOf(work) } });
 export async function viewDiscover(generation) {
   if (!walk) {
     walk = keptWalk();
-    for (const step of walk) if (!isHeld(step)) known.set(keyOf(step), step);
+    // What had been asked for of a picture was true when the page was left, and is asked again.
+    for (const step of walk) if (!isHeld(step)) known.set(keyOf(step), { ...step, asked: undefined });
   }
   const standing = page && page.room.isConnected ? page : null;
   const asked = state.params.at || null;
@@ -192,6 +198,13 @@ function elsewhere(className) {
 /* -- the room ------------------------------------------------------------------------ */
 
 function blank(work) {
+  const on = drawn(work);
+  // Pictures under the room are never one of those in it.
+  on.ways = onOnePage({ once: true, elsewhere: () => [on.centre, ...on.led] });
+  return on;
+}
+
+function drawn(work) {
   const centre = el("div", { class: "wander-centre" });
   const doors = el("ul", { class: "doors", "aria-labelledby": "wander-doors" });
   doors.addEventListener("keydown", alongTheDoors);
@@ -200,6 +213,7 @@ function blank(work) {
   const walked = el("div", { class: "wander-walk" });
   return {
     centre: work,
+    led: [],
     leads: new Set(),
     tiles: new Map(),
     hung: centre,
@@ -226,7 +240,8 @@ function blank(work) {
   };
 }
 
-/* The picture in the room, its label, and the one act on it. */
+/* The picture in the room, its label, and the one act on it: *Hang…* for one of theirs, and
+ * *Keep* for any other, which says how an earlier one went. */
 function stand(on, work, { arrived }) {
   const under = on.tiles.get(keyOf(work));
   on.centre = work;
@@ -240,11 +255,22 @@ function stand(on, work, { arrived }) {
     frame.addEventListener("click", () => closely.click());
   }
   const hung = hungPlace();
+  const about = isHeld(work) ? null : itsPage(work);
+  const keeping = () =>
+    keepControl(work, {
+      className: "action",
+      asked: about.then((item) => item && item.asked),
+      hanging: ({ detail }, tell) => {
+        becomesTheirs(on, work, detail.work, told);
+        told.append(hung.said, hung.acts);
+        return hanging(detail.work, { tell: (now) => tell(now) || hung.tell(now) });
+      },
+    });
   const told = label(work, {
     heading: "h1",
     sentences: 1,
-    kicker: "Pick any picture to go on from it.",
-    acts: [isHeld(work) ? hanging(work, hung) : keepControl(work, { className: "action" }), image ? closely : null, more(work, image)],
+    kicker: kicker(work),
+    acts: [isHeld(work) ? hanging(work, hung) : keeping(), image ? closely : null, more(work, image)],
   });
   if (isHeld(work)) told.append(hung.said, hung.acts);
   const name = told.querySelector("h1");
@@ -253,7 +279,41 @@ function stand(on, work, { arrived }) {
   fill(on.hung, frame, told);
   roomFromPicture(work, frame);
   if (on.words) on.words.placeholder = moodLike(factsOf(work).artist);
-  if (!isHeld(work)) moreFacts(on, work, told);
+  if (about) learnMore(on, work, told, about);
+}
+
+const kicker = (work) => `${work.wanted ? "It is on your Wanted list. " : ""}Pick any picture to go on from it.`;
+
+/* What Wikidata's own page of a work says, and null where it could not be read: what of and
+ * how big, whether the household has it by now, and what was asked for of it. A picture
+ * come to by its address has just been asked about. */
+function itsPage(work) {
+  if (work.asked !== undefined) return Promise.resolve(work);
+  if (!pagesOf.has(work.qid)) {
+    pagesOf.set(
+      work.qid,
+      api(`/api/registry/works/${encodeURIComponent(work.qid)}`).catch(() => { // prawduct:allow prawduct/broad-except -- the label is whole without it, and a line saying facts are missing is noise on it
+        pagesOf.delete(work.qid);
+        return null;
+      }),
+    );
+  }
+  return pagesOf.get(work.qid);
+}
+
+/* The picture in the room has become one of theirs while it stood there. It and its label
+ * stay as they are, and everything that leads to it leads to theirs: the walk, the address,
+ * the doors it opened on and the way to its page. */
+function becomesTheirs(on, was, theirs, told) {
+  known.set(keyOf(theirs), theirs);
+  doorsOf.set(keyOf(theirs), doorsOf.get(keyOf(was)));
+  walk = walk.map((step) => (keyOf(step) === keyOf(was) ? theirs : step));
+  keepWalk(walk);
+  if (on.centre !== was) return;
+  on.centre = theirs;
+  settleOn({ at: keyOf(theirs) });
+  paintWalk(on);
+  told.querySelector(".wander-more").replaceWith(more(theirs, on.hung.querySelector(".picture img")));
 }
 
 function hanging(work, hung) {
@@ -263,24 +323,25 @@ function hanging(work, hung) {
 }
 
 function more(work, image) {
-  return link({ view: "work", id: keyOf(work), known: () => asShown(work, image) }, { class: "action quiet", text: "More about it", "aria-label": `More about ${work.title}` });
+  return link({ view: "work", id: keyOf(work), known: () => asShown(work, image) }, { class: "action quiet wander-more", text: "More about it", "aria-label": `More about ${work.title}` });
 }
 
-/* What Wikidata's own page of a work adds to what its door said: what of and how
- * big. The facts alone are replaced, so the act beside them, which may be in the
- * middle of keeping it, is left as it is. */
-async function moreFacts(on, work, told) {
-  if (work.media) return;
-  let item;
-  try {
-    item = await api(`/api/registry/works/${encodeURIComponent(work.qid)}`);
-  } catch { // prawduct:allow prawduct/broad-except -- the label is whole without them, and a line saying facts are missing is noise on it
-    return;
-  }
-  if (item.state !== "known") return;
-  const full = { ...work, media: item.media || [], height_cm: item.height_cm, width_cm: item.width_cm, image_width: item.image_width, image_height: item.image_height };
+/* What Wikidata's own page of a work adds to what its door said: that it is theirs by now,
+ * or on their Wanted list, and what of and how big. The facts alone are replaced, so the
+ * act beside them, which may be in the middle of keeping it, is left as it is. */
+async function learnMore(on, work, told, about) {
+  const item = await about;
+  if (!item) return;
+  const [mine] = item.held_artwork_ids || [];
+  // Its control takes it from there, as it does at the end of a Keep. It was theirs before
+  // they came to it, so no wall is offered for it now.
+  if (mine && !keepOf(work.qid)) follow(work.qid, { run_id: null, artwork_id: mine, offered: true });
+  const here = () => on.centre === work && told.isConnected;
+  if (here()) told.querySelector(".label-kicker").textContent = kicker(item);
+  if (work.media || item.state !== "known") return;
+  const full = { ...work, wanted: item.wanted, media: item.media || [], height_cm: item.height_cm, width_cm: item.width_cm, image_width: item.image_width, image_height: item.image_height };
   known.set(keyOf(work), full);
-  if (on.centre !== work || !told.isConnected) return;
+  if (!here()) return;
   const facts = label(full, { heading: "h1" }).querySelector(".label-facts");
   if (!facts) return;
   const now = told.querySelector(".label-facts");
@@ -350,7 +411,7 @@ async function leadOn(on, centre, generation) {
   on.status.textContent = count ? `${count} ${count === 1 ? "picture leads" : "pictures lead"} on from here.` : "";
   if (!count) on.note.textContent = "Nothing leads on from this picture yet.";
   else if (places.every(({ door }) => isHeld(door.work))) {
-    if (answer.reason === "registry_unavailable") on.note.textContent = "Wikidata did not answer, so these are all yours.";
+    if (answer.reason === "registry_unavailable") on.note.textContent = "Nothing further could be looked up just now, so these are all yours.";
     else if (answer.state === "unread") on.note.textContent = "Looking further did not work just now, so these are all yours.";
   }
 }
@@ -363,6 +424,7 @@ function hangThem(on, places, { afresh }) {
     on.leads = new Set();
     fill(on.doors, ...places.map(({ name, door }) => el("li", { "data-place": name, "aria-hidden": door ? null : true }, [door ? null : waiting()])));
   }
+  on.led = places.filter(({ door }) => door).map(({ door }) => door.work);
   for (const item of [...on.doors.children]) {
     const place = places.find(({ name }) => name === item.dataset.place);
     if (!place) item.remove();
@@ -371,6 +433,7 @@ function hangThem(on, places, { afresh }) {
       fill(item, doorTo(on, place.door));
     }
   }
+  on.ways.again();
 }
 
 function waiting() {
@@ -551,7 +614,7 @@ async function onFromHere(on) {
             el("p", { text: "Movements, centuries, subjects and artists, each by a picture of what it means." }),
             link({ view: "topics" }, { class: "action quiet", text: "All topics" }),
           ]),
-          ways(doors),
+          ways(doors, {}, on.ways),
         ])
       : null,
   );

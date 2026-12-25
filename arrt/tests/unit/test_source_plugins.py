@@ -23,7 +23,7 @@ from arrt.http.routes.health import _health
 from arrt.library import sources as sources_interface
 from arrt.library.discovery.browse import CollectionBrowseFailure
 from arrt.library.discovery.images import ImageQuery, ImageQueryUnanswerable, ImageSearchFailure, LinkGone
-from arrt.library.discovery.pool import ImageSourcePool
+from arrt.library.discovery.pool import ImageSourcePool, SourcesNotAsked
 from arrt.library.services.pictures import PictureStore
 from arrt.library.services.watches import WatchesReading
 from arrt.library.sources import API_VERSION, Declined, RecordFacts, SourceContext, SourceParts, SourcePlugin, TextCredit
@@ -1065,13 +1065,13 @@ def test_one_plugin_claiming_a_url_says_nothing_of_overlap(caplog):
 # -- 1.5: a plugin says which minor it needs ------------------------------------------
 
 
-def test_the_interface_is_1_11():
-    assert API_VERSION == (1, 11)
+def test_the_interface_is_1_12():
+    assert API_VERSION == (1, 12)
 
 
 @pytest.mark.parametrize(
     ("minor", "loads"),
-    [(0, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, True), (10, True), (11, True), (12, False)],
+    [(0, True), *((minor, True) for minor in range(4, 13)), (13, False)],
 )
 def test_a_plugin_needing_a_newer_minor_is_refused_naming_both_versions(minor, loads):
     plugin = SourcePlugin(api_major=1, create=plugin_fakes._good, api_minor=minor)
@@ -1083,7 +1083,7 @@ def test_a_plugin_needing_a_newer_minor_is_refused_naming_both_versions(minor, l
         assert (state, reason) == (PluginState.LOADED, None)
     else:
         assert state is PluginState.FAILED
-        assert reason == "it needs source interface 1.12, and this Arrt is 1.11"
+        assert reason == "it needs source interface 1.13, and this Arrt is 1.12"
         assert roster.finders == ()
 
 
@@ -1140,7 +1140,7 @@ def test_a_plugin_passing_a_keyword_this_arrt_does_not_take_is_told_it_may_need_
     assert state is PluginState.FAILED
     assert reason.startswith("it could not be imported: TypeError")
     assert "unexpected keyword argument 'api_wish'" in reason
-    assert reason.endswith("; it may need a newer Arrt than this one, which provides source interface 1.11")
+    assert reason.endswith("; it may need a newer Arrt than this one, which provides source interface 1.12")
 
 
 def test_a_plugin_that_cannot_be_imported_for_another_reason_is_not_told_about_versions():
@@ -1233,6 +1233,41 @@ def test_a_finder_s_link_gone_passes_the_containment_as_itself_and_counts_as_an_
 
     reading = _reading(roster, "good")
     assert (reading.answered, reading.unasked, reading.faults) == (1, 0, 0)
+
+
+@pytest.mark.parametrize("said", ["HTTP 429", "HTTP 429 for https://example.org/?key=secret"], ids=["clean", "scrubbed"])
+@pytest.mark.parametrize("contained", [True, False], ids=["contained", "asked by the pool alone"])
+def test_a_plugin_s_own_kind_of_failure_that_never_calls_the_interface_s_initializer_is_one_like_any_other(said, contained):
+    class OwnFailure(ImageSearchFailure):
+        def __init__(self, status: str) -> None:
+            Exception.__init__(self, status)
+
+    class Busy(StubFinder):
+        def find_images(self, query):
+            raise OwnFailure(said)
+
+    busy = Busy("busy")
+    finders = SourceRoster.of(finders=(busy,)).finders if contained else (busy,)
+
+    with pytest.raises(SourcesNotAsked) as failure:
+        ImageSourcePool(finders).find_images(ImageQuery(title="Anything"))
+
+    assert (failure.value.sources, failure.value.retry_after) == (("busy",), None)
+
+
+@pytest.mark.parametrize("said", ["HTTP 429", "HTTP 429 for https://example.org/?key=secret"], ids=["clean", "scrubbed"])
+def test_how_long_a_finder_was_asked_to_wait_leaves_the_containment_with_its_words(said):
+    class Busy(StubFinder):
+        def find_images(self, query):
+            raise ImageSearchFailure(said, retry_after=timedelta(minutes=7))
+
+    roster = SourceRoster.of(finders=(Busy("busy"),))
+
+    with pytest.raises(ImageSearchFailure) as failure:
+        roster.finders[0].find_images(ImageQuery(title="Anything"))
+
+    assert "secret" not in str(failure.value)
+    assert failure.value.retry_after == timedelta(minutes=7)
 
 
 def test_a_finder_s_link_gone_carrying_a_key_is_scrubbed_and_keeps_its_kind():

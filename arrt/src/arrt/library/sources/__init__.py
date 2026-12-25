@@ -33,6 +33,7 @@ from arrt.library.discovery.images import (
     ImageQueryUnanswerable,
     ImageSearchFailure,
     LinkGone,
+    retry_after,
 )
 from arrt.library.registry import ItemId, Registry, RegistryUnavailable
 from arrt.library.sources.iiif import CanvasImage, ImageService, jpeg_tiles, manifest_images, manifest_metadata
@@ -107,4 +108,5 @@ __all__ = [
     "own_size",
     "read_image_size",
     "read_preview",
+    "retry_after",
 ]

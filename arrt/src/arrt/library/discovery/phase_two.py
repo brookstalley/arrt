@@ -71,6 +71,7 @@ import logging
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Final, Literal
 
 from arrt.library.discovery.dedup import artist_key, credited_makers, same_tokens_reordered, title_key
@@ -228,6 +229,8 @@ class PhaseTwoEngine:
         leaves the work in doubt as one that could not be asked does: the work is
         settled without it only by an instance that meets the minimum, and is
         otherwise searched again, when the record makes its next pass wait for it.
+        **What was found below the minimum goes with the failure** (`FoundTooSmall`):
+        somebody waiting for the work can be shown it meanwhile.
 
         `work_id` is the candidate work's, which the pool records the search under.
         """
@@ -245,10 +248,12 @@ class PhaseTwoEngine:
         in_doubt = (*answer.unreachable, *answer.owed)
         if in_doubt and all(entry.below_minimum for entry in judged):
             # By the museum, not the plugin id: the sentence reaches a curator.
-            raise SourcesNotAsked(
+            raise FoundTooSmall(
                 f"{_doubt(answer.unreachable, answer.owed, self.museum)}, and no other source has an image of "
                 f"{query.title!r} that meets the quality minimum.",
                 sources=in_doubt,
+                retry_after=answer.retry_after,
+                instances=judged,
             )
         log.info(
             "judged a work's instances",
@@ -397,6 +402,19 @@ class PhaseTwoEngine:
             ),
             fit=fit,
         )
+
+
+class FoundTooSmall(SourcesNotAsked):
+    """A source of images could not be asked, and what the others hold is all below the minimum, or nothing.
+
+    `instances` is what they hold, judged and best first.
+    """
+
+    def __init__(
+        self, message: str, *, sources: Sequence[str], retry_after: timedelta | None, instances: Sequence[JudgedImage]
+    ) -> None:
+        super().__init__(message, sources=sources, retry_after=retry_after)
+        self.instances: tuple[JudgedImage, ...] = tuple(instances)
 
 
 class WikidataLink:

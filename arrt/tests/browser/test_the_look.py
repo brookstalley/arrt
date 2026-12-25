@@ -175,8 +175,8 @@ def test_a_find_that_seems_a_detail_says_so_and_one_nobody_compared_does_not(ui)
 
     cards = ui.page.locator("#view .look-pictures > li")
     expect(cards).to_have_count(3)
-    expect(cards.filter(has_text="Seems a detail, or another picture")).to_have_count(1)
-    expect(cards.nth(2)).to_contain_text("Seems a detail, or another picture")
+    expect(cards.filter(has_text="Not surely this picture")).to_have_count(1)
+    expect(cards.nth(2)).to_contain_text("Not surely this picture")
 
 
 def test_the_live_region_says_each_change_once_and_never_the_same_text_twice(ui):

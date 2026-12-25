@@ -6,6 +6,10 @@ title a person can read, and a reason that is true of it; and each says what the
 household has already done about it, read fresh from the library whatever age
 the registry's answer is.
 
+**A picture that may not be of the work is not offered as the work**
+(`library/reproductions.py`): whoever is shown the street copy of *Guernica* here
+has been shown the wrong picture. Its own page and a search still show it, and say so.
+
 **Pictures made to hang come first** (`library/forms.py`), and one work is one
 offer however many items the registry has for it (`library/repeats.py`). A
 sculpture or a building is offered where its reason is strong, which is that it is
@@ -16,12 +20,12 @@ from a sculpture, the preference turns round.
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Final, Protocol
+from typing import Final, NamedTuple, Protocol
 
 from arrt.library.discovery.dedup import work_dedup_key
 from arrt.library.forms import WorkForm, made_to_hang_first, standing
 from arrt.library.reasons import Reason, ReasonKind, shuffled
-from arrt.library.registry import CommonsFile, ItemId, RegistryText
+from arrt.library.registry import CommonsFile, ItemId, RegistryText, RegistryTopicWork, RegistryWorkEntry
 from arrt.library.repeats import names_nothing, one_entry_each
 from arrt.library.services.artists import RegistryView
 from arrt.library.services.topics import TopicWorksView
@@ -68,7 +72,8 @@ class NoOffers(StrEnum):
 
     #: No registry is configured on this server.
     NOT_CONFIGURED = "not_configured"
-    #: The registry was asked and could not answer.
+    #: The registry was asked and could not answer, or Commons could not say what the
+    #: pictures it names are of.
     REGISTRY_UNAVAILABLE = "registry_unavailable"
     #: Nothing here is known to the registry yet, so nothing leads out.
     NOTHING_TO_GO_ON = "nothing_to_go_on"
@@ -111,6 +116,8 @@ class Offer:
     state: OfferState
     #: The card to open, with `in_review`.
     in_review: InReview | None = None
+    #: Its picture's width and height in pixels, where this server knows them.
+    pixels: tuple[int, int] | None = None
 
 
 class Undertakings(AwaitingReview, Protocol):
@@ -162,13 +169,27 @@ class Standing:
         return OfferState.IMAGE_FOUND
 
 
-def by_artist(view: RegistryView, *, reason: Reason | None = None) -> list[OfferedWork]:
-    """What the registry lists of an artist, as offers for `reason`, or for the artist's own name; the most renowned first."""
+class Listed(NamedTuple):
+    """What the registry lists for one question, as works to offer, the most renowned first."""
+
+    works: Sequence[OfferedWork] = ()
+    #: False where a work was left out only because nobody could look into what its picture
+    #: is of: Commons did not answer, and the same question a little later has more.
+    whole: bool = True
+
+
+def _whole(listed: Iterable[RegistryWorkEntry | RegistryTopicWork]) -> bool:
+    """Whether every picture in a registry's list was looked into, or did not need it."""
+    return not any(work.image is not None and work.image_doubted is None for work in listed)
+
+
+def by_artist(view: RegistryView, *, reason: Reason | None = None) -> Listed:
+    """What the registry lists of an artist, as offers for `reason`, or for the artist's own name."""
     known = view.known
     if known is None or known.name is None or not _is_named(known.name, known.qid):
-        return []
+        return Listed()
     why = reason or Reason(ReasonKind.ARTIST, known.name)
-    return [
+    works = [
         OfferedWork(
             qid=work.qid,
             title=work.title,
@@ -180,16 +201,17 @@ def by_artist(view: RegistryView, *, reason: Reason | None = None) -> list[Offer
             form=work.form,
         )
         for work in known.works
-        if work.image is not None
+        if work.image is not None and work.image_doubted is False
     ]
+    return Listed(works, whole=_whole(known.works))
 
 
-def in_topic(view: TopicWorksView, reason: Reason) -> list[OfferedWork]:
-    """What the registry lists in a topic, as offers for `reason`; the most renowned first."""
+def in_topic(view: TopicWorksView, reason: Reason) -> Listed:
+    """What the registry lists in a topic, as offers for `reason`."""
     offers: list[OfferedWork] = []
     for entry in view.works:
         work = entry.work
-        if work.image is None:
+        if work.image is None or work.image_doubted is not False:
             continue
         maker = next((creator for creator in work.creators if _is_named(creator.name, creator.qid)), None)
         offers.append(
@@ -204,7 +226,7 @@ def in_topic(view: TopicWorksView, reason: Reason) -> list[OfferedWork]:
                 form=work.form,
             )
         )
-    return offers
+    return Listed(offers, whole=_whole(entry.work for entry in view.works))
 
 
 def _is_named(name: str, qid: str) -> bool:

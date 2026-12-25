@@ -195,7 +195,33 @@ def test_a_wide_search_asks_for_the_results_pages_longer_list_and_is_remembered_
 
     assert (len(narrow["artists"]), len(wide["artists"])) == (3, 10)
     assert registry.matched == [("dali", False), ("dali", False)]
-    assert registry.limits == [5, 20]
+    assert registry.limits == [5, 40]
+
+
+def test_a_work_says_when_it_was_made_and_whether_the_words_are_its_name(http, registry):
+    registry.matches["the kiss"] = [
+        RegistryWorkMatch(qid="Q698487", title="The Kiss", sitelinks=60, year=1908, named=True),
+        RegistryWorkMatch(qid="Q626926", title="V-J Day in Times Square", sitelinks=40),
+    ]
+
+    works = _search(http, "the kiss", wide="true")["works"]
+
+    assert [(work["title"], work["year"], work["named"]) for work in works] == [
+        ("The Kiss", 1908, True),
+        ("V-J Day in Times Square", None, False),
+    ]
+
+
+def test_one_picture_under_one_name_is_one_result(http, registry):
+    """Wikidata keeps an item for a work and another for its copy, and both name the one photograph."""
+    picture = "https://commons.wikimedia.org/wiki/Special:FilePath/A.jpg"
+    registry.matches["adam"] = [
+        RegistryWorkMatch(qid="Q500242", title="The Creation of Adam", sitelinks=61, image=picture),
+        RegistryWorkMatch(qid="Q9", title="The Creation of Adam", sitelinks=0, image=picture),
+        RegistryWorkMatch(qid="Q8", title="The Creation of Adam", sitelinks=0),
+    ]
+
+    assert [work["qid"] for work in _search(http, "adam", wide="true")["works"]] == ["Q500242", "Q8"]
 
 
 def test_a_works_maker_the_library_holds_links_there_though_the_name_search_found_nobody(http, services, service):
