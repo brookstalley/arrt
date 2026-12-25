@@ -818,6 +818,9 @@ class DiscoveryRunner:
         nothing in it but phase 2, so a run nothing would pick up would be
         reported as under way. `destination_theme_id` and `keep` are recorded as
         `DiscoveryService.start_get_run` says.
+
+        Asked for as part of a larger act, it is looked for once that act is
+        written, and never where the act is undone.
         """
         images = self._images
         if images is None:
@@ -828,6 +831,11 @@ class DiscoveryRunner:
         run = self._discovery.start_get_run(
             works=works, initiated_by=initiated_by, destination_theme_id=destination_theme_id, keep=keep
         )
+        self._discovery.once_written(lambda: self._take_up(run, keep=keep))
+        return run
+
+    def _take_up(self, run: DiscoveryRun, *, keep: bool) -> None:
+        """Start looking for the works of a Get that is on record."""
         with self._changed:
             self._in_flight.add(run.id)
         self._bump()
@@ -843,7 +851,6 @@ class DiscoveryRunner:
                 },
             )
         self._spawn(lambda: self._resolve_run(run.id))
-        return run
 
     def resume_kept(self) -> Sequence[DiscoveryRun]:
         """Search again for every work asked to be kept whose search ended without an answer. Run once, as the server starts.
@@ -1410,8 +1417,7 @@ class DiscoveryRunner:
             # raises for one that could not be asked, and that attempt's pages go
             # with it; a later search of the work records them.
             self._sightings.record(work.wikidata_qid, resolution.pages, work_title=work.proposed_title)
-        self._record(work, self._compared(work, resolution.instances, previews))
-        return self._settle_work(work, refusals=resolution.refusals)
+        return self._settle_work(work, self._compared(work, resolution.instances, previews), refusals=resolution.refusals)
 
     def _kept_waiting(self, work: CandidateWork, failure: ImageSearchFailure, previews: PreviewCache) -> WorkOutcome:
         """What is recorded and told of a work some source could not be asked about, where somebody asked to keep it.
@@ -1428,8 +1434,7 @@ class DiscoveryRunner:
             if any(
                 self._discovery.shows_what_was_pressed(work, url=one.entry.found.url, shows_picture=one.shows) for one in seen
             ):
-                self._record(work, seen)
-                return self._settle_work(work)
+                return self._settle_work(work, seen)
         self._discovery.keep_not_asked(
             work.id,
             sources=failure.sources if isinstance(failure, SourcesNotAsked) else (),
@@ -1437,14 +1442,20 @@ class DiscoveryRunner:
         )
         return WorkOutcome.UNREACHABLE
 
-    def _settle_work(self, work: CandidateWork, *, refusals: frozenset[UnresolvedReason] = frozenset()) -> WorkOutcome:
-        """Record what became of a work whose scans are on record.
+    def _settle_work(
+        self, work: CandidateWork, seen: Iterable[_Seen], *, refusals: frozenset[UnresolvedReason] = frozenset()
+    ) -> WorkOutcome:
+        """Record the scans found of a work and what they settle, in one act.
+
+        Every picture has been fetched and compared by now, so nothing here waits for a museum.
 
         The refusals travel on because they cannot be recovered from the store:
         a result the search discarded never became a row, so which gate turned
         it away is knowable only at the attempt that made the judgement.
         """
-        outcome = self._discovery.record_resolution(work.id, refusals=refusals)
+        with self._discovery.one_act():
+            self._record(work, seen)
+            outcome = self._discovery.record_resolution(work.id, refusals=refusals)
         if not outcome.applied:
             log.info(
                 "a resolution finished against a work the curator had already decided; reporting, not applying",

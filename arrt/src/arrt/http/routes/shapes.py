@@ -12,6 +12,7 @@ from arrt.http.models import (
     ArtistCandidateOut,
     ArtistOut,
     ArtistRegistryOut,
+    AskedForOut,
     BeyondOut,
     CandidateCardOut,
     CandidateWorkOut,
@@ -46,6 +47,7 @@ from arrt.library.acquisition.queue import AcquisitionState
 from arrt.library.reasons import Reason
 from arrt.library.services.artists import RegistryView
 from arrt.library.services.beyond import BeyondView
+from arrt.library.services.discovery import AskedFor
 from arrt.library.services.offers import Offer
 from arrt.library.services.quality import Fit
 from arrt.library.services.review import CandidateView, InstanceView
@@ -133,6 +135,13 @@ def placement_out(placement: ThemePlacement) -> ThemePlacementOut:
         theme=theme_out(placement.theme),
         hanging_on=[WallRefOut(wall_id=wall.id, name=wall.name) for wall in placement.walls],
     )
+
+
+def asked_out(asked: AskedFor | None) -> AskedForOut | None:
+    """The proposed work somebody asked for, and the search it is followed by."""
+    if asked is None:
+        return None
+    return AskedForOut(run_id=asked.run_id, work_id=asked.candidate_work_id, artwork_id=asked.artwork_id)
 
 
 def fit_out(fit: Fit) -> FitOut:

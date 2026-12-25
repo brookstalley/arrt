@@ -30,7 +30,7 @@ const KEEPING = "Keeping it. It joins your collection when a good copy is found,
 
 /* What stands in the place of that when this page has stopped hearing from the server: the
  * Keep is not this page's to lose. */
-const LOST_TOUCH = "Arrt cannot be reached just now. The keeping goes on without this page, which says how it ends when it can.";
+const lostTouch = (doing) => `Arrt cannot be reached just now. The ${doing} goes on without this page, which says how it ends when it can.`;
 
 /* What a Keep says when the server started nothing for it, by `SkipReason`.
  * `kept` is a work that was waiting for a verdict, which this act has given. */
@@ -45,6 +45,10 @@ export const NOT_STARTED_WORDS = {
 /* What the button reads after a Keep that started nothing and still got the person what
  * they asked for: it is theirs, or it is coming. The rest leave it as it was. */
 const NOW = { kept: "Kept", being_got: "Keeping" };
+
+/* Where a work proposed already stands by the answer to a Keep, as a stage of
+ * `core/following.js`. One not here is still being looked for. */
+const STANDS = { kept: "coming", in_review: "waiting" };
 
 /* What stands in the button's place for a work something has already happened
  * to, by the server's `state` for it. The states not here offer the button. */
@@ -62,11 +66,12 @@ const arrivals = (keep) => link({ view: "to_review", params: { work: keep.workId
  * given the Keep, and, where Arrt has not kept it, what another press does (`next`, in
  * `control`) and whether it can be waited for (`wants`). */
 const STAGES = {
-  looking: { reads: "Keeping", says: (keep) => [keep.lost ? LOST_TOUCH : KEEPING] },
+  looking: { reads: "Keeping", says: (keep) => [keep.lost ? lostTouch("keeping") : KEEPING] },
+  sought: { reads: "Keep", next: "keep", says: (keep) => [keep.lost ? lostTouch("search") : "It is being looked for. What is found waits for you in New arrivals."] },
   coming: { reads: "Kept", says: (keep) => [yours(keep), " Its picture is on its way."] },
   yours: { reads: "Kept", says: (keep) => [yours(keep)] },
   bare: { reads: "Kept", says: (keep) => [yours(keep), " Its picture could not be fetched. Its own page says why."] },
-  waiting: { reads: "Keep", says: (keep) => ["It waits in ", arrivals(keep), ".", keep.because ? ` ${NOT_KEPT_WORDS[keep.because] || "Arrt was not sure of it."}` : null] },
+  waiting: { reads: "Keep", next: "keep", says: (keep) => ["It waits in ", arrivals(keep), ".", keep.because ? ` ${NOT_KEPT_WORDS[keep.because] || "Arrt was not sure of it."}` : null] },
   // Whatever museum could not be asked: this copy is there to be taken today.
   small: { reads: "Keep it anyway", next: "anyway", wants: true, says: (keep) => [smallWords(keep.copy)] },
   unfound: { reads: "Try again", next: "again", wants: true, says: () => ["No copy of it could be found."] },
@@ -79,9 +84,9 @@ const STAGES = {
 
 /* Take the copy the person has seen and chosen: that one and no other, whatever Arrt
  * thinks of its size. Answers the verdict's answer, with the work's own id. */
-async function keepOnThis(workId, copy) {
-  await api(`/api/candidate-images/${encodeURIComponent(copy.image_id)}/select`, { method: "POST", body: "{}" });
-  return api(`/api/candidates/${encodeURIComponent(workId)}/verdict`, { method: "POST", body: JSON.stringify({ verdict: "accepted" }) });
+function keepOnThis(workId, copy) {
+  const answer = { verdict: "accepted", image_id: copy.image_id };
+  return api(`/api/candidates/${encodeURIComponent(workId)}/verdict`, { method: "POST", body: JSON.stringify(answer) });
 }
 
 /* The control for one work you do not have: `{ qid, title, state, in_review }`,
@@ -159,10 +164,9 @@ function control(offered, { kept = () => {}, className = "action quiet", ended =
         say(skipped ? NOT_STARTED_WORDS[skipped.reason] : KEEPING);
         kept(answer);
         if (run) follow(qid, { run_id: run.run_id, work_id: null });
-        // Nothing new was started, and something may be under way for it already.
-        else if (skipped && (skipped.reason === "being_got" || skipped.reason === "in_review")) {
-          resume(qid).catch((failure) => console.warn(`How a Keep is going could not be read: ${failure.message}`));
-        }
+        // The Keep was taken of a work proposed already, and the server says which search that
+        // is followed by: what this app knew of it is from before the press.
+        else if (skipped && skipped.asked) follow(qid, { ...skipped.asked, stage: STANDS[skipped.reason] });
       },
     });
 
@@ -179,7 +183,12 @@ function control(offered, { kept = () => {}, className = "action quiet", ended =
       then: (answer) => follow(qid, { run_id: followed.runId, work_id: followed.workId, artwork_id: answer.artwork_id }),
     });
 
-  const NEXT = { again: (followed) => (followed.workId ? again(followed) : keep), anyway };
+  // A search by itself keeps nothing, so one that was only got is asked to be kept, once.
+  const NEXT = {
+    again: (followed) => (followed.workId && followed.promised ? again(followed) : keep),
+    keep: (followed) => (followed.promised ? null : keep),
+    anyway,
+  };
 
   /* No museum has it today, and one may later: it goes on the list of what they want. */
   const wanting = (followed) =>

@@ -42,8 +42,6 @@ class InReview:
 
     run_id: str
     candidate_work_id: str
-    #: Whether it waits under the item asked about, rather than by a title and artist that read the same.
-    by_item: bool = False
 
 
 class AwaitingReview(Protocol):
@@ -111,9 +109,7 @@ class Twins:
                 ),
                 None,
             )
-        if work is None:
-            return None
-        return InReview(run_id=work.discovery_run_id, candidate_work_id=work.id, by_item=work.wikidata_qid == qid)
+        return None if work is None else InReview(run_id=work.discovery_run_id, candidate_work_id=work.id)
 
     def held_artist(self, person: RegistryPerson) -> str | None:
         """The library artist with no QID who is this person, by name and life dates; never one who carries a QID.

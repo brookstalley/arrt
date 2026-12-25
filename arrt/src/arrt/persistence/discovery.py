@@ -11,7 +11,7 @@ values, no state-machine opinion. Every rule about what a valid run or candidate
 looks like belongs to the service layer, which is the only caller.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Protocol
@@ -50,6 +50,14 @@ class DiscoveryStore(Protocol):
         promotion interrupted halfway leaves a candidate marked accepted with no
         work to show for it.
         """
+        ...
+
+    def reading(self) -> AbstractContextManager[None]:
+        """Group several reads so they answer about one instant, as the catalogue store's `reading` does."""
+        ...
+
+    def after_commit(self, callback: Callable[[], None]) -> None:
+        """Run `callback` once the writes made so far are committed, as the catalogue store's `after_commit` does."""
         ...
 
     def close(self) -> None:
@@ -98,6 +106,10 @@ class DiscoveryStore(Protocol):
 
     def list_candidate_works(self, run_id: str) -> Sequence[CandidateWork]:
         """Return a run's proposals in a stable order."""
+        ...
+
+    def list_works_of_item(self, qid: str) -> Sequence[CandidateWork]:
+        """Every work, across runs, proposed as this Wikidata item, whatever became of it, in a stable order."""
         ...
 
     def list_works_awaiting_verdict(self) -> Sequence[CandidateWork]:

@@ -255,8 +255,8 @@ class NotKept(StrEnum):
 
     A Get asked with `keep` accepts what it finds without a second act, and only
     what it is sure of: a confirmed match, at or above the quality minimum, that
-    shows the picture the curator pressed. Each
-    value here is one way a search fell short of that, for a client to word.
+    shows the picture the curator pressed. Each value here but the last is one way a
+    search fell short of that, for a client to word.
     Written by the attempt that decided it (`DiscoveryService.record_resolution`),
     as `UnresolvedReason` is, and cleared when the work is accepted.
     """
@@ -283,6 +283,9 @@ class NotKept(StrEnum):
     #: The scans could not be compared with that picture, or there is none to compare
     #: them with, so nothing says they show it.
     NOT_COMPARED = "not_compared"
+    #: Nothing is wrong with the scan on offer. The work was waiting for the curator with
+    #: a scan to judge when it was looked for again, so which one it is kept on is theirs.
+    LOOKED_AGAIN = "looked_again"
 
 
 class Verdict(StrEnum):
@@ -499,7 +502,7 @@ class CandidateWork:
     #: already under way is about that work alone; and stored, so a restart
     #: between the asking and the finding does not lose it.
     keep: bool = False
-    #: Why the last search left a work asked to be kept for review; `None` until
+    #: Why the last finished search left a work asked to be kept for review; `None` until
     #: one has, on a work never asked to be kept, and once it is accepted.
     not_kept_because: NotKept | None = None
     #: The sources, by id, that could not be asked in the last search of a work asked to

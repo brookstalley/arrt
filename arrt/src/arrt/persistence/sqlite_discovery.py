@@ -519,6 +519,9 @@ class SqliteDiscovery(TableAdapter):
     def list_candidate_works(self, run_id: str) -> Sequence[CandidateWork]:
         return self._list("candidate_works", {"discovery_run_id": run_id}, _BY_TITLE, _candidate_work)
 
+    def list_works_of_item(self, qid: str) -> Sequence[CandidateWork]:
+        return self._list("candidate_works", {"wikidata_qid": qid}, _BY_TITLE, _candidate_work)
+
     def list_works_awaiting_verdict(self) -> Sequence[CandidateWork]:
         rows = self._store.select_rows(
             'SELECT * FROM candidate_works WHERE "verdict" = ? AND ("resolution_status" = ? OR "not_kept_because" IS NOT NULL) '

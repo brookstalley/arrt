@@ -15,7 +15,8 @@
  * about 3:45* shows them at 3:45 what came of it.
  *
  * `stage` is where it stands:
- * - `looking`: being looked for;
+ * - `looking`: being looked for, to be kept;
+ * - `sought`: being looked for, and nobody has asked to keep it: it was only got;
  * - `coming`: theirs, its picture on the way;
  * - `yours`: theirs, with its picture and its mat, so it can be hung;
  * - `bare`: theirs, and its picture could not be fetched;
@@ -57,8 +58,9 @@ export function keepThatBrought(artworkId) {
 }
 
 /* Begin to follow the Keep of an item: `asked` is `{ run_id, work_id }`, the work's own id
- * null until the run has named it, and `artwork_id` too once it is theirs. A Keep asked
- * again is followed afresh. */
+ * null until the run has named it. Where the server's answer to the press said how it stands
+ * already, `stage` is that, with `artwork_id` once it is theirs: it is said at once, and read
+ * once all the same. A Keep asked again is followed afresh. */
 export function follow(qid, asked) {
   const keep = begun(qid, asked);
   heard(keep);
@@ -71,12 +73,14 @@ function begun(qid, asked) {
     qid,
     runId: asked.run_id,
     workId: asked.work_id || null,
-    stage: asked.artwork_id ? "coming" : "looking",
+    stage: asked.stage || (asked.artwork_id ? "coming" : "looking"),
     because: null,
     unasked: [],
     againAt: null,
     copy: null,
     artworkId: asked.artwork_id || null,
+    // Whether it is asked to be kept, as the server last said; a press here asks for that.
+    promised: true,
     // The work as `/api/works/{id}` answers it, once its picture is here.
     detail: null,
     lost: false,
@@ -85,6 +89,8 @@ function begun(qid, asked) {
     asking: null,
     // Whether anybody may be told of it yet (`resume`).
     known: false,
+    // Whether it has been read how it stands, since this was begun.
+    read: false,
   };
   if (before) before.asking = null;
   keeps.set(qid, keep);
@@ -111,6 +117,7 @@ export async function resume(qid, asked = undefined) {
   const keep = begun(qid, answer);
   try {
     await (keep.artworkId ? itsPicture(keep) : itsSearch(keep));
+    keep.read = true;
   } catch (failure) {
     console.warn(`How a Keep is going could not be read: ${failure.message}`);
   }
@@ -157,7 +164,7 @@ function tell(keep) {
 
 /* How long until it is asked after next, in milliseconds. */
 function soon(keep, turn) {
-  if (!ENDS.has(keep.stage)) return turn < PATIENCE ? ASK_AFTER[Math.min(turn, ASK_AFTER.length - 1)] : ASK_SELDOM;
+  if (!keep.read || !ENDS.has(keep.stage)) return turn < PATIENCE ? ASK_AFTER[Math.min(turn, ASK_AFTER.length - 1)] : ASK_SELDOM;
   // The server looks again when it said it would, or a few minutes after.
   const left = Date.parse(keep.againAt) - Date.now();
   return left > 0 ? left : ASK_SELDOM;
@@ -166,10 +173,10 @@ function soon(keep, turn) {
 /* Ask until it has ended. Never throws: a server that does not answer is asked again. */
 async function ask(keep) {
   const mine = (keep.asking = {});
-  const standing = () => `${keep.stage} ${keep.lost} ${keep.againAt}`;
+  const standing = () => `${keep.stage} ${keep.lost} ${keep.because} ${keep.againAt}`;
   let failed = 0;
   let turn = 0;
-  while (!ENDS.has(keep.stage) || keep.againAt) {
+  while (!keep.read || !ENDS.has(keep.stage) || keep.againAt) {
     await new Promise((resolve) => setTimeout(resolve, soon(keep, turn)));
     turn += 1;
     if (keep.asking !== mine) return;
@@ -178,6 +185,7 @@ async function ask(keep) {
     try {
       if (keep.artworkId) await itsPicture(keep);
       else await itsSearch(keep);
+      keep.read = true;
       failed = 0;
       keep.lost = false;
     } catch (failure) {
@@ -206,13 +214,18 @@ async function itsSearch(keep) {
   keep.because = work.not_kept_because;
   keep.unasked = work.not_asked_of;
   keep.againAt = work.asked_again_at;
+  keep.promised = work.keep;
+  // One that waits with a scan to judge is the person's to keep, and no search's. What an
+  // earlier search made of any other stands on it until this one ends, and is no answer.
+  const theirs = work.verdict === "pending" && (work.resolution_status === "resolved" || work.unresolved_reason === "below_floor");
+  const sought = !run.is_terminal && (work.resolution_status === "pending" || (run.kind === "resolve" && !theirs));
   if (work.verdict === "accepted" && work.artwork_id) {
     keep.artworkId = work.artwork_id;
     keep.stage = "coming";
     await itsPicture(keep);
   } else if (work.verdict === "rejected") keep.stage = "declined";
+  else if (sought) keep.stage = work.keep ? "looking" : "sought";
   else if (work.verdict === "wanted") keep.stage = "wanted";
-  else if (work.resolution_status === "pending" && !run.is_terminal) return;
   // Said to be looked for again, and that is no longer to come: it is being done.
   else if (work.resolution_status === "pending" && promised && !keep.againAt && (await itsNextSearch(keep))) keep.stage = "looking";
   else if (work.not_kept_because === "below_minimum") {

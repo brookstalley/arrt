@@ -913,7 +913,9 @@ ART_DISCOVERY: Final = ToolRecord(
                 (
                     "An item the library already holds, one a Get under way is already looking for, one waiting "
                     "in New arrivals, and one Wikidata has no work for are skipped and listed under `skipped`, not "
-                    "refused. When every item is skipped no Get starts and `run_id` is null."
+                    "refused. One that is being looked for or waits in New arrivals under this item carries its `work_id` "
+                    "and the `run_id` to follow it by, and one accepted by this call its `artwork_id` too. When every "
+                    "item is skipped no Get starts and `run_id` is null."
                 ),
                 (
                     "The Get is like any other: action='status' and action='cancel' take its run_id, and its works "
@@ -930,8 +932,9 @@ ART_DISCOVERY: Final = ToolRecord(
                     "`not_kept_because`: doubtful_match, below_minimum (the best copy of the picture is too small), "
                     "size_unknown, not_found, not_asked (nothing found, and the sources in `not_asked_of` could not be "
                     "asked), turned_down, already_held, another_picture (no scan shows the picture Wikidata names for the "
-                    "work) or not_compared. Where Arrt asks those sources again by itself, `asked_again_at` says when, and "
-                    "you need not. Works carry `keep` and "
+                    "work), not_compared or looked_again (it was looked for again while it waited there with a scan to "
+                    "judge, so the curator decides). Where Arrt asks those sources again by itself, `asked_again_at` says "
+                    "when, and you need not. Works carry `keep` and "
                     "`not_kept_because` only when the work was asked to be kept. With keep, a skip reason "
                     "of `kept` means the work was waiting in New arrivals and is accepted now."
                 ),

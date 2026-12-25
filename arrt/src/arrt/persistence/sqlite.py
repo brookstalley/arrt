@@ -1006,6 +1006,14 @@ class SqliteCatalogue(TableAdapter):
         )
         return [(row["id"], row["title"], row["artist_id"]) for row in rows]
 
+    def works_by_title_and_maker(self) -> Sequence[tuple[str, str, str | None, str | None]]:
+        rows = self._store.select_rows(
+            'SELECT a."id" AS id, a."title" AS title, r."name" AS maker, a."wikidata_qid" AS qid FROM artworks a '
+            'LEFT JOIN artists r ON r."id" = a."artist_id" ORDER BY a."status" != ?, a."created_at", a."id"',
+            (str(ArtworkStatus.ACCEPTED),),
+        )
+        return [(row["id"], row["title"], row["maker"], row["qid"]) for row in rows]
+
     def accepted_artwork_ids(self) -> Sequence[str]:
         # Oldest first, `rowid` breaking a tie within one clock tick, so a catch-up
         # joins works to a theme in the order they arrived.

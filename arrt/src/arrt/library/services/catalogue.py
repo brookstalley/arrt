@@ -656,13 +656,12 @@ class CatalogueService:
             mark, kept = self._store.written_mark(), self._named
             if kept is not None and kept[0] == mark:
                 return kept[1]
-            works = self._store.list_artworks(WorkQuery(), limit=-1, offset=0).artworks
-            makers = {artist.id: artist.name for artist in self._store.list_artists()}
+            works = self._store.works_by_title_and_maker()
         named: dict[str, list[tuple[str, str | None]]] = {}
-        for work in sorted(works, key=lambda work: (work.status is not ArtworkStatus.ACCEPTED, work.created_at, work.id)):
-            name = work_name(work.title, makers.get(work.artist_id or ""))
+        for work_id, title, maker, qid in works:
+            name = work_name(title, maker)
             if name is not None:
-                named.setdefault(name, []).append((work.id, work.wikidata_qid))
+                named.setdefault(name, []).append((work_id, qid))
         if mark is not None:
             self._named = (mark, named)
         return named
