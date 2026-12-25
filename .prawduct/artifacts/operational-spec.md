@@ -656,7 +656,7 @@ every judgement they have already made.
 > first is `sources/nga/`, the NGA's open data (about 43 MB gzipped). Deleting it
 > costs one download, of about 43 MB, at the next query that asks the NGA. The
 > plugin asks for each file at most once a day, conditionally, and holds the parsed
-> copy (about 80 MB) in memory only within six hours of an NGA query, which is the
+> copy (about 100 MB; about 80 until 2026-12-23, when it gained each object's date, medium and size) in memory only within six hours of an NGA query, which is the
 > figure to keep under the container's memory limit (`nga.catalogue_loaded` and
 > `nga.catalogue_released` in the journal mark both ends).
 

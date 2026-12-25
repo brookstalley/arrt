@@ -29,8 +29,10 @@ export async function api(path, options) {
         : `The server answered ${response.status} for ${path}.`;
     const failure = new Error(message);
     // Carried so a screen can tell a refusal it expects (an address naming
-    // nothing) from a fault, which belongs in the error banner.
+    // nothing) from a fault, which belongs in the error banner; and with it what
+    // the refusal said, which may be the very thing that stood in the way.
     failure.status = response.status;
+    failure.answer = body;
     throw failure;
   }
   return body;
@@ -41,10 +43,10 @@ export async function api(path, options) {
  * truncated picker means a curator simply cannot put work 101 in a theme, and is
  * told nothing about why.
  *
- * **Artworks no longer does.** `nonfunctional-requirements.md` moved the design
+ * **Works no longer does.** `nonfunctional-requirements.md` moved the design
  * target to **thousands** on 2026-08-10 and calls fetching the whole catalogue
  * "indefensible at 4,000", and `PAGE_CEILING` stopped the grid at 1,250 works.
- * Artworks now loads a page at a time as the curator scrolls (`fetchWorksPage`), so every work is reachable
+ * Works now loads a page at a time as the curator scrolls (`fetchWorksPage`), so every work is reachable
  * and the ceiling does not apply to it. What follows describes the callers that
  * still walk to the end.
  *
@@ -53,7 +55,7 @@ export async function api(path, options) {
  * service's `MAX_LIST_LIMIT` — would be a live break
  * waiting on an unrelated edit: `list_artworks` *refuses* a limit above its cap,
  * the refusal arrives as a 400, and `api()` throws. So the day anyone lowered
- * the catalogue's cap, the Artworks grid — the default landing view at the
+ * the catalogue's cap, the Works grid — the default landing view at the
  * time — and the theme picker would have failed outright while the review grid,
  * which asks for nothing, kept paging.
  *
@@ -96,11 +98,12 @@ function facetQuery(chosen) {
  *
  * The order is the server's to apply, for the reason the search is: paging a
  * set the client sorted would sort only what had arrived. One artist's works,
- * and only those in circulation, are the Artist page's *In your library*; one
- * theme's works are Artworks' Theme filter. All narrow on the server, which
+ * and only those in circulation, are the Artist page's *In your collection*; one
+ * theme's works are Works' Theme filter. All narrow on the server, which
  * composes them. */
-function worksFilter(query, chosen, sort, { artistId = null, status = null, theme = null, notOnWall = false, shown = null } = {}) {
+function worksFilter(query, chosen, sort, { artistId = null, status = null, theme = null, notOnWall = false, shown = null, limit = null } = {}) {
   return (
+    (limit ? `&limit=${limit}` : "") +
     (query ? `&q=${encodeURIComponent(query)}` : "") +
     facetQuery(chosen) +
     (sort ? `&sort=${encodeURIComponent(sort)}` : "") +
@@ -148,17 +151,18 @@ export async function fetchFilterCounts(query = "", chosen = null, { theme = nul
 
 /* One page of works at `offset`, with the counts that come with every page.
  *
- * For Artworks, which pages from the server as the curator scrolls rather than
+ * For Works, which pages from the server as the curator scrolls rather than
  * walking to `PAGE_CEILING`: every work is reachable, however many there are. No `limit` is sent,
  * for the reason `fetchAllWorks` sends none; the page size is read back from
- * the answer's own `limit`. */
+ * the answer's own `limit`. A caller that wants every work and can take a refusal may
+ * pass `options.limit`. */
 export async function fetchWorksPage(query = "", chosen = null, sort = null, options = {}, offset = 0) {
   return api(`/api/works?offset=${offset}${worksFilter(query, chosen, sort, options)}`);
 }
 
 /* The works from `from` up to `upTo`, `pageSize` at a time, a few pages at once.
  *
- * For Back to Artworks, which reloads as many works as were on screen when it
+ * For Back to Works, which reloads as many works as were on screen when it
  * was left, so card 900 is still card 900 and the scroll lands on it. The pages
  * are asked for together, a few at a time, since their offsets are known from
  * the first; they are kept in offset order, and the first page that comes back

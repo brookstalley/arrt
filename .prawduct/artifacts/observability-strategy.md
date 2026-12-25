@@ -236,16 +236,20 @@ between planes.
 > | `phase_two.unanswerable` | no wired image source can look a work like this one up (Commons alone, for a work named by title); the work stays pending. Kept apart from `phase_two.unreachable`, which says a source was down |
 > | `image_pool.unreachable` | one image source of several could not be asked about a work, naming the source; the others' answers stand, and the work waits unless one of them found an instance that clears the floor |
 > | `commons.not_raster` | the image a Wikidata item names on Commons is not a picture the acquisition path can decode (SVG, PDF, video), naming its type; the work is answered as having none there |
-> | `get.asked` | a Get was asked for, with the run it started (`started_run_id`), the theme its accepted works join (`destination_theme_id`, null for the default), how many works it chose and how many it skipped for each reason |
+> | `get.asked` | a Get was asked for, with the run it started (`started_run_id`), the theme its accepted works join (`destination_theme_id`, null for the default), how many works it chose, how many it skipped for each reason, and `keep`, whether it asked for what it finds to be kept on sight |
+> | `keep.settled` | what became of a work somebody pressed *Keep* on: accepted, or waiting in New arrivals with `not_kept_because`. The line to look for when a kept picture did not arrive |
+> | `catalogue.note_set` | a work's private note was set or cleared, by the work's id; the words are never logged |
+> | `source.plugin_facts_refused` | at WARNING: a plugin's facts about a work were not of a kind Arrt can keep, with why; the image is kept without them (`source-plugins.md`) |
 > | `phase_two.verdict_stands` | a resolution finished against a work the curator had already decided; the result is reported, not applied |
 > | `phase_two.preview_too_large` | a provider's preview body passed the size ceiling and the read was abandoned, naming the URL and the ceiling. Distinct from `preview_failed`, which is a preview that could not be fetched at all — this one *was* being served, and the far end was sending more than a thumbnail. Both leave the card falling back to the source URL, so the log line is the only place the difference is visible |
 > | `picture.kept` / `picture.absent` | whether a review card will have a kept picture to show: `picture.kept` names the store path and the bytes of each tier written; `picture.absent`, at INFO, names a source's reason none was kept (it returned nothing or raised, or the bytes are not a picture). A failure of this machine's own disk is not a miss and is never logged as one: see `picture.unreadable` and `picture.unwritable` below. Replaced `preview.cached` / `preview.absent` on 2026-10-06 |
 > | `run.completed` | the run's works split into resolved, unresolved and unreachable |
 > | `look.started` | a look queued an ask at one or more image sources (`providers`) for a work (`work_title`); not logged when every source's answer is still kept, so a quiet reload is visible as the absence of this line |
-> | `look.source_answered` | one source answered a look: its `state` (`found`, `holds_none`, `refused`, `cannot`), how many finds it holds (`found`), `refused_at`, and `registry_unavailable`: true when Wikidata could not be asked which pages describe the work, or its creators' names, so the judge decided without them and the answer, whatever it found, is kept ten minutes rather than six hours. Phase 2's own `phase_two.not_the_work` lines appear beside it, since the look judges with phase 2's judge |
+> | `look.source_answered` | one source answered a look: its `state` (`found`, `holds_none`, `refused`, `cannot`), how many finds it holds (`found`), `refused_at`, and `registry_unavailable`: true when Wikidata could not be asked which pages describe the work, or its creators' names, so the judge decided without them and the answer, whatever it found, is kept ten minutes rather than six hours. `left_uncompared` *(2026-12-24)* is true when a scan was not compared with the work's picture for want of Commons, Wikidata or time (`likeness.compared` says which), and the answer is kept ten minutes for that too. Phase 2's own `phase_two.not_the_work` lines appear beside it, since the look judges with phase 2's judge |
 > | `look.source_unreachable` | at WARNING: a source could not be asked for a look, with its `reason`; kept for ten minutes and asked again after, never recorded as holding nothing. Also, with a traceback, when a finder or the judge raised something unexpected, and when the thread asking a source stopped or could not be started, whose waiting asks are all answered this way |
 > | `look.abandoned` | a queued ask was dropped before it started: nobody had polled the work for 20 seconds (`unwatched`), or the look was no longer kept (`forgotten`) |
 > | `look.picture_served` | a look's picture was served from the picture store, by `key` and `size`; the store's own `picture.kept` / `picture.absent` say whether it had to be fetched |
+> | `picture_mat.unavailable` | at WARNING: the small copy a registry work's mat is read off could not be fetched from Commons, with why; its page keeps the ground for a work with no mat, and the next to show it asks again |
 >
 > **The supplement's events, which are a separate subsystem.** A run may offer
 > works from a wired collection when phase 2 cannot confirm what phase 1 named,
@@ -372,6 +376,36 @@ between planes.
 > At a daily interval `topics.swept` is one line a day plus one per acceptance or
 > QID change, so its absence over a day is the signal that the sweep died.
 
+> **The label facts job's events, added 2026-12-23** (`library/services/fact_sweep.py`,
+> `build-plan-art-first.md` Chunk 02). It fills what a held work's label leaves
+> empty, when a work is accepted, when an item changes, and daily. Its failure mode
+> is any periodic job's: new works stay undated and undescribed.
+>
+> | Event | Level | Says |
+> |---|---|---|
+> | `facts.off` | INFO | logged **once, at start**: no image source is installed and `WIKIDATA_USER_AGENT` is unset, so there is nobody to ask |
+> | `facts.swept` | INFO | a pass finished: works asked about, works filled, facts written, works waiting for a source to answer, and whether Wikimedia's silence ended it early. Logged on every pass, including one that asked nothing |
+> | `facts.work_filled`, `facts.artist_filled` | INFO | which facts one source wrote, by field name, and to which work or artist; an acceptance logs them too |
+> | `registry.size_implausible` | INFO | Wikidata's size of a work cannot be right (a side no work has, or a shape its picture has not), so it is left off the label, or off the page of a work not held, which logs it too: the item, and the size as recorded |
+> | `facts.taken_back` | INFO | a person corrected a work's or an artist's Wikidata item, and these facts, by field name, went with the old one; the pass the correction wakes fills them from the new |
+> | `facts.lookup_unavailable` | WARNING | Wikidata or Wikipedia could not be asked about one work, which a pass within minutes asks again; three in a row end the pass |
+> | `facts.work_failed` | ERROR | one work raised, with its traceback; the pass goes on, and takes that work last from then on |
+> | `facts.sweep_error` | ERROR | a whole pass raised, with its traceback; the loop continues |
+> | `facts.sweep_wedged` | WARNING | shutdown asked the job to stop and it did not within five seconds |
+
+> **What a scan shows, added 2026-12-24** (`library/services/witness.py`,
+> `build-plan-art-first.md` Chunk 15). A scan is compared with the picture Wikidata
+> names for its work before a Keep takes it. The failure mode is Keeps
+> that all wait in New arrivals as `not_compared`, which says only that nothing could be
+> said of any scan. **Which of its causes it was is `reason` in `likeness.compared`**: one
+> work's own (`no_picture`, `size_at_odds`, `another_side`), or something failing for every
+> work (`commons_silent`, `wikidata_silent`, or `no_preview` throughout).
+>
+> | Event | Level | Says |
+> |---|---|---|
+> | `likeness.compared` | INFO | what was said of one scan, once each time it is compared, by a Get, a look or a Keep pressed on a waiting work: the work (`qid`), the scan (`image_url`), `shows_picture` (true, false, or null when nobody can say), and the `reason` that settled it. True: `lies_over`. False: `out_of_shape` (not the shape of the work's recorded size) or `unlike` (it cannot be laid over the picture). Null: `another_side` (of a thing in the round), `size_at_odds` (the picture and the recorded size disagree, so neither is believed), `no_picture` (Wikidata names none, or no item is known), `picture_unreadable` (what Commons has cannot be opened here, or is too large to), `commons_silent`, `wikidata_silent`, `no_preview` (the scan's small copy is not kept here), `preview_unreadable`, or `out_of_time` (a look's bound). `alike` and `stretch` where the two were laid over each other, against `ALIKE` and `STRETCH` in `likeness.py`: a near miss reads apart from another picture |
+> | `likeness.no_reference` | WARNING | Commons could not give the picture a work's scans are compared with, and why; it is asked again after a minute |
+
 > **The palette's events, added 2026-12-14** (`library/acquisition/preparation.py`
 > and `queue.py`, `build-plan-artist-identity-and-facets.md` Chunk 03). A work's
 > palette is read from its master by preparation, free; its failure mode is a
@@ -409,6 +443,21 @@ between planes.
 > `acquisition.queue_pass` is at least one line a day and one per acceptance, so
 > its absence over a day, or after an acceptance, is the signal that the worker
 > died.
+
+> **Today's finds' events, added 2026-12-23** (`library/services/finds.py`,
+> `build-plan-art-first.md` Chunk 03). A daily job gathers the works not held that
+> the first page offers. Its failure mode is that page saying *gathering* for
+> ever, or showing the last thing it had.
+>
+> | Event | Level | Says |
+> |---|---|---|
+> | `finds.off` | INFO | logged **once, at start**, when `WIKIDATA_USER_AGENT` is unset: the job is not started |
+> | `finds.gathered` | INFO | a pass finished: the days gathered with how many works each holds, and why there was nothing, when there was not. Logged on every pass, including one with nothing to do |
+> | `finds.unavailable` | WARNING | Wikidata could not be asked for some of a day's works; what the rest gave is used, and a day left short is gathered again within the hour |
+> | `finds.error` | ERROR | a whole pass raised, with its traceback; the loop continues |
+> | `finds.wedged` | WARNING | shutdown asked the job to stop and it did not within five seconds |
+> | `picture-mats.failed` | WARNING | the mat of a work not held could not be worked out, for a reason other than Commons being out of reach; its page keeps the ground for a work with no mat |
+> | `beyond.failed`, `beyond-facts.failed` | WARNING | one question of *Beyond* a work failed; the page shows the rest |
 
 > **The kept answers file's events, added 2026-10-02** (`persistence/kept.py`).
 > The file is disposable and every way it fails is a miss, so a page never

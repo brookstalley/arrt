@@ -29,7 +29,7 @@ from PIL import Image
 from arrt import atomic
 from arrt.library.services.catalogue import CatalogueService
 from arrt.library.services.imaging import UNDECODABLE, encode_downscaled
-from arrt.persistence.records import RenditionKind
+from arrt.persistence.records import Original, RenditionKind
 from arrt.services.errors import ServiceError
 
 log = logging.getLogger(__name__)
@@ -126,7 +126,10 @@ class ThumbnailService:
 
     def tile_source(self, artwork_id: str) -> ThumbnailSource:
         """The master a tile is drawn from, or `ThumbnailUnavailable` saying why there is none."""
-        original = self._catalogue.get_original(artwork_id)
+        return self.source_in(self._catalogue.get_original(artwork_id))
+
+    def source_in(self, original: Original | None) -> ThumbnailSource:
+        """`tile_source` for a work whose original the caller has read, as a listing has for all of its page at once."""
         if original is None:
             raise ThumbnailUnavailable("This work has no picture yet.")
         return self._master(original.relative_path)
@@ -169,6 +172,22 @@ class ThumbnailService:
             max_edge=WALL_PREVIEW_MAX_EDGE_PX,
             quality=WALL_PREVIEW_JPEG_QUALITY,
         )
+
+    def picture(self, artwork_id: str) -> Path:
+        """The work's presentation master: the largest copy the walls are given.
+
+        Always an RGB JPEG (`acquisition/master.py`), so a browser shows it as it
+        is. Only a current one: a master drawn from an image since replaced is
+        not given to a wall either. Answered as a path, never read here, because
+        it can be tens of megabytes.
+        """
+        self.tile_source(artwork_id)
+        for view in self._catalogue.list_renditions(artwork_id):
+            if view.rendition.kind is RenditionKind.PRESENTATION_MASTER and not view.stale:
+                path = self._settings.art_root / view.rendition.relative_path
+                if _made(path):
+                    return path
+        raise ThumbnailUnavailable("The full-size copy of this work's picture has not been made yet.")
 
     def _cached(
         self,

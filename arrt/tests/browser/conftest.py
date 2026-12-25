@@ -81,6 +81,8 @@ from arrt.persistence.records import (
     Client,
     Display,
     FetchStatus,
+    MatMethod,
+    RenditionKind,
     RightsStatus,
     SourceClass,
     Wall,
@@ -290,6 +292,36 @@ def a_player_shows(services, shared_clock):
         return player
 
     return _shows
+
+
+@pytest.fixture
+def shown(work_with_an_image, service, settings, decodable_jpeg):
+    """A work a wall can show: its image on disk, a mat colour, and a presentation master."""
+
+    def _work(title="Sunset", *, width=1600, height=1200):
+        work = work_with_an_image(title=title, width=width, height=height)
+        service.record_mat_color(artwork_id=work.id, hex_rgb="#27285b", method=MatMethod.VISION_MODEL)
+        presented = f"presentation/{work.id}.jpg"
+        decodable_jpeg(settings.art_root / presented, width=400, height=300)
+        service.record_rendition(
+            artwork_id=work.id, kind=RenditionKind.PRESENTATION_MASTER, target_width=7680, target_height=7680, path=presented
+        )
+        return work
+
+    return _work
+
+
+@pytest.fixture
+def a_theme_of(services):
+    """A theme of these works, in this order, which nobody has arranged."""
+
+    def _theme(name, *works):
+        theme = services.display.add_theme(name=name)
+        for work in works:
+            services.display.add_to_theme(theme_id=theme.id, artwork_id=work.id)
+        return theme
+
+    return _theme
 
 
 @pytest.fixture
@@ -631,3 +663,13 @@ def ui(page, server_url, request):
     # With its slash, so a port that merely begins with this one's digits is outside.
     page.route(lambda url: not url.startswith(f"{server_url}/"), lambda route: route.abort())
     return Ui(page, server_url)
+
+
+@pytest.fixture
+def ui_in_a_hand(browser, server_url):
+    """`ui` on a phone held in a hand: 390 × 844 and a finger, which is what makes a control 44px tall."""
+    context = browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    page.route(lambda url: not url.startswith(f"{server_url}/"), lambda route: route.abort())
+    yield Ui(page, server_url)
+    context.close()

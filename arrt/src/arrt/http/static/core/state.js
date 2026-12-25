@@ -15,6 +15,13 @@
  * filter set, and the page a contextual screen was opened from. It is
  * always an object, never null, so every reader can index it without a guard.
  *
+ * `arriving` is whether the paint under way is of a page just come to, and not of the one
+ * already there: only then may a screen draw something to wait on in its place.
+ *
+ * `painting` settles when that paint has. What is said beside a control waits for it
+ * (`readFirst`, `core/acting.js`): a page drawn again takes its controls away, and the
+ * words beside them.
+ *
  * **`watch` belongs to the run view alone, and it is the exception rather than
  * the precedent.** Everything else here is read by more than one module, which
  * is what earns a field a place in shared state; `watch` holds one screen's
@@ -33,5 +40,7 @@ export const state = {
   nav: 0,
   poll: 0,
   painted: null,
+  arriving: true,
+  painting: null,
   watch: null,
 };

@@ -11,11 +11,15 @@ are not the same thing on a wall.
 from io import BytesIO
 
 import pytest
+from fakes import FakeRegistry
 from PIL import Image
+from registry_scenes import a_proposal
 
+from arrt.library.registry import RegistryWork
 from arrt.library.services.previews import INLINE_MAX_EDGE_PX, inline_preview
 from arrt.library.services.review import MAX_REVIEW_LIMIT
 from arrt.persistence.discovery_records import RunKind, Verdict
+from arrt.persistence.records import RecordFacts
 from arrt.services.errors import ServiceError
 
 
@@ -332,6 +336,56 @@ def test_a_rejected_instance_stays_on_the_card_labelled(services, discovery, pro
     assert by_url["https://museum.example/first"].rejected is True
     assert by_url["https://museum.example/second"].rejected is False
     assert services.review.get_work(work.id).instances_surviving == 1
+
+
+class TestWhenAWaitingWorkWasMadeAndOfWhat:
+    """From what is here already, the pictured scan's own record first."""
+
+    @pytest.fixture
+    def registry(self):
+        media = ("oil paint", "canvas")
+        return FakeRegistry(works={"Q7": RegistryWork(qid="Q7", title="A Lake", sitelinks=3, year=1938, media=media)})
+
+    def test_the_scan_s_own_record_says(self, services, propose, add_image):
+        work = propose("A Lake")
+        add_image(work, confidence=0.99, facts=RecordFacts(date="c. 1938", medium="Oil on panel"))
+
+        card = services.review.get_work(work.id)
+
+        assert (card.date_created, card.medium) == ("c. 1938", "Oil on panel")
+
+    def test_then_what_the_registry_last_said_and_nothing_is_asked(self, services, discovery_store, run, add_image, registry):
+        work = a_proposal(discovery_store, run, "A Lake", "Salvador Dalí", qid="Q7", verdict=Verdict.PENDING)
+        unasked = services.review.get_work(work.id)
+        assert (unasked.date_created, unasked.medium) == (None, None)
+
+        services.registry_works.known("Q7")
+        registry.failing = True
+        # A record that says only the medium keeps its word on that.
+        add_image(work, facts=RecordFacts(medium="Oil on panel"))
+
+        card = services.review.get_work(work.id)
+        assert (card.date_created, card.medium) == ("1938", "Oil on panel")
+
+    def test_then_the_same_work_held(self, services, resolved_work):
+        dali = services.catalogue.add_artist(name="Salvador Dalí")
+        services.catalogue.add_artwork(title="A Lake", artist_id=dali.id, date_created="1934", medium="Oil on canvas")
+
+        card = services.review.get_work(resolved_work("A Lake", proposed_artist="Salvador Dalí").id)
+
+        assert (card.date_created, card.medium) == ("1934", "Oil on canvas")
+
+    def test_the_registry_s_words_are_a_label_s(self, services, discovery_store, run):
+        services.registry_works.known("Q7")
+
+        work = a_proposal(discovery_store, run, "A Lake", "Dalí", qid="Q7", verdict=Verdict.PENDING)
+
+        assert services.review.get_work(work.id).medium == "Oil paint, canvas"
+
+    def test_what_nobody_says_is_left_out(self, services, resolved_work):
+        card = services.review.get_work(resolved_work("A Lake").id)
+
+        assert (card.date_created, card.medium) == (None, None)
 
 
 def test_a_card_for_a_work_already_acquired_names_the_artwork_it_became(services, discovery, resolved_work):

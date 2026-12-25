@@ -33,6 +33,7 @@ from arrt.persistence.records import (
     ThemeAssignment,
     ThemeMembership,
     Wall,
+    WallHangings,
     WorkExclusion,
 )
 
@@ -108,6 +109,10 @@ class ProgrammingStore(Protocol):
         """Return a theme's entries in curated order, unordered entries last."""
         ...
 
+    def is_arranged(self, theme_id: str) -> bool:
+        """Whether the theme's order is one somebody gave it: its works do not stand in the order they joined."""
+        ...
+
     # -- the default theme ----------------------------------------------------
 
     def get_default_theme(self) -> Theme | None:
@@ -156,6 +161,18 @@ class ProgrammingStore(Protocol):
 
     def last_shown_by_work(self) -> Mapping[str, datetime]:
         """Each work any wall has shown, walls since removed included, with the latest report naming it."""
+        ...
+
+    def last_shown_before(self, moment: datetime) -> Mapping[str, datetime]:
+        """`last_shown_by_work` as it stood at `moment`: a work shown only since is absent, and one up then was last seen then."""
+        ...
+
+    def hangings_of(self, work_id: str) -> Sequence[WallHangings]:
+        """What each wall has shown of this work, the wall that showed it most often first, walls since removed included."""
+        ...
+
+    def first_showing_at(self) -> datetime | None:
+        """When the first showing on record began, on any wall; None while no wall has reported one."""
         ...
 
     def add_wall(self, wall: Wall) -> None:

@@ -171,8 +171,10 @@ class ArtistService:
         self._registry = registry
         self._wanted = wanted
         self._awaiting = awaiting
+        # Named for the rule: an answer kept before titles came in every language,
+        # and before a diagram stopped being a picture, is never read as one after.
         self._known_artists: Kept[tuple[str, tuple[str, ...]], RegistryArtist] = kept.namespace(
-            "registry.artist", codec=JsonCodec(RegistryArtist), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
+            "registry.artist.titled", codec=JsonCodec(RegistryArtist), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
         )
         self._similar: Kept[str, tuple[RegistrySimilar, ...]] = kept.namespace(
             "registry.similar", codec=JsonCodec(tuple[RegistrySimilar, ...]), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
@@ -281,6 +283,23 @@ class ArtistService:
             held={person.qid: ours[person.qid] for person in people if person.qid in ours},
         )
 
+    def qid_of(self, name: str) -> str | None:
+        """The registry's item for an artist known only by name, where exactly one person there answers to it.
+
+        For a name the household gave, which may belong to nobody the library
+        holds. Two people of one name are nobody: guessing between them would
+        offer one's works for love of the other. `RegistryUnavailable` is the
+        caller's to answer.
+        """
+        if self._registry is None:
+            return None
+        people = self._people.get(name)
+        if people is None:
+            people = tuple(self._registry.people_named(name))
+            self._people.put(name, people)
+        same = {person.qid for person in people if search_fold(person.label) == search_fold(name)}
+        return same.pop() if len(same) == 1 else None
+
     def _unlinked_view(self, artist: Artist) -> RegistryView:
         """The registry half for an artist with no QID: who they might be, or why nobody is offered."""
         if artist.wikidata_qid_set_by is IdentitySetBy.CURATOR:
@@ -328,7 +347,7 @@ class ArtistService:
             log.warning("Could not ask Wikidata about %s: %s", qid, exc)
             return RegistryView(state=RegistryState.UNAVAILABLE, note=unavailable)
         wanted = self._wanted.wanted_qids()
-        # "Held" means in circulation, as *In your library* does, so an archived
+        # "Held" means in circulation, as *In your collection* does, so an archived
         # work is neither listed there nor marked here. Matched by QID, or by
         # title and this artist for a held work with none (`twins.py`).
         twins = Twins(self._store, self._awaiting)

@@ -9,16 +9,27 @@ import logging
 import threading
 import time
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fakes import FakeRegistry, a_decodable_jpeg, a_roster, an_image, counted_tokens
+from fakes import (
+    FakePictures,
+    FakeRegistry,
+    a_decodable_jpeg,
+    a_detail,
+    a_painting,
+    a_roster,
+    an_image,
+    as_jpeg,
+    counted_tokens,
+)
 
 from arrt.config import PICTURES_DIRNAME
 from arrt.library.discovery.images import FoundImage, ImageQuery, ImageQueryUnanswerable, ImageSearchFailure
 from arrt.library.discovery.phase_two import PhaseTwoEngine
 from arrt.library.discovery.pool import ImageSourcePool
-from arrt.library.registry import ItemId, RegistryCreator, RegistryText, RegistryUnavailable, RegistryWork
+from arrt.library.registry import CommonsFile, ItemId, RegistryCreator, RegistryText, RegistryUnavailable, RegistryWork
 from arrt.library.services import look as look_module
 from arrt.library.services.discovery import ChosenWork
 from arrt.library.services.look import (
@@ -40,6 +51,8 @@ from arrt.library.services.look import (
 )
 from arrt.library.services.pictures import PictureStore, picture_key
 from arrt.library.services.registry_works import RegistryWorkService, RegistryWorkState, RegistryWorkView
+from arrt.library.services.small_copies import KeptSmallPictures
+from arrt.library.services.witness import PictureWitness
 from arrt.logs import RunCorrelationFilter
 from arrt.mcp import bindings
 from arrt.persistence.discovery_records import InitiatedBy, RunStatus
@@ -97,6 +110,8 @@ class Source:
         self.entered = threading.Event()
         self.asked: list[ImageQuery] = []
         self.fetched: list[str] = []
+        #: What a preview shows, by the address of the scan it is of; a flat colour otherwise.
+        self.pictures: dict[str, bytes] = {}
 
     @property
     def provider(self) -> str:
@@ -115,7 +130,7 @@ class Source:
 
     def fetch_preview(self, url: str) -> bytes | None:
         self.fetched.append(url)
-        return a_decodable_jpeg()
+        return self.pictures.get(url) or a_decodable_jpeg()
 
     def titles_asked(self) -> list[str]:
         return [query.title for query in self.asked]
@@ -146,25 +161,31 @@ def clock() -> Clock:
 def build(services, settings, registry, clock):
     """A look over these finders, the server's own registry pages, discovery and picture store."""
 
-    def build(*finders, pool: ImageSourcePool | None = None, preview_fetches: int = PREVIEW_FETCHES_AT_ONCE) -> LookService:
+    def build(
+        *finders, pool: ImageSourcePool | None = None, preview_fetches: int = PREVIEW_FETCHES_AT_ONCE, small=None
+    ) -> LookService:
         """A look over `finders`, or over `pool` when the test needs to share it with a run."""
         pool = pool or ImageSourcePool(finders)
+        # The server's store directory, fetching from these finders, as the
+        # the server's store fetches from the pool its looks ask.
+        pictures = PictureStore(
+            services.pictures.art_root / PICTURES_DIRNAME,
+            art_root=services.pictures.art_root,
+            sources=pool,
+            now=clock,
+            staging_token=counted_tokens(),
+        )
         return LookService(
             works=services.registry_works,
             discovery=services.discovery,
             pool=pool,
             judge=PhaseTwoEngine(pool, profile=settings.quality_profile, registry=registry),
-            # The server's store directory, fetching from these finders, as the
-            # the server's store fetches from the pool its looks ask.
-            pictures=PictureStore(
-                services.pictures.art_root / PICTURES_DIRNAME,
-                art_root=services.pictures.art_root,
-                sources=pool,
-                now=clock,
-                staging_token=counted_tokens(),
-            ),
+            pictures=pictures,
             now=clock,
             preview_fetches=preview_fetches,
+            witness=PictureWitness(
+                services.registry_works, None if small is None else KeptSmallPictures(small, pictures), pictures, now=clock
+            ),
         )
 
     return build
@@ -1002,6 +1023,9 @@ def test_sixteen_looks_at_once_fetch_no_more_pictures_at_once_than_the_bound(bui
     # Each that ends hands its place on, until every fetch has run, never more at once.
     smk.settled(lambda: smk.ended == asked)
     assert smk.most == PREVIEW_FETCHES_AT_ONCE
+    # The last is still to be written once its source has answered, and says so in the
+    # journal, which the next test reads.
+    until(lambda: fetches.running == 0)
 
 
 def test_a_fetch_that_ends_hands_its_place_to_the_next_and_that_look_carries_its_picture(build, registry, caplog):
@@ -1099,3 +1123,111 @@ def test_a_picture_thread_that_cannot_start_fails_its_fetch_and_gives_its_place_
 
 def test_the_plane_s_looks_fetch_at_most_the_named_bound_of_pictures_at_once(services):
     assert services.look.preview_fetches.size == PREVIEW_FETCHES_AT_ONCE
+
+
+# -- what each picture shows -----------------------------------------------------------
+
+
+@pytest.fixture
+def a_museum_of_three():
+    """Three scans of one work: a large detail, one of nothing much, and the smaller whole."""
+    whole = a_painting()
+    given = {
+        "detail": (as_jpeg(a_detail(whole)), 9000),
+        "nothing": (a_decodable_jpeg(), 8000),
+        "whole": (as_jpeg(whole), 3000),
+    }
+    source = Source()
+    scans = []
+    for name, (picture, width) in given.items():
+        scan = smk_image("Tantra-Vision", width=width, height=width)
+        scan = replace(scan, url=f"https://open.smk.dk/{name}", preview_url=f"https://open.smk.dk/{name}/small")
+        source.pictures[f"https://open.smk.dk/{name}/small"] = picture
+        scans.append(scan)
+    source.holdings = {"Tantra-Vision": scans}
+    return source
+
+
+def the_page_shows(registry, picture: bytes | Exception) -> FakePictures:
+    file = CommonsFile("https://commons.wikimedia.org/wiki/Special:FilePath/Tantra.jpg")
+    registry.works[TANTRA] = replace(registry.works[TANTRA], image=file)
+    return FakePictures({file: picture})
+
+
+def said_of(view) -> list[tuple[str, bool | None]]:
+    return [(picture.judged.found.url.rsplit("/", 1)[-1], picture.shows_picture) for picture in view.pictures]
+
+
+def test_the_whole_picture_comes_before_a_larger_detail_which_is_said_to_be_one(build, registry, a_museum_of_three):
+    small = the_page_shows(registry, as_jpeg(a_painting()))
+
+    view = build(a_museum_of_three, small=small).look(TANTRA, hold=SETTLE)
+
+    assert said_of(view) == [("whole", True), ("detail", False), ("nothing", False)]
+    assert [picture.key for picture in view.sources[0].pictures] == [picture.key for picture in view.pictures]
+
+
+def test_the_picture_is_read_once_for_every_source_a_look_asks(build, registry, a_museum_of_three):
+    small = the_page_shows(registry, as_jpeg(a_painting()))
+    others = [Source(name, {"Tantra-Vision": [smk_image("Tantra-Vision")]}) for name in ("met", "nga", "vam")]
+
+    build(a_museum_of_three, *others, small=small).look(TANTRA, hold=SETTLE)
+
+    assert small.asked == [registry.works[TANTRA].image]
+
+
+def test_with_no_picture_to_compare_with_nothing_is_said_of_any_scan(build, registry, a_museum_of_three):
+    """And none is fetched for it: a look fetches a picture when somebody is to see it."""
+    small = the_page_shows(registry, RegistryUnavailable("down"))
+
+    view = build(a_museum_of_three, small=small).look(TANTRA, hold=SETTLE)
+
+    assert said_of(view) == [("detail", None), ("nothing", None), ("whole", None)], "the order they were judged in"
+    assert a_museum_of_three.fetched == []
+
+
+def test_a_source_too_slow_to_compare_is_answered_without(build, registry, a_museum_of_three, monkeypatch):
+    monkeypatch.setattr(look_module, "COMPARING_SECONDS", 0.0)
+    small = the_page_shows(registry, as_jpeg(a_painting()))
+
+    view = build(a_museum_of_three, small=small).look(TANTRA, hold=SETTLE)
+
+    assert [shows for _, shows in said_of(view)] == [None, None, None]
+
+
+def test_an_order_commons_could_not_help_with_is_kept_no_longer_than_an_outage(build, registry, a_museum_of_three, clock):
+    small = the_page_shows(registry, RegistryUnavailable("down"))
+    look = build(a_museum_of_three, small=small)
+    assert [shows for _, shows in said_of(look.look(TANTRA, hold=SETTLE))] == [None, None, None]
+    small.copies[registry.works[TANTRA].image] = as_jpeg(a_painting())
+
+    clock.advance(seconds=UNREACHABLE_KEPT_FOR.total_seconds() + 1)
+
+    assert said_of(look.look(TANTRA, hold=SETTLE)) == [("whole", True), ("detail", False), ("nothing", False)]
+
+
+def test_an_order_there_was_no_time_for_is_kept_no_longer_than_an_outage(build, registry, a_museum_of_three, clock, monkeypatch):
+    look = build(a_museum_of_three, small=the_page_shows(registry, as_jpeg(a_painting())))
+    with monkeypatch.context() as hurried:
+        hurried.setattr(look_module, "COMPARING_SECONDS", 0.0)
+        look.look(TANTRA, hold=SETTLE)
+
+    clock.advance(seconds=UNREACHABLE_KEPT_FOR.total_seconds() + 1)
+
+    assert said_of(look.look(TANTRA, hold=SETTLE))[0] == ("whole", True)
+
+
+@pytest.mark.parametrize(
+    "picture", [None, b"not a picture", as_jpeg(a_painting())], ids=["none named", "none that can be read", "one compared with"]
+)
+def test_an_order_that_asking_again_would_not_change_is_kept_as_any_answer_is(build, registry, a_museum_of_three, clock, picture):
+    small = the_page_shows(registry, picture)
+    if picture is None:
+        registry.works[TANTRA] = replace(registry.works[TANTRA], image=None)
+    look = build(a_museum_of_three, small=small)
+    look.look(TANTRA, hold=SETTLE)
+
+    clock.advance(seconds=ANSWER_KEPT_FOR.total_seconds() - 60)
+    look.look(TANTRA, hold=SETTLE)
+
+    assert len(a_museum_of_three.asked) == 1

@@ -9,6 +9,7 @@ point builds Wikidata's.
 """
 
 import json
+from itertools import pairwise
 
 import pytest
 
@@ -20,7 +21,10 @@ pytest.importorskip(
 from fakes import FakeRegistry
 from playwright.sync_api import expect
 
+from arrt.library.acquisition.palette import PALETTE_RULE
 from arrt.library.registry import RegistryCreator, RegistryPerson, RegistryWorkMatch
+from arrt.library.services.catalogue import FacetClaim
+from arrt.persistence.records import VocabularyKind
 
 DALI = "Q5577"
 PERSISTENCE = "Q25729"
@@ -111,13 +115,13 @@ def test_the_dropdowns_last_row_opens_it(ui, matched):
 
     ui.page.wait_for_selector("#view h1:text-is('Results for “dali”')")
     assert ui.page.evaluate("() => window.location.hash").startswith("#search?")
-    # Contextual: it returns to the page it was opened from, not to Artworks.
+    # Contextual: it returns to the page it was opened from, not to Works.
     assert "from=walls" in ui.page.evaluate("() => window.location.hash")
     expect(ui.page.locator("#view p a").first).to_have_text("← Walls", use_inner_text=True)
 
 
 def test_enter_in_the_search_box_opens_it_and_it_returns_where_it_was_opened(ui, matched):
-    """The owner's ruling of 2026-10-06: Enter opens the results page, not Artworks."""
+    """The owner's ruling of 2026-10-06: Enter opens the results page, not Works."""
     ui.open("#walls")
     ui.page.wait_for_selector("#view h1")
     ui.page.click("#search")
@@ -206,7 +210,7 @@ def test_held_is_said_once_by_its_group_and_a_held_row_says_whether_it_has_a_pic
 
 
 def test_nothing_held_is_one_line_and_wikidatas_works_are_under_not_held(ui, matched):
-    """The owner's case: a work not held, which Artworks could never show."""
+    """The owner's case: a work not held, which Works could never show."""
     _results(ui, "giraffe")
     _answered(ui)
 
@@ -247,8 +251,8 @@ def test_a_held_match_the_librarys_rows_do_not_show_is_under_held(ui, matched):
     """Wikidata can find a held work the library's own search did not: it is held, so it is not under Not held."""
     _dali, work = matched
     ui.page.route(
-        "**/api/works?q=*",
-        lambda route: route.fulfill(status=200, content_type="application/json", body='{"works": [], "total": 0}'),
+        "**/api/search?q=*",
+        lambda route: route.fulfill(status=200, content_type="application/json", body='{"works": [], "total": 0, "by_words": 0}'),
     )
     _results(ui, "dali")
     _answered(ui)
@@ -279,7 +283,7 @@ def test_words_naming_one_artist_put_them_first(ui, matched):
     _answered(ui)
 
     top = ui.page.locator("section[aria-labelledby='results-top']")
-    expect(top.locator("p")).to_have_text("Salvador Dalí 1904–1989 ● In your library", use_inner_text=True)
+    expect(top.locator("p")).to_have_text("Salvador Dalí 1904–1989 ● In your collection", use_inner_text=True)
     top.locator("a").click()
     ui.page.wait_for_function("(id) => window.location.hash.startsWith(`#artist/${id}`)", arg=dali.id)
 
@@ -299,7 +303,7 @@ def test_when_wikidata_has_nothing_it_says_so_and_offers_museums(ui, seeded_serv
     expect(_note(ui)).to_have_text("Wikidata has nothing for “vermeer”.", use_inner_text=True)
     expect(_group(ui, "held").locator(".results-none")).to_be_visible()
     ui.page.click("#view a:has-text('Ask about “vermeer”')")
-    ui.page.wait_for_function("() => window.location.hash.startsWith('#discover')")
+    ui.page.wait_for_function("() => window.location.hash.startsWith('#ask')")
 
 
 def test_an_outage_leaves_the_held_group_and_says_so(ui, matched, registry):
@@ -326,28 +330,86 @@ def test_registry_text_arrives_as_words_not_markup(ui, seeded_service):
 
 def test_the_librarys_matches_open_in_artworks(ui, matched):
     _results(ui, "dali")
-    ui.page.click("section[aria-labelledby='results-held-works'] a:has-text('Open in Artworks')")
+    ui.page.click("section[aria-labelledby='results-held-works'] a:has-text('Open in Collection')")
 
     ui.page.wait_for_function("() => window.location.hash === '#collection?q=dali'")
 
 
 def test_more_library_matches_than_listed_are_all_one_click_away_in_artworks(ui, matched):
-    """The page lists the first fifty; Artworks holds the rest and the tools to act on them."""
+    """The page lists the first fifty; Works holds the rest and the tools to act on them."""
 
+    def more_than_listed(route):
+        answer = route.fetch()
+        body = answer.json()
+        body["total"] = body["by_words"] = 120
+        route.fulfill(response=answer, body=json.dumps(body))
+
+    ui.page.route("**/api/search?q=*", more_than_listed)
+    _results(ui, "dali")
+
+    works = ui.page.locator("section[aria-labelledby='results-held-works']")
+    works.locator("a:text-is('All 120 in Collection')").wait_for()
+    expect(works).to_contain_text("Your collection has 120 matching works; the first 1 are here.", use_inner_text=True)
+    works.locator("a:text-is('All 120 in Collection')").click()
+    ui.page.wait_for_function("() => window.location.hash === '#collection?q=dali'")
+
+
+@pytest.fixture
+def remembered(services, seeded_service):
+    """A Japanese print, all orange, beside the seeded works, and a work called *Orange*."""
+    hokusai = services.catalogue.add_artist(name="Katsushika Hokusai", nationality="Japanese")
+    cranes = services.catalogue.add_artwork(title="Cranes", artist_id=hokusai.id, date_created="c. 1834")
+    services.catalogue.add_artwork(title="Orange")
+    services.catalogue.add_artwork(title="Told Of", description="An orange seller.")
+    services.catalogue.replace_inferred_facets(
+        cranes.id, source_note=PALETTE_RULE, claims=[FacetClaim(kind=VocabularyKind.PALETTE, value="Orange")]
+    )
+    return cranes
+
+
+def test_a_nationality_finds_the_work_and_says_what_matched(ui, remembered):
+    _results(ui, "japanese%201830s")
+    _answered(ui)
+
+    expect(_rows(ui, "held", "works")).to_have_text(
+        ["No picture Cranes — Katsushika Hokusai · Japanese, 1830s"], use_inner_text=True
+    )
+    expect(ui.page.locator("#view .page-facts")).to_have_text("1 held: 1 work", use_inner_text=True)
+    # Collection reads names and text alone, and would show nothing for these words.
+    expect(ui.page.locator("section[aria-labelledby='results-held-works'] a:has-text('Collection')")).to_have_count(0)
+
+
+def test_a_colour_comes_after_a_title_and_a_description_says_it_is_one(ui, remembered):
+    _results(ui, "orange")
+    _answered(ui)
+
+    expect(_rows(ui, "held", "works")).to_have_text(
+        [
+            "No picture Orange",
+            "No picture Cranes — Katsushika Hokusai · Orange",
+            "No picture Told Of — “orange” in its description",
+        ],
+        use_inner_text=True,
+    )
+    ui.page.click("section[aria-labelledby='results-held-works'] a:text-is('2 by their words in Collection')")
+    ui.page.wait_for_function("() => window.location.hash === '#collection?q=orange'")
+
+
+def test_more_of_a_colour_than_is_listed_is_one_click_away_by_the_colour(ui, remembered):
     def more_than_listed(route):
         answer = route.fetch()
         body = answer.json()
         body["total"] = 120
         route.fulfill(response=answer, body=json.dumps(body))
 
-    ui.page.route("**/api/works?q=*", more_than_listed)
-    _results(ui, "dali")
+    ui.page.route("**/api/search?q=*", more_than_listed)
+    _results(ui, "orange")
 
-    works = ui.page.locator("section[aria-labelledby='results-held-works']")
-    works.locator("a:text-is('All 120 in Artworks')").wait_for()
-    expect(works).to_contain_text("Your library has 120 matching works; the first 1 are here.", use_inner_text=True)
-    works.locator("a:text-is('All 120 in Artworks')").click()
-    ui.page.wait_for_function("() => window.location.hash === '#collection?q=dali'")
+    ui.page.click("section[aria-labelledby='results-held-works'] a:text-is('Orange in Collection')")
+    ui.page.wait_for_function("() => window.location.hash.startsWith('#collection?')")
+    ui.page.wait_for_selector("#view a:has-text('Cranes')")
+    # Anchored by the one orange work: a colour narrows to what is that colour, whatever is called it.
+    expect(ui.page.locator("#view a:has-text('Told Of')")).to_have_count(0)
 
 
 class TestWithNoRegistryConfigured:
@@ -359,13 +421,13 @@ class TestWithNoRegistryConfigured:
         _results(ui, "dali")
         _answered(ui)
 
-        expect(_note(ui)).to_contain_text("only your library is searched", use_inner_text=True)
+        expect(_note(ui)).to_contain_text("only your collection is searched", use_inner_text=True)
         expect(_rows(ui, "held", "artists")).to_have_text(["Salvador Dalí 1904–1989"], use_inner_text=True)
 
 
 def test_a_failed_library_search_is_an_error_not_an_empty_page(ui, seeded_service):
     ui.page.route(
-        "**/api/works?q=*", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error": "boom"}')
+        "**/api/search?q=*", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error": "boom"}')
     )
     ui.open("#search?q=dali")
 
@@ -413,3 +475,17 @@ def test_too_few_letters_says_why_wikidata_was_not_asked(ui, seeded_service, reg
 
     expect(_note(ui)).to_have_text("Wikidata is searched from three letters.", use_inner_text=True)
     assert registry.searched == []
+
+
+def test_every_result_s_name_is_a_finger_s_height_and_its_own_place(ui_in_a_hand, matched):
+    ui = ui_in_a_hand
+    ui.open("#search?q=dali")
+    ui.page.wait_for_selector("section[aria-labelledby=results-not-held-artists] a.row-title")
+
+    names = ui.page.locator("#view .results-list a.row-title:visible").evaluate_all("""(links) => links.map((link) => {
+          const { top, bottom, height } = link.getBoundingClientRect();
+          return { name: link.textContent, top, bottom, height };
+        })""")
+    assert len(names) > 2
+    assert [one for one in names if one["height"] < 43.5] == []
+    assert [(one["name"], after["name"]) for one, after in pairwise(names) if after["top"] < one["bottom"] - 1] == []

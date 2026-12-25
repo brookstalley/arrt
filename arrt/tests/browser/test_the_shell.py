@@ -21,9 +21,9 @@ from playwright.sync_api import expect
 
 
 def test_the_sidebar_edge_reaches_the_bottom_of_a_page_longer_than_the_window(ui):
-    # A short window makes the suite's small library a page several windows long.
+    # A short window makes Status a page several windows long.
     ui.page.set_viewport_size({"width": 1280, "height": 360})
-    ui.open("#collection")
+    ui.open("#health")
     ui.page.wait_for_selector("#view h1")
     ui.page.wait_for_load_state("networkidle")
     edge, border, height = ui.page.evaluate("""() => {

@@ -20,6 +20,7 @@ from arrt import observations
 from arrt.persistence.records import (
     Showing,
     Wall,
+    WallHangings,
 )
 from arrt.programming import adequacy, showings
 from arrt.programming.clients import PlacementSurvey, WallsReading
@@ -84,6 +85,18 @@ class ThemesSeen:
     survey: PlacementSurvey
     #: Each wall hanging a theme, by id, judged by the row `themes` holds.
     sizes: Mapping[str, SizeJudgement]
+
+
+@dataclass(frozen=True, slots=True)
+class WorkHangings:
+    """What the walls have shown of one work, as far back as anything was recorded."""
+
+    #: When the first showing of any work began: nothing earlier is known of any
+    #: wall. None while no Player has reported one.
+    began_at: datetime | None
+    walls: Sequence[WallHangings]
+    #: The walls there are now, by id. A wall removed since is in `walls` and not here.
+    names: Mapping[str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,6 +396,19 @@ class Reports:
         from the showings' last sight, so a work up now counts as shown now.
         """
         return self._store.last_shown_by_work()
+
+    def last_shown_before(self, moment: datetime) -> Mapping[str, datetime]:
+        """`last_shown_by_work` as it stood at `moment`, for a caller that must answer the same all day."""
+        return self._store.last_shown_before(moment)
+
+    def hangings_of(self, work_id: str) -> WorkHangings:
+        """What the walls have shown of one work, and when the record of what they show begins."""
+        with self._store.reading():
+            return WorkHangings(
+                began_at=self._store.first_showing_at(),
+                walls=self._store.hangings_of(work_id),
+                names={wall.id: wall.name for wall in self._store.list_walls()},
+            )
 
     # -- too small for this wall ----------------------------------------------
 

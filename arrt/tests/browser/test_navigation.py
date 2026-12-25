@@ -4,7 +4,7 @@ the place it left where Back returns, and a name for every page.
 `information-architecture.md` § Direction rules that navigation is a link and an
 act is a button. The rule's reason is three costs of the buttons it replaced, and each is
 pinned here at the screen where it showed: a work opened from low on
-Artworks opened part-way down its own page, Back to Artworks returned to the top
+Works opened part-way down its own page, Back to Works returned to the top
 of the grid rather than to the card, and every page in the browser's tabs and
 history read "Arrt".
 """
@@ -44,32 +44,38 @@ def a_long_artworks(service, seeded_service):
 
 
 def card_link(ui, number):
-    """The title link of the `number`th card, counting from one."""
-    return ui.page.locator("ul.grid li.card").nth(number - 1).locator(".card-title a")
+    """The link of the `number`th work, counting from one: its picture and its caption in one."""
+    return ui.page.locator(".hang li").nth(number - 1).locator("a.hang-link")
 
 
-def test_every_card_opens_its_work_through_a_link(ui, a_long_artworks):
-    """A card's title is an `<a href>` to the work's own address, and no card
-    opens its work by a button.
+def title_of(link):
+    """What the work is called, as its page's heading will say it."""
+    # `text_content`: one far down a long page is not drawn until it is reached, and has no inner text.
+    return link.locator(".hang-title").text_content()  # one-shot: read once the works are hung
+
+
+def test_every_work_opens_through_a_link(ui, a_long_artworks):
+    """A work's picture and its title are one `<a href>` to its own address, and no work
+    opens by a button.
 
     Not only clickable: an `href` is what opens in a new tab, copies as an
     address and is announced as a link, which is what the norm is for.
     """
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
-    first = ui.page.locator("ul.grid li.card").first
+    ui.page.wait_for_selector(".hang li")
+    first = ui.page.locator(".hang li").first
     work_id = first.get_attribute("data-artwork")  # one-shot: the id the link must carry, read once the grid painted
 
-    expect(first.locator(".card-title a")).to_have_attribute("href", f"#work/{work_id}")
-    expect(ui.page.locator("li.card .card-title button, li.card button.card-image")).to_have_count(0)
+    expect(first.locator("a:has(.hang-title)")).to_have_attribute("href", f"#work/{work_id}")
+    expect(ui.page.locator(".hang li button")).to_have_count(0)
 
 
-def test_a_cards_picture_opens_its_work_through_a_link(ui, work_with_an_image):
+def test_a_works_picture_opens_it_through_a_link(ui, work_with_an_image):
     """The picture as well as the title, for the curator who points at the art."""
     work = work_with_an_image()
     ui.open("#collection")
-    ui.page.wait_for_selector(f"li.card[data-artwork='{work.id}'] img")
-    expect(ui.page.locator(f"li.card[data-artwork='{work.id}'] a.card-image")).to_have_attribute("href", f"#work/{work.id}")
+    ui.page.wait_for_selector(f"li[data-artwork='{work.id}'] img")
+    expect(ui.page.locator(f"li[data-artwork='{work.id}'] a:has(img)")).to_have_attribute("href", f"#work/{work.id}")
 
 
 def test_a_work_opened_from_card_20_opens_at_its_title(ui, a_long_artworks):
@@ -79,9 +85,9 @@ def test_a_work_opened_from_card_20_opens_at_its_title(ui, a_long_artworks):
     opened from low on the list opened at its sources table.
     """
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     target = card_link(ui, CARD)
-    title = target.inner_text()  # one-shot: the heading the work page will carry, read once the grid painted
+    title = title_of(target)
     target.scroll_into_view_if_needed()
     assert ui.page.evaluate("() => window.scrollY") > 0, "card 20 was above the fold, so this test cannot see a scroll kept"
 
@@ -101,9 +107,9 @@ def test_back_returns_to_card_20_with_focus_on_it(ui, a_long_artworks):
     on the link that was followed — not at the top of a forty-card grid.
     """
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     target = card_link(ui, CARD)
-    title = target.inner_text()  # one-shot: the heading the work page will carry, read once the grid painted
+    title = title_of(target)
     target.scroll_into_view_if_needed()
     left_at = ui.page.evaluate("() => window.scrollY")
 
@@ -111,8 +117,8 @@ def test_back_returns_to_card_20_with_focus_on_it(ui, a_long_artworks):
     ui.page.wait_for_selector(f"#view h1:text-is('{title}')")
     ui.page.go_back()
     ui.page.wait_for_function(
-        "(title) => document.activeElement && document.activeElement.closest('.card-title')"
-        " && document.activeElement.textContent === title",
+        "(title) => document.activeElement && document.activeElement.matches('.hang-link')"
+        " && document.activeElement.querySelector('.hang-title').textContent === title",
         arg=title,
     )
 
@@ -122,7 +128,7 @@ def test_back_returns_to_card_20_with_focus_on_it(ui, a_long_artworks):
     assert 0 <= box["y"] < ui.page.viewport_size["height"], "card 20 has focus but is off screen"
 
 
-#: The card Back has to find well past the first page: Artworks pages as
+#: The card Back has to find well past the first page: Works pages as
 #: the curator scrolls, so card 900 exists only because 36 pages were loaded.
 FAR_CARD = 900
 
@@ -135,76 +141,84 @@ def test_back_returns_to_card_900_with_the_pages_it_was_on(ui, service, seed_the
     """
     seed_the_served_catalogue(size=2000)
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.tile")
+    ui.page.wait_for_selector(".hang li")
     ui.show_more(until=FAR_CARD)
-    # No page half-arrived while the card is read and opened.
-    ui.page.wait_for_function("() => !document.querySelector('#view .grid-skeleton')")
-    tile = ui.page.locator("ul.grid li.tile").nth(FAR_CARD - 1)
-    work_id = tile.get_attribute("data-artwork")  # one-shot: the card to come back to, read with no page arriving
-    title = tile.locator(".tile-title").inner_text()  # one-shot: the heading the work page will carry
-    target = tile.locator("a.card-image")
+    # No page half-arrived while the work is read and opened: with the end of the works
+    # out of the window's reach, none is asked for.
+    target = card_link(ui, 40)
     target.scroll_into_view_if_needed()
-    # Opened from the keyboard: a Posters tile's caption lies over its picture
-    # once pointed at, and the picture link is the tile's one Tab stop.
+    loaded = ui.page.locator(".hang li").count()  # one-shot: how many were loaded when it was left
+    assert loaded >= FAR_CARD
+    target = card_link(ui, FAR_CARD)
+    work_id = ui.page.locator(".hang li").nth(FAR_CARD - 1).get_attribute("data-artwork")  # one-shot: the work to come back to
+    title = title_of(target)
+    target.scroll_into_view_if_needed()
     target.focus()
-    left_at = ui.page.evaluate("() => window.scrollY")
-    loaded = ui.page.locator("ul.grid li.tile").count()  # one-shot: how many were loaded when it was left
+    # A page of hundreds is drawn as it is reached, so its height settles as it is: the
+    # claim is where the work is in the window, which is what a person sees, once it has stopped.
+    left_at = target.evaluate("""async (node) => {
+          let last = null;
+          for (let still = 0; still < 6; ) {
+            await new Promise((done) => requestAnimationFrame(done));
+            const { top } = node.getBoundingClientRect();
+            still = top === last ? still + 1 : 0;
+            last = top;
+          }
+          return last;
+        }""")
 
     ui.page.keyboard.press("Enter")
     ui.page.wait_for_selector(f"#view h1:text-is('{title}')")
     ui.page.go_back()
     ui.page.wait_for_function(
-        "(id) => document.activeElement && document.activeElement.closest('li.tile')"
-        " && document.activeElement.closest('li.tile').dataset.artwork === id",
+        "(id) => document.activeElement && document.activeElement.closest('.hang li')"
+        " && document.activeElement.closest('.hang li').dataset.artwork === id",
         arg=work_id,
         timeout=60_000,
     )
 
-    # The same card at the same place in the same grid.
-    expect(ui.page.locator("ul.grid li.tile").nth(FAR_CARD - 1)).to_have_attribute("data-artwork", work_id)
-    expect(ui.page.locator("ul.grid li.tile").nth(loaded - 1)).to_be_attached()
-    assert ui.page.evaluate("() => window.scrollY") == left_at
-    box = ui.page.locator("ul.grid li.tile").nth(FAR_CARD - 1).bounding_box()  # one-shot: geometry, read once focus is on it
-    assert box is not None
-    assert 0 <= box["y"] < ui.page.viewport_size["height"], "card 900 has focus but is off screen"
+    # The same work at the same place among the same works.
+    expect(ui.page.locator(".hang li").nth(FAR_CARD - 1)).to_have_attribute("data-artwork", work_id)
+    expect(ui.page.locator(".hang li").nth(loaded - 1)).to_be_attached()
+    ui.page.wait_for_function("(top) => Math.abs(document.activeElement.getBoundingClientRect().top - top) < 3", arg=left_at)
 
 
 def test_a_new_arrival_at_artworks_loads_one_page_not_the_last_visits(ui, seed_the_served_catalogue):
-    """The member that makes the restore wrong if it over-fires: Artworks reached
+    """The member that makes the restore wrong if it over-fires: Works reached
     afresh starts at one page, whatever the entry before it had loaded."""
     seed_the_served_catalogue(size=200)
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid > li")
-    first = ui.page.locator("ul.grid > li").count()  # one-shot: the size of one page, the comparison's other side
+    ui.page.wait_for_selector(".hang li")
+    first = ui.page.locator(".hang li").count()  # one-shot: the size of one page, the comparison's other side
     ui.show_more(until=first * 3)
 
-    ui.page.click("nav.sidebar a.section-link[data-view='walls']")
-    # Walls by its own heading: Artworks has an `h1` too, and a wait any heading
+    ui.page.click("#front a[data-view='walls']")
+    # Walls by its own heading: Works has an `h1` too, and a wait any heading
     # met would come back to the grid this test means to have left.
     ui.page.wait_for_selector("#view h1:text-is('Walls')")
-    ui.page.click("nav.sidebar a.section-link[data-view='collection']")
-    ui.page.wait_for_selector("ul.grid > li")
+    ui.page.click("#front a[data-view='collection']")
+    ui.page.wait_for_selector(".hang li")
     ui.page.wait_for_function("() => document.activeElement && document.activeElement.id === 'view'")
 
-    expect(ui.page.locator("ul.grid > li")).to_have_count(first)
+    expect(ui.page.locator(".hang li")).to_have_count(first)
 
 
 def test_the_way_back_link_returns_to_card_20_as_back_does(ui, a_long_artworks):
-    """*← Artworks* is Back when Artworks is the entry behind: the same sort, the
+    """*← Works* is Back when Works is the entry behind: the same sort, the
     same scroll, and the card that was opened in focus."""
     ui.open("#collection?sort=newest")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     target = card_link(ui, CARD)
-    title = target.inner_text()  # one-shot: the heading the work page will carry, read once the grid painted
+    title = title_of(target)
     target.scroll_into_view_if_needed()
     left_at = ui.page.evaluate("() => window.scrollY")
     target.click()
     ui.page.wait_for_selector(f"#view h1:text-is('{title}')")
 
-    ui.page.click("#view a:text-is('← Artworks')")
+    ui.page.click("#view a:text-is('← Works')")
     ui.page.wait_for_function(
-        "(title) => document.activeElement && document.activeElement.textContent === title"
-        " && document.activeElement.closest('.card-title')",
+        "(title) => document.activeElement && document.activeElement.matches('.hang-link')"
+        " && document.activeElement.querySelector('.hang-title').textContent === title",
         arg=title,
     )
 
@@ -213,12 +227,12 @@ def test_the_way_back_link_returns_to_card_20_as_back_does(ui, a_long_artworks):
 
 
 def test_the_way_back_link_from_a_bookmark_is_a_plain_link(ui, service, seeded_service):
-    """With no Artworks behind it, the link goes to Artworks rather than back out of the product."""
+    """With no Works behind it, the link goes to Works rather than back out of the product."""
     work = service.add_artwork(title="Bookmarked")
     ui.open(f"#work/{work.id}")
     ui.page.wait_for_selector("#view h1:text-is('Bookmarked')")
-    ui.page.click("#view a:text-is('← Artworks')")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.click("#view a:text-is('← Works')")
+    ui.page.wait_for_selector(".hang li")
     expect(ui.page).to_have_url(re.compile(r"#collection$"))
 
 
@@ -229,16 +243,16 @@ def test_a_new_arrival_starts_at_the_top_and_does_not_restore(ui, a_long_artwork
     reached by a link rather than by Back.
     """
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     target = card_link(ui, CARD)
-    title = target.inner_text()  # one-shot: the heading the work page will carry, read once the grid painted
+    title = title_of(target)
     target.scroll_into_view_if_needed()
     target.click()
     ui.page.wait_for_selector(f"#view h1:text-is('{title}')")
 
-    # Artworks again, by the sidebar's link: a new history entry.
-    ui.page.click("nav.sidebar a.section-link[data-view='collection']")
-    ui.page.wait_for_selector("ul.grid li.card")
+    # Works again, by the masthead's link: a new history entry.
+    ui.page.click("#front a[data-view='collection']")
+    ui.page.wait_for_selector(".hang li")
     ui.page.wait_for_function("() => document.activeElement && document.activeElement.id === 'view'")
 
     assert ui.page.evaluate("() => window.scrollY") == 0
@@ -281,13 +295,13 @@ def test_a_link_opened_with_a_modifier_is_left_to_the_browser(ui, a_long_artwork
     """
     ui.page.context.add_init_script(RECORD_STARTED)
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     # The work is read from the card the click is on, before the click: read
     # after it, from the grid's first card, it named whichever card was first
     # by then.
-    first = ui.page.locator("ul.grid li.card").first
+    first = ui.page.locator(".hang li").first
     work_id = first.get_attribute("data-artwork")  # one-shot: the card about to be opened, read once the grid painted
-    first.locator(".card-title a").click(modifiers=["ControlOrMeta"])
+    first.locator("a.hang-link").click(modifiers=["ControlOrMeta"])
     ui.page.wait_for_function(
         "([key, address]) => JSON.parse(localStorage.getItem(key) || '[]').some((href) => href.endsWith(address))",
         arg=[STARTED_KEY, f"#work/{work_id}"],
@@ -347,13 +361,13 @@ def test_each_page_heading_is_its_one_h1(ui, route):
     ui.open(address(route))
     ui.page.wait_for_selector("#view h1")
     expect(ui.page.locator("h1")).to_have_count(1)
-    assert ui.page.locator(".topbar .brand").evaluate("(node) => node.tagName") != "H1"
+    assert ui.page.locator(".masthead .brand").evaluate("(node) => node.tagName") != "H1"
 
 
 def test_a_work_page_is_titled_by_the_work(ui, a_long_artworks):
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
-    ui.page.click("li.card .card-title a:text-is('Nighthawks')")
+    ui.page.wait_for_selector(".hang li")
+    ui.page.click(".hang li a:has(.hang-title:text-is('Nighthawks'))")
     ui.page.wait_for_function("() => document.title === 'Nighthawks - Arrt'")
     expect(ui.page.locator("#view h1")).to_have_text("Nighthawks", use_inner_text=True)
 
@@ -377,7 +391,7 @@ def test_a_paint_that_lost_its_view_does_not_retitle_the_next(ui, service, seede
     ui.page.route(f"**/api/works/{work.id}", hold)
     ui.open(f"#work/{work.id}")
     ui.page.wait_for_function("() => document.title === 'Work - Arrt'")
-    ui.page.click("nav.sidebar a.section-link[data-view='walls']")
+    ui.page.click("#front a[data-view='walls']")
     ui.page.wait_for_function("() => document.title === 'Walls - Arrt'")
 
     with ui.page.expect_response(f"**/api/works/{work.id}"):
@@ -404,7 +418,9 @@ def test_the_view_takes_focus_without_drawing_a_ring_round_the_page(ui, seeded_s
     """
     ui.open("#collection")
     ui.page.wait_for_selector("#view h1")
-    ui.page.focus("nav.sidebar a[data-view='discover']")
+    ui.page.click("#front a[data-view='discover']")
+    ui.page.wait_for_selector("#view h1:text-is('Wander')")
+    ui.page.focus(".section-line a[data-view='ask']")
     ui.page.keyboard.press("Enter")
     ui.page.wait_for_selector("#view h1:text-is('Ask')")
     ui.page.wait_for_function("() => document.activeElement && document.activeElement.id === 'view'")

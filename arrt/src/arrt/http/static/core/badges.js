@@ -70,6 +70,20 @@ export function fitBadge(sized, absentWord = "no size known") {
   ]);
 }
 
+/* What is said of a scan that does not show the picture its work's page shows: a detail,
+ * a photograph of the room, a book's cover. Which of them it is nobody has looked. */
+export const ANOTHER_PICTURE = "Seems a detail, or another picture";
+
+/* That, for a scan the server says it of. Nothing for one that shows the picture, and
+ * nothing for one that was not compared, since nobody can say either of it. */
+export function anotherPictureBadge(scan) {
+  if (scan.shows_picture !== false) return null;
+  return el("span", { class: "badge badge-unknown" }, [
+    el("span", { class: "glyph", text: GLYPHS.unknown, "aria-hidden": true }),
+    el("span", { text: ANOTHER_PICTURE }),
+  ]);
+}
+
 /* Shown only when a work is out of circulation. An archived work is still
  * listed — the catalogue lists accepted and archived together, because that is
  * what "everything we hold" means — and with no badge it looks exactly like a
@@ -96,7 +110,7 @@ export function workName(work) {
 }
 
 /* A held work with no master image, the same on every screen that pictures one
- * (Artworks, Artists, a topic, the Work page): one sentence in the picture's
+ * (Works, Artists, a topic, the Work page): one sentence in the picture's
  * place. The server's note says why in its own words, an exception's as often
  * as not, and three wordings of it across four screens was the plumbing showing; the why is the Work page's *Picture*
  * panel's to say. With `?debug` the note is shown beneath, for whoever asked. */
@@ -172,7 +186,7 @@ function isNumberColumn(cells) {
 }
 
 /* Only ever shown when a list stopped short of its own total: the runaway guard
- * bit (`PAGE_CEILING`), or on Artworks, which pages as it scrolls, the server
+ * bit (`PAGE_CEILING`), or on Works, which pages as it scrolls, the server
  * stopped sending works before its total said it would. Named rather than
  * silent: a list that stops short without saying so is indistinguishable from a
  * catalogue that holds no more. */

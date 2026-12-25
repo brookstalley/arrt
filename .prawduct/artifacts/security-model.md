@@ -480,7 +480,11 @@ properties, and each is weaker than "the tool cannot do this":
    on the surface takes a URL as an argument; `retry_acquisition` re-fetches what a
    `Source` already holds, and a `Source` exists only because a verdict promoted a
    reviewed candidate. This is real but **not** a human URL audit — a curator
-   approves a picture, not a hostname.
+   approves a picture, not a hostname. *(Since 2026-12-23 the verdict may be given
+   before the scan is found: a Get with `keep` accepts the best confirmed scan at
+   the quality minimum. A person still chose the work, but nobody looked at the
+   scan, so what bounds its address is bound 2 and the source plugin, as for every
+   tiled fetch below.)*
 
    > **Narrowed 2026-08-04, and it no longer holds as first written.** A tiled
    > fetch is now made against a URL **no record holds**: the provider is asked
@@ -614,7 +618,7 @@ Arrt re-runs as an ordinary discovery run on a cadence, with nobody in the sessi
 trigger above, and it is re-derived here, not extended.
 
 **What the owner ruled, 2026-11-09, on the advisor's recommendation:**
-- **Review only.** Everything a Watch finds stops in To review. **Auto-accept is
+- **Review only.** Everything a Watch finds stops in New arrivals. **Auto-accept is
   not offered**, and nothing a Watch runs can write a verdict.
 - **Only verdicts shape taste.** Nothing a Watch finds reaches taste or any
   prompt until a curator gives it a verdict (`agents-and-memory.md` open
@@ -661,7 +665,7 @@ Watch's run:
 
 **The honest summary, re-stated without bound 6.** The realistic worst case is
 an attacker's page steering what an unattended run proposes, on a schedule,
-spending inside the unattended allowance, and leaving unwanted cards in To review
+spending inside the unattended allowance, and leaving unwanted cards in New arrivals
 until someone looks. **Annoying, bounded in cost, and visible. Not a breach, and
 nothing reaches a wall.**
 
@@ -726,8 +730,8 @@ Two things follow that must not be traded away later:
 Almost nothing to say, which is itself worth recording so a future reader does not
 assume it was overlooked.
 
-- **No PII.** No accounts, no user records, no analytics, no telemetry leaving the
-  device. One operator, no personal data about anyone.
+- **No accounts, user records, analytics or telemetry** leaving the device. The
+  one personal text held is the private note below.
 - **No third-party data sharing.** Data flows outward only to OpenRouter (prompts
   and, for mat colour, artwork thumbnails), to museum APIs (ordinary requests) and,
   once the owner turns sending on, to Heresay, the operator's own service (since
@@ -743,10 +747,20 @@ assume it was overlooked.
   teeth because the repo is public and log excerpts get pasted into issues. Owned
   by `observability-strategy.md`.
 
+### The private note
+
+The one free text the product stores about a person: their note on a work
+(`data-model.md` § Artwork, `note`). It goes to their own browser, and into
+backups with the rest of the catalogue. **It is never sent to a wall, a Player
+or its manifest, a label, a model (Ask, discovery, the mat, or an assistant over
+MCP, so MCP has no twin of it) or Heresay, and its words are never logged.** It
+is held apart from the `Artwork` record that all of those are built from, and
+`tests/integration/test_work_note.py` reads each payload for it.
+
 ### The curator's own words
 
-**Nothing the product stores is a free-text record of a person since
-2026-10-09.** From 2026-08-10 `ConversationTurn.text` was: Ask's threads were
+**Apart from that note, nothing the product stores is a free-text record of a
+person since 2026-10-09.** From 2026-08-10 `ConversationTurn.text` was: Ask's threads were
 kept so affinities could be re-derived from them, and deleting a conversation
 (ruled by the operator 2026-08-12, closing issue #118) removed one this way: the
 turns went, and the judgments and spend rows citing them kept their
@@ -1006,6 +1020,47 @@ that no model reads, so the prompt-injection bounds above do not cover it.
   supplied.
 - **The server asks one constant endpoint and follows no redirect**, so nothing
   the registry says can steer a request at the operator's network.
+
+**Wikipedia, since 2026-12-23** (`library/registry/wikipedia.py`). The server asks
+the English Wikipedia for the opening paragraph of a work's article, when no museum
+describes the work. The article's title is Wikidata's, so anyone can choose it:
+
+- **One host, a constant, and no redirect followed**, HTTP or wiki. The title is a
+  query parameter and nothing else; one holding a character no title can hold is not
+  sent.
+- **The answer must name the work's own item**, or it is not used, so a title moved
+  onto another article describes nothing.
+- **At most 256 KB read, in at most ten seconds over the whole answer**, not per
+  read, so a server that trickles is given up on.
+- **The paragraph is text.** It is escaped before `description_markup`, which every
+  description passes through, so it reaches the page as the characters it is.
+- **The link shown beside it is built here from the title**, on that host. A
+  museum's credit links to that museum's own host: each built-in plugin builds the
+  address from the object's id, or checks the one it was given as it checks a page it
+  claims (`_facts` in `artic.py`, `cleveland.py`, `getty.py`, `rijksmuseum.py`).
+  Arrt then keeps only an `https` address with nothing a link cannot carry
+  (`sources/loading.py`), which is all it can say of a plugin from elsewhere.
+- **A request says one title** and the deployment's `WIKIDATA_USER_AGENT`: nothing
+  about the household or the library.
+
+A stranger who edits an article can still put words on the operator's own screen,
+under Wikipedia's name. That is accepted: they are credited, they are not markup,
+and no model is given them as instructions.
+
+**A picture off Commons, since 2026-12-24** (`library/registry/pictures.py`). The
+server reads one small copy of the picture Wikidata names for a work the library does
+not hold, for the colour its page stands it in. Which file it is, anyone can choose:
+
+- **The first address is a Commons file path, and Commons answers it with a redirect**,
+  so this one client follows them: at most three, each checked before it is asked, and
+  only `https` on Commons' own three hosts.
+- **Only what is served as a picture is read**, at most 1 MB of it, in at most ten
+  seconds for the whole of it. An SVG is not a picture here.
+- **It is kept** in the picture store, re-encoded, as every picture fetched from outside
+  is (`data-model.md` § Direction), and read from there by the page's colour and by the
+  comparing of a scan (`library/services/small_copies.py`, the one way to a copy). A file
+  that would open to more than sixteen million pixels is not opened, and so not kept.
+- **A request says one file name** and the deployment's `WIKIDATA_USER_AGENT`.
 
 **Now a norm.** These were properties of one page, enforced by its tests. Since
 2026-10-01 they are § Direction, which binds every page that shows outside text,

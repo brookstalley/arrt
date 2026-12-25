@@ -99,6 +99,25 @@ def test_every_screen_module_is_reachable_from_the_route_table():
     assert on_disk - imported == set(), f"{sorted(on_disk - imported)} are in screens/ and reachable from nowhere"
 
 
+def test_one_module_turns_hands_into_a_zoom():
+    """Both viewers go into a picture by `core/zooming.js`: a pinch mended in one and not the other is two viewers again.
+
+    A pointer kept for a drag inside a stage, and a wheel taken from the page, are what that takes and nothing else here does.
+    """
+    signs = ("setPointerCapture", '"wheel",\n')
+    makers = {module.name: [sign for sign in signs if sign in _read(module)] for module in sorted(CORE.glob("*.js"))}
+    assert {name: found for name, found in makers.items() if found} == {"zooming.js": list(signs)}
+    for viewer in ("looking.js", "comparing.js"):
+        assert "./zooming.js" in _imports(_read(CORE / viewer)), f"core/{viewer} goes into its picture some other way"
+
+
+def test_an_ordinary_click_is_told_from_the_browser_s_own_in_one_place():
+    """`plainPress` (`core/pressing.js`), or the one key somebody forgets takes a click that asked for a new tab."""
+    written = re.compile(r"^(?=.*\.button [!=]== 0)(?=.*\.metaKey).*$", re.MULTILINE)
+    by_hand = [path for path in sorted(STATIC_DIR.rglob("*.js")) if written.search(_read(path))]
+    assert [path.relative_to(STATIC_DIR).as_posix() for path in by_hand] == ["core/pressing.js"]
+
+
 class TestTheGuardItselfFires:
     """Planted violations, because nothing in the tree violates the rule today.
 

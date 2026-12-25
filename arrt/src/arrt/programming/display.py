@@ -70,6 +70,7 @@ from arrt.programming.reports import (
     ThemesSeen,
     Unjudged,
     WallHeartbeat,
+    WorkHangings,
     describe_wall_status,
     wall_statuses,
 )
@@ -123,6 +124,7 @@ __all__ = [
     "WallHeartbeat",
     "WallView",
     "WallsSeen",
+    "WorkHangings",
     "WorkPlacements",
     "describe_wall_status",
     "feed_notice",
@@ -354,9 +356,10 @@ class DisplayService:
         *,
         name: str | None = None,
         description: str | Unset | None = UNSET,
+        cover_work_id: str | Unset | None = UNSET,
     ) -> Theme:
-        """Change a theme's name or description."""
-        return self._themes.update_theme(theme_id, name=name, description=description)
+        """Change a theme's name, description or cover."""
+        return self._themes.update_theme(theme_id, name=name, description=description, cover_work_id=cover_work_id)
 
     def delete_theme(self, theme_id: str) -> None:
         """Remove a theme and its membership rows. The works themselves are untouched."""
@@ -454,6 +457,14 @@ class DisplayService:
         """Each work any wall has shown, with the latest report naming it; walls since removed count."""
         return self._reports.last_shown_by_work()
 
+    def last_shown_before(self, moment: datetime) -> Mapping[str, datetime]:
+        """`last_shown_by_work` as it stood at `moment`."""
+        return self._reports.last_shown_before(moment)
+
+    def hangings_of(self, work_id: str) -> WorkHangings:
+        """What the walls have shown of one work, and when the record of what they show begins."""
+        return self._reports.hangings_of(work_id)
+
     # -- too small for this wall ----------------------------------------------
 
     def largest_screen(self, wall_id: str) -> tuple[int, int] | None:
@@ -502,6 +513,7 @@ class DisplayService:
         offer is made once per work, so an acceptance announced for a restore
         offers nothing (`offer_destinations`).
         """
+        self.drop_archived_covers(event.work_ids)
         self.reconcile(event.work_ids, cause=event.change.value)
         if event.change is WorkChange.ACCEPTED:
             self.offer_destinations(event.work_ids)
@@ -509,6 +521,10 @@ class DisplayService:
     def reconcile(self, work_ids: Iterable[str] | None = None, *, cause: str = "startup") -> Reconciliation:
         """Make every published feed agree with what the Library will show (`FeedPublisher.reconcile`)."""
         return self._feeds.reconcile(work_ids, cause=cause)
+
+    def drop_archived_covers(self, work_ids: Iterable[str] | None = None) -> None:
+        """Clear every theme cover naming an archived work, among `work_ids` or all (`Themes.drop_archived_covers`)."""
+        self._themes.drop_archived_covers(work_ids)
 
     def follow_time_zone(self) -> None:
         """Move each wall's published nights to the household's time zone now (`FeedPublisher.follow_time_zone`)."""

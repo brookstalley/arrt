@@ -51,7 +51,8 @@ from arrt.library.sources.plugin import (
 )
 from arrt.library.sources.previews import IMAGE_HEAD_BYTES, ImageGone, jpeg_size, read_image_size, read_preview
 from arrt.library.sources.reading import FetchLocator, JpegTiles, LocatorKind, Reader
-from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass
+from arrt.library.sources.record_text import MakerLife, height_by_width, maker_life, one_line, own_size
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus, SourceClass, TextCredit
 
 __all__ = [
     "API_VERSION",
@@ -77,9 +78,11 @@ __all__ = [
     "JpegTiles",
     "LinkGone",
     "LocatorKind",
+    "MakerLife",
     "OfferedGroup",
     "OutgoingRequest",
     "Reader",
+    "RecordFacts",
     "Registry",
     "RegistryUnavailable",
     "RightsStatus",
@@ -91,12 +94,17 @@ __all__ = [
     "SourcePlugin",
     "TellFetch",
     "TellSearch",
+    "TextCredit",
     "UrlRefused",
     "check_fetchable",
+    "height_by_width",
     "jpeg_size",
     "jpeg_tiles",
+    "maker_life",
     "manifest_images",
     "manifest_metadata",
+    "one_line",
+    "own_size",
     "read_image_size",
     "read_preview",
 ]

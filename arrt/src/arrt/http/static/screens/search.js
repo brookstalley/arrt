@@ -5,7 +5,10 @@
  * artists, works and topics (the owner, 2026-10-06, after a search found
  * nothing held and the page, then narrowed to the library, offered no way on).
  * Held is the library's matches, and any of Wikidata's the library holds but
- * its own rows do not show; Not held is the rest of Wikidata's. A group with
+ * its own rows do not show; Not held is the rest of Wikidata's. The library is
+ * searched by what a work *is* as well as by name (`/api/search`): "Japanese",
+ * "orange", "1950s". A work found that way comes after every one found by name,
+ * and says what matched, since its title does not. A group with
  * nothing in it is one line, never a "No artists." for each kind. If the words
  * name exactly one artist, that artist leads the page, one step from their hub.
  *
@@ -23,8 +26,9 @@
 
 import { api } from "../core/api.js";
 import { offeredThemes } from "../core/membership.js";
+import { asShown } from "../core/met.js";
 import { selectionMode } from "../core/selecting.js";
-import { gettable, heldPicture, lifeDates, named, reviewMark, stateMark, statePicture, topicKinds, topicName, workState } from "../core/registry.js";
+import { gettable, heldPicture, lifeDates, named, namedOne, reviewMark, stateMark, statePicture, topicKinds, topicName, workState } from "../core/registry.js";
 import { el, fill, render } from "../core/render.js";
 import { backRow, link, setTitle } from "../core/router.js";
 import { asksWikidata, fold } from "../core/search.js";
@@ -33,7 +37,7 @@ import { toolbar } from "../core/toolbar.js";
 import { noPicture } from "../core/badges.js";
 import { counted, number } from "../core/counting.js";
 
-/* How many of the library's works the page lists. Artworks, one click away,
+/* How many of the library's works the page lists. Works, one click away,
  * holds the rest and the tools to act on them. */
 const WORKS_SHOWN = 50;
 
@@ -72,7 +76,7 @@ export async function viewSearch(generation) {
       }))
     : Promise.resolve({ state: "known", note: null, topics: [] });
   const [page, people, ours, themes] = await Promise.all([
-    api(`/api/works?q=${encodeURIComponent(query)}&limit=${WORKS_SHOWN}`),
+    api(`/api/search?q=${encodeURIComponent(query)}&limit=${WORKS_SHOWN}`),
     api(`/api/artists?q=${encodeURIComponent(query)}`),
     // The library's topics fail on their own: the artists and works above them
     // still stand, and the Held group says the topics could not be listed.
@@ -87,8 +91,10 @@ export async function viewSearch(generation) {
   const wanted = fold(query);
   const library = {
     artists: people.artists.map((entry) => entry.artist),
-    works: page.works,
+    works: page.works.map((found) => ({ ...found.work, matched: found.matched })),
     total: page.total,
+    // What the same words find in Collection, which reads names and text alone.
+    byWords: page.by_words,
     topics: everyTopic.filter((topic) => fold(topic.label).includes(wanted)),
     // Every topic the library's works are in, matched by name or not: one of
     // Wikidata's that is among them is held, not *Not held*.
@@ -106,20 +112,20 @@ export async function viewSearch(generation) {
     "not-held": Object.fromEntries(KINDS.map(([kind]) => [kind, section("not-held", kind)])),
   };
   const nothingHeld = el("p", { class: "muted results-none", text: "Nothing you hold matches." });
-  // The page's count, where every list page says it: the line of facts under
+  // The page's count, where every list page says it: the line of facts beside
   // its name, before the toolbar. Kept as rows arrive (`settle`).
-  const facts = el("p", { class: "muted page-facts" });
+  const facts = el("p", { class: "page-facts" });
   // The Not held group's one line, whatever Wikidata did: asking, found,
   // nothing more, or why it could not be asked.
   const registryNote = el("p", { class: "muted", "aria-live": "polite", text: "Asking Wikidata…" });
-  // One selection for the page (`core/selecting.js`), as on Artworks and an
+  // One selection for the page (`core/selecting.js`), as on Works and an
   // artist's page: held works to add to a theme or archive, and works the
   // library does not hold, to get. Painted once: the works are drawn when the
   // artist and work search answers, and the topic search arriving later does
   // not redraw them, so a box already ticked stays ticked.
   //
   // **No filter**, so *Select all* ticks the held works listed and no more: the
-  // page lists the first of the library's matches and links Artworks for the
+  // page lists the first of the library's matches and links Works for the
   // rest, and the held rows Wikidata adds are matched by its search, not ours.
   const selection = selectionMode({
     held: themes
@@ -143,8 +149,7 @@ export async function viewSearch(generation) {
   render(
     generation,
     backRow(),
-    el("h1", { text: `Results for “${query}”` }),
-    facts,
+    el("header", { class: "page-head" }, [el("h1", { text: `Results for “${query}”` }), facts]),
     toolbar({ selection }),
     top,
     el("section", { class: "panel", "aria-labelledby": "results-held" }, [
@@ -242,7 +247,7 @@ function sayWhatWikidataDid(note, query, { found, named }, notHeld) {
   note.textContent = `Wikidata has nothing for “${query}”.`;
   note.after(
     el("div", { class: "row" }, [
-      link({ view: "discover", params: { term: query } }, { class: "action", text: `Ask about “${query}”` }),
+      link({ view: "ask", params: { term: query } }, { class: "action", text: `Ask about “${query}”` }),
     ]),
   );
 }
@@ -280,10 +285,10 @@ function artistRows(library, found) {
     for (const person of found.artists) {
       if (person.artist_id && shown.has(person.artist_id)) continue;
       const row = {
-        name: named(person.name, person.qid),
+        name: namedOne(person.name, person.qid),
         life: lifeDates(person),
         held: Boolean(person.artist_id),
-        open: { view: "artist", id: person.artist_id || person.qid },
+        open: { view: "artist", id: person.artist_id || person.qid, known: () => ({ name: namedOne(person.name, person.qid), life: lifeDates(person) }) },
         inReview: person.artist_id ? null : person.in_review || null,
       };
       (row.held ? held : notHeld).push(row);
@@ -322,6 +327,7 @@ function workRows(library, found, selection) {
   const held = library.works.map((work) => ({
     title: work.title,
     by: work.artist ? work.artist.name : null,
+    why: work.matched.map(matchWords).join(", "),
     picture: heldPicture(work) || absentPicture(),
     mark: null,
     open: { view: "work", id: work.artwork_id },
@@ -335,13 +341,17 @@ function workRows(library, found, selection) {
       if (isHeld && work.held_artwork_ids.some((id) => shown.has(id))) continue;
       const row = {
         title: named(work.title, work.qid),
-        by: work.creator ? named(work.creator.name, work.creator.qid) : null,
+        by: work.creator ? namedOne(work.creator.name, work.creator.qid) : null,
         // A held row with no master says so, as the library's own rows do.
         picture: statePicture(work) || (isHeld ? absentPicture() : null),
         // Under Held, the group says it; a row says only what the group does
         // not, which is two held works naming one item (*Held ×2*).
         mark: isHeld && work.held_artwork_ids.length === 1 ? null : workState(work, { opens: false, grouped: true, picture: false }),
-        open: { view: "work", id: isHeld ? work.held_artwork_ids[0] : work.qid },
+        open: {
+          view: "work",
+          id: isHeld ? work.held_artwork_ids[0] : work.qid,
+          known: isHeld ? null : () => asShown({ ...work, creators: work.creator ? [work.creator] : [] }),
+        },
         artworkId: isHeld ? work.held_artwork_ids[0] : null,
         box: isHeld
           ? selection.heldBox({
@@ -373,20 +383,42 @@ function workRow(row) {
     row.box || null,
     row.picture,
     link(row.open, { class: "row-title", text: row.title }),
-    row.by ? el("span", { class: "muted", text: ` — ${row.by}` }) : null,
+    row.by || row.why ? el("span", { class: "muted", text: ` — ${[row.by, row.why].filter(Boolean).join(" · ")}` }) : null,
     row.mark,
   ]);
 }
 
-/* The way to the library's matches in Artworks, whose grid has the tools to act
- * on them. Offered whenever the library has a match: Artworks has no words
- * filter of its own to reach them by. */
+/* What of a held work the words found, where it was not its name: the thing
+ * itself, as its record says it, and where the words were only written about it,
+ * that they were. */
+function matchWords({ kind, value }) {
+  return kind === "description" ? `“${value}” in its description` : value;
+}
+
+/* The way to the library's matches in Collection, whose grid has the tools to act
+ * on them. It finds by name and text alone, so the link says how many it will
+ * show; and where more were found than are listed, each thing they were found by
+ * that Collection can be narrowed to is a way to the rest. */
+const NARROWS = ["movement", "subject", "palette"];
+
 function artworksLink(query, library) {
   if (!library.works.length) return null;
   const more = library.total > library.works.length;
+  const ways = [];
+  if (library.byWords) {
+    const all = library.byWords === library.total;
+    const text = !all ? `${number(library.byWords)} by their words in Collection` : library.total > 1 ? `All ${number(library.total)} in Collection` : "Open in Collection";
+    ways.push(link({ view: "collection", params: { q: query } }, { class: "link", text }));
+  }
+  if (more) {
+    const by = new Map(library.works.flatMap((work) => work.matched).filter((match) => NARROWS.includes(match.kind)).map((match) => [`${match.kind} ${match.value}`, match]));
+    // Escaped once here and once by the link, as `core/narrowing.js` keeps a value in the address.
+    for (const { kind, value } of by.values()) ways.push(link({ view: "collection", params: { [kind]: encodeURIComponent(value) } }, { class: "link", text: `${value} in Collection` }));
+  }
+  if (!more && !ways.length) return null;
   return el("p", { class: "muted" }, [
-    more ? `Your library has ${number(library.total)} matching works; the first ${number(library.works.length)} are here. ` : "",
-    link({ view: "collection", params: { q: query } }, { class: "link", text: library.total > 1 ? `All ${number(library.total)} in Artworks` : "Open in Artworks" }),
+    more ? `Your collection has ${number(library.total)} matching works; the first ${number(library.works.length)} are here. ` : "",
+    ...ways.flatMap((way, index) => (index ? [" · ", way] : [way])),
   ]);
 }
 

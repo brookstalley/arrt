@@ -49,6 +49,7 @@ from arrt.library.sources import (
     ImageSearchFailure,
     ItemId,
     OutgoingRequest,
+    RecordFacts,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -57,6 +58,8 @@ from arrt.library.sources import (
     SourceParts,
     SourcePlugin,
     TellFetch,
+    height_by_width,
+    one_line,
     read_preview,
 )
 
@@ -427,6 +430,27 @@ def _pages(registry: Registry, qid: ItemId) -> list[tuple[Artwork, str]]:
     return list(named.items())
 
 
+#: A year as navigart writes one: "1892", "vers 1892", "1954 - 1955".
+_DATE: Final[re.Pattern[str]] = re.compile(r"(?P<about>vers )?(?P<from>\d{4})(?: ?- ?(?P<to>\d{4}))?", re.IGNORECASE)
+
+#: A size as navigart writes one: "65 x 50,8 cm".
+_SIZE: Final[re.Pattern[str]] = re.compile(r"(\d+(?:,\d+)?) x (\d+(?:,\d+)?) cm")
+
+
+def _facts(artwork_record: Mapping[str, Any]) -> RecordFacts:
+    """The date and the size, which are figures. The medium and the texts are French, and Arrt's labels are not."""
+    date = _DATE.fullmatch(one_line(artwork_record.get("date_creation")) or "")
+    size = _SIZE.fullmatch(one_line(artwork_record.get("dimensions")) or "")
+    years = None
+    if date is not None:
+        years = "–".join(year for year in (date.group("from"), date.group("to")) if year)
+        years = f"c. {years}" if date.group("about") else years
+    return RecordFacts(
+        date=years,
+        dimensions=None if size is None else height_by_width(*([side.replace(",", ".")] for side in size.groups())),
+    )
+
+
 class NavigartFinder:
     """navigart's largest image of a work, found from the navigart pages the work's Wikidata item records."""
 
@@ -512,6 +536,7 @@ class NavigartFinder:
             estimated_width=image.width,
             estimated_height=image.height,
             rights_status=_rights(record),
+            facts=_facts(record),
         )
 
 

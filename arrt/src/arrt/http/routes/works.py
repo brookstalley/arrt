@@ -4,38 +4,49 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from arrt.http.models import (
     ArchivedWorksOut,
+    BeyondOut,
     FacetGroupOut,
     FacetOptionOut,
+    FoundWorkOut,
+    HeldSearchOut,
     MatCandidateOut,
     MatCandidatesEstimateOut,
     MatCandidatesOut,
+    MatchOut,
     MatColorOut,
     MatPresetOut,
+    NoteChangedOut,
     OriginalOut,
+    RelatedOut,
+    RelatedWorkOut,
     RenditionOut,
     SetCommentary,
     SetIdentity,
+    SetNote,
     SetWorkMat,
     SourceOut,
+    TextCreditOut,
     ThemeOptionOut,
+    WallTimesOut,
     WorkDetailOut,
     WorkFacetOut,
     WorkGetOut,
+    WorkLifeOut,
     WorkMatOut,
     WorkPageOut,
     WorkPlacementsOut,
     WorkSelection,
 )
 from arrt.http.routes.common import API_PREFIX, THUMBNAIL_CACHE_CONTROL, selected_ids, services_of
-from arrt.http.routes.shapes import acquisition_out, placement_out, work_out
+from arrt.http.routes.shapes import acquisition_out, beyond_out, instant_out, placement_out, reason_out, work_out
 from arrt.library.acquisition.preparation import MatCandidatesEstimate, MatRequest, OfferedMats
-from arrt.library.services.catalogue import FacetGroup, RenditionView
+from arrt.library.services.catalogue import FacetGroup, NoteAsRead, NoteChanged, RenditionView
 from arrt.library.services.survey import WorkDossier
-from arrt.persistence.records import HistoryEvent, MatColor, Original, Source, WorkFacet
+from arrt.persistence.records import HistoryEvent, MatColor, Original, Source, TextCredit, WorkFacet
 from arrt.programming.display import ThemeCount
 from arrt.services import works_filter
 from arrt.services.container import Services
@@ -115,6 +126,7 @@ def list_works(
         sort=sort,
         artist_id=artist_id,
         within=narrowing.within(),
+        last_shown=narrowing.last_shown,
     )
     # The theme options, counted as the facets are, with the theme's own
     # selection ignored: the Library names what the other filters select, and
@@ -130,6 +142,27 @@ def list_works(
         fits=[_option(option) for option in narrowing.fit_options()],
         not_on_wall=_option(narrowing.off_wall_option()),
         shown=[_option(option) for option in narrowing.shown_options()],
+    )
+
+
+@router.get("/search")
+def search_held(request: Request, q: Annotated[str, Query()], limit: Annotated[int | None, Query()] = None) -> HeldSearchOut:
+    """What is held that a few half-remembered words fit, each work with what answered.
+
+    `q` here is wider than the listing's: a work also answers by where its artist
+    is from, its movements, subjects and colours, and the decade or century it was
+    made in. The catalogue alone answers it: no network, and no model.
+    """
+    services = services_of(request)
+    found = services.held_search.find(q, limit=limit)
+    cards = services.survey.survey_works([work.work_id for work in found.works])
+    return HeldSearchOut(
+        works=[
+            FoundWorkOut(work=work_out(card), matched=[MatchOut(kind=str(each.kind), value=each.value) for each in work.matched])
+            for card, work in zip(cards, found.works, strict=True)
+        ],
+        total=found.total,
+        by_words=found.by_words,
     )
 
 
@@ -392,7 +425,12 @@ def _theme_option(option: ThemeCount) -> ThemeOptionOut:
 
 def _work_detail(services: Services, artwork_id: str) -> WorkDetailOut:
     """The work in full, as every route answering with one answers: its dossier and the Get it came from."""
-    return _dossier(services.survey.get_work(artwork_id), services.catalogue.get_that_brought(artwork_id))
+    dossier = services.survey.get_work(artwork_id)
+    answer = _dossier(dossier, services.catalogue.get_that_brought(artwork_id))
+    note = services.catalogue.work_note(artwork_id)
+    if note is None:
+        return answer
+    return answer.model_copy(update={"note": note.text, "note_updated_at": note.updated_at.isoformat()})
 
 
 def _dossier(dossier: WorkDossier, brought: HistoryEvent | None) -> WorkDetailOut:
@@ -409,7 +447,12 @@ def _dossier(dossier: WorkDossier, brought: HistoryEvent | None) -> WorkDetailOu
             if brought is None or brought.run_id is None
             else WorkGetOut(run_id=brought.run_id, accepted_at=brought.occurred_at.isoformat())
         ),
+        description_credit=_credit(dossier.survey.detail.artwork.description_credit),
     )
+
+
+def _credit(credit: TextCredit | None) -> TextCreditOut | None:
+    return None if credit is None else TextCreditOut(source=credit.source, url=credit.url, licence=credit.licence)
 
 
 def _facet(facet: WorkFacet) -> WorkFacetOut:
@@ -483,3 +526,67 @@ def _mat_color(mat: MatColor) -> MatColorOut:
         reason=mat.reason,
         chosen_at=mat.chosen_at.isoformat(),
     )
+
+
+@router.put("/works/{artwork_id}/note", response_model=WorkDetailOut, responses={409: {"model": NoteChangedOut}})
+def set_work_note(request: Request, artwork_id: str, body: SetNote) -> WorkDetailOut | JSONResponse:
+    """Write or clear the person's private note on a work; a 409 with the note there now, where it is not the one replaced."""
+    services = services_of(request)
+    replacing = NoteAsRead(updated_at=body.replaces) if "replaces" in body.model_fields_set else None
+    try:
+        services.catalogue.set_note(artwork_id, body.note, replacing=replacing)
+    except NoteChanged as changed:
+        now = changed.current
+        return JSONResponse(
+            status_code=409,
+            content=NoteChangedOut(
+                error=str(changed),
+                note=None if now is None else now.text,
+                note_updated_at=None if now is None else now.updated_at.isoformat(),
+            ).model_dump(),
+        )
+    return _work_detail(services, artwork_id)
+
+
+@router.get("/works/{artwork_id}/picture", response_class=FileResponse)
+def get_picture(request: Request, artwork_id: str) -> Response:
+    """The largest copy the walls are given, the presentation master, streamed from disk."""
+    return _revalidated_file(request, services_of(request).thumbnails.picture(artwork_id))
+
+
+@router.get("/works/{artwork_id}/related")
+def get_related_works(request: Request, artwork_id: str) -> RelatedOut:
+    """The held works to go to from this one, each with what they share. The catalogue alone answers it."""
+    services = services_of(request)
+    related = services.related.related(artwork_id)
+    cards = services.survey.survey_works([found.work_id for found in related])
+    return RelatedOut(
+        related=[
+            RelatedWorkOut(work=work_out(card), reasons=[reason_out(reason) for reason in found.reasons])
+            for card, found in zip(cards, related, strict=True)
+        ]
+    )
+
+
+@router.get("/works/{artwork_id}/life")
+def get_work_life(request: Request, artwork_id: str) -> WorkLifeOut:
+    """When the work came, and when and where it has hung."""
+    life = services_of(request).life.life_of(artwork_id)
+    return WorkLifeOut(
+        added_at=life.added_at.isoformat(),
+        first_hung_at=instant_out(life.first_hung_at),
+        last_hung_at=instant_out(life.last_hung_at),
+        times_hung=life.times_hung,
+        walls=[WallTimesOut(wall_id=wall.wall_id, name=wall.name, times=wall.times) for wall in life.walls],
+        counted_since=instant_out(life.counted_since),
+    )
+
+
+@router.get("/works/{artwork_id}/beyond")
+def get_beyond_work(request: Request, artwork_id: str) -> BeyondOut:
+    """The works not held that this one leads to: by its artist, in its movement and of its subjects.
+
+    Asks the registry, so it is asked after the page is drawn; it answers within
+    `beyond.ANSWER_WITHIN_SECONDS` with what came back.
+    """
+    return beyond_out(services_of(request).beyond.from_held(artwork_id))

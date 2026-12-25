@@ -1,9 +1,10 @@
-/* Navigation: which screen is showing, which sidebar page is lit, and where back goes.
+/* Navigation: which screen is showing, which frame and page are lit, and where back goes.
  *
- * **Pages in the *arr sidebar, and everything else contextual.**
+ * **Pages in sections, and everything else contextual.**
  * `information-architecture.md` § Direction is the norm this implements: the
- * surface is laid out like the *arr apps, and `core/sidebar.js` draws the
- * sections this module lights.
+ * rooms for looking at art are the masthead's (`core/masthead.js`), and the
+ * machinery is laid out like the *arr apps behind Manage (`core/sidebar.js`).
+ * This module says which a screen is in and lights both.
  *
  * The route table itself lives in `app.js`, which is the only module that knows
  * every screen. This file holds the mechanism and no policy: it is handed the
@@ -13,7 +14,7 @@
  *
  * A table entry is one of two shapes:
  *
- *   { render, section: "<key>", page: "<label>", detail? }  a sidebar page in that section
+ *   { render, section: "<key>", page: "<label>", detail? }  a listed page in that section
  *   { render, opensFrom: "<view>", detail? }                contextual; that is where it returns by default
  *
  * `detail` means the screen addresses one thing and carries its id in the
@@ -32,23 +33,37 @@
  * `detail: true` gets its index address falling through to the product's home,
  * three files from the entry that caused it. `core/route.js` holds the grammar
  * and the reasoning.
+ *
+ * **`steps: "<param>"` is a listed page that goes from one thing to another**, and
+ * names the parameter saying which. Going to another is an arrival, as opening
+ * another work is: it starts at its top, and Back returns to the place and the link
+ * it was left by. Any other change of parameters repaints the page a person is on.
+ * It is not a `detail`, whose id would make the page contextual and take away its
+ * section's line of pages.
  */
 
+import { letGoOfGone } from "./following.js";
 import { state } from "./state.js";
-import { el, guard, render } from "./render.js";
+import { lightMasthead, paintMasthead } from "./masthead.js";
+import { remember } from "./met.js";
+import { plainPress } from "./pressing.js";
+import { el, fill, guard, keyed, render, whenDrawn } from "./render.js";
+import { forgetHeight, leaving as placeLeft, leftAlone, letGo, putBack } from "./returning.js";
 import { formatRoute, parseRoute, resolveAlias } from "./route.js";
 import { installDrawer, lightSidebar, paintSidebar } from "./sidebar.js";
 
 let table = {};
 let home = null;
+// The sections of the front of the house, by key (`install`).
+let front = new Set();
 let announce = () => {};
 let closeDrawer = () => {};
 
-/* Which sidebar page a screen belongs to, for the highlight and for back.
+/* Which listed page a screen belongs to, for the highlight and for back.
  *
  * **A contextual screen returns to the page it was opened from, not to a fixed
  * parent.** That is the requirement — a Work opened from Review returns to
- * Review's page, the same Work opened from Artworks returns to Artworks — and
+ * Review's page, the same Work opened from Works returns to Works — and
  * `params.from` is how it survives being bookmarked, reloaded
  * and sent to somebody else. A fixed parent is what this replaced: the old table
  * hard-coded `work → works` and `run → discovery`, so every route out of a
@@ -57,7 +72,7 @@ let closeDrawer = () => {};
  * `opensFrom` is the fallback for a deep link that carries no opener, which is
  * every link an agent or a bookmark produces. It is a default, not a parent.
  *
- * **A sidebar page showing one of its things is contextual too.** `#theme` is
+ * **A listed page showing one of its things is contextual too.** `#theme` is
  * the Themes page; `#theme/<id>` is one theme, reached from a wall as often as
  * from the index, and it returns to whichever it was opened from. Its default
  * is its own index. */
@@ -67,18 +82,35 @@ export function pageFor(view = state.view, params = state.params, detailId = sta
   if (entry.page && !detailId) return view;
   const from = params && params.from;
   if (from && table[from] && table[from].page) return from;
-  // Opened from a screen that is itself a place to return to: the sidebar lights
+  // Opened from a screen that is itself a place to return to: what is lit is
   // whatever that screen belongs to.
   const opener = returnTarget(from);
   if (opener) return pageFor(opener.view, {}, opener.id);
   return entry.page ? view : entry.opensFrom || null;
 }
 
+/* The page to light, and whether the screen is shown at the front of the house.
+ *
+ * A screen is shown in the frame of the page it belongs to (`pageFor`), with one
+ * exception: a screen whose own place is at the front (a Work, an artist, a
+ * topic, the search) stays there wherever it was opened from. A work reached
+ * from a finished Get is a work to look at, not a part of the machinery; its way
+ * back still names the Get. The other way round is not an exception: a Get
+ * opened from Ask, or a Review from New arrivals, is a step in what the curator
+ * was doing there, and moving them behind Manage for it would lose their place. */
+function placed() {
+  const page = pageFor();
+  const own = defaultReturn(state.view);
+  const atFront = (view) => Boolean(table[view]) && front.has(table[view].section);
+  if (!atFront(page) && atFront(own)) return { page: own, front: true };
+  return { page, front: atFront(page) };
+}
+
 /* A screen about one thing that a curator can be returned to, named in `?from=`
  * with its id.
  *
  * `information-architecture.md` § Direction: a back link "returns to the page it
- * was opened from". A sidebar page is returned to by its name alone; a screen
+ * was opened from". A listed page is returned to by its name alone; a screen
  * about one thing needs the thing too, so `from` carries `view/id` — a work
  * opened from Dalí's page returns to Dalí, not to the Artists index. Only a
  * screen whose table entry declares `returnLabel` is one, and only for the
@@ -133,9 +165,9 @@ function defaultReturn(view) {
  * a control whose target the reader has to infer is one they can only check by
  * pressing it.
  *
- * **A sidebar page has no way back, because it is not inside anything** — its
- * way out is the sidebar. The exception is a page showing one of its things,
- * `#theme/<id>`, whose way back is its own index.
+ * **A listed page has no way back, because it is not inside anything** — its
+ * way out is the masthead or the sidebar. The exception is a page showing one of
+ * its things, `#theme/<id>`, whose way back is its own index.
  *
  * **A breadcrumb link, never a button** (`design-direction.md` § How a page
  * reads; ruling 1 of 2026-10-27): `back-link`, small and muted above the
@@ -164,7 +196,7 @@ function returning(target, text) {
   node.addEventListener(
     "click",
     (event) => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!plainPress(event)) return;
       const came = window.history.state && window.history.state.came;
       if (!came) return;
       const before = parseRoute(came, table, { fallback: home });
@@ -181,7 +213,7 @@ function returning(target, text) {
 }
 
 /* The back link in the breadcrumb paragraph above the page's name, or nothing
- * when the screen is a sidebar page with nowhere to go back to. A screen sets
+ * when the screen is a listed page with nowhere to go back to. A screen sets
  * this first, before its `h1`, rather than wrapping `backLink` itself. */
 export function backRow() {
   const back = backLink();
@@ -192,11 +224,11 @@ export function backRow() {
  *
  * Opening a contextual screen records the page it was opened from, and that is
  * the whole of the return path. Arriving at a page carries nothing over: a
- * search made in Artworks is not a search Ask is running, and inheriting it
+ * search made in Works is not a search Ask is running, and inheriting it
  * would put a filter on a screen that never offered one.
  *
  * **Omitted when it is the screen's own default**, which is the ordinary case:
- * a Work opened from Artworks, a Run opened from Queue. A parameter that
+ * a Work opened from Works, a Run opened from Queue. A parameter that
  * says what its absence already says is noise in a URL a curator copies, and it
  * changes nothing — `pageFor` resolves a missing `from` to exactly the
  * default this would have written. The parameter appears when it carries
@@ -239,17 +271,21 @@ export function hrefFor(view, detailId = null, params = null) {
  * being left is remembered, with the link itself as the thing Back refocuses —
  * a pointer press does not focus a link in every browser, so the active
  * element cannot be trusted to name it. A click with a modifier, or any other
- * button, is the browser's: a new tab or window, or a download. */
+ * button, is the browser's: a new tab or window, or a download.
+ *
+ * `known`, where a target has one, answers what is shown here of the thing it opens, as
+ * the click is made: its page opens on that while it asks for the rest (`core/met.js`). */
 export function link(target, attrs = {}, children = []) {
-  const { view, id = null, params = null } = target;
+  const { view, id = null, params = null, known = null } = target;
   return el(
     "a",
     {
       href: hrefFor(view, id, params),
       ...attrs,
       onclick: (event) => {
-        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (event.defaultPrevented || !plainPress(event)) return;
         event.preventDefault();
+        if (known) remember(id, known());
         navigate(view, id, params, event.currentTarget);
       },
     },
@@ -258,27 +294,15 @@ export function link(target, attrs = {}, children = []) {
 }
 
 /* Remember, on the history entry being left, where its page was scrolled and
- * which link left it — so Back can put the curator where they were, on the card
- * they opened, rather than at the top of a list sixty-eight Tabs from it.
+ * which link left it (`core/returning.js`) — so Back can put the curator where they
+ * were, on the card they opened, rather than at the top of a list sixty-eight Tabs
+ * from it.
  *
  * Kept in `history.state` because that is the entry's own: it survives Back and
  * Forward and goes when the entry does, which a table keyed by address would
- * not — two entries can share an address and mean two different scrolls.
- *
- * The link is recorded as its address and which of the links carrying that
- * address it was, because a card can reach one work by its picture and its
- * title, and the one opened is the one Back refocuses. */
+ * not — two entries can share an address and mean two different scrolls. */
 function rememberPlace(opener) {
-  const view = document.getElementById("view");
-  const candidate = opener || document.activeElement;
-  const left = candidate && candidate.matches && candidate.matches("a[href]") && view.contains(candidate) ? candidate : null;
-  let opened = null;
-  if (left) {
-    const href = left.getAttribute("href");
-    const same = [...view.querySelectorAll("a[href]")].filter((node) => node.getAttribute("href") === href);
-    opened = { href, index: same.indexOf(left) };
-  }
-  window.history.replaceState({ ...(window.history.state || {}), scrollY: window.scrollY, opened }, "");
+  window.history.replaceState({ ...(window.history.state || {}), ...placeLeft(opener) }, "");
 }
 
 /* The address this client is navigating away from, until the new entry has
@@ -340,7 +364,7 @@ export function redirect(view, detailId) {
 /* Change some of the addressable state of the screen that is showing.
  *
  * `go(state.view, state.detailId, { ...state.params, ...changes })`, named
- * because the Artworks toolbar has four callers of it — View, Sort, Filter, and
+ * because the Works toolbar has four callers of it — View, Sort, Filter, and
  * the note that brings hidden filters back. An empty value removes a key, as
  * `formatRoute` omits it. The top-bar search still writes its own, because the
  * rule about which state survives a search belongs beside it. */
@@ -352,6 +376,33 @@ export function goWithParams(changes) {
  * a screen from repainting the one already there. */
 let shown = null;
 
+function showing() {
+  const { steps } = table[state.view];
+  return `${state.view}/${state.detailId || (steps && state.params[steps]) || ""}`;
+}
+
+/* Say in the address what a page has settled on showing, once it knows: where a
+ * page that starts somewhere began. The entry is rewritten, not added to, and
+ * nothing is repainted, so a reload and Back both return to what was seen. */
+export function settleOn(changes) {
+  state.params = { ...state.params, ...changes };
+  window.history.replaceState(window.history.state, "", formatRoute(state.view, state.detailId, state.params));
+  shown = showing();
+}
+
+/* The thing this page is about has another address now, and the page goes on being the page:
+ * a work kept here is the library's own from this moment. The entry is rewritten, and
+ * nothing is counted as a navigation, so the page's own paint can go on from what is
+ * drawn: no scroll, no focus moved, no wait. `redirect` is for a page that turns out to
+ * be the wrong one. */
+export function becomes(view, detailId) {
+  state.view = view;
+  state.detailId = detailId;
+  state.arriving = false;
+  window.history.replaceState(window.history.state, "", formatRoute(view, detailId, state.params));
+  shown = showing();
+}
+
 /* The product's name, after the page's in every title, as the *arr apps write
  * theirs: the page is what a tab strip, a bookmark and a history list need to
  * tell apart, and every one of them used to read "Arrt". */
@@ -361,7 +412,7 @@ function titled(name) {
   return `${name} - ${PRODUCT}`;
 }
 
-/* A screen's title before it knows what it is showing: its sidebar label, or
+/* A screen's title before it knows what it is showing: its page's label, or
  * the `title` a contextual route declares. */
 function routeTitle(entry) {
   return entry.title || entry.page;
@@ -380,8 +431,10 @@ export function setTitle(generation, name) {
 
 export function refresh(moveFocus = false, { arrival = null } = {}) {
   const entry = table[state.view];
-  lightSidebar(pageFor());
-  // The top bar's status indicator and search box, repainted on every
+  const place = placed();
+  lightSidebar(place.page);
+  const reframed = lightMasthead({ ...place, index: place.page === state.view && !state.detailId });
+  // The masthead's status indicator and search box, repainted on every
   // navigation. Registered by `app.js` rather than imported, because the
   // indicator navigates and the router would then import the thing that imports
   // it. It is called before the screen's own paint so the chrome is never a
@@ -390,17 +443,34 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
   // Captured here, before the view starts, so it is the navigation that
   // commissioned this paint rather than whatever is current when it finishes.
   const generation = state.nav;
-  const here = `${state.view}/${state.detailId || ""}`;
+  const here = showing();
   const arrived = here !== shown;
   shown = here;
   if (arrived) document.title = titled(routeTitle(entry));
+  // The page being left stays until the new one is drawn, but not in the other
+  // frame: a wall of pictures would sit beside the sidebar for as long as Status
+  // took to read. Not on the first paint, whose placeholder says it is loading.
+  if (reframed && arrived && moveFocus) fill(document.getElementById("view"));
   const restoring = moveFocus && arrival && typeof arrival.scrollY === "number";
+  state.arriving = arrived;
   // A new screen starts at its top. Without this the page kept the scroll of
   // the one it replaced, so a work opened from low on a list opened at its
-  // sources table. Done now rather than after the paint, so the new screen is
-  // never seen part-way down. A change of state on the same screen — a sort,
-  // a filter — keeps the curator where they were, as any act on a page does.
-  if (moveFocus && arrived && !restoring) window.scrollTo(0, 0);
+  // sources table. As it is drawn and not before: the page being left stays on
+  // the screen until then, and would be seen to jump to its own top first. A
+  // change of state on the same screen — a sort, a filter — keeps the curator
+  // where they were, as any act on a page does. Back is to where they were.
+  const from = document.activeElement;
+  let back = null;
+  const begin = () => {
+    if (restoring) {
+      back = putBack(arrival, from);
+      return;
+    }
+    forgetHeight();
+    if (arrived) window.scrollTo(0, 0);
+  };
+  if (moveFocus) letGo();
+  whenDrawn(moveFocus ? begin : null);
   // A change of state on the same screen — a facet, a theme in the rail —
   // repaints the control that made it, and focus would fall to the view's top,
   // a Tab sequence away from where the curator was. The control's key is what
@@ -430,6 +500,9 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
       throw failure;
     }
   });
+  state.painting = done;
+  // The page before this one is off the screen by now, and what was drawing a Keep on it.
+  done.then(letGoOfGone);
   if (moveFocus) {
     // Navigating replaces the whole view, which destroys the control that was
     // focused — leaving focus on <body>, so the next Tab starts from the top of
@@ -441,6 +514,8 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
     // it, and where the page sits is decided above, not by the focus.
     done.then(() => {
       if (generation !== state.nav) return;
+      // A page that changes in place (Wander, Works) may have drawn nothing anew.
+      if (whenDrawn(null)) begin();
       const kept = keep && keyed(keep);
       if (kept) {
         kept.focus({ preventScroll: true });
@@ -450,26 +525,21 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
       // marked it, and the reader came for that rather than the page's top.
       const asked = arrived && !restoring ? document.querySelector("#view [data-arrive]") : null;
       if (asked) {
-        asked.scrollIntoView({ block: "start" });
+        // `data-arrive="top"` is what a page is about, seen with the page at its top:
+        // it takes the focus, and scrolling to it would hide what is over it.
+        if (asked.dataset.arrive !== "top") asked.scrollIntoView({ block: "start" });
         asked.focus({ preventScroll: true });
         return;
       }
-      if (restoring) {
-        window.scrollTo(0, arrival.scrollY);
-        const opened = openedLink(arrival.opened);
-        if (opened) {
-          opened.focus({ preventScroll: true });
-          return;
-        }
-      }
-      document.getElementById("view").focus({ preventScroll: true });
+      if (back && back.drawn()) return;
+      if (leftAlone(from)) document.getElementById("view").focus({ preventScroll: true });
     });
   } else {
     // A fresh load of such an address scrolls to the thing asked for, and
     // leaves the focus where a freshly loaded page has it.
     done.then(() => {
       const asked = generation === state.nav ? document.querySelector("#view [data-arrive]") : null;
-      if (asked) asked.scrollIntoView({ block: "start" });
+      if (asked && asked.dataset.arrive !== "top") asked.scrollIntoView({ block: "start" });
     });
   }
   return done;
@@ -487,33 +557,18 @@ export function notFound(lead = null, why = null) {
     backRow(),
     el("div", { class: "not-found" }, [
       el("h1", { text: lead || `That ${entry.thing} is not here` }),
-      el("p", { class: "note", text: why || "Nothing in the Library has this address. It was most likely removed." }),
+      el("p", { class: "note", text: why || "Nothing here has this address. It was most likely removed." }),
       el("div", { class: "row" }, [link({ view: index }, { class: "action", text: table[index].page })]),
     ]),
   ];
 }
 
-/* A control that keeps the keyboard across a repaint of its own screen says so
- * with `data-focus-key`, unique on the page: a facet option by its kind and
- * value, a theme option by its id. Its text cannot be the key, since the count
- * in it is what the repaint changes. */
+/* The key of a control that keeps the keyboard across a repaint of its own screen
+ * (`keyed`, `core/render.js`), if it has one. */
 function focusKey(node) {
   const view = document.getElementById("view");
   if (!node || !view || !view.contains(node)) return null;
   return node.dataset ? node.dataset.focusKey || null : null;
-}
-
-function keyed(key) {
-  const view = document.getElementById("view");
-  return [...view.querySelectorAll("[data-focus-key]")].find((node) => node.dataset.focusKey === key && !node.disabled) || null;
-}
-
-/* The link a remembered entry was left by, on the page Back has repainted. */
-function openedLink(opened) {
-  if (!opened || !opened.href) return null;
-  const view = document.getElementById("view");
-  const same = [...view.querySelectorAll("a[href]")].filter((node) => node.getAttribute("href") === opened.href);
-  return same[opened.index] || same[0] || null;
 }
 
 export function readHash() {
@@ -539,7 +594,8 @@ export function readHash() {
   state.painted = null;
 }
 
-/* The skip link moves focus past the sidebar and leaves the address alone.
+/* The skip link moves focus past the masthead and the sidebar, and leaves the
+ * address alone.
  *
  * Every `#…` is an address to this router, so a plain `href="#view"` would be a
  * link to a page called "view" — which does not exist, and falls back to the
@@ -552,11 +608,11 @@ function installSkipLink() {
   });
 }
 
-/* The product's name in the top bar goes home, as it does in every *arr app.
+/* The product's name in the masthead goes home, as it does in every *arr app.
  *
  * Its address is the home page's, read from the table rather than written in
  * the page, so the two cannot disagree. A plain click goes through `go`, as the
- * sidebar's links do: pressed on the home page itself it fires no
+ * masthead's other links do: pressed on the home page itself it fires no
  * `hashchange`, and it must still return the page to its unfiltered state. It
  * closes the drawer for the same reason a sidebar pick does. A click with a
  * modifier is the browser's, a new tab. */
@@ -564,31 +620,34 @@ function installBrand() {
   const brand = document.getElementById("brand");
   brand.href = hrefFor(home, null, {});
   brand.addEventListener("click", (event) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (event.defaultPrevented || !plainPress(event)) return;
     event.preventDefault();
     closeDrawer();
     go(home);
   });
 }
 
-/* `sections` is the sidebar's list, in order; see `core/sidebar.js`.
+/* `sections` is every section, in order, those of the front of the house marked
+ * `front`; `manage` the page the masthead's Manage link opens.
  *
- * **The home page is the first sidebar page in the table**, and is the one
- * place it is decided: an address that names nothing lands there. As in every
- * *arr app, that is the library. */
-export function install(routes, { sections, onNavigate } = {}) {
+ * **The home page is the first listed page in the table**, and is the one
+ * place it is decided: an address that names nothing lands there. */
+export function install(routes, { sections, manage, onNavigate } = {}) {
   table = routes;
   home = Object.keys(table).find((view) => table[view].page);
+  front = new Set(sections.filter((section) => section.front).map((section) => section.key));
   if (onNavigate) announce = onNavigate;
-  paintSidebar(table, sections, (view) => {
+  const pick = (view) => {
     closeDrawer();
     go(view);
-  });
+  };
+  paintMasthead(table, sections, { pick, manage });
+  paintSidebar(table, sections.filter((section) => !section.front), pick);
   closeDrawer = installDrawer();
   installSkipLink();
   installBrand();
-  // The scroll a history entry is returned to is this module's to decide
-  // (`rememberPlace`): the browser's own restoration runs before the screen has
+  // The scroll a history entry is returned to is this client's to decide
+  // (`core/returning.js`): the browser's own restoration runs before the screen has
   // repainted, against a page that is not yet the one it remembers.
   window.history.scrollRestoration = "manual";
   window.addEventListener("hashchange", () => {

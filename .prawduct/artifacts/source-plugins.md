@@ -613,6 +613,19 @@ label only says which of its reads to copy.
   proposed work. A finder without the method is never asked, and a plugin built
   for 1.9 loads unchanged (`test_a_plugin_written_for_1_9_loads_and_is_never_asked_to_list`).
   No built-in plugin lists works; the gallery plugins live outside this repository.
+- **1.11 (2026-12-23) added one defaulted field of `FoundImage`, `facts`**, a
+  `RecordFacts` of what the holder's record says of the work: its date, medium,
+  size, description (with a `TextCredit`: source, page, licence) and its maker's
+  nationality and years. The finder has just read the record, so a work accepted on
+  the image is labelled without asking the holder again (`data-model.md` § Artwork,
+  Filled facts). Phase 2 never reads it. `maker_life`, `own_size`,
+  `height_by_width` and `one_line` read a holder's label lines, strictly: a line of
+  any other shape says nothing. Every built-in but Commons, whose images are named
+  from Wikidata, gives facts. A description is given only by the four whose answer
+  or API states its licence: the Art Institute and the Getty (CC BY 4.0), Cleveland
+  and the Rijksmuseum (CC0). Facts Arrt cannot keep are dropped with a journal line
+  (`source.plugin_facts_refused`) and the image stands, since a picture is not lost
+  for a label line. A plugin built for 1.10 gives none and loads unchanged.
 - **`arrt.library.sources` is the only import path a plugin may use.** It lives
   under `arrt.library` rather than at the top level because the Library/Programming
   import guard (`tests/preferences/test_seam_imports.py`) walks `arrt.library` (and

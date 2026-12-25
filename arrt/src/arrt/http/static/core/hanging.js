@@ -1,15 +1,19 @@
-/* Putting a theme on walls — the one act the IA gives a confirmation contract to.
+/* Putting a theme on walls: the write, who sees it, and the question asked away
+ * from the wall.
  *
- * **In `core/` because two screens perform it.** Walls' Hanging picker puts a
- * theme on one wall; a theme's page puts it up on, and takes it down from, the
- * walls ticked in its *Hang…* (ruling 9 of 2026-10-27). `screens/` modules may
- * not import each other (`architecture.md` § Components & Responsibilities), so
- * the question lives here, once: `hangTheme` is `hangOnWalls` with one wall.
+ * **In `core/` because two screens perform it.** A theme's page puts it up on, and
+ * takes it down from, the walls ticked in its *Hang on…*, and takes it down from
+ * all of them under ⋯, and asks first (`hangOnWalls`): the walls it changes are
+ * somewhere the curator is not looking, and there may be several, some of them losing the
+ * theme as others gain it. Everywhere else one wall or one picture was pressed that shows
+ * what will change, so nothing is asked and what was there is offered back
+ * (`core/hangsheet.js`, `core/wallsheet.js`). All send the one write (`putUp`) and say who
+ * sees the wall change in the one set of words (`whoSees`).
  *
  * **The sentence matters more than the request does.** Hanging is the act flow 6
- * singles out for a confirmation, because it is the one that changes what other
- * people in the house see, and a curator answering two wordings of one act has
- * no way to know which they answered.
+ * singles out, because it is the one that changes what other people in the house
+ * see, and a curator reading two wordings of one act has no way to know which
+ * they were told.
  *
  * **The preview is fetched at the moment the question is asked**, never taken
  * from whatever the screen last painted: the consequence sentence is a statement
@@ -33,6 +37,18 @@ export function shownByAPlayer(wall) {
   return Boolean(wall.client_id);
 }
 
+/* The walls as they are now, each with the Player that shows it (`client`), whose report is
+ * the only word on the size of a screen nothing has been hung on yet. Read when something is
+ * about to be hung, never from an earlier paint. The walls are worth having without it. */
+export async function wallsNow() {
+  const [{ walls }, listing] = await Promise.all([
+    api("/api/walls"),
+    api("/api/clients").catch((failure) => console.warn(`The screens' sizes could not be read: ${failure.message}`)),
+  ]);
+  const clients = new Map(((listing || {}).clients || []).map((client) => [client.client_id, client]));
+  return walls.map((wall) => ({ ...wall, client: clients.get(wall.client_id) || null }));
+}
+
 /* The walls' names, for `listed`. */
 function names(walls) {
   return walls.map((wall) => wall.name);
@@ -40,8 +56,8 @@ function names(walls) {
 
 /* Who sees these walls change, said only of what is true: everyone in the
  * house sees a wall a Player shows change, and nobody sees one no Player shows
- * (the question must not promise it of a wall with no Player at all). Shared with `core/selection.js`, so a selection hung on a
- * wall says it in the same words.
+ * (the question must not promise it of a wall with no Player at all). Shared with
+ * `core/hung.js`, so whatever is hung on a wall says it in the same words.
  *
  * **A wall waiting for its Player is neither** (`waiting_for`, the server's):
  * a Player is chosen for it, so its display state is not
@@ -63,38 +79,32 @@ export function whoSees(walls) {
     .join(" ");
 }
 
-/* Ask, and hang `themeName` on `wall` if the answer is yes: Walls' Hanging
- * picker. One wall's case of `hangOnWalls`, so the two screens ask one question
- * in one wording. `control` is what was pressed, and a preview or a hang that
- * fails is said beside it (`core/acting.js`).
- *
- * Returns whether it hung, so a caller can tell a declined question from a
- * completed one without inferring it from the screen not having changed.
- *
- * Unlike a theme's *Hang…*, it hangs even what is hanging already: that is how
- * Walls republishes a wall's feed (the picker lists the theme showing too). */
-export function hangTheme({ control, themeId, themeName, wall, then }) {
-  return hangOnWalls({ control, themeId, themeName, hangOn: [wall], takeDownFrom: [], then });
+/* Put a theme up on one wall, and answer with the feed that was built. Putting up
+ * what is up already builds it again, which is how Walls republishes a wall. */
+export function putUp(themeId, wall) {
+  return api(`/api/themes/${encodeURIComponent(themeId)}/activate`, { method: "POST", body: JSON.stringify({ wall_id: wall.wall_id }) });
 }
 
-/* *Hang…* on a theme's page: the walls ticked where it should hang, as one
- * change asked once (ruling 9 of 2026-10-27, in place of a button per wall and
- * *Take down*). `hangOn` are the walls newly ticked and `takeDownFrom` those
+/* Put a theme up on some walls and take it down from others, as one change asked
+ * once: a theme's *Hang on…*, whose ticks are the walls it should hang on (ruling 9 of
+ * 2026-10-27). `hangOn` are the walls newly ticked and `takeDownFrom` those
  * unticked; a wall left as it was is in neither and is sent nothing, so a
- * theme already hanging is never re-hung from here (that republish is Walls').
+ * theme already hanging is never re-hung from there (that republish is Walls').
  *
  * **One question naming every wall it changes**, for the module's reason: the
  * act changes what other people in the house see, so each wall is named, with
  * the server's preview for each wall it goes up on, fetched as the question is
- * asked. Taking down rewrites no feed: the wall goes on showing what it shows
+ * asked, and what `against(wall)` has to say of the theme there (its works too small for
+ * that screen), or null. Taking down rewrites no feed: the wall goes on showing what it shows
  * until something else is hung, and the question says so.
  *
- * Returns whether every change was made. `then` runs when any wall changed, so
- * the page repaints to what is now true. A refusal before anything changed is
+ * Returns whether every change was made. `then(done, hung)` runs when any wall changed, so
+ * the page repaints to what is now true and says what was hung: `hung` is `{ wall, choice,
+ * build }` for each wall it went up on, as `core/hung.js` reads one. A refusal before anything changed is
  * said beside `control` and nothing repaints, so the sentence stays; one after
  * a wall had changed is said where it outlives the repaint
  * (`core/acting.js` `reportElsewhere`), naming the wall it stopped at. */
-export async function hangOnWalls({ control, themeId, themeName, hangOn, takeDownFrom, then }) {
+export async function hangOnWalls({ control, themeId, themeName, hangOn, takeDownFrom, against = () => null, then }) {
   // The question names the theme *and* each wall even while there is one wall.
   // A sentence that reads correctly today only because there is a single
   // possible target is the last place a mistake could have been caught. A lone
@@ -105,7 +115,8 @@ export async function hangOnWalls({ control, themeId, themeName, hangOn, takeDow
   const previewed = await attempt(control, lone ? `hang ${themeName} on ${hangOn[0].name}` : `hang ${themeName}`, async () => {
     for (const wall of hangOn) {
       const preview = await api(`/api/manifest?wall_id=${encodeURIComponent(wall.wall_id)}&theme_id=${encodeURIComponent(themeId)}`);
-      previews.push(lone ? preview.summary : `${wall.name}: ${preview.summary}`);
+      const said = [preview.summary, against(wall)].filter(Boolean).join(" ");
+      previews.push(lone ? said : `${wall.name}: ${said}`);
     }
   });
   if (!previewed) return false;
@@ -125,10 +136,12 @@ export async function hangOnWalls({ control, themeId, themeName, hangOn, takeDow
   });
   if (!confirmed) return false;
 
+  const hung = [];
   const steps = [
     ...hangOn.map((wall) => [
       `hang ${themeName} on ${wall.name}`,
-      () => api(`/api/themes/${encodeURIComponent(themeId)}/activate`, { method: "POST", body: JSON.stringify({ wall_id: wall.wall_id }) }),
+      () => putUp(themeId, wall),
+      (build) => hung.push({ wall, choice: { theme_id: themeId, title: themeName }, build }),
     ]),
     ...takeDownFrom.map((wall) => [
       `take ${themeName} down from ${wall.name}`,
@@ -137,11 +150,11 @@ export async function hangOnWalls({ control, themeId, themeName, hangOn, takeDow
   ];
   let changed = 0;
   let done = true;
-  for (const [act, write] of steps) {
-    done = await attempt(changed ? null : control, act, write, { elsewhere: reportElsewhere });
+  for (const [act, write, then = null] of steps) {
+    done = await attempt(changed ? null : control, act, write, { then, elsewhere: reportElsewhere });
     if (!done) break;
     changed += 1;
   }
-  if (changed && then) await then(done);
+  if (changed && then) await then(done, hung);
   return done;
 }

@@ -19,7 +19,7 @@ they are settled in one place instead of per constructor.
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, tzinfo
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
@@ -63,32 +63,44 @@ from arrt.library.facade import LibraryFacade
 from arrt.library.heresay.sender import OFF as HERESAY_OFF
 from arrt.library.heresay.sender import SenderStatus
 from arrt.library.registry import Registry
+from arrt.library.registry.pictures import SmallPictures
+from arrt.library.registry.wikipedia import Encyclopedia
 from arrt.library.services.artists import ArtistService
+from arrt.library.services.beyond import BeyondService
 from arrt.library.services.catalogue import CatalogueService, machine_now, new_id
+from arrt.library.services.collection import CollectionService
+from arrt.library.services.detail import DetailService
 from arrt.library.services.discovery import DiscoveryService
+from arrt.library.services.fact_sweep import FactSweep
+from arrt.library.services.finds import FindsService
 from arrt.library.services.get import GetService
+from arrt.library.services.held_search import HeldSearchService
 from arrt.library.services.identity import IdentityService
 from arrt.library.services.look import LookService
+from arrt.library.services.picture_mats import PictureMatService
 from arrt.library.services.pictures import PictureStore, import_previews
 from arrt.library.services.previews import PreviewCache
 from arrt.library.services.quality import QualityProfile
 from arrt.library.services.registry_search import RegistrySearchService
 from arrt.library.services.registry_works import RegistryWorkService
+from arrt.library.services.related import RelatedService
 from arrt.library.services.review import ReviewService
 from arrt.library.services.runner import DiscoveryRunner, DiscoverySettings
 from arrt.library.services.scheduler import PassResult, Scheduler, WatchJob
 from arrt.library.services.settings import LABEL_UNITS, TIME_ZONE, Limits, SettingsService
 from arrt.library.services.sightings import SightingService
+from arrt.library.services.small_copies import KeptSmallPictures
 from arrt.library.services.spend import SpendService
 from arrt.library.services.spending import BudgetService
 from arrt.library.services.survey import SurveyService
 from arrt.library.services.taste import TasteService
 from arrt.library.services.thumbnails import ThumbnailService, ThumbnailSettings
 from arrt.library.services.topic_sweep import TopicSweep
-from arrt.library.services.topics import TopicService
+from arrt.library.services.topics import TopicService, TopicWarming
 from arrt.library.services.unattended import UnattendedAllowance
 from arrt.library.services.watches import WatchService
 from arrt.library.services.wikidata_match import WikidataMatchService
+from arrt.library.services.witness import PictureWitness
 from arrt.library.sources.loading import SourceRoster
 from arrt.logs import RING, LogRing
 from arrt.persistence.backup import receipt_path
@@ -102,8 +114,10 @@ from arrt.programming.display import DisplayService, DisplaySettings
 from arrt.programming.feeds import SCHEDULED
 from arrt.programming.store import ProgrammingStore
 from arrt.services.health import HealthService
+from arrt.services.life import LifeService
 from arrt.services.system import SystemService
 from arrt.services.tasks import TaskBoard
+from arrt.services.today import TodayService
 
 log = logging.getLogger(__name__)
 
@@ -178,6 +192,24 @@ class FeedsJob:
         done = self._display.reconcile(cause=SCHEDULED)
         self._since = 1
         return PassResult(due=done.walls, started=len(done.republished), refused=len(done.refused))
+
+
+def _follow_setting(key: str, *, move_nights: Callable[[], None]) -> None:
+    """What a changed setting moves: each wall's nights are published in the household's time zone, so they move with it.
+
+    The change is stored by now, so a wall that cannot be republished must neither
+    undo it nor misreport it: the scheduled reconcile puts the wall right.
+    """
+    if key != TIME_ZONE.key:
+        return
+    try:
+        move_nights()
+    except Exception:  # prawduct:allow prawduct/broad-except -- after the setting is stored; logged, then reconciled
+        log.exception(
+            "The time zone is changed, and the walls' dark hours could not be moved to it; "
+            "the next reconcile puts them right.",
+            extra={"event": "setting.not_followed", "setting": key},
+        )
 
 
 def _zone_named(name: str) -> ZoneInfo | None:
@@ -275,6 +307,8 @@ class Services:
     #: One registry work, for the page of a work the library may not hold, and
     #: which held works are it. Over the same registry as `artists`.
     registry_works: RegistryWorkService
+    #: The mat for the page of a work the library does not hold, read off its picture.
+    picture_mats: PictureMatService
     #: The registry's half of one-world search: artists and works found for a
     #: few typed words, each marked where the library holds it.
     registry_search: RegistrySearchService
@@ -292,6 +326,9 @@ class Services:
     #: registry; without one it does nothing, and the application
     #: says so once when it would have started it.
     topic_sweep: TopicSweep
+    #: Filling the labels of the library's works from their museums, Wikidata and
+    #: Wikipedia. Started by the application, as the topic sweep is.
+    fact_sweep: FactSweep
     #: Wikidata's items for a wanted work, for the curator to pick from. Over the
     #: same registry as `identity`; says it is off without one.
     wikidata_match: WikidataMatchService
@@ -319,6 +356,20 @@ class Services:
     tasks: TaskBoard
     #: About, Logs and Tasks, as System's pages and `art_display` read them.
     system: SystemService
+    #: What is held that a few half-remembered words fit, and what they found in it.
+    held_search: HeldSearchService
+    #: The held works to go to from one of them, each with what it shares.
+    related: RelatedService
+    #: When a work came, and when and where it has hung: the Library's half and
+    #: Programming's together.
+    life: LifeService
+    #: What the first page shows today.
+    today: TodayService
+    #: The works not held that a picture leads to. Over the same registry, and
+    #: the same kept answers, as `artists` and `topics`.
+    beyond: BeyondService
+    #: Works not held that today offers: a daily job gathers them, a page reads them.
+    finds: FindsService
     #: The clock every service here was built over (`bind`'s `now`), for a
     #: composition across them that needs an instant of its own: the Library's
     #: *Last shown* narrowing (`works_filter.narrowing`).
@@ -354,6 +405,9 @@ class Services:
         #: client, for the reason `sources` has none: a test suite must not
         #: be able to reach a foreign API through a wiring default.
         registry: Registry | None = None,
+        #: Wikipedia, on the same terms as `registry` and with the same User-Agent.
+        encyclopedia: Encyclopedia | None = None,
+        small_pictures: SmallPictures | None = None,
         #: Where the registry pages keep answers across restarts. Defaults to
         #: keeping them for the life of the process, which is a real deployment
         #: and not a stub: it is what every registry page did before the file.
@@ -419,23 +473,6 @@ class Services:
         )
         spend_service = SpendService(discovery, catalogue_service, now=now, mint_id=mint_id)
 
-        def setting_changed(key: str) -> None:
-            # Each wall's nights are published in the household's time zone, so
-            # they move when it does. The change is stored by now, so a wall
-            # that cannot be republished must neither undo it nor misreport it:
-            # the scheduled reconcile puts the wall right. `display_service` is
-            # assigned below, before anything can change a setting.
-            if key != TIME_ZONE.key:
-                return
-            try:
-                display_service.follow_time_zone()
-            except Exception:  # prawduct:allow prawduct/broad-except -- after the setting is stored; logged, then reconciled
-                log.exception(
-                    "The time zone is changed, and the walls' dark hours could not be moved to it; "
-                    "the next reconcile puts them right.",
-                    extra={"event": "setting.not_followed", "setting": key},
-                )
-
         # Discovery before the facade, because the facade answers where a Get
         # sent its accepted works, and only the run knows.
         settings = SettingsService(
@@ -443,7 +480,8 @@ class Services:
             environment=settings_environment,
             limits=Limits(monthly_budget_usd=monthly_budget_usd),
             now=now,
-            on_changed=setting_changed,
+            # `display_service` is assigned below, before anything can change a setting.
+            on_changed=lambda key: _follow_setting(key, move_nights=display_service.follow_time_zone),
         )
         library = LibraryFacade(catalogue_service, discovery_service, label_units=lambda: settings.value(LABEL_UNITS))
         # A key is what `key_status` exists for: None is the keyless deployment.
@@ -462,7 +500,7 @@ class Services:
         # both protocols until Programming's tables get a file of their own.
         # The household's time zone reaches Programming as a callable, as the
         # label units reach the facade: read at each build, and a change
-        # republishes the walls it moves (`setting_changed`). Never an import of
+        # republishes the walls it moves (`_follow_setting`). Never an import of
         # the Library's settings from Programming.
         display_service = DisplayService(
             catalogue,
@@ -482,23 +520,33 @@ class Services:
         def identity_changed() -> None:
             # A Wikidata item set, cleared or matched changes what a work's
             # topics come from, and makes a work the queue settled under
-            # another item due again (`AcquisitionQueue._standing`): both are
-            # woken, so neither waits for its next pass or its idle day. Both
-            # are assigned below, before anything can set, clear or match one.
+            # another item due again (`AcquisitionQueue._standing`), and an item
+            # is what a label's facts are looked up by: all three are woken, so
+            # none waits for its next pass or its idle day. Each is assigned
+            # below, before anything can set, clear or match one.
             topic_sweep.nudge()
             acquisition_queue.nudge()
+            fact_sweep.nudge()
 
-        identity_service = IdentityService(catalogue, registry, on_changed=identity_changed)
+        def topics_swept() -> TopicWarming:
+            # Each pass of the sweep ends here, its topics written: finds that had
+            # nothing to go on in a library just begun look again now.
+            finds_service.topics_swept()
+            return topic_service.warm_offered()
+
+        identity_service = IdentityService(
+            catalogue, registry, on_changed=identity_changed, on_corrected=catalogue_service.take_back_item_facts
+        )
         # The sweep's thread is the one Wikidata thread the server runs; it
         # matches the library's works and artists before each pass and warms
         # what Library › Topics offers after it, rather than starting more.
-        topic_sweep = TopicSweep(
-            catalogue, catalogue_service, registry, warm=topic_service.warm_offered, identity=identity_service
-        )
+        topic_sweep = TopicSweep(catalogue, catalogue_service, registry, warm=topics_swept, identity=identity_service)
         # The Library's own announcement, heard by the Library's own sweep: an
         # accepted or restored work is asked about now rather than at the
         # interval. Identity changes reach it through `identity_changed` above.
         catalogue_service.subscribe(lambda event: topic_sweep.nudge() if event.change is WorkChange.ACCEPTED else None)
+        fact_sweep = FactSweep(catalogue, catalogue_service, registry, encyclopedia, pool, now=now)
+        catalogue_service.subscribe(lambda event: fact_sweep.nudge() if event.change is WorkChange.ACCEPTED else None)
         # The picture store's directory is derived, never configured, as the
         # catalogue's filename is. `art_root` is read off the thumbnail settings
         # rather than taken as an argument of its own: it is the same deployment
@@ -544,15 +592,16 @@ class Services:
             now=now,
             mint_id=mint_id,
         )
-
-        def museum_of(plugin: str) -> str:
+        acquisition_queue = AcquisitionQueue(
+            catalogue,
+            catalogue_service,
+            acquisition_service,
+            preparation_service,
             # The health service's, which the `museum` field beside a failure
             # cause quotes, so the cause's sentence names the plugin as the
             # field does. Read when a listing is built, after `health` is.
-            return health.museum_of(plugin)
-
-        acquisition_queue = AcquisitionQueue(
-            catalogue, catalogue_service, acquisition_service, preparation_service, museum_of=museum_of, clock=now
+            museum_of=lambda plugin: health.museum_of(plugin),  # noqa: PLW0108 -- health is assigned below
+            clock=now,
         )
         # Acceptance, and a restore, wake the queue, as they wake the topic
         # sweep: the work is fetched now rather than at the next pass. A lost
@@ -560,6 +609,12 @@ class Services:
         catalogue_service.subscribe(lambda event: acquisition_queue.nudge() if event.change is WorkChange.ACCEPTED else None)
 
         sighting_service = SightingService(discovery, catalogue, route=sources.route)
+        registry_works = RegistryWorkService(catalogue, registry, kept=kept, wanted=discovery_service, profile=quality_profile)
+        # One set of small copies, which a page is coloured from and a scan is compared with.
+        small_copies = None if small_pictures is None else KeptSmallPictures(small_pictures, pictures)
+        # One witness for a run and a look, so neither can say of a scan what the other
+        # would not.
+        witness = PictureWitness(registry_works, small_copies, pictures, now=now)
         # One judge for a run and a look, so the two cannot judge a find apart.
         judge = None if pool is None else PhaseTwoEngine(pool, profile=quality_profile, registry=registry)
         # One taste service, whose brief both Ask's prompt and phase 1's read.
@@ -581,12 +636,12 @@ class Services:
             # An artist at a gallery phase 1 names is listed by the plugin that
             # claims the page, as acquisition would route it.
             list_works=sources.list_works,
+            witness=witness,
             # The pages a run's search cited reach a plugin only past the fetch
             # policy, resolving names the way acquisition does: a suite's stated
             # answers, or the system's.
             **runner_options,
         )
-        registry_works = RegistryWorkService(catalogue, registry, kept=kept, wanted=discovery_service, profile=quality_profile)
         clients = ClientService(catalogue, display_settings, library, now=now, mint_id=mint_id)
         # Built before the services are gathered, because the queue's failure
         # causes name their museum by it (`museum_of` above). The receipt is
@@ -605,12 +660,39 @@ class Services:
             watches=watches.reading,
             # The queue's failed works: with every Player's state, which
             # the walls' reading carries, the two halves of the one health
-            # model the top bar counts.
+            # model the masthead counts.
             queue=acquisition_queue.failed_states,
             heresay=heresay,
             heresay_sending=heresay_sending,
             now=now,
         )
+        artists = ArtistService(catalogue, registry, kept=kept, wanted=discovery_service, awaiting=discovery_service)
+        beyond = BeyondService(
+            catalogue,
+            registry,
+            artists=artists,
+            topics=topic_service,
+            works=registry_works,
+            undertakings=discovery_service,
+            kept=kept,
+        )
+
+        def zone() -> tzinfo:
+            # Read at each asking, so a zone set in Settings moves the day at once.
+            return _zone_named(settings.value(TIME_ZONE)) or UTC
+
+        finds_service = FindsService(
+            catalogue,
+            registry,
+            artists=artists,
+            topics=topic_service,
+            taste=taste_service,
+            undertakings=discovery_service,
+            kept=kept,
+            day=lambda: now().astimezone(zone()).date(),
+        )
+        survey = SurveyService(catalogue_service, thumbnail_service, quality_profile, acquisition=acquisition_queue)
+        collection = CollectionService(catalogue)
         return cls(
             catalogue=catalogue_service,
             library=library,
@@ -622,8 +704,14 @@ class Services:
             spend=spend_service,
             display=display_service,
             thumbnails=thumbnail_service,
-            survey=SurveyService(catalogue_service, thumbnail_service, quality_profile, acquisition=acquisition_queue),
-            review=ReviewService(discovery_service, profile=quality_profile, pictures=pictures),
+            survey=survey,
+            review=ReviewService(
+                discovery_service,
+                catalogue=catalogue_service,
+                registry_works=registry_works,
+                profile=quality_profile,
+                pictures=pictures,
+            ),
             pictures=pictures,
             health=health,
             runner=runner_service,
@@ -632,8 +720,9 @@ class Services:
             acquisition_queue=acquisition_queue,
             taste=taste_service,
             identity=identity_service,
-            artists=ArtistService(catalogue, registry, kept=kept, wanted=discovery_service, awaiting=discovery_service),
+            artists=artists,
             registry_works=registry_works,
+            picture_mats=PictureMatService(registry_works, small_copies, kept=kept),
             registry_search=RegistrySearchService(
                 catalogue, registry, kept=kept, wanted=discovery_service, awaiting=discovery_service, pictures=catalogue_service
             ),
@@ -644,10 +733,12 @@ class Services:
                 pool=pool,
                 judge=judge,
                 pictures=pictures,
+                witness=witness,
                 now=now if look_now is None else look_now,
             ),
             topics=topic_service,
             topic_sweep=topic_sweep,
+            fact_sweep=fact_sweep,
             wikidata_match=WikidataMatchService(discovery_service, registry),
             sightings=sighting_service,
             budget=BudgetService(key_status, monthly_budget_usd=monthly_budget_usd),
@@ -668,6 +759,21 @@ class Services:
             ),
             tasks=tasks,
             system=SystemService(tasks=tasks, ring=log_ring, art_root=thumbnails.art_root, commit=build_commit, now=now),
+            held_search=HeldSearchService(catalogue),
+            related=RelatedService(collection),
+            life=LifeService(catalogue_service, display_service),
+            today=TodayService(
+                collection=collection,
+                display=display_service,
+                discovery=discovery_service,
+                taste=taste_service,
+                details=DetailService(thumbnail_service),
+                survey=survey,
+                now=now,
+                time_zone=zone,
+            ),
+            beyond=beyond,
+            finds=finds_service,
             now=now,
         )
 
@@ -721,6 +827,8 @@ class Services:
         # Before the walls, and outside their `OSError` guard: it writes no
         # manifest, only the catalogue, and a failure here is one to see.
         self.display.catch_up_offers()
+        # For an archive whose announcement was lost, as above.
+        self.display.drop_archived_covers()
         try:
             self.display.reconcile()
         except OSError:
@@ -733,6 +841,10 @@ class Services:
             # write that fails there removes those and rolls the act back, so
             # no wall's feed has changed and the next reconcile (the scheduler's, within half an hour) tries again.
             log.exception("Could not reconcile the walls' manifests against the Library at startup; serving anyway.")
+        # Last, because it starts work behind this call: the searches the last
+        # process died in have ended and the picture store is clean, and a work
+        # asked to be kept is searched for again.
+        self.runner.resume_kept()
 
 
 def _default_acquisition(art_root: Path) -> AcquisitionSettings:

@@ -13,7 +13,7 @@
  * its own sentence, never "none detected": a client not yet running is not a
  * television switched off.
  *
- * **Healthy is a different question**, and the top bar's (`core/status.js`): a
+ * **Healthy is a different question**, and the masthead's (`core/status.js`): a
  * television switched off on purpose is an ordinary evening, so no state here
  * makes the product unwell. The owner ruled it so on 2026-10-07.
  *

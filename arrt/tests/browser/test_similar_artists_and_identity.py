@@ -7,6 +7,8 @@ an identity, and *There is none* is confirmed first. The registry is a fake
 installed where the entry point builds Wikidata's.
 """
 
+import re
+
 import pytest
 
 pytest.importorskip(
@@ -74,7 +76,9 @@ def rothko(services, service):
 
 def _similar(ui):
     """The section's rows, once it has answered: `to_have_text([...])` folds each row's breaks to spaces."""
-    ui.page.wait_for_selector("section[aria-labelledby='similar-artists'] ul, section[aria-labelledby='similar-artists'] p.note")
+    section = ui.page.locator("section[aria-labelledby='similar-artists']")
+    expect(section).to_be_visible()
+    expect(section).not_to_have_attribute("data-waiting", "")
     return ui.page.locator("section[aria-labelledby='similar-artists'] li")
 
 
@@ -85,8 +89,8 @@ class TestSimilarArtists:
 
         expect(_similar(ui)).to_have_text(
             [
-                "Jackson Pollock 1912–1956 · 0 works with an image ○ Not held",
-                "Barnett Newman 1905–1970 · 17 works with an image ○ Not held",
+                "Jackson Pollock, 1912–1956 · no picture known",
+                "Barnett Newman, 1905–1970 · 17 works with a picture",
             ],
             use_inner_text=True,
         )
@@ -97,8 +101,23 @@ class TestSimilarArtists:
         artist, _work = rothko
         ui.open(f"#artist/{POLLOCK}")
 
-        expect(_similar(ui)).to_have_text(["Mark Rothko 1903–1970 · 1 work with an image ● In your library"], use_inner_text=True)
+        expect(_similar(ui)).to_have_text(["Mark Rothko, 1903–1970 · in your collection"], use_inner_text=True)
         ui.page.click("section[aria-labelledby='similar-artists'] a:has-text('Mark Rothko')")
+        ui.page.wait_for_function("(id) => window.location.hash.startsWith(`#artist/${id}`)", arg=artist.id)
+
+    def test_one_whose_work_you_have_is_shown_by_a_picture_of_theirs(self, ui, rothko, give_a_master, pictures_load):
+        """A picture where the library has one, opening the artist and not the work; the
+        rest keep their names, under a heading that claims nothing about what is held."""
+        artist, work = rothko
+        give_a_master(work)
+        ui.open(f"#artist/{POLLOCK}")
+
+        tile = _similar(ui)
+        expect(tile).to_have_count(1)
+        expect(tile.locator(".hang-title")).to_have_text("Mark Rothko")
+        expect(tile.locator(".hang-why")).to_have_text("In your collection")
+        expect(tile.locator("img")).to_have_attribute("src", re.compile("^" + re.escape(f"/api/works/{work.id}/thumbnail")))
+        tile.locator("a").click()
         ui.page.wait_for_function("(id) => window.location.hash.startsWith(`#artist/${id}`)", arg=artist.id)
 
     def test_an_outage_says_so_in_the_section(self, ui, rothko, registry):
@@ -107,7 +126,7 @@ class TestSimilarArtists:
         ui.open(f"#artist/{artist.id}")
         _similar(ui)
 
-        expect(ui.page.locator("section[aria-labelledby='similar-artists'] p.note")).to_contain_text(
+        expect(ui.page.locator("section[aria-labelledby='similar-artists'] .passage-said")).to_contain_text(
             "could not be asked", use_inner_text=True
         )
 
@@ -115,21 +134,21 @@ class TestSimilarArtists:
         nobody = service.add_artist(name="Unmatched Painter")
         service.add_artwork(title="Something", artist_id=nobody.id)
         ui.open(f"#artist/{nobody.id}")
-        ui.page.wait_for_selector("section[aria-labelledby='their-work'] p.note")
+        ui.page.wait_for_selector("section[aria-labelledby='their-work'] .passage-said:has-text('not matched')")
 
         # Anchored by the artist's own work section, which has answered.
         expect(ui.page.locator("section[aria-labelledby='similar-artists']")).to_have_count(0)
 
 
 # Where the control is: in place on the Artist page, and on the Work page in
-# the dialog *Match on Wikidata…* opens from ⋯ (ruling 8 of 2026-10-27).
+# the dialog *Match on Wikidata…* opens from More.
 ARTIST = "#view .identity"
 WORK = "dialog.panel-dialog[open] .identity"
 
 
 def _open_control(ui, at=ARTIST):
     if at == WORK:
-        ui.page.click(".page-toolbar .action-menu-trigger")
+        ui.page.click(".work-room .action-menu-trigger")
         ui.page.click(".toolbar-menu [role='menuitem']:text-is('Match on Wikidata…')")
     else:
         ui.page.click(f"{at} button:has-text('Edit')")
@@ -146,7 +165,7 @@ def _look_up(ui, typed, at=ARTIST):
 def _work_item(ui):
     """The Wikidata item the Work page states, once the dialog has closed: none stated is `to_have_count(0)`."""
     ui.page.wait_for_selector("dialog.panel-dialog[open]", state="detached")
-    return ui.page.locator("#view .work-label dt:text-is('Wikidata') + dd")
+    return ui.page.locator("#view .work-record dt:text-is('Wikidata') + dd")
 
 
 class TestSettingAnItemByHand:
@@ -173,11 +192,12 @@ class TestSettingAnItemByHand:
         expect(ui.page.locator("#view .identity button:has-text('Edit')")).to_have_attribute("aria-expanded", "true")
 
     def test_on_a_work_the_control_is_open_in_its_dialog_and_says_the_item(self, ui, rothko):
-        """Ruling 8 puts Match on Wikidata behind ⋯: the dialog was the asking, so
+        """Match on Wikidata is under More: the dialog was the asking, so
         its form is open and it has no Edit of its own."""
         _artist, work = rothko
         ui.open(f"#work/{work.id}")
-        ui.page.wait_for_selector(".page-toolbar .action-menu-trigger")
+        ui.page.wait_for_selector(".work-room .action-menu-trigger")
+        ui.page.click(".work-record > summary")
 
         expect(_work_item(ui)).to_have_text(HELD_ROTHKO, use_inner_text=True)
         # Anchored by the work's own facts above, which have been drawn.
@@ -201,10 +221,13 @@ class TestSettingAnItemByHand:
         assert service.get_artwork(work.id).artwork.wikidata_qid == HELD_ROTHKO
         ui.page.click(f"{WORK} button:has-text('Use Q500985')")
 
+        # Back on More, which opened the dialog the page repainted under.
+        expect(ui.page.locator(".work-room .action-menu-trigger")).to_be_focused()
+        ui.page.click(".work-record > summary")
         expect(_work_item(ui)).to_have_text(HUNTERS, use_inner_text=True)
         assert service.get_artwork(work.id).artwork.wikidata_qid == HUNTERS
-        # Back on ⋯, which opened the dialog the page repainted under.
-        assert ui.page.evaluate("() => document.activeElement.getAttribute('aria-label')").startswith("More acts on ")
+        # What it leads to is asked of its item, so it is asked again for the new one.
+        assert len(ui.requests_matching(f"/api/works/{work.id}/beyond")) == 2
 
     @pytest.mark.parametrize(
         ("typed", "said"),
@@ -233,8 +256,9 @@ class TestSettingAnItemByHand:
         assert service.get_artwork(work.id).artwork.wikidata_qid is None
 
         ui.open(f"#artist/{artist.id}")
-        ui.page.wait_for_selector("section[aria-labelledby='their-work'] table")
-        expect(ui.page.locator("section[aria-labelledby='their-work'] .badge-held")).to_have_count(0)
+        # Nothing says any longer that the listed work is the one here, so it is listed as not yours.
+        line = ui.page.locator("section[aria-labelledby='their-work'] .unseen li")
+        expect(line).to_have_text("Untitled (Purple, White, and Red), 1953", use_inner_text=True)
 
     def test_cancelling_there_is_none_changes_nothing(self, ui, service, rothko):
         _artist, work = rothko
@@ -251,6 +275,7 @@ class TestSettingAnItemByHand:
         expect(ui.page.locator(WORK)).to_contain_text("Wikidata: Q20270685 (set by you)", use_inner_text=True)
         # Escape closes Match on Wikidata… and nothing has changed.
         ui.page.keyboard.press("Escape")
+        ui.page.click(".work-record > summary")
         expect(_work_item(ui)).to_have_text(HELD_ROTHKO, use_inner_text=True)
         assert service.get_artwork(work.id).artwork.wikidata_qid == HELD_ROTHKO
 
@@ -261,7 +286,7 @@ class TestSettingAnItemByHand:
         _open_control(ui)
 
         expect(_look_up(ui, ROTHKO)).to_have_text(
-            f"Another artist in your library already has {ROTHKO}. Correct that one first.", use_inner_text=True
+            f"Another artist in your collection already has {ROTHKO}. Correct that one first.", use_inner_text=True
         )
         expect(ui.page.locator("#view .identity button:has-text('Use ')")).to_be_hidden()
 
@@ -309,5 +334,6 @@ class TestSettingAnItemWithNoRegistryConfigured:
         )
         ui.page.click(f"{WORK} button:has-text('Use Q500985')")
 
+        ui.page.click(".work-record > summary")
         expect(_work_item(ui)).to_have_text("Q500985", use_inner_text=True)
         assert service.get_artwork(work.id).artwork.wikidata_qid == "Q500985"

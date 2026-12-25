@@ -441,12 +441,15 @@ only entity the curator thinks of as "a piece of art".
 | `date_created` | string | nullable | Free text — sources give "1931", "c. 1650", "1888–89". Not a date type; normalising would destroy information. |
 | `medium` | string | nullable | e.g. "Oil and graphite on fiber board". |
 | `dimensions` | string | nullable | Physical dimensions as the source states them. Never rewritten: a label states the first measurement in the household's `label_units` setting, rounded to whole units, when its text is set (`arrt/src/arrt/library/dimensions.py`; accessibility-spec.md § Dimensions on the label). |
-| `description` | text | nullable | May contain limited markup; see Constraints. The **holding institution's own paragraph**, at whatever length it was written. |
+| `description` | text | nullable | May contain limited markup; see Constraints. The **holding institution's own paragraph**, at whatever length it was written; since 2026-12-23, where no institution gives one, the opening paragraph of the work's English Wikipedia article. |
+| `description_source`, `description_url`, `description_licence` | string | nullable; all three or none | Whose words `description` is, the `https` page they stand on, and their licence's short name. Null for a description a person or an older release wrote. |
 | `commentary` | text | nullable | A line written **for a wall label**, to be read at standing distance. Not `description`, and neither substitutes for the other. |
 | `rights` | string | nullable | Rights statement as given. Display-only — rights gate nothing (decided 2026-07-20; constraint 13). |
 | `status` | enum | required | `accepted` \| `archived`. See State Machines. |
 | `accepted_at` | datetime | nullable | Set on creation from an accepted CandidateWork. |
 | `created_at` | datetime | auto | |
+| `note` | text | nullable, at most 4,000 characters | The person's private note on the work. Trimmed at its ends, line breaks kept; blank clears it. **No field of the `Artwork` record**: it is read and written on its own (`WorkNote`), so nothing built from a work carries it (`security-model.md` § The private note). |
+| `note_updated_at` | datetime | nullable | When the note was last written; null with no note. A save may name the note it replaces by it, and is refused where another is there (`CatalogueService.set_note`). |
 
 > **`commentary` is a separate field from `description` on purpose, added
 > 2026-08-11.** Rendering the institution's paragraph where a label line belongs
@@ -469,6 +472,37 @@ only entity the curator thinks of as "a piece of art".
 > `rejected` on one and `accepted` on the other is unresolvable, and nothing would
 > flag it. Pre-acceptance state lives on `CandidateWork`; the catalogue holds only
 > works that made it.
+
+> **Filled facts** *(2026-12-23, `build-plan-art-first.md` Chunk 02)*. A work's
+> `date_created`, `medium`, `dimensions` and `description`, and its artist's
+> `nationality`, `born` and `died`, are filled **only where they are empty**, from
+> the first of these that says: the accepted source's own museum record
+> (`CandidateImage.facts`, read when the scan was found, and written with the
+> acceptance); **another museum it was found at, where the work's own Wikidata item
+> records that page** *(2026-12-24)*, which is where the words are when the best scan
+> was on Commons (a title and an artist in common are not enough: two versions of
+> one picture have both, and it says nothing of the artist's life); then Wikidata by
+> QID; then, for the description alone, Wikipedia by the article the item links. All
+> but the first, and the first for a work accepted before records were kept, are
+> asked by the *Label facts* job (`library/services/fact_sweep.py`), woken by an
+> acceptance and by an item given to a work or an artist, and daily. A source that
+> does not answer is asked again after five minutes, then after three times as long
+> each time; a silent museum keeps a work from Wikidata's answer until the third day,
+> and never the artist from theirs. The rules
+> are `library/services/facts.py`'s: a held fact is never written over, whoever
+> wrote it; a description is kept only with its credit; an artist's facts come from
+> a museum's record only when the match was confirmed, and not at all from a source
+> that gives another year of birth or death; and a value a source is not sure of (a
+> date known to its decade, two that disagree, a citizen of two countries) is left
+> empty. Where a filled fact came from is recorded for the description only; the
+> rest are logged (`facts.work_filled`). **What was learned through an item goes with
+> it** *(2026-12-24)*: when a person gives a work or an artist another item, or none,
+> each fact the old one told that still reads as it was filled in is emptied in the
+> same act (Wikidata's, Wikipedia's words, and a museum's whose page the item
+> recorded), and the *Label facts* job, woken by the change, asks the new one. A fact
+> someone has changed since, one they took out, and what the accepted picture's own
+> museum said all stay as they are. A work filled before this was kept has no such
+> record, and keeps its facts.
 
 > **Registry identity** *(the owner's ruling 7, built 2026-10-01; `wikidata-findings.md`)*.
 > Two fields, on Artwork and on Artist alike:
@@ -696,6 +730,22 @@ the art tree that rsync carries and git does not.
 > does not judge. The paragraphs above stay as the record of why the verdict is
 > derived.
 
+### FactLookup
+
+What was last asked, for one work or one artist, to fill its empty facts (§
+Artwork, Filled facts). Added 2026-12-23, table `fact_lookups`. **It makes a second
+pass free**: a question is put again only when the work's item is another one, a
+source of it is one whose record was not read, or after 180 days.
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `subject_id` | UUID | PK | The Artwork's id or the Artist's. No foreign key, since it is either; a row outliving its subject is never read. |
+| `looked_at` | datetime | required | When the last answer was written down. |
+| `wikidata_qid` | string | nullable | The item Wikidata (and Wikipedia, through it) last answered about. Null ⇒ not asked. |
+| `sources` | JSON array of URLs | nullable | The work's sources whose museum's record was read: its own picture's, and since 2026-12-24 the others'. Null ⇒ none. |
+| `had` | JSON array of field names | required | The facts known to have held a value. One of them found empty was emptied by someone, and is never filled again. A fact typed and taken out between two passes is not known to have been there. |
+| `from_item` | JSON object, field name to value | nullable | What was learned through `wikidata_qid`, as it was written, so that it can be told from what a person wrote and taken back when the item is corrected (§ Artwork, Filled facts). Null ⇒ nothing. Added 2026-12-24. |
+
 ### AcquisitionQueue
 
 > **Library-owned, in the catalogue file** (table `acquisition_queue`, added
@@ -842,6 +892,7 @@ naming and grouping concept, not an accounts concept.
 | `created_at` | datetime | auto | |
 | `is_default` | boolean | not null, default false; at most one true (partial unique index `themes_one_default`) | Whether new works join this theme (Q16). Written only by *make default*, which moves the mark in one transaction, so a rename or any other update cannot clear it. A theme carrying it cannot be deleted; renaming it keeps it. *Built 2026-10-01.* |
 | `is_hidden` | boolean | not null, default false; set at creation, never changed | A **selection**: works the curator hung on one wall by choosing them (`DisplayService.hang_selection`). Left off the Themes index and every theme picker (`survey_themes`, `theme_counts`); a wall hanging one reads as *a selection*. Its name is made up (`Selection for <wall> (<id head>)`) because names are unique. *Built 2026-10-07, `build-plan-walls-work-and-trust.md` Chunk 04.* |
+| `cover_work_id` | UUID | nullable | The work that stands for the theme. Must be in the theme and not archived when set; cleared when that work leaves the theme or is archived (restoring it does not bring the cover back). |
 
 > **A selection is a theme with a flag, not a new kind of source** *(the owner
 > confirmed the decision, 2026-10-07)*. The manifest, the readiness facade, the
@@ -1438,8 +1489,13 @@ are stored, and every kind but `artist` is one.
 > (`library/services/topic_sweep.py`; `build-plan-topics-and-destinations.md`
 > Chunk 04). For every work, it asks `topics_of` for the work's QID (its
 > Gregorian century as an `era`, what it depicts or its genre as `subject`s, the
-> kind of work it is as a `medium`) and its artist's QID (their `movement`s). A
-> work with neither gets none. It writes them with `source_note` "Wikidata" and
+> kind of work it is as a `medium`, and any `movement` said of the work itself) and
+> its artist's QID (their `movement`s). A work with neither gets none. **Since
+> 2026-12-24 a work carries only the movements that may be said of it**
+> (`library/movements.py`; `build-plan-art-first.md` Chunk 15): its own where it has
+> any, else those its artist is known for, and only ones whose years hold the
+> work's, with the wider movement a national one is part of. The rule runs at every
+> start, so a catalogue written before it is put right by itself. It writes them with `source_note` "Wikidata" and
 > `value_qid`, and **replaces rather than adds**: in one transaction,
 > `CatalogueService.replace_sourced_facets` withdraws the work's rows that are
 > `sourced` with that note and records the new answer. An `inferred` row is never
@@ -1487,14 +1543,18 @@ are stored, and every kind but `artist` is one.
 > Muted or Vivid, for its character. Every picture gets at least one colour. The
 > rows are `inferred`, with the rule's name as `source_note`, written by
 > `CatalogueService.replace_inferred_facets`, which withdraws only that rule's
-> earlier rows, so a museum's palette, a model's and another rule's are left
-> alone. `PreparationService` reads it whenever it makes a work's master or finds
+> earlier rows and those of the rules it replaced (`EARLIER_PALETTE_RULES`), so a
+> museum's palette, a model's and any other source's are left alone.
+> **A vivid colour names a dull picture** (rule 2, 2026-12-24): one covering 15% of
+> the picture or more stands first where the commonest colour is a neutral, Brown or
+> greyish, because a blazing sky over dark trees is what the eye goes to and *By
+> colour* files a work under its first word. `PreparationService` reads it whenever it makes a work's master or finds
 > the work has no palette by today's rule, so a replaced Original's new master
 > gets a new palette; at startup `AcquisitionQueue.owe_palettes` queues every
 > accepted work with a master and none. A master that cannot be read for a
 > palette fails nothing: a wall needs no palette, and the next start asks again.
-> A changed rule is a new name, and whoever changes it withdraws the old name's
-> rows.
+> A changed rule is a new name, and the old one joins `EARLIER_PALETTE_RULES`: every
+> work is then read again at the next start, and the old name's rows are withdrawn.
 
 ### Affinity
 
@@ -1743,6 +1803,8 @@ artworks.
 | `rejected_reason` | text | nullable | Optional curator note. |
 | `decided_at` | datetime | nullable | |
 | `source_confirmed` | boolean | nullable | Phase 1's word on a work it **proposed**: true when a search result it was given names the work by its artist, false when none does (the structured output's `source_found`). True on a work a gallery listed, whose own page names it (see `rationale`). Null when it said nothing, on every work proposed before it was asked (widened without backfill), and on every chosen or offered work, which no model named. Read through the derived **`confirmation`** (`confirmed` \| `unconfirmed` \| `unknown`): a chosen or offered work is `confirmed` by where it came from, a proposed one only on phase 1's true, and a null is `unknown`, never confirmed. The review listing orders confirmed, unknown, unconfirmed within each resolution group (#276, `build-plan-walls-work-and-trust.md` Chunk 08). |
+| `keep` | boolean | nullable, null reads false | The curator asked to keep the work as they chose it (`POST /api/gets` with `keep`, 2026-12-23), so a search that finds a confirmed scan at or above the quality minimum accepts it (`DiscoveryService.record_resolution`). On the work and not its run, because it can be asked of one work of a Get already under way. A kept work whose run ended without settling it, any way but by being cancelled, is searched for again at the next start. |
+| `not_kept_because` | enum | nullable | Why the latest search left such a work for review: `doubtful_match` \| `below_minimum` \| `size_unknown` \| `not_found` \| `not_asked` \| `turned_down` \| `already_held` \| `another_picture` \| `not_compared` \| `looked_again` (the last three since 2026-12-24: no scan large enough shows the picture Wikidata names for the work; nothing could be said of any; or nothing is wrong with the scan, and the work was looked for again while it waited in New arrivals with one to judge. **No search accepts such a work**: it was put to the curator, and their answer may be in its Undo time. Wanting it gives it back to the searches). Null until a search settles it, on a work never asked to be kept, and once it is accepted. **It is the last finished search's answer**: while a work is being looked for again it says what the search before made of it, whenever Keep was pressed, and stands if this one never finishes. What a search finds of a work and what that settles are written together or not at all, so one cut short leaves the work as it was. A pending work carrying one counts as waiting in New arrivals even with no image, since it was promised. |
 
 > **`confidence` has a fourth derivation, and it is not a comparison result.**
 > The three tiers below this table grade *how much of an identity was
@@ -2021,10 +2083,13 @@ selected. Produced by phase 2.
 | `estimated_width`, `estimated_height` | integer | nullable | Best pre-acquisition guess at available resolution. |
 | `rights_status` | enum | nullable | `public_domain` \| `in_copyright` \| `unknown`. |
 | `confidence` | float | required | Is this genuinely that work — not a detail crop, study, poster, or "after"? |
+| `facts` | JSON | nullable | What the holder's record says of the work and its maker (`RecordFacts`: date, medium, dimensions, description with its credit, nationality, born, died), as the finder read it. `{}` ⇒ read, and it says nothing; null ⇒ found before records were kept (2026-12-23), so it was never asked. |
 | `quality_score` | float | nullable | Resolution, fidelity, rights, institutional provenance. |
 | `selection_rationale` | text | nullable | Why this instance was chosen over the others. **Q10.** |
 | `is_selected` | boolean | required | Exactly one per work at a time. |
+| `selected_by_person` | boolean | nullable | Whether a person chose the selected scan, themselves or through an agent (added 2026-12-24). Null, as in every row written before, reads as a search's choice. Read of the selected scan alone: a Keep accepts the work on that scan, whatever it shows, and a later search leaves it on offer. Cleared when the curator wants a better one (`want`), and by any automatic selection. |
 | `rejected_at` | datetime | nullable | Set when the curator rejects this instance; suppresses it from re-selection. **Q11.** |
+| `shows_picture` | boolean | nullable | Whether the scan shows the picture Wikidata names for the work, by comparing the two small copies (`library/services/likeness.py`, added 2026-12-24; the rule and what it was measured on are `wikidata-findings.md` § A scan that is not the picture). False: it seems a detail, or something else. **Null is never a yes**: the two were not compared, as in every row written before, because Wikidata names no picture, or one whose shape is not that of the size it records, a copy could not be read, or the work is a thing in the round seen from another side. Scans are chosen and listed true, then null, then false, then by the order there was; a Keep takes only a true one. |
 
 > **`confidence` and `quality_score` are separate because they conflict.** A
 > museum's own page is maximum confidence and may be lower resolution than a
@@ -2236,6 +2301,7 @@ transform" checkable rather than asserted:
 | `url`, `provider`, `source_class`, `acquisition_method`, `confidence`, `selection_rationale` | same field | Carried unchanged |
 | `rights_status` | `rights_status` | `unknown` where the candidate has none: constraint 13 forbids absence, and "we did not check" is honestly `unknown` |
 | `is_selected` | `is_primary` | The selected instance becomes the primary source; the rest are retained as alternates (**Q6**) |
+| `facts` | *(the Artwork's and the Artist's empty fields)* | The selected instance's only: another instance's record may be of another picture (§ Artwork, Filled facts) |
 | `preview_url`, `preview_path`, `estimated_width`, `estimated_height`, `quality_score` | *(not carried)* | Pre-acceptance facts. The kept picture stays in the picture store, keyed by the instance's URL, which the `Source` carries; real dimensions come from the acquired `Original` rather than from an estimate |
 
 `CandidateWork.proposed_artist` is **not** carried into an `Artist` row here. It
@@ -2706,10 +2772,33 @@ process, need not ask again (`arrt/src/arrt/persistence/kept.py`). **Not part of
 the catalogue**: a file of its own under `ART_ROOT`, holding no record and
 referred to by none. General purpose: the store names no source; each use
 registers a namespace with its own maximum age, size and codec. The registry's
-page sections are its first users (namespaces `registry.artist`,
-`registry.similar`, `registry.work`, `registry.search`, and since 2026-10-06
+page sections are its first users (namespaces `registry.artist.titled`,
+`registry.similar`, `registry.work.titled`, `registry.search.titled`, and since 2026-10-06
 `registry.people` (an unlinked artist's name search, keyed by the name), each
 7 days and 512 answers).
+
+Two namespaces since 2026-12-23 (`build-plan-art-first.md` Chunk 03).
+`registry.work_topics.known_for` holds the topics that may be said of a work not held,
+keyed by its QID, as the others are kept. (A name's last part is the rule its answers
+follow: when the rule changes the name does, so an answer kept under the old one is
+never read, and is thrown away as it ages out.) **`today.finds` holds one day's finds**, keyed
+by the household's date ("2026-12-23"): up to twenty works not held, the first
+eight that day's and the rest to stand in for one accepted or turned down during
+it, each with its reasons and its `form` (`picture`, `object` or `unsaid`: whether it was made to
+hang, which the artist's, topic's and work's kept answers carry too), `whole`, false when the registry could not answer
+for enough of them, so the next pass gathers the day again, and `beginning`, true
+where there was nothing to go on and these are somewhere to begin, which the next
+pass gathers again once there is. A new library's first three are not gathered at all:
+they are the server's own list (`library/services/first_edition.py`), so the first page
+has pictures before Wikidata is asked, and whether or not it answers. Kept 23 days, so the
+job can tell what was shown lately and offer something else. Losing the file
+costs one pass of the job. What the household has done about a find is never in
+it: held, waiting, wanted and declined are read fresh on every call.
+
+`registry.picture_mat`, since 2026-12-24, is the mat a picture on Commons gives,
+keyed by the picture's address: `{mat}`, a `#rrggbb`, or null for a file that is no
+picture or too large a one, which is an answer and is kept like any other. Not being
+able to fetch it is not kept.
 
 | Field | Type | Constraints | Description |
 |---|---|---|---|
@@ -3444,7 +3533,7 @@ an open question.
 
 **A household's standing request in words, which Arrt re-runs on a cadence with
 nobody watching** (built 2026-11-09, `build-plan-watches.md`). In the discovery
-store's `watches` table. Its one policy is to leave what it finds in To review:
+store's `watches` table. Its one policy is to leave what it finds in New arrivals:
 auto-accept is not offered (the owner, 2026-11-09). The anchor's planned
 `facet_filter`, `sources` and `on_match` were descoped, because a run is driven by
 its words alone and there is one policy.

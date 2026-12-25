@@ -18,9 +18,13 @@ import shutil
 import subprocess
 
 import pytest
+from client_modules import answer
 
 from arrt.http.pages import STATIC_DIR
-from arrt.library.services.get import SkipReason
+from arrt.library.acquisition.palette import CHARACTER_NAMES, COLOUR_NAMES
+from arrt.library.discovery.phase_two import CONFIDENT
+from arrt.library.reasons import ReasonKind
+from arrt.library.services.get import MAX_ITEMS_PER_GET, SkipReason
 from arrt.library.services.look import SourceState
 from arrt.library.services.spending import CostTier
 from arrt.library.services.topics import FACET_KINDS
@@ -29,6 +33,7 @@ from arrt.persistence.discovery_records import (
     AffinityDerivation,
     AffinitySentiment,
     Confirmation,
+    NotKept,
     ResolutionStatus,
     RunKind,
     RunStatus,
@@ -37,6 +42,7 @@ from arrt.persistence.discovery_records import (
     WorkProvenance,
 )
 from arrt.persistence.records import VocabularyKind
+from arrt.services.health import SetupKind, TroubleKind
 
 #: Every module the client is made of, boot and `core/` and `screens/` alike.
 #:
@@ -145,7 +151,8 @@ def _object_keys(name: str) -> set[str]:
                 # sentences in these maps are prose, and prose acquires a colon
                 # eventually — at which point a scan of the raw body would report
                 # a key that does not exist and fail against a correct client.
-                body = re.sub(r'"(?:[^"\\]|\\.)*"', '""', CLIENT[start + 1 : index])
+                # A template literal is a string value too.
+                body = re.sub(r'"(?:[^"\\]|\\.)*"|`[^`]*`', '""', CLIENT[start + 1 : index])
                 return set(re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*:", body))
     raise AssertionError(f"`{name}` is never closed")
 
@@ -184,6 +191,18 @@ def test_every_unresolved_reason_has_words_for_a_curator(name):
     A raw `identity_refused` on the page communicates none of that.
     """
     assert _object_keys(name) == {str(reason) for reason in UnresolvedReason}
+
+
+def test_every_reason_a_work_was_not_kept_has_words_for_a_curator():
+    """New arrivals says what Arrt is unsure of, and a reason with no words would be said as nothing much."""
+    assert _object_keys("NOT_KEPT_WORDS") == {str(reason) for reason in NotKept}
+
+
+def test_the_client_doubts_a_match_where_the_server_does():
+    """The server keeps a work unasked only at `CONFIDENT` or above. A client drawing its own
+    line would call a scan doubtful that the server took, or say nothing of one it would not."""
+    [stated] = re.findall(r"^const CONFIDENT = ([0-9.]+);$", CLIENT, re.MULTILINE)
+    assert float(stated) == CONFIDENT
 
 
 def test_every_resolution_status_has_words_for_a_curator():
@@ -299,6 +318,13 @@ def test_every_facet_kind_has_a_word_the_work_screen_can_label_it_with():
     would simply read `date_range` where a label belongs.
     """
     assert _object_keys("FACET_KIND_WORDS") == {str(kind) for kind in VocabularyKind}
+
+
+def test_what_a_facet_kind_is_called_is_written_once():
+    """A work's page and *Narrow* name the same six kinds, and two tables of them are two answers."""
+    named = re.compile(r'^(?:export )?const \w+ = {\n(?:  \w+: "[^"]*",\n)*  movement: "Movement",$', re.MULTILINE)
+    tables = named.findall(CLIENT)
+    assert len(tables) == 1, tables
 
 
 def test_every_facet_kind_label_actually_has_a_word_in_it():
@@ -433,6 +459,55 @@ def test_every_reason_a_get_skips_an_item_has_words():
     assert _object_keys("SKIP_WORDS") == {str(reason) for reason in SkipReason}
 
 
+def test_the_client_splits_a_get_where_the_server_would_refuse_it():
+    """A larger number here is a longer list refused whole; a smaller one, more Gets than were needed."""
+    [stated] = re.findall(r"^const MOST_PER_GET = (\d+);$", CLIENT, re.MULTILINE)
+    assert int(stated) == MAX_ITEMS_PER_GET
+
+
+def test_every_get_the_client_asks_for_goes_through_the_one_function_that_splits_it():
+    """A page's list can be longer than one Get may be, and a request of its own would be refused whole for it."""
+    asking = [
+        str(path.relative_to(STATIC_DIR))
+        for path in CLIENT_PATHS
+        if "api/gets" in re.sub(r"/\*.*?\*/|//[^\n]*", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
+    ]
+    assert asking == ["core/gets.js"], f"call askFor() from core/gets.js instead of asking /api/gets in: {asking}"
+
+
+def test_every_reason_a_keep_starts_nothing_has_words():
+    """A Keep of one work that started nothing says why in its own sentence; one missing here would print nothing."""
+    assert _object_keys("NOT_STARTED_WORDS") == {str(reason) for reason in SkipReason}
+
+
+@pytest.mark.parametrize(("side", "kinds"), [("troubles", TroubleKind), ("steps", SetupKind)])
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed; this check is opportunistic")
+@pytest.mark.uncacheable("runs the shipped client's JavaScript under node: the child process is what is tested")
+def test_every_trouble_and_step_is_given_a_side(side, kinds):
+    """Whether the front of the house says it, or it waits in Manage (`core/status.js`, `AT_THE_FRONT`).
+
+    A kind with no side is said at the front, beside a painting, until somebody
+    decides: so a new one fails here, where the deciding is one line.
+    """
+    sides = answer("core/status.js", f"m.AT_THE_FRONT.{side}")
+    assert sides.keys() == {str(kind) for kind in kinds}
+    assert set(sides.values()) <= {True, False}
+
+
+@pytest.mark.parametrize("word", COLOUR_NAMES + CHARACTER_NAMES)
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed; this check is opportunistic")
+@pytest.mark.uncacheable("runs the shipped client's JavaScript under node: the child process is what is tested")
+def test_a_palette_s_word_reads_as_a_colour_or_as_a_character(word):
+    """A picture can be "in the same blue" and cannot be "in the same vivid": the palette names both."""
+    said = answer("core/reasons.js", "m.reasonWords(given)", {"kind": "palette", "value": word})
+    assert said == (f"Just as {word.lower()}" if word in CHARACTER_NAMES else f"In the same {word.lower()}")
+
+
+def test_every_reason_a_picture_is_offered_has_words():
+    """A kind with no words is passed over, so a picture would be offered with nothing said of why."""
+    assert _object_keys("OFFERED_BECAUSE") == {str(kind) for kind in ReasonKind}
+
+
 def test_no_screen_replaces_children_except_through_fill():
     """`replaceChildren` writes a null argument as the word "null".
 
@@ -450,6 +525,20 @@ def test_no_screen_replaces_children_except_through_fill():
             direct.append(str(path.relative_to(STATIC_DIR)))
     assert CLIENT_PATHS, "no client scripts were read; this guard would pass vacuously"
     assert direct == [], f"call fill() from core/render.js instead of replaceChildren in: {direct}"
+
+
+def test_what_the_household_holds_is_your_collection_in_every_sentence():
+    """One thing with one name (`information-architecture.md` § Vocabulary): never *your library*.
+
+    Comments are left out, since one may quote another product's words.
+    """
+    said = [
+        str(path.relative_to(STATIC_DIR))
+        for path in CLIENT_PATHS
+        if "your library" in re.sub(r"/\*.*?\*/|//[^\n]*", "", path.read_text(encoding="utf-8"), flags=re.DOTALL).lower()
+    ]
+    assert CLIENT_PATHS, "no client scripts were read; this guard would pass vacuously"
+    assert said == [], f"say your collection, not your library, in: {said}"
 
 
 def test_every_run_kind_has_a_word():

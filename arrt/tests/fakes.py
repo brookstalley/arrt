@@ -18,14 +18,18 @@ from __future__ import annotations
 import base64
 import hashlib
 import itertools
+import random
 import threading
 import uuid
 from collections.abc import Callable, MutableSequence, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from io import BytesIO
 from pathlib import Path
 from typing import Any
+
+from PIL import Image, ImageDraw
 
 from arrt.clock import Sources
 from arrt.library.discovery.browse import BrowseQuery, CollectionBrowseFailure, OfferedGroup
@@ -359,13 +363,38 @@ def a_decodable_jpeg(width: int = 1200, height: int = 900) -> bytes:
     only what decodes, so a stub would leave a review surface looking broken for
     a reason that is the fixture's.
     """
-    from io import BytesIO
-
-    from PIL import Image
-
     buffer = BytesIO()
     Image.new("RGB", (width, height), (84, 66, 132)).save(buffer, format="JPEG", quality=90)
     return buffer.getvalue()
+
+
+def a_painting(name: str = "a painting", *, width: int = 900, height: int = 700) -> Image.Image:
+    """A picture with something in it: a few hundred strokes, the same ones every time for one name.
+
+    What a flat colour cannot stand for wherever two pictures are compared. Two names
+    are two pictures; a crop of one is a detail of it.
+    """
+    strokes = random.Random(name)
+    painted = Image.new("RGB", (width, height), (96, 104, 120))
+    brush = ImageDraw.Draw(painted)
+    for _ in range(400):
+        x, y = strokes.uniform(-0.1, 1.0) * width, strokes.uniform(-0.1, 1.0) * height
+        across, down = strokes.uniform(0.02, 0.18) * width, strokes.uniform(0.02, 0.18) * height
+        brush.ellipse((x, y, x + across, y + down), fill=tuple(strokes.randrange(256) for _ in range(3)))
+    return painted
+
+
+def as_jpeg(picture: Image.Image) -> bytes:
+    """A picture as a source would serve it."""
+    buffer = BytesIO()
+    picture.save(buffer, format="JPEG", quality=90)
+    return buffer.getvalue()
+
+
+def a_detail(picture: Image.Image) -> Image.Image:
+    """Part of a picture, cut out of the middle: what a search finds beside the whole."""
+    width, height = picture.size
+    return picture.crop((width // 4, height // 5, width // 4 + width // 2, height // 5 + height // 2))
 
 
 @dataclass
@@ -391,6 +420,9 @@ class FakeFinder:
     #: source serves and refuses what is not a picture, so a stub here would leave
     #: every instance without one.
     preview_bytes: bytes | None = field(default_factory=a_decodable_jpeg)
+    #: The preview of one instance, by the instance's `preview_url`, where a test gives
+    #: a work's scans different pictures.
+    previews: dict[str, bytes | None] = field(default_factory=dict)
 
     @property
     def provider(self) -> str:
@@ -409,7 +441,15 @@ class FakeFinder:
 
     def fetch_preview(self, url: str) -> bytes | None:
         self.fetched.append(url)
-        return self.preview_bytes
+        return self.previews.get(url, self.preview_bytes)
+
+
+class FakeCommons(FakeFinder):
+    """Wikimedia Commons: a finder whose pictures come with no record of the work."""
+
+    @property
+    def provider(self) -> str:
+        return "commons"
 
 
 @dataclass
@@ -551,7 +591,15 @@ class FakeRegistry:
         pages=None,
         image_sizes=None,
         names=None,
+        work_facts=None,
+        person_facts=None,
     ):
+        #: QID → the `RegistryWorkFacts` or `RegistryPersonFacts` it answers; an
+        #: absent QID is an item the registry does not have. `facts_asked` is
+        #: every QID either was asked about, in order.
+        self.facts_of_works = work_facts or {}
+        self.facts_of_people = person_facts or {}
+        self.facts_asked: list[str] = []
         self.items = items or {}
         #: Commons file → the `RegistryImageSize` `image_size` answers; an
         #: absent file is one Commons does not have. `sizes_failing` fails only
@@ -714,12 +762,59 @@ class FakeRegistry:
         self.names_asked.append(qid)
         return {creator: frozenset(written) for creator, written in self.names.get(qid, {}).items()}
 
+    def work_facts(self, qid):
+        self.facts_asked.append(qid)
+        self._check()
+        return self.facts_of_works.get(qid)
+
+    def person_facts(self, qid):
+        self.facts_asked.append(qid)
+        self._check()
+        return self.facts_of_people.get(qid)
+
+
+class FakeEncyclopedia:
+    """An `Encyclopedia` answering from a table: article title → its `ArticleOpening`; an absent one has none."""
+
+    def __init__(self, openings=None):
+        self.openings = openings or {}
+        self.asked: list[tuple[str, str]] = []
+        self.failing = False
+
+    def opening(self, article, *, about):
+        self.asked.append((article, about))
+        if self.failing:
+            raise RegistryUnavailable("the encyclopedia is down")
+        return self.openings.get(article)
+
+
+class FakePictures:
+    """A `SmallPictures` answering from a table: Commons file → its bytes, None, or the exception to raise."""
+
+    def __init__(self, copies):
+        self.copies = copies
+        self.asked: list[str] = []
+        #: When set, each copy waits here until the test opens it.
+        self.gate: threading.Event | None = None
+
+    def small_copy(self, image):
+        self.asked.append(image)
+        if self.gate is not None:
+            self.gate.wait(30.0)
+        copy = self.copies[image]
+        if isinstance(copy, Exception):
+            raise copy
+        return copy
+
 
 class NothingWanted:
-    """A `WantedItems` for a test about something else: no wanted work names any item."""
+    """An `AskedItems` for a test about something else: nothing is wanted, and nobody asked for anything."""
 
     def wanted_qids(self) -> frozenset[str]:
         return frozenset()
+
+    def asked_for(self, qid: str) -> None:
+        return None
 
 
 class NothingWaiting:

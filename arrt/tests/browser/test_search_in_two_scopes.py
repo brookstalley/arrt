@@ -197,14 +197,14 @@ def test_searching_museums_hands_the_words_to_add_new_and_spends_nothing(ui, ser
 
     ui.page.wait_for_selector("#view h1:text-is('Ask')")
     expect(ui.page.locator("#ask-words")).to_have_value("Vermeer interiors")
-    assert ui.page.evaluate("() => window.location.hash") == "#discover?term=Vermeer%20interiors"
+    assert ui.page.evaluate("() => window.location.hash") == "#ask?term=Vermeer%20interiors"
     # Nothing was asked of any museum or model: no run exists.
     assert ui.page.evaluate("async () => (await (await fetch('/api/runs')).json()).total") == 0
 
 
 def test_add_new_reached_without_a_term_starts_empty(ui, seeded_service):
     """The paired negative: the box is filled only from a handed-over term."""
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#view h1:text-is('Ask')")
 
     expect(ui.page.locator("#ask-words")).to_have_value("")
@@ -225,7 +225,7 @@ def test_enter_with_several_matches_opens_the_results_page_not_the_first(ui, see
     ui.page.keyboard.press("Enter")
 
     ui.page.wait_for_selector("#view h1:text-is('Results for “the”')")
-    # Opened from Artworks, the results page's own default return, so no `from`.
+    # Opened from Works, the results page's own default return, so no `from`.
     assert ui.page.evaluate("() => window.location.hash") == "#search?q=the"
     expect(ui.page.locator("section[aria-labelledby='results-held-works'] li")).to_have_count(2)
 
@@ -246,7 +246,7 @@ def test_enter_with_no_match_opens_the_results_page_saying_so(ui, seeded_service
 def test_a_failed_library_lookup_still_offers_the_search_of_everything(ui, seeded_service):
     """The dropdown is a shortcut, so a failed lookup costs the matches and says so.
 
-    Silence would read as "nothing in your library", and the row left is a paid
+    Silence would read as "nothing in your collection", and the row left is a paid
     museum search for a work the curator may already own.
     """
     ui.page.route("**/api/works?q=*", lambda route: route.fulfill(status=503, body="{}"))

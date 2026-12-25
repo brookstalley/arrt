@@ -300,7 +300,7 @@ class Themes:
         **Only works accepted from now on join it.** Every work already in the
         catalogue has been offered to the default once, whatever was the default
         then, and marking a theme is not a request to fill it with everything
-        accepted before; a curator who wants that adds them from Library › Works.
+        accepted before; a curator who wants that adds them from Collection › Works.
         """
         # The check, the mark and the theme returned in one transaction: a theme
         # deleted between a check and its mark was refused in the store's words,
@@ -379,7 +379,7 @@ class Themes:
             # exactly what the curator would come looking for.
             log.warning(
                 "Work %s was accepted from a Get that named theme %s, which has since been deleted. "
-                "It joins no theme, and not the default either; add it to one from Library › Works.",
+                "It joins no theme, and not the default either; add it to one from Collection › Works.",
                 work_id,
                 theme_id,
             )
@@ -533,6 +533,7 @@ class Themes:
                     "so there is nothing to take it out of."
                 )
             walls = self._take_out(theme.id, [artwork_id])
+            theme = self._lookups.get_theme(theme.id)
         self._record_left(theme, [artwork_id], walls)
         return theme
 
@@ -855,13 +856,20 @@ class Themes:
         *,
         name: str | None = None,
         description: str | Unset | None = UNSET,
+        cover_work_id: str | Unset | None = UNSET,
     ) -> Theme:
-        """Change a theme's name or description.
+        """Change a theme's name, description or cover.
 
         The description takes a sentinel rather than defaulting to `None`,
         because `None` is a meaningful value — "no description" — and a caller
-        changing only the name would otherwise silently clear it.
+        changing only the name would otherwise silently clear it. The cover takes
+        it too; None or "" clears it, and a work not in the theme, or archived,
+        is refused.
         """
+        cover = cover_work_id or None if not isinstance(cover_work_id, Unset) else cover_work_id
+        # Asked before the transaction: the Library is never asked with the
+        # store's lock held.
+        archived = isinstance(cover, str) and self._is_archived(cover)
         # The row read inside the transaction that writes it back whole, so a
         # description, a name or the default's mark written meanwhile is kept.
         with self._store.transaction():
@@ -870,7 +878,13 @@ class Themes:
                 theme,
                 name=theme.name if name is None else require_text(name, field="name"),
                 description=theme.description if isinstance(description, Unset) else description,
+                cover_work_id=theme.cover_work_id if isinstance(cover, Unset) else cover,
             )
+            if isinstance(cover, str):
+                if self._store.get_membership(theme_id, cover) is None:
+                    raise ServiceError(f"Artwork {cover!r} is not in {theme.name!r}, so it cannot be its cover.")
+                if archived:
+                    raise ServiceError(f"Artwork {cover!r} is archived, so it cannot be a theme's cover.")
             store_write(self._store.update_theme, updated)
         return updated
 
@@ -915,7 +929,30 @@ class Themes:
                 store_write(self._store.remove_membership, theme_id, membership.artwork_id)
             store_write(self._store.remove_theme, theme_id)
 
+    def drop_archived_covers(self, work_ids: Iterable[str] | None = None) -> None:
+        """Clear the cover of every theme standing on a work now archived, among `work_ids` or all.
+
+        An archived work stays in its themes, so no removal clears these.
+        """
+        among = None if work_ids is None else set(work_ids)
+        covers = {
+            theme.cover_work_id
+            for theme in self._store.list_themes()
+            if theme.cover_work_id is not None and (among is None or theme.cover_work_id in among)
+        }
+        archived = {work_id for work_id in covers if self._is_archived(work_id)}
+        if not archived:
+            return
+        with self._store.transaction():
+            for theme in self._store.list_themes():
+                if theme.cover_work_id in archived:
+                    store_write(self._store.update_theme, replace(theme, cover_work_id=None))
+
     # -- internals ------------------------------------------------------------
+
+    def _is_archived(self, work_id: str) -> bool:
+        answer = self._library.playable([work_id])[work_id]
+        return not isinstance(answer, PlayableWork) and answer.reason is UnplayableReason.ARCHIVED
 
     def retire_selection(self, replaced: ThemeAssignment | None) -> None:
         """Delete the selection a wall stopped hanging, if no other wall still hangs it.
@@ -937,9 +974,16 @@ class Themes:
         store_write(self._store.remove_theme, theme.id)
 
     def _take_out(self, theme_id: str, artwork_ids: Sequence[str]) -> Sequence[Wall]:
-        """Take these works out of the theme and off the walls hanging it, inside the caller's act; return those walls."""
+        """Take these works out of the theme and off the walls hanging it, and return those walls.
+
+        Its cover goes too when it was one of them. Every removal goes through
+        here, inside the caller's act.
+        """
         for artwork_id in artwork_ids:
             store_write(self._store.remove_membership, theme_id, artwork_id)
+        theme = self._store.get_theme(theme_id)
+        if theme is not None and theme.cover_work_id in artwork_ids:
+            store_write(self._store.update_theme, replace(theme, cover_work_id=None))
         walls = self.walls_hanging(theme_id)
         for wall in walls:
             self._feeds.withdraw_v2(wall.id, set(artwork_ids), cause="leaving its theme")

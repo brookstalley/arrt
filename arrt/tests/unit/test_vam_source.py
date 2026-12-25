@@ -24,7 +24,7 @@ from arrt.library.services.quality import QualityProfile
 from arrt.library.sources import LocatorKind, OutgoingRequest, SourceContext, SourceParts, TellFetch, TellSearch, vam
 from arrt.library.sources.vam import PLUGIN, VamFinder, VamReader, claims, record_url, tells
 from arrt.persistence.discovery_records import UnresolvedReason
-from arrt.persistence.records import AcquisitionMethod, RightsStatus
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "vam"
 
@@ -701,3 +701,33 @@ def test_the_plugin_never_declines_and_searches_without_a_registry():
         assert parts.reader is not None
     assert PLUGIN.claims is claims
     assert PLUGIN.tells is tells
+
+
+# -- what the record says of the work --------------------------------------------------------
+
+
+def sized(*parts: tuple[str, str, str]):
+    """The record's measurements: each a dimension, a value in centimetres, and what the V&A says it is of."""
+    return lambda answer: answer["record"].update(
+        dimensions=[{"dimension": name, "value": value, "unit": "cm", "part": part} for name, value, part in parts]
+    )
+
+
+@pytest.mark.parametrize(
+    ("parts", "size"),
+    [
+        (
+            [("Height", "87.6", ""), ("Width", "111.8", ""), ("Height", "110", "frame"), ("Width", "135", "frame")],
+            "87.6 × 111.8 cm",
+        ),
+        ([("Height", "25.1", "estimate"), ("Width", "30.2", "estimate"), ("Height", "45", "frame")], None),
+    ],
+    ids=["own-and-frame", "an-estimate"],
+)
+def test_the_image_carries_what_its_record_says_of_the_work(parts, size):
+    """No description, whose licence the V&A does not state, and no size it calls an estimate."""
+    records = {"O56227": changed(RECORDS["O56227"], sized(*parts))}
+
+    (image,) = a_finder(pages(WEB_PAGE), records=records).find_images(ImageQuery(title="Salisbury", qid=SALISBURY_ITEM))
+
+    assert image.facts == RecordFacts(date="1823", medium="oil on canvas", dimensions=size)

@@ -1034,7 +1034,7 @@ them, all in the server process:
 | 4 | UI HTTP API | HTTP JSON at `/api/*` | browser → server | sync | `api-contract.md` |
 | 5 | Model + search | HTTPS | server → OpenRouter | sync | Foreign API |
 | 6 | Sources | HTTPS | server → museum APIs | sync | Foreign API |
-| 7 | **Registry** *(2026-10-01)* | HTTPS to two constant endpoints, no redirects followed: POST to the query service, and since 2026-10-05 GET to the Commons API for a picture's pixel size | server → Wikidata's query service; Commons | sync | `wikidata-findings.md`; `library/registry/` |
+| 7 | **Registry** *(2026-10-01)* | HTTPS to constant endpoints, no redirects followed: POST to the query service, since 2026-10-05 GET to the Commons API for a picture's pixel size, and since 2026-12-23 GET to Wikipedia's for an article's opening. Since 2026-12-24 also GET for a small copy of a picture, whose redirects are followed by hand among Commons' own hosts (`security-model.md` § Registry text) | server → Wikidata's query service; Commons; Wikipedia | sync | `wikidata-findings.md`; `library/registry/` |
 | 8 | **Heresay** *(2026-11-29, #451)*: the museum documents and searches the sources read, from a queue on disk | HTTP(S) to the operator's own Heresay at `HERESAY_URL`, through `heresay-client`, with its consumer key; only when the owner turns sending on | server → Heresay | async (a task drains the queue oldest first) | Heresay's contract, which `heresay-client` states; `library/heresay/` |
 
 *(Renumbered 2026-11-19. The table before then numbered the file channels 1, 2
@@ -1820,7 +1820,7 @@ is no network between planes.
 | 6 | E-paper | SPI | display → panel | sync | Foreign API |
 | 7 | Model + search | HTTPS | curation → OpenRouter | sync | Foreign API |
 | 8 | Sources | HTTPS | curation → museum APIs, GA&C | sync | Foreign API |
-| 9 | **Registry** *(2026-10-01)* | HTTPS to two constant endpoints, no redirects followed: POST to the query service, and since 2026-10-05 GET to the Commons API for a picture's pixel size | curation → Wikidata's query service; Commons | sync | `wikidata-findings.md`; `library/registry/` |
+| 9 | **Registry** *(2026-10-01)* | HTTPS to constant endpoints, no redirects followed: POST to the query service, since 2026-10-05 GET to the Commons API for a picture's pixel size, and since 2026-12-23 GET to Wikipedia's for an article's opening. Since 2026-12-24 also GET for a small copy of a picture, whose redirects are followed by hand among Commons' own hosts (`security-model.md` § Registry text) | curation → Wikidata's query service; Commons; Wikipedia | sync | `wikidata-findings.md`; `library/registry/` |
 
 **Trust boundaries.** Channels 3 and 4 are the only inbound ones, and both are
 reached on the LAN, through the house's LAN-only reverse proxy, rather than by

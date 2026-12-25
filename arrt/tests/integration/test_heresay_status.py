@@ -95,7 +95,9 @@ class TestSendingOn:
 
 
 class TestSenderStopped:
-    """A Heresay in another environment refuses the handshake: the sender stops, and the top bar counts it (owner, 2026-11-29)."""
+    """A Heresay in another environment refuses the handshake: the sender stops, and the masthead counts it.
+
+    The owner's ruling of 2026-11-29."""
 
     @pytest.fixture
     def mock_heresay(self):

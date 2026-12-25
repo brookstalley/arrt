@@ -46,7 +46,7 @@ def create_theme(request: Request, body: CreateTheme) -> ThemeOut:
 
 @router.post("/themes/{theme_id}")
 def edit_theme(request: Request, theme_id: str, body: EditTheme) -> ThemeOut:
-    """Change a theme's name, and its description when the body names one.
+    """Change a theme's name, and its description and cover when the body names them.
 
     **`POST` rather than `PATCH`**, following this surface's own convention: it
     writes with `POST` and removes with `DELETE`, and one surface with two
@@ -58,7 +58,10 @@ def edit_theme(request: Request, theme_id: str, body: EditTheme) -> ThemeOut:
     input would show a name the catalogue does not hold.
     """
     description = body.description if "description" in body.model_fields_set else UNSET
-    return theme_out(services_of(request).display.update_theme(theme_id, name=body.name, description=description))
+    cover = body.cover_work_id if "cover_work_id" in body.model_fields_set else UNSET
+    return theme_out(
+        services_of(request).display.update_theme(theme_id, name=body.name, description=description, cover_work_id=cover)
+    )
 
 
 @router.delete("/themes/{theme_id}")

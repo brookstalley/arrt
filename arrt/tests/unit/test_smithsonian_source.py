@@ -50,7 +50,7 @@ from arrt.library.sources.smithsonian import (
     tells,
 )
 from arrt.persistence.discovery_records import UnresolvedReason
-from arrt.persistence.records import AcquisitionMethod, RightsStatus
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "smithsonian"
 PROFILE = QualityProfile(minimum_long_edge_px=DEFAULT_QUALITY_MINIMUM_PX)
@@ -1074,3 +1074,26 @@ def test_the_factory_wires_the_key_the_agent_the_registry_and_the_preview_ceilin
     assert parts.finder.fetch_preview(SIERRA_DELIVERY) is None, "the deployment's ceiling of 50 bytes"
     assert PLUGIN.claims is claims
     assert smithsonian.MUSEUM == "Smithsonian art museums"
+
+
+# -- what the record says of the work --------------------------------------------------------
+
+
+def test_the_image_carries_what_its_record_says_of_the_work():
+    """Eakins's line places his birth in Philadelphia between his nationality and his years, so neither is read."""
+    registry = pages(page_url(WRESTLERS), qid=ItemId("Q1"))
+
+    (image,) = a_finder(registry).find_images(ImageQuery(title="Wrestlers", qid=ItemId("Q1")))
+
+    assert image.facts == RecordFacts(date="c. 1899", medium="Platinum print on paper", dimensions="3 5/8 × 6 in. (9 × 15.2 cm)")
+
+
+def test_a_makers_line_of_nationality_and_years_is_read():
+    record = fixture(RECORDS[WRESTLERS])
+    record["response"]["content"]["freetext"]["name"] = [{"label": "Artist", "content": "Winslow Homer, American, 1836–1910"}]
+    registry = pages(page_url(WRESTLERS), qid=ItemId("Q1"))
+    finder = a_finder(registry, records={WRESTLERS: httpx.Response(200, json=record)})
+
+    (image,) = finder.find_images(ImageQuery(title="Wrestlers", qid=ItemId("Q1")))
+
+    assert (image.facts.nationality, image.facts.born, image.facts.died) == ("American", 1836, 1910)

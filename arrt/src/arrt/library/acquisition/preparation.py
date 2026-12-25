@@ -54,7 +54,7 @@ from arrt.library.acquisition.mat import (
     below_the_floor,
     derive,
 )
-from arrt.library.acquisition.palette import PALETTE_RULE, palette_of
+from arrt.library.acquisition.palette import EARLIER_PALETTE_RULES, PALETTE_RULE, palette_of
 from arrt.library.services.catalogue import CatalogueService, FacetClaim, machine_now, new_id
 from arrt.library.services.quality import PRESENTATION_MASTER_LONG_EDGE_PX
 from arrt.library.services.spending import CostTier, cost_tier
@@ -976,7 +976,8 @@ class PreparationService:
             if master_made:
                 # The rows are the old picture's: left, they would say what a
                 # replaced image looked like, and keep the work from being owed.
-                self._catalogue.replace_inferred_facets(artwork_id, source_note=PALETTE_RULE, claims=[])
+                for rule in (PALETTE_RULE, *EARLIER_PALETTE_RULES):
+                    self._catalogue.replace_inferred_facets(artwork_id, source_note=rule, claims=[])
             log.warning(
                 "could not read the palette of %s from its master, so it is owed again: %s",
                 artwork_id,
@@ -984,6 +985,11 @@ class PreparationService:
                 extra={"event": "preparation.palette_unreadable", "artwork_id": artwork_id},
             )
             return False
+        # An earlier rule's rows go first. A name both rules give keeps the row it
+        # has, so left standing they would keep the old order and leave the work
+        # with no row of today's rule, owed at every start.
+        for earlier in EARLIER_PALETTE_RULES:
+            self._catalogue.replace_inferred_facets(artwork_id, source_note=earlier, claims=[])
         replaced = self._catalogue.replace_inferred_facets(
             artwork_id,
             source_note=PALETTE_RULE,

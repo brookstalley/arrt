@@ -10,7 +10,7 @@ import threading
 
 import pytest
 from fakes import FakeRegistry
-from payloads import a_run
+from payloads import a_run, a_taste, an_affinity, an_artist
 from scripted_model import HeldModel, ScriptedModel, calls, says, unpriced
 
 from arrt.config import DEFAULT_ASK_STEP_LIMIT
@@ -123,12 +123,12 @@ def away_and_back(ui) -> None:
     """
     ui.navigate("#walls")
     ui.page.wait_for_selector("#view h1:text-is('Walls')")
-    ui.navigate("#discover")
+    ui.navigate("#ask")
 
 
 def test_a_reply_shows_what_it_looked_at_its_answer_its_cards_and_its_cost(ui, ask_model):
     ask_model.replies += [calls(SEARCH), says(ANSWER)]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
 
     ask(ui, "Something wintry")
@@ -168,7 +168,7 @@ def test_a_work_card_gets_into_the_default_theme_with_nothing_beside_its_get(ui,
 
     ui.page.route("**/api/gets", answer)
     ask_model.replies += [calls(SEARCH), says(ANSWER)]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
 
     ask(ui, "Something wintry")
@@ -192,7 +192,7 @@ def test_a_work_card_whose_themes_cannot_be_read_starts_nothing_and_says_why(ui,
     ui.page.route("**/api/gets", lambda route: bodies.append(route.request.post_data))
     ui.serve("**/api/themes", (500, {"error": "The theme listing failed."}))
     ask_model.replies += [calls(SEARCH), says(ANSWER)]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
 
     ask(ui, "Something wintry")
@@ -206,7 +206,7 @@ def test_a_work_card_whose_themes_cannot_be_read_starts_nothing_and_says_why(ui,
 def test_a_reply_with_a_step_that_reported_no_cost_says_so(ui, ask_model):
     """Not "This reply cost $0.0012." alone, which would read as cheaper than it was: "at least", in the Spend page's words."""
     ask_model.replies += [unpriced(calls(SEARCH)), says(ANSWER)]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
 
     ask(ui, "Something wintry")
@@ -226,7 +226,7 @@ def test_each_card_is_a_poster_pictured_by_what_it_names(pictures_load, ask_mode
         calls(SEARCH, ("art_discovery", {"action": "find_topics", "q": "baroque"})),
         says(f"{ANSWER}\n- The Baroque [{BAROQUE}]"),
     ]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
 
     ask(ui, "Something wintry")
@@ -241,7 +241,7 @@ def test_each_card_is_a_poster_pictured_by_what_it_names(pictures_load, ask_mode
     expect(picture("topic")).to_have_attribute("src", f"{MENINAS_FILE}?width=330")
     # Nothing is said of what the library does not hold.
     expect(ui.page.locator(".ask-cards")).not_to_contain_text("Not held", use_inner_text=True)
-    expect(ui.page.locator(".ask-cards")).not_to_contain_text("In your library", use_inner_text=True)
+    expect(ui.page.locator(".ask-cards")).not_to_contain_text("In your collection", use_inner_text=True)
 
 
 def test_a_held_artist_is_pictured_as_library_artists_pictures_them(pictures_load, services, service, ready_work, ask_model):
@@ -255,7 +255,7 @@ def test_a_held_artist_is_pictured_as_library_artists_pictures_them(pictures_loa
     work = ready_work("Untitled", artist_id=rothko.id)
     services.identity.set_artist_identity(rothko.id, ROTHKO)
     ask_model.replies += [calls(("art_discovery", {"action": "search", "q": "rothko"})), says(f"Rothko [{ROTHKO}].")]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
 
     ask(ui, "Colour fields")
@@ -263,11 +263,11 @@ def test_a_held_artist_is_pictured_as_library_artists_pictures_them(pictures_loa
 
     card = ui.page.locator(".ask-card[data-ask-card='artist']")
     expect(card.locator(".card-image img")).to_have_attribute("src", f"/api/works/{work.id}/thumbnail")
-    expect(card).to_contain_text("In your library", use_inner_text=True)
+    expect(card).to_contain_text("In your collection", use_inner_text=True)
 
 
 def test_a_held_work_is_pictured_by_its_thumbnail_marked_and_not_offered_for_get(pictures_load, services, service, ask_model):
-    """A work the agent read from the library: its own thumbnail, *In your library*, and no Get."""
+    """A work the agent read from the library: its own thumbnail, *In your collection*, and no Get."""
     ui = pictures_load
     work = service.add_artwork(title="The Hunters in the Snow")
     services.identity.set_work_identity(work.id, HUNTERS)
@@ -275,7 +275,7 @@ def test_a_held_work_is_pictured_by_its_thumbnail_marked_and_not_offered_for_get
         calls(("art_catalogue", {"action": "get", "artwork_id": work.id})),
         says(f"You hold it [{HUNTERS}]."),
     ]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
 
     ask(ui, "What do I have of Bruegel?")
@@ -283,7 +283,7 @@ def test_a_held_work_is_pictured_by_its_thumbnail_marked_and_not_offered_for_get
 
     card = ui.page.locator(".ask-card[data-ask-card='work']")
     expect(card.locator(".card-image img")).to_have_attribute("src", f"/api/works/{work.id}/thumbnail")
-    expect(card).to_contain_text("In your library", use_inner_text=True)
+    expect(card).to_contain_text("In your collection", use_inner_text=True)
     expect(card.get_by_role("button", name="Get this work")).to_have_count(0)
 
 
@@ -291,7 +291,7 @@ def test_a_picture_that_cannot_be_had_is_said_apart_from_one_that_does_not_exist
     """An outage counted as "no picture" would read as a gap in how pictures are chosen."""
     ui.page.route(f"**/api/registry/artists/{BRUEGEL}", lambda route: route.abort())
     ask_model.replies += [calls(SEARCH), says(ANSWER)]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
 
     ask(ui, "Something wintry")
@@ -313,7 +313,7 @@ def test_the_cards_ask_wikidata_three_at_a_time(ui, ask_model):
     ui.page.route("**/api/registry/artists/*", hold)
     names = " ".join(f"[Q10{n}]" for n in range(5))
     ask_model.replies += [calls(("art_discovery", {"action": "search", "q": "painters"})), says(f"Five painters: {names}")]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
 
     ask(ui, "Some painters")
@@ -337,7 +337,7 @@ def test_the_cards_ask_wikidata_three_at_a_time(ui, ask_model):
 def test_a_card_with_nothing_to_picture_says_so(ui, ask_model):
     """Rothko is found by the search but Wikidata lists no work of his here."""
     ask_model.replies += [calls(("art_discovery", {"action": "search", "q": "rothko"})), says(f"Rothko [{ROTHKO}].")]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
 
     ask(ui, "Colour fields")
@@ -349,7 +349,7 @@ def test_a_card_with_nothing_to_picture_says_so(ui, ask_model):
 
 def test_a_step_that_could_not_answer_is_marked_as_gone_wrong(ui, ask_model):
     ask_model.replies += [calls(("art_discovery", {"action": "start", "intent": "Bruegel"})), says("I cannot start a Get.")]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
 
     ask(ui, "Get me Bruegel")
@@ -369,7 +369,7 @@ class TestEnter:
         return HeldModel(replies=[says("At last."), says("And again.")], release=threading.Event())
 
     def test_enter_sends_and_waits_while_a_reply_streams(self, ui, ask_model):
-        ui.open("#discover")
+        ui.open("#ask")
         ui.page.wait_for_selector("#ask-words")
 
         ui.page.fill("#ask-words", "Something wintry")
@@ -391,7 +391,7 @@ class TestEnter:
 
     def test_a_page_opened_mid_reply_waits_for_it_and_fills_in_when_it_ends(self, ui, ask_model):
         """Leaving Ask mid-reply and coming back: the server refuses a second send until the reply ends, so the page waits too."""
-        ui.open("#discover")
+        ui.open("#ask")
         ui.page.wait_for_selector("#ask-words")
         ask(ui, "Something wintry")
         ui.page.wait_for_selector(".ask-turn")
@@ -406,9 +406,36 @@ class TestEnter:
         expect(ui.page.locator("#view button:text-is('Ask')")).to_be_enabled()
 
 
+def test_an_empty_ask_opens_on_things_to_say_made_of_what_they_have_and_like(ui, ask_model):
+    """One artist and one movement of theirs, so whichever visit it is these are the lines."""
+    rothko = {"artist": an_artist(name="Mark Rothko").model_dump(mode="json"), "held": 9, "pictured_artwork_id": None}
+    movement = {"kind": "movement", "topics": [{"qid": "Q177725", "label": "expressionism", "works": 3}]}
+    ui.serve("**/api/artists", {"artists": [rothko]})
+    ui.serve("**/api/topics", {"state": "known", "note": None, "kinds": [movement]})
+    ui.serve("**/api/affinities", a_taste([an_affinity("Agnes Martin"), an_affinity("Bouguereau", sentiment="dislikes")]))
+    ui.open("#ask")
+
+    lines = ui.page.locator(".ask-examples").get_by_role("listitem").get_by_role("button")
+    expect(lines).to_have_text(
+        [
+            "More like Mark Rothko, but quieter",
+            "Something new for somebody who likes Agnes Martin",
+            "The best of expressionism that I do not have",
+            "Quiet interiors for a pale room",
+        ]
+    )
+    lines.nth(1).click()
+    expect(ui.page.locator("#ask-words")).to_have_value("Something new for somebody who likes Agnes Martin")
+    assert ask_model.seen == [], "a suggestion fills the box; it does not ask"
+    assert ui.requests_matching("/api/ask/threads/") == []
+
+
 def test_an_empty_ask_offers_examples_that_fill_the_box_and_send_nothing(ui, ask_model):
+    """Where what they have cannot be read, as where they have nothing yet."""
+    for part in ("artists", "topics", "affinities"):
+        ui.serve(f"**/api/{part}", (500, {"error": "Something broke."}))
     ask_model.replies += [says("The Delaunays' circle: Kupka, Léger.")]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector(".ask-examples")
 
     # The shipped module's own list, so the test cannot drift from it.
@@ -418,13 +445,15 @@ def test_an_empty_ask_offers_examples_that_fill_the_box_and_send_nothing(ui, ask
     ui.page.locator(".ask-examples button").first.click()
 
     expect(ui.page.locator("#ask-words")).to_have_value(examples[0])
+    # The keyboard goes where the words did, to change them.
+    expect(ui.page.locator("#ask-words")).to_be_focused()
     assert ask_model.seen == [], "an example fills the box; it does not ask"
     expect(ui.page.locator(".ask-examples")).to_have_count(0)
 
 
 def test_a_thread_with_something_said_offers_no_examples(ui, ask_model):
     ask_model.replies += [says("Bruegel, perhaps.")]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector(".ask-examples")
     ask(ui, "Something wintry")
     ui.page.wait_for_selector(".ask-ending:has-text('cost')")
@@ -437,7 +466,7 @@ def test_a_thread_with_something_said_offers_no_examples(ui, ask_model):
 
 def test_a_returning_page_draws_the_thread_as_it_was(ui, ask_model):
     ask_model.replies += [calls(SEARCH), says(ANSWER)]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
     ask(ui, "Something wintry")
     ui.page.wait_for_selector(".ask-ending:has-text('This reply cost')")
@@ -462,7 +491,7 @@ def test_the_thread_s_pictures_are_not_fetched_from_commons_under_test(ui, ask_m
     answered = []
     ui.page.on("response", lambda response: answered.append(response.url))
     ask_model.replies += [calls(SEARCH), says(ANSWER)]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
     ask(ui, "Something wintry")
     ui.page.wait_for_selector(".ask-ending:has-text('This reply cost')")
@@ -501,7 +530,7 @@ def _settled_turn(ui) -> str:
 
 def test_a_second_turn_follows_the_first_and_start_over_clears_them(ui, ask_model):
     ask_model.replies += [says("Bruegel, perhaps."), says("Then Rothko.")]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
 
     ask(ui, "Something wintry")
@@ -516,7 +545,7 @@ def test_a_second_turn_follows_the_first_and_start_over_clears_them(ui, ask_mode
 
 def test_a_reply_that_reaches_the_step_limit_says_so_in_the_thread(ui, ask_model):
     ask_model.replies += [calls(SEARCH) for _ in range(DEFAULT_ASK_STEP_LIMIT + 1)]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
 
     ask(ui, "Everything by everyone")
@@ -530,7 +559,7 @@ def test_a_reply_that_reaches_the_step_limit_says_so_in_the_thread(ui, ask_model
 
 def test_reacting_to_an_artist_records_it_as_the_curators_own(ui, ask_model, discovery):
     ask_model.replies += [calls(SEARCH), says(ANSWER)]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
     ask(ui, "Something wintry")
     ui.page.wait_for_selector(".ask-card")
@@ -554,7 +583,7 @@ def test_a_card_offers_two_reactions_and_not_this_closes_the_door(ui, ask_model)
     page and Taste's rows, where `test_taste_and_reactions.py` holds it apart
     from *not this*."""
     ask_model.replies += [calls(SEARCH), says(ANSWER)]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
     ask(ui, "Something wintry")
     ui.page.wait_for_selector(".ask-card")
@@ -579,7 +608,7 @@ def test_reacting_does_not_redraw_the_thread_under_the_curator(ui, ask_model):
     itself, which a repaint replaces even when the words come back the same.
     """
     ask_model.replies += [calls(SEARCH), says(ANSWER)]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
     ask(ui, "Something wintry")
     ui.page.wait_for_selector(".ask-card")
@@ -598,7 +627,7 @@ def test_reacting_to_a_topic_records_it_under_taste_s_kind_for_it(ui, ask_model)
         calls(("art_discovery", {"action": "find_topics", "q": "baroque"})),
         says(f"Try the Baroque [{BAROQUE}]."),
     ]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
     ask(ui, "Something theatrical")
     ui.page.wait_for_selector(".ask-card")
@@ -613,7 +642,7 @@ def test_reacting_to_a_topic_records_it_under_taste_s_kind_for_it(ui, ask_model)
 def test_a_thread_the_server_forgot_is_replaced_and_the_words_still_go(ui, ask_model):
     """After a restart the page still holds the old thread's id; the send gets a 404 and must not keep getting it."""
     ask_model.replies += [says("First."), says("Second.")]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
     ask(ui, "One")
     ui.page.wait_for_selector(".ask-turn:nth-child(1) .ask-ending:has-text('cost')")
@@ -643,7 +672,7 @@ def test_a_thread_the_server_forgot_is_an_empty_page_when_it_is_opened_and_the_n
     (the one the send's test above stubs is, and differs from the server's).
     """
     ask_model.replies += [says("First."), says("Second.")]
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
     ask(ui, "One")
     ui.page.wait_for_selector(".ask-ending:has-text('cost')")
@@ -677,7 +706,7 @@ class TestWithNoKey:
         return None
 
     def test_ask_is_disabled_with_one_sentence_and_nothing_is_asked_and_refused(self, ui):
-        ui.open("#discover")
+        ui.open("#ask")
         ui.page.wait_for_selector("#ask-words")
 
         expect(ui.page.locator("#ask-words")).to_be_disabled()
@@ -706,7 +735,7 @@ def test_a_refusal_for_no_key_after_the_page_was_drawn_is_said_once_as_a_refusal
     It is the refusal, once, in the page's own sentence, and not "the server
     failed while doing it", which is what a 5xx otherwise says.
     """
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
     ui.page.route(
         "**/api/ask/threads/*/replies",

@@ -79,6 +79,12 @@ _EXPECTED_SCHEMA = {
         "commentary",
         "wikidata_qid",
         "wikidata_qid_set_by",
+        "note",
+        "note_updated_at",
+        # Whose words the description is; all three null, or none.
+        "description_source",
+        "description_url",
+        "description_licence",
     },
     # Widened 2026-07-31 with the per-theme rotation settings. This was the first
     # change to a table files already on disk carried, so it is also what the
@@ -91,7 +97,7 @@ _EXPECTED_SCHEMA = {
     # `is_hidden`, which marks a selection hung on a wall rather than a theme.
     # `rotation_interval_seconds` and `shuffle` went to `walls` on 2026-10-13
     # (`migrations.carry_rotation_to_walls`): a theme has an order and no pace.
-    "themes": {"id", "name", "description", "created_at", "is_default", "is_hidden"},
+    "themes": {"id", "name", "description", "created_at", "is_default", "is_hidden", "cover_work_id"},
     # Which works the default theme has been offered, so each is offered once.
     "default_theme_offers": {"artwork_id", "offered_at"},
     # The works kept off every wall, and the history of every act: both new
@@ -192,6 +198,14 @@ _EXPECTED_SCHEMA = {
     # `CREATE TABLE IF NOT EXISTS` and the legacy-file test below holds it to that.
     # Widened with what the last failed fetch said, its plugin, the item a work
     # was settled under and when it last failed.
+    "fact_lookups": {
+        "subject_id",
+        "looked_at",
+        "wikidata_qid",
+        "sources",
+        "had",
+        "from_item",
+    },
     "acquisition_queue": {
         "artwork_id",
         "failures",

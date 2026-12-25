@@ -59,19 +59,18 @@ def open_work(ui, work, *, debug=False):
     ui.page.wait_for_selector("#view h1")
 
 
-MORE = ".page-toolbar .action-menu-trigger"
+MORE = ".work-room .action-menu-trigger"
 
 
 def ask(ui, label):
     """Take the act and wait for the platform to make its question modal.
 
-    Archive… is behind ⋯ and Restore is the toolbar's filled act on an archived
-    work (ruling 8 of 2026-10-27)."""
+    Archive… is under More and Restore is the filled act on an archived work."""
     if label == "Archive":
         ui.page.click(MORE)
         ui.page.click(".toolbar-menu [role='menuitem']:text-is('Archive…')")
     else:
-        ui.page.click(f".page-toolbar button:text-is('{label}')")
+        ui.page.click(f".work-room .label-acts button:text-is('{label}')")
     ui.page.wait_for_selector("dialog.confirm[open]")
 
 
@@ -79,7 +78,7 @@ def ask(ui, label):
 
 
 def test_the_act_reads_archive_and_is_behind_more(ui, service):
-    """Behind ⋯: not `danger`, and not the filled primary either.
+    """Under More: not `danger`, and not the filled primary either.
 
     Archive's whole point is that Restore exists. Dressing a cheap reversible act
     as a destructive one produces exactly the hesitation the IA argues the word
@@ -87,13 +86,12 @@ def test_the_act_reads_archive_and_is_behind_more(ui, service):
     which is the wrong lesson on the day one of them is not. And it is not the
     page's primary: a wall card opens this page, and the loudest button in reach
     of a curator who wanted one picture off one wall must not take it out of the
-    whole library. Ruling 8 of 2026-10-27
-    moves it from a quiet button under the facts to ⋯, with "…" because it asks.
+    whole library. It has its "…" because it asks.
     """
     work = service.add_artwork(title="Chop Suey")
     open_work(ui, work)
 
-    # The toolbar is drawn (its ⋯ is there), so a missing button is missing from a drawn page.
+    # The acts are drawn (More is there), so a missing button is missing from a drawn page.
     expect(ui.page.locator(MORE)).to_be_visible()
     expect(ui.page.locator("#view button", has_text="Archive")).to_have_count(0)
     ui.page.click(MORE)
@@ -295,7 +293,7 @@ def test_declining_the_question_leaves_the_work_where_it_was(ui, ready_work, han
     ui.page.wait_for_selector("dialog.confirm", state="detached")
 
     assert service.get_artwork(work.id).artwork.status == "accepted"
-    # Archive… stays behind ⋯, and the keyboard is back on ⋯ (ruling 8).
+    # Archive… stays under More, and the keyboard is back on it.
     expect(ui.page.locator(MORE)).to_be_visible()
     expect(ui.page.locator("#view button", has_text="Restore")).to_have_count(0)
     assert ui.page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "More acts on Nighthawks"
@@ -336,11 +334,11 @@ def test_restoring_says_which_act_it_is_and_what_the_wall_will_do(ui, ready_work
     )
 
     ui.page.click(".confirm-actions button:has-text('Restore')")
-    ui.page.wait_for_selector(".page-toolbar button:text-is('Restore')", state="detached")
+    ui.page.wait_for_selector(".work-room button:text-is('Restore')", state="detached")
 
     assert service.get_artwork(work.id).artwork.status == "accepted"
     # This work has no picture to hang, so the keyboard goes to the first act
-    # that stands where Restore stood (ruling 8; `test_the_work_page.py` holds Hang…).
+    # that stands where Restore stood (`test_the_work_page.py` holds Hang…).
     assert ui.focused() == "Add to theme…"
 
 
@@ -374,7 +372,7 @@ def test_a_refused_archive_is_announced_rather_than_silently_ignored(ui, service
 
     ask(ui, "Archive")
     ui.page.click(".confirm-actions button:has-text('Archive')")
-    # Beside ⋯, the control that was pressed (ruling 8).
+    # Beside More, the control that was pressed.
     said = ui.said_beside(ui.page.locator(MORE))
 
     assert said.startswith("Couldn't archive Chop Suey: ")
@@ -384,8 +382,8 @@ def test_a_refused_archive_is_announced_rather_than_silently_ignored(ui, service
 # -- what the work is said to be -----------------------------------------------
 
 
-def test_only_the_sourced_facet_is_marked_and_the_default_is_a_footnote(ui, service):
-    """Inferred is the rule, so the rule is stated once and the exception is marked.
+def test_only_the_recorded_facet_is_marked(ui, service):
+    """Inferred is the rule, so the exception is what is marked.
 
     Nearly every facet in this catalogue was read off the work by a model — the
     wired collection publishes no style field at all — so a badge on each of
@@ -404,10 +402,32 @@ def test_only_the_sourced_facet_is_marked_and_the_default_is_a_footnote(ui, serv
     subject = ui.page.locator(".facets dt:has-text('Subject') + dd")
     expect(movement.locator(".sourced")).to_have_count(1)
     expect(subject.locator(".sourced")).to_have_count(0)
+    # What the tick means, to whoever points at it.
+    expect(movement.locator(".sourced")).to_have_attribute("title", "Recorded by a museum or Wikidata")
     # The word, for the reader who cannot see a tick, and the tick hidden from
-    # them so the mark is announced once rather than as "check mark sourced".
-    expect(movement).to_contain_text("sourced")
+    # them so the mark is announced once rather than as "check mark recorded".
+    expect(movement).to_contain_text("recorded")
     expect(movement.locator(".tick")).to_have_attribute("aria-hidden", "true")
+
+
+@pytest.mark.parametrize(
+    ("derivations", "said"),
+    [
+        (("sourced", "inferred"), "✓ Recorded by a museum or Wikidata. The rest is Arrt's own reading."),
+        (("sourced", "sourced"), "✓ Recorded by a museum or Wikidata."),
+        (("inferred", "inferred"), "Arrt's own reading of the work."),
+    ],
+)
+def test_what_is_known_and_what_is_guessed_is_said_in_plain_words(ui, service, derivations, said):
+    """On a touch screen nobody can point at a tick, and a line about a tick that is not
+    there, or a rest that is not, is machinery talk."""
+    work = service.add_artwork(title="Chop Suey")
+    for kind, value, derivation in zip(("movement", "subject"), ("Precisionism", "diner"), derivations, strict=True):
+        service.record_facet(artwork_id=work.id, kind=kind, value=value, derivation=derivation)
+
+    open_work(ui, work)
+
+    expect(ui.page.locator(".filed-under .footnote")).to_have_text(said, use_inner_text=True)
 
 
 def test_the_footnote_sits_below_the_facts_it_qualifies(ui, service):
@@ -421,8 +441,8 @@ def test_the_footnote_sits_below_the_facts_it_qualifies(ui, service):
 
     open_work(ui, work)
 
-    panel = ui.page.locator(".panel", has=ui.page.locator("dl.facets"))
-    footnote = "inferred unless it carries ✓"
+    panel = ui.page.locator(".filed-under", has=ui.page.locator("dl.facets"))
+    footnote = "Arrt's own reading"
     expect(panel).to_contain_text(footnote, use_inner_text=True)
     # The value comes before the first place the footnote is said: a prefix
     # free of the footnote, then the value.
@@ -439,7 +459,8 @@ def test_a_work_with_no_facets_gets_no_footnote_about_them(ui, service):
     # missing from a drawn page.
     expect(ui.page.locator("#view h1")).to_have_text("Chop Suey", use_inner_text=True)
     expect(ui.page.locator("dl.facets")).to_have_count(0)
-    expect(ui.view).not_to_contain_text("inferred unless", use_inner_text=True)
+    expect(ui.page.locator(".footnote")).to_have_count(0)
+    expect(ui.view).not_to_contain_text("own reading", use_inner_text=True)
 
 
 # -- the fact stated once ------------------------------------------------------

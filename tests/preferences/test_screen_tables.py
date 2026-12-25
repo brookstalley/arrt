@@ -50,7 +50,7 @@ TABLE_SECTIONS = ("Screen Inventory", "Information Hierarchy", "Screen States")
 #: What each route key is called in the artifact's prose.
 #:
 #: The two lists cannot be compared without it: the route table keys on
-#: `collection` and the artifact writes "Artworks", because one is an address
+#: `collection` and the artifact writes "Works", because one is an address
 #: that outlived a rename and the other is the name a curator reads. Declared
 #: here rather than derived from the table's `page` labels, because contextual
 #: screens carry no label to derive from.
@@ -60,13 +60,15 @@ TABLE_SECTIONS = ("Screen Inventory", "Information Hierarchy", "Screen States")
 #: exists to check did. Adding a screen means adding a line here, and the test
 #: says so when you have not.
 SCREEN_NAMES = {
+    "today": "Today",
+    "discover": "Wander",
+    "ask": "Ask",
     "walls": "Walls",
-    "to_review": "To review",
+    "to_review": "New arrivals",
     "queue": "Queue",
     "history": "History",
     "wanted": "Wanted",
-    "collection": "Artworks",
-    "discover": "Ask",
+    "collection": "Works",
     "work": "Work",
     "search": "Search results",
     "get": "Get",
@@ -210,7 +212,7 @@ def test_both_sources_exist_to_be_compared():
 def test_the_route_table_parses():
     """A parser that silently matched nothing would make every check below green.
 
-    Pinned against the sidebar's pages, in order, rather than a count: they are
+    Pinned against the sections' pages, in order, rather than a count: they are
     `information-architecture.md` § The *arr layout, the first of them is the
     product's home, and it is the part of this table that is not free to change
     quietly.
@@ -221,13 +223,15 @@ def test_the_route_table_parses():
     )
     pages = [key for key, body in found.items() if "page:" in body]
     assert pages == [
-        "collection",
+        "today",
         "discover",
-        "theme",
+        "ask",
         "topics",
+        "collection",
         "artist",
-        "walls",
+        "theme",
         "to_review",
+        "walls",
         "queue",
         "history",
         "wanted",
@@ -242,8 +246,8 @@ def test_the_route_table_parses():
         "tasks",
         "logs",
     ], (
-        f"the sidebar's pages are {pages}. § The *arr layout places each by its *arr precedent, "
-        "and the first is the home, which every *arr app makes its library"
+        f"the sections' pages are {pages}. § The *arr layout places each: the front of the house first, "
+        "opening on Today, then what is behind Manage"
     )
 
 
@@ -259,7 +263,7 @@ def test_every_route_has_a_name():
 
 
 def test_every_page_is_named_as_the_sidebar_labels_it():
-    """A sidebar page's name here is the label the route table gives it.
+    """A section page's name here is the label the route table gives it.
 
     `SCREEN_NAMES` is written by hand, because contextual screens carry no label,
     so a page renamed in the route table kept its old name here and in the tables:
@@ -271,7 +275,7 @@ def test_every_page_is_named_as_the_sidebar_labels_it():
     }
     assert labelled, f"no page labels parsed from {_relative(ROUTE_TABLE)}; this check would pass vacuously"
     stale = {key: (SCREEN_NAMES.get(key), label) for key, label in labelled.items() if SCREEN_NAMES.get(key) != label}
-    assert not stale, f"SCREEN_NAMES disagrees with the sidebar's labels (name here, label there): {stale}"
+    assert not stale, f"SCREEN_NAMES disagrees with the pages' labels (name here, label there): {stale}"
 
 
 @pytest.mark.parametrize("heading", TABLE_SECTIONS)
@@ -303,7 +307,7 @@ def test_every_row_is_a_screen(heading: str):
 
 
 def section_labels() -> dict[str, str]:
-    """`app.js`'s `SECTIONS`, as `{key: the label the sidebar shows}`."""
+    """`app.js`'s `SECTIONS`, as `{key: the label the masthead or the sidebar shows}`."""
     source = _without_comments(ROUTE_TABLE.read_text(encoding="utf-8"))
     start = source.index("const SECTIONS = [")
     literal = source[start : source.index("];", start)]
@@ -311,7 +315,7 @@ def section_labels() -> dict[str, str]:
 
 
 def sidebar_pages() -> set[tuple[str, str]]:
-    """Every page the sidebar lists, as `(its section's label, its own label)`."""
+    """Every page a section lists, as `(its section's label, its own label)`."""
     labels = section_labels()
     pages = set()
     for body in routes().values():
@@ -335,7 +339,7 @@ def layout_rows() -> set[tuple[str, str]]:
     rows = set()
     in_table = False
     for line in match.group(1).splitlines():
-        if line.startswith("| Sidebar entry |"):
+        if line.startswith("| Place |"):
             in_table = True
             continue
         if not in_table:
@@ -359,26 +363,27 @@ def test_the_layout_table_lists_every_page_the_sidebar_lists():
 
     The three per-screen tables are checked above by name; § The *arr layout's
     table is the one place that says where each page sits and what it follows, so
-    a page added to the sidebar and left out of it is a page whose placement was
-    never stated, a row for a page the sidebar does not list is a placement of
-    nothing, and a page the table puts in another section than the sidebar does
-    is a placement that is not the one built.
+    a page added to a section and left out of it is a page whose placement was
+    never stated, a row for a page no section lists is a placement of nothing,
+    and a page the table puts in another section than the client does is a
+    placement that is not the one built.
     """
     listed = sidebar_pages()
     assert {
-        ("Artworks", "Artworks"),
+        ("Today", "Today"),
+        ("Collection", "Works"),
         ("System", "Status"),
         ("System", "Spend"),
-    } <= listed, f"the sidebar parsed as {sorted(listed)}: the parser read the wrong thing"
+    } <= listed, f"the sections parsed as {sorted(listed)}: the parser read the wrong thing"
     rows = layout_rows()
     assert rows == listed, (
-        f"§ The *arr layout places {sorted(rows - listed)} where the sidebar does not, "
+        f"§ The *arr layout places {sorted(rows - listed)} where the client does not, "
         f"and {_relative(ROUTE_TABLE)} lists {sorted(listed - rows)} that it does not place"
     )
 
 
 def test_the_contextual_enumeration_matches_the_route_table():
-    """A contextual screen is one reached from a sidebar page, and returns to it.
+    """A contextual screen is one reached from a section's page, and returns to it.
 
     Derived from the route table's own shape — an `opensFrom` and no `page` —
     rather than from a second hand-kept list.
@@ -438,11 +443,11 @@ class TestTheGuardCanFail:
 
     def test_it_catches_a_layout_row_for_a_page_the_sidebar_lacks(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(sys.modules[__name__], "layout_rows", lambda: {*sidebar_pages(), ("System", "Ghost")})
-        with pytest.raises(AssertionError, match=r"places \[\('System', 'Ghost'\)\] where the sidebar does not"):
+        with pytest.raises(AssertionError, match=r"places \[\('System', 'Ghost'\)\] where the client does not"):
             test_the_layout_table_lists_every_page_the_sidebar_lists()
 
     def test_it_catches_a_page_placed_in_another_section(self, monkeypatch: pytest.MonkeyPatch):
-        moved = (sidebar_pages() - {("Artworks", "Topics")}) | {("Activity", "Topics")}
+        moved = (sidebar_pages() - {("Discover", "Topics")}) | {("Activity", "Topics")}
         monkeypatch.setattr(sys.modules[__name__], "sidebar_pages", lambda: moved)
         with pytest.raises(AssertionError, match="Topics"):
             test_the_layout_table_lists_every_page_the_sidebar_lists()
@@ -450,7 +455,7 @@ class TestTheGuardCanFail:
     def test_the_layout_parser_reads_both_row_shapes(self):
         """A section's own page and a page inside one, so neither shape is silently skipped."""
         rows = layout_rows()
-        assert ("Artworks", "Artworks") in rows, f"a '**Section** (note)' row was not read: {sorted(rows)}"
+        assert ("Today", "Today") in rows, f"a '**Section** (note)' row was not read: {sorted(rows)}"
         assert ("Settings", "Taste") in rows, f"a 'Section › **Page**' row was not read: {sorted(rows)}"
 
     def test_the_comment_stripper_does_not_eat_the_code(self):

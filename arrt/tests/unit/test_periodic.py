@@ -360,3 +360,11 @@ def test_a_first_wait_is_the_first_due_time_on_the_board():
 )
 def test_a_schedule_says_its_interval_in_the_largest_whole_unit(seconds, words):
     assert periodic.every(seconds) == words
+
+
+def test_who_has_not_answered_is_left_longer_each_time_and_never_past_the_longest():
+    day = 86_400.0
+
+    assert [periodic.asked_again_in(silences, longest=day) for silences in (1, 2, 3, 4)] == [300, 900, 2700, 8100]
+    assert periodic.asked_again_in(10_000, longest=day) == day
+    assert periodic.asked_again_in(1, longest=60) == 60

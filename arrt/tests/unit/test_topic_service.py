@@ -11,9 +11,11 @@ from types import SimpleNamespace
 import pytest
 from fakes import NothingWanted
 
+from arrt.library.forms import WorkForm
 from arrt.library.registry import (
     CommonsFile,
     ItemId,
+    RegistryCreator,
     RegistrySimilar,
     RegistryText,
     RegistryTopic,
@@ -274,7 +276,7 @@ def test_a_search_is_passed_through_and_an_empty_one_asks_nothing():
 
 
 def test_a_search_is_kept_by_what_was_typed_ignoring_case_and_a_failure_is_not():
-    """The top bar asks this beside the registry's own search on every word, so asking twice doubles Wikidata's load."""
+    """The masthead asks this beside the registry's own search on every word, so asking twice doubles Wikidata's load."""
     registry = TopicRegistry(named={"Winter": [WINTER]}, failing=True)
     service = _service(registry)
 
@@ -327,3 +329,57 @@ def test_wanted_is_read_fresh_while_the_registrys_answer_is_remembered():
 
     assert service.works("Q1311").works[0].wanted is True
     assert registry.asked.count(("topic_works", "Q1311")) == 1
+
+
+# -- pictures first, and each work once ----------------------------------------------
+
+
+def _work(qid: str, title: str, *, form: WorkForm = WorkForm.PICTURE, maker: str | None = None, image: str | None = "own"):
+    return RegistryTopicWork(
+        qid=ItemId(qid),
+        title=RegistryText(title),
+        sitelinks=1,
+        image=None if image is None else CommonsFile(f"https://commons.wikimedia.org/wiki/Special:FilePath/{qid}.jpg"),
+        creators=() if maker is None else (RegistryCreator(qid=ItemId("Q7"), name=RegistryText(maker)),),
+        form=form,
+    )
+
+
+def _listed(topic: RegistryTopic, *works: RegistryTopicWork, held=None) -> list[str]:
+    registry = TopicRegistry(topics=[topic], works={topic.qid: list(works)})
+    return [entry.work.qid for entry in _service(registry, Store(held=held)).works(topic.qid).works]
+
+
+def test_a_topic_opens_on_a_picture_made_to_hang_and_its_statues_come_after():
+    """Abstract expressionism opened on a spider, a fountain and an obelisk."""
+    spider, canvas, fountain = (
+        _work("Q1", "Spider", form=WorkForm.OBJECT),
+        _work("Q2", "Black Fire I"),
+        _work("Q3", "The fountain", form=WorkForm.OBJECT),
+    )
+
+    assert _listed(WINTER, spider, canvas, fountain) == ["Q2", "Q1", "Q3"]
+
+
+def test_a_mediums_works_stand_by_renown_whatever_each_is_called():
+    """*Sculpture* is what somebody asked for: one that is also called a painting does not lead it."""
+    sculpture = RegistryTopic(qid=ItemId("Q860861"), label=RegistryText("sculpture"), kinds=(TopicKind.MEDIUM,))
+
+    assert _listed(sculpture, _work("Q1", "David", form=WorkForm.OBJECT), _work("Q2", "A painted one")) == ["Q1", "Q2"]
+
+
+def test_a_work_the_registry_has_twice_is_listed_once_by_the_item_with_a_picture():
+    unseen, seen = _work("Q1", "Maman", maker="Louise Bourgeois", image=None), _work("Q2", "Maman", maker="Louise Bourgeois")
+
+    assert _listed(WINTER, unseen, _work("Q3", "Other"), seen) == ["Q2", "Q3"]
+
+
+def test_the_item_the_library_holds_is_the_one_listed():
+    """Else the page would offer to keep a work that hangs in the living room."""
+    first, held = _work("Q1", "Maman", maker="Louise Bourgeois"), _work("Q2", "Maman", maker="Louise Bourgeois")
+
+    assert _listed(WINTER, first, held, held={"Q2": ["work-1"]}) == ["Q2"]
+
+
+def test_three_untitled_works_in_a_topic_are_three():
+    assert _listed(WINTER, *(_work(f"Q{n}", "Untitled", maker="Mark Rothko") for n in range(1, 4))) == ["Q1", "Q2", "Q3"]

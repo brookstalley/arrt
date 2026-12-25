@@ -38,6 +38,7 @@ RECORDED: tuple[tuple[str, str, str, str | None], ...] = (
     ("GET", "/api/registry/search", "search_registry", "RegistrySearchOut"),
     ("GET", "/api/registry/artists/{qid}/similar", "get_similar_artists", "SimilarArtistsOut"),
     ("GET", "/api/registry/works/{qid}", "get_registry_work", "RegistryWorkPageOut"),
+    ("GET", "/api/registry/works/{qid}/mat", "get_registry_work_mat", "RegistryWorkMatOut"),
     ("GET", "/api/registry/works/{qid}/look", "get_registry_work_look", "LookOut"),
     ("GET", "/api/registry/works/{qid}/look/pictures/{key}", "get_registry_work_look_picture", None),
     ("GET", "/api/topics", "list_topics", "TopicsOut"),
@@ -142,6 +143,15 @@ RECORDED: tuple[tuple[str, str, str, str | None], ...] = (
     ("GET", "/api/system/about", "get_about", "AboutOut"),
     ("GET", "/api/system/logs", "get_logs", "LogsOut"),
     ("GET", "/api/system/tasks", "get_tasks", "TasksOut"),
+    ("PUT", "/api/works/{artwork_id}/note", "set_work_note", "WorkDetailOut"),
+    ("GET", "/api/works/{artwork_id}/picture", "get_picture", None),
+    ("GET", "/api/search", "search_held", "HeldSearchOut"),
+    ("GET", "/api/works/{artwork_id}/related", "get_related_works", "RelatedOut"),
+    ("GET", "/api/works/{artwork_id}/life", "get_work_life", "WorkLifeOut"),
+    ("GET", "/api/today", "get_today", "TodayOut"),
+    ("GET", "/api/today/finds", "get_today_finds", "TodayFindsOut"),
+    ("GET", "/api/works/{artwork_id}/beyond", "get_beyond_work", "BeyondOut"),
+    ("GET", "/api/registry/works/{qid}/beyond", "get_beyond_registry_work", "BeyondOut"),
 )
 
 

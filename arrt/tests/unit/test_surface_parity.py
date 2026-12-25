@@ -31,6 +31,7 @@ candidate-work summary are not that: they are one shape written twice.
 import json
 import re
 from dataclasses import fields as dataclass_fields
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -206,7 +207,8 @@ def test_the_candidate_work_projections_agree_but_for_the_named_fields():
     Three of the four are now one function. This holds the fourth, which cannot
     be merged into it: the HTTP surface returns a typed model, not a dict.
     """
-    work = _work()
+    # Asked to be kept, so the tool says every key it has (the next test is the other case).
+    work = replace(_work(), keep=True)
 
     check_parity(
         "CandidateWork",
@@ -214,6 +216,13 @@ def test_the_candidate_work_projections_agree_but_for_the_named_fields():
         _fields(http_models.CandidateWorkOut),
         HTTP_ONLY_ON_CANDIDATE_WORK,
     )
+
+
+def test_a_work_nobody_asked_to_keep_says_nothing_about_keeping_to_an_assistant():
+    """The tool leaves both keys out rather than send them empty on every row; nothing else differs."""
+    asked = set(bindings._work_summary(replace(_work(), keep=True)))
+
+    assert asked - set(bindings._work_summary(_work())) == {"keep", "not_kept_because"}
 
 
 def test_the_wanted_work_projections_carry_the_same_field_names():
@@ -446,6 +455,21 @@ def test_a_held_work_is_reported_as_held_on_every_surface():
     assert candidate_card_out(view).held_artwork_id == "aw_7"
     assert bindings._candidate_summary(view, bindings._Pictures())["held_artwork_id"] == "aw_7"
     assert bindings._candidate_detail(view, bindings._Pictures())["held_artwork_id"] == "aw_7"
+
+
+def test_when_a_waiting_work_was_made_and_of_what_reaches_every_surface():
+    from arrt.library.services.review import CandidateView
+
+    view = CandidateView(
+        work=_work(), instances_held=0, instances_surviving=0, shown=None, date_created="c. 1834", medium="Oil on panel"
+    )
+
+    card = candidate_card_out(view)
+    assert (card.date_created, card.medium) == ("c. 1834", "Oil on panel")
+    said = bindings._candidate_detail(view, bindings._Pictures())
+    assert (said["date_created"], said["medium"]) == ("c. 1834", "Oil on panel")
+    # Not in the listing, whose page has no room for them (`test_review_surface.py`).
+    assert "medium" not in bindings._candidate_summary(view, bindings._Pictures())
 
 
 def test_the_wikidata_match_projections_carry_the_same_field_names():
@@ -848,7 +872,9 @@ def _a_look() -> LookView:
     found = an_image("Tantra-Vision", artist="Ejler Bille", width=2201, height=2221, provider="smk")
     fit = Fit.MEETS_MINIMUM
     picture = LookPicture(
-        key="a" * 64, judged=JudgedImage(found=found, confidence=0.95, quality_score=0.8, rationale="Why.", fit=fit)
+        key="a" * 64,
+        judged=JudgedImage(found=found, confidence=0.95, quality_score=0.8, rationale="Why.", fit=fit),
+        shows_picture=False,
     )
     source = SourceLook(
         provider="smk",
@@ -1365,6 +1391,13 @@ READ_ROUTE_TWINS: dict[str, tuple[str, str]] = {
     "/api/works/{artwork_id}/placements": ("art_theme", "placements"),
     "/api/sources/yields": ("art_discovery", "source_yields"),
     "/api/budget": ("art_discovery", "budget"),
+    "/api/today": ("art_wander", "today"),
+    "/api/today/finds": ("art_wander", "finds"),
+    "/api/search": ("art_wander", "search"),
+    "/api/works/{artwork_id}/related": ("art_wander", "related"),
+    "/api/works/{artwork_id}/beyond": ("art_wander", "beyond"),
+    "/api/registry/works/{qid}/beyond": ("art_wander", "beyond"),
+    "/api/works/{artwork_id}/life": ("art_wander", "life"),
 }
 
 #: Read routes no agent makes, by design, each with why.
@@ -1376,8 +1409,10 @@ READS_NOT_FOR_AN_AGENT: dict[str, str] = {
     "/redoc": "the framework's page over that schema, for a developer",
     "/api/works/{artwork_id}/thumbnail": "image bytes for an <img>; art_catalogue answers ids, not pictures",
     "/api/works/{artwork_id}/wall-preview": "image bytes for an <img>; art_display(action='preview') says what a wall would show",
+    "/api/works/{artwork_id}/picture": "image bytes for an <img>; art_catalogue answers ids, not pictures",
     "/api/candidate-images/{image_id}/preview": "image bytes for an <img>; art_review inlines the picture as an image block",
     "/api/registry/works/{qid}/look/pictures/{key}": "image bytes for an <img>; art_discovery(action='look') inlines them",
+    "/api/registry/works/{qid}/mat": "the colour a page stands a picture in; a held work's own mat is twinned",
     "/api/ask": "Ask is the browser's agent over this same surface; an agent asking it would ask itself",
     "/api/ask/threads/{thread_id}": "an Ask thread, the browser's conversation with that agent",
 }
@@ -1557,8 +1592,17 @@ WRITE_ROUTE_TWINS: dict[str, tuple[str, str]] = {
     "DELETE /api/watches/{watch_id}": ("art_watches", "delete"),
 }
 
+#: Why the private note has no twin, and why `art_catalogue(action='get')`
+#: carries neither of its fields: an assistant the person connected is a model,
+#: and the note is never sent to one.
+PRIVATE_NOTE = (
+    "the person's private diary line, never sent to a model, and an assistant connected over MCP is one: "
+    "no read twin, and no write that would invite it to replace words it cannot see"
+)
+
 #: Write routes no agent makes, by design, each with why.
 WRITES_NOT_FOR_AN_AGENT: dict[str, str] = {
+    "PUT /api/works/{artwork_id}/note": PRIVATE_NOTE,
     "POST /api/ask/threads": "Ask is the browser's agent over this same surface; an agent asking it would ask itself",
     "POST /api/ask/threads/{thread_id}/replies": "a reply in an Ask thread, the browser's conversation with that agent",
 }
@@ -1790,3 +1834,21 @@ def test_the_sighting_readings_agree_value_for_value(services, discovery_store, 
     assert tool["hosts"] == route["hosts"] == [{"host": "www.moma.org", "works": 1}]
     assert tool["claimed"] == route["claimed"] == [{"host": "www.artic.edu", "plugin": "artic", "works": 1}]
     check_parity("SightingClaimed", set(tool["claimed"][0]), _fields(http_models.SightingClaimedOut))
+
+
+def test_the_work_detail_s_private_note_is_on_no_assistant_answer(services, seeded_service):
+    """The detail route is twinned by `art_catalogue(action='get')`, less the note, for `PRIVATE_NOTE`."""
+    private = {"note", "note_updated_at"}
+    work = seeded_service.add_artwork(title="Noted")
+    services.catalogue.set_note(work.id, "mine")
+
+    answered = dispatch_get(services, work.id)
+
+    assert private <= _fields(http_models.WorkDetailOut)
+    assert not private & (set(answered) | set(answered["artwork"])), PRIVATE_NOTE
+
+
+def dispatch_get(services, artwork_id: str) -> dict:
+    from arrt.mcp.server import dispatch
+
+    return dispatch(services, "art_catalogue", {"action": "get", "artwork_id": artwork_id})

@@ -98,6 +98,7 @@ from arrt.library.sources.names import declare_museums, museum_name
 from arrt.library.sources.plugin import API_VERSION, Declined, SourceContext, SourceParts, SourcePlugin, Tap
 from arrt.library.sources.reading import FetchLocator, Reader
 from arrt.logs import scrub
+from arrt.persistence.records import RecordFacts, TextCredit
 
 #: Re-exported from `arrt.defaults`, where they are declared: importing them from here gives the same object.
 __all__ = ["DEFAULT_SOURCE_ORDER"]
@@ -176,6 +177,13 @@ HOLD_BACK_AFTER: Final[int] = 3
 #: Past it the text is not a title but a page, which every card, journal line and
 #: record that carries it would then carry too.
 ANSWER_TEXT_MAX_CHARS: Final[int] = 2_000
+
+#: The longest description a record may carry. A museum's essay about a famous
+#: work runs to several thousand characters, markup included.
+DESCRIPTION_MAX_CHARS: Final[int] = 20_000
+
+#: An address a page may link to: `https`, a host, and nothing a URL cannot carry.
+_PAGE_ADDRESS: Final[re.Pattern[str]] = re.compile(r"https://[^\s/?#\"'<>]+[^\s\"<>]*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -897,7 +905,7 @@ def _check_found(found: object, plugin: str, *, pages_only: bool) -> FoundImage 
             f"are recorded under its own name, {plugin!r}"
         )
     _check_image_fields(found)
-    return found
+    return _with_sound_facts(plugin, found)
 
 
 def _check_image_fields(found: FoundImage) -> None:
@@ -917,6 +925,54 @@ def _check_image_fields(found: FoundImage) -> None:
     # Strictly a bool: the rationale reads it as a fact about where the title and artist came from.
     if not isinstance(found.from_registry, bool):
         raise _InterfaceBreach(f"find_images answered an image whose from_registry is {found.from_registry!r}, not a bool")
+
+
+def _with_sound_facts(plugin: str, found: FoundImage) -> FoundImage:
+    """`found`, without its facts when they are not what a `RecordFacts` promises.
+
+    The image is kept: what it shows and whose it is were checked on their own,
+    and a picture is not lost for a label line no one could have set.
+    """
+    wrong = None if found.facts is None else _facts_fault(found.facts)
+    if wrong is None:
+        return found
+    log.warning(
+        "source plugin %s answered facts about a work that Arrt cannot keep, so the image is kept without them: %s",
+        plugin,
+        wrong,
+        extra={"event": "source.plugin_facts_refused", "plugin": plugin},
+    )
+    return replace(found, facts=None)
+
+
+def _facts_fault(facts: object) -> str | None:
+    """What stops these facts being kept: a wrong type, a text past its bound, or a credit that credits nobody; else None.
+
+    They are stored in the catalogue and set on a label. A credit's address is
+    checked for its shape alone: it is shown as a link and Arrt never fetches it.
+    """
+    if not isinstance(facts, RecordFacts):
+        return f"they are a {type(facts).__name__}, not RecordFacts"
+    texts: dict[str, tuple[object, int]] = {
+        name: (getattr(facts, name), ANSWER_TEXT_MAX_CHARS) for name in ("date", "medium", "dimensions", "nationality")
+    }
+    texts["description"] = (facts.description, DESCRIPTION_MAX_CHARS)
+    for name, (text, longest) in texts.items():
+        if text is not None and (not isinstance(text, str) or len(text) > longest):
+            return f"the {name} is not text of at most {longest:,} characters"
+    for name, year in (("born", facts.born), ("died", facts.died)):
+        if year is not None and (isinstance(year, bool) or not isinstance(year, int)):
+            return f"{name} is {year!r}, not a year"
+    return None if facts.credit is None else _credit_fault(facts.credit)
+
+
+def _credit_fault(credit: object) -> str | None:
+    if not isinstance(credit, TextCredit):
+        return f"the credit is a {type(credit).__name__}, not a TextCredit"
+    parts = (credit.source, credit.url, credit.licence)
+    if not all(isinstance(part, str) and 0 < len(part) <= ANSWER_TEXT_MAX_CHARS for part in parts):
+        return "the credit does not name a source, a page and a licence"
+    return None if _PAGE_ADDRESS.fullmatch(credit.url) else "the credit's page is not an https address"
 
 
 def _preview(answer: object, max_bytes: int) -> bytes | None:

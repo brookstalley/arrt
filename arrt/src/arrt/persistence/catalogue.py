@@ -31,6 +31,7 @@ from arrt.persistence.records import (
     ArtworkStatus,
     EventKind,
     EventPage,
+    FactLookup,
     HistoryEvent,
     MatColor,
     Original,
@@ -39,6 +40,7 @@ from arrt.persistence.records import (
     Source,
     VocabularyKind,
     WorkFacet,
+    WorkNote,
     WorkOrder,
 )
 
@@ -197,6 +199,14 @@ class CatalogueStore(Protocol):
         """
         ...
 
+    def written_mark(self) -> tuple[int, int] | None:
+        """A value that changes with every write to the file; None inside a transaction.
+
+        What a service keeping something read from the whole catalogue compares,
+        to know whether to read it again (`library/services/collection.py`).
+        """
+        ...
+
     def after_commit(self, callback: Callable[[], None]) -> None:
         """Run `callback` once the writes made so far are committed, and not before.
 
@@ -262,8 +272,19 @@ class CatalogueStore(Protocol):
         """Overwrite a stored work with this one. Raises if the id is absent."""
         ...
 
+    def get_work_note(self, artwork_id: str) -> WorkNote | None:
+        """The person's private note on a work, or None where there is none."""
+        ...
+
+    def set_work_note(self, artwork_id: str, note: WorkNote | None) -> None:
+        """Write a work's private note, or clear it with None. Raises if the work is absent."""
+        ...
+
     def list_artworks(self, query: WorkQuery, *, limit: int, offset: int, order: WorkOrder = WorkOrder.TITLE) -> ArtworkPage:
-        """Return a page of works matching `query` in `order`, stable across pages, with the unpaged total."""
+        """Return a page of works matching `query` in `order`, stable across pages, with the unpaged total.
+
+        A negative `limit` is no limit: every work the query selects.
+        """
         ...
 
     def artwork_ids_matching(self, query: WorkQuery) -> frozenset[str]:
@@ -300,6 +321,10 @@ class CatalogueStore(Protocol):
         """
         ...
 
+    def works_by_title_and_maker(self) -> Sequence[tuple[str, str, str | None, str | None]]:
+        """Every work held: id, title, its maker's name and its Wikidata QID. Those in circulation first, each oldest first."""
+        ...
+
     def accepted_artwork_ids(self) -> Sequence[str]:
         """Every work in circulation, by id, oldest first."""
         ...
@@ -327,6 +352,17 @@ class CatalogueStore(Protocol):
         """Return the facets stored for a work, in `list_facets`' order: what a write may withdraw or must not duplicate.
 
         Never the derived `artist` facet, which is no row and cannot be removed.
+        """
+        ...
+
+    def facet_values_of(
+        self, artwork_ids: Collection[str], kinds: Collection[VocabularyKind]
+    ) -> Mapping[str, Sequence[tuple[VocabularyKind, str]]]:
+        """The stored facets of these kinds on each of these works, by work id, in one read; a work with none is absent.
+
+        In the order they were written, which for a palette is most present
+        first (`replace_inferred_facets` writes it whole, in the order it was read).
+        Never the derived `artist` facet: a caller has the work's artist.
         """
         ...
 
@@ -508,6 +544,16 @@ class CatalogueStore(Protocol):
 
     def remove_queued_acquisition(self, artwork_id: str) -> None:
         """Delete the queue's row for this work. A missing row is not an error."""
+        ...
+
+    # -- what was asked to fill empty facts -----------------------------------
+
+    def get_fact_lookup(self, subject_id: str) -> FactLookup | None:
+        """What was last asked to fill this work's or this artist's facts, or None if nothing was."""
+        ...
+
+    def set_fact_lookup(self, lookup: FactLookup) -> None:
+        """Write the subject's lookup, replacing any it had."""
         ...
 
     # -- the history ----------------------------------------------------------

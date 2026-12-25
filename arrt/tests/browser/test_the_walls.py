@@ -31,6 +31,7 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from hang_sheet import choice, hang, hang_button, open_sheet
 from playwright.sync_api import expect
 
 from arrt import clock as ambient
@@ -47,7 +48,7 @@ from arrt.programming.walls import NO_TIME_ZONE
 #: Player. Every phrase is the walls answer's or the manifest's: the cards ask
 #: the status reading for nothing, so none is said of it.
 REASONS = {
-    "no theme hung": ("Nothing is hanging on",),
+    "no theme hung": ("Nothing is hanging here",),
     "an empty theme": ("holds no works yet",),
     "its Player silent": (
         "has not reported for",
@@ -219,17 +220,18 @@ def test_a_wall_with_no_theme_names_that_wall_and_carries_the_control_that_fixes
     ui.page.wait_for_selector("section.wall")
 
     _expect_reasons_named(ui, "no theme hung")
-    expect(ui.view).to_contain_text(f"Nothing is hanging on {the_wall.name}.", use_inner_text=True)
-    # The control is the Hanging fact itself (ruling 3 of 2026-10-27: a fact that
-    # can be changed is its own control), named for this wall in its label.
-    # There is no separate Hang button to press after choosing.
-    expect(ui.page.locator("label", has_text=f"Hanging on {the_wall.name}")).to_have_count(1)
-    expect(ui.page.locator(f"select#hang-{the_wall.id}")).to_have_count(1)
-    expect(ui.page.locator("button", has_text="Hang on")).to_have_count(0)
+    # Said in the wall itself, where the screen would hang, under that wall's name.
+    wall = ui.page.locator("section.wall", has=ui.page.get_by_role("heading", name=the_wall.name, exact=True))
+    expect(wall.locator(".wall-now .wall-invitation")).to_have_text("Nothing is hanging here", use_inner_text=True)
+    # And the act that mends it, beside those words, named for this wall: once, so
+    # the wall does not ask for the same thing twice.
+    expect(wall.locator(".wall-now").get_by_role("button", name=f"Hang something on {the_wall.name}")).to_have_count(1)
+    expect(wall.locator("button.wall-hang")).to_have_count(1)
+    expect(choice(open_sheet(ui, the_wall.name), a_theme.name)).to_have_count(1)
 
 
 def test_a_wall_with_no_theme_and_no_theme_to_hang_offers_the_step_before(ui, the_wall):
-    """A picker with nothing in it is a dead end, so it is not what is drawn.
+    """A sheet with nothing in it is a dead end, so it says the step before and links to it.
 
     An empty catalogue reaches this before it reaches anything else, and a
     control that cannot be used is worse than one that is not there: it says the
@@ -238,30 +240,38 @@ def test_a_wall_with_no_theme_and_no_theme_to_hang_offers_the_step_before(ui, th
     ui.open("#walls")
     ui.page.wait_for_selector("section.wall")
 
-    expect(ui.view).to_contain_text("No theme has been created yet", use_inner_text=True)
-    expect(ui.page.locator("a", has_text="Create a theme")).to_have_count(1)
-    expect(ui.page.locator("select")).to_have_count(0)
-    # Nor does the reason point at a picker that is not there.
-    expect(ui.view).to_contain_text(f"Nothing is hanging on {the_wall.name}.", use_inner_text=True)
-    expect(ui.view).not_to_contain_text("Choose a theme under Hanging", use_inner_text=True)
+    expect(ui.view).to_contain_text("Nothing is hanging here", use_inner_text=True)
+    sheet = open_sheet(ui, the_wall.name)
+    expect(sheet.locator(".hang-themes")).to_contain_text("No theme has been created yet", use_inner_text=True)
+    expect(sheet.get_by_role("link", name="Create a theme")).to_have_attribute("href", re.compile(r"^#theme"))
+    expect(sheet.locator(".hang-themes button")).to_have_count(0)
 
 
 # -- reason two: an empty theme -----------------------------------------------
 
 
-def test_the_take_down_note_for_one_empty_wall_sits_inside_its_card(ui, a_theme, the_wall):
-    """Outside the card the note would sit wider than the card and touch it.
+def test_the_take_down_note_for_one_empty_wall_is_in_that_walls_own_words(ui, a_theme, the_wall, a_player_shows):
+    """One wall hanging nothing: the note is about that wall, so it is under that wall.
 
-    One wall hanging nothing: the note is about that wall, so it is in that
-    wall's card. Several: it is said once, under the cards
-    (`test_hanging_a_theme.py`, the take-down note said once).
+    Several: it is said once, under them all (`test_hanging_a_theme.py`, the
+    take-down note said once). On a wall a Player shows, since only that wall can
+    still be showing what was taken down.
     """
+    a_player_shows(the_wall.id)
     ui.open("#walls")
     card = ui.page.locator(f"section.wall[data-wall='{the_wall.id}']")
     note = ui.page.locator("p", has_text="goes on showing what it was showing until a theme is hung")
     expect(note).to_have_count(1)
     expect(card.locator("p", has_text="goes on showing what it was showing until a theme is hung")).to_have_count(1)
     expect(ui.page.locator("#view > p.walls-note")).to_have_count(0)
+
+
+def test_a_wall_no_player_shows_is_not_said_to_go_on_showing_anything(ui, a_theme, the_wall):
+    """The paired case: with no Player there is nothing up to go on showing, and the note would be false."""
+    ui.open("#walls")
+    expect(ui.page.locator("section.wall .wall-controls")).to_be_visible()
+
+    expect(ui.page.locator("p", has_text="goes on showing what it was showing")).to_have_count(0)
 
 
 def test_an_empty_theme_says_the_theme_is_empty_and_offers_to_fill_it(ui, services, a_theme, the_wall):
@@ -637,7 +647,7 @@ def test_a_quiet_walls_card_says_what_its_player_reports_with_status_out_of_reac
     The one card that asked the status reading, for what made a report
     unreadable; the walls answer carries that now (`report_problem`), so with
     `/api/health` refused the card still says its Player has not reported for
-    it, and the page asks `/api/health` once, for the top bar
+    it, and the page asks `/api/health` once, for the masthead
     (`core/status.js`). Before, the card said the wall was read and what its
     Player reports was not, with *Ask again*.
     """
@@ -650,7 +660,7 @@ def test_a_quiet_walls_card_says_what_its_player_reports_with_status_out_of_reac
     expect(ui.view).to_contain_text(f"has not reported for {a_quiet_wall.name} yet", use_inner_text=True)
     expect(ui.view).not_to_contain_text("the heartbeat directory could not be opened", use_inner_text=True)
     expect(ui.page.locator("button", has_text="Ask again")).to_have_count(0)
-    # The top bar's read has been answered too, so every read the page makes is in.
+    # The masthead's read has been answered too, so every read the page makes is in.
     ui.page.wait_for_selector("#status[data-state='unwell']")
     assert len(ui.requests_matching("/api/health")) == 1, ui.requests_matching("/api/health")
 
@@ -658,7 +668,7 @@ def test_a_quiet_walls_card_says_what_its_player_reports_with_status_out_of_reac
 def test_a_waiting_wall_says_whom_it_waits_for_with_status_out_of_reach_and_never_asks_it(ui, services, a_hung_wall):
     """Whom a wall waits for is the walls answer's (`waiting_for`), so the card says it with `/api/health` refused.
 
-    And the page asks `/api/health` only for the top bar (`core/status.js`, one
+    And the page asks `/api/health` only for the masthead (`core/status.js`, one
     read a page): its cards need nothing that reading holds. Before, the card
     took the wait from a second reading, and with that reading refused it said
     the wall's reading was out of reach instead of whom it waits for.
@@ -674,7 +684,7 @@ def test_a_waiting_wall_says_whom_it_waits_for_with_status_out_of_reach_and_neve
     expect(card.locator("p.wall-waits").get_by_role("link", name=words)).to_have_attribute("href", f"#clients?client={living.id}")
     expect(card.locator(".wall-badge[data-state='no_token']")).to_have_count(1)
     _expect_reasons_named(ui)
-    # The top bar's read has been answered too, so every read the page makes is in.
+    # The masthead's read has been answered too, so every read the page makes is in.
     ui.page.wait_for_selector("#status[data-state='unwell']")
     assert len(ui.requests_matching("/api/health")) == 1, ui.requests_matching("/api/health")
 
@@ -710,53 +720,82 @@ def test_a_wall_list_that_never_arrives_says_nothing_can_be_said_about_any_wall(
     expect(ui.page.locator("button", has_text="Ask again")).to_have_count(1)
 
 
-# -- hanging, and the question asked first -------------------------------------
+# -- hanging: one press in the wall's own sheet ---------------------------------
+#
+# These asked a question first ("Hang Winter on The wall?"), because the theme was
+# chosen from a list in a form. The act is now a press on a picture in a sheet
+# opened from that wall and named for it, so what the question told a person before
+# the hang is said after it, beside the way back.
 
 
-def test_hanging_from_this_screen_asks_a_question_that_names_the_wall(ui, a_player_shows, a_full_theme, the_wall):
-    """ "Hang Winter on The wall?", never "Hang Winter?".
+def _hang_said(ui):
+    return ui.page.locator("section.wall .wall-said")
+
+
+def test_hanging_here_is_one_press_in_a_sheet_that_names_the_wall(ui, services, a_player_shows, a_full_theme, the_wall):
+    """ "Hang on The wall", never "Hang".
 
     Even with one wall, and that is the point: a sentence that reads correctly
     today only because there is one possible target silently becomes wrong.
-    The wall is on a Player's screen, since the question promises the house
-    sees a change only where a Player shows the wall (the other branches are the two tests after this one). The Player has
-    its token and has reported: one with no token shows nothing yet.
+    The wall is on a Player's screen, since what is said promises a change only
+    where a Player shows the wall (the other branches are the two tests after this
+    one). The Player has its token and has reported: one with no token shows
+    nothing yet.
     """
     a_player_shows(the_wall.id)
     ui.open("#walls")
     ui.page.wait_for_selector("section.wall")
 
-    # Choosing in the Hanging picker is the act (ruling 3 of 2026-10-27: it was
-    # a picker and a "Hang on …" button); the question still comes first.
-    ui.page.select_option(f"select#hang-{the_wall.id}", a_full_theme.id)
-    ui.page.wait_for_selector("dialog.confirm[open]")
+    sheet = open_sheet(ui, the_wall.name)
+    picture = choice(sheet, a_full_theme.name)
+    expect(picture).to_have_accessible_name(f"Hang {a_full_theme.name} on {the_wall.name}, 1 work")
+    picture.click()
 
-    expect(ui.page.locator("dialog.confirm .confirm-title")).to_have_text(
-        f"Hang {a_full_theme.name} on {the_wall.name}?", use_inner_text=True
+    # No question after it: the sheet is gone and nothing took its place.
+    expect(_hang_said(ui)).to_have_text(
+        f"{a_full_theme.name} is hung on {the_wall.name}. "
+        "The wall changes when its Player next reports, usually within a minute.",
+        use_inner_text=True,
     )
-    consequence = ui.page.locator("dialog.confirm .confirm-consequence")
-    # The build's own summary, evaluated by the server without writing anything,
-    # rather than a sentence this screen composed about what it expects.
-    expect(consequence).to_contain_text("The one work in this theme is on the wall.", use_inner_text=True)
-    expect(consequence).to_contain_text(f"Everyone in the house sees {the_wall.name} change.", use_inner_text=True)
+    expect(ui.page.locator("dialog")).to_have_count(0)
+    assert services.display.hanging_on(the_wall.id).id == a_full_theme.id
+
+
+def test_hanging_a_theme_some_of_whose_works_cannot_be_shown_says_so_in_the_servers_words(
+    ui, services, a_player_shows, a_full_theme, the_wall, work_with_an_image
+):
+    """The build's own summary, which the question before a hang carried, rather than a sentence this screen composed.
+
+    Said where it is news: with every work of the theme on the wall it says
+    nothing the page does not show (the test above, whose words are asserted whole).
+    """
+    a_player_shows(the_wall.id)
+    services.display.add_to_theme(theme_id=a_full_theme.id, artwork_id=work_with_an_image(title="Automat").id)
+    ui.open("#walls")
+    with ui.page.expect_response(re.compile(r"/activate$")) as answered:
+        hang(ui, the_wall.name, a_full_theme.name)
+
+    built = answered.value.json()
+    assert len(built["exclusions"]) == 1, built
+    summary = built["summary"]
+    expect(_hang_said(ui)).to_contain_text(summary, use_inner_text=True)
 
 
 def test_hanging_on_a_wall_no_player_shows_promises_no_one_sees_it(ui, a_full_theme, the_wall):
-    """The question must not say everyone would see a wall change that nothing shows."""
+    """The words must not say a wall is about to change that nothing shows."""
     ui.open("#walls")
     ui.page.wait_for_selector("section.wall")
 
-    ui.page.select_option(f"select#hang-{the_wall.id}", a_full_theme.id)
-    consequence = ui.page.locator("dialog.confirm[open] .confirm-consequence")
-    expect(consequence).to_contain_text(f"No Player shows {the_wall.name} yet, so nothing shows it until one does.")
-    expect(consequence).not_to_contain_text("Everyone in the house", use_inner_text=True)
+    hang(ui, the_wall.name, a_full_theme.name)
+    expect(_hang_said(ui)).to_contain_text(f"No Player shows {the_wall.name} yet, so nothing shows it until one does.")
+    expect(_hang_said(ui)).not_to_contain_text("The wall changes when", use_inner_text=True)
 
 
 def test_hanging_on_a_wall_whose_player_has_no_token_says_it_waits_in_the_servers_words(ui, services, a_full_theme, the_wall):
-    """The question does not tell a person everyone will see a wall change that its Player cannot show yet.
+    """Nobody is told a wall is about to change that its Player cannot show yet.
 
     The words are the server's (`waiting_for.words`, `GET /api/walls`), the
-    ones the health panel says; the hang is still asked, and allowed.
+    ones the health panel says; the hang is still allowed, and recorded.
     """
     hall = services.clients.add_client(name="Hall Pi")
     services.clients.assign_wall(the_wall.id, client_id=hall.id, output="hdmi-a-1")
@@ -764,57 +803,48 @@ def test_hanging_on_a_wall_whose_player_has_no_token_says_it_waits_in_the_server
     ui.open("#walls")
     ui.page.wait_for_selector("section.wall")
 
-    ui.page.select_option(f"select#hang-{the_wall.id}", a_full_theme.id)
-    consequence = ui.page.locator("dialog.confirm[open] .confirm-consequence")
-    expect(consequence).to_contain_text(f"{waits.words}.", use_inner_text=True)
+    hang(ui, the_wall.name, a_full_theme.name)
+    expect(_hang_said(ui)).to_contain_text(f"{waits.words}.", use_inner_text=True)
     assert waits.words == f"{the_wall.name} waits for Hall Pi, which has no token yet"
-    expect(consequence).not_to_contain_text("Everyone in the house", use_inner_text=True)
-    expect(consequence).not_to_contain_text("No Player shows", use_inner_text=True)
-    ui.page.click("dialog.confirm .confirm-actions button:has-text('Hang')")
-    ui.page.wait_for_selector("section.wall .wall-hanging dt:text-is('Changes')")
+    expect(_hang_said(ui)).not_to_contain_text("The wall changes when", use_inner_text=True)
+    expect(_hang_said(ui)).not_to_contain_text("No Player shows", use_inner_text=True)
     assert services.display.hanging_on(the_wall.id).id == a_full_theme.id
 
 
-def test_declining_the_question_leaves_the_wall_exactly_as_it_was(ui, services, a_full_theme, the_wall):
-    """A confirmation that acts anyway is worse than none: it teaches that the answer is not read."""
+def test_leaving_the_sheet_leaves_the_wall_exactly_as_it_was(ui, services, a_full_theme, the_wall):
+    """Cancel hangs nothing, sends nothing, and the keyboard is back on the act that opened the sheet."""
     ui.open("#walls")
     ui.page.wait_for_selector("section.wall")
 
-    # Choosing in the Hanging picker is the act (ruling 3 of 2026-10-27: it was
-    # a picker and a "Hang on …" button); the question still comes first.
-    ui.page.select_option(f"select#hang-{the_wall.id}", a_full_theme.id)
-    ui.page.wait_for_selector("dialog.confirm[open]")
-    ui.page.click("dialog.confirm .confirm-actions button:has-text('Cancel')")
-    ui.page.wait_for_selector("dialog.confirm", state="detached")
+    sheet = open_sheet(ui, the_wall.name)
+    expect(choice(sheet, a_full_theme.name)).to_be_visible()
+    sheet.get_by_role("button", name="Cancel").click()
+    expect(ui.page.locator("dialog")).to_have_count(0)
 
     assert services.display.hanging_on(the_wall.id) is None
+    assert ui.requests_matching("/activate") == []
     _expect_reasons_named(ui, "no theme hung")
-    # The picker is put back, so it does not claim a theme the wall does not hang.
-    expect(ui.page.locator(f"select#hang-{the_wall.id}")).to_have_value("")
+    expect(_hang_said(ui)).to_have_text("")
+    expect(hang_button(ui, the_wall.name)).to_be_focused()
 
 
-def test_confirming_hangs_it_and_the_wall_repaints_from_what_was_published(ui, services, a_full_theme, the_wall):
+def test_a_press_hangs_it_and_the_wall_repaints_from_what_was_published(ui, services, a_full_theme, the_wall):
     """The wall repaints from the published manifest rather than from optimism.
 
-    The heading that comes back is built from the response to a fresh read, so a
+    What the page then says hangs is built from the response to a fresh read, so a
     screen that had guessed the new state would be showing a guess.
     """
     ui.open("#walls")
     ui.page.wait_for_selector("section.wall")
+    hanging = ui.page.locator("section.wall .wall-hanging")
 
-    # Choosing in the Hanging picker is the act (ruling 3 of 2026-10-27: it was
-    # a picker and a "Hang on …" button); the question still comes first.
-    ui.page.select_option(f"select#hang-{the_wall.id}", a_full_theme.id)
-    ui.page.wait_for_selector("dialog.confirm[open]")
-    ui.page.click("dialog.confirm .confirm-actions button:has-text('Hang')")
-    # The card is drawn again from a fresh read: its picker names what now hangs
-    # ("until changed" is gone, ruling 3 of 2026-10-27), and with every work of the
-    # theme on the wall there is no count of works it cannot show.
-    # Waited for by the "Changes" fact, which only a wall with a published theme
-    # has: the picker's own value is set the moment it is chosen, before the
-    # question is even answered, so it cannot tell a repaint from a choice.
-    ui.page.wait_for_selector("section.wall .wall-hanging dt:text-is('Changes')")
-    expect(ui.page.locator(f"select#hang-{the_wall.id}")).to_have_value(a_full_theme.id)
+    hang(ui, the_wall.name, a_full_theme.name)
+    # How it plays is known only from the published feed, so this cannot be the
+    # press echoed back.
+    expect(hanging).to_have_text(f"Hanging {a_full_theme.name}, one work, which stays up.", use_inner_text=True)
+    expect(hanging.get_by_role("link", name=a_full_theme.name)).to_have_attribute(
+        "href", re.compile("^" + re.escape(f"#theme/{a_full_theme.id}"))
+    )
 
     assert services.display.hanging_on(the_wall.id).id == a_full_theme.id
     expect(ui.page.locator("section.wall button.wall-kept")).to_have_count(0)
@@ -996,7 +1026,7 @@ def test_a_card_holds_one_notice_chosen_by_state_and_one_filled_act(
 
     The wall's Player cannot read the feed, and none of its theme reaches it,
     which would be two notices stacked. The card
-    says the one that comes first (`cardNotice`: a Player that cannot read
+    says the one that comes first (`wallNotice`: a Player that cannot read
     the feed is mended before the theme's works matter), and the other is not
     said until it is mended.
     """
@@ -1046,9 +1076,10 @@ def test_one_wall_reads_as_a_single_wall_home_and_two_add_a_section(ui, services
 
     expect(ui.page.locator("section.wall")).to_have_count(1)
     expect(ui.page.locator("h2.wall-title")).to_have_text([the_wall.name], use_inner_text=True)
-    # The control naming its own wall is the Hanging picker's label (ruling 3 of
-    # 2026-10-27; it was a "Hang on …" button).
-    expect(ui.page.locator("label", has_text="Hanging on ")).to_have_text([f"Hanging on {the_wall.name}"])
+    # The control naming its own wall is the act that hangs something there.
+    hangs = ui.page.locator("button.wall-hang")
+    expect(hangs).to_have_count(1)
+    expect(hangs).to_have_accessible_name(f"Hang something on {the_wall.name}")
 
     services.display.add_wall(name="Study")
     # Reloaded rather than navigated to: the address is already `#walls`, and a
@@ -1059,12 +1090,10 @@ def test_one_wall_reads_as_a_single_wall_home_and_two_add_a_section(ui, services
 
     expect(ui.page.locator("section.wall")).to_have_count(2)
     expect(ui.page.locator("h2.wall-title")).to_have_text(["Study", the_wall.name], use_inner_text=True)
-    # The two labels, in either order (the read sorted them): two of them, and one
-    # for each wall, which together are the sorted pair.
-    labels = ui.page.locator("label", has_text="Hanging on ")
-    expect(labels).to_have_count(2)
-    expect(labels.filter(has_text=f"Hanging on {the_wall.name}")).to_have_text([f"Hanging on {the_wall.name}"])
-    expect(labels.filter(has_text="Hanging on Study")).to_have_text(["Hanging on Study"])
+    # Two of them, and one for each wall.
+    expect(hangs).to_have_count(2)
+    expect(hang_button(ui, the_wall.name)).to_have_count(1)
+    expect(hang_button(ui, "Study")).to_have_count(1)
 
 
 def test_each_walls_controls_belong_to_that_walls_own_section(ui, services, a_theme, the_wall):
@@ -1080,10 +1109,9 @@ def test_each_walls_controls_belong_to_that_walls_own_section(ui, services, a_th
     ui.page.wait_for_selector("section.wall")
 
     study = ui.page.locator("section.wall", has_text="Study")
-    # The Hanging picker and its label, inside Study's own card (ruling 3 of
-    # 2026-10-27 made the picker the control; it was a picker and a Hang button).
-    expect(study.locator("label", has_text="Hanging on ")).to_have_text(["Hanging on Study"])
-    expect(study.locator("select.fact-picker")).to_have_count(1)
+    # The one act that hangs something, and it is Study's.
+    expect(study.locator("button.wall-hang")).to_have_count(1)
+    expect(study.locator("button.wall-hang")).to_have_accessible_name("Hang something on Study")
 
 
 # -- the focus rule ------------------------------------------------------------
@@ -1110,12 +1138,12 @@ def test_nothing_takes_the_focus_off_this_screens_decision(ui, a_theme, the_wall
     ui.open("#walls")
     ui.page.wait_for_selector("section.wall")
 
-    ui.page.focus(f"select#hang-{the_wall.id}")
+    hang_button(ui, the_wall.name).focus()
     ui.page.wait_for_timeout(
         POLL_MS * 2 + POLL_MS // 2
     )  # sleep: the claim is that nothing repaints or takes the focus across two polls
 
-    assert ui.focused() == f"hang-{the_wall.id}"
+    expect(hang_button(ui, the_wall.name)).to_be_focused()
     # Not decoration: if the screen had fetched nothing at all this would pass
     # against a page that never painted. One request each, and no more.
     assert len(ui.requests_matching("/api/walls")) == 1
@@ -1340,4 +1368,4 @@ def test_a_client_listing_that_never_arrives_still_says_which_output_shows_the_w
         use_inner_text=True,
     )
     expect(ui.page.locator("#error")).to_be_hidden()
-    expect(ui.view).to_contain_text("Nothing is hanging on", use_inner_text=True)
+    expect(ui.view).to_contain_text("Nothing is hanging here", use_inner_text=True)

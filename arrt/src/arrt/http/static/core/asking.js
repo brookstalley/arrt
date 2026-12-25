@@ -12,12 +12,13 @@
  * app is, and a thread the server has forgotten is replaced by a new one.
  *
  * In `core/` because a screen never imports another, and Ask's screen is
- * `screens/discover.js`. */
+ * `screens/ask.js`. */
 
 import { attempt } from "./acting.js";
 import { api, apiLines } from "./api.js";
 import { getOne } from "./getting.js";
 import { GLYPHS } from "./glyphs.js";
+import { asShown } from "./met.js";
 import { captioned, el, fill } from "./render.js";
 import { personLink, topicKinds, topicName, workLink } from "./registry.js";
 import { prose } from "./reviewing.js";
@@ -74,8 +75,9 @@ async function opened() {
 }
 
 /* The Ask panel: the thread so far, and the box to say the next thing in.
- * `term` fills the box and sends nothing, as the top bar's "Ask about …" asks. */
-export async function askPanel({ term = "" } = {}) {
+ * `term` fills the box and sends nothing, as the search's "Ask about …" asks.
+ * `examples` are what an empty thread offers to start from. */
+export async function askPanel({ term = "", examples: offered = EXAMPLES } = {}) {
   const current = await thread();
   const turns = el("div", { class: "ask-turns" });
   // Announced, not shown: the reply's own ending already says how it ended
@@ -85,7 +87,7 @@ export async function askPanel({ term = "" } = {}) {
 
   const words = el("textarea", { id: "ask-words", rows: 3 });
   words.value = term;
-  const send = el("button", { class: "action primary", type: "button", text: "Ask" });
+  const send = el("button", { class: "action", type: "button", text: "Ask" });
   const restart = el("button", {
     class: "action quiet",
     type: "button",
@@ -129,6 +131,7 @@ export async function askPanel({ term = "" } = {}) {
     turns.append(view.node);
     restart.hidden = false;
     if (examples) examples.remove();
+    panel.classList.remove("ask-opening");
     words.value = "";
     send.disabled = true;
     status.textContent = "Ask is answering…";
@@ -180,8 +183,8 @@ export async function askPanel({ term = "" } = {}) {
   const waiting = current.replying
     ? el("p", { class: "muted ask-waiting", text: "Still answering what you last asked. This fills in when it finishes." })
     : null;
-  const examples = current.turns.length || !current.available ? null : startingPoints(words);
-  const panel = el("div", { class: "panel ask" }, [
+  const examples = current.turns.length || !current.available ? null : startingPoints(words, offered);
+  const panel = el("div", { class: examples ? "panel ask ask-opening" : "panel ask" }, [
     turns,
     waiting,
     examples,
@@ -202,26 +205,27 @@ export async function askPanel({ term = "" } = {}) {
   return panel;
 }
 
-/* The examples under an empty thread, each a quiet button that fills the box.
+/* The examples over an empty thread's box, each a quiet button that fills it.
  * Gone once something has been said: they are a way in, not a menu. */
-function startingPoints(words) {
-  const row = el("p", { class: "ask-examples muted" }, ["Try: "]);
-  EXAMPLES.forEach((example, index) => {
-    if (index) row.append(" · ");
-    row.append(
-      el("button", {
-        class: "link",
-        type: "button",
-        text: example,
-        onclick: () => {
-          words.value = example;
-          words.focus();
-          row.remove();
-        },
-      }),
-    );
-  });
-  return row;
+function startingPoints(words, offered) {
+  const points = el("div", { class: "ask-examples" }, [
+    el("p", { class: "muted", id: "ask-examples", text: "Start with one of these, and change it as you like:" }),
+    el("ul", { "aria-labelledby": "ask-examples" }, offered.map((example) =>
+      el("li", {}, [
+        el("button", {
+          class: "link",
+          type: "button",
+          text: example,
+          onclick: () => {
+            words.value = example;
+            words.focus();
+            points.remove();
+          },
+        }),
+      ]),
+    )),
+  ]);
+  return points;
 }
 
 /* How often a page opened mid-reply asks whether the reply has ended. */
@@ -345,7 +349,7 @@ function firstPictured(works) {
   return sized((works || []).find((work) => work.image)?.image);
 }
 
-/* Where a card's picture comes from: a work's own; an artist's as Library ›
+/* Where a card's picture comes from: a work's own; an artist's as Collection ›
  * Artists pictures them when held, else their most renowned work Wikidata has a
  * picture of (the registry lists them by renown); a topic's first pictured
  * representative work. Asked after the card is drawn, from the routes the
@@ -425,14 +429,14 @@ function posterPicture(item, target) {
  * under it, and what can be done with it (a work's Get, an artist's or topic's
  * two reactions). Held things are marked; nothing is said of what is not. */
 function card(item) {
-  const held = item.held ? el("p", { class: "card-meta" }, [el("span", { class: "glyph", text: GLYPHS.good, "aria-hidden": true }), " In your library"]) : null;
+  const held = item.held ? el("p", { class: "card-meta" }, [el("span", { class: "glyph", text: GLYPHS.good, "aria-hidden": true }), " In your collection"]) : null;
   if (item.kind === "work") {
     const work = { qid: item.qid, title: item.label, image: item.image, held_artwork_ids: item.held ? [item.held] : [] };
-    const target = { view: "work", id: item.held || item.qid };
+    const target = { view: "work", id: item.held || item.qid, known: item.held ? null : () => asShown(work) };
     return poster(item, target, workLink(work), item.detail, held, item.held ? null : getOne(item.qid, { bare: true }));
   }
   if (item.kind === "artist") {
-    const target = { view: "artist", id: item.held || item.qid };
+    const target = { view: "artist", id: item.held || item.qid, known: () => ({ name: item.label }) };
     const name = personLink({ qid: item.qid, name: item.label, artist_id: item.held });
     return poster(item, target, name, item.detail, held, reactionRow({ kind: "artist", value: item.label }, { only: CARD_REACTIONS }));
   }

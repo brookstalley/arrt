@@ -1,24 +1,17 @@
-"""The navigation, in a real browser: the *arr sidebar, and what hangs off it.
+"""Manage, in a real browser: the *arr sidebar, and what hangs off it.
 
-`information-architecture.md` § Direction is the norm this file is the executed
-half of. It was amended by the owner on 2026-09-30 — *"More important to be
-familiar than to have our own thing"* — from three flat destinations to the
-sidebar Sonarr and Radarr use, and § The *arr layout is the target this file
-holds the code to. Placement and naming stay the Critic's to judge; what a test
-can hold is asserted here: which sections there are and in what order, which
-pages sit under each and when they show, the home page, that a contextual screen
-returns where it was opened from, and that the status indicator still speaks.
+`information-architecture.md` § Direction is the norm this file and
+`test_the_masthead.py` are the executed half of. The machinery is laid out like the
+*arr apps, behind *Manage*, and this file holds that half: which sections there are and
+in what order, which pages sit under each and when they show, the drawer a phone gets,
+the System badge, and that a contextual screen returns where it was opened from. The
+front of the house is the other file's. Placement and naming stay the Critic's to judge.
 
-**What became of the three-destinations tests, since a norm change is the one
-legitimate reason to rewrite a test's assertion.** The count-and-labels test is
-rewritten against the sections, keeping its point: addition is the failure, so
-the whole list is asserted, not membership. *No entry names a pipeline stage*
-and *the navigation is flat* are retired — the amended norm deliberately
-accepts Activity and System, and deliberately nests pages under sections. *The
-product opens on the Walls* becomes *opens on Artworks*, and *Health is not in
-the navigation* becomes *Status is under System*, because the ruling changed
-those facts. Everything about the indicator, search, back and old addresses is
-carried over, with the labels the ruling renamed.
+**What became of the tests of a sidebar that held everything**, since a norm change is
+the one legitimate reason to rewrite a test's assertion (the ruling of 2026-12-23,
+`owner-rulings.md`). The sections are the four that are machinery; the four places at
+the front, their pages and the home page are asserted in `test_the_masthead.py`. The indicator's
+words, the badge, the drawer, search, back and old addresses are carried over.
 """
 
 import re
@@ -35,19 +28,16 @@ pytest.importorskip(
 
 from playwright.sync_api import expect
 
-#: The sidebar's sections, in order: § The *arr layout's table. Artworks first
-#: because every *arr app puts its library first; Walls second, in Calendar's
-#: slot; then Activity, Wanted, Settings and System in Sonarr's order. Wanted is
-#: a section of its own, as in Sonarr, Radarr and Lidarr (the owner's ruling of
-#: 2026-10-05), and always shown (ruling 5 of 2026-10-07).
-SECTIONS = ["Artworks", "Walls", "Activity", "Wanted", "Settings", "System"]
+#: The sidebar's sections, in order: § The *arr layout's table. Activity, Wanted,
+#: Settings and System in Sonarr's order. Wanted is a section of its own, as in
+#: Sonarr, Radarr and Lidarr (the owner's ruling of 2026-10-05), and always shown
+#: (ruling 5 of 2026-10-07).
+SECTIONS = ["Activity", "Wanted", "Settings", "System"]
 
 #: The pages each section lists beneath its own name, when it is the current one.
 #: A page named like its section *is* the section's link and is not repeated.
 PAGES = {
-    "Artworks": ["Ask", "Themes", "Topics", "Artists"],
-    "Walls": [],
-    "Activity": ["To review", "Queue", "History"],
+    "Activity": ["Queue", "History"],
     "Wanted": [],
     "Settings": ["Players", "Sources", "Watches", "General", "Taste"],
     "System": ["Status", "Spend", "Tasks", "Logs"],
@@ -55,15 +45,6 @@ PAGES = {
 
 #: Every sidebar page: its route, and a heading that proves it painted.
 SIDEBAR_PAGES = [
-    # Its name since every page opens with it (ruling 1 of 2026-10-27); it was
-    # the count, "N works", until then.
-    ("collection", "Artworks"),
-    ("discover", "Ask"),
-    ("theme", "Themes"),
-    ("topics", "Topics"),
-    ("artist", "Artists"),
-    ("walls", "Walls"),
-    ("to_review", "To review"),
     ("queue", "Queue"),
     ("history", "History"),
     ("settings", "Settings"),
@@ -79,12 +60,26 @@ SIDEBAR_PAGES = [
     ("logs", "Logs"),
 ]
 
+#: Every listed page, the front's among them, for what must hold on them all.
+EVERY_PAGE = [
+    ("today", "Today"),
+    ("discover", "Wander"),
+    ("ask", "Ask"),
+    ("topics", "Topics"),
+    ("collection", "Works"),
+    ("artist", "Artists"),
+    ("theme", "Themes"),
+    ("to_review", "New arrivals"),
+    ("walls", "Walls"),
+    *SIDEBAR_PAGES,
+]
+
 SECTION_LINKS = "nav.sidebar a.section-link"
 
 
 def lit(ui, view: str):
-    """The sidebar link for `view`, if it is the one marked as the current page."""
-    return ui.page.locator(f"nav.sidebar a[data-view='{view}'][aria-current='page']")
+    """The link to `view`, in either frame, if it is the one marked as the current page."""
+    return ui.page.locator(f"a[data-view='{view}'][aria-current='page']")
 
 
 def visible_pages(ui) -> dict[str, list[str]]:
@@ -102,14 +97,12 @@ def visible_pages(ui) -> dict[str, list[str]]:
 
 
 def test_the_sidebar_is_the_arr_sections_and_nothing_else(ui, seeded_service):
-    """Rewritten from *the three destinations and nothing else*, to the amended norm.
-
-    The whole list is asserted, not membership, for the reason the old test gave:
-    the failure the norm exists to catch is *addition* — a subsystem that gains a
-    UI wanting a section of its own. A test checking only that these four were
-    present would pass against a sidebar that had grown a fifth.
+    """The whole list is asserted, not membership: the failure the norm exists to
+    catch is *addition* — a subsystem that gains a UI wanting a section of its own.
+    A test checking only that these four were present would pass against a sidebar
+    that had grown a fifth.
     """
-    ui.open()
+    ui.open("#health")
     ui.page.wait_for_selector(SECTION_LINKS)
 
     expect(ui.page.locator(f"{SECTION_LINKS} .label")).to_have_text(SECTIONS, use_inner_text=True)
@@ -117,9 +110,7 @@ def test_the_sidebar_is_the_arr_sections_and_nothing_else(ui, seeded_service):
 
 #: The page each section's own link opens: its first page in the route table.
 OPENS = {
-    "Artworks": "collection",
-    "Walls": "walls",
-    "Activity": "to_review",
+    "Activity": "queue",
     "Wanted": "wanted",
     "Settings": "settings",
     "System": "health",
@@ -148,9 +139,9 @@ def test_pages_show_only_under_the_current_section(ui, seeded_service):
     sidebar that showed every page everywhere would pass a check made only from
     the section whose pages it happens to list.
     """
-    ui.open("#collection")
-    ui.page.wait_for_selector(SECTION_LINKS)
-    assert visible_pages(ui) == {**{name: [] for name in SECTIONS}, "Artworks": PAGES["Artworks"]}
+    ui.open("#taste")
+    ui.page.wait_for_selector("#view h1:has-text('Taste')")
+    assert visible_pages(ui) == {**{name: [] for name in SECTIONS}, "Settings": PAGES["Settings"]}
 
     ui.open("#health")
     ui.page.wait_for_selector("#view h1:has-text('Status')")
@@ -163,7 +154,7 @@ def test_each_page_is_reachable_by_clicking_and_says_where_it_landed(ui, seeded_
 
     The section's own link first, so the page's link is showing; then the page.
     """
-    ui.open("#walls")
+    ui.open("#logs" if view != "logs" else "#wanted")
     ui.page.wait_for_selector(SECTION_LINKS)
 
     section = ui.page.locator("nav.sidebar li.section", has=ui.page.locator(f"a[data-view='{view}']"))
@@ -195,33 +186,16 @@ def test_only_one_link_is_the_current_page(ui, seeded_service):
     ui.page.wait_for_selector("#view h1")
 
     expect(lit(ui, "taste")).to_have_text("Taste", use_inner_text=True)
-    expect(ui.page.locator("nav.sidebar [aria-current='page']")).to_have_count(1)
+    expect(ui.page.locator("[aria-current='page']")).to_have_count(1)
 
 
 def test_the_sidebar_links_are_real_addresses(ui, seeded_service):
     """Links rather than buttons, so a page opens in a new tab like any *arr link."""
-    ui.open()
+    ui.open("#health")
     ui.page.wait_for_selector(SECTION_LINKS)
 
     for view, _heading in SIDEBAR_PAGES:
         expect(ui.page.locator(f"nav.sidebar a[data-view='{view}']").first).to_have_attribute("href", f"#{view}")
-
-
-def test_the_product_opens_on_artworks(ui, seeded_service):
-    """Rewritten from *opens on the Walls*: the owner ruled the home is the library,
-    as it is in every *arr app. Waits on the facts line, which only the painted
-    list has, since the heading is the page's name from the first paint."""
-    ui.open()
-    ui.page.wait_for_selector("#view .page-facts")
-
-    expect(lit(ui, "collection")).to_have_count(1)
-
-
-def test_an_address_naming_nothing_lands_on_artworks(ui, seeded_service):
-    ui.open("#nonsense")
-    ui.page.wait_for_selector("#view .page-facts")
-
-    expect(lit(ui, "collection")).to_have_count(1)
 
 
 def test_the_skip_link_skips_rather_than_navigating(ui, seeded_service):
@@ -229,7 +203,7 @@ def test_the_skip_link_skips_rather_than_navigating(ui, seeded_service):
 
     A skip link written as a plain `href="#view"` is therefore a link to a page
     called "view", which does not exist, so it sends the keyboard user to the
-    home page instead of past the sidebar. It must move focus and leave the
+    home page instead of past the masthead. It must move focus and leave the
     address alone.
     """
     ui.open("#walls")
@@ -254,7 +228,7 @@ def phone(ui):
 
 
 def test_on_a_phone_the_sidebar_is_behind_the_menu_button(phone, seeded_service):
-    phone.open("#collection")
+    phone.open("#queue")
     phone.page.wait_for_selector("#view h1")
 
     menu = phone.page.locator("button.menu-button")
@@ -269,7 +243,7 @@ def test_on_a_phone_the_sidebar_is_behind_the_menu_button(phone, seeded_service)
 
 def test_the_drawer_closes_on_escape_and_hands_focus_back(phone, seeded_service):
     """A drawer that swallows focus when it closes strands a keyboard user in nothing."""
-    phone.open("#collection")
+    phone.open("#queue")
     phone.page.wait_for_selector("#view h1")
 
     phone.page.focus("button.menu-button")
@@ -283,8 +257,8 @@ def test_the_drawer_closes_on_escape_and_hands_focus_back(phone, seeded_service)
 
 
 def test_tapping_beside_the_drawer_closes_it(phone, seeded_service):
-    """A phone has no Escape key, and the open drawer covers the menu button."""
-    phone.open("#collection")
+    """A phone has no Escape key, and a tap beside a drawer is how one is closed there."""
+    phone.open("#queue")
     phone.page.wait_for_selector("#view h1")
 
     phone.page.click("button.menu-button")
@@ -297,12 +271,12 @@ def test_tapping_beside_the_drawer_closes_it(phone, seeded_service):
 
 
 def test_picking_a_page_from_the_drawer_closes_it(phone, seeded_service):
-    phone.open("#collection")
+    phone.open("#queue")
     phone.page.wait_for_selector("#view h1")
 
     phone.page.click("button.menu-button")
-    phone.page.click("nav.sidebar a[data-view='walls']")
-    phone.page.wait_for_selector("#view h1:has-text('Walls')")
+    phone.page.click("nav.sidebar a[data-view='wanted']")
+    phone.page.wait_for_selector("#view h1:has-text('Wanted')")
 
     expect(phone.page.locator("nav.sidebar")).to_be_hidden()
 
@@ -310,7 +284,7 @@ def test_picking_a_page_from_the_drawer_closes_it(phone, seeded_service):
 def test_on_a_wide_window_there_is_no_menu_button(ui, seeded_service):
     """The paired negative: the drawer is a phone's answer, not a desktop's."""
     ui.page.set_viewport_size({"width": 1280, "height": 800})
-    ui.open("#collection")
+    ui.open("#queue")
     ui.page.wait_for_selector("#view h1")
 
     expect(ui.page.locator("nav.sidebar")).to_be_visible()
@@ -331,11 +305,12 @@ def test_status_is_under_system(ui, seeded_service):
     expect(lit(ui, "health")).to_have_text("Status", use_inner_text=True)
 
 
-def test_status_is_reached_by_the_top_bar_indicator(ui, seeded_service, a_health_reading):
-    """The indicator still opens the page it summarises, from anywhere."""
-    ui.serve("**/api/health", a_health_reading())
+def test_status_is_reached_by_the_masthead_s_indicator(ui, seeded_service, a_health_reading, a_wall_reading):
+    """The indicator opens the page it summarises, from anywhere it speaks. At the
+    front it speaks when something is wrong, so something is (`test_the_masthead.py`)."""
+    ui.serve("**/api/health", a_health_reading(walls=[a_wall_reading(name="The study", absent=True)]))
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
+    ui.page.wait_for_selector(".hang li")
 
     ui.page.click("#status")
     ui.page.wait_for_selector("#view h1:has-text('Status')")
@@ -429,19 +404,22 @@ def test_a_health_reading_the_screen_cannot_parse_is_stated_rather_than_thrown(u
 # -- the status indicator ------------------------------------------------------
 
 
-def test_the_indicator_is_on_every_page(ui, seeded_service):
-    """Always present is the whole contract. An indicator you have to reach is a tab."""
+def test_the_indicator_is_on_every_page_behind_manage(ui, seeded_service, a_health_reading):
+    """Always present is the whole contract there, and the reading is well, the case
+    in which the front of the house says nothing."""
+    ui.serve("**/api/health", a_health_reading())
     for view, _heading in SIDEBAR_PAGES:
         ui.open(f"#{view}")
         ui.page.wait_for_selector("#view h1")
         expect(ui.page.locator("#status"), view).to_be_visible()
 
 
-def test_the_indicator_is_on_a_phone_too(ui, seeded_service):
-    """The drawer hides the sidebar, and with it the System badge, so the top bar's
-    indicator is the only status a phone shows without a tap."""
+def test_the_indicator_is_on_a_phone_too(ui, seeded_service, a_health_reading):
+    """The drawer hides the sidebar, and with it the System badge, so the masthead's
+    indicator is the only status a phone shows behind Manage without a tap."""
+    ui.serve("**/api/health", a_health_reading())
     ui.page.set_viewport_size({"width": 375, "height": 740})
-    ui.open("#collection")
+    ui.open("#queue")
     ui.page.wait_for_selector("#view h1")
 
     expect(ui.page.locator("#status")).to_be_visible()
@@ -487,7 +465,7 @@ def test_a_well_system_shows_no_badge_and_says_so(ui, a_health_reading):
     """The paired negative. Sonarr shows nothing when all is well, and the link's
     name says "all well" so the silence is a statement rather than a gap."""
     ui.serve("**/api/health", a_health_reading())
-    ui.open("#collection")
+    ui.open("#queue")
     ui.page.wait_for_selector("#status[data-state='well']")
 
     expect(system_link(ui)).to_have_attribute("aria-label", "System: all well")
@@ -541,7 +519,7 @@ def test_the_indicator_says_well_when_every_observation_is_well(ui, a_health_rea
     Player, by design.
     """
     ui.serve("**/api/health", a_health_reading())
-    ui.open("#collection")
+    ui.open("#queue")
     ui.page.wait_for_selector("#status[data-state='well']")
 
     expect(ui.page.locator("#status")).to_have_text(re.compile(r"Well\s*$"), use_inner_text=True)
@@ -599,7 +577,7 @@ def test_the_indicator_names_a_backup_that_has_never_run(ui, a_health_reading, a
     going quiet costs an evening's pictures, and no backup costs everything.
     """
     ui.serve("**/api/health", a_health_reading(backup=a_backup_reading(absent=True)))
-    ui.open("#collection")
+    ui.open("#queue")
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
     expect(ui.page.locator("#status")).to_contain_text("The Library has never been backed up", use_inner_text=True)
@@ -743,7 +721,7 @@ def test_failed_fetches_put_a_count_on_the_badge_and_status_opens_the_queue(ui, 
     reading = a_health_reading(failed=_failed_works(3))
     assert [trouble["about"] for trouble in reading["troubles"]] == ["failed_fetches"]
     ui.serve("**/api/health", reading)
-    ui.open("#collection")
+    ui.open("#logs")
     ui.page.wait_for_selector("#status[data-state='unwell']")
 
     expect(system_link(ui).locator(".status-count")).to_have_text("1", use_inner_text=True)
@@ -760,8 +738,8 @@ def test_failed_fetches_put_a_count_on_the_badge_and_status_opens_the_queue(ui, 
     ui.page.wait_for_selector("#view h1:text-is('Queue')")
 
 
-def test_the_badge_the_top_bar_and_status_say_the_same_troubles(ui, a_health_reading, a_wall_reading, a_backup_reading):
-    """Two fields, three readers: the badge, the top bar and Status say `troubles` and `setup_steps`, each list once.
+def test_the_badge_the_masthead_and_status_say_the_same_troubles(ui, a_health_reading, a_wall_reading, a_backup_reading):
+    """Two fields, three readers: the badge, the masthead and Status say `troubles` and `setup_steps`, each list once.
 
     Built so the readings hold faults of several kinds and a setup step beside
     them, so a reader that counted walls alone, or counted the setup step as a
@@ -769,7 +747,7 @@ def test_the_badge_the_top_bar_and_status_say_the_same_troubles(ui, a_health_rea
     one cause makes: the expected values are read off the answer.
 
     Two lists: the troubles are the number on the badge and
-    the top bar's sentence, the steps the top bar's second phrase, the badge's
+    the masthead's sentence, the steps its second phrase, the badge's
     name ("and 1 step to finish") and Status's own list, never the other's.
     """
     reading = a_health_reading(
@@ -874,11 +852,11 @@ def one_work(service, seeded_service):
     return service.list_artworks(limit=1).entries[0].artwork
 
 
-def test_a_work_opened_from_artworks_returns_to_artworks(ui, one_work):
+def test_a_work_opened_from_works_returns_to_works(ui, one_work):
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
 
-    ui.page.click("ul.grid li.card .card-title a")
+    ui.page.click(".hang li a.hang-link")
     # The back link, not a heading: Collection has an `h1` of its own, so waiting
     # for one after the click waits for nothing and everything below reads the
     # grid rather than the work. Only a contextual screen draws a way back, which
@@ -887,9 +865,9 @@ def test_a_work_opened_from_artworks_returns_to_artworks(ui, one_work):
     ui.page.wait_for_selector("#view a:has-text('←')")
 
     back = ui.page.locator("#view a", has_text="←").first
-    expect(back).to_have_text("← Artworks", use_inner_text=True)
+    expect(back).to_have_text("← Works", use_inner_text=True)
     back.click()
-    ui.page.wait_for_selector("ul.grid")
+    ui.page.wait_for_selector(".hang li")
     expect(lit(ui, "collection")).to_have_count(1)
 
 
@@ -911,11 +889,16 @@ def test_the_same_work_opened_from_the_walls_returns_to_the_walls(ui, one_work):
 
 
 def test_the_page_a_work_was_opened_from_stays_lit(ui, one_work):
-    """A contextual screen is *in* the page it came from, and says so."""
+    """A contextual screen is *in* the page it came from, and says so.
+
+    The place it is in, never the page it is on: it is a work's page and not Walls,
+    so the mark is `true` and nothing claims to be the current page."""
     ui.open(f"#work/{one_work.id}?from=walls")
     ui.page.wait_for_selector("#view h1")
 
-    expect(lit(ui, "walls")).to_have_count(1)
+    expect(ui.page.locator("#front a[aria-current]")).to_have_text(["Walls"], use_inner_text=True)
+    expect(ui.page.locator("#front a[data-view='walls']")).to_have_attribute("aria-current", "true")
+    expect(ui.page.locator("[aria-current='page']")).to_have_count(0)
 
 
 def test_where_a_work_was_opened_from_is_in_the_address(ui, one_work):
@@ -936,7 +919,7 @@ def test_the_default_opener_is_left_out_of_the_address(ui, one_work):
     earns its place only when it carries information.
     """
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     ui.page.evaluate(f"() => go('work', {one_work.id!r})")
     ui.page.wait_for_selector("#view h1")
 
@@ -963,7 +946,7 @@ def test_a_work_reached_with_no_opener_still_has_a_way_out(ui, one_work):
     ui.open(f"#work/{one_work.id}")
     ui.page.wait_for_selector("#view h1")
 
-    expect(ui.page.locator("#view a", has_text="←").first).to_have_text("← Artworks", use_inner_text=True)
+    expect(ui.page.locator("#view a", has_text="←").first).to_have_text("← Works", use_inner_text=True)
 
 
 @pytest.fixture
@@ -975,14 +958,14 @@ def test_a_theme_reached_with_no_opener_returns_to_themes(ui, a_theme):
     """One theme's default return is its own index, now that Themes is a page.
 
     A bookmark or an agent's link carries no opener. Without this default a theme
-    reached that way had no way back and nothing lit in the sidebar, because a
-    page has no `opensFrom` to fall back to.
+    reached that way had no way back and nothing lit, because a page has no
+    `opensFrom` to fall back to.
     """
     ui.open(f"#theme/{a_theme.id}")
     ui.page.wait_for_selector("#view h1:has-text('Late night')")
 
     expect(ui.page.locator("#view a", has_text="←").first).to_have_text("← Themes", use_inner_text=True)
-    expect(lit(ui, "theme")).to_have_count(1)
+    expect(ui.page.locator("#front a[aria-current='true']")).to_have_text(["Collection"], use_inner_text=True)
 
 
 def test_a_theme_opened_from_the_themes_page_carries_no_opener(ui, a_theme):
@@ -1002,10 +985,10 @@ def test_the_search_box_is_on_every_page(ui, seeded_service):
     """Persistent because at thousands of works it is the primary way in, and a
     retrieval mechanism you must first navigate to is one more step on the most
     frequent action."""
-    for view, _heading in SIDEBAR_PAGES:
+    for view, _heading in EVERY_PAGE:
         ui.open(f"#{view}")
         ui.page.wait_for_selector("#view h1")
-        expect(ui.page.locator("#search-form input#search"), view).to_have_count(1)
+        expect(ui.page.locator("#search-form input#search"), view).to_be_visible()
 
 
 def test_searching_from_anywhere_opens_the_results_and_returns_there(ui, seeded_service):
@@ -1033,17 +1016,17 @@ def test_a_search_is_in_the_address_and_narrows_the_grid(ui, service, seeded_ser
     service.add_artwork(title="A singular study of nothing")
 
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
-    everything = ui.page.locator("ul.grid li.card").count()  # one-shot: the unfiltered size, to compare the search's with
+    ui.page.wait_for_selector(".hang li")
+    everything = ui.page.locator(".hang li").count()  # one-shot: the unfiltered size, to compare the search's with
 
     # The box opens the results page; its held works lead on to the grid.
     ui.page.fill("#search", "singular study")
     ui.page.press("#search", "Enter")
-    ui.page.click("section[aria-labelledby='results-held-works'] a:text-is('Open in Artworks')")
-    ui.page.wait_for_selector("#view .page-facts:has-text('filtered by the search')")
+    ui.page.click("section[aria-labelledby='results-held-works'] a:text-is('Open in Collection')")
+    ui.page.wait_for_selector("#view .narrowed-word")
 
     assert ui.page.evaluate("() => window.location.hash") == "#collection?q=singular%20study"
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(1)
+    expect(ui.page.locator(".hang li")).to_have_count(1)
     assert everything > 1, "the search matched everything, so it cannot have narrowed anything"
 
 
@@ -1067,15 +1050,12 @@ def test_the_search_is_the_catalogue_s_and_not_this_screen_s(ui, service, seeded
     ui.open("#collection?q=Tempera")
     ui.page.wait_for_selector("#view .page-facts")
 
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(1)
+    expect(ui.page.locator(".hang li")).to_have_count(1)
     # "1 work", not "1 works": a theme holding one work made the old wording
-    # visible often enough to fix. The count and the search moved from the
-    # heading to the facts line under it, which names the search in the empty
-    # state's words, when the page took its name as its heading (ruling 1 of
-    # 2026-10-27).
-    expect(ui.page.locator("#view .page-facts")).to_have_text(
-        "1 work \u00b7 filtered by the search \u201cTempera\u201d", use_inner_text=True
-    )
+    # visible often enough to fix. The search is named beside the works, in a word
+    # that takes itself off.
+    expect(ui.page.locator("#view .page-facts")).to_have_text("1 work", use_inner_text=True)
+    expect(ui.page.locator("#view .narrowed-word")).to_have_text(["\u201cTempera\u201d"], use_inner_text=True)
 
 
 def test_a_search_finds_a_work_by_its_artist(ui, seeded_service):
@@ -1086,9 +1066,9 @@ def test_a_search_finds_a_work_by_its_artist(ui, seeded_service):
     cannot pass this, which is the point.
     """
     ui.open("#collection?q=Dal%C3%AD")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
 
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(1)
+    expect(ui.page.locator(".hang li")).to_have_count(1)
     expect(ui.view).to_contain_text("The Persistence of Memory", use_inner_text=True)
 
 
@@ -1100,16 +1080,16 @@ def test_a_search_that_matches_nothing_says_so_and_offers_the_way_back(ui, seede
     # the search had answered. Same assertion, sounder wait.
     ui.page.wait_for_selector("#view .empty")
 
-    expect(ui.view).to_contain_text("Nothing held matches", use_inner_text=True)
+    expect(ui.view).to_contain_text("Nothing you have matches.", use_inner_text=True)
     ui.page.click("#view a:has-text('Show everything')")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
 
 
 def test_a_bookmarked_search_reopens_with_the_box_filled_in(ui, seeded_service):
     """Otherwise the grid is narrowed and the control that narrowed it is blank —
     a curator seeing a short collection with no visible reason."""
     ui.open("#collection?q=study")
-    ui.page.wait_for_selector("#view .page-facts:has-text('filtered by the search')")
+    ui.page.wait_for_selector("#view .narrowed-word")
 
     expect(ui.page.locator("#search")).to_have_value("study")
 
@@ -1117,8 +1097,8 @@ def test_a_bookmarked_search_reopens_with_the_box_filled_in(ui, seeded_service):
 def test_browser_back_undoes_a_search(ui, seeded_service):
     """A search is a navigation, so the way out of one is the way out of any of them."""
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid")
-    everything = ui.page.locator("ul.grid li.card").count()  # one-shot: the size the grid must come back to
+    ui.page.wait_for_selector(".hang li")
+    everything = ui.page.locator(".hang li").count()  # one-shot: the size the grid must come back to
 
     ui.page.fill("#search", "study")
     ui.page.press("#search", "Enter")
@@ -1127,8 +1107,8 @@ def test_browser_back_undoes_a_search(ui, seeded_service):
     ui.page.go_back()
     # The results page holds no grid at all, so waiting on one is what
     # distinguishes the repaint from the stale DOM.
-    ui.page.wait_for_selector("ul.grid li.card")
-    expect(ui.page.locator("ul.grid li.card")).to_have_count(everything)
+    ui.page.wait_for_selector(".hang li")
+    expect(ui.page.locator(".hang li")).to_have_count(everything)
 
 
 # -- the addresses the surface used to answer to ------------------------------

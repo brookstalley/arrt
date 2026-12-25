@@ -16,7 +16,7 @@ from arrt.library.discovery.images import ImageQuery, ImageSearchFailure
 from arrt.library.registry import ItemId, WorkPage
 from arrt.library.sources import LocatorKind, SourceContext, SourceParts, met
 from arrt.library.sources.met import PLUGIN, MetFinder, MetReader, claims, jpeg_size, object_url
-from arrt.persistence.records import AcquisitionMethod, RightsStatus
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "met"
 HEAD = (FIXTURES / "wheat_field_head.bin").read_bytes()
@@ -463,3 +463,42 @@ def test_the_plugin_never_declines_and_finds_by_item_only_with_a_registry():
         assert parts.finder.provider == "met"
         assert parts.reader is not None
     assert PLUGIN.claims is claims
+
+
+# -- what the record says of the work --------------------------------------------------------
+
+
+def test_the_image_carries_what_its_record_says_of_the_work():
+    registry = FakeRegistry(pages={WHEAT_ITEM: [WEB_PAGE]})
+
+    (image,) = a_finder(registry).find_images(ImageQuery(title="Wheat Field", qid=WHEAT_ITEM))
+
+    assert image.facts == RecordFacts(
+        date="1889",
+        medium="Oil on canvas",
+        dimensions="28 13/16 × 36 3/4 in. (73.2 × 93.4 cm)",
+        nationality="Dutch",
+        born=1853,
+        died=1890,
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "nationality", "born"),
+    [
+        # Bruegel's record holds 1525 as his year of birth, and prints "ca. 1525" and "Breda (?)" beside it.
+        ({"artistDisplayBio": "Netherlandish, Breda (?) ca. 1525–1569 Brussels"}, "Dutch", None),
+        ({"artistPrefix": "Workshop of"}, None, None),
+        ({"constituents": [{"name": "Vincent van Gogh"}, {"name": "Someone Else"}]}, None, None),
+        ({"artistEndDate": "9999"}, "Dutch", 1853),
+    ],
+    ids=["years-in-doubt", "workshop", "two-makers", "living"],
+)
+def test_a_makers_years_are_given_only_where_the_record_is_sure_of_them(changes, nationality, born):
+    answer = httpx.Response(200, json={**fixture(OBJECTS[WHEAT_FIELD]), **changes})
+    registry = FakeRegistry(pages={WHEAT_ITEM: [WEB_PAGE]})
+
+    (image,) = a_finder(registry, objects={WHEAT_FIELD: answer}).find_images(ImageQuery(title="Wheat Field", qid=WHEAT_ITEM))
+
+    assert (image.facts.nationality, image.facts.born) == (nationality, born)
+    assert image.facts.died is None

@@ -435,10 +435,14 @@ These are findings about the product, not predictions. Each carries my ruling.
    Wikidata (searched 2026-10-03). Whatever first does must check them for
    plausibility before relying on them, and must state so.
    *Since 2026-10-05* the page of a work by QID reads them, and states the check:
-   `plausible_size` in `library/services/registry_works.py` withholds a size whose
+   `plausible_size` in `library/registry/sizes.py` withholds a size whose
    sides no work has, or whose shape disagrees with its picture's; rows 12 and 33
    are its test cases. Row 52's size has no picture to check against, so only the
    bounds apply to it.
+   *Since 2026-12-24* two more read one, each through the same check: the label of a
+   held work (`library/services/fact_sweep.py`), and the comparing of a scan with the
+   work's picture (`library/services/likeness.py`), which believes neither where the
+   size and the picture disagree.
    *Since 2026-12-22* each of a work's inception years is checked as the
    Wikidata client reads it (`plausible_year` in `library/registry/wikidata.py`),
    before the Work, Artist and Topic pages show it, a period's list holds the

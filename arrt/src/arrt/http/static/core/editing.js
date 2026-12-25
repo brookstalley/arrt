@@ -16,7 +16,7 @@
  * a wall's name or a museum's title for a work.
  */
 
-import { el } from "./render.js";
+import { el, standing } from "./render.js";
 
 let opened = 0;
 
@@ -25,7 +25,12 @@ let opened = 0;
  * `body` is the nodes inside it, and stays reachable so a caller can repaint
  * part of it in place. `actions` go at its foot, after *Close*, which is always
  * there and is where the keyboard starts, for `confirm.js`'s reason: the safe
- * answer first. `onClose` runs once, however the panel was closed. */
+ * answer first. `onClose` runs once, however the panel was closed.
+ *
+ * Closed, the keyboard goes back to the control that opened it. The browser does that while
+ * the control is there; where the page was drawn again behind the panel, it goes to the one
+ * drawn in its place (`standing`). Not when a link in the panel left the page, whose
+ * keyboard is the next page's to place. */
 export function openPanel({ title, lead = null, body = [], actions = [], closeLabel = "Close", onClose = null }) {
   opened += 1;
   const titleId = `panel-title-${opened}`;
@@ -37,13 +42,22 @@ export function openPanel({ title, lead = null, body = [], actions = [], closeLa
     content,
     el("div", { class: "confirm-actions" }, [close, ...actions]),
   ]);
+  const opener = document.activeElement;
   let settled = false;
-  const leave = () => shut();
+  let left = false;
+  const leave = () => {
+    left = true;
+    shut();
+  };
   const settle = () => {
     if (settled) return;
     settled = true;
     window.removeEventListener("hashchange", leave);
     dialog.remove();
+    if (!left && document.activeElement === document.body && opener !== document.body) {
+      const again = standing(opener);
+      if (again) again.focus({ preventScroll: true });
+    }
     if (onClose) onClose();
   };
   /* Closed by us: settle now, not when the platform's queued `close` event runs.

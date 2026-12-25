@@ -4,6 +4,49 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-24: suites may run on cloud machines the pool rents
+
+The owner asked for `fly = true` in `.testament.toml`, so that testament may run a suite on a machine it rents at Fly or
+Azure when the queue is long, knowing that the code and test data then run on those providers' machines; and to leave
+out any suite where that is not OK, any marked exclusive, and any that needs Chrome, a Mac or host access. The message
+named no suite (it read `[suites]`), so the builder applied those tests to all six: `governance`, `curation`, `player`
+and `contract` have it; `browser` (Chrome) and `image` (the host) do not. None is left out for its data: everything they
+read is in this public repository.
+
+## 2026-12-23: the app is for people who love art; the builder may take chances
+
+Asked by the owner to think about IA and UX and answer three questions (are the goals and user needs documented well
+enough, coherent and inspiring; does the app live up to them; how to get there), with this mandate: "Do not block on me.
+Be opinionated and just run, and make this app awesome for people who love art. Discovery, collection, presentation. Take
+chances! I'll be away a bit so don't wait for my approval, just go. Use 3tears when possible, build when not. Impress
+me!"
+
+Read by the builder as permission to depart from earlier rulings on the browser's layout where they stand in the way,
+each departure recorded and open to the owner's veto. It is not read as permission to spend on model calls, to deploy,
+to release, or to change the Player contract. What it departs from:
+
+1. **The browser laid out like the *arr apps** (2026-09-30, "more important to be familiar than to have our own thing").
+   The machinery keeps the *arr sections and names, behind one door called *Manage*. The rest of the app is laid out for
+   someone looking at art.
+2. **No new top-level sections** (2026-10-01, ruling 9 of `ia-proposal.md`) and **home is the library** (ruling 1, where
+   the builder had recommended Now Showing). Home is *Today*, and the top level is Today, Discover, Collection and Walls.
+
+3. **Almost nothing moves** (`design-direction.md` § Motion, the builder's own norm). A room's colour, a detail opening
+   into its whole and, since 2026-12-24, a picture taking another's place each ease once; nothing else does, and none
+   of it under reduced motion.
+4. **"Collection" leaves what a person reads** (ruling 2 of 2026-11-19) and **the strings that say "your library" stay as
+   they are** (ruling 4 of 2026-11-25), both reversed for the front of the house. This is wider than layout, so it is
+   named here on its own. What the household holds is *your collection* in every sentence there, the
+   section is *Collection* and its first page *Works* (it was *Artworks*). Behind *Manage*, in the records and to an
+   agent it is still the Library; *catalogue* and *playlist* are still never said. The builder's reason: a person who
+   loves art has a collection, and the owner's own words for this work were "Discovery, collection, presentation".
+   A veto puts back *your library* and *Artworks*, in the client's strings and about ten sentences of the server's.
+5. **The work's page shows the work as a wall does, mat and bars** (ruling 7 in `ia-proposal.md`, 2026-10-07). It now
+   stands at its own shape in a room of its mat's colour, and is drawn as a wall hangs it where a wall is the subject:
+   on Walls, when choosing a wall, and in what a Keep offers.
+
+Where it landed: `.prawduct/artifacts/experience-vision.md` and `.prawduct/artifacts/build-plan-art-first.md`.
+
 ## 2026-12-22: the backlog program's seven asks, "Yes to all"
 
 Asked to "address all backlog items that are worth fixing, and close the rest", the builder ended its turns with seven
@@ -342,6 +385,8 @@ are set where; that plan's Chunks 81 and 84). As ruled:
    an agent relays to a person, says "Get".
 4. **The strings that say "your library" stay as they are.** About thirty sentences say
    "your library" or "In your library" in lower case; they are not capitalised.
+   *(Departed from on 2026-12-24, open to the owner's veto: item 4 of the 2026-12-23
+   entry. They say *your collection*.)*
 5. **The delegate-verification norm keeps "runs all five".** There are six suites; the
    sixth, `image`, runs only on a run signed with the owner's secret, which neither CI nor
    a delegate's run holds. `project-preferences.md` `## Workflow`, `Delegate verification`,
@@ -465,7 +510,8 @@ the root ownership in number 7", and a qualification on number 8. As ruled:
 1. **Theme, not playlist, wherever a person reads.** The contract's `playlist`
    field keeps its name until the contract's next breaking version.
 2. **The household's holdings are the Library; the screen is Artworks.** The other
-   names (collection, catalogue) leave what a person reads.
+   names (collection, catalogue) leave what a person reads. *(Departed from on
+   2026-12-23, open to the owner's veto: item 4 of that day's entry.)*
 3. **The MCP surface may break, once.** `work_id` becomes `artwork_id` in wall
    outputs and the acts on a wall are gathered into one tool, in one release,
    announced in the change record.

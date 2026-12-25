@@ -29,14 +29,16 @@ from typing import Final
 
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR, MAT_PRESETS
 from arrt.library.acquisition.preparation import MAT_OFFER_KEPT_FOR
+from arrt.library.ordering import WorkSort
 from arrt.library.services.catalogue import MAX_COMMENTARY_CHARS, MAX_LIST_LIMIT
+from arrt.library.services.held_search import DEFAULT_FOUND, MOST_FOUND
 from arrt.library.services.look import ANSWER_KEPT_FOR, LOOK_HOLD_SECONDS, UNREACHABLE_KEPT_FOR
 from arrt.library.services.review import MAX_REVIEW_LIMIT
 from arrt.library.services.settings import SETTINGS
 from arrt.library.services.survey import FIT_BANDS
 from arrt.mcp.registry import Action, Param, RegistryError, ToolRecord
 from arrt.persistence.discovery_records import AffinityDerivation, AffinitySentiment, RunKind, RunStatus
-from arrt.persistence.records import ArtworkStatus, EventKind, VocabularyKind, WorkOrder
+from arrt.persistence.records import ArtworkStatus, EventKind, VocabularyKind
 from arrt.programming.display import (
     DEFAULT_SHUFFLE,
     IN_ORDER,
@@ -109,10 +111,11 @@ _SORT = Param(
     name="sort",
     type="string",
     description=(
-        "The order the works come back in: title (the default), artist (by surname, unattributed works last) or newest (most "
-        "recently added first). Orders the page only; the total and the facet counts are the same whatever it is."
+        "The order the works come back in: title (the default), artist (by surname, unattributed works last), newest (most "
+        "recently added first), year (oldest first), unseen (never on a wall first, then longest off one) or size (largest "
+        "first). Orders the page only; the total and the facet counts are the same whatever it is."
     ),
-    choices=tuple(member.value for member in WorkOrder),
+    choices=tuple(member.value for member in WorkSort),
 )
 
 _QUERY = Param(
@@ -896,13 +899,23 @@ ART_DISCOVERY: Final = ToolRecord(
                         "the default, which is the everyday rotation."
                     ),
                 ),
+                Param(
+                    name="keep",
+                    type="boolean",
+                    description=(
+                        "True to accept each work as it is found, when its match is confirmed and its scan meets "
+                        "the quality minimum. Omit to leave every work for a verdict."
+                    ),
+                ),
             ),
             tips=(
                 "This spends nothing: a Get has no phase 1, and the image sources it asks are free.",
                 (
                     "An item the library already holds, one a Get under way is already looking for, one waiting "
-                    "in To review, and one Wikidata has no work for are skipped and listed under `skipped`, not "
-                    "refused. When every item is skipped no Get starts and `run_id` is null."
+                    "in New arrivals, and one Wikidata has no work for are skipped and listed under `skipped`, not "
+                    "refused. One that is being looked for or waits in New arrivals under this item carries its `work_id` "
+                    "and the `run_id` to follow it by, and one accepted by this call its `artwork_id` too. When every "
+                    "item is skipped no Get starts and `run_id` is null."
                 ),
                 (
                     "The Get is like any other: action='status' and action='cancel' take its run_id, and its works "
@@ -912,6 +925,16 @@ ART_DISCOVERY: Final = ToolRecord(
                     "To send the works to a new theme, create it first with art_theme(action='create') and pass its "
                     "theme_id. An unknown theme_id refuses the Get and starts nothing. A theme deleted before a work "
                     "is accepted leaves that work in no theme, not in the default."
+                ),
+                (
+                    "Use keep when the curator has said they want these works: it is their decision, given early. A work "
+                    "it could not be sure of waits in New arrivals, and action='status' says why in its "
+                    "`not_kept_because`: doubtful_match, below_minimum, size_unknown, not_found, not_asked (no source "
+                    "could be reached), turned_down, already_held, another_picture (no scan large enough shows the picture "
+                    "Wikidata names for the work), not_compared or looked_again (it was looked for again while it "
+                    "waited there with a scan to judge, so the curator decides). Works carry "
+                    "`keep` and `not_kept_because` only when the work was asked to be kept. With keep, a skip reason "
+                    "of `kept` means the work was waiting in New arrivals and is accepted now."
                 ),
             ),
         ),
@@ -1012,6 +1035,10 @@ ART_DISCOVERY: Final = ToolRecord(
             example="art_discovery(action='work', qid='Q45585')",
             params=(_ITEM,),
             tips=(
+                (
+                    "asked names the Get looking for the work now, or whose find waits for the curator; "
+                    "action='status' follows its run_id."
+                ),
                 (
                     "held_artwork_ids names the library's works that are this one. fit says how Wikidata's own "
                     "picture would fill the wall; action='look' asks the image sources what they hold."
@@ -1302,7 +1329,10 @@ ART_REVIEW: Final = ToolRecord(
         ),
         Action(
             name="set_canonical",
-            description="Choose which of a work's scans represents it, overriding the automatic choice.",
+            description=(
+                "Choose which of a work's scans represents it, overriding the automatic choice. The choice stands: a "
+                "later search leaves it on offer, and keeping the work takes this scan."
+            ),
             example="art_review(action='set_canonical', image_id='<an image_id from action=list_images>')",
             params=(
                 _IMAGE_ID,
@@ -1600,12 +1630,20 @@ ART_THEME: Final = ToolRecord(
         ),
         Action(
             name="update",
-            description="Change a theme's name or description. Omitted fields are left alone.",
+            description="Change a theme's name, description or cover. Omitted fields are left alone.",
             example="art_theme(action='update', theme_id='<a theme_id>', name='Winter light')",
             params=(
                 _THEME_ID,
                 Param(name="name", type="string", description="A new name for the theme."),
                 Param(name="description", type="string", description="A new description."),
+                Param(
+                    name="cover_work_id",
+                    type="string",
+                    description=(
+                        "The artwork_id of a work in this theme, to stand for it. An empty string clears it, and so "
+                        "does the work leaving the theme or being archived."
+                    ),
+                ),
             ),
             tips=(
                 (
@@ -2751,11 +2789,11 @@ ART_WATCHES: Final = ToolRecord(
     title="Art watches",
     summary=(
         "Read and write the household's Watches: standing requests in words that Arrt re-runs on a schedule with "
-        "nobody watching, leaving what they find in To review. As Settings › Watches does."
+        "nobody watching, leaving what they find in New arrivals. As Settings › Watches does."
     ),
     read_only=False,
     # Destructive because `delete` forgets a Watch and nothing restores it. What
-    # it found stays in To review.
+    # it found stays in New arrivals.
     destructive=True,
     open_world=False,
     actions=(
@@ -2774,7 +2812,7 @@ ART_WATCHES: Final = ToolRecord(
             name="create",
             description=(
                 "Write a new Watch. It runs at the scheduler's next pass if unattended work is on, and every find "
-                "stops in To review: a Watch never accepts anything."
+                "stops in New arrivals: a Watch never accepts anything."
             ),
             example="art_watches(action='create', intent_text='new abstract expressionist paintings', cadence='weekly')",
             params=(
@@ -2801,7 +2839,7 @@ ART_WATCHES: Final = ToolRecord(
         ),
         Action(
             name="delete",
-            description="Forget a Watch and return what was forgotten. What it already found stays in To review.",
+            description="Forget a Watch and return what was forgotten. What it already found stays in New arrivals.",
             example="art_watches(action='delete', watch_id='…')",
             params=(_WATCH_ID,),
             tips=("To stop a Watch for a while, set enabled=false instead; a forgotten Watch is gone.",),
@@ -2849,10 +2887,115 @@ ART_SPEND: Final = ToolRecord(
     ),
 )
 
+#: Today's twin, and the ways on from a picture: what to look at, and why.
+#:
+#: **A tool of its own.** It answers what no other does, "what should I look at?"
+#: rather than "find me this"; `art_catalogue` and `art_discovery`, its nearest
+#: neighbours, are at their description budgets, and it stands across both: some
+#: of what it answers is held and some is not.
+#:
+#: Open-world for `beyond`, which asks Wikidata; the rest read this machine.
+ART_WANDER: Final = ToolRecord(
+    name="art_wander",
+    title="Wander the art",
+    summary=(
+        "What to look at, and why: today's picture, and the ways on from any picture to others, each with a true "
+        "reason. Looking is free and changes nothing."
+    ),
+    read_only=True,
+    destructive=False,
+    open_world=True,
+    actions=(
+        Action(
+            name="today",
+            description=(
+                "Return today's picture with why it was chosen, a detail of another, works that share one thing, works "
+                "long off the walls, and an anniversary. The same all day, and others tomorrow."
+            ),
+            example="art_wander(action='today')",
+            tips=(
+                "Say why with the reason given and no other. kind 'chosen' means only that it is today's.",
+                "Null or empty means there was nothing true to put there, not that something failed.",
+            ),
+        ),
+        Action(
+            name="finds",
+            description="Return up to eight works the Library does not hold, chosen for this household, each with why.",
+            example="art_wander(action='finds')",
+            tips=("To add one, art_discovery(action='get') with its qid.",),
+        ),
+        Action(
+            name="search",
+            description=(
+                "Find held works from half-remembered words, each with what matched: a nationality, movement, subject, "
+                "colour, medium, decade or century, as well as title and artist."
+            ),
+            example="art_wander(action='search', q='japanese 19th century')",
+            params=(
+                Param(
+                    name="q",
+                    type="string",
+                    description="What is remembered. Every word must match something about the work.",
+                    required=True,
+                ),
+                Param(
+                    name="limit",
+                    type="integer",
+                    description=f"How many works to return, from 1 to {MOST_FOUND}. Defaults to {DEFAULT_FOUND}.",
+                    minimum=1,
+                    maximum=MOST_FOUND,
+                ),
+            ),
+            tips=(
+                "matched is empty when the title or the artist's name matched.",
+                (
+                    "by_words counts what art_catalogue(action='list', q=…) finds with the same words: use that one to "
+                    "filter, page or count facets."
+                ),
+            ),
+        ),
+        Action(
+            name="related",
+            description="Return the held works to go to from one, each with what they share.",
+            example="art_wander(action='related', artwork_id='…')",
+            params=(_ARTWORK_ID,),
+            tips=("kind 'surprise' shares nothing listed, on purpose: say so rather than invent a link.",),
+        ),
+        Action(
+            name="beyond",
+            description=(
+                "Return works not held that a work leads to, by its artist, movement and subjects, each with state "
+                "(image_found, in_review, getting, wanted, declined). Asks Wikidata, for a few seconds at most."
+            ),
+            example="art_wander(action='beyond', artwork_id='…')",
+            params=(
+                Param(
+                    name="artwork_id",
+                    type="string",
+                    description="The held work to go on from. Give this or qid.",
+                ),
+                Param(
+                    name="qid",
+                    type="string",
+                    description="The Wikidata item of the work to go on from, held or not. Give this or artwork_id.",
+                ),
+            ),
+            tips=("complete=false means part of the answer was late; ask again shortly for the rest.",),
+        ),
+        Action(
+            name="life",
+            description="Return when a held work came, when it first and last hung, how many times, and on which walls.",
+            example="art_wander(action='life', artwork_id='…')",
+            params=(_ARTWORK_ID,),
+            tips=("counted_since, when set, is when the record began: before it nobody knows where the work hung.",),
+        ),
+    ),
+)
+
 #: Registration order, which is the order a client sees. Money first, then the
 #: gate that money runs through, then the Library it lands in, and last what
 #: the product has come to know about the person it is all for; then what it all
-#: cost, which joined later.
+#: cost and what to look at, which joined later.
 TOOLS: Final[tuple[ToolRecord, ...]] = (
     ART_DISCOVERY,
     ART_REVIEW,
@@ -2864,6 +3007,7 @@ TOOLS: Final[tuple[ToolRecord, ...]] = (
     ART_SETTINGS,
     ART_WATCHES,
     ART_SPEND,
+    ART_WANDER,
 )
 
 TOOLS_BY_NAME: Final[dict[str, ToolRecord]] = {tool.name: tool for tool in TOOLS}

@@ -12,6 +12,8 @@ from arrt.http.models import (
     ArtistCandidateOut,
     ArtistOut,
     ArtistRegistryOut,
+    AskedForOut,
+    BeyondOut,
     CandidateCardOut,
     CandidateWorkOut,
     ClientNameOut,
@@ -25,8 +27,11 @@ from arrt.http.models import (
     InstanceOut,
     ManifestEntryOut,
     ManifestOut,
+    OfferedWorkOut,
     OutputStateOut,
+    PictureOut,
     PlayerStateOut,
+    ReasonOut,
     RegistryHoldingOut,
     RegistryWorkOut,
     ReportedStateOut,
@@ -39,7 +44,11 @@ from arrt.http.models import (
     WorkOut,
 )
 from arrt.library.acquisition.queue import AcquisitionState
+from arrt.library.reasons import Reason
 from arrt.library.services.artists import RegistryView
+from arrt.library.services.beyond import BeyondView
+from arrt.library.services.discovery import AskedFor
+from arrt.library.services.offers import Offer
 from arrt.library.services.quality import Fit
 from arrt.library.services.review import CandidateView, InstanceView
 from arrt.library.services.survey import WorkSurvey
@@ -75,6 +84,12 @@ def work_out(survey: WorkSurvey) -> WorkOut:
             available=survey.image.available,
             note=survey.image.note,
         ),
+        year=survey.year,
+        height_cm=None if survey.size is None else survey.size.height_cm,
+        width_cm=None if survey.size is None else survey.size.width_cm,
+        palette=list(survey.palette),
+        mat=survey.mat_hex,
+        picture=None if survey.pixels is None else PictureOut(width=survey.pixels[0], height=survey.pixels[1]),
     )
 
 
@@ -107,6 +122,7 @@ def theme_out(theme: Theme) -> ThemeOut:
         created_at=theme.created_at.isoformat(),
         is_default=theme.is_default,
         hidden=theme.hidden,
+        cover_work_id=theme.cover_work_id,
     )
 
 
@@ -119,6 +135,13 @@ def placement_out(placement: ThemePlacement) -> ThemePlacementOut:
         theme=theme_out(placement.theme),
         hanging_on=[WallRefOut(wall_id=wall.id, name=wall.name) for wall in placement.walls],
     )
+
+
+def asked_out(asked: AskedFor | None) -> AskedForOut | None:
+    """The proposed work somebody asked for, and the search it is followed by."""
+    if asked is None:
+        return None
+    return AskedForOut(run_id=asked.run_id, work_id=asked.candidate_work_id, artwork_id=asked.artwork_id)
 
 
 def fit_out(fit: Fit) -> FitOut:
@@ -294,6 +317,8 @@ def candidate_work_out(work: CandidateWork) -> CandidateWorkOut:
         resolution_status=str(work.resolution_status),
         unresolved_reason=None if work.unresolved_reason is None else str(work.unresolved_reason),
         confirmation=str(work.confirmation),
+        keep=work.keep,
+        not_kept_because=None if work.not_kept_because is None else str(work.not_kept_because),
     )
 
 
@@ -305,6 +330,8 @@ def candidate_card_out(view: CandidateView) -> CandidateCardOut:
         instances_held=view.instances_held,
         instances_surviving=view.instances_surviving,
         held_artwork_id=view.held_artwork_id,
+        date_created=view.date_created,
+        medium=view.medium,
     )
 
 
@@ -320,6 +347,7 @@ def instance_out(view: InstanceView) -> InstanceOut:
         rejected=view.rejected,
         rights_status=None if image.rights_status is None else str(image.rights_status),
         selection_rationale=image.selection_rationale,
+        shows_picture=image.shows_picture,
         width=image.estimated_width,
         height=image.estimated_height,
         fit=None if view.fit is None else fit_out(view.fit),
@@ -357,6 +385,7 @@ def manifest_out(build: ManifestBuild) -> ManifestOut:
         considered=build.considered,
         rotation_interval_seconds=build.rotation_interval_seconds,
         shuffle=build.shuffle,
+        arranged=build.arranged,
         # The build's own sentence, not a second one written here: the tool
         # surface states the same fact, and two hand-written versions drift.
         summary=build.summarise(),
@@ -376,4 +405,35 @@ def acquisition_out(state: AcquisitionState) -> AcquisitionStateOut:
         outcome=None if state.outcome is None else str(state.outcome),
         plugin=state.plugin,
         failed_at=None if state.failed_at is None else state.failed_at.isoformat(),
+    )
+
+
+def reason_out(reason: Reason) -> ReasonOut:
+    """Why a work is offered, as every page that offers one carries it."""
+    return ReasonOut(kind=str(reason.kind), value=reason.value)
+
+
+def offered_work_out(offer: Offer) -> OfferedWorkOut:
+    """A work not held, as *Beyond* a work and Today's finds both offer one."""
+    work = offer.work
+    return OfferedWorkOut(
+        qid=work.qid,
+        title=work.title,
+        artist=work.artist,
+        artist_qid=work.artist_qid,
+        year=work.year,
+        image=work.image,
+        state=str(offer.state),
+        in_review=in_review_out(offer.in_review),
+        reasons=[reason_out(reason) for reason in work.reasons],
+    )
+
+
+def beyond_out(view: BeyondView) -> BeyondOut:
+    """*Beyond* a work, held or not."""
+    return BeyondOut(
+        beyond=[offered_work_out(offer) for offer in view.offers],
+        state=str(view.state),
+        reason=None if view.reason is None else str(view.reason),
+        complete=view.complete,
     )

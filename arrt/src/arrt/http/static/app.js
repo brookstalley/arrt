@@ -3,8 +3,7 @@
  * No framework and no build step, deliberately: this is one operator's tool on
  * a private network, and the client is small enough that plain modules carry it.
  * A toolchain would be a second thing to pin, update and keep building for no
- * gain a curator can see, and the *arr look this surface follows is a layout,
- * not a library — Sonarr's React frontend is not published as one to adopt. ES
+ * gain a curator can see. ES
  * modules are the browser's own, so `type="module"` in `index.html` is the whole
  * of the "build".
  *
@@ -26,10 +25,13 @@ import { install, go, refresh } from "./core/router.js";
 import { installScrollRegions } from "./core/scrolling.js";
 import { installSearch, paintSearch } from "./core/search.js";
 import { installStatus, paintStatus } from "./core/status.js";
-import { paintAwaiting, paintWanted } from "./core/awaiting.js";
+import { paintWanted } from "./core/awaiting.js";
 import { state } from "./core/state.js";
-import { viewHistory, viewQueue, viewToReview, viewWanted } from "./screens/activity.js";
+import { viewHistory, viewQueue, viewWanted } from "./screens/activity.js";
+import { viewToReview } from "./screens/arrivals.js";
+import { viewArtist } from "./screens/artist.js";
 import { viewArtists } from "./screens/artists.js";
+import { viewAsk } from "./screens/ask.js";
 import { viewClients } from "./screens/clients.js";
 import { viewCollection } from "./screens/collection.js";
 import { viewDiscover } from "./screens/discover.js";
@@ -46,55 +48,69 @@ import { viewGeneral } from "./screens/general.js";
 import { viewWatches } from "./screens/watches.js";
 import { viewTaste } from "./screens/taste.js";
 import { viewTheme } from "./screens/theme.js";
-import { viewTopic, viewTopics } from "./screens/topics.js";
+import { viewToday } from "./screens/today.js";
+import { viewTopic } from "./screens/topic.js";
+import { viewTopics } from "./screens/topics.js";
 import { viewWalls } from "./screens/walls.js";
 import { viewWork } from "./screens/work.js";
 import { learnMuseums } from "./core/providers.js";
+import { learnUnits } from "./core/units.js";
 import { api } from "./core/api.js";
 
-/* The sidebar's sections, in order: `information-architecture.md` § The *arr
- * layout. Each is a link to its first page below, and lists its other pages
- * beneath it while it is the current one (`core/sidebar.js`).
+/* The product's sections, in order: `information-architecture.md` § Navigation
+ * Structure.
  *
- * **A new section needs an *arr precedent or an owner ruling** — § Direction's
- * last sentence, and the one clause of the old navigation norm that survived
- * its amendment. A subsystem that gains a UI gets a page in an existing section.
+ * **The four marked `front` are the front of the house**: links in the masthead,
+ * their pages on a quiet line beneath it (`core/masthead.js`). The rest are the
+ * machinery behind Manage, in the sidebar every *arr app has (`core/sidebar.js`),
+ * each with the glyph that app gives it. A section's link opens its first page
+ * below.
+ *
+ * **A new section behind Manage needs an *arr precedent or an owner ruling** —
+ * § Direction. A subsystem that gains a UI gets a page in an existing section.
  * Wanted is a section of its own, as in Sonarr, Radarr and Lidarr (the owner's
  * ruling of 2026-10-05): the works the curator wants and holds no acceptable
  * scan of. **Always shown, with its count when non-zero**, as every *arr
  * app keeps it (ruling 5 of 2026-10-07); `paintWanted` writes the count. */
 const SECTIONS = [
-  { key: "artworks", label: "Artworks", glyph: "▣" },
-  { key: "walls", label: "Walls", glyph: "▢" },
+  { key: "today", label: "Today", front: true },
+  { key: "discover", label: "Discover", front: true },
+  { key: "collection", label: "Collection", front: true },
+  { key: "walls", label: "Walls", front: true },
+  { key: "activity", label: "Activity", glyph: "↻" },
   // `badge` names the count `core/awaiting.js` writes beside the label.
-  { key: "activity", label: "Activity", glyph: "↻", badge: "awaiting" },
   { key: "wanted", label: "Wanted", glyph: "◑", badge: "wanted" },
   { key: "settings", label: "Settings", glyph: "⚙" },
   // `status` marks the section whose link carries the health badge.
   { key: "system", label: "System", glyph: "♥", status: true },
 ];
 
+/* The page the masthead's Manage link opens: how the appliance is doing, which is
+ * the reason most visits behind it are made. */
+const MANAGE = "health";
+
 /* Every screen, and how it is reached.
  *
- * **A sidebar page carries `section` and `page`**: the section it sits in, and
- * the label its link shows. Each is where the *arr app it follows puts it, and
- * the table in § The *arr layout names that page for every row. **The first
- * page in this table is the product's home**, as the library is in every *arr
- * app, so its order is not cosmetic for that one line.
+ * **A listed page carries `section` and `page`**: the section it sits in, and
+ * the label its link shows. Behind Manage each is where the *arr app it follows
+ * puts it, and the table in § The *arr layout names that page for every row.
+ * **The first page in this table is the product's home**, so its order is not
+ * cosmetic for that one line.
  *
  * **The keys are addresses, and they keep the spellings they had before the
- * labels changed** — `#collection` is Artworks, `#discover` is Ask,
+ * labels changed** — `#collection` is Works, `#to_review` is New arrivals,
  * `#health` is Status. A bookmark or an agent's link is an address, and every
  * one of them would otherwise break for a word the curator never sees.
  *
- * **A contextual screen carries `title`**, which a sidebar page takes from
+ * **A contextual screen carries `title`**, which a listed page takes from
  * `page`: what the browser's tab, history and bookmarks call it until the
  * screen knows the name of what it shows (`core/router.js`, `setTitle`).
  *
  * `opensFrom` is a *default* return, not a parent: a contextual screen returns
  * to the page it was actually opened from, which travels in the address as
  * `?from=`. The default is what a bookmark or an agent's link gets, having no
- * opener to remember.
+ * opener to remember. It also says which frame the screen is drawn in
+ * (`core/router.js`, `placed`).
  *
  * **A screen about one thing is itself a place to return to**, and says so with
  * `returnLabel` (what its way back calls it until it has named itself) and
@@ -103,28 +119,32 @@ const SECTIONS = [
  * the page an address naming nothing gets (`core/router.js`, `notFound`).
  */
 const ROUTES = {
-  collection: { render: viewCollection, section: "artworks", page: "Artworks" },
-  // Ask, in the slot Radarr's Add New holds (ruling 3 dissolved Add New into
-  // Get): one thread with Ask's agent. Keyed `discover`, the address it has
-  // always had; the Gets it starts are listed under Activity.
-  discover: { render: viewDiscover, section: "artworks", page: "Ask" },
+  // Labelled as its section, so it is the section's link and has no line of
+  // pages under it; Walls likewise.
+  today: { render: viewToday, section: "today", page: "Today" },
+  // From one picture to the next, each a step a person can go back from.
+  discover: { render: viewDiscover, section: "discover", page: "Wander", steps: "at" },
+  // One thread with Ask's agent. After Wander, which costs nothing: a page that
+  // spends is never the one a section opens on.
+  ask: { render: viewAsk, section: "discover", page: "Ask" },
+  // The periods, movements, subjects and media the library's works are in, each
+  // a way into Wikidata's as well as the library's own.
+  topics: { render: viewTopics, section: "discover", page: "Topics" },
+  collection: { render: viewCollection, section: "collection", page: "Works" },
+  // Lidarr's artist index, which is that app's library: every held artist, and
+  // at `#artist/<id>` one of them as the hub (ruling 4).
+  artist: { render: (artistId, generation) => (artistId ? viewArtist(artistId, generation) : viewArtists(generation)), detail: OPTIONAL_ID, section: "collection", page: "Artists", thing: "artist", returnLabel: "Artist", returnFor: ["work", "artist", "topic", "search"] },
   // An index *and* an addressable detail, which is what the optional id buys:
   // `#theme` is every theme, `#theme/<id>` is one. § Navigation Structure
   // requires every consequential state to be addressable and one theme is one —
   // it is what a wall's theme control points at and what a curator bookmarks.
-  // Radarr's Collections: a named grouping of what the library holds.
-  theme: { render: viewTheme, detail: OPTIONAL_ID, section: "artworks", page: "Themes", thing: "theme", returnLabel: "Theme", returnFor: ["work", "search"] },
-  // The periods, movements, subjects and media the library's works are in. No
-  // *arr page is one; the nearest idea is a music app's genre (`ia-proposal.md`
-  // § Objects), and ruling 9 put it under the library, after Themes.
-  topics: { render: viewTopics, section: "artworks", page: "Topics" },
-  // Lidarr's artist index, which is that app's library: every held artist, and
-  // at `#artist/<id>` one of them as the hub (ruling 4).
-  artist: { render: viewArtists, detail: OPTIONAL_ID, section: "artworks", page: "Artists", thing: "artist", returnLabel: "Artist", returnFor: ["work", "artist", "topic", "search"] },
+  theme: { render: viewTheme, detail: OPTIONAL_ID, section: "collection", page: "Themes", thing: "theme", returnLabel: "Theme", returnFor: ["work", "search"] },
+  // What waits for the curator's verdict. At the front rather than under Activity:
+  // deciding what joins the collection is looking at pictures, not minding a queue,
+  // and so its link carries no count (`experience-vision.md`, rule 6). Today says
+  // what has arrived.
+  to_review: { render: viewToReview, section: "collection", page: "New arrivals" },
   walls: { render: viewWalls, section: "walls", page: "Walls" },
-  // What waits for the curator's verdict, first under Activity because it is
-  // the one queue that needs them (`ia-proposal.md` § The map), with its count.
-  to_review: { render: viewToReview, section: "activity", page: "To review", badge: "awaiting" },
   // Radarr's Activity: the Gets in flight, and what has happened.
   queue: { render: viewQueue, section: "activity", page: "Queue" },
   history: { render: viewHistory, section: "activity", page: "History" },
@@ -167,10 +187,10 @@ const ROUTES = {
   // Everything a few words find, the library's and Wikidata's (ruling 2), as
   // Sonarr's search results are a page of their own. Reached by Enter in the
   // search box (the owner, 2026-10-06) and from the dropdown's last row; it
-  // returns to Artworks by default.
+  // returns to Works by default.
   search: { render: viewSearch, opensFrom: "collection", title: "Search results", returnLabel: "Search results", returnParam: "q", returnFor: ["work", "artist", "topic", "theme"] },
-  // One topic, browsed like a genre, reached from Library › Topics, the top
-  // bar's dropdown, or a search on the Topics page, and returned to Topics by a
+  // One topic, browsed like a genre, reached from Discover › Topics, the
+  // search's dropdown, or a search on the Topics page, and returned to Topics by a
   // bookmark. Its own route rather than an id on `topics`: it is a
   // detail screen, which needs `detail`, `opensFrom` and `returnFor` and a title
   // of its own, and `topics` is the list page it opens from. It is addressed
@@ -194,32 +214,32 @@ const ROUTES = {
   review: { render: viewReview, detail: true, opensFrom: "queue", title: "Review", thing: "review", returnLabel: "Review", returnFor: ["work"] },
 };
 
-// The top bar answers from the moment the client runs. Installed before the
+// The masthead answers from the moment the client runs. Installed before the
 // read below rather than after it: a search pressed while that read was out
 // went to the browser, which submitted the form as a page load.
 installStatus();
 installSearch();
 installScrollRegions();
 
-// The installed plugins' own museum names, before the first paint names a
-// source. Without them every page still paints, naming a plugin from elsewhere
-// by its id, so a route that cannot be read costs only those names.
-try {
-  learnMuseums((await api("/api/sources")).sources);
-} catch { // prawduct:allow prawduct/broad-except -- a start-up nicety: any failure costs only plugin names
-  // The built-in names still apply; the Sources page says why the route could not be read.
-}
+// Before the first paint names a source or says a size: the installed plugins' own
+// museum names, and the units this household says sizes in. Without them every page
+// still paints, naming a plugin from elsewhere by its id and saying sizes in
+// centimetres, so a route that cannot be read costs only that.
+await Promise.allSettled([
+  api("/api/sources").then(({ sources }) => learnMuseums(sources)),
+  api("/api/settings").then(({ settings }) => learnUnits(settings)),
+]);
 
 install(ROUTES, {
   sections: SECTIONS,
+  manage: MANAGE,
   onNavigate: () => {
     paintSearch();
     paintStatus();
-    paintAwaiting();
     paintWanted();
   },
 });
-// Marked once the top bar and the router are installed and the first screen
+// Marked once the masthead and the router are installed and the first screen
 // has been asked for, so a test waits for the client rather than for the
 // placeholder the page is served with. Not when that screen has painted: a
 // test holding one of its reads open is waiting to see it part-way.

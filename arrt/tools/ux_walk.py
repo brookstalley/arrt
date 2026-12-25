@@ -113,7 +113,7 @@ class NamedState:
     """A state of a screen the walk visits whatever `per_screen` says: a screen's *other* page.
 
     `per_screen` keeps a few instances of one route, and the first ones are the
-    plain page and the first record: so an Artworks with a search, History for
+    plain page and the first record: so a Works page with a search, History for
     one work, or Walls at one wall (each its own screen to a person, with its own
     sentences and its own controls) was walked only when the cap allowed a
     second instance, and a cap of one dropped them without saying. A state named
@@ -133,13 +133,13 @@ class NamedState:
         return address.route == self.route and any(key == self.param for key, _ in address.query)
 
 
-#: The states a walk must visit. A search is typed, so nothing links to "Artworks searched":
+#: The states a walk must visit. A search is typed, so nothing links to "Works searched":
 #: the walk asks for it by address, with a word that is the same on every library.
 NAMED_STATES = (
     NamedState("History for one work", route="history", param="artwork_id"),
     NamedState("Walls at one wall", route="walls", param="wall"),
-    NamedState("Artworks searched", route="collection", param="q", by_address=(("q", "night"),)),
-    NamedState("Artworks choosing works for a wall", route="collection", param="hang_on"),
+    NamedState("Works searched", route="collection", param="q", by_address=(("q", "night"),)),
+    NamedState("Works choosing works for a wall", route="collection", param="hang_on"),
 )
 
 
@@ -738,7 +738,7 @@ def write_sheet(walk: Walk, inventory: dict, out: Path) -> None:
             ("Reached only by a button, never a link", "reached_only_by_button"),
             ("Declared, never visited (needs an id no link supplied)", "declared_never_visited"),
             ("Reached, not declared", "reached_not_declared"),
-            ("Pages with no way out but the sidebar's", "dead_ends"),
+            ("Pages with no way out but the frame's", "dead_ends"),
             ("Blank, or still busy, when photographed", "unsettled"),
         ]
     )

@@ -6,7 +6,7 @@ What went wrong, and is pinned here:
   asked for and refused.
 - The search dropdown pictured strangers' works and not the library's own.
 - Result pictures sat small inside the state's badge.
-- The Work page's picture could not be enlarged.
+- The Work page's picture could not be looked at closely.
 """
 
 import re
@@ -39,14 +39,16 @@ def masterless(service, ekster):
 
 def placeholder_for(ui, work):
     """The work's placeholder, once drawn: the locator, for the caller to assert its words on."""
-    card = ui.page.locator(f"#view [data-artwork='{work.id}'] .card-image-absent").first
+    card = ui.page.locator(
+        f"#view li:has([href^='#work/{work.id}'], [data-artwork='{work.id}']) :is(.card-image-absent, .no-picture)"
+    ).first
     card.wait_for()
     return card
 
 
 @pytest.mark.parametrize(
     "where",
-    ["#collection", "#artist/{artist}", f"#topic/{WINTER}"],
+    ["#collection", "#artist/{artist}", f"#topic/{WINTER}?as=list"],
     ids=["artworks", "artist", "topic"],
 )
 def test_a_work_with_no_master_reads_the_same_on_every_screen_and_asks_for_nothing(ui, ekster, masterless, where):
@@ -58,7 +60,7 @@ def test_a_work_with_no_master_reads_the_same_on_every_screen_and_asks_for_nothi
 
 def test_the_work_page_draws_the_same_placeholder(ui, masterless):
     ui.open(f"#work/{masterless.id}")
-    hero = ui.page.locator("#view .work-hero .card-image-absent")
+    hero = ui.page.locator(".work-room .picture-awaited .card-image-absent")
     hero.wait_for()
     expect(hero).to_have_text(PLACEHOLDER, use_inner_text=True)
     ui.page.wait_for_load_state("networkidle")
@@ -77,11 +79,11 @@ def test_the_artists_index_pictures_an_artist_with_no_master_by_the_placeholder(
 
 def test_the_servers_reason_is_shown_only_to_debug(ui, masterless):
     ui.open("#collection")
-    ui.page.locator(f"#view [data-artwork='{masterless.id}'] .card-image-absent").wait_for()
+    ui.page.locator(f"#view [data-artwork='{masterless.id}'] .no-picture").first.wait_for()
     expect(ui.page.locator(f"#view [data-artwork='{masterless.id}'] .no-picture-note")).to_have_count(0)
 
     ui.page.goto(f"{ui.base_url}/?debug#collection")
-    ui.page.locator(f"#view [data-artwork='{masterless.id}'] .card-image-absent").wait_for()
+    ui.page.locator(f"#view [data-artwork='{masterless.id}'] .no-picture").first.wait_for()
     note = ui.page.locator(f"#view [data-artwork='{masterless.id}'] .no-picture-note")
     expect(note).to_have_count(1)
     expect(note).to_have_text(re.compile(r"\S"), use_inner_text=True)  # any words: the reason is the server's, not this test's
@@ -136,18 +138,18 @@ def test_a_search_result_leads_with_its_picture_large_enough_to_judge(ui, work_w
 
 
 def test_the_work_pages_picture_opens_large_and_closes_by_keyboard(ui, work_with_an_image):
+    """In the viewer every picture opens in, from the button that says so."""
     work = work_with_an_image(title="Nighthawks")
     ui.open(f"#work/{work.id}")
-    button = ui.page.locator("#view .work-picture-button")
+    button = ui.page.locator(".work-room button:text-is('Look closely')")
     button.wait_for()
-    expect(button).to_have_attribute("aria-label", "Enlarge Nighthawks")
 
     button.focus()
     ui.page.keyboard.press("Enter")
-    dialog = ui.page.locator("dialog.enlarged[open]")
+    dialog = ui.page.locator("dialog.looking[open]")
     dialog.wait_for()
-    expect(dialog.locator("img")).to_have_attribute("src", re.compile(re.escape(f"/api/works/{work.id}/wall-preview")))
+    expect(dialog.locator("img")).to_have_attribute("src", re.compile("^" + re.escape(f"/api/works/{work.id}/")))
 
     ui.page.keyboard.press("Escape")
-    ui.page.wait_for_selector("dialog.enlarged[open]", state="detached")
-    assert ui.page.evaluate("() => document.activeElement.classList.contains('work-picture-button')")
+    ui.page.wait_for_selector("dialog.looking[open]", state="detached")
+    expect(button).to_be_focused()

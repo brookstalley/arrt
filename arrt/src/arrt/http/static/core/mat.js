@@ -1,8 +1,7 @@
-/* The mat, drawn in the browser as a wall draws it.
+/* The mat: which colours are one, and where a wall puts it.
  *
  * The server composes no canvas: each Player draws a work inside its mat, by
- * the rule in `player-contract.md` § Layout. The Work page shows the work as a
- * wall shows it, mat and all, so it draws by the same rule. `matLayout` is that
+ * the rule in `player-contract.md` § Layout. `matLayout` is that
  * rule, ported line for line from the Player's `layout` (`src/arrt_player/
  * compose.py` in brookstalley/arrt-player), and the browser suite runs every
  * vector in `contract/vectors/mat-geometry.json` through it, so the two cannot
@@ -10,13 +9,7 @@
  *
  * **The page is a screen with no known density**, as an HDMI monitor is: it
  * cannot know its physical size, so the mat takes the contract's relative
- * width, a share of the shorter side, and the Player's default bottom weight.
- *
- * `mattedPicture` takes its colour as an argument rather than reading the work's
- * current mat, so the same drawing can show a colour that has not been chosen
- * yet, beside the one that has. */
-
-import { el } from "./render.js";
+ * width, a share of the shorter side, and the Player's default bottom weight. */
 
 /* The contract's share of the screen's shorter side, for a screen of unknown
  * density. Checked against the vectors file's `relative_width`. */
@@ -53,6 +46,20 @@ function margins({ screen, pixelsPerInch, matWidthInches, bottomWeight, mode }) 
   return [side, roundHalfUp(side * bottomWeight)];
 }
 
+/* Below this share of the space inside the mat, along its longer reach, a work is small
+ * for a wall. The server's line (`TOO_SMALL_SHARE`, `programming/adequacy.py`), which
+ * judges a work once it hangs; here it is asked before, of a wall the work is not on. */
+export const SMALL_SHARE = 0.5;
+
+/* Whether a work of these pixels fills less than half of a screen, judged as the server
+ * judges it: inside the contract's own mat, whatever mat the wall draws. */
+export function smallOn(screen, work) {
+  const [side, bottom] = margins({ screen, pixelsPerInch: null, matWidthInches: null, bottomWeight: BOTTOM_WEIGHT, mode: "proportional" });
+  const boxW = Math.max(1, screen.width - 2 * side);
+  const boxH = Math.max(1, screen.height - side - bottom);
+  return Math.max(work.width / boxW, work.height / boxH) < SMALL_SHARE;
+}
+
 /* Where the work and its mat go on one screen, in whole pixels from its top
  * left: `{ work, mat }`, each `{ left, top, width, height }`, `mat` null in
  * mode `none`.
@@ -74,63 +81,4 @@ export function matLayout({ screen, work, mode = "proportional", pixelsPerInch =
   else if (mode === "full") mat = { left: 0, top: 0, width: screen.width, height: screen.height };
   else mat = { left: placed.left - side, top: placed.top - side, width: width + 2 * side, height: height + side + bottom };
   return { work: placed, mat };
-}
-
-/* The work's size the right way up: the master's pixels, turned to the
- * picture's own orientation when the file is stored on its side. */
-function upright(size, image) {
-  const portrait = image.naturalHeight > image.naturalWidth;
-  return portrait === size.height > size.width ? size : { width: size.height, height: size.width };
-}
-
-/* The work inside its mat, in `hex`, filling the width it is given and no more
- * than `maxHeight()` pixels tall: the proportional mode, which hugs the work.
- *
- * `size` is the master's `{ width, height }`, so a picture is enlarged only as
- * far as the master allows, as on a wall; the image's own size stands in when
- * the master's is not known. Laid out again whenever the width it is given
- * changes. Returns the element and `paint(hex)`, which recolours it. */
-export function mattedPicture(image, { hex, size = null, maxHeight = () => window.innerHeight * 0.75 }) {
-  const mat = el("div", { class: "mat-surround" });
-  const frame = el("div", { class: "matted" }, [mat, image]);
-  let colour = null;
-
-  const paint = (next) => {
-    colour = isMatColour(next) ? next : null;
-    frame.classList.toggle("unmatted", colour === null);
-    if (colour) mat.style.setProperty("--mat", colour);
-    else mat.style.removeProperty("--mat");
-    lay();
-  };
-
-  function lay() {
-    const width = Math.floor(frame.clientWidth);
-    if (!width || !image.naturalWidth) return;
-    const natural = { width: image.naturalWidth, height: image.naturalHeight };
-    const work = size ? upright(size, image) : natural;
-    const screen = { width, height: Math.max(1, Math.floor(maxHeight())) };
-    const placed = matLayout({ screen, work, mode: colour ? "proportional" : "none" });
-    // The canvas is cut to the mat, so the page holds no band of nothing above
-    // or below it; with no mat, to the work.
-    const outer = placed.mat || placed.work;
-    Object.assign(image.style, {
-      left: `${placed.work.left}px`,
-      top: `${placed.work.top - outer.top}px`,
-      width: `${placed.work.width}px`,
-      height: `${placed.work.height}px`,
-    });
-    Object.assign(mat.style, {
-      left: `${outer.left}px`,
-      width: `${outer.width}px`,
-      height: `${outer.height}px`,
-    });
-    frame.style.height = `${outer.height}px`;
-    frame.dataset.layout = JSON.stringify(placed);
-  }
-
-  if (image.complete) queueMicrotask(lay);
-  image.addEventListener("load", lay);
-  new ResizeObserver(lay).observe(frame);
-  paint(hex);
-  return { element: frame, paint, colour: () => colour };
 }

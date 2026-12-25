@@ -77,6 +77,8 @@ _EXPECTED_SCHEMA = {
         "verdict",
         "rejected_reason",
         "decided_at",
+        "keep",
+        "not_kept_because",
     },
     "candidate_images": {
         "id",
@@ -95,6 +97,9 @@ _EXPECTED_SCHEMA = {
         "selection_rationale",
         "is_selected",
         "rejected_at",
+        "facts",
+        "shows_picture",
+        "selected_by_person",
     },
     "spend_records": {
         "id",
@@ -1020,3 +1025,47 @@ def test_rejected_works_are_the_newest_decisions_first_one_per_work_and_bounded(
     assert [work.id for work in store.list_rejected_works(10)] == ["again-late", "newest", "old"]
     assert [work.id for work in store.list_rejected_works(2)] == ["again-late", "newest"]
     assert store.list_rejected_works(0) == ()
+
+
+def test_a_file_from_before_scans_were_compared_opens_and_reads_them_as_not_compared(tmp_path):
+    """Never as showing the picture: a Keep takes only a scan known to."""
+    path = tmp_path / "catalogue.sqlite"
+    first = SqliteDiscovery(open_catalogue_file(path))
+    first.add_run(_run(id="r1"))
+    first.add_candidate_work(_work(id="c1", discovery_run_id="r1"))
+    first.add_candidate_image(_image(id="i1", shows_picture=True))
+    first.close()
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("ALTER TABLE candidate_images DROP COLUMN shows_picture")
+        connection.commit()
+    finally:
+        connection.close()
+
+    store = SqliteDiscovery(open_catalogue_file(path))
+    try:
+        assert store.get_candidate_image("i1").shows_picture is None
+        store.add_candidate_image(_image(id="i2", url="https://moma.example/2", shows_picture=False))
+        assert store.get_candidate_image("i2").shows_picture is False
+    finally:
+        store.close()
+
+
+def test_a_work_s_scans_are_listed_by_what_they_show_after_the_one_on_offer(discovery_store):
+    """The one on offer leads; then those that show the picture, those not compared, and those of something else."""
+    discovery_store.add_run(_run(id="r1"))
+    discovery_store.add_candidate_work(_work(id="c1", discovery_run_id="r1"))
+    for name, shows, confidence, selected in (
+        ("detail", False, 1.0, False),
+        ("unseen", None, 0.99, False),
+        ("whole", True, 0.9, False),
+        ("another whole", True, 0.95, False),
+        ("on offer", False, 0.5, True),
+    ):
+        discovery_store.add_candidate_image(
+            _image(id=name, url=f"https://moma.example/{name}", shows_picture=shows, confidence=confidence, is_selected=selected)
+        )
+
+    listed = [image.id for image in discovery_store.list_candidate_images("c1")]
+
+    assert listed == ["on offer", "another whole", "whole", "unseen", "detail"]

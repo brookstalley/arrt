@@ -13,7 +13,7 @@
  */
 
 import { api } from "./api.js";
-import { heldPicture, named, reviewMark, statePicture, topicKinds, topicName, workState } from "./registry.js";
+import { heldPicture, named, namedOne, reviewMark, statePicture, topicKinds, topicName, workState } from "./registry.js";
 import { el, fill } from "./render.js";
 import { go, goWithParams, openedFrom } from "./router.js";
 import { state } from "./state.js";
@@ -36,7 +36,7 @@ const SUGGESTIONS = 6;
 
 /* How many artists the dropdown offers, above the works. Few, because a name
  * typed in full matches one, and a fragment that matches many is better served
- * by Library › Artists than by a long list here. */
+ * by Collection › Artists than by a long list here. */
 const ARTISTS_SHOWN = 3;
 
 /* Wait this long after the last keystroke before asking, so typing a word asks
@@ -48,7 +48,7 @@ const PAUSE_MS = 200;
 const THEMES_SHOWN = 3;
 
 /* How many of the library's topics the dropdown offers, matched by name, and
- * how many of Wikidata's. Library › Topics lists them all. */
+ * how many of Wikidata's. Discover › Topics lists them all. */
 const TOPICS_SHOWN = 3;
 
 /* Fewer letters than this and the registry is not asked: the server's own floor,
@@ -76,7 +76,7 @@ function askAnswers() {
  * A server with no registry is said in the household's words here, whatever
  * the server's own sentence says: the setting it names is the operator's, on
  * Sources and Status, and not the dropdown's to read out. */
-const WIKIDATA_OFF = "Wikidata is not set up on this server, so only your library is searched.";
+const WIKIDATA_OFF = "Wikidata is not set up on this server, so only your collection is searched.";
 function unsaidOf(answer) {
   if (!answer) return null;
   return answer.state === "not_configured" ? WIKIDATA_OFF : answer.note || null;
@@ -98,8 +98,8 @@ export function fold(text) {
  * **Enter with nothing highlighted opens the Search results page** for the
  * query (the owner, 2026-10-06). Not the first match, as Sonarr does, because an
  * artist or a movement matches many works where a series title matches one; and
- * no longer Artworks filtered to the query, as ruled on 2026-09-30, because
- * Artworks lists only what is held, so a search for a work not held found
+ * no longer Works filtered to the query, as ruled on 2026-09-30, because
+ * Works lists only what is held, so a search for a work not held found
  * nothing there and offered no way on.
  *
  * **Held, then Not held**, as the results page groups them. Held is the
@@ -269,7 +269,7 @@ function installSuggestions(field) {
     const notHeldTopics = theirTopics.map(registryTopic("suggestion-registry-topic"));
     // Ask, with the words filled in and nothing started: asking for something
     // in words is a paid search, started only from its own page beside its price.
-    const ask = option("suggestion-ask", `Ask about “${query}”`, () => go("discover", null, { term: query }));
+    const ask = option("suggestion-ask", `Ask about “${query}”`, () => go("ask", null, { term: query }));
     // The dropdown's last row: every match on a page of its own, as Enter is.
     const everything = option("suggestion-all-results", `All results for “${query}”`, () => go("search", null, { ...openedFrom("search"), q: query }));
     options = [
@@ -302,7 +302,7 @@ function installSuggestions(field) {
           el("li", {
             role: "presentation",
             class: "search-suggestions-note",
-            text: "Your library could not be searched just now.",
+            text: "Your collection could not be searched just now.",
           }),
         ]
       : [];
@@ -472,8 +472,14 @@ export function installSearch() {
     event.preventDefault();
     dismiss();
     const query = field.value.trim();
+    // Nothing to look for yet: whoever pressed it is asking for the field, and a
+    // page of results for no words would be no answer.
+    if (!query) {
+      field.focus();
+      return;
+    }
     // The results page, held and not held, returning to the page the search
-    // was made from. Artworks' filters do not follow it: that page lists only
+    // was made from. Works' filters do not follow it: that page lists only
     // what is held, and the results page has no rails to carry them.
     go("search", null, { ...openedFrom("search"), q: query });
   });
@@ -481,7 +487,7 @@ export function installSearch() {
 
 /* The way out of a search, offered where the emptiness is. Written here beside
  * the affordance it undoes rather than in the screen, so the two cannot come to
- * disagree about what clearing a search means. An act on the Artworks page it
+ * disagree about what clearing a search means. An act on the Works page it
  * sits on, as a filter's own control is, so a button. */
 export function clearSearchLink(text = "Clear the search") {
   return el("button", {
@@ -500,7 +506,7 @@ function registryPersonRow(person) {
   // Waiting for review is said, as the group cannot say it: a run proposed a
   // work of theirs and nobody has judged it.
   const waiting = !person.artist_id && person.in_review ? reviewMark(person.in_review, { inOption: true }) : null;
-  return [`${named(person.name, person.qid)}${years} — artist`, waiting];
+  return [`${namedOne(person.name, person.qid)}${years} — artist`, waiting];
 }
 
 /* A registry topic as a row: its name, its kinds, and Wikidata's description,
@@ -515,6 +521,6 @@ function registryTopicRow(topic) {
 /* A registry work as a row: title, maker, and its state as every badge here
  * carries one, glyph and word and colour (`accessibility-spec.md`). */
 function registryWorkRow(work) {
-  const maker = work.creator ? ` — ${named(work.creator.name, work.creator.qid)}` : "";
+  const maker = work.creator ? ` — ${namedOne(work.creator.name, work.creator.qid)}` : "";
   return [statePicture(work), `${named(work.title, work.qid)}${maker}`, workState(work, { opens: false, grouped: true, inOption: true, picture: false })];
 }

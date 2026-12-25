@@ -1,9 +1,11 @@
-/* The sidebar: sections, the pages beneath them, and the drawer it becomes on a phone.
+/* The sidebar behind Manage: its sections, the pages beneath them, and the
+ * drawer it becomes on a phone.
  *
- * `information-architecture.md` § Direction lays the surface out like the *arr
- * apps, and § The *arr layout is what this draws: a list of sections, each a link
- * to its first page, with the current section's other pages listed beneath it
- * the way Sonarr and Radarr list theirs.
+ * `information-architecture.md` § Direction lays the machinery out like the *arr
+ * apps, and this draws it: a list of sections, each a link to its first page,
+ * with the current section's other pages listed beneath it the way Sonarr and
+ * Radarr list theirs. The rooms a person looks at art in are the masthead's
+ * (`core/masthead.js`), and the sidebar is not drawn on them.
  *
  * **Built once, from the route table, and lit on every navigation.** Built once
  * because the System link holds the status badge, which `core/status.js` paints
@@ -17,53 +19,10 @@
  * than importing it, so the two do not import each other.
  */
 
+import { plainPress } from "./pressing.js";
 import { el, fill } from "./render.js";
+import { layout, navLink } from "./sections.js";
 import { paintBudget } from "./spend.js";
-
-/* The page a section's own link opens, and which pages it lists beneath it.
- *
- * A section's link opens its first page in table order. A page whose label is
- * the section's own label *is* that link and is not listed again — Artworks
- * under Artworks, Walls under Walls, the Settings index under Settings. Every
- * other page is listed, which is why Status sits under System and Players,
- * Sources, Watches, General and Taste under Settings, as they do in Sonarr. */
-function layout(table, sections) {
-  const pages = Object.entries(table).filter(([, entry]) => entry.page);
-  return sections.map((section) => {
-    const own = pages.filter(([, entry]) => entry.section === section.key);
-    if (!own.length) throw new Error(`The ${section.label} section has no page in the route table.`);
-    return {
-      section,
-      opens: own[0][0],
-      listed: own
-        .filter(([, entry]) => entry.page !== section.label)
-        .map(([view, entry]) => ({ view, label: entry.page, badge: entry.badge })),
-    };
-  });
-}
-
-/* A link that navigates through the router rather than only through the address.
- *
- * A real `href`, so a page opens in a new tab or is copied like any *arr link.
- * The click still goes through `go`, because following a link to the address
- * already showing fires no `hashchange`, and clicking the page you are on must
- * still return it to its unfiltered state, as it always has. */
-function link(view, attrs, children, pick) {
-  return el(
-    "a",
-    {
-      href: `#${view}`,
-      "data-view": view,
-      ...attrs,
-      onclick: (event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-        event.preventDefault();
-        pick(view);
-      },
-    },
-    children,
-  );
-}
 
 let sections = [];
 
@@ -77,7 +36,7 @@ export function paintSidebar(table, sectionList, pick) {
       {},
       sections.map(({ section, opens, listed }) =>
         el("li", { class: "section", "data-section": section.key }, [
-          link(
+          navLink(
             opens,
             { class: "section-link" },
             [
@@ -97,7 +56,7 @@ export function paintSidebar(table, sectionList, pick) {
                 { class: "pages" },
                 listed.map(({ view, label, badge }) =>
                   el("li", {}, [
-                    link(
+                    navLink(
                       view,
                       {},
                       [
@@ -117,7 +76,6 @@ export function paintSidebar(table, sectionList, pick) {
     // its disk space: a standing fact, read on its own and never in the way.
     el("div", { class: "budget", id: "budget" }),
   );
-  paintBudget({ force: true });
 }
 
 /* Mark where the curator is.
@@ -130,13 +88,14 @@ export function paintSidebar(table, sectionList, pick) {
  * state a reader needs announced. */
 export function lightSidebar(page) {
   const nav = document.getElementById("sidebar");
-  // Read again on a navigation once the last read is a minute old, so a figure
-  // left on screen all afternoon does not stand for this month's.
-  paintBudget();
   for (const node of nav.querySelectorAll("[aria-current]")) node.removeAttribute("aria-current");
   for (const node of nav.querySelectorAll("li.section")) node.removeAttribute("data-open");
   const current = sections.find(({ opens, listed }) => opens === page || listed.some((entry) => entry.view === page));
   if (!current) return;
+  // Read only where it is shown, and again on a navigation once the last read is
+  // a minute old, so a figure left on screen all afternoon does not stand for
+  // this month's.
+  paintBudget();
   const item = nav.querySelector(`li.section[data-section="${current.section.key}"]`);
   item.setAttribute("data-open", "");
   const listed = item.querySelector(`ul.pages a[data-view="${page}"]`);
@@ -185,7 +144,7 @@ export function installDrawer() {
   // it does. Not closed for a modifier click, which opens a new tab and leaves
   // this page where it is.
   nav.addEventListener("click", (event) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+    if (!plainPress(event)) return;
     if (event.target.closest && event.target.closest(".budget a")) set(false);
   });
   nav.addEventListener("keydown", (event) => {

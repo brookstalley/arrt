@@ -21,7 +21,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Final
 
-from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass, VocabularyKind
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus, SourceClass, VocabularyKind
 
 
 class RunKind(StrEnum):
@@ -250,6 +250,42 @@ _REFUSAL_DEPTH: Final[dict[UnresolvedReason, int]] = {
 }
 
 
+class NotKept(StrEnum):
+    """Why a work the curator asked to keep on sight was left in New arrivals instead.
+
+    A Get asked with `keep` accepts what it finds without a second act, and only
+    what it is sure of: a confirmed match, at or above the quality minimum, that
+    shows the picture the curator pressed. Each value here but the last is one way a
+    search fell short of that, for a client to word.
+    Written by the attempt that decided it (`DiscoveryService.record_resolution`),
+    as `UnresolvedReason` is, and cleared when the work is accepted.
+    """
+
+    #: The best scan's record agrees on too little to be sure it is this work.
+    DOUBTFUL_MATCH = "doubtful_match"
+    #: The work was found, and every scan of it is under the quality minimum.
+    BELOW_MINIMUM = "below_minimum"
+    #: The work was found, and no record says how large its scan is.
+    SIZE_UNKNOWN = "size_unknown"
+    #: Every source that could be asked was, and none holds it.
+    NOT_FOUND = "not_found"
+    #: No source could be asked, so nothing is known either way.
+    NOT_ASKED = "not_asked"
+    #: The curator has turned down a scan of it, so the next one is theirs to judge.
+    TURNED_DOWN = "turned_down"
+    #: The catalogue came to hold it by another way while this search ran.
+    ALREADY_HELD = "already_held"
+    #: No scan of it that is large enough shows the picture the curator pressed: each
+    #: seems a detail of it, or something else (`CandidateImage.shows_picture`).
+    ANOTHER_PICTURE = "another_picture"
+    #: The scans could not be compared with that picture, or there is none to compare
+    #: them with, so nothing says they show it.
+    NOT_COMPARED = "not_compared"
+    #: Nothing is wrong with the scan on offer. The work was waiting for the curator with
+    #: a scan to judge when it was looked for again, so which one it is kept on is theirs.
+    LOOKED_AGAIN = "looked_again"
+
+
 class Verdict(StrEnum):
     """What the curator decided about a proposed work.
 
@@ -458,6 +494,15 @@ class CandidateWork:
     #: confirms the work, false when none does. `None` when it said nothing, and
     #: on every chosen or offered work, which no model named.
     source_confirmed: bool | None = None
+    #: The curator asked to keep this work when choosing it, so a search that
+    #: finds a confirmed scan at or above the minimum accepts it. On the work
+    #: rather than on its run, because pressing *keep* on one work of a Get
+    #: already under way is about that work alone; and stored, so a restart
+    #: between the asking and the finding does not lose it.
+    keep: bool = False
+    #: Why the last finished search left a work asked to be kept for review; `None` until
+    #: one has, on a work never asked to be kept, and once it is accepted.
+    not_kept_because: NotKept | None = None
 
     @property
     def confirmation(self) -> Confirmation:
@@ -473,6 +518,16 @@ class CandidateWork:
         if self.source_confirmed is None:
             return Confirmation.UNKNOWN
         return Confirmation.CONFIRMED if self.source_confirmed else Confirmation.UNCONFIRMED
+
+
+def likeness_rank(*, shows_picture: bool | None) -> int:
+    """Where a scan stands among its work's by what it shows: the picture first, then one not compared, then something else.
+
+    The one order for it, read by whatever lists scans or chooses among them.
+    """
+    if shows_picture is None:
+        return 1
+    return 0 if shows_picture else 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -531,6 +586,20 @@ class CandidateImage:
     quality_score: float | None = None
     selection_rationale: str | None = None
     rejected_at: datetime | None = None
+    #: What the holder's own record says of the work and its maker, read with the
+    #: instance and applied if this is the instance the work is accepted on.
+    #: Null on a row written before it was kept, which is not a record that said
+    #: nothing: that one is an empty `RecordFacts`.
+    facts: RecordFacts | None = None
+    #: Whether the scan shows the whole of the picture the work's page showed: true
+    #: where it does, false where it seems a detail of it or something else, and null
+    #: where the two were not compared, which every row written before this was kept
+    #: is. **Null is never a yes** (`library/services/likeness.py`).
+    shows_picture: bool | None = None
+    #: Whether a person chose this scan, themselves or through an agent, where a search
+    #: chose it otherwise. Read of the selected one alone, whose choosing it tells of:
+    #: a Keep takes that scan and a later search leaves it on offer.
+    selected_by_person: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -815,7 +884,7 @@ class StoredSetting:
 class Watch:
     """A household's standing request in words, which Arrt re-runs on a cadence with nobody watching.
 
-    Its one policy is to leave what it finds in To review: auto-accept is not
+    Its one policy is to leave what it finds in New arrivals: auto-accept is not
     offered (`security-model.md` § The unattended trigger fired). `cadence` and
     `last_refusal` are held as their text; `library/services/watches.py` owns
     their meaning, as the settings service owns a setting's spelling.

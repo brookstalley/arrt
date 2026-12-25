@@ -34,7 +34,7 @@ from arrt.library.sources.nga import (
     object_id,
 )
 from arrt.persistence.discovery_records import UnresolvedReason
-from arrt.persistence.records import AcquisitionMethod, RightsStatus
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "nga"
 FILES = ("published_images.csv", "objects.csv")
@@ -669,3 +669,16 @@ def test_the_plugin_finds_with_a_registry_reads_without_one_and_shares_one_copy(
     assert without.reader is not None
     assert PLUGIN.claims is claims
     assert not tmp_path.joinpath("published_images.csv.gz").exists(), "building the plugin downloads nothing"
+
+
+# -- what the record says of the work --------------------------------------------------------
+
+
+def test_the_image_carries_what_the_open_data_says_of_the_work_without_its_frame(world):
+    finder = a_finder(world.catalogue(), {MURILLO_ITEM: [WorkPage(MURILLO_PAGE)]})
+
+    (image,) = finder.find_images(ImageQuery(title="Two Women at a Window", qid=MURILLO_ITEM))
+
+    assert image.facts == RecordFacts(
+        date="c. 1655/1660", medium="oil on canvas", dimensions="125.1 x 104.5 cm (49 1/4 x 41 1/8 in.)"
+    )

@@ -13,8 +13,8 @@ would make the row a claim about one configuration that goes silently wrong the
 day the minimum changes.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -34,7 +34,7 @@ class ArtworkStatus(StrEnum):
 
 
 class WorkOrder(StrEnum):
-    """The orders a works listing can come back in: the toolbar's Sort.
+    """The orders the store can list works in: the toolbar's Sort (`ordering.WorkSort`), less what no column holds.
 
     Kept apart from `WorkQuery` deliberately. A query says *which* works, and its
     one object is what keeps a page, its total and its facet counts describing
@@ -362,6 +362,72 @@ class FacetDerivation(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class TextCredit:
+    """Whose words a text is, where they are published, and under what licence.
+
+    All three or none: a text shown without its source is a text nobody can
+    check, and most licences that let it be shown ask for its author's name.
+    """
+
+    #: The author as a page credits them: "Art Institute of Chicago", "Wikipedia".
+    source: str
+    #: The page the words stand on, an `https` address.
+    url: str
+    #: The licence's short name, as its text is commonly cited: "CC BY 4.0", "CC0".
+    licence: str
+
+
+@dataclass(frozen=True, slots=True)
+class RecordFacts:
+    """What one source says of a work and of the one person who made it.
+
+    A plugin sets the fields its holder's record states, in the record's own
+    words, and leaves the rest `None`: nothing here is derived, rounded or
+    translated. `Arrt` fills only fields the catalogue has empty, so a wrong
+    value outlives a right one that comes later, and an unsure one is left out.
+    """
+
+    #: When the work was made, as the record prints it: "1889", "c. 1665", "1884–86".
+    date: str | None = None
+    medium: str | None = None
+    #: The work's own size, never its frame's or its mount's.
+    dimensions: str | None = None
+    #: The holder's paragraph about this work, as HTML (plain text is escaped by
+    #: whoever reads it). Kept only with its `credit`.
+    description: str | None = None
+    credit: TextCredit | None = None
+    #: The maker's, and only where the record names one person as the maker: a
+    #: workshop's, a follower's or two people's are left out.
+    nationality: str | None = None
+    born: int | None = None
+    died: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FactLookup:
+    """What was last asked, on behalf of one work or one artist, to fill its empty facts.
+
+    Kept so that what no source knows is not asked every day, and so that a fact
+    a person took out stays out: `had` names the fields known to have held a
+    value, and one of them found empty was emptied by someone.
+    """
+
+    #: The artwork's id or the artist's. Both are minted ids, so neither can be the other's.
+    subject_id: str
+    looked_at: datetime
+    #: The Wikidata item the registry last answered about, and the addresses of the
+    #: sources whose museum's record was read; another one is a new question.
+    wikidata_qid: str | None = None
+    sources: frozenset[str] = frozenset()
+    had: frozenset[str] = frozenset()
+    #: What was learned through the item, by field, as it was written: Wikidata's
+    #: facts, and the words of an article or a museum's page the item records. A
+    #: field that still reads the same is the item's word and nobody else's, so it
+    #: goes when a person says the item was the wrong one.
+    from_item: Mapping[str, str | int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
 class Artist:
     """A person a work is attributed to.
 
@@ -439,6 +505,9 @@ class Artwork:
     #: (`data-model.md` § Artwork, Registry identity).
     wikidata_qid: str | None = None
     wikidata_qid_set_by: IdentitySetBy | None = None
+    #: Whose words `description` is. Null for one recorded before it was kept,
+    #: and for one a person typed.
+    description_credit: TextCredit | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -724,6 +793,9 @@ class Theme:
     #: made it as a theme and would not recognise it in a list of theirs. Set
     #: when the theme is made and never changed.
     hidden: bool = False
+    #: The member work that stands for the theme, or None. Cleared when that
+    #: work leaves the theme or is archived.
+    cover_work_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -937,6 +1009,17 @@ class Showing:
     ended_at: datetime | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class WallHangings:
+    """How often one wall has shown one work, and when it first and last did: a wall's `Showing`s of it, counted."""
+
+    #: As a `Showing` names it: the wall may have been removed since.
+    wall_id: str
+    times: int
+    first_at: datetime
+    last_at: datetime
+
+
 class SceneStatus(StrEnum):
     """Where a scene is in its life. Stored, except that a live preview whose end has passed is ended (`Scene.status_at`)."""
 
@@ -1142,3 +1225,16 @@ class BackupReading(observations.Observation):
         if self.age_seconds is None:
             return f"No backup has been recorded at {self.path}; nothing has written one yet."
         return f"The Library was last backed up {observations.ago(self.age_seconds)}."
+
+
+@dataclass(frozen=True, slots=True)
+class WorkNote:
+    """The person's private note on a work: their own diary line.
+
+    A record of its own, never a field of `Artwork`. Labels, feeds, model
+    prompts and assistant answers are all built from `Artwork`, so a note that
+    is not on it cannot reach them by being carried along.
+    """
+
+    text: str
+    updated_at: datetime

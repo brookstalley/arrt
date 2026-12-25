@@ -102,6 +102,7 @@ if TYPE_CHECKING:
     # mat engine's.
     from arrt.library.acquisition.mat import MatEngine
     from arrt.library.heresay.sender import SenderStatus
+    from arrt.library.registry.pictures import SmallPictures
     from arrt.library.services.spend import SpendService
     from arrt.persistence.heresay_outbox import Outbox
 # prawduct:allow prawduct/test-scope -- every test runs the autouse report guard, which wraps these writers
@@ -596,6 +597,7 @@ def services(
     heresay_outbox: Outbox | None,
     heresay_sending: Callable[[], SenderStatus],
     mat_engine: MatEngine | None,
+    small_pictures: SmallPictures | None,
 ) -> Services:
     """Every service, wired the way the entry point wires them, over the one clock and id source (`shared_clock`)."""
     return Services.bind(
@@ -630,6 +632,7 @@ def services(
         heresay=heresay_outbox,
         heresay_sending=heresay_sending,
         mat_engine=mat_engine,
+        small_pictures=small_pictures,
         now=shared_clock,
         mint_id=shared_ids,
     )
@@ -686,6 +689,12 @@ def registry() -> Registry | None:
     A module that tests what the registry answers overrides this with a
     `FakeRegistry`, so no test reaches Wikidata through the container.
     """
+    return None
+
+
+@pytest.fixture
+def small_pictures() -> SmallPictures | None:
+    """Nowhere to read a registry work's picture, so no test reaches Commons through the container."""
     return None
 
 

@@ -680,7 +680,7 @@ async def test_sync_reports_the_pace_the_wall_will_run_at(server_url, wall):
 
     payload, _ = await call(server_url, "art_display", action="sync", wall_id=wall)
 
-    assert payload["rotation"] == {"interval_seconds": 931, "shuffle": False}
+    assert payload["rotation"] == {"interval_seconds": 931, "shuffle": False, "arranged": False}
 
 
 async def test_sync_writes_the_feed_a_player_reads(server_url, wall_settings, wall):

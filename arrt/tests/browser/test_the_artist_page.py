@@ -41,7 +41,7 @@ def registry():
                     RegistryWorkEntry(qid="Q2956755", title="Rothko Chapel", sitelinks=13, year=1971, image=COMMONS),
                     RegistryWorkEntry(qid="Q17038023", title="No 1", sitelinks=6, year=1954),
                     # What the label service returns for an item with no label it can read.
-                    RegistryWorkEntry(qid="Q16682090", title="Q16682090", sitelinks=1, year=1964),
+                    RegistryWorkEntry(qid="Q16682090", title="Untitled", sitelinks=1, year=1964),
                 ),
                 works_total=1276,
                 holdings=(RegistryHolding(qid="Q214867", name="National Gallery of Art", works=1128),),
@@ -66,13 +66,25 @@ def rothko(services, service):
     return artist, work
 
 
+@pytest.fixture
+def give_a_picture(give_a_master, settings, decodable_jpeg):
+    """A master on record with its file behind it, so the work is one there is a picture of."""
+
+    def _give(work):
+        give_a_master(work)
+        decodable_jpeg(settings.art_root / f"raw/{work.id}.tif", width=400, height=300)
+
+    return _give
+
+
 def _page(ui, artist):
     ui.open(f"#artist/{artist.id}")
     ui.page.wait_for_selector(f"#view h1:has-text('{artist.name}')")
 
 
 def _registry_answered(ui):
-    ui.page.wait_for_selector("#view section table, #view section p.note")
+    expect(ui.page.locator("#their-work")).to_be_visible()
+    expect(ui.page.locator("section[aria-labelledby='their-work']")).not_to_have_attribute("data-waiting", "")
 
 
 class TestTheIndex:
@@ -177,94 +189,122 @@ class TestTheArtistPage:
         service.add_artwork(title="Not a Rothko", artist_id=other.id)
         _page(ui, artist)
 
-        # The count is the page's line of facts, above the toolbar, as on every
-        # list page; the section's heading names it only.
-        expect(ui.page.locator("#view .page-facts")).to_have_text("1 work in your library", use_inner_text=True)
-        expect(ui.page.locator("#in-your-library")).to_have_text("In your library", use_inner_text=True)
-        expect(ui.page.locator("section[aria-labelledby='in-your-library'] .card-title")).to_have_text(
-            [work.title], use_inner_text=True
+        # The count is beside the section's name, which names it only.
+        section = ui.page.locator("section[aria-labelledby='in-your-collection']")
+        expect(section.locator(".page-facts")).to_have_text("1 work", use_inner_text=True)
+        expect(ui.page.locator("#in-your-collection")).to_have_text("In your collection", use_inner_text=True)
+        expect(section.locator(".hang-title")).to_have_text([work.title], use_inner_text=True)
+
+    def test_the_page_opens_on_a_picture_of_theirs_in_its_own_room(self, ui, rothko, give_a_picture, pictures_load):
+        """The picture the Artists index knows them by, large, on its own mat, saying which
+        it is and opening it; pressing the picture walks through all that has one."""
+        artist, work = rothko
+        give_a_picture(work)
+        _page(ui, artist)
+
+        room = ui.page.locator(".work-room")
+        expect(room.locator(":scope > .picture img")).to_have_attribute(
+            "src", re.compile("^" + re.escape(f"/api/works/{work.id}/thumbnail"))
         )
+        expect(room.locator("h1")).to_have_text("Mark Rothko")
+        expect(room.locator(".label-life").first).to_have_text("1903–1970")
+        expect(room.locator(".artist-shown a")).to_have_text(work.title)
+        expect(room.locator(".artist-shown a")).to_have_attribute("href", re.compile("^" + re.escape(f"#work/{work.id}")))
+        room.locator(":scope > .picture").click()
+        expect(ui.page.locator("dialog.looking[open]")).to_be_visible()
+
+    def test_an_artist_with_no_picture_here_opens_on_their_name(self, ui, rothko):
+        artist, _work = rothko
+        _page(ui, artist)
+
+        expect(ui.page.locator("#view .artist-head h1")).to_have_text("Mark Rothko")
+        expect(ui.page.locator("#view .work-room")).to_have_count(0)
 
     def test_two_held_works_naming_one_item_are_shown_as_a_duplicate(self, ui, services, service, rothko):
-        """The duplicate a curator should see, rather than one mark that quietly picks one."""
+        """The duplicate a curator should see: said in a sentence, with a way to each."""
         artist, work = rothko
         twin = service.add_artwork(title="Untitled (Purple, White, and Red), again", artist_id=artist.id)
         services.identity.set_work_identity(twin.id, "Q20270685")
         _page(ui, artist)
         _registry_answered(ui)
 
-        badge = ui.page.locator("section[aria-labelledby='their-work'] .badge-held")
-        expect(badge).to_have_text(re.compile(r"Held ×2\s*$"), use_inner_text=True)
-        badge.click()
-        # By address, not by heading: the twin's title contains the first's, so a
-        # heading match passes whichever of the two opened.
-        ui.page.wait_for_function("(id) => window.location.hash.startsWith(`#work/${id}`)", arg=work.id)
-        ui.page.wait_for_selector(f"#view h1:text-is('{work.title}')")
+        said = ui.page.locator(".held-twice p")
+        expect(said).to_contain_text("You have one work twice: ", use_inner_text=True)
+        # Two works and a way to each, in whichever order: a set has no retrying form.
+        expect(said.locator("a")).to_have_count(2)
+        ways = said.locator("a").evaluate_all(
+            "(links) => links.map((a) => a.hash.split('?')[0])"
+        )  # one-shot: once both links are drawn
+        assert set(ways) == {f"#work/{work.id}", f"#work/{twin.id}"}
 
-    def test_their_work_marks_a_wanted_one_wanted_and_draws_each_picture_in_its_style(
-        self, ui, rothko, want_item, pictures_load, give_a_master
+    def test_their_other_work_says_a_wanted_one_is_wanted_and_leaves_out_what_is_already_hung(
+        self, ui, rothko, want_item, pictures_load
     ):
+        """The held Rothko is on Wikidata's list too; it is hung above, and not twice."""
         artist, work = rothko
-        give_a_master(work)
         want_item("Q17038023", "No 1")
         _page(ui, artist)
         _registry_answered(ui)
 
-        # Whitespace-normalised, as the join over `split()` was.
-        expect(_their_row(ui, "No 1").locator("td").nth(3)).to_have_text("◑ Wanted", use_inner_text=True)
-        expect(
-            _their_row(ui, "Untitled (Purple, White, and Red)").locator("td").nth(3).locator(".work-pic-held img")
-        ).to_have_count(1)
-        expect(_their_row(ui, "Rothko Chapel").locator("td").nth(3).locator(".work-pic-not-held img")).to_have_count(1)
+        expect(_their_line(ui, "No 1")).to_have_text("No 1, 1954 · On your Wanted list", use_inner_text=True)
+        expect(_their_work(ui).locator(".hang-title")).to_have_text(["Rothko Chapel"])
+        expect(_their_work(ui)).not_to_contain_text(work.title, use_inner_text=True)
 
-    def test_a_held_row_whose_work_holds_no_master_asks_for_no_thumbnail(self, ui, rothko, give_a_master, pictures_load):
-        """The row's picture is the server's `pictured_artwork_id`: a work with no master is asked for none.
+    def test_a_held_work_with_no_master_asks_for_no_thumbnail(self, ui, rothko, give_a_picture, pictures_load):
+        """A work with no master is asked for no picture, here or at the head of the page.
 
-        The work the row opens is held either way; only the picture differs. Red
-        when the client asks for the first held work's thumbnail whatever the
+        Red when the client asks for the first held work's thumbnail whatever the
         server says: the first load requests one the server would refuse.
         """
         artist, work = rothko
         _page(ui, artist)
         _registry_answered(ui)
-        row = _their_row(ui, "Untitled (Purple, White, and Red)")
-        expect(row.locator("td").nth(3)).to_have_text(re.compile(r"Held\s*$"), use_inner_text=True)
-        expect(row.locator(".work-pic-held")).to_have_count(0)
-        assert not [url for url in ui.requests if url.endswith("/thumbnail")], "a work with no master was asked for a picture"
+        tile = ui.page.locator("section[aria-labelledby='in-your-collection'] .hang li")
+        expect(tile).to_have_count(1)
+        expect(tile.locator("img")).to_have_count(0)
+        assert not [url for url in ui.requests if "/thumbnail" in url], "a work with no master was asked for a picture"
 
-        give_a_master(work)
+        give_a_picture(work)
         _page(ui, artist)
         _registry_answered(ui)
-        expect(row.locator(".work-pic-held img")).to_have_attribute("src", f"/api/works/{work.id}/thumbnail")
+        expect(tile.locator("img")).to_have_attribute("src", re.compile("^" + re.escape(f"/api/works/{work.id}/thumbnail")))
 
-    def test_their_work_marks_the_held_one_held_and_the_others_not(self, ui, rothko):
-        artist, work = rothko
+    def test_their_other_work_hangs_what_can_be_seen_with_keep_and_names_the_rest(self, ui, rothko, pictures_load):
+        artist, _work = rothko
         _page(ui, artist)
         _registry_answered(ui)
 
-        # The Get column comes first; the work and its state are the second and fourth.
-        expect(_their_row(ui, "Untitled (Purple, White, and Red)").locator("td").nth(3)).to_have_text(
-            re.compile(r"Held\s*$"), use_inner_text=True
-        )
-        expect(_their_row(ui, "Rothko Chapel").locator("td").nth(3)).to_have_text(
-            re.compile(r"Not held · Image found\s*$"), use_inner_text=True
-        )
-        # A work with neither says so in glyph and word, as every state does,
-        # rather than a dash (the owner's ruling).
-        expect(_their_row(ui, "No 1").locator("td").nth(3)).to_have_text("○ Not held", use_inner_text=True)
-        expect(_their_row(ui, "No English title (Q16682090)")).to_have_count(1)
-        expect(ui.page.locator("section[aria-labelledby='their-work'] caption")).to_contain_text("1,276", use_inner_text=True)
+        chapel = _their_work(ui).locator(".hang li")
+        expect(chapel.locator(".hang-title")).to_have_text(["Rothko Chapel"])
+        expect(chapel.locator(".hang-byline")).to_have_text("1971")
+        expect(chapel.get_by_role("button", name="Keep Rothko Chapel")).to_be_visible()
+        # The rest by name, and one nobody has named says so.
+        expect(_their_work(ui).locator(".unseen li")).to_have_text(["No 1, 1954", "Untitled, 1964"], use_inner_text=True)
+        expect(_their_work(ui).locator(".unseen button")).to_have_count(0)
+        expect(_their_work(ui)).to_contain_text("The best known of the 1,276 works Wikidata lists.", use_inner_text=True)
 
-        ui.page.click("section[aria-labelledby='their-work'] .badge-held")
-        ui.page.wait_for_selector(f"#view h1:has-text('{work.title}')")
+    def test_a_long_list_of_works_nobody_has_a_picture_of_waits_behind_its_heading(self, ui, rothko, registry, pictures_load):
+        """Past a dozen they fold, with how many there are, so a page of pictures does not
+        end in a page of names; in *Select* mode each can still be ticked."""
+        listed = registry.artists[ROTHKO]
+        more = tuple(RegistryWorkEntry(qid=f"Q{n}", title=f"Drawing {n}", sitelinks=0) for n in range(1, 14))
+        registry.artists[ROTHKO] = replace(listed, works=(listed.works[0], *more))
+        artist, _work = rothko
+        _page(ui, artist)
+        _registry_answered(ui)
+
+        fold = _their_work(ui).locator("details.unseen")
+        expect(fold.locator("summary")).to_have_text("And 13 with no picture anyone may share", use_inner_text=True)
+        expect(fold.locator("li").first).to_be_hidden()
+        ui.page.click("#view button.select-toggle")
+        fold.locator("summary").click()
+        expect(fold.get_by_role("checkbox", name=re.compile("Drawing 13"))).to_be_visible()
 
     @pytest.mark.parametrize("width", [1280, 390], ids=["desktop", "phone"])
-    def test_their_work_shows_each_picture_large_enough_to_choose_by(
-        self, ui, rothko, registry, pictures_load, give_a_master, width
-    ):
-        """The picture is what a curator picks a work to Get by, so a phone shows it too
-        (`information-architecture.md` § A work's mark), and the table still fits the panel:
-        with a title longer than a phone is wide, as Dalí has, and a year before the common era."""
+    def test_their_work_shows_each_picture_large_enough_to_choose_by(self, ui, rothko, registry, pictures_load, width):
+        """The picture is what a curator picks a work by, on a phone too, and nothing runs
+        past the window: with a title longer than a phone is wide, as Dalí has, and a year
+        before the common era."""
         listed = registry.artists[ROTHKO]
         registry.artists[ROTHKO] = replace(
             listed,
@@ -275,35 +315,17 @@ class TestTheArtistPage:
             ),
         )
         ui.page.set_viewport_size({"width": width, "height": 900})
-        artist, work = rothko
-        give_a_master(work)
+        artist, _work = rothko
         _page(ui, artist)
         _registry_answered(ui)
-        section = "section[aria-labelledby='their-work']"
 
-        # The frame is sized by the style, whether or not the picture has arrived;
-        # one hidden by the style has no box at all.
-        for style in ("held", "not-held"):
-            expect(ui.page.locator(f"{section} .work-pic-{style}"), f"the {style} picture is not drawn").to_be_visible()
-            box = ui.page.locator(
-                f"{section} .work-pic-{style}"
-            ).bounding_box()  # one-shot: geometry, measured once it is visible
-            assert box is not None, f"the {style} picture is not drawn"
-            assert min(box["width"], box["height"]) >= 48, f"the {style} picture is too small to tell works apart"
-        fits = ui.page.evaluate(
-            "(s) => { const c = document.querySelector(`${s} .artist-works`); return c.scrollWidth <= c.clientWidth; }",
-            section,
-        )
-        assert fits, "the table scrolls sideways"
-        # The phone folds the Year column under the title rather than losing it.
-        chapel = ui.page.locator(f"{section} tbody tr", has_text="Rothko Chapel")
-        column, under = chapel.locator("td.year-col"), chapel.locator(".year-under")
-        shown, folded = (under, column) if width < 640 else (column, under)
-        expect(shown).to_be_visible()
-        expect(shown).to_have_text("1971", use_inner_text=True)
-        expect(folded).to_be_hidden()
-        fresco = ui.page.locator(f"{section} tbody tr", has_text="A fresco")
-        expect(fresco.locator(".year-under" if width < 640 else "td.year-col")).to_have_text("50 BCE", use_inner_text=True)
+        image = _their_work(ui).locator(".hang img")
+        image.scroll_into_view_if_needed()
+        expect(image).to_be_visible()
+        box = image.bounding_box()  # one-shot: geometry, measured once it is visible
+        assert min(box["width"], box["height"]) >= 100, "the picture is too small to tell works apart"
+        assert ui.page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth"), "the page scrolls sideways"
+        expect(_their_line(ui, "A fresco")).to_have_text("A fresco, 50 BCE", use_inner_text=True)
 
     def test_an_image_found_is_a_commons_thumbnail_that_sends_no_referrer(self, pictures_load, rothko):
         # The picture has to load to stay on the page, and Commons is not asked.
@@ -312,10 +334,9 @@ class TestTheArtistPage:
         _page(ui, artist)
         _registry_answered(ui)
 
-        thumb = ui.page.locator(".badge-image-found img")
-        # Why 250: `FOUND_WIDTH` in `core/registry.js`.
-        expect(thumb).to_have_attribute("src", f"{COMMONS}?width=250")
-        expect(thumb).to_have_attribute("referrerpolicy", "no-referrer")
+        found = _their_work(ui).locator(".hang img")
+        expect(found).to_have_attribute("src", re.compile("^" + re.escape(f"{COMMONS}?width=") + r"\d+$"))
+        expect(found).to_have_attribute("referrerpolicy", "no-referrer")
 
     def test_registry_text_arrives_as_words_not_markup(self, ui, rothko):
         artist, _work = rothko
@@ -339,10 +360,10 @@ class TestTheArtistPage:
         _page(ui, artist)
         _registry_answered(ui)
 
-        expect(ui.page.locator("section[aria-labelledby='their-work'] p.note")).to_contain_text(
+        expect(ui.page.locator("section[aria-labelledby='their-work'] .passage-said")).to_contain_text(
             "could not be asked", use_inner_text=True
         )
-        expect(ui.page.locator("section[aria-labelledby='in-your-library'] .card-title")).to_have_text(
+        expect(ui.page.locator("section[aria-labelledby='in-your-collection'] .hang-title")).to_have_text(
             [work.title], use_inner_text=True
         )
 
@@ -352,7 +373,7 @@ class TestTheArtistPage:
         _page(ui, painter)
         _registry_answered(ui)
 
-        expect(ui.page.locator("section[aria-labelledby='their-work'] p.note")).to_contain_text(
+        expect(ui.page.locator("section[aria-labelledby='their-work'] .passage-said")).to_contain_text(
             "not matched to Wikidata", use_inner_text=True
         )
 
@@ -367,22 +388,24 @@ class TestTheArtistPage:
         recorded = affinities[("artist", "Mark Rothko")]
         assert (str(recorded.sentiment), recorded.open_to_more) == ("loves", True)
 
-    def test_the_reactions_are_acts_on_the_toolbars_left_and_select_is_on_its_right(self, ui, rothko):
-        """The three reactions must not sit stacked in the head above
-        *Select*. They are acts on the artist, so they take the toolbar's left
-        side, and *Select* stands on the right with the other controls; their
-        answer is still said, under the toolbar."""
-        artist, _work = rothko
+    def test_the_reactions_stand_quietly_by_the_name_and_select_with_the_works(self, ui, rothko, give_a_picture):
+        """The three reactions are about the artist, so they are under the name, as words
+        and not as drawn buttons beside the page's one act; *Select* is about the works,
+        so its toolbar is with them. What was recorded is said beside the reactions."""
+        artist, work = rothko
+        give_a_picture(work)
         _page(ui, artist)
 
-        toolbar = ui.page.locator("#view .page-toolbar")
-        expect(toolbar).to_have_count(1)
-        expect(toolbar.locator(".page-toolbar-actions > button")).to_have_text(["More like this", "Not this", "Tell me more"])
-        expect(toolbar.locator(".page-toolbar-controls > button")).to_have_text(["Select"])
-        expect(ui.page.locator("#view .panel button:has-text('More like this')")).to_have_count(0)
+        taste = ui.page.get_by_role("group", name="What you think of Mark Rothko")
+        expect(taste.locator("button")).to_have_text(["More like this", "Not this", "Tell me more"])
+        expect(taste.locator("button.action")).to_have_count(0)
+        expect(ui.page.locator("#view .action:not(.quiet):visible")).to_have_count(1)
+        toolbar = ui.page.locator("section[aria-labelledby='in-your-collection'] .page-toolbar")
+        expect(ui.page.locator("#view .page-toolbar")).to_have_count(1)
+        expect(toolbar.locator("button:visible")).to_have_text(["Select"])
 
-        ui.page.click("#view .page-toolbar button:has-text('Not this')")
-        expect(ui.page.locator("#view .page-toolbar + p[aria-live]")).to_have_text("Recorded: not this for Mark Rothko.")
+        taste.get_by_role("button", name="Not this").click()
+        expect(taste.locator("p[aria-live]")).to_have_text("Recorded: not this for Mark Rothko.")
 
     def test_tell_me_more_writes_cool_and_still_open(self, ui, services, rothko):
         """The one place an artist with no judgment yet can be given it, since Ask's cards carry two."""
@@ -430,12 +453,13 @@ class TestTheArtistPage:
 
 
 class TestTheWaysIn:
-    def test_an_artist_name_on_a_works_card_opens_their_page(self, ui, rothko):
+    def test_an_artist_name_in_the_list_of_works_opens_their_page(self, ui, rothko):
+        """In the list, where a work's facts are columns. Hung, a work is one link, to itself."""
         _artist, _work = rothko
-        ui.open("#collection")
-        ui.page.wait_for_selector("ul.grid li.card")
+        ui.open("#collection?view=list")
+        ui.page.wait_for_selector("table.work-table")
 
-        ui.page.locator(".card-artist a", has_text="Mark Rothko").first.click()
+        ui.page.locator("table.work-table a", has_text="Mark Rothko").first.click()
         ui.page.wait_for_selector("#view h1:has-text('Mark Rothko')")
 
     def test_the_artist_on_a_work_page_opens_their_page(self, ui, rothko):
@@ -443,8 +467,7 @@ class TestTheWaysIn:
         ui.open(f"#work/{work.id}")
         ui.page.wait_for_selector(f"#view h1:has-text('{work.title}')")
 
-        # In the line of facts under the title (ruling 8 of 2026-10-27).
-        ui.page.click(".work-facts a:has-text('Mark Rothko')")
+        ui.page.click(".work-room .label-artist a:has-text('Mark Rothko')")
         ui.page.wait_for_selector("#view h1:has-text('Mark Rothko')")
 
 
@@ -455,16 +478,14 @@ def _their_work(ui):
     return ui.page.locator("section[aria-labelledby='their-work']")
 
 
-def _their_row(ui, title):
-    """The row of *Their work* whose title cell is `title` and nothing else.
+def _their_line(ui, title):
+    """The line naming `title`, among those of their works nobody has a picture of.
 
-    Chosen by the words in full, since a substring would take "No 1" for any
-    title that holds it; the cell's raw text also holds the year folded under
-    the title on a phone, so it is the words the cell shows that are matched. A
-    title that is not there matches no row, and the assertion on it fails.
+    Chosen by its link's words in full, since a substring would take "No 1" for any
+    title that holds it. A title that is not there matches no line, and the
+    assertion on it fails.
     """
-    cell = ui.page.locator("td:nth-of-type(2)").get_by_text(title, exact=True)
-    return _their_work(ui).locator("tbody tr").filter(has=cell)
+    return _their_work(ui).locator(".unseen li").filter(has=ui.page.get_by_role("link", name=title, exact=True))
 
 
 class TestAnUnlinkedArtist:
@@ -501,10 +522,10 @@ class TestAnUnlinkedArtist:
         # Said once: where people are offered, their list asks the question and
         # the server's "not matched" note is not said beside it.
         expect(_their_work(ui)).to_contain_text("Is it one of these?", use_inner_text=True)
-        expect(_their_work(ui).locator("p.note")).to_have_count(0)
+        expect(_their_work(ui).locator(".passage-said")).to_have_text("")
         expect(ui.view).not_to_contain_text("not matched", use_inner_text=True)
         _their_work(ui).locator("li").first.locator("button").click()
-        ui.page.wait_for_selector("section[aria-labelledby='their-work'] table")
+        ui.page.wait_for_selector("section[aria-labelledby='their-work'] .hang")
 
         expect(_their_work(ui)).to_contain_text("Rothko Chapel", use_inner_text=True)
         expect(_their_work(ui).locator("button:text-is('This is them')")).to_have_count(0)
@@ -542,7 +563,7 @@ class TestAnUnlinkedArtist:
         _page(ui, unlinked)
         _registry_answered(ui)
 
-        expect(_their_work(ui).locator("p.note")).to_contain_text("You said Wikidata has no item", use_inner_text=True)
+        expect(_their_work(ui).locator(".passage-said")).to_contain_text("You said Wikidata has no item", use_inner_text=True)
         expect(_their_work(ui).locator("button:text-is('This is them')")).to_have_count(0)
 
     def test_their_page_by_qid_offers_to_link_them_and_then_is_theirs(self, ui, registry, unlinked):
@@ -551,16 +572,16 @@ class TestAnUnlinkedArtist:
         ui.page.wait_for_selector("#view .namesake")
 
         expect(ui.page.locator(".namesake")).to_contain_text(
-            "Your library has Mark Rothko (1903–1970), not linked to Wikidata.", use_inner_text=True
+            "Your collection has Mark Rothko (1903–1970), not linked to Wikidata.", use_inner_text=True
         )
         ui.page.click("#view button:text-is('Link them to this item')")
         ui.page.wait_for_function("(id) => window.location.hash === `#artist/${id}`", arg=unlinked.id)
         # The hash changes before the artist's own page replaces the registry
-        # page, which also has a table under Their work; wait for the new page
-        # (no namesake offer) and for its Wikidata answer, not for any table.
+        # page, which also hangs their work; wait for the new page (no namesake
+        # offer) and for its Wikidata answer, not for any hang.
         ui.page.wait_for_function("""() => {
               const section = document.querySelector("section[aria-labelledby='their-work']");
-              return !document.querySelector("#view .namesake") && section && section.querySelector("table")
+              return !document.querySelector("#view .namesake") && section && section.querySelector(".hang")
                 && !section.innerText.includes("Asking Wikidata");
             }""")
 
@@ -592,7 +613,7 @@ class TestWhenWikidataListsNoWorks:
         ui.page.click("#view a:text-is('Ask for their work')")
         ui.page.wait_for_selector("#view textarea#ask-words")
 
-        assert ui.page.evaluate("() => window.location.hash") == "#discover?term=Paintings%20by%20Lucy%20Bull"
+        assert ui.page.evaluate("() => window.location.hash") == "#ask?term=Paintings%20by%20Lucy%20Bull"
         expect(ui.page.locator("#ask-words")).to_have_value("Paintings by Lucy Bull")
 
     def test_a_held_artist_wikidata_lists_nothing_for_offers_it_too(self, ui, services, service, lucy_bull):

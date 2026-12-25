@@ -140,13 +140,21 @@ class IdentityService:
     """Match the catalogue to a registry, and let the curator say otherwise."""
 
     def __init__(
-        self, store: CatalogueStore, registry: Registry | None, *, on_changed: Callable[[], None] = lambda: None
+        self,
+        store: CatalogueStore,
+        registry: Registry | None,
+        *,
+        on_changed: Callable[[], None] = lambda: None,
+        on_corrected: Callable[[str], None] = lambda _subject_id: None,
     ) -> None:
         self._store = store
         self._registry = registry
         #: Called after any QID is set, cleared or matched: what a work's topics
         #: come from has changed, and the topic sweep asks again.
         self._on_changed = on_changed
+        #: Called with the work's or artist's id when a person gives it another item,
+        #: inside the transaction that writes it: what the last one said goes with it.
+        self._on_corrected = on_corrected
 
     # -- by hand --------------------------------------------------------------
 
@@ -159,16 +167,30 @@ class IdentityService:
         """Set or clear a work's QID as the curator. Clearing records "there is none", which the matcher respects.
 
         A QID must name an item the registry has, when one is configured. Two
-        works may share one: a duplicate the Artist page shows as *Held ×2*.
+        works may share one: a duplicate the Artist page shows as *Held ×2*. What the
+        label was told by another item goes with that item (`on_corrected`).
         """
+        self._require_work(artwork_id)
+        checked = self._existing(_require_qid(qid))
+        # Read again under the store's lock: a label filled while the registry was
+        # being asked above is not written over with what it read before.
+        with self._store.transaction():
+            current = self._require_work(artwork_id)
+            store_write(
+                self._store.update_artwork,
+                replace(current, wikidata_qid=checked, wikidata_qid_set_by=IdentitySetBy.CURATOR),
+            )
+            if checked != current.wikidata_qid:
+                self._on_corrected(artwork_id)
+            updated = self._require_work(artwork_id)
+        self._on_changed()
+        return updated
+
+    def _require_work(self, artwork_id: str) -> Artwork:
         artwork = self._store.get_artwork(artwork_id)
         if artwork is None:
             raise NotFound(f"No artwork with id {artwork_id!r} is in the Library.")
-        checked = self._existing(_require_qid(qid))
-        updated = replace(artwork, wikidata_qid=checked, wikidata_qid_set_by=IdentitySetBy.CURATOR)
-        store_write(self._store.update_artwork, updated)
-        self._on_changed()
-        return updated
+        return artwork
 
     def set_artist_identity(self, artist_id: str, qid: str | None) -> Artist:
         """Set or clear an artist's QID as the curator. Clearing records "there is none", which the matcher respects.
@@ -194,6 +216,9 @@ class IdentityService:
                 raise NotFound(f"No artist with id {artist_id!r} is in the Library.")
             updated = replace(current, wikidata_qid=checked, wikidata_qid_set_by=IdentitySetBy.CURATOR)
             store_write(self._store.update_artist, updated)
+            if checked != current.wikidata_qid:
+                self._on_corrected(artist_id)
+                updated = self._store.get_artist(artist_id) or updated
         self._on_changed()
         return updated
 

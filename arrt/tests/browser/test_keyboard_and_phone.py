@@ -2,7 +2,7 @@
 
 The accessibility faults pinned here: a focus ring clipped on card pictures, a facet
 click that threw the keyboard to the top, same-titled works with the same name,
-a live region that re-announced itself on every page, and at 390 px a To review
+a live region that re-announced itself on every page, and at 390 px a table of Gets
 whose only action sat past the screen's edge. Each is pinned here where it was
 found. The phone checks run at 390 × 844, an iPhone 14's CSS viewport, which is
 the width the screens are checked at.
@@ -18,7 +18,8 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
-from payloads import a_facet_group, a_facet_option, a_listing, a_run
+from payloads import a_facet_group, a_facet_option, a_listing, a_run, an_artist
+from pictures import a_pictured_work, serve_pictures
 from playwright.sync_api import expect
 
 from arrt.http.models import RunListOut
@@ -38,14 +39,10 @@ def address(route):
     return f"#{route.key}/not-a-real-id" if route.detail == "required" else f"#{route.key}"
 
 
-def awaiting(runs, counts) -> dict:
+def in_flight(*runs) -> dict:
+    """These Gets, none of them ended, as Queue lists them (`payloads.a_run`'s default is one)."""
     return RunListOut(
-        runs=runs,
-        count=len(runs),
-        total=len(runs),
-        truncated=False,
-        awaiting_works=sum(counts.values()),
-        awaiting=counts,
+        runs=list(runs), count=len(runs), total=len(runs), truncated=False, awaiting_works=0, awaiting={}
     ).model_dump(mode="json")
 
 
@@ -102,34 +99,31 @@ def test_a_page_about_one_thing_does_not_scroll_sideways_on_a_phone(ui, screen, 
     assert sideways(ui) <= 0, f"{target} scrolls {sideways(ui)}px sideways at 390 px, past the edge: {past_the_edge(ui)}"
 
 
-def test_to_review_s_action_is_on_screen_on_a_phone(ui):
-    """The page's only action, Review, sat at x=512 in a 390 px screen."""
+def test_a_row_s_action_is_on_screen_on_a_phone(ui):
+    """A row's only action sat at x=512 in a 390 px screen, when it was still a table's."""
     ui.serve(
-        "**/api/runs?awaiting=true",
-        awaiting(
-            [
-                a_run(run_id="get-1", kind="get", intent=None),
-                a_run(run_id="search-1", intent="Quiet interiors by lamplight in the evening"),
-            ],
-            {"get-1": 2, "search-1": 1},
+        "**/api/runs",
+        in_flight(
+            a_run(run_id="get-1", kind="get", intent=None),
+            a_run(run_id="search-1", intent="Quiet interiors by lamplight in the evening"),
         ),
     )
     ui.page.set_viewport_size(PHONE)
-    ui.open("#to_review")
+    ui.open("#queue")
     ui.page.wait_for_selector("#view a.row-link")
 
-    for review in ui.page.locator("#view a.row-link").all():
-        box = review.bounding_box()  # one-shot: geometry, once the rows are drawn
+    for opening in ui.page.locator("#view a.row-link").all():
+        box = opening.bounding_box()  # one-shot: geometry, once the rows are drawn
         assert box["x"] >= 0
-        assert box["x"] + box["width"] <= PHONE["width"], "Review is past the screen's edge"
+        assert box["x"] + box["width"] <= PHONE["width"], "Open is past the screen's edge"
     assert sideways(ui) <= 0
 
 
 def test_on_a_phone_an_activity_row_is_a_card_and_the_whole_card_opens_it(ui):
     """Stacked cards, each cell under its heading, the row itself the link."""
-    ui.serve("**/api/runs?awaiting=true", awaiting([a_run(run_id="search-1", intent="Quiet interiors")], {"search-1": 1}))
+    ui.serve("**/api/runs", in_flight(a_run(run_id="search-1", intent="Quiet interiors")))
     ui.page.set_viewport_size(PHONE)
-    ui.open("#to_review")
+    ui.open("#queue")
     ui.page.wait_for_selector("#view a.row-link")
 
     row = ui.page.locator("#view tbody tr").first
@@ -146,28 +140,28 @@ def test_on_a_phone_an_activity_row_is_a_card_and_the_whole_card_opens_it(ui):
     assert hit, "the card is not the link"
     assert "row-link" in hit, "the card is not the link"
     ui.page.mouse.click(box["x"] + 12, box["y"] + 12)
-    ui.page.wait_for_function("() => location.hash.startsWith('#review/search-1')")
+    ui.page.wait_for_function("() => location.hash.startsWith('#get/search-1')")
 
 
 def test_at_desktop_width_an_activity_table_is_still_a_table(ui):
     """The cards are a phone's; a wide screen scans across the row."""
-    ui.serve("**/api/runs?awaiting=true", awaiting([a_run(run_id="search-1", intent="Quiet interiors")], {"search-1": 1}))
+    ui.serve("**/api/runs", in_flight(a_run(run_id="search-1", intent="Quiet interiors")))
     ui.page.set_viewport_size({"width": 1280, "height": 800})
-    ui.open("#to_review")
+    ui.open("#queue")
     ui.page.wait_for_selector("#view a.row-link")
     assert ui.page.locator("#view tbody tr").first.evaluate("(tr) => getComputedStyle(tr).display") == "table-row"
 
 
-def test_the_top_bar_is_one_row_on_a_phone(ui):
+def test_the_masthead_is_one_row_on_a_phone(ui):
     ui.page.set_viewport_size(PHONE)
     ui.open("#collection")
     ui.page.wait_for_selector("#status[data-state]")
     tops = ui.page.evaluate(
-        "() => [...document.querySelector('header.topbar').children]"
+        "() => [...document.querySelector('header.masthead .masthead-line').children]"
         ".filter((n) => n.offsetParent !== null).map((n) => Math.round(n.getBoundingClientRect().top))"
     )
     assert len(tops) >= 3, "the bar lost one of its parts rather than fitting them"
-    assert max(tops) - min(tops) <= 8, f"the top bar wraps onto more than one row: {tops}"
+    assert max(tops) - min(tops) <= 8, f"the masthead wraps onto more than one row: {tops}"
     expect(ui.page.locator("#status"), "the indicator was pushed off rather than fitted").to_be_visible()
 
 
@@ -198,16 +192,17 @@ def ring_is_whole(ui, locator) -> bool:
         }""")
 
 
-def test_a_posters_tile_s_picture_shows_its_whole_focus_ring(ui, work_with_an_image):
-    """On Posters the picture is the tile's only way in, and its ring was clipped on three sides."""
+def test_a_hung_work_shows_its_whole_focus_ring(ui, work_with_an_image):
+    """The picture is a work's way in, and on the old tiles its ring was clipped on three sides."""
     work = work_with_an_image("Nighthawks")
-    ui.open("#collection?density=contact")
-    picture = ui.page.locator(f"li.tile[data-artwork='{work.id}'] a.card-image")
-    picture.focus()
+    ui.open("#collection")
+    opener = ui.page.locator(f".hang li[data-artwork='{work.id}'] a.hang-link")
+    opener.focus()
     ui.page.keyboard.press("Shift+Tab")
     ui.page.keyboard.press("Tab")
-    assert picture.evaluate("(a) => a === document.activeElement && a.matches(':focus-visible')")
-    assert ring_is_whole(ui, picture)
+    assert opener.evaluate("(a) => a === document.activeElement && a.matches(':focus-visible')")
+    # The ring is round the picture, which is what is being chosen.
+    assert ring_is_whole(ui, opener.locator(".picture"))
 
 
 def test_a_review_card_s_picture_shows_its_whole_focus_ring(ui):
@@ -225,40 +220,40 @@ def test_a_review_card_s_picture_shows_its_whole_focus_ring(ui):
     assert ring_is_whole(ui, picture)
 
 
-def test_an_overview_card_is_one_tab_stop_to_its_work(ui, work_with_an_image):
-    """Picture and title both opened the work: two stops to one place, a third of every card's."""
+def test_a_hung_work_is_one_tab_stop(ui, work_with_an_image):
+    """Picture and title both opened the work once: two stops to one place, a third of every work's."""
     work = work_with_an_image("Nighthawks")
-    ui.open("#collection?density=catalogue")
-    card = ui.page.locator(f"li.card[data-artwork='{work.id}']")
-    card.wait_for()
-    stops = card.evaluate(
+    ui.open("#collection")
+    hung = ui.page.locator(f".hang li[data-artwork='{work.id}']")
+    hung.wait_for()
+    stops = hung.evaluate(
         "(li) => [...li.querySelectorAll('a[href], button, input, [tabindex]')]"
         ".filter((n) => n.tabIndex >= 0 && !n.disabled && n.offsetParent !== null)"
         ".map((n) => n.getAttribute('href'))"
     )
-    to_the_work = [href for href in stops if href and work.id in href]
-    assert len(to_the_work) == 1, f"the card reaches its work by {len(to_the_work)} Tab stops"
-    # Still a way in for a pointer: the picture opens the work.
-    title_link = card.locator(".card-title a").get_attribute("href")  # one-shot: the address the picture must share
-    expect(card.locator("a.card-image")).to_have_attribute("href", title_link)
+    assert stops == [f"#work/{work.id}"], f"a work is {len(stops)} Tab stops"
+    # A way in for a pointer from either: the picture and the title are in that one link.
+    expect(hung.locator("a.hang-link .picture img")).to_have_count(1)
+    expect(hung.locator("a.hang-link .hang-title")).to_have_count(1)
 
 
-def test_two_works_sharing_a_title_have_different_names(ui, service, seeded_service):
+@pytest.mark.parametrize("view", ["hung", "list"])
+def test_two_works_sharing_a_title_have_different_names(ui, view):
     """'Untitled' by two artists: a reader moving link by link heard the same word twice."""
-    rothko = service.add_artist(name="Mark Rothko")
-    martin = service.add_artist(name="Agnes Martin")
-    service.add_artwork(title="Untitled", artist_id=rothko.id, date_created="1969")
-    service.add_artwork(title="Untitled", artist_id=martin.id, date_created="1977")
-    ui.open("#collection?density=catalogue")
-    ui.page.wait_for_selector("li.card .card-title a:text-is('Untitled')")
-
-    names = [
-        link.evaluate("(a) => a.getAttribute('aria-label') || a.textContent")
-        for link in ui.page.locator("li.card .card-title a:text-is('Untitled')").all()
+    works = [
+        a_pictured_work("rothko", title="Untitled", artist=an_artist(name="Mark Rothko"), date_created="1969"),
+        a_pictured_work("martin", title="Untitled", artist=an_artist(name="Agnes Martin"), date_created="1977"),
     ]
+    serve_pictures(ui, works)
+    ui.serve("**/api/works?*", a_listing(works))
+    ui.open(f"#collection?view={view}")
+    links = ui.page.locator("#view [data-artwork] a[href^='#work/']", has_text="Untitled")
+    expect(links).to_have_count(2)
+
+    names = [link.evaluate("(a) => a.getAttribute('aria-label') || a.textContent") for link in links.all()]
     assert len(names) == 2
     assert len(set(names)) == 2, f"two works answer to one name: {names}"
-    assert all(name.startswith("Untitled") for name in names), "the name no longer starts with what is seen"
+    assert all(name.startswith("Untitled") for name in names), f"the name no longer starts with what is seen: {names}"
 
 
 def test_a_facet_click_keeps_the_keyboard_on_the_facet(ui):
@@ -271,7 +266,9 @@ def test_a_facet_click_keeps_the_keyboard_on_the_facet(ui):
             facets=[a_facet_group("movement", [a_facet_option("Baroque", 51), a_facet_option("Rococo", 3)])],
         ),
     )
-    ui.open("#collection")
+    # Narrowed, so that choices are offered of a set with nothing in it.
+    ui.open("#collection?q=quiet")
+    ui.open_narrow()
     baroque = ui.page.locator("button.facet-option", has_text="Baroque")
     baroque.focus()
     ui.page.evaluate("() => { window.__before = document.activeElement; }")
@@ -283,16 +280,25 @@ def test_a_facet_click_keeps_the_keyboard_on_the_facet(ui):
     )
 
 
-def test_the_status_indicator_is_written_only_when_it_changes(ui, seeded_service):
-    """A live region rewritten with its own words re-announces them on every page."""
-    ui.open("#collection")
+@pytest.mark.parametrize(
+    "views",
+    [("collection", "walls", "discover", "collection"), ("history", "queue", "wanted", "history")],
+    ids=["front", "manage"],
+)
+def test_the_status_indicator_is_written_only_when_it_changes(ui, seeded_service, views):
+    """A live region rewritten with its own words re-announces them on every page.
+
+    Within the front and within Manage: the two say different things of one reading
+    (`core/status.js`, `AT_THE_FRONT`), so going between them may change the words.
+    """
+    ui.open(f"#{views[0]}")
     ui.page.wait_for_selector("#status[data-state]")
     ui.page.evaluate(
         "() => { window.__writes = 0;"
         " new MutationObserver((m) => { window.__writes += m.length; })"
         ".observe(document.getElementById('status'), { childList: true, subtree: true, characterData: true }); }"
     )
-    for view in ("walls", "history", "collection"):
+    for view in views[1:]:
         # Through the router, as a click on the sidebar is, so the page is not reloaded.
         ui.page.evaluate("(view) => { location.hash = '#' + view; }", view)
         ui.page.wait_for_function("(view) => document.title !== '' && location.hash === '#' + view", arg=view)
@@ -303,9 +309,9 @@ def test_the_status_indicator_is_written_only_when_it_changes(ui, seeded_service
 def test_the_status_indicator_still_says_a_change(ui, seeded_service, a_health_reading):
     """The other half: a reading that moves is written, so the region still speaks."""
     ui.serve("**/api/health", [a_health_reading(), a_health_reading(walls=[])])
-    ui.open("#collection")
+    ui.open("#queue")
     ui.page.wait_for_selector("#status[data-state='well']")
-    ui.page.evaluate("() => { location.hash = '#walls'; }")
+    ui.page.evaluate("() => { location.hash = '#history'; }")
     # No wall recorded is a setup step, neither
     # well nor a problem: the reading still moved, and is written.
     ui.page.wait_for_selector("#status[data-state='setup']")
@@ -331,9 +337,9 @@ def test_a_review_note_field_is_named_for_its_work(ui):
 
 def test_a_table_wider_than_its_box_takes_the_keyboard(ui, a_health_reading):
     """A box that scrolls is a Tab stop, named by its caption; one that fits is not."""
-    ui.serve("**/api/runs?awaiting=true", awaiting([a_run(run_id="search-1", intent="Quiet interiors")], {"search-1": 1}))
+    ui.serve("**/api/runs", in_flight(a_run(run_id="search-1", intent="Quiet interiors")))
     ui.page.set_viewport_size({"width": 1280, "height": 800})
-    ui.open("#to_review")
+    ui.open("#queue")
     box = ui.page.locator("#view .table-scroll").first
     box.wait_for()
     # Asserted once the client's observer has had its say. An absence passes at
@@ -354,13 +360,13 @@ def test_a_table_wider_than_its_box_takes_the_keyboard(ui, a_health_reading):
     ui.page.evaluate("() => { document.querySelector('#view .table-scroll table').style.minWidth = '3000px'; }")
     ui.page.wait_for_function("() => document.querySelector('#view .table-scroll').getAttribute('tabindex') === '0'")
     expect(box).to_have_attribute("role", "region")
-    expect(box).to_have_attribute("aria-label", "Every Get with works waiting for your verdict, newest first.")
+    expect(box).to_have_attribute("aria-label", "Every Get not yet ended, newest first.")
 
 
 def chrome_above(ui) -> str:
-    """Where each part of Artworks above its first title sits, to name in a failure."""
-    return ui.page.evaluate("""() => ['header.topbar', '#view h1', '#view .page-facts', '#view aside.rails',
-          '#view .page-toolbar', 'ul.grid']
+    """Where each part of Works above its first title sits, to name in a failure."""
+    return ui.page.evaluate("""() => ['header.masthead', '#view h1', '#view .page-facts', '#view aside.rails',
+          '#view .page-toolbar', '.hang']
           .map((s) => { const n = document.querySelector(s); if (!n) return `${s} absent`;
             const r = n.getBoundingClientRect(); return `${s} at ${Math.round(r.top)}, ${Math.round(r.height)} tall`; })
           .join('; ')""")
@@ -369,18 +375,17 @@ def chrome_above(ui) -> str:
 FACETS = [("movement", "Precisionism"), ("era", "Modern"), ("subject", "City"), ("medium", "Oil"), ("palette", "Warm")]
 
 
-@pytest.mark.parametrize("view", ["catalogue", "contact"], ids=["overview", "posters"])
-def test_artworks_first_title_is_on_the_first_screen_of_a_phone(ui, services, seeded_service, view):
+@pytest.mark.parametrize("view", ["hung", "years", "colours"])
+def test_works_first_title_is_on_the_first_screen_of_a_phone(ui, services, seeded_service, view):
     """At 390 × 844 the first work's title is whole on the screen on load, with no scrolling.
 
     About 450 px of chrome stood above the first tile on a phone,
-    so a curator opening Artworks met controls and no art. The title is what is
-    asked for rather than the picture's top, because a tile is read as a work
-    by its label. Both picture views are measured: Overview is what a household
-    of a few hundred works opens on, Posters what a larger one does.
+    so a curator opening Works met controls and no art. The title is what is
+    asked for rather than the picture's top, because a picture is read as a work
+    by its caption. Every view that hangs pictures is measured.
 
-    The rails hold what a household's do, a theme and a value of every facet
-    kind, because a rail of chips stands taller than the note an empty one shows.
+    There is plenty to narrow by, a theme and a value of every facet kind, because
+    that is what stood above the works.
     """
     works = [entry.artwork for entry in seeded_service.list_artworks().entries]
     theme = services.display.add_theme(name="Late night")
@@ -389,11 +394,12 @@ def test_artworks_first_title_is_on_the_first_screen_of_a_phone(ui, services, se
         for kind, value in FACETS:
             seeded_service.record_facet(artwork_id=work.id, kind=kind, value=value, derivation="sourced")
     ui.page.set_viewport_size(PHONE)
-    ui.open(f"#collection?density={view}")
-    title = ui.page.locator("ul.grid > li :is(.card-title, .tile-title)").first
+    ui.open(f"#collection?view={view}")
+    title = ui.page.locator(".hang li .hang-title").first
     title.wait_for()
-    chips = ui.page.locator("aside.rails button.facet-option")
-    expect(chips.first, "the rails drew no chips, so this measured a short rail").to_be_visible()
+    choices = ui.page.locator("aside.rails button.facet-option")
+    expect(choices.first, "there is nothing to narrow by, so nothing could have stood in the way").to_be_attached()
+    expect(choices.first).to_be_hidden()
     assert ui.page.evaluate("() => window.scrollY") == 0, "the page arrived scrolled, so this measured nothing"
     bottom = title.evaluate("(n) => n.getBoundingClientRect().bottom")
     assert bottom <= PHONE["height"], f"the first title ends at {round(bottom)} px, below the screen: {chrome_above(ui)}"

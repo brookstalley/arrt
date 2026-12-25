@@ -25,6 +25,7 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from hang_sheet import wall_to_press
 from playwright.sync_api import expect
 
 from arrt import clock as ambient
@@ -249,7 +250,7 @@ def test_a_browser_that_will_not_copy_says_so_and_leaves_the_token_selected(ui, 
 
 # -- the words ------------------------------------------------------------------
 
-#: The words a person never reads on Walls, Players, Status or the top bar
+#: The words a person never reads on Walls, Players, Status or the masthead
 #: (`information-architecture.md` § Vocabulary): the retired architecture, the wire's word for a report, and a
 #: Player called a display. Bare "display" is not refused, since a work is
 #: displayable; "a display", "its display" and the like are what called the
@@ -358,7 +359,7 @@ PAGES = {
 def test_no_retired_word_is_read_on_these_screens(
     ui, services, service, settings, the_wall, a_health_reading, a_wall_reading, state, screen
 ):
-    """Every string the page and the top bar render, in each seeded state, scanned for the retired words."""
+    """Every string the page and the masthead render, in each seeded state, scanned for the retired words."""
     seed = SimpleNamespace(
         ui=ui,
         services=services,
@@ -437,12 +438,11 @@ def test_status_says_the_picture_counts_age_once(ui, a_health_reading):
 def test_hanging_a_work_promises_the_house_sees_it_only_where_a_player_shows_the_wall(
     ui, services, a_player_shows, work_with_an_image, the_wall, shown
 ):
-    """The client half of what the Hang question promises, through the Work page's *Hang…* (`core/selection.js`).
+    """What a wall says of itself before a work is hung on it, through the Work page's *Hang…* (`core/wallsheet.js`).
 
-    "Everyone in the house sees {wall} change" is true of a wall a Player shows,
-    and of nothing else: with no Player, the question says nothing shows it yet;
-    with a Player that has no token yet, it says the wall waits for it, in the
-    server's words. The Player that shows it has its token and has reported.
+    A wall a Player shows is offered with nothing said against it. With no Player, it
+    says nothing shows it yet; with a Player that has no token yet, that the wall waits
+    for it, in the server's words. The Player that shows it has its token and has reported.
     """
     work = work_with_an_image("Automat")
     if shown is True:
@@ -451,11 +451,12 @@ def test_hanging_a_work_promises_the_house_sees_it_only_where_a_player_shows_the
         hall = services.clients.add_client(name="Hall Pi")
         services.clients.assign_wall(the_wall.id, client_id=hall.id, output="hdmi-a-1")
     ui.open(f"#work/{work.id}")
-    ui.page.locator(".page-toolbar button:text-is('Hang…')").click()
+    ui.page.locator(".work-room button:text-is('Hang…')").click()
 
-    consequence = ui.page.locator("dialog.confirm[open] .confirm-consequence")
+    consequence = wall_to_press(ui, the_wall.name)
     if shown is True:
-        expect(consequence).to_contain_text(f"Everyone in the house sees {the_wall.name} change.")
+        expect(consequence).to_contain_text("Nothing hangs there now.")
+        expect(consequence).not_to_contain_text("waits for")
         expect(consequence).not_to_contain_text("No Player shows")
     elif shown == "waiting":
         words = services.health.observe_walls().waiting[the_wall.id].words

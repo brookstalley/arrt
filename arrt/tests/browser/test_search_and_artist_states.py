@@ -226,17 +226,19 @@ def test_the_artist_page_shows_a_work_in_review_without_a_get(ui, harvesters_wai
     ui.open(f"#artist/{BRUEGEL}")
     # Ticks show in *Select* mode (`core/selecting.js`).
     ui.page.click("#view button.select-toggle")
-    table = ui.page.locator("section table")
-    table.locator("tr:has-text('The Corn Harvest') input[type='checkbox']").wait_for()
+    works = ui.page.locator("section[aria-labelledby='their-work'] li")
+    works.filter(has_text="The Corn Harvest").locator("input[type='checkbox']").wait_for()
 
-    harvesters = table.locator("tr:has-text('The Harvesters')")
-    # The rows are drawn, with their ticks, as the wait above saw (the Corn Harvest's is there).
+    harvesters = works.filter(has_text="The Harvesters")
+    # The works are drawn, with their ticks, as the wait above saw (the Corn Harvest's is there).
     expect(harvesters.locator("input[type='checkbox']")).to_have_count(0)
-    mark = harvesters.locator(".state-mark")
-    expect(mark).to_have_text("◔ Waiting for review", use_inner_text=True)
+    mark = harvesters.locator(".keep-already a")
+    expect(mark).to_have_text("Waiting in New arrivals", use_inner_text=True)
     expect(mark).to_have_attribute("href", _review_address(harvesters_waiting.discovery_run_id))
-    expect(table.locator("tr:has-text('The Hunters in the Snow')"), "held, and listed once").to_have_count(1)
-    expect(table.locator("tr:has-text('The Hunters in the Snow') input[type='checkbox']")).to_have_count(0)
+    hunters = works.filter(has_text="The Hunters in the Snow")
+    expect(hunters, "held, and listed once").to_have_count(1)
+    expect(hunters.locator("input[type='checkbox']")).to_have_count(0)
+    expect(hunters.locator("button:text-is('Keep')")).to_have_count(0)
 
 
 def test_get_shows_it_is_free_before_it_is_pressed(ui):
@@ -246,7 +248,7 @@ def test_get_shows_it_is_free_before_it_is_pressed(ui):
     pressed; the toolbar holds only the opener (ruling 1 of 2026-10-27)."""
     ui.open(f"#artist/{BRUEGEL}")
     ui.page.click("#view button.select-toggle")
-    ui.page.locator("#view section table input[type='checkbox']").first.check()
+    ui.page.locator("section[aria-labelledby='their-work'] input[type='checkbox']").first.check()
     ui.page.click("#view button.get-open")
     get = ui.page.locator("dialog button.get-confirm")
     get.wait_for()

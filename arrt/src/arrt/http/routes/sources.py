@@ -30,7 +30,7 @@ def get_source_yields(request: Request) -> SourceYieldsOut:
     """What each installed source plugin has given the library: offered, chosen, only here, median size.
 
     Status's sources table reads it beside `GET /api/health`'s `sources`. Its own
-    route rather than a field of the health reading, because the top bar reads
+    route rather than a field of the health reading, because the masthead reads
     that on every page and these are counts across the whole library.
     """
     return SourceYieldsOut(
