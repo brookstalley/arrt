@@ -1066,15 +1066,20 @@ is asked of Heresay, not kept here. It would retire most of these two modules, a
 does four things better: it takes up again by itself once a refusal is mended, sets aside
 a tell that fails for ever, lets one sender at a time have the file, and forgets readers'
 ids at a replay.
-Asked of Heresay first:
-(1) A way in for tells already sent, each with its key and its answer. Arrt keeps what it
-sent for a replay (owner, 2026-11-26), and TellQueue takes a tell only as waiting.
-(2) A refusal of the product as a whole must hold the sender. Theirs holds, with why and
-when it tries again, where the key or the role is refused. It counts audience_not_allowed
-and reader_not_allowed as each tell's own, so a product refused as a whole would have its
-queue emptied into the refused, one tell after another, with the sender still sending.
-The two are the ones seen: every code Arrt stops on (`SENDER_REFUSED`) is to be compared
-with what theirs does before the change.
+Asked of Heresay first, both filed 2026-12-24 with the owner's word:
+(1) https://github.com/brookstalley/hearsay/issues/627, open: a way in for tells already
+sent, each with its key and its answer. Arrt keeps what it sent for a replay (owner,
+2026-11-26), and TellQueue takes a tell only as waiting.
+(2) https://github.com/brookstalley/hearsay/issues/628, closed as done the same day, though
+in no published client yet (0.12.0 is the latest): a refusal of the product as a whole must
+hold the sender. In 0.12.0 it holds, with why and when it tries again, only where the key,
+the contract or the role is refused. Measured against a mock: audience_not_allowed refuses
+every waiting tell at its first try, with the sender still sending; reader_not_allowed is
+counted against each tell, as reader_unknown, and refuses it after some tries. Once the
+cause is mended and the refused are sent again, fetches whose searches were refused go
+without them for good.
+The change waits for a client release that has both. Every code Arrt stops on
+(`SENDER_REFUSED`) is to be compared with what that release does before it.
 Arrt's to do in the same change: show a held sender, and refused tells, as the trouble in
 the top bar (owner, 2026-11-29); keep the backfill's record of each page, and whether an
 address was already told, in a small table of its own; and move what waits and what was
