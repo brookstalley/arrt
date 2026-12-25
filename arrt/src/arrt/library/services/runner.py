@@ -67,7 +67,7 @@ from arrt.library.registry import ItemId
 
 #: Re-exported from `arrt.library.discovery_settings`, where they are declared: importing them from here gives the same object.
 __all__ = ["DiscoverySettings"]
-from arrt.library.services.discovery import ChosenWork, DiscoveryService
+from arrt.library.services.discovery import ChosenWork, DiscoveryService, SearchedAgain
 from arrt.library.services.previews import PreviewCache
 from arrt.library.services.sightings import SightingService, page_host
 from arrt.library.services.spend import SpendService, SpendTotal
@@ -731,7 +731,11 @@ class DiscoveryRunner:
         return self._transition(self._discovery.cancel_run, run_id, event="run.cancelled")
 
     def resolve_images(
-        self, *, candidate_work_ids: Sequence[str], initiated_by: InitiatedBy, by_itself: bool = False
+        self,
+        *,
+        candidate_work_ids: Sequence[str],
+        initiated_by: InitiatedBy,
+        why: SearchedAgain = SearchedAgain.ASKED_FOR,
     ) -> DiscoveryRun:
         """Look again for images of works whose instances the curator turned down.
 
@@ -747,9 +751,8 @@ class DiscoveryRunner:
         next; a re-search has nothing else in it, so the same tolerance would
         mint a row that nothing will ever pick up and report it as under way.
 
-        `by_itself` is for a search the server makes for a work somebody asked to keep
-        with nobody asking now, which it does a few times and no more
-        (`DiscoveryService.keep_searched_again`).
+        `why` says whether a person asks or the server does by itself, for a work
+        somebody asked to keep: it does so a few times and no more.
         """
         images = self._images
         if images is None:
@@ -762,7 +765,7 @@ class DiscoveryRunner:
             initiated_by=initiated_by,
             price=self._settings.phase2_estimate_usd,
         )
-        self._discovery.keep_searched_again(candidate_work_ids, by_itself=by_itself)
+        self._discovery.keep_searched_again(candidate_work_ids, why=why)
         # Registered before the work is handed off, so a `status` arriving in
         # the gap between the handle being returned and the worker starting
         # still sees a run in flight and holds for it.
@@ -798,7 +801,7 @@ class DiscoveryRunner:
         ]
         if witness is None or not uncompared:
             return
-        pressed = witness.of(self._discovery.get_candidate_work(candidate_work_id).wikidata_qid)
+        pressed = witness.of(self._discovery.get_candidate_work(candidate_work_id).wikidata_qid, to_judge=True)
         for image in uncompared:
             shows = witness.compare(pressed, scan=image.url, stored=image.preview_path).shows
             if shows is not None:
@@ -853,24 +856,27 @@ class DiscoveryRunner:
         self._spawn(lambda: self._resolve_run(run.id))
 
     def resume_kept(self) -> Sequence[DiscoveryRun]:
-        """Search again for every work asked to be kept whose search ended without an answer. Run once, as the server starts.
+        """Search for the works asked to be kept whose search ended without an answer. Run once, as the server starts.
 
         A re-search per Get, so each keeps its place in that Get's history and
         its works go where that Get said. Free, as every phase 2 is. After
         `DiscoveryService.reconcile`, which is what ends the searches a dead
         process left. With no image source there is nothing to ask, and the works
-        wait for a start that has one.
+        wait for a start that has one, promised nothing until then.
         """
         if self._images is None:
+            self._discovery.promise_no_search()
             return ()
-        return [self.search_again(run_id, work_ids) for run_id, work_ids in self._discovery.kept_works_unsettled().items()]
+        self._discovery.promise_those_left_alone()
+        owed = self._discovery.kept_works_at_start()
+        return [self.search_again(run_id, work_ids, why=SearchedAgain.AT_START) for run_id, work_ids in owed.items()]
 
-    def search_again(self, run_id: str, candidate_work_ids: Sequence[str]) -> DiscoveryRun:
-        """Search by itself for kept works of the Get `run_id`, in the name of whoever pressed Keep."""
+    def search_again(self, run_id: str, candidate_work_ids: Sequence[str], *, why: SearchedAgain) -> DiscoveryRun:
+        """Search with nobody asking for kept works of the Get `run_id`, in the name of whoever pressed Keep."""
         return self.resolve_images(
             candidate_work_ids=candidate_work_ids,
             initiated_by=self._discovery.get_run(run_id).initiated_by,
-            by_itself=True,
+            why=why,
         )
 
     # -- phase 1 --------------------------------------------------------------
@@ -1472,7 +1478,7 @@ class DiscoveryRunner:
         with it rather than by a second update — a row written first and patched
         after is a row that is briefly wrong, and on a crash permanently so.
         """
-        pressed = self._witness.of(work.wikidata_qid) if self._witness is not None and entries else None
+        pressed = self._witness.of(work.wikidata_qid, to_judge=True) if self._witness is not None and entries else None
         seen = []
         for entry in entries:
             found = entry.found

@@ -707,6 +707,33 @@ def test_when_the_server_asks_again_is_said_and_what_came_of_it_is_shown_then(ui
     assert (len(finding.kept), finding.looked_again) == (1, [])
 
 
+def test_a_question_that_fails_as_the_server_asks_again_does_not_end_the_following(ui, shown, the_wall):
+    """Nothing is left saying that it is asked about later, for good, once that has been and gone."""
+    ui.page.clock.install()
+    finding = Finding(ui)
+    on_a_page(ui, DRAWN, [OFFERED])
+    again_at = (datetime.now(UTC) + timedelta(seconds=3)).isoformat()
+    finding.is_now(over=True, not_kept_because="not_asked", not_asked_of=["commons"], asked_again_at=again_at)
+    keep_button(ui).click()
+    expect(status(ui)).to_contain_text("Arrt asks again by itself at about", timeout=ASKED)
+
+    # The first search promises no more, and which one has taken its place cannot be read just then.
+    finding.is_now(over=True, not_kept_because="not_asked", not_asked_of=["commons"])
+    finding.of["run-1"] = finding.view
+    finding.found(shown())
+    page = ui.page.request.get(f"{ui.base_url}/api/registry/works/{QID}").json()
+    then = {**page, "asked": {"run_id": "run-2", "work_id": f"c-{QID}"}}
+    with ui.page.expect_response(f"**/api/registry/works/{QID}", timeout=ASKED) as refused:
+        ui.serve(f"**/api/registry/works/{QID}", [(500, {"error": "Something went wrong here."}), then])
+    assert refused.value.status == 500
+    expect(status(ui)).to_contain_text("Arrt asks again by itself at about")
+
+    ui.page.clock.fast_forward(61_000)
+
+    expect(status(ui)).to_contain_text("It's yours.", timeout=ASKED)
+    expect(the_offer(ui)).to_be_visible()
+
+
 def test_a_small_copy_is_said_with_its_size_and_can_be_kept_as_it_is(ui, services, shown, the_wall):
     """Whatever museum could not be asked: the copy is there, and the person can act on it today."""
     report(services, the_wall, "dark", screen=LANDSCAPE)

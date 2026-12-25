@@ -97,12 +97,15 @@ def test_each_offer_is_a_picture_not_held_with_every_reason_that_is_true_of_it(s
     assert first.image.startswith("https://commons.wikimedia.org/")
 
 
-def test_a_picture_that_may_not_be_of_the_work_is_not_offered_as_it(services, registry, sunrise):
+@pytest.mark.parametrize("doubted", [True, None], ids=["it may not be", "Commons did not say"])
+def test_a_picture_that_may_not_be_of_the_work_is_not_offered_as_it(services, registry, sunrise, doubted):
     """The street copy of *Guernica*: neither its artist nor its topic leads to it."""
     monet = registry.artists[MONET]
-    registry.artists[MONET] = replace(monet, works=tuple(replace(work, image_doubted=work.qid == "Q101") for work in monet.works))
+    registry.artists[MONET] = replace(
+        monet, works=tuple(replace(work, image_doubted=doubted if work.qid == "Q101" else False) for work in monet.works)
+    )
     registry.topic_works_of[IMPRESSIONISM] = [
-        replace(work, image_doubted=work.qid == "Q201") for work in registry.topic_works_of[IMPRESSIONISM]
+        replace(work, image_doubted=doubted if work.qid == "Q201" else False) for work in registry.topic_works_of[IMPRESSIONISM]
     ]
 
     assert {offer.work.qid for offer in services.beyond.from_held(sunrise.id).offers} == {"Q100", "Q200", "Q300"}
@@ -181,6 +184,39 @@ def test_a_part_that_failed_costs_only_itself(services, registry, sunrise, monke
 
     assert (view.state, view.complete) == (OffersState.READY, False)
     assert {offer.work.qid for offer in view.offers} == {"Q100", "Q101"}
+
+
+@pytest.mark.parametrize("cleared", [set(), {"Q200"}], ids=["none looked into", "one of them"])
+def test_a_work_is_not_said_to_lead_nowhere_while_commons_cannot_be_asked(services, registry, sunrise, cleared):
+    """With a picture somebody has looked into there is an answer, and nothing to ask again for while the page waits."""
+
+    def looked(works):
+        return [replace(work, image_doubted=False if work.qid in cleared else None) for work in works]
+
+    monet = registry.artists[MONET]
+    registry.artists[MONET] = replace(monet, works=tuple(looked(monet.works)))
+    registry.topic_works_of.update({qid: looked(works) for qid, works in registry.topic_works_of.items()})
+
+    view = services.beyond.from_held(sunrise.id)
+
+    assert ({offer.work.qid for offer in view.offers}, view.complete) == (cleared, True)
+    assert (view.state, view.reason) == (
+        (OffersState.READY, None) if cleared else (OffersState.UNAVAILABLE, NoOffers.REGISTRY_UNAVAILABLE)
+    )
+
+
+def test_nor_while_a_part_of_the_answer_is_still_to_come(services, registry, sunrise, monkeypatch):
+    """Its artist has nothing else, and its topics did not answer: asked again a little later, they may."""
+    registry.artists[MONET] = replace(registry.artists[MONET], works=())
+
+    def refused(topic, *, limit):
+        raise RegistryUnavailable("Wikidata answered HTTP 504.")
+
+    monkeypatch.setattr(registry, "topic_works", refused)
+
+    view = services.beyond.from_held(sunrise.id)
+
+    assert (view.state, view.reason, view.complete) == (OffersState.UNAVAILABLE, NoOffers.REGISTRY_UNAVAILABLE, False)
 
 
 def test_a_slow_part_is_left_out_and_its_answer_is_there_the_next_time(services, store, registry, sunrise, tmp_path):

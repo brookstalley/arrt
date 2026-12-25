@@ -34,7 +34,7 @@ from arrt.library.registry import Registry, RegistryPerson, RegistryUnavailable,
 from arrt.library.repeats import one_entry_each
 from arrt.library.services.artists import REGISTRY_KEPT_FOR, WantedItems, artist_ids_by_qid
 from arrt.library.services.catalogue import CatalogueService
-from arrt.library.services.remembered import NOT_CONFIGURED_NOTE, REMEMBERED
+from arrt.library.services.remembered import NOT_CONFIGURED_NOTE, REMEMBERED, answered, asked_again_in
 from arrt.library.services.twins import AwaitingReview, InReview, Twins
 from arrt.persistence.catalogue import CatalogueStore
 from arrt.persistence.folding import search_fold
@@ -144,7 +144,11 @@ class RegistrySearchService:
         self._awaiting = awaiting
         # Named for the rule its works are ranked by, as `ArtistService` names its own.
         self._kept: Kept[tuple[str, bool, bool], _Found] = kept.namespace(
-            "registry.search.looked_into", codec=JsonCodec(_Found), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
+            "registry.search.looked_into",
+            codec=JsonCodec(_Found),
+            max_age=REGISTRY_KEPT_FOR,
+            size=REMEMBERED,
+            sooner=lambda found: asked_again_in(found[1]),
         )
 
     def search(self, query: str, *, prefix: bool, wide: bool = False) -> RegistrySearch:
@@ -214,13 +218,12 @@ class RegistrySearchService:
     def _found(self, words: Sequence[str], registry: Registry, *, prefix: bool, wide: bool) -> _Found:
         key = (search_fold(" ".join(words)), prefix, wide)
         artists_found, works_found = (ARTISTS_FOUND_WIDE, WORKS_FOUND_WIDE) if wide else (ARTISTS_FOUND, WORKS_FOUND)
-        kept = self._kept.get(key)
-        if kept is not None:
-            return kept
-        # Asked under no lock, and both at once: see the module's note.
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            people = pool.submit(registry.people_named, " ".join(words))
-            matching = pool.submit(registry.works_matching, words, prefix=prefix, limit=works_found)
-            found = (tuple(people.result())[:artists_found], _pictured_once(matching.result()))
-        self._kept.put(key, found)
-        return found
+
+        def ask() -> _Found:
+            # Under no lock, and both at once: see the module's note.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                people = pool.submit(registry.people_named, " ".join(words))
+                matching = pool.submit(registry.works_matching, words, prefix=prefix, limit=works_found)
+                return tuple(people.result())[:artists_found], _pictured_once(matching.result())
+
+        return answered(self._kept, key, ask)

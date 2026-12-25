@@ -38,8 +38,11 @@ function copiesOfScan(scan) {
 }
 
 /* The work a card is about, pictured by one of its scans. One no copy came of is pictured
- * by the picture that was pressed, as Commons has it (`registry_image`). */
-export function asWork({ work, date_created: made, medium, registry_image: pressed, instances_surviving: standing }, scan) {
+ * by the picture that was pressed, as Commons has it (`registry_image`), with the doubt there
+ * may be of that one. */
+export function asWork(card, scan) {
+  const { work, date_created: made, medium, registry_image: pressed, instances_surviving: standing } = card;
+  const byThePressed = !standing && Boolean(pressed);
   return {
     title: work.title,
     artist: work.artist,
@@ -48,7 +51,8 @@ export function asWork({ work, date_created: made, medium, registry_image: press
     copies: copiesOfScan(scan),
     image_width: scan && scan.width,
     image_height: scan && scan.height,
-    image: !standing && pressed ? pressed : { available: false, note: scan ? scan.preview_note : null },
+    image: byThePressed ? pressed : { available: false, note: scan ? scan.preview_note : null },
+    image_doubted: byThePressed && card.registry_image_doubted,
   };
 }
 

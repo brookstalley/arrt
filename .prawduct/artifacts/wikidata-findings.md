@@ -1061,7 +1061,23 @@ has the right shape to within 1%, and *Whaam!*'s photograph fits with the sides 
 What is missed: a room with the work small in it, a gallery's snapshot of several works
 at once, and a photograph Commons files only under its place and month. The categories of
 fifty files come in one answer of 0.3 to 0.5 s; about twenty of those in quick
-succession are answered with a 429 for some 40 s.
+succession are answered with a 429 for some 40 s. Wikimedia allows a client whose
+`User-Agent` names a contact 200 requests a minute and one that names none 10 (its
+published limits, read 2026-12-24), so a household that has set no contact
+(`WIKIDATA_USER_AGENT`) is refused in ordinary use: walking the app without one, 16 of 46
+requests to Commons were.
+
+**A picture nobody looked into is not a picture with nothing against it.** Commons' refusal
+was kept as "nothing speaks against it" for as long as the works were, a week, and Discover
+opened on a visitor's snapshot of Miró's *Barcelona Series*. `image_doubted` is therefore
+null where Commons did not answer: no page puts such a picture up as the picture of an
+artist or a topic or offers the work as a find, none says that it may be something else, and
+the works are asked about again after two minutes (`remembered.py`, `NOT_LOOKED_INTO_FOR`).
+The rest of such an answer is as good as any, so it is kept as long: New arrivals, which
+asks nobody, goes on reading it, and so does a page where Wikidata cannot be asked again.
+What is decided once asks sooner: a *Keep* asks again before it judges a scan by the
+picture, and a day's finds with places left empty this way are gathered again by the next
+pass.
 
 ## A scan that is not the picture (2026-12-24)
 

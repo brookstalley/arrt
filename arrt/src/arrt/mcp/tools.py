@@ -1397,6 +1397,11 @@ ART_REVIEW: Final = ToolRecord(
                     "recorded with no primary source — choose one with action='set_canonical' first."
                 ),
                 (
+                    "A work is accepted on the scan its picture shows. Where shown_image has is_on_offer false and "
+                    "another scan is on offer, accepting is refused: action='list_images' shows both, and "
+                    "action='set_canonical' says which you mean."
+                ),
+                (
                     "minted_artist says a new artist row was created. Where it arrives with "
                     "possible_duplicate_artists, the Library may now hold the same painter twice under different "
                     "spellings — visible and mergeable, which a wrong merge would not be."

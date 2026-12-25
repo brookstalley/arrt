@@ -9,6 +9,8 @@ registry is a fake installed where the entry point builds Wikidata's.
 """
 
 import json
+import re
+from datetime import UTC, datetime
 from itertools import pairwise
 
 import pytest
@@ -391,6 +393,59 @@ def test_whoever_is_meant_is_at_the_foot_when_wikidata_names_them_after_pictures
 
     expect(_found(ui, "artists")).to_have_text(["Johannes Vermeer 1632–1675"], use_inner_text=True)
     expect(ui.page.locator("#view .search-meant p")).to_have_count(0)
+
+
+@pytest.fixture
+def an_adam_of_theirs(services, seeded_service, give_a_picture):
+    """A picture with an Adam in it, which is not *The Creation of Adam*."""
+    garden = services.catalogue.add_artwork(title="The Garden of Earthly Delights")
+    claims = [FacetClaim(kind=VocabularyKind.SUBJECT, value=value) for value in ("creation", "Adam")]
+    services.catalogue.replace_inferred_facets(garden.id, source_note="a test", claims=claims)
+    give_a_picture(garden)
+    return garden
+
+
+def _searched_for(ui, words: str, *, ms: int) -> list:
+    """Search, Wikidata not answering, and let so long go by on the page's own clock, whatever the machine takes.
+
+    Gives what Wikidata was asked, each to be let go on.
+    """
+    ui.page.clock.install(time=datetime(2026, 12, 24, 9, tzinfo=UTC))
+    waiting = _held_back(ui, "**/api/registry/search?*")
+    ui.page.clock.pause_at(datetime(2026, 12, 24, 10, tzinfo=UTC))
+    with ui.page.expect_request("**/api/registry/search?*"):
+        ui.open(f"#search?q={words}")
+    ui.page.clock.run_for(ms)
+    ui.page.wait_for_selector("#view h1:has-text('Results for')")
+    return waiting
+
+
+def test_theirs_waits_a_little_where_the_words_are_only_in_it(ui, an_adam_of_theirs, pictures_load):
+    """Hung at once, it would stand over the work the words name for good, since nothing moves once it hangs."""
+    waiting = _searched_for(ui, "creation%20of%20adam", ms=1500)
+    expect(_said(ui)).to_have_text("1 in your collection. Asking Wikidata for more…")
+    expect(_titles(ui)).to_have_count(0)
+
+    waiting[0].continue_()
+
+    expect(ui.page.locator(f"{LEAD} .label-title")).to_have_text("The Creation of Adam")
+    expect(_titles(ui).first).to_have_text("The Garden of Earthly Delights")
+    below = ui.page.locator("#view .search-pictures > *").first
+    expect(below).to_have_class(re.compile("search-lead"))
+
+
+def test_theirs_does_not_wait_for_a_wikidata_that_does_not_answer(ui, an_adam_of_theirs, pictures_load):
+    _searched_for(ui, "creation%20of%20adam", ms=3000)
+
+    expect(_titles(ui)).to_have_text(["The Garden of Earthly Delights"])
+    expect(_said(ui)).to_have_text("1 in your collection. Asking Wikidata for more…")
+
+
+def test_theirs_does_not_wait_where_it_is_what_the_words_name(ui, services, seeded_service, give_a_picture, pictures_load):
+    give_a_picture(services.catalogue.add_artwork(title="The Creation of Adam"))
+    _searched_for(ui, "creation%20of%20adam", ms=1000)
+
+    expect(ui.page.locator(f"{LEAD} .label-title")).to_have_text("The Creation of Adam")
 
 
 def test_the_work_the_words_name_leads_though_it_came_late(ui, seeded_service, pictures_load):

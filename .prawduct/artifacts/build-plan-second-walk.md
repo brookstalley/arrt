@@ -8,6 +8,30 @@ depends_on:
   - artifact: experience-vision
   - artifact: information-architecture
   - artifact: build-plan-art-first
+governed_by:
+  - artifact: information-architecture
+    dispositions:
+      - "§ Direction, the machinery behind *Manage* and the rest laid out for someone looking at art → conforms: search, Today and Walls change within their places; no section, page or setting is added"
+      - "§ Direction, navigation is a link and an act is a button → conforms: a picture's name is a link to its page; *Keep*, *Hang…* and *Keep it anyway* are buttons"
+  - artifact: design-direction
+    dispositions:
+      - "§ Direction, token values live in the stylesheet → conforms: no colour is added outside the token blocks"
+  - artifact: accessibility-spec
+    dispositions:
+      - "norm 2 (WCAG 2.1 AA on the browser; colour never the sole carrier of state) → conforms: what became of a Keep, a doubted picture and a wall no Player shows are each said in words"
+  - artifact: architecture
+    dispositions:
+      - "§ Direction, operation logic lives only in the service layer → conforms: which kept works are searched for again, and when, is decided in `DiscoveryService`; the scheduler, the runner and the routes ask it"
+      - "§ Direction, the manifest is the only channel to a display → inapplicable: no feed or Player contract changes"
+  - artifact: data-model
+    dispositions:
+      - "§ Direction, a picture Arrt fetches is kept under `ART_ROOT/pictures/` → conforms: the pictures compared are the kept previews; the columns added hold no address of a file"
+  - artifact: nonfunctional-requirements
+    dispositions:
+      - "§ Direction, spend ceilings are the provider's → inapplicable: nothing here calls a paid model"
+  - artifact: security-model
+    dispositions:
+      - "§ Direction, text from outside reaches the page as text → conforms: the search wall and the Ways in write a registry's words through the same element builders"
 last_validated: null
 ---
 

@@ -13,7 +13,7 @@
 import { api, apiLines } from "./api.js";
 import { counted } from "./counting.js";
 import { factsOf } from "./label.js";
-import { picture } from "./picture.js";
+import { picture, standsForIt } from "./picture.js";
 import { topicName } from "./registry.js";
 import { el, fill } from "./render.js";
 import { roomFor } from "./room.js";
@@ -24,6 +24,10 @@ const AT_ONCE = 3;
 
 /* How far from the window a place is when its picture is asked for. */
 const NEAR = "300px";
+
+/* How many pictures of a topic are enough to choose its way in from while the newer ones are
+ * still to be looked into: no picture stands on the page twice, so the first may be up. */
+const ENOUGH = 4;
 
 const UNANSWERED = "Wikidata did not answer";
 
@@ -44,18 +48,21 @@ function next() {
   }
 }
 
-/* The works Wikidata would show a topic by, as soon as it has named any with a
- * picture: [] when it knows none, null when it did not say. */
+/* The works Wikidata would show a topic by, as soon as it has named `ENOUGH` whose picture
+ * may stand for it (`standsForIt`), or else all it has: [] when it knows none, null when it did
+ * not say. */
 function theWorlds(qid) {
   return new Promise((resolve) => {
     queue.push(async () => {
       let state = null;
+      let few = null;
       try {
         await new Promise((shown, failed) => {
           apiLines(`/api/topics/${encodeURIComponent(qid)}/works`, (line) => {
             state = line.state;
-            const works = line.works.filter((work) => work.image);
-            if (!works.length) return;
+            const works = line.works.filter(standsForIt);
+            if (works.length) few = works;
+            if (works.length < (line.complete ? 1 : ENOUGH)) return;
             resolve(works);
             shown();
           }).then(shown, failed);
@@ -63,7 +70,8 @@ function theWorlds(qid) {
       } catch { // prawduct:allow prawduct/broad-except -- a picture that could not be asked for is said in its place, and the name beside it still opens
         state = null;
       }
-      resolve(state === "known" || state === "not_found" ? [] : null);
+      // Where the rest never came, the few it had named are what there is.
+      resolve(few || (state === "known" || state === "not_found" ? [] : null));
     });
     next();
   });
@@ -72,7 +80,8 @@ function theWorlds(qid) {
 const shownBy = new Map();
 
 /* The works that can stand for a topic, theirs first. Kept while the client is
- * open, except an answer that never came, which is worth asking for again. */
+ * open, except an answer that never came or has none, which is worth asking for again:
+ * Commons may only have been unable to say what the pictures are of just then. */
 function worksFor(qid, held) {
   if (!shownBy.has(qid)) {
     const asked = held
@@ -83,7 +92,7 @@ function worksFor(qid, held) {
       : theWorlds(qid);
     shownBy.set(qid, asked);
     asked.then((works) => {
-      if (!works) shownBy.delete(qid);
+      if (!works || !works.length) shownBy.delete(qid);
     });
   }
   return shownBy.get(qid);

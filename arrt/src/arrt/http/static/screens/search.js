@@ -15,7 +15,9 @@
  * **What is theirs never waits long for Wikidata, and nothing moves under the eye.** The
  * wall is hung whole when Wikidata answers in `SOON_MS`. When it does not, theirs is hung
  * without it and the rest is added below; the foot waits for that, since it would only be
- * pushed down.
+ * pushed down. **Theirs waits a little longer where the words name none of it**
+ * (`LATEST_MS`): hung first, a Bosch that has an Adam in it stands over *The Creation of
+ * Adam* for good. The page says meanwhile that Wikidata is asked.
  *
  * Reached by Enter in the search box and by the dropdown's last row, so it returns to the
  * page it was opened from. Nothing on it spends: *Ask about* fills in Ask and does not
@@ -46,6 +48,12 @@ const WORKS_SHOWN = 50;
 /* How long the page waits for Wikidata before it is drawn without it, in milliseconds. */
 const SOON_MS = 900;
 
+/* How long it waits where theirs only has the words in it. Ten searches nobody had made
+ * before took 0.8 to 1.3 seconds (2026-12-24). */
+const LATEST_MS = 2500;
+
+const passed = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /* A picture on the wall is large enough to know it by, in rem. */
 const TALL = 16;
 
@@ -58,7 +66,8 @@ export async function viewSearch(generation) {
     return;
   }
   const registry = { found: null, topics: null };
-  const soon = new Promise((resolve) => setTimeout(resolve, SOON_MS));
+  const soon = passed(SOON_MS);
+  const latest = passed(LATEST_MS);
   const asked = api(`/api/registry/search?q=${encodeURIComponent(query)}&wide=true`)
     .catch(() => ({ state: "unavailable", note: NOT_SEARCHED, artists: [], works: [] }))
     .then((answer) => (registry.found = answer));
@@ -81,6 +90,8 @@ export async function viewSearch(generation) {
   await Promise.race([asked, soon]);
 
   const drawn = draw(generation, query, library, themes, registry);
+  if (!registry.found && !theirsIsMeant(query, library)) await Promise.race([asked, latest]);
+  drawn.hang();
   if (!registry.found) {
     await asked;
     drawn.answered();
@@ -191,16 +202,21 @@ function draw(generation, query, library, themes, registry) {
     foot,
   );
 
-  const all = inOrder(library, registry.found);
-  add(all, leadOf(all));
-  paintMeant();
-  if (registry.found) {
-    paintFoot();
-    topicsDrawn = Boolean(registry.topics);
-  }
   say();
 
   return {
+    /* What there is to hang by now: theirs, and Wikidata's where it has answered. */
+    hang() {
+      if (!foot.isConnected) return;
+      const all = inOrder(library, registry.found);
+      add(all, leadOf(all));
+      paintMeant();
+      if (registry.found) {
+        paintFoot();
+        topicsDrawn = Boolean(registry.topics);
+      }
+      say();
+    },
     /* Wikidata's works and artists, after a page that was drawn without them. */
     answered() {
       if (!foot.isConnected) return;
@@ -370,6 +386,9 @@ function whatIsMeant(query, library, registry) {
   const topic = topicsOf(library, registry.topics).find(({ name }) => fold(name) === fold(query));
   return [artist && { ...artist, view: "artist" }, topic && { ...topic, view: "topic" }].filter(Boolean);
 }
+
+/* Whether what they have answers to the words by name, so that nothing of Wikidata's would hang before it. */
+const theirsIsMeant = (query, library) => library.works.some((work) => work.named) || Boolean(whoIsMeant(query, library, null));
 
 const wordsOf = (text) => fold(text).match(/[\p{L}\p{N}]+/gu) || [];
 

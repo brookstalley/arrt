@@ -1164,7 +1164,7 @@ def _registry_work(services: Services, arguments: Mapping[str, Any]) -> dict[str
         year=None if known is None else known.year,
         sitelinks=None if known is None else known.sitelinks,
         image=None if known is None else known.image,
-        image_doubted=known is not None and known.image_doubted,
+        image_doubted=False if known is None else known.image_doubted,
         creators=[] if known is None else [_creator_fields(c, view.artists) for c in known.creators],
         media=[] if known is None else list(known.media),
         holders=[] if known is None else [{"qid": h.qid, "name": h.name, "inventory": h.inventory} for h in known.holders],
@@ -1424,7 +1424,7 @@ def _set_canonical(services: Services, arguments: Mapping[str, Any]) -> dict[str
 
 
 def _set_verdict(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    outcome = services.discovery.set_verdict(
+    outcome = services.review.set_verdict(
         arguments["work_id"],
         arguments["verdict"],
         reason=arguments.get("reason"),
@@ -3192,7 +3192,7 @@ def _work_summary(work: CandidateWork) -> dict[str, Any]:
         ),
         # Of such a work, the sources that could not be asked and when Arrt asks
         # again by itself: absent where every one was, which is nearly always.
-        **({"not_asked_of": list(work.not_asked_of)} if work.not_asked_of else {}),
+        **({"not_asked_of": list(work.told_not_asked_of)} if work.told_not_asked_of else {}),
         **({"asked_again_at": work.asked_again_at.isoformat()} if work.asked_again_at is not None else {}),
     }
 

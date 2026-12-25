@@ -43,6 +43,7 @@ from arrt.library.discovery.engine import (
 )
 from arrt.library.discovery.images import FoundImage, ImageQuery, ImageSearchFailure
 from arrt.library.registry import RegistryArtist, RegistryTopicsOf, RegistryTopicWorksStage, RegistryUnavailable
+from arrt.library.reproductions import MAY_HAVE_NO_PICTURE_FROM
 from arrt.library.sources.artic import claims as artic_claims
 from arrt.library.sources.loading import SourceRoster
 from arrt.library.sources.reading import FetchLocator
@@ -761,13 +762,17 @@ class FakeRegistry:
         works = tuple(self.topic_works(topic, limit=limit))
         gate = self.makers_gate
         if gate is not None and works:
-            yield RegistryTopicWorksStage(
-                works=tuple(replace(work, creators=(), creator_unknown=False) for work in works), complete=False
-            )
+            yield RegistryTopicWorksStage(works=tuple(self._not_all_known(work) for work in works), complete=False)
             # Bounded, so a test that fails before setting it cannot wedge a server worker.
             gate.wait(timeout=10)
             self._check()
         yield RegistryTopicWorksStage(works=works, complete=True)
+
+    @staticmethod
+    def _not_all_known(work):
+        """A work as the first answer has it: nobody has said who made it, nor looked into the picture of a newer one."""
+        unseen = work.image is not None and (work.year is None or work.year >= MAY_HAVE_NO_PICTURE_FROM)
+        return replace(work, creators=(), creator_unknown=False, image_doubted=None if unseen else False)
 
     def topic_artists(self, topic, *, limit):
         self._check()

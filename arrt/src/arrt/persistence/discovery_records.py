@@ -505,8 +505,9 @@ class CandidateWork:
     #: Why the last finished search left a work asked to be kept for review; `None` until
     #: one has, on a work never asked to be kept, and once it is accepted.
     not_kept_because: NotKept | None = None
-    #: The sources, by id, that could not be asked in the last search of a work asked to
-    #: be kept, where that leaves it unsettled; empty once a search has settled it.
+    #: The sources, by id, that could not be asked in its last search, where that leaves
+    #: it unsettled; empty once a search has settled it. Told of a work asked to be kept
+    #: (`told_not_asked_of`), and there for one that may be yet.
     not_asked_of: tuple[str, ...] = ()
     #: When its next search by itself was set for. Read through `asked_again_at`, since
     #: an answer from its curator meanwhile ends it.
@@ -514,6 +515,15 @@ class CandidateWork:
     #: How many times the server has searched for it again by itself since a person last
     #: asked for it.
     times_asked_again: int = 0
+    #: Until when a source that could not be asked in the last search asked to be left
+    #: alone, the longest where several did; `None` where none did. No search the server
+    #: makes by itself comes sooner, at a start either.
+    left_alone_until: datetime | None = None
+
+    @property
+    def told_not_asked_of(self) -> tuple[str, ...]:
+        """The sources a page names as not asked: none of a work nobody asked to keep, which was promised nothing."""
+        return self.not_asked_of if self.keep else ()
 
     @property
     def asked_again_at(self) -> datetime | None:

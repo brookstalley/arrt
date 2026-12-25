@@ -1209,7 +1209,27 @@ def test_an_older_works_picture_is_not_asked_about():
     assert asked == []
 
 
-def test_commons_not_answering_is_no_doubt_and_loses_nothing():
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        pytest.param({}, [None, True], id="one to look into"),
+        pytest.param({"year": "1899"}, [False, False], id="one too old to need it"),
+        pytest.param({"file": "Guernica.svg"}, [False, False], id="one with no picture of it"),
+    ],
+)
+def test_a_topics_works_come_first_with_what_is_not_known_yet_of_their_pictures(given, said):
+    """They are sent before Commons is asked, and a page that opened on one would be left standing on it."""
+    topic = RegistryTopic(qid=ItemId("Q34636"), label=RegistryText("art of Picasso"), kinds=(TopicKind.SUBJECT,))
+
+    stages = list(_registry(_work_row(**given), filed=FILED).topic_works_in_stages(topic, limit=5))
+
+    assert [stage.complete for stage in stages] == [False, True]
+    assert [work.image_doubted for stage in stages for work in stage.works] == said
+
+
+def test_commons_not_answering_is_neither_a_doubt_nor_an_all_clear_and_loses_nothing():
+    """Said as neither, so that whoever keeps the answer knows to ask again (`services/remembered.py`)."""
+
     def handler(request):
         if request.url.host == "commons.wikimedia.org":
             return httpx.Response(429)
@@ -1218,7 +1238,13 @@ def test_commons_not_answering_is_no_doubt_and_loses_nothing():
     registry = WikidataRegistry(user_agent=UA, client=httpx.Client(transport=httpx.MockTransport(handler)))
 
     work = registry.work("Q175036")
-    assert (work.title, work.image_doubted) == ("Guernica", False)
+    assert (work.title, work.image_doubted) == ("Guernica", None)
+    assert work.image is not None
+
+
+def test_a_file_commons_says_nothing_of_was_looked_into():
+    """Asked again, it would be left out again, and the work never offered."""
+    assert set(_doubts(_work_row(), filed={}).values()) == {False}
 
 
 def test_a_long_answer_from_commons_is_read_to_its_end():

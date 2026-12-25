@@ -21,6 +21,9 @@ its only judgement of its own is `survey.py`'s: a missing answer is reported as 
 stated reason rather than as an absent field, because a card showing no size
 because nothing recorded the dimensions must not look like a card whose work is
 small.
+
+**A verdict comes through here too** (`ReviewService.set_verdict`), because only this
+module knows which scan a card pictures, and a work is never accepted on another.
 """
 
 from collections.abc import Sequence
@@ -31,7 +34,7 @@ from typing import Final
 from arrt.library.registry import CommonsFile, RegistryWork
 from arrt.library.services import selection
 from arrt.library.services.catalogue import CatalogueService
-from arrt.library.services.discovery import DiscoveryService, WantedWork
+from arrt.library.services.discovery import DiscoveryService, VerdictOutcome, WantedWork
 from arrt.library.services.pictures import PictureStore
 from arrt.library.services.previews import (
     BROWSER_MAX_EDGE_PX,
@@ -44,7 +47,7 @@ from arrt.library.services.previews import (
 )
 from arrt.library.services.quality import Fit, QualityProfile
 from arrt.library.services.registry_works import RegistryWorkService
-from arrt.persistence.discovery_records import CandidateImage, CandidateWork, DiscoveryRun, NotKept
+from arrt.persistence.discovery_records import CandidateImage, CandidateWork, DiscoveryRun, NotKept, Verdict
 from arrt.services.errors import ServiceError
 
 #: The most one review listing will return, and **the bound is the pictures, not
@@ -247,6 +250,12 @@ class CandidateView:
     #: chose it was looking at, while its answer is kept. **Never a copy of the work
     #: anybody can accept**: it is what to show of a work no scan was found of.
     registry_image: CommonsFile | None = None
+    #: Whether that picture may not be of the work itself, as every other page that shows
+    #: it says beside it; None where that was to be looked into and could not be.
+    registry_image_doubted: bool | None = False
+    #: Whether a scan other than the pictured one is on offer, so that accepting is
+    #: refused until somebody says which of them they mean (`ReviewService.set_verdict`).
+    another_on_offer: bool = False
 
     @property
     def shown_is_on_offer(self) -> bool:
@@ -335,12 +344,17 @@ class InstanceListing:
         return sum(1 for instance in self.instances if not instance.rejected) == self.surviving_held
 
 
+def _another_on_offer(shown: CandidateImage | None, images: Sequence[CandidateImage]) -> bool:
+    """Whether some scan is on offer, and it is not the one pictured."""
+    return shown is not None and not shown.is_selected and any(image.is_selected for image in images)
+
+
 def _year(year: int | None) -> str | None:
     return None if year is None else str(year) if year > 0 else f"{-year} BCE"
 
 
 class ReviewService:
-    """Read proposed works the way a surface that shows them to a human needs them."""
+    """Read proposed works the way a surface that shows them to a human needs them, and take their verdict on one."""
 
     def __init__(
         self,
@@ -438,6 +452,31 @@ class ReviewService:
         names in one payload, and a `get_run` per call to produce the duplicate.
         """
         return self._view(self._discovery.get_candidate_work(candidate_work_id), pictures=pictures)
+
+    def set_verdict(
+        self, candidate_work_id: str, verdict: Verdict | str, *, reason: str | None = None, image_id: str | None = None
+    ) -> VerdictOutcome:
+        """The curator's verdict on a work as it is shown here (`DiscoveryService.set_verdict`).
+
+        **A work is accepted on the scan that is pictured, or not at all.** Where the best
+        copy is a small one, that is what every card pictures (`_shown`), though a search may
+        have put a larger scan of something else on offer; an Accept that names no scan would
+        take the one nobody was shown. It is refused, as it is where none is on offer, until a
+        scan is chosen or named. Read and written in one act, so no search can put another
+        scan on offer between the two.
+        """
+        with self._discovery.one_act():
+            if verdict == Verdict.ACCEPTED and image_id is None:
+                work = self._discovery.get_candidate_work(candidate_work_id)
+                images = self._discovery.list_candidate_images(work.id)
+                # A decided work is refused by the verdict itself, in its own words.
+                if not work.verdict.is_terminal and _another_on_offer(self._shown(work, images), images):
+                    raise ServiceError(
+                        f"{work.proposed_title!r} was not accepted, because the scan on offer is not the one pictured. "
+                        "The picture is the best copy found of it, which is small, and a search put another scan on "
+                        "offer. Choose the scan you mean, then accept."
+                    )
+            return self._discovery.set_verdict(candidate_work_id, verdict, reason=reason, image_id=image_id)
 
     def list_wanted(self, *, pictures: bool = True) -> Sequence[WantedView]:
         """Every wanted work, in `DiscoveryService.list_wanted`'s order, each with its card's picture.
@@ -542,6 +581,8 @@ class ReviewService:
             date_created=date,
             medium=medium,
             registry_image=None if known is None else known.image,
+            registry_image_doubted=False if known is None else known.image_doubted,
+            another_on_offer=_another_on_offer(chosen, images),
         )
 
     def _made(

@@ -72,7 +72,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
@@ -91,6 +91,7 @@ from arrt.library.discovery.images import (
     ImageQueryUnanswerable,
     ImageSearchFailure,
     LinkGone,
+    asked_to_wait,
     offers_images,
 )
 from arrt.library.heresay.calls import searching
@@ -397,10 +398,16 @@ class NotAskedThisPass(Exception):
     interface's failures and records them against the source), the queue leaves
     the work exactly as it was, and the image pool answers it as this source
     not asked, writing no search. A caller outside a pass never meets it.
+
+    `retry_after` is how much is left of the longest the museum asked to be left
+    alone for on this pass, or None where it asked for nothing.
     """
 
-    def __init__(self, plugin: str, after: int, *, museum: str | None = None) -> None:
+    retry_after: timedelta | None = None
+
+    def __init__(self, plugin: str, after: int, *, museum: str | None = None, retry_after: timedelta | None = None) -> None:
         self.plugin = plugin
+        self.retry_after = retry_after
         super().__init__(
             f"the {museum_name(plugin, museum)} plugin was not asked on this pass: its last {after} answers on it were "
             "that it could not be asked, and the next pass asks it again"
@@ -471,6 +478,8 @@ class PassHold:
         self._lock = threading.Lock()
         self._in_a_row: Counter[str] = Counter()
         self._not_asked: Counter[str] = Counter()
+        #: When each museum's own wait is over, by `time.monotonic`: the longest it asked for.
+        self._left_alone_until: dict[str, float] = {}
 
     @property
     def after(self) -> int:
@@ -486,15 +495,23 @@ class PassHold:
             if self._in_a_row[plugin] < self._after:
                 return
             self._not_asked[plugin] += 1
-        raise NotAskedThisPass(plugin, self._after, museum=museum)
+            left = self._left_alone_until.get(plugin, 0.0) - time.monotonic()
+        raise NotAskedThisPass(plugin, self._after, museum=museum, retry_after=timedelta(seconds=left) if left > 0 else None)
 
-    def heard(self, plugin: str, *, unasked: bool) -> None:
-        """A call to `plugin` ended: in "could not be asked", which counts, or in any other answer, which resets."""
+    def heard(self, plugin: str, *, unasked: bool, retry_after: timedelta | None = None) -> None:
+        """A call to `plugin` ended: in "could not be asked", which counts, or in any other answer, which resets.
+
+        `retry_after` is how long the museum asked to be left alone, where it said.
+        """
         with self._lock:
-            if unasked:
-                self._in_a_row[plugin] += 1
-            else:
+            if not unasked:
                 self._in_a_row.pop(plugin, None)
+                self._left_alone_until.pop(plugin, None)
+                return
+            self._in_a_row[plugin] += 1
+            if retry_after is not None:
+                until = time.monotonic() + retry_after.total_seconds()
+                self._left_alone_until[plugin] = max(until, self._left_alone_until.get(plugin, 0.0))
 
     def not_asked(self) -> Mapping[str, int]:
         """How many calls the pass did not make, by plugin: one per work it held back."""
@@ -565,11 +582,11 @@ def _pass_ask(plugin: str, museum: str | None) -> None:
         hold.ask(plugin, museum=museum)
 
 
-def _pass_heard(plugin: str, *, unasked: bool) -> None:
+def _pass_heard(plugin: str, *, unasked: bool, retry_after: timedelta | None = None) -> None:
     """Tell the pass the caller is in how a call to `plugin` ended; nothing outside a pass."""
     hold = _PASS.get()
     if hold is not None:
-        hold.heard(plugin, unasked=unasked)
+        hold.heard(plugin, unasked=unasked, retry_after=retry_after)
 
 
 @dataclass(slots=True)
@@ -1135,7 +1152,7 @@ class _ContainedFinder:
         # The interface's answers that are not a list, passed on as themselves
         # with their message scrubbed.
         except ImageSearchFailure as exc:
-            _pass_heard(self._plugin, unasked=not isinstance(exc, LinkGone))
+            _pass_heard(self._plugin, unasked=not isinstance(exc, LinkGone), retry_after=asked_to_wait(exc))
             failure = _heard_failure(exc, self._plugin, self._tally)
         except ImageQueryUnanswerable as exc:
             _pass_heard(self._plugin, unasked=False)
@@ -1240,7 +1257,7 @@ class _ContainedReader:
             _pass_heard(self._plugin, unasked=True)
             raise ImageSearchFailure(_past_deadline(self._plugin, self._calls.museum, "read", passed, self._tally)) from None
         except ImageSearchFailure as exc:
-            _pass_heard(self._plugin, unasked=not isinstance(exc, LinkGone))
+            _pass_heard(self._plugin, unasked=not isinstance(exc, LinkGone), retry_after=asked_to_wait(exc))
             # As `_reraise_scrubbed`: itself when clean, else its scrubbed twin `from None`.
             heard = _heard_failure(exc, self._plugin, self._tally)
             if heard is exc:

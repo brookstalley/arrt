@@ -34,6 +34,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from functools import partial
 from typing import Protocol
 
 from arrt.library.registry import CommonsFile, Registry, RegistryImageSize, RegistryUnavailable, RegistryWork
@@ -41,7 +42,7 @@ from arrt.library.registry.sizes import believed_size
 from arrt.library.services.artists import REGISTRY_KEPT_FOR, WantedItems, artist_ids_by_qid
 from arrt.library.services.discovery import AskedFor
 from arrt.library.services.quality import Fit, QualityProfile
-from arrt.library.services.remembered import NOT_CONFIGURED_NOTE, REMEMBERED, checked_qid
+from arrt.library.services.remembered import NOT_CONFIGURED_NOTE, REMEMBERED, answered, asked_again_in, checked_qid
 from arrt.persistence.catalogue import CatalogueStore
 from arrt.persistence.kept import JsonCodec, Kept, KeptAnswers
 
@@ -109,7 +110,11 @@ class RegistryWorkService:
         self._profile = profile
         # Named for the rule its titles and picture follow, as `ArtistService` does.
         self._kept: Kept[str, RegistryWork] = kept.namespace(
-            "registry.work.looked_into", codec=JsonCodec(RegistryWork), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
+            "registry.work.looked_into",
+            codec=JsonCodec(RegistryWork),
+            max_age=REGISTRY_KEPT_FOR,
+            size=REMEMBERED,
+            sooner=lambda work: asked_again_in([work]),
         )
         self._sizes: Kept[str, RegistryImageSize] = kept.namespace(
             "registry.image_size", codec=JsonCodec(RegistryImageSize), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
@@ -136,14 +141,18 @@ class RegistryWorkService:
 
     def kept(self, qid: str) -> RegistryWork | None:
         """What the registry said of a work the last time it was asked, if that is still kept. Asks nothing."""
-        return self._kept.get(qid)
+        return self._kept.last(qid)
 
-    def known(self, qid: str) -> RegistryWorkView:
+    def known(self, qid: str, *, to_judge: bool = False) -> RegistryWorkView:
         """The work as the registry knows it, or why there is none, and what the library holds of it.
 
         `view` without the picture's size or the library's artists: what a
         look at the work needs, asked as often as the page polls, so it costs no
         more than reading the kept answer and the library's own rows.
+
+        `to_judge` is for a reader about to decide something by the work's picture, once:
+        an answer kept from when nobody could look into it is good enough to draw a page
+        by and not for that, so the registry is asked again.
         """
         checked_qid(qid)
         held = tuple(self._store.circulating_ids_by_qid().get(qid, ()))
@@ -156,7 +165,7 @@ class RegistryWorkService:
                 wanted=wanted,
             )
         try:
-            known = self._known(qid, self._registry)
+            known = self._known(qid, self._registry, to_judge=to_judge)
         except RegistryUnavailable as exc:
             log.warning("Could not ask Wikidata about work %s: %s", qid, exc)
             return RegistryWorkView(
@@ -188,16 +197,6 @@ class RegistryWorkService:
             self._sizes.put(image, size)
         return size
 
-    def _known(self, qid: str, registry: Registry) -> RegistryWork | None:
-        kept = self._kept.get(qid)
-        if kept is not None:
-            return kept
-        # Asked between `get` and `put`, under no lock, as the Artist page's half
-        # is: another page must not wait on this one's query.
-        known = registry.work(qid)
-        if known is None:
-            # Not kept either: an item can be created, and a curator who
-            # mistyped will try again with the right one.
-            return None
-        self._kept.put(qid, known)
-        return known
+    def _known(self, qid: str, registry: Registry, *, to_judge: bool) -> RegistryWork | None:
+        kept = self._kept.get(qid) if to_judge else None
+        return answered(self._kept, qid, partial(registry.work, qid), afresh=kept is not None and kept.image_doubted is None)

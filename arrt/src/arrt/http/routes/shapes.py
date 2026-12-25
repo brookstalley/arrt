@@ -320,7 +320,7 @@ def candidate_work_out(work: CandidateWork) -> CandidateWorkOut:
         confirmation=str(work.confirmation),
         keep=work.keep,
         not_kept_because=None if work.not_kept_because is None else str(work.not_kept_because),
-        not_asked_of=list(work.not_asked_of),
+        not_asked_of=list(work.told_not_asked_of),
         asked_again_at=work.asked_again_at,
     )
 
@@ -330,12 +330,14 @@ def candidate_card_out(view: CandidateView) -> CandidateCardOut:
         work=candidate_work_out(view.work),
         shown=None if view.shown is None else instance_out(view.shown),
         shown_is_on_offer=view.shown_is_on_offer,
+        another_on_offer=view.another_on_offer,
         instances_held=view.instances_held,
         instances_surviving=view.instances_surviving,
         held_artwork_id=view.held_artwork_id,
         date_created=view.date_created,
         medium=view.medium,
         registry_image=view.registry_image,
+        registry_image_doubted=view.registry_image_doubted,
     )
 
 

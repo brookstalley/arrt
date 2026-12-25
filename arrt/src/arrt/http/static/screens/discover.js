@@ -411,7 +411,7 @@ async function leadOn(on, centre, generation) {
   on.status.textContent = count ? `${count} ${count === 1 ? "picture leads" : "pictures lead"} on from here.` : "";
   if (!count) on.note.textContent = "Nothing leads on from this picture yet.";
   else if (places.every(({ door }) => isHeld(door.work))) {
-    if (answer.reason === "registry_unavailable") on.note.textContent = "Wikidata did not answer, so these are all yours.";
+    if (answer.reason === "registry_unavailable") on.note.textContent = "Nothing further could be looked up just now, so these are all yours.";
     else if (answer.state === "unread") on.note.textContent = "Looking further did not work just now, so these are all yours.";
   }
 }

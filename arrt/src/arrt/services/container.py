@@ -469,7 +469,10 @@ class Services:
             quality_profile,
             precedence=None if pool is None else pool.precedence,
             # `registry_works` is assigned below, before anything is searched for.
-            named_picture=lambda qid: None if (kept := registry_works.kept(qid)) is None else kept.image,
+            # One that may be of something else, or that nobody could look into, stands for nothing.
+            named_picture=lambda qid: (
+                kept.image if (kept := registry_works.kept(qid)) is not None and kept.image_doubted is False else None
+            ),
             now=now,
             mint_id=mint_id,
         )

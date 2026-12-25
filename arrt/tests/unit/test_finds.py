@@ -112,11 +112,12 @@ def test_finds_come_from_what_is_held_each_for_a_true_reason(held):
     assert max(artists.count(artist) for artist in set(artists)) == 2
 
 
-def test_a_find_is_never_a_picture_that_may_not_be_of_the_work(held, registry):
+@pytest.mark.parametrize("doubted", [True, None], ids=["it may not be", "Commons did not say"])
+def test_a_find_is_never_a_picture_that_may_not_be_of_the_work(held, registry, doubted):
     """However well known: a day of eight is made of the others."""
     for artist in (MONET, DEGAS):
         known = registry.artists[artist]
-        registry.artists[artist] = replace(known, works=tuple(replace(work, image_doubted=True) for work in known.works))
+        registry.artists[artist] = replace(known, works=tuple(replace(work, image_doubted=doubted) for work in known.works))
 
     held.finds.gather()
 
@@ -613,6 +614,74 @@ def test_a_day_an_outage_left_thin_is_shown_and_gathered_again(held, registry, m
     whole = qids(held.finds.today())
     assert len(whole) == SHOWN
     assert set(qids(thin)) <= set(whole)
+
+
+class TestADayCommonsLeftThin:
+    """It would not say what some pictures are of, and none of those is offered."""
+
+    @pytest.fixture
+    def kept_clock(self, shared_clock):
+        return lambda: shared_clock().timestamp()
+
+    @staticmethod
+    def _looks_into(registry, *, first: int | None):
+        """Have Commons say what the `first` pictures of each list are of, or all of them."""
+
+        def looked(works):
+            return tuple(
+                replace(work, image_doubted=False if first is None or place < first else None) for place, work in enumerate(works)
+            )
+
+        for qid, known in registry.artists.items():
+            registry.artists[qid] = replace(known, works=looked(known.works))
+        for qid, works in registry.topic_works_of.items():
+            registry.topic_works_of[qid] = list(looked(works))
+
+    @pytest.mark.parametrize(("first", "found"), [(0, None), (1, 3)], ids=["none looked into", "a few"])
+    def test_it_is_gathered_again_by_the_next_pass(self, held, registry, shared_clock, first, found):
+        """As one an outage left thin, and not kept as all there is until tomorrow."""
+        self._looks_into(registry, first=first)
+        held.finds.gather()
+        thin = held.finds.today()
+        if found is None:
+            assert (thin.state, thin.reason) == (OffersState.UNAVAILABLE, NoOffers.REGISTRY_UNAVAILABLE)
+        else:
+            assert (thin.state, len(thin.offers)) == (OffersState.READY, found)
+
+        self._looks_into(registry, first=None)
+        shared_clock.advance(timedelta(hours=1))
+        held.finds.gather()
+
+        assert len(held.finds.today().offers) == SHOWN
+
+    @pytest.mark.parametrize("cut_short", ["the artists' works", "the movement's"])
+    def test_whichever_list_was_cut_short(self, held, registry, shared_clock, cut_short):
+        """The other kind has one work, and Commons has looked into that."""
+        if cut_short == "the movement's":
+            for qid in (MONET, DEGAS):
+                registry.artists[qid] = replace(registry.artists[qid], works=registry.artists[qid].works[:1])
+        else:
+            registry.topic_works_of[IMPRESSIONISM] = registry.topic_works_of[IMPRESSIONISM][:1]
+        self._looks_into(registry, first=1)
+        held.finds.gather()
+        assert len(held.finds.today().offers) == 3
+
+        self._looks_into(registry, first=None)
+        shared_clock.advance(timedelta(hours=1))
+        held.finds.gather()
+
+        assert len(held.finds.today().offers) > 3
+
+    def test_a_day_with_enough_all_the_same_is_not(self, held, registry, shared_clock):
+        self._looks_into(registry, first=8)
+        held.finds.gather()
+        today = qids(held.finds.today())
+        assert len(today) == SHOWN
+
+        shared_clock.advance(timedelta(hours=1))
+
+        assert not held.finds.gather().gathered
+        assert qids(held.finds.today()) == today
 
 
 def test_a_pass_stopped_half_way_keeps_nothing(held, registry, monkeypatch):

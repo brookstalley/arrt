@@ -29,7 +29,7 @@ from decimal import Decimal
 from typing import Final, Protocol
 
 from arrt import periodic
-from arrt.library.services.discovery import DiscoveryService
+from arrt.library.services.discovery import DiscoveryService, SearchedAgain
 from arrt.library.services.runner import DiscoveryRunner
 from arrt.library.services.settings import UNATTENDED_MODEL, SettingsService
 from arrt.library.services.unattended import UnattendedAllowance
@@ -96,7 +96,7 @@ class KeepsJob:
             if not some:
                 break
             try:
-                self._runner.search_again(run_id, some)
+                self._runner.search_again(run_id, some, why=SearchedAgain.DUE)
             except ServiceError as exc:
                 # Somebody began one a moment ago, or no source is installed any more. The
                 # works are due still, so the next pass tries again.

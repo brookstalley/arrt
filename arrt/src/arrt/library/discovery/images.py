@@ -164,9 +164,21 @@ class ImageSearchFailure(Exception):
     by itself waits at least so long.
     """
 
+    #: On the class too: a plugin's own kind of this need not call this one's initializer.
+    retry_after: timedelta | None = None
+
     def __init__(self, *said: object, retry_after: timedelta | None = None) -> None:
         super().__init__(*said)
         self.retry_after = retry_after
+
+
+def asked_to_wait(failure: ImageSearchFailure) -> timedelta | None:
+    """How long the provider asked to be left alone, or None where the plugin set something that is no length of time.
+
+    A plugin may set anything, so an absurd wait is cut short as `retry_after` cuts one.
+    """
+    wait = failure.retry_after
+    return min(wait, _LONGEST_WAIT) if isinstance(wait, timedelta) and wait > timedelta(0) else None
 
 
 def retry_after(header: str | None) -> timedelta | None:

@@ -23,7 +23,7 @@ from arrt.http.routes.health import _health
 from arrt.library import sources as sources_interface
 from arrt.library.discovery.browse import CollectionBrowseFailure
 from arrt.library.discovery.images import ImageQuery, ImageQueryUnanswerable, ImageSearchFailure, LinkGone
-from arrt.library.discovery.pool import ImageSourcePool
+from arrt.library.discovery.pool import ImageSourcePool, SourcesNotAsked
 from arrt.library.services.pictures import PictureStore
 from arrt.library.services.watches import WatchesReading
 from arrt.library.sources import API_VERSION, Declined, RecordFacts, SourceContext, SourceParts, SourcePlugin, TextCredit
@@ -1233,6 +1233,26 @@ def test_a_finder_s_link_gone_passes_the_containment_as_itself_and_counts_as_an_
 
     reading = _reading(roster, "good")
     assert (reading.answered, reading.unasked, reading.faults) == (1, 0, 0)
+
+
+@pytest.mark.parametrize("said", ["HTTP 429", "HTTP 429 for https://example.org/?key=secret"], ids=["clean", "scrubbed"])
+@pytest.mark.parametrize("contained", [True, False], ids=["contained", "asked by the pool alone"])
+def test_a_plugin_s_own_kind_of_failure_that_never_calls_the_interface_s_initializer_is_one_like_any_other(said, contained):
+    class OwnFailure(ImageSearchFailure):
+        def __init__(self, status: str) -> None:
+            Exception.__init__(self, status)
+
+    class Busy(StubFinder):
+        def find_images(self, query):
+            raise OwnFailure(said)
+
+    busy = Busy("busy")
+    finders = SourceRoster.of(finders=(busy,)).finders if contained else (busy,)
+
+    with pytest.raises(SourcesNotAsked) as failure:
+        ImageSourcePool(finders).find_images(ImageQuery(title="Anything"))
+
+    assert (failure.value.sources, failure.value.retry_after) == (("busy",), None)
 
 
 @pytest.mark.parametrize("said", ["HTTP 429", "HTTP 429 for https://example.org/?key=secret"], ids=["clean", "scrubbed"])

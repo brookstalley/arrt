@@ -85,15 +85,41 @@ class Codec[V](Protocol):
 class Kept[K: Hashable, V]:
     """One namespace's answers: `get` what is kept and fresh, `put` what answered."""
 
-    def __init__(self, answers: KeptAnswers, name: str, codec: Codec[V], max_age: timedelta, size: int) -> None:
+    def __init__(
+        self,
+        answers: KeptAnswers,
+        name: str,
+        codec: Codec[V],
+        max_age: timedelta,
+        size: int,
+        sooner: Callable[[V], timedelta | None] | None,
+    ) -> None:
         self._answers = answers
         self.name = name
         self._codec = codec
         self._max_age = max_age.total_seconds()
         self._size = size
+        self._sooner = sooner
 
     def get(self, key: K) -> V | None:
-        """The kept answer for `key`, or None when there is none, it is too old, or it cannot be read."""
+        """The kept answer for `key`, or None when there is none, it is too old, or it cannot be read.
+
+        None too for one it is time to ask again (`KeptAnswers.namespace`, `sooner`).
+        """
+        found = self._kept(key)
+        if found is None:
+            return None
+        value, age = found
+        sooner = None if self._sooner is None else self._sooner(value)
+        return value if sooner is None or age < sooner.total_seconds() else None
+
+    def last(self, key: K) -> V | None:
+        """What was last answered for `key`, though it be time to ask again: for a reader that asks nobody."""
+        found = self._kept(key)
+        return None if found is None else found[0]
+
+    def _kept(self, key: K) -> tuple[V, float] | None:
+        """The answer kept for `key` and its age in seconds, or None when there is none, it is too old or unreadable."""
         stored = _key_text(key)
         found = self._answers._read(self.name, stored)  # noqa: SLF001 -- KeptAnswers' module-private API
         if found is None:
@@ -115,7 +141,7 @@ class Kept[K: Hashable, V]:
             self._answers._forget(self.name, stored)  # noqa: SLF001 -- KeptAnswers' module-private API
             return None
         self._answers._touch(self.name, stored)  # noqa: SLF001 -- KeptAnswers' module-private API
-        return value
+        return value, age
 
     def put(self, key: K, value: V) -> None:
         """Keep `value` as the answer for `key`. Never raises: an answer not kept is asked again."""
@@ -158,11 +184,23 @@ class KeptAnswers:
         """Answers kept for the life of the process only: what a caller that wired no file gets."""
         return cls(":memory:", clock=clock)
 
-    def namespace[K: Hashable, V](self, name: str, *, codec: Codec[V], max_age: timedelta, size: int) -> Kept[K, V]:
+    def namespace[K: Hashable, V](
+        self,
+        name: str,
+        *,
+        codec: Codec[V],
+        max_age: timedelta,
+        size: int,
+        sooner: Callable[[V], timedelta | None] | None = None,
+    ) -> Kept[K, V]:
         """A namespace of this file, for one use. A name may be registered once per file.
 
         `max_age` is how long an answer stays usable; `size` how many the namespace
         keeps. Keys are JSON values: strings, numbers, flags and tuples of them.
+
+        `sooner` says of an answer that has something missing from it after how long it
+        is to be asked again, or None for one as good as the others. Such an answer is
+        a miss to `get` from then on, and `last` gives it until `max_age`.
         """
         if not name:
             raise ValueError("A namespace needs a name.")
@@ -174,7 +212,7 @@ class KeptAnswers:
             if name in self._names:
                 raise ValueError(f"Namespace {name!r} is already registered on this file.")
             self._names.add(name)
-        return Kept(self, name, codec, max_age, size)
+        return Kept(self, name, codec, max_age, size, sooner)
 
     def close(self) -> None:
         with self._lock:

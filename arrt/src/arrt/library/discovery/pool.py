@@ -84,6 +84,7 @@ from arrt.library.discovery.images import (
     ImageQueryUnanswerable,
     ImageSearchFailure,
     LinkGone,
+    asked_to_wait,
     offers_images,
 )
 from arrt.library.sources.loading import (
@@ -666,6 +667,8 @@ class ImageSourcePool:
                 failure=str(exc),
                 not_asked=True,
                 still_asking=exc.owed if isinstance(exc, StillAsking) else 0,
+                # What it asked for on another work of this pass holds for this one.
+                retry_after=exc.retry_after,
             )
         except ImageQueryUnanswerable:
             outcome, failure = AskOutcome.DECLINED, None
@@ -675,7 +678,7 @@ class ImageSourcePool:
         except ImageSearchFailure as exc:
             outcome, failure = AskOutcome.UNREACHABLE, str(exc)
             # The host's own containment hands on what a plugin set, whatever it is.
-            wait = exc.retry_after if isinstance(exc.retry_after, timedelta) else None
+            wait = asked_to_wait(exc)
         else:
             outcome, failure = AskOutcome.ANSWERED, None
         return SourceAnswer(

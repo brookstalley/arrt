@@ -82,6 +82,7 @@ _EXPECTED_SCHEMA = {
         "not_asked_of",
         "search_due_at",
         "times_asked_again",
+        "left_alone_until",
     },
     "candidate_images": {
         "id",

@@ -207,44 +207,53 @@ async function itsSearch(keep) {
     if (run.is_terminal) keep.stage = "stopped";
     return;
   }
-  const promised = keep.againAt;
-  keep.workId = work.work_id;
-  keep.because = work.not_kept_because;
-  keep.unasked = work.not_asked_of;
-  keep.againAt = work.asked_again_at;
-  keep.promised = work.keep;
+  // Read whole before any of it is taken up: where a second question fails, the Keep stands
+  // as it stood, and the time the server gave for looking again is there to ask by.
+  const now = await itsStage(keep, run, work);
+  Object.assign(keep, {
+    workId: work.work_id,
+    because: work.not_kept_because,
+    unasked: work.not_asked_of,
+    againAt: work.asked_again_at,
+    promised: work.keep,
+    ...now,
+  });
+  if (keep.artworkId) await itsPicture(keep);
+}
+
+/* What the search has made of a work: its `stage`, with whatever else of the Keep that
+ * brings. Nothing is written on the Keep here, since any of these questions may fail. */
+async function itsStage(keep, run, work) {
   // One that waits with a scan to judge is the person's to keep, and no search's. What an
   // earlier search made of any other stands on it until this one ends, and is no answer.
   const theirs = work.verdict === "pending" && (work.resolution_status === "resolved" || work.unresolved_reason === "below_floor");
   const sought = !run.is_terminal && (work.resolution_status === "pending" || (run.kind === "resolve" && !theirs));
-  if (work.verdict === "accepted" && work.artwork_id) {
-    keep.artworkId = work.artwork_id;
-    keep.stage = "coming";
-    await itsPicture(keep);
-  } else if (work.verdict === "rejected") keep.stage = "declined";
-  else if (sought) keep.stage = work.keep ? "looking" : "sought";
-  else if (work.verdict === "wanted") keep.stage = "wanted";
+  if (work.verdict === "accepted" && work.artwork_id) return { stage: "coming", artworkId: work.artwork_id };
+  if (work.verdict === "rejected") return { stage: "declined" };
+  if (sought) return { stage: work.keep ? "looking" : "sought" };
+  if (work.verdict === "wanted") return { stage: "wanted" };
+  const pending = work.resolution_status === "pending";
   // Said to be looked for again, and that is no longer to come: it is being done.
-  else if (work.resolution_status === "pending" && promised && !keep.againAt && (await itsNextSearch(keep))) keep.stage = "looking";
-  else if (work.not_kept_because === "below_minimum") {
-    keep.copy = await itsCopy(keep);
-    keep.stage = keep.copy ? "small" : "waiting";
-  } else if (work.resolution_status === "pending") keep.stage = work.not_kept_because === "not_asked" ? "unasked" : "stopped";
-  else keep.stage = work.not_kept_because === "not_found" || work.unresolved_reason === "not_held" ? "unfound" : "waiting";
+  const next = pending && keep.againAt && !work.asked_again_at ? await itsNextSearch(keep) : null;
+  if (next) return { stage: "looking", runId: next };
+  if (work.not_kept_because === "below_minimum") {
+    const copy = await itsCopy(work);
+    return { stage: copy ? "small" : "waiting", copy };
+  }
+  if (pending) return { stage: work.not_kept_because === "not_asked" ? "unasked" : "stopped" };
+  return { stage: work.not_kept_because === "not_found" || work.unresolved_reason === "not_held" ? "unfound" : "waiting" };
 }
 
-/* Go over to the search the server has begun by itself: whether there is one. */
+/* The search the server has begun by itself since, to follow in this one's place, or null. */
 async function itsNextSearch(keep) {
   const { asked } = await api(`/api/registry/works/${encodeURIComponent(keep.qid)}`);
-  if (!asked || asked.run_id === keep.runId) return false;
-  keep.runId = asked.run_id;
-  return true;
+  return asked && asked.run_id !== keep.runId ? asked.run_id : null;
 }
 
 /* The copy its card in New arrivals shows, `{ image_id, width, height }`, or null where it
  * shows none. */
-async function itsCopy(keep) {
-  const { shown } = await api(`/api/candidates/${encodeURIComponent(keep.workId)}`);
+async function itsCopy(work) {
+  const { shown } = await api(`/api/candidates/${encodeURIComponent(work.work_id)}`);
   return shown;
 }
 

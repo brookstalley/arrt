@@ -56,6 +56,7 @@ from arrt.library.registry import Registry, RegistryUnavailable, TopicKind
 from arrt.library.services.artists import ArtistService, RegistryState
 from arrt.library.services.first_edition import dealt_on, pixels_of
 from arrt.library.services.offers import (
+    Listed,
     NoOffers,
     Offer,
     OfferedWork,
@@ -167,8 +168,8 @@ class Gathering:
     reason: NoOffers | None = None
 
 
-#: A question whose answer is works to offer, the most renowned first.
-type _Question = Callable[[], Sequence[OfferedWork]]
+#: A question whose answer is works to offer.
+type _Question = Callable[[], Listed]
 
 
 class FindsService:
@@ -323,6 +324,7 @@ class FindsService:
 
         lists: list[Sequence[OfferedWork]] = []
         failed: RegistryUnavailable | None = None
+        whole = True
         for question in questions:
             if self._stopping.is_set():
                 break
@@ -330,20 +332,24 @@ class FindsService:
                 # The untouched ones, those never shown first, before `gathered` takes
                 # so many of each artist: else two shown yesterday would hold the
                 # places of the forty that never were.
-                offered = dealt(one_of_each(question()), seed=f"finds {day}")
+                listed = question()
+                whole = whole and listed.whole
+                offered = dealt(one_of_each(listed.works), seed=f"finds {day}")
                 lists.append(sorted(_untouched(standing, offered), key=last_shown))
             except RegistryUnavailable as exc:
                 # The rest are still asked: most answer from what is kept.
-                failed = exc
+                failed, whole = exc, False
         if failed is not None:
             log.warning("Wikidata could not be asked for some of the finds: %s", failed, extra={"event": "finds.unavailable"})
-            if not any(lists):
-                return NoOffers.REGISTRY_UNAVAILABLE
+        # A list with works left out because Commons did not answer is no more all there is
+        # than one that did not come: the next pass asks for both again.
+        if not whole and not any(lists):
+            return NoOffers.REGISTRY_UNAVAILABLE
         # Never shown first, then the longest ago; a stable sort keeps the turns `gathered` took.
         fresh = worth_offering(sorted(gathered(lists, each_artist=_EACH_ARTIST), key=last_shown), enough=SHOWN)
         if not fresh:
             return NoOffers.NOTHING_TO_GO_ON
-        return Edition(works=tuple(fresh[: SHOWN + _SPARE]), whole=failed is None or len(fresh) >= SHOWN)
+        return Edition(works=tuple(fresh[: SHOWN + _SPARE]), whole=whole or len(fresh) >= SHOWN)
 
     def _shown_before(self, day: date) -> dict[str, date]:
         """The last day each recent find was shown before `day`."""
@@ -392,7 +398,7 @@ class FindsService:
             for qid in shuffled(_BEGINNINGS, seed=f"{day} beginnings")[:_BEGINNINGS_A_DAY]
         ]
 
-    def _loved(self, affinity: Affinity) -> Sequence[OfferedWork]:
+    def _loved(self, affinity: Affinity) -> Listed:
         """Works by, or in, something the household said it loves; none where its word names nothing certain."""
         reason = Reason(ReasonKind.TASTE, affinity.value)
         if affinity.kind is VocabularyKind.ARTIST:
@@ -400,7 +406,7 @@ class FindsService:
                 (artist.wikidata_qid for artist in self._store.list_artists() if _same(artist.name, affinity.value)), None
             )
             qid = held or self._artists.qid_of(affinity.value)
-            return [] if qid is None else self._by(qid, reason)
+            return Listed() if qid is None else self._by(qid, reason)
         found = self._topics.named(affinity.value)
         if found.state is TopicState.UNAVAILABLE:
             raise RegistryUnavailable(found.note)
@@ -408,15 +414,15 @@ class FindsService:
         topic = next(
             (topic for topic in found.topics if _same(topic.label, affinity.value) and kinds.intersection(topic.kinds)), None
         )
-        return [] if topic is None else self._in(topic.qid, reason)
+        return Listed() if topic is None else self._in(topic.qid, reason)
 
-    def _by(self, artist_qid: str, reason: Reason | None = None) -> Sequence[OfferedWork]:
+    def _by(self, artist_qid: str, reason: Reason | None = None) -> Listed:
         _, view = self._artists.works_by_qid(artist_qid)
         if view.state is RegistryState.UNAVAILABLE:
             raise RegistryUnavailable(view.note)
         return by_artist(view, reason=reason)
 
-    def _in(self, topic_qid: str, reason: Reason) -> Sequence[OfferedWork]:
+    def _in(self, topic_qid: str, reason: Reason) -> Listed:
         view = self._topics.works(topic_qid)
         if view.state is TopicState.UNAVAILABLE:
             raise RegistryUnavailable(view.note)
@@ -518,7 +524,7 @@ def finds_job(finds: FindsService) -> periodic.Job:
 #: What a pass that found nothing says on System › Tasks.
 _NOTHING: Final[dict[NoOffers, str]] = {
     NoOffers.NOT_CONFIGURED: "Wikidata is not configured",
-    NoOffers.REGISTRY_UNAVAILABLE: "Wikidata could not be asked",
+    NoOffers.REGISTRY_UNAVAILABLE: "Wikidata or Wikimedia Commons could not be asked",
 }
 
 

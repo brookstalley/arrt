@@ -461,6 +461,39 @@ def test_a_work_standing_on_a_scan_says_nothing_of_the_kind(grid):
     expect(grid.view).not_to_contain_text("No scan is on offer", use_inner_text=True)
 
 
+def test_a_card_that_pictures_another_scan_than_the_one_on_offer_says_so_and_either_can_be_chosen(grid):
+    """The best copy is small and pictured, and a search has something larger on offer: accepting waits for which is meant."""
+    small = an_instance(image_id="small", width=800, height=640, is_selected=False, shows_picture=True)
+    detail = an_instance(image_id="detail", width=5000, height=4200, shows_picture=False)
+    grid.serve(
+        f"**/api/runs/{RUN_ID}/candidates*",
+        a_candidate_page([a_card(shown=small, another_on_offer=True, instances_held=2, instances_surviving=2)]),
+    )
+    grid.serve("**/api/candidates/work-1/images", an_instance_listing([detail, small]))
+    grid.serve("**/api/candidates/work-1", a_card(shown=detail, instances_held=2, instances_surviving=2).model_dump(mode="json"))
+    chosen = []
+    grid.page.route(
+        "**/api/candidate-images/*/select",
+        lambda route: (chosen.append(route.request.url), route.fulfill(content_type="application/json", body="{}")),
+    )
+    grid.open(f"#review/{RUN_ID}")
+    grid.page.wait_for_selector("li.card")
+
+    expect(grid.view).to_contain_text("The scan on offer is not the one pictured", use_inner_text=True)
+    expect(grid.view).to_contain_text("accepting is refused until you choose one", use_inner_text=True)
+    expect(grid.view).not_to_contain_text("No scan is on offer", use_inner_text=True)
+    grid.page.click("summary")
+    use = grid.page.locator("tr.alternate button", has_text="Use this one")
+    expect(use).to_have_count(2)
+
+    use.first.click()
+
+    expect(grid.view).not_to_contain_text("The scan on offer is not the one pictured", use_inner_text=True)
+    # It is the one pictured and on offer now, so there is only the other to choose instead.
+    expect(use).to_have_count(1)
+    assert [url.rsplit("/", 2)[1] for url in chosen] == ["detail"]
+
+
 # -- the re-search --------------------------------------------------------
 
 

@@ -7,6 +7,7 @@ surface's tools, the stream, and the client drawing it as it arrives.
 import json
 import re
 import threading
+from dataclasses import replace
 
 import pytest
 from fakes import FakeRegistry
@@ -215,6 +216,29 @@ def test_a_reply_with_a_step_that_reported_no_cost_says_so(ui, ask_model):
     expect(ui.page.locator(".ask-turn").last.locator(".ask-ending")).to_have_text(
         "This reply cost at least $0.0012, and 1 call whose cost is unknown.", use_inner_text=True
     )
+
+
+@pytest.mark.parametrize("doubted", [True, None], ids=["it may not be", "Commons did not say"])
+def test_no_card_is_pictured_by_a_picture_that_may_not_be_of_the_work(pictures_load, ask_model, registry, doubted):
+    """A card has no room to say so, and takes the next that is surely one: here, neither an artist's nor a topic's best known."""
+    ui, street = pictures_load, CommonsFile("https://commons.wikimedia.org/wiki/Special:FilePath/Street.jpg")
+    bruegel = registry.artists[BRUEGEL]
+    lost, harvesters = bruegel.works
+    registry.artists[BRUEGEL] = replace(bruegel, works=(replace(lost, image=street, image_doubted=doubted), harvesters))
+    unpictured, meninas = registry.topic_works_of[BAROQUE]
+    registry.topic_works_of[BAROQUE] = [replace(unpictured, image=street, image_doubted=doubted), meninas]
+    ask_model.replies += [
+        calls(SEARCH, ("art_discovery", {"action": "find_topics", "q": "baroque"})),
+        says(f"{ANSWER}\n- The Baroque [{BAROQUE}]"),
+    ]
+    ui.open("#ask")
+    ui.page.wait_for_selector("#ask-words")
+
+    ask(ui, "Something wintry")
+
+    for kind, file in (("artist", HARVESTERS_FILE), ("topic", MENINAS_FILE)):
+        picture = ui.page.locator(f".ask-card[data-ask-card='{kind}'] .card-image img")
+        expect(picture).to_have_attribute("src", f"{file}?width=330")
 
 
 def test_each_card_is_a_poster_pictured_by_what_it_names(pictures_load, ask_model):

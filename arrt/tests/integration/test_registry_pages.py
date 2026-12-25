@@ -6,7 +6,9 @@ through every state the registry can be in, with a fake registry installed where
 the entry point would build Wikidata's.
 """
 
+import logging
 from dataclasses import replace
+from datetime import timedelta
 from types import SimpleNamespace
 
 import httpx
@@ -842,7 +844,7 @@ class TestAPictureThatMayNotBeOfTheWork:
             topic_works={self.WAR: [RegistryTopicWork(qid=self.GUERNICA, **picture)]},
         )
 
-    @pytest.mark.parametrize(
+    ANSWERS = pytest.mark.parametrize(
         ("path", "listed"),
         [
             (f"/api/registry/works/{GUERNICA}", False),
@@ -851,8 +853,66 @@ class TestAPictureThatMayNotBeOfTheWork:
             ("/api/registry/search?q=guernica&wide=true", True),
         ],
     )
-    def test_every_answer_says_so(self, http, path, listed):
+
+    @staticmethod
+    def _said(http, path, listed):
         answer = http.get(path).raise_for_status().json()
         work = answer["works"][0] if listed else answer
+        return work["image"], work["image_doubted"]
 
-        assert (work["image"], work["image_doubted"]) == (SMALL_FILE, True)
+    @ANSWERS
+    def test_every_answer_says_so(self, http, path, listed):
+        assert self._said(http, path, listed) == (SMALL_FILE, True)
+
+    @ANSWERS
+    def test_one_commons_would_not_say_anything_of_is_asked_about_again_in_two_minutes(
+        self, http, registry, moving, path, listed
+    ):
+        """Kept until then, since a page may ask every few seconds; and never for the week an answer is kept."""
+        self._looked_into(registry, None)
+        assert self._said(http, path, listed) == (SMALL_FILE, None), "not looked into, which is no all clear"
+
+        self._looked_into(registry, True)
+        moving.now += 119
+        assert self._said(http, path, listed) == (SMALL_FILE, None)
+        moving.now += 1
+        assert self._said(http, path, listed) == (SMALL_FILE, True)
+
+        self._looked_into(registry, False)
+        moving.now += timedelta(days=6).total_seconds()
+        assert self._said(http, path, listed) == (SMALL_FILE, True), "and an answer with nothing missing is kept as any other"
+
+    @ANSWERS
+    def test_and_is_still_there_where_wikidata_cannot_be_asked_again(self, http, registry, moving, caplog, path, listed):
+        """For as long as any answer is kept: what is missing from it is not worth the page."""
+        self._looked_into(registry, None)
+        self._said(http, path, listed)
+        registry.failing = True
+
+        moving.now += timedelta(days=6).total_seconds()
+        with caplog.at_level(logging.WARNING):
+            assert self._said(http, path, listed) == (SMALL_FILE, None)
+        assert [line.getMessage() for line in caplog.records if getattr(line, "event", None) == "registry.last_answer"] == [
+            "Wikidata could not be asked again; its last answer stands: Wikidata answered HTTP 503."
+        ]
+
+        moving.now += timedelta(days=1).total_seconds()
+        assert http.get(path).raise_for_status().json()["state"] == "unavailable"
+
+    @pytest.fixture
+    def moving(self):
+        return SimpleNamespace(now=1_750_000_000.0)
+
+    @pytest.fixture
+    def kept_clock(self, moving):
+        return lambda: moving.now
+
+    def _looked_into(self, registry, doubted):
+        """Have every list the registry gives say this of the picture."""
+        registry.works[self.GUERNICA] = replace(registry.works[self.GUERNICA], image_doubted=doubted)
+        artist = registry.artists[self.PICASSO]
+        registry.artists[self.PICASSO] = replace(
+            artist, works=tuple(replace(work, image_doubted=doubted) for work in artist.works)
+        )
+        registry.matches["guernica"] = [replace(work, image_doubted=doubted) for work in registry.matches["guernica"]]
+        registry.topic_works_of[self.WAR] = [replace(work, image_doubted=doubted) for work in registry.topic_works_of[self.WAR]]

@@ -304,12 +304,16 @@ def test_what_is_not_known_leaves_no_trace(ui):
 
 COMMONS = "https://commons.wikimedia.org/wiki/Special:FilePath/Three%20Flags.jpg"
 
+#: What every page says beside a picture Commons files as one of something else.
+NOT_IT = "This may not be a picture of the work itself."
 
-def nothing_came_of(name: str, *, pictured: bool = True, **work):
+
+def nothing_came_of(name: str, *, pictured: bool = True, doubted: bool | None = False, **work):
     """A work somebody asked to keep, and no copy of it, with the picture Wikidata has of it."""
     nothing = {"scans": [], "keep": True, "resolution_status": "unresolved", "not_kept_because": "not_found"}
     card, scans = an_arrival(name, **{**nothing, **work})
-    return card.model_copy(update={"registry_image": COMMONS if pictured else None}), scans
+    pressed = {"registry_image": COMMONS if pictured else None, "registry_image_doubted": doubted}
+    return card.model_copy(update=pressed), scans
 
 
 def test_a_work_no_copy_came_of_shows_the_picture_that_was_pressed(ui):
@@ -323,6 +327,9 @@ def test_a_work_no_copy_came_of_shows_the_picture_that_was_pressed(ui):
     expect(ui.page.locator(".arrival-scan-line")).to_have_text("This is the picture Wikidata shows of it.")
     expect(ui.page.locator(KEEP)).to_have_text("Add to Wanted")
 
+    # Nothing speaks against it, so nothing is said of that.
+    expect(ui.view).not_to_contain_text("may not be a picture of the work")
+
     # There is no scan to judge, so looking is among the quieter acts.
     expect(ui.page.get_by_role("button", name="Look closely")).to_have_count(0)
     more = ui.page.get_by_role("button", name="More acts on this picture")
@@ -331,6 +338,27 @@ def test_a_work_no_copy_came_of_shows_the_picture_that_was_pressed(ui):
     expect(ui.page.locator("dialog[open]")).to_be_visible()
     ui.page.keyboard.press("Escape")
     expect(more).to_be_focused()
+
+
+@pytest.mark.parametrize("view", ["", "?view=all"], ids=["one at a time", "all together"])
+def test_wikidata_s_picture_that_may_not_be_of_the_work_is_shown_and_said_so(ui, view):
+    """As on every other page that shows it, and only where it was looked into and something speaks against it."""
+    ui.page.route(f"{COMMONS}**", lambda route: route.fulfill(content_type="image/jpeg", body=a_picture(size=(400, 200))))
+    card, scans = an_arrival("found", title="Swans")
+    found = (card.model_copy(update={"registry_image": COMMONS, "registry_image_doubted": True}), scans)
+    doubted = nothing_came_of("one", title="Guernica", doubted=True)
+    unseen = nothing_came_of("two", title="Three Flags", doubted=None)
+    at_the_door(ui, a_get(found, doubted, unseen), view=view)
+    said = {"Swans": 0, "Guernica": 1, "Three Flags": 0}
+
+    for title, times in said.items():
+        if view:
+            tile = ui.page.locator(".arrivals-wall .hang li", has_text=title)
+            expect(tile.get_by_text(NOT_IT)).to_have_count(times)
+            continue
+        showing(ui, title)
+        expect(ui.page.locator(".arrival-side .label-doubt")).to_have_text([NOT_IT] * times)
+        ui.page.keyboard.press("ArrowRight")
 
 
 def test_the_museums_that_could_not_be_asked_are_named_with_when_arrt_asks_again(ui):

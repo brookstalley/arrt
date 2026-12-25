@@ -114,8 +114,9 @@ class RegistryWorkOut(BaseModel):
     #: offered was dropped before it got here.
     image: str | None
     #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
-    #: of something else. Shown with a sentence saying so, and offered nowhere.
-    image_doubted: bool
+    #: of something else. Shown with a sentence saying so, and offered nowhere. Null where that
+    #: was not looked into: nothing is said of it, and it stands for nothing by itself.
+    image_doubted: bool | None
     #: The library's works in circulation that are this one (matched by QID).
     #: Empty when not held; more than one is a duplicate for the curator to see.
     held_artwork_ids: list[str]
@@ -233,8 +234,9 @@ class RegistryWorkPageOut(BaseModel):
     #: A Commons file URL, and only ever one.
     image: str | None
     #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
-    #: of something else. Shown with a sentence saying so, and offered nowhere.
-    image_doubted: bool
+    #: of something else. Shown with a sentence saying so, and offered nowhere. Null where that
+    #: was not looked into: nothing is said of it, and it stands for nothing by itself.
+    image_doubted: bool | None
     creators: list[RegistryCreatorOut]
     media: list[str]
     holders: list[RegistryHolderOut]
@@ -348,8 +350,9 @@ class RegistryWorkFoundOut(BaseModel):
     #: A Commons file URL, and only ever one.
     image: str | None
     #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
-    #: of something else. Shown with a sentence saying so, and offered nowhere.
-    image_doubted: bool
+    #: of something else. Shown with a sentence saying so, and offered nowhere. Null where that
+    #: was not looked into: nothing is said of it, and it stands for nothing by itself.
+    image_doubted: bool | None
     creator: RegistryCreatorOut | None
     #: The library's works in circulation that are this one: by QID, or, for a
     #: held work with none, by title and artist. A held work is never also not held.
@@ -473,8 +476,9 @@ class TopicWorkOut(BaseModel):
     #: A Commons file URL, and only ever one.
     image: str | None
     #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
-    #: of something else. Shown with a sentence saying so, and offered nowhere.
-    image_doubted: bool
+    #: of something else. Shown with a sentence saying so, and offered nowhere. Null where that
+    #: was not looked into: nothing is said of it, and it stands for nothing by itself.
+    image_doubted: bool | None
     creators: list[RegistryCreatorOut]
     #: A maker recorded as unknown: somebody made it and nobody knows who.
     creator_unknown: bool
@@ -2249,6 +2253,10 @@ class CandidateCardOut(BaseModel):
     #: must be shown, labelled and selectable rather than hidden — and a card
     #: carrying no image because nothing was auto-selected would hide it.
     shown_is_on_offer: bool
+    #: Whether a scan other than the pictured one is on offer. An acceptance that names
+    #: no scan is then refused, until one is chosen: it would take a scan the card does
+    #: not show. Additive: a client that ignores it learns so from the refusal.
+    another_on_offer: bool = False
     instances_held: int
     instances_surviving: int
     #: The catalogue artwork this work already is, or null: by its item, through an
@@ -2263,6 +2271,9 @@ class CandidateCardOut(BaseModel):
     #: answer is kept: what a card shows of a work no scan was found of. No scan, and
     #: nothing a verdict can accept.
     registry_image: str | None = None
+    #: Whether `registry_image` may not be a picture of the work itself, as `image_doubted`
+    #: says it of a registry work: null where it was not looked into.
+    registry_image_doubted: bool | None = False
 
 
 class CandidatePageOut(BaseModel):
@@ -2394,7 +2405,8 @@ class SetVerdict(BaseModel):
     #: different evidence to whoever reads it later.
     reason: str | None = None
     #: The scan to accept the work on, chosen and accepted in one act. Left out, it is
-    #: the one on offer. Refused beside `rejected`, and for a scan of another work.
+    #: the one on offer, and refused where the card pictures another (`another_on_offer`).
+    #: Refused beside `rejected`, and for a scan of another work.
     image_id: str | None = None
 
 

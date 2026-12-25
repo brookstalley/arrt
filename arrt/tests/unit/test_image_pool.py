@@ -31,7 +31,7 @@ from arrt.library.discovery.pool import (
 )
 from arrt.library.services.look import LOOK_HOLD_SECONDS
 from arrt.library.services.quality import QualityProfile
-from arrt.library.sources.loading import NotAskedThisPass
+from arrt.library.sources.loading import HOLD_BACK_AFTER, NotAskedThisPass, PassHold, SourceRoster, one_pass
 from arrt.persistence.discovery_records import SearchOutcome, SourceSearch
 
 #: The engine tests' 42" geometry: the floor sits at about 1,260 px on the long edge.
@@ -477,6 +477,39 @@ def test_the_longest_any_source_asked_to_be_left_alone_is_told_with_those_it_cou
     with pytest.raises(SourcesNotAsked) as failure:
         PhaseTwoEngine(pool, profile=PROFILE).resolve(query())
     assert failure.value.retry_after == timedelta(minutes=9)
+
+
+def test_a_source_the_pass_holds_back_is_left_as_long_as_it_asked_to_be_on_an_earlier_work():
+    """The works after the third are not asked about at all, and would be asked again inside the museum's own wait."""
+
+    waits = [timedelta(minutes=2), timedelta(minutes=9), None]
+
+    class Busy(Source):
+        def find_images(self, query: ImageQuery):
+            raise ImageSearchFailure("busy", retry_after=waits.pop(0))
+
+    pool = ImageSourcePool(SourceRoster.of(finders=[Busy("met")]).finders)
+    told = []
+    with one_pass():
+        for _ in range(HOLD_BACK_AFTER + 1):
+            with pytest.raises(SourcesNotAsked) as failure:
+                pool.find_images(query())
+            told.append(failure.value.retry_after)
+
+    assert told[:-1] == [timedelta(minutes=2), timedelta(minutes=9), None]
+    assert timedelta(minutes=8) < told[-1] <= timedelta(minutes=9)
+
+
+def test_a_museum_that_has_answered_since_is_left_alone_no_longer():
+    hold = PassHold(after=1)
+    hold.heard("met", unasked=True, retry_after=timedelta(minutes=9))
+    hold.heard("met", unasked=False)
+    hold.heard("met", unasked=True)
+
+    with pytest.raises(NotAskedThisPass) as held_back:
+        hold.ask("met")
+
+    assert held_back.value.retry_after is None
 
 
 def test_phase_twos_sentence_names_the_museums_it_could_not_ask_and_those_still_owed():

@@ -10,6 +10,7 @@ arrive as words.
 """
 
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -362,6 +363,20 @@ class TestAnArtistNotHeld:
         )
         expect(works.filter(has_text="Guernica")).to_contain_text(NOT_IT, use_inner_text=True)
         expect(works.filter(has_text="Demoiselles")).not_to_contain_text(NOT_IT)
+
+    def test_nor_does_one_nobody_could_look_into(self, ui, registry, pictures_load):
+        """Commons did not say what it is of: it hangs with the rest, nothing is said of it, and the page opens on another."""
+        picasso = registry.artists[PICASSO]
+        guernica, demoiselles = picasso.works
+        registry.artists[PICASSO] = replace(picasso, works=(replace(guernica, image_doubted=None), demoiselles))
+        ui.open(f"#artist/{PICASSO}")
+        ui.page.wait_for_selector("section[aria-labelledby='their-work'] .hang")
+
+        expect(ui.page.locator(".work-room > .picture img")).to_have_attribute("src", re.compile("^" + re.escape(COMMONS)))
+        expect(ui.page.locator("section[aria-labelledby='their-work'] .hang-title")).to_have_text(
+            ["Guernica", "Les Demoiselles d'Avignon"]
+        )
+        expect(ui.view).not_to_contain_text(NOT_IT)
 
     def test_it_says_where_held_work_is_filed_rather_than_that_none_is_held(self, ui, services, service):
         """A library work Wikidata lists under this artist, filed under a library artist with no item."""

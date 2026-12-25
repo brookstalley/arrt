@@ -27,7 +27,7 @@ import { look } from "../core/looking.js";
 import { offeredThemes } from "../core/membership.js";
 import { asShown, recall, remember } from "../core/met.js";
 import { passage } from "../core/passage.js";
-import { copiesOf, picture } from "../core/picture.js";
+import { copiesOf, picture, standsForIt } from "../core/picture.js";
 import { isQid, lifeDates, namedOne, personLink, wikidataLink } from "../core/registry.js";
 import { el, fill, meanwhile, render, whileAsking } from "../core/render.js";
 import { room } from "../core/room.js";
@@ -254,7 +254,7 @@ async function registryArtist(qid, generation) {
     ...opening({
       name,
       works: pictured,
-      first: pictured.find((work) => !work.image_doubted),
+      first: pictured.find(standsForIt),
       beside: (acts = null) => [lifeDates(view) ? el("p", { class: "label-life", text: lifeDates(view) }) : null, words, here, acts],
     }),
     ...(view.unlinked || []).map((artist) => namesakeOffer(artist, qid)),

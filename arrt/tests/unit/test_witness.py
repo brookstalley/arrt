@@ -261,6 +261,30 @@ def test_a_scan_is_not_vouched_for_by_a_picture_that_may_not_be_of_the_work(said
     assert not commons.asked
 
 
+def test_a_picture_commons_would_not_say_anything_of_vouches_for_nothing_this_time(said, stored, registry, commons):
+    registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], image_doubted=None, height_cm=50.0, width_cm=200.0)
+
+    # Its size is not used either: it is the picture that would show the size to be another's.
+    assert said(stored) == (None, Why.COMMONS_SILENT)
+    assert not commons.asked
+
+
+def test_a_scan_is_not_left_by_an_answer_kept_from_when_commons_said_nothing(said, witness, registry, stored):
+    """The page may have asked a moment ago; what is decided now is decided by asking again, and a look decides nothing."""
+    answer = registry.works[ELEPHANTS]
+    registry.works[ELEPHANTS] = replace(answer, image_doubted=None)
+    witness.of(ELEPHANTS)
+    registry.works[ELEPHANTS] = answer
+    asked = registry.works_asked.count(ELEPHANTS)
+
+    assert witness.of(ELEPHANTS).pictured.without is Why.COMMONS_SILENT
+    assert registry.works_asked.count(ELEPHANTS) == asked, "a look asks every few seconds"
+
+    assert witness.of(ELEPHANTS, to_judge=True).pictured.says_something
+    assert witness.of(ELEPHANTS, to_judge=True).pictured.says_something
+    assert registry.works_asked.count(ELEPHANTS) == asked + 1, "and an answer with nothing missing is not asked for again"
+
+
 def test_the_works_own_size_still_doubts_a_scan_where_its_picture_is_doubted(said, stored, registry):
     registry.works[ELEPHANTS] = replace(registry.works[ELEPHANTS], image_doubted=True, height_cm=50.0, width_cm=200.0)
 

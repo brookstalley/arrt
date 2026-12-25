@@ -392,7 +392,9 @@ def test_with_wikidata_silent_their_own_five_stand_and_it_says_so(ui, world):
     stand_at(ui, "sunset")
 
     expect(ui.page.locator("#view .doors .door-title")).to_have_text(["Poplars", "Harbour", "Wave", "Window", "Cat"])
-    expect(ui.page.locator("#view .wander-note")).to_have_text("Wikidata did not answer, so these are all yours.")
+    expect(ui.page.locator("#view .wander-note")).to_have_text(
+        "Nothing further could be looked up just now, so these are all yours."
+    )
     expect(ui.page.locator("#error")).to_be_hidden()
 
 
@@ -1190,8 +1192,8 @@ def test_no_picture_stands_on_the_page_twice(ui, world):
     )
     # Wikidata's first for Cubism is at a door above, under its own item.
     beyond = [
-        {**world.fish, "creators": [], "held_artwork_ids": []},
-        {**offered("Q21", "Violin"), "creators": [], "held_artwork_ids": []},
+        {**world.fish, "creators": [], "held_artwork_ids": [], "image_doubted": False},
+        {**offered("Q21", "Violin"), "creators": [], "held_artwork_ids": [], "image_doubted": False},
     ]
     ui.serve("**/api/topics/Q800/works", {"state": "known", "note": None, "complete": True, "works": beyond})
     ui.page.route(

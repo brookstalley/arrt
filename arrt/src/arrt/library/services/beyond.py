@@ -30,9 +30,9 @@ from arrt.library.repeats import work_name
 from arrt.library.services.artists import REGISTRY_KEPT_FOR, ArtistService, RegistryState
 from arrt.library.services.asking import Asker
 from arrt.library.services.offers import (
+    Listed,
     NoOffers,
     Offer,
-    OfferedWork,
     OffersState,
     OfferState,
     Standing,
@@ -148,7 +148,7 @@ class BeyondService:
             max_age=REGISTRY_KEPT_FOR,
             size=REMEMBERED,
         )
-        self._asker: Asker[_Question, list[OfferedWork]] = Asker(name="beyond", at_once=_AT_ONCE, waiting=_WAITING)
+        self._asker: Asker[_Question, Listed] = Asker(name="beyond", at_once=_AT_ONCE, waiting=_WAITING)
         self._facts: Asker[str, _LeadsOut] = Asker(name="beyond-facts", at_once=_AT_ONCE, waiting=_WAITING)
 
     def from_held(self, artwork_id: str) -> BeyondView:
@@ -227,7 +227,7 @@ class BeyondService:
     def _beyond(self, leads: _LeadsOut, *, until: float) -> BeyondView:
         if self._registry is None:
             return BeyondView(state=OffersState.UNAVAILABLE, reason=NoOffers.NOT_CONFIGURED)
-        questions: dict[_Question, Callable[[], list[OfferedWork]]] = {}
+        questions: dict[_Question, Callable[[], Listed]] = {}
         if leads.artist_qid is not None:
             questions[(ReasonKind.ARTIST, leads.artist_qid)] = partial(self._by, leads.artist_qid)
         for topic in self._followed(leads):
@@ -240,7 +240,7 @@ class BeyondService:
         wanted = leads.wanted
         lists = [
             # One entry for a work before the deal, so the likeliest is dealt and not whichever cast came up.
-            dealt(one_of_each(answers.found[key], wanted=wanted), seed=leads.seed, wanted=wanted)
+            dealt(one_of_each(answers.found[key].works, wanted=wanted), seed=leads.seed, wanted=wanted)
             for key in questions
             if key in answers.found
         ]
@@ -255,6 +255,11 @@ class BeyondService:
         open_to = {offer.work.qid: offer for offer in offers if offer.state is not OfferState.DECLINED}
         chosen = worth_offering([offer.work for offer in open_to.values()], enough=_ENOUGH, wanted=wanted)
         ordered = [*(open_to[work.qid] for work in chosen), *declined]
+        if not ordered and not (answers.complete and all(listed.whole for listed in answers.found.values())):
+            # Nobody can say that it leads nowhere while something could not be asked. A list
+            # that is only shorter for it is still an answer, and `complete`: what Commons
+            # would not say of a picture it is not asked again for the minutes a page waits.
+            return BeyondView(state=OffersState.UNAVAILABLE, reason=NoOffers.REGISTRY_UNAVAILABLE, complete=answers.complete)
         return BeyondView(state=OffersState.READY, offers=ordered[:OFFERED], complete=answers.complete)
 
     def _followed(self, leads: _LeadsOut) -> list[RegistryTopicRef]:
@@ -273,13 +278,13 @@ class BeyondService:
         most = _MOVEMENTS if subjects else _MOVEMENTS_OF_ONE_WITH_NO_SUBJECT
         return [*movements[:most], *subjects[:_SUBJECTS]]
 
-    def _by(self, artist_qid: str) -> list[OfferedWork]:
+    def _by(self, artist_qid: str) -> Listed:
         _, view = self._artists.works_by_qid(artist_qid)
         if view.state is RegistryState.UNAVAILABLE:
             raise RegistryUnavailable(view.note)
         return by_artist(view)
 
-    def _in(self, topic: RegistryTopicRef) -> list[OfferedWork]:
+    def _in(self, topic: RegistryTopicRef) -> Listed:
         view = self._topics.works(topic.qid)
         if view.state is TopicState.UNAVAILABLE:
             raise RegistryUnavailable(view.note)

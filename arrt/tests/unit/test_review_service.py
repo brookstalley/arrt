@@ -8,7 +8,10 @@ mode: a 900-pixel scan and a 6000-pixel one are indistinguishable in a grid and
 are not the same thing on a wall.
 """
 
+from dataclasses import replace
+from datetime import timedelta
 from io import BytesIO
+from types import SimpleNamespace
 
 import pytest
 from fakes import FakeRegistry
@@ -350,6 +353,14 @@ class TestWhenAWaitingWorkWasMadeAndOfWhat:
         lake = RegistryWork(qid="Q7", title="A Lake", sitelinks=3, year=1938, media=media, image=A_LAKE)
         return FakeRegistry(works={"Q7": lake})
 
+    @pytest.fixture
+    def moving(self):
+        return SimpleNamespace(now=1_750_000_000.0)
+
+    @pytest.fixture
+    def kept_clock(self, moving):
+        return lambda: moving.now
+
     def test_the_scan_s_own_record_says(self, services, propose, add_image):
         work = propose("A Lake")
         add_image(work, confidence=0.99, facts=RecordFacts(date="c. 1938", medium="Oil on panel"))
@@ -402,6 +413,31 @@ class TestWhenAWaitingWorkWasMadeAndOfWhat:
 
         assert (card.shown, card.registry_image) == (None, A_LAKE)
         assert candidate_card_out(card).registry_image == A_LAKE
+
+    @pytest.mark.parametrize("doubted", [True, None, False])
+    def test_and_whether_it_may_not_be_a_picture_of_the_work(self, services, discovery_store, run, registry, doubted):
+        """Every other page that shows it says so beside it, and says nothing where it was not looked into."""
+        work = a_proposal(discovery_store, run, "A Lake", "Dalí", qid="Q7", verdict=Verdict.PENDING)
+        registry.works["Q7"] = replace(registry.works["Q7"], image_doubted=doubted)
+        assert candidate_card_out(services.review.get_work(work.id)).registry_image_doubted is False, "no picture, no doubt"
+
+        services.registry_works.known("Q7")
+
+        assert candidate_card_out(services.review.get_work(work.id)).registry_image_doubted is doubted
+
+    def test_a_picture_nobody_could_look_into_is_on_the_card_as_long_as_any(
+        self, services, discovery_store, run, registry, moving
+    ):
+        """A page that shows the work asks again two minutes later. The card asks nobody, so it goes by the last answer."""
+        work = a_proposal(discovery_store, run, "A Lake", "Dalí", qid="Q7", verdict=Verdict.PENDING)
+        registry.works["Q7"] = replace(registry.works["Q7"], image_doubted=None)
+        services.registry_works.known("Q7")
+
+        moving.now += timedelta(days=6).total_seconds()
+
+        card = candidate_card_out(services.review.get_work(work.id))
+        assert (card.registry_image, card.registry_image_doubted) == (A_LAKE, None)
+        assert (card.date_created, card.medium) == ("1938", "Oil paint, canvas")
 
 
 def test_a_card_for_a_work_already_acquired_names_the_artwork_it_became(services, discovery, resolved_work):

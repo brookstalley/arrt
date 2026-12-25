@@ -25,7 +25,7 @@ import { keepControl } from "../core/keeping.js";
 import { calledOf, factsOf } from "../core/label.js";
 import { offeredThemes } from "../core/membership.js";
 import { asShown } from "../core/met.js";
-import { picture } from "../core/picture.js";
+import { picture, standsForIt } from "../core/picture.js";
 import {
   gettable,
   isQid,
@@ -182,8 +182,10 @@ async function fillIn({ page, opens, worksSection, artistsSection, asList, heldG
 
 /* The topic's own room: a picture of what it is beside its name. One of yours at once
  * where you have one, on its mat; otherwise the best known that Wikidata has a picture
- * of, whose place is kept until it comes and whose colour follows it. `tell(known)` adds what Wikidata says of the topic, and
- * `show(works)` finds the picture among its works. */
+ * of, whose place is kept until it comes and whose colour follows it. `tell(known)` adds what
+ * Wikidata says of the topic, and `show(works)` finds the picture among its works: from the
+ * first line of them where one may stand there (`standsForIt`), and otherwise from the last,
+ * by which Commons has said what the newer pictures are of. The one that stands stays. */
 function opening(page) {
   // The server's QID, which it has checked; checked again here because it is
   // about to become part of an address out.
@@ -257,7 +259,7 @@ function opening(page) {
         if (again) credit(again, (again.held_artwork_ids || [])[0] || again.qid);
         return;
       }
-      const theirs = works.works.find((work) => work.image && !work.image_doubted);
+      const theirs = works.works.find(standsForIt);
       if (theirs) stand(theirs);
       else if (works.complete) place.querySelector(".topic-waiting").textContent = "No picture of it was found.";
     },

@@ -530,6 +530,8 @@ CASES: dict[str, tuple[Callable[[Library], Act], bool, bool]] = {
     "spend.now": (lambda lib: lib.spend.now, False, False),
     # A reading too: which searches are owed by now.
     "discovery.kept_works_due": (lambda lib: lib.discovery.kept_works_due, False, False),
+    "discovery.kept_works_at_start": (lambda lib: lib.discovery.kept_works_at_start, False, False),
+    "discovery.promise_those_left_alone": (lambda lib: lib.discovery.promise_those_left_alone, False, False),
 }
 
 

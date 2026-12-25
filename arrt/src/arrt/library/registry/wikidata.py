@@ -495,7 +495,7 @@ class WikidataRegistry:
                     sitelinks=_integer(row, "links") or 0,
                     year=_earliest(_row_years(_qid(row, "work"), row)),
                     image=_picture_of(row, titles[_qid(row, "work")]),
-                    image_doubted=_qid(row, "work") in doubted,
+                    image_doubted=doubted.get(_qid(row, "work"), False),
                     form=_form(row),
                 )
                 for row in listed
@@ -568,13 +568,14 @@ class WikidataRegistry:
         # The earliest believed, as the lists read theirs, so a page and a list agree.
         made = _earliest(_believed_years(item, years, _integer(first, "bornYear"), _integer(first, "diedYear")))
         image = min(images, default=None)
+        looked = self._doubted({item: _Pictured(image=image, title=title, year=made, kinds=_said(first))})
         return RegistryWork(
             qid=item,
             title=title,
             sitelinks=_integer(first, "links") or 0,
             year=made,
             image=image,
-            image_doubted=bool(self._doubted({item: _Pictured(image=image, title=title, year=made, kinds=_said(first))})),
+            image_doubted=looked.get(item, False),
             creators=tuple(RegistryCreator(qid=qid, name=name) for qid, name in sorted(creators.items())),
             media=tuple(sorted(media)),
             holders=tuple(
@@ -651,7 +652,7 @@ class WikidataRegistry:
         titles = self._titles({_qid(row, "item"): _value(row, "itemLabel") for row, _named in ranked})
         # Not while somebody is typing, who is waiting on every letter and shown no picture large.
         doubted = (
-            frozenset()
+            {}
             if prefix
             else self._doubted(
                 {_qid(row, "item"): _pictured(_qid(row, "item"), row, titles[_qid(row, "item")]) for row, _ in ranked}
@@ -673,7 +674,7 @@ class WikidataRegistry:
                     sitelinks=_integer(row, "links") or 0,
                     year=_earliest(_row_years(work, row)),
                     image=_picture_of(row, title),
-                    image_doubted=work in doubted,
+                    image_doubted=doubted.get(work, False),
                     creator=None if maker is None else RegistryCreator(qid=maker, name=RegistryText(_value(row, "creatorLabel"))),
                     named=named,
                 )
@@ -768,8 +769,16 @@ class WikidataRegistry:
         if not works:
             yield RegistryTopicWorksStage(works=(), complete=True)
             return
+        shown = {work: _pictured(work, row, titles[work]) for work, row in works}
         yield RegistryTopicWorksStage(
-            works=tuple(_topic_work(work, row, titles[work], years[work]) for work, row in works), complete=False
+            works=tuple(
+                # Nobody has asked Commons yet: a picture it will be asked about is not one to open a page on.
+                _topic_work(
+                    work, row, titles[work], years[work], doubted=None if _to_look_into(shown[work]) is not None else False
+                )
+                for work, row in works
+            ),
+            complete=False,
         )
         made = self._select(f"""SELECT ?work ?maker ?makerLabel WHERE {{
               VALUES ?work {{ {" ".join(f"wd:{work}" for work, _ in works)} }}
@@ -786,7 +795,7 @@ class WikidataRegistry:
                 unknown.add(work)
             else:
                 makers.setdefault(work, {}).setdefault(maker, RegistryText(_value(row, "makerLabel")))
-        doubted = self._doubted({work: _pictured(work, row, titles[work]) for work, row in works})
+        doubted = self._doubted(shown)
         yield RegistryTopicWorksStage(
             works=tuple(
                 _topic_work(
@@ -794,7 +803,7 @@ class WikidataRegistry:
                     row,
                     titles[work],
                     years[work],
-                    doubted=work in doubted,
+                    doubted=doubted.get(work, False),
                     creators=tuple(RegistryCreator(qid=qid, name=name) for qid, name in sorted(makers.get(work, {}).items())),
                     creator_unknown=work in unknown,
                 )
@@ -1119,33 +1128,33 @@ class WikidataRegistry:
             raise RegistryUnavailable("Commons' answer was not the shape it documents.")
         return answer
 
-    def _doubted(self, works: Mapping[ItemId, _Pictured]) -> frozenset[ItemId]:
-        """The works of these whose picture may not be of the work itself, by what Commons files it under.
+    def _doubted(self, works: Mapping[ItemId, _Pictured]) -> dict[ItemId, bool | None]:
+        """Whether each picture that was looked into may not be of the work itself, by what Commons files it under.
 
         One request for every fifty, and none for works old enough to have a picture of
-        their own. **Commons not answering is no doubt**: the list it was asked for is
-        there to be looked at, and nothing about a picture has been found out.
+        their own, which are not in the answer. **Commons not answering is None**, neither
+        a doubt nor an all clear: the list it was asked for is there to be looked at, and
+        whoever keeps it asks again soon (`services/remembered.py`).
         """
         asked: dict[str, list[ItemId]] = {}
         for qid, work in works.items():
-            found = None if work.image is None else _COMMONS_FILE.match(work.image)
-            if found is not None and (work.year is None or work.year >= MAY_HAVE_NO_PICTURE_FROM):
-                asked.setdefault(_file_title(unquote(found.group(1))), []).append(qid)
-        doubted: set[ItemId] = set()
+            file = _to_look_into(work)
+            if file is not None:
+                asked.setdefault(file, []).append(qid)
+        doubted: dict[ItemId, bool | None] = {qid: None for wanted in asked.values() for qid in wanted}
         files = list(asked)
         for start in range(0, len(files), _FILES_ASKED):
+            chunk = files[start : start + _FILES_ASKED]
             try:
-                filed = self._categories_of(files[start : start + _FILES_ASKED])
+                filed = self._categories_of(chunk)
             except RegistryUnavailable as exc:
                 log.info("wikidata.pictures_not_looked_into", extra={"files": len(files), "why": str(exc)})
                 break
-            doubted.update(
-                qid
-                for file, categories in filed.items()
-                for qid in asked.get(file, ())
-                if may_be_something_else(categories, title=works[qid].title, kinds=works[qid].kinds)
-            )
-        return frozenset(doubted)
+            # A file the answer leaves out is filed under nothing: asked again, it would be left out again.
+            for file in chunk:
+                for qid in asked[file]:
+                    doubted[qid] = may_be_something_else(filed.get(file, ()), title=works[qid].title, kinds=works[qid].kinds)
+        return doubted
 
     def _categories_of(self, files: Sequence[str]) -> dict[str, list[str]]:
         """What Commons files each of `files` under, the categories it hides from readers left out."""
@@ -1421,6 +1430,17 @@ class _Pictured:
     kinds: frozenset[str]
 
 
+def _to_look_into(work: _Pictured) -> str | None:
+    """The file Commons is asked about to tell whether a work's picture is of the work, or None where it is not asked.
+
+    Not where there is no picture, and not of a work old enough to have one of its own.
+    """
+    if work.image is None or (work.year is not None and work.year < MAY_HAVE_NO_PICTURE_FROM):
+        return None
+    found = _COMMONS_FILE.match(work.image)
+    return None if found is None else _file_title(unquote(found.group(1)))
+
+
 def _title(rows: Sequence[Mapping[str, Any]]) -> RegistryText:
     """What a work with no English title is called, from everything it is called (`WikidataRegistry._titles`)."""
     called = {row["label"].get("xml:lang", ""): _value(row, "label") for row in rows if "label" in row}
@@ -1455,7 +1475,7 @@ def _topic_work(
     title: RegistryText,
     year: int | None,
     *,
-    doubted: bool = False,
+    doubted: bool | None = False,
     creators: tuple[RegistryCreator, ...] = (),
     creator_unknown: bool = False,
 ) -> RegistryTopicWork:

@@ -130,7 +130,7 @@ def get_registry_work(request: Request, qid: str) -> RegistryWorkPageOut:
         year=None if known is None else known.year,
         sitelinks=None if known is None else known.sitelinks,
         image=None if known is None else known.image,
-        image_doubted=known is not None and known.image_doubted,
+        image_doubted=False if known is None else known.image_doubted,
         creators=(
             []
             if known is None
