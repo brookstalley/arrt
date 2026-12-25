@@ -133,7 +133,8 @@ def test_the_sender_reports_what_it_told_and_when_it_looks_again(outbox):
     assert (reading.task, reading.title, reading.interval_seconds) == ("heresay", "Heresay sender", 30.0)
     assert (
         reading.schedule
-        == "Every 30 seconds while nothing waits; after a send that could not go, a wait from 5 seconds doubling to 15 minutes"
+        == "Every 30 seconds while nothing waits; after a send that could not go, a wait from 5 seconds doubling to 15 minutes, "
+        "or as long as Heresay asks, up to a day"
     )
     assert (reading.last_outcome, reading.last_detail) == (Outcome.OK, "Told Heresay 2 items; nothing more waits")
     assert reading.next_due_at == AT + timedelta(seconds=30)

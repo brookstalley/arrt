@@ -896,7 +896,7 @@ the age of the oldest; what Heresay refused, kept with its codes for the record 
 arrt heresay` lists them by code); what was sent, when last, and the bytes kept of it for a
 replay (`sent_bytes`), which no cap bounds; and whether sending is `off`, `starting`, `sending`
 (from the handshake on, and again once an item goes after a wait), `waiting` (with why, and
-when it tries again: `retry_at`, `retry_in_seconds`) or `stopped` (with why, and that a
+when it tries again: `retry_at`, `retry_in_seconds`, which hold a wait Heresay asked for, up to a day) or `stopped` (with why, and that a
 restart is what sends again). With sending off it
 is the one place a person sees how much waits, since the queue fills regardless. An
 observation with its ages, never a verdict, except one: **a stopped sender is a trouble**
@@ -918,8 +918,8 @@ never fail a read; the sender's say what it did with the queue:
 | `heresay.queue_failed` / `heresay.queue_full` / `heresay.queued` | WARNING / WARNING / INFO | the queue cannot be written, or is at its cap, so what the sources read is not kept for Heresay; then written again, with the counts missed so far. Said once per change of state, not per read (`persistence/heresay_outbox.py`) |
 | `heresay.connected` | INFO | the handshake passed, naming Heresay's `environment` and `product` (the product a deployment's key belongs to, checked at the first send) |
 | `heresay.sent` | INFO | once per pass over the queue that sent anything, with `count` |
-| `heresay.refused` | WARNING | Heresay refused one item with a code of its `caller` class, kept with its `code` for the record and never sent again, with `key` and `source` |
-| `heresay.unreachable` | WARNING | Heresay cannot take what waits for now, or the queue file is locked by another process; said once when a wait starts (again after an item has gone since), and the items stay queued |
+| `heresay.refused` | WARNING | Heresay refused one item with a code of its `caller` class, kept with its `code` for the record and never sent again, with `key` and `source`. A code the sender tries again whatever its class (`TRY_AGAIN` in `library/heresay/sender.py`) is not one |
+| `heresay.unreachable` | WARNING | Heresay cannot take what waits for now, or the queue file is locked by another process; said once when a wait starts (again after an item has gone since), and again where Heresay asks for a longer wait than the one it has; with `wait_seconds` and `retry_at`, since a wait Heresay asks for can last a day and Status forgets it at a restart. The items stay queued |
 | `heresay.stopped` | ERROR | the sender has stopped, with `problem`: Heresay refused the sender (the key, its role, its readers, the contract, the environment) or answered a code that is not retryable and not the caller's; nothing more goes until that is mended and the server restarted |
 | `heresay.sender_raised` | ERROR | the sender raised, with its traceback, and has stopped; Status says so as for `heresay.stopped` |
 | `heresay.backfill_plugin` | INFO | one line per plugin at the end of `python -m arrt heresay backfill`: `plugin`, `dry_run`, and the counts `read`, `told`, `not_told`, `gone`, `failed`, `set_aside`, `already`, `unreadable`, `would_read` (`library/heresay/backfill.py`) |
