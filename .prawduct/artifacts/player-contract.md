@@ -251,9 +251,10 @@ field asks for it as a change to the package.
     to them (§ The package). `freeze_release.py`, `py.typed`, and `released()`'s
     docstring corrected to say what a copy holds.
 
-- **1.4.0** (backlog wave 2, 2026-12-23; not yet cut: the package's version, the
-  tag and the frozen copy move together, on the owner's word): every change
-  additive, nothing removed, no document's meaning changed, no bounded exception.
+- **1.4.0** (backlog wave 2, 2026-12-23; tagged `contract-v1.4.0`, annotated, on
+  2026-12-28): its frozen copy is `contract/released/1.4.0/`, written from the tag
+  with `contract/tools/freeze_release.py`. Every change is additive, nothing
+  removed, no document's meaning changed, no bounded exception.
   - `client-heartbeat.v1`: each label output may carry `problem`, 1 to 500
     characters of text, why the panel cannot be used (§ Transport). Two valid
     fixtures (`label-panel-that-would-not-open`, `label-panel-with-no-usable-area`)
