@@ -77,7 +77,7 @@ dependencies = [
     # `[tool.uv.sources]`, since hatchling refuses a URL here. The client has a
     # durable queue and sender of its own (`TellQueue`, `Sender`), which Arrt does
     # not use yet: `architecture.md` § Communication & Boundaries says why.
-    "heresay-client==0.12.0",
+    "heresay-client==0.13.0",
     # The zone database a wall's dark hours are read in (`zoneinfo`). The
     # standard library reads the system's, which a slim container need not
     # carry; this package is zoneinfo's own fallback, so the household's zone
@@ -221,7 +221,7 @@ python-preference = "only-managed"
 arrt-contract = { path = "../contract", editable = true }
 # One commit of the client, as GitHub's archive of it (see its entry above).
 # The repository keeps the service's old name.
-heresay-client = { url = "https://github.com/brookstalley/hearsay-client/archive/dbac254caaf3f3c54be04e6396a998cad598fefd.tar.gz" }
+heresay-client = { url = "https://github.com/brookstalley/hearsay-client/archive/29d01a59c846b6d9e348c884c245db6c1df57a7c.tar.gz" }
 
 [build-system]
 requires = ["hatchling"]

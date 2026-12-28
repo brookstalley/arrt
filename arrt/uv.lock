@@ -312,7 +312,7 @@ requires-dist = [
     { name = "3tears-langgraph", specifier = "==0.65.0" },
     { name = "3tears-models", specifier = "==0.65.0" },
     { name = "fastapi" },
-    { name = "heresay-client", url = "https://github.com/brookstalley/hearsay-client/archive/dbac254caaf3f3c54be04e6396a998cad598fefd.tar.gz" },
+    { name = "heresay-client", url = "https://github.com/brookstalley/hearsay-client/archive/29d01a59c846b6d9e348c884c245db6c1df57a7c.tar.gz" },
     { name = "httpx" },
     { name = "langchain" },
     { name = "langchain-core" },
@@ -780,12 +780,12 @@ wheels = [
 
 [[package]]
 name = "heresay-client"
-version = "0.12.0"
-source = { url = "https://github.com/brookstalley/hearsay-client/archive/dbac254caaf3f3c54be04e6396a998cad598fefd.tar.gz" }
+version = "0.13.0"
+source = { url = "https://github.com/brookstalley/hearsay-client/archive/29d01a59c846b6d9e348c884c245db6c1df57a7c.tar.gz" }
 dependencies = [
     { name = "httpx" },
 ]
-sdist = { hash = "sha256:6614ece80eb537c1c47869f3aabfa968dac795f8a11d56872f5d191e05c9f0c3" }
+sdist = { hash = "sha256:b1cd2bdc41ba205b413ce63bbc44b33f4e829d4f08f94135baeb4681ce42ef36" }
 
 [package.metadata]
 requires-dist = [{ name = "httpx", specifier = ">=0.27" }]
